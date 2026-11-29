@@ -24,11 +24,11 @@ const SIDE = 280;
 const WIDE = 860;
 /** Up to this film width the bar is narrow: tighter buttons, full screen in ⋮. */
 const NARROW = 520;
-/** The file viewer's film is at most 48rem wide. */
-const VIEWER_MAX = 768;
+/** The task row under the bar (a target's Check), px. */
+const TASK = 44;
 
-/** How the player takes its container: the file viewer's (centred, at most
- * 48rem wide), a note's film block (its full width) or a canvas card (fitted
+/** How the player takes its container: the file viewer's (as large as the
+ * pane holds, at the top), a note's film block (its full width) or a canvas card (fitted
  * inside its box). */
 export type FilmFit = 'contain' | 'viewer' | 'width';
 
@@ -83,6 +83,7 @@ export function FilmPlayer({
   const [full, setFull] = useState(false);
   const [listHidden, setListHidden] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
+  const [slidersOpen, setSlidersOpen] = useState(true);
   // the last Check of a target, until the film moves on
   const [verdict, setVerdict] = useState<{
     distance: number;
@@ -189,14 +190,18 @@ export function FilmPlayer({
     refresh();
   };
 
+  const shown = drawn && !drawn.playing ? drawn.shown() : [];
+  // a tagged object with a target: asked for under the bar while stopped
+  const task = shown.find((o) => o.target);
+
   const [availW, availH] = full
     ? [window.innerWidth, window.innerHeight]
     : (space ?? [0, 0]);
   const canWide = steps && fit !== 'width' && availW >= WIDE;
   const wide = canWide && !listHidden;
   let filmW = availW - (wide ? SIDE : 0);
-  if (fit !== 'width' || full) filmW = Math.min(filmW, (availH - BAR) * aspect);
-  if (fit === 'viewer' && !full) filmW = Math.min(filmW, VIEWER_MAX);
+  if (fit !== 'width' || full)
+    filmW = Math.min(filmW, (availH - BAR - (task ? TASK : 0)) * aspect);
   filmW = Math.max(0, Math.floor(filmW));
   const narrow = filmW <= NARROW;
   const x =
@@ -261,13 +266,21 @@ export function FilmPlayer({
       : []),
   ];
 
-  const shown = drawn && !drawn.playing ? drawn.shown() : [];
   const cue = drawn && !drawn.playing && !drawn.touched && !drawn.grabbing;
+  // a drawn film's sliders for this slide, once it has stopped at its end:
+  // the frame the live objects were made for
+  const atEnd =
+    !playing &&
+    (steps && slide ? time >= slide.end - AT_END : time >= duration - AT_END);
+  const values = drawn?.sliderValues ?? [];
+  const sliders = atEnd
+    ? (drawn?.sliders ?? []).flatMap((s, k) =>
+        s.section === undefined || s.section === i ? [{ k, s }] : []
+      )
+    : [];
   const caption = captionsOn
     ? captions.find((c) => time >= c.start && time < c.end)
     : undefined;
-  // a tagged object with a target: asked for under the bar while stopped
-  const task = shown.find((o) => o.target);
   const said =
     verdict && verdict.id === task?.id && verdict.version === drawn?.version
       ? verdict
@@ -355,6 +368,62 @@ export function FilmPlayer({
           <span aria-live="polite" className="sr-only">
             {shown.find((o) => o.id === drawn?.selected)?.label}
           </span>
+          {sliders.length > 0 &&
+            (slidersOpen ? (
+              <div
+                className={cn(
+                  'absolute bottom-3 left-3 grid w-[min(320px,48%)] grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2.5 rounded-md bg-black/78 py-1 pr-1 pl-3 text-white',
+                  narrow && 'bottom-2 left-2 w-[62%] gap-x-2 pl-2.5'
+                )}
+              >
+                {sliders.map(({ k, s }, row) => (
+                  <label className="contents" key={s.name}>
+                    <span className="max-w-24 truncate font-semibold">
+                      {s.label}
+                    </span>
+                    <input
+                      className="h-7 min-w-0 cursor-pointer accent-action-accent"
+                      max={s.max}
+                      min={s.min}
+                      onChange={(event) => {
+                        drawn?.slide(k, Number(event.target.value));
+                        refresh();
+                      }}
+                      step={10 ** -s.digits}
+                      type="range"
+                      value={values[k] ?? s.value}
+                    />
+                    <span className="text-right font-semibold">
+                      {(values[k] ?? s.value).toFixed(s.digits)}
+                    </span>
+                    {row === 0 ? (
+                      <IconButton
+                        className="size-7 p-0 text-white hover:bg-white/16"
+                        icon="chevronDown"
+                        label={m.film_hide_sliders()}
+                        onClick={() => setSlidersOpen(false)}
+                        variant="ghost"
+                      />
+                    ) : (
+                      <span />
+                    )}
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <Button
+                className={cn(
+                  'absolute bottom-3 left-3 h-7.5 bg-black/78 px-2.5 text-[0.8rem] text-white hover:bg-black/88',
+                  narrow && 'bottom-2 left-2'
+                )}
+                iconRight="chevronUp"
+                onClick={() => setSlidersOpen(true)}
+                size="sm"
+                variant="ghost"
+              >
+                {m.film_show_sliders()}
+              </Button>
+            ))}
           {caption && (
             <span
               className={cn(

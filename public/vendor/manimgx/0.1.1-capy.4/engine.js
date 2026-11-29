@@ -169,6 +169,73 @@ export class Player {
         wasm.player_leave(this.__wbg_ptr);
     }
     /**
+     * Hide part `part` of tagged object `id` (one its live drawing doesn't use), or show it
+     * again, until `reset()`.
+     * @param {number} id
+     * @param {number} part
+     * @param {boolean} hidden
+     */
+    liveHide(id, part, hidden) {
+        wasm.player_liveHide(this.__wbg_ptr, id, part, hidden);
+    }
+    /**
+     * Draw part `part` of tagged object `id` from this mesh in scene units, until `reset()`:
+     * `points` and `normals` x, y, z and `uvs` u, v per vertex; `triangles` (empty: the same
+     * mesh, its vertices written in place), `outline` and `block` as a recorded mesh's; `rows`
+     * RGBA per vertex (empty: its record's own colors). Its raster count.
+     * @param {number} id
+     * @param {number} part
+     * @param {Float32Array} points
+     * @param {Float32Array} normals
+     * @param {Float32Array} uvs
+     * @param {Uint32Array} triangles
+     * @param {number} outline
+     * @param {number} block
+     * @param {Float32Array} rows
+     * @returns {number}
+     */
+    liveMesh(id, part, points, normals, uvs, triangles, outline, block, rows) {
+        const ptr0 = passArrayF32ToWasm0(points, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF32ToWasm0(normals, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passArrayF32ToWasm0(uvs, wasm.__wbindgen_malloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passArray32ToWasm0(triangles, wasm.__wbindgen_malloc);
+        const len3 = WASM_VECTOR_LEN;
+        const ptr4 = passArrayF32ToWasm0(rows, wasm.__wbindgen_malloc);
+        const len4 = WASM_VECTOR_LEN;
+        const ret = wasm.player_liveMesh(this.__wbg_ptr, id, part, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, outline, block, ptr4, len4);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
+    }
+    /**
+     * Draw part `part` (its records in order, from 0) of tagged object `id` from these cubic
+     * Béziers in scene units, until `reset()`: `points` x, y, z of four control points per
+     * cubic; `subpaths` [first, end, closed, 0] per subpath (cubic indices). It keeps its
+     * record's paint (fill and stroke), widths and place in the draw order, and its pose. Each
+     * call sets it again, in place while it fits. Empty `points` and `subpaths`: the part draws
+     * nothing. `pick`, `bounds` and `toCanvas`-based handles see it as drawn. Its cubics.
+     * @param {number} id
+     * @param {number} part
+     * @param {Float64Array} points
+     * @param {Uint32Array} subpaths
+     * @returns {number}
+     */
+    livePath(id, part, points, subpaths) {
+        const ptr0 = passArrayF64ToWasm0(points, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray32ToWasm0(subpaths, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.player_livePath(this.__wbg_ptr, id, part, ptr0, len0, ptr1, len1);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
+    }
+    /**
      * A player on `canvas` (at its size, pixels), from `time` seconds, playing or paused; `mac`:
      * its viewer's keys are a Mac's.
      * @param {HTMLCanvasElement} canvas
@@ -300,7 +367,8 @@ export class Player {
         wasm.player_resetView(this.__wbg_ptr);
     }
     /**
-     * Let every pose go, and a stop shown: the objects drawn as the film has them.
+     * Let every pose go, a stop shown, and the live parts (`livePath`, `liveMesh`, `liveHide`):
+     * the objects drawn as the film has them.
      */
     reset() {
         wasm.player_reset(this.__wbg_ptr);
@@ -1710,12 +1778,12 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 474, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__51);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__54);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 474, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__52);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__55);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0) {
@@ -1764,15 +1832,15 @@ function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindg
     }
 }
 
-function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__51(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__51(arg0, arg1, arg2);
+function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__54(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__54(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }
 }
 
-function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__52(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__52(arg0, arg1, arg2);
+function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__55(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__55(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }
@@ -1985,6 +2053,14 @@ function getFloat32ArrayMemory0() {
     return cachedFloat32ArrayMemory0;
 }
 
+let cachedFloat64ArrayMemory0 = null;
+function getFloat64ArrayMemory0() {
+    if (cachedFloat64ArrayMemory0 === null || cachedFloat64ArrayMemory0.byteLength === 0) {
+        cachedFloat64ArrayMemory0 = new Float64Array(wasm.memory.buffer);
+    }
+    return cachedFloat64ArrayMemory0;
+}
+
 function getStringFromWasm0(ptr, len) {
     return decodeText(ptr >>> 0, len);
 }
@@ -2046,9 +2122,30 @@ function makeMutClosure(arg0, arg1, f) {
     return real;
 }
 
+function passArray32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getUint32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayF64ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 8, 8) >>> 0;
+    getFloat64ArrayMemory0().set(arg, ptr / 8);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
@@ -2142,6 +2239,7 @@ function __wbg_finalize_init(instance, module) {
     wasmModule = module;
     cachedDataViewMemory0 = null;
     cachedFloat32ArrayMemory0 = null;
+    cachedFloat64ArrayMemory0 = null;
     cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();

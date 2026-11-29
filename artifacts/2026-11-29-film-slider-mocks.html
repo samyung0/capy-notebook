@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film sliders</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fustat:wght@400;500;600;700;800&display=swap">
+<style>
+/* Tokens copied from src/styles/tokens/themes/capy.css (latte + mocha). */
+:root {
+  --page: #f7f7f7; --card: #ffffff; --item-hover: #eff1f1;
+  --fg: #222222; --fg2: #4b4b4b; --muted: #6b6b6b; --border: #d6d6d6; --divider: #e6e6e6;
+  --accent: #8c7bd9; --tint-bg: #ece6f6; --tint-fg: #5b4aa8;
+  --shadow-card: 0 1px 2px rgba(0,0,0,.04), 0 4px 12px rgba(0,0,0,.05);
+  --font: "Fustat", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #0d1219; --card: #161d27; --item-hover: #1a222d;
+  --fg: #e6e9ef; --fg2: #c0c8d4; --muted: #9aa4b3; --border: #323e52; --divider: rgba(255,255,255,.07);
+  --accent: #b5a1f8; --tint-bg: #31334b; --tint-fg: #c8b8fa;
+  --shadow-card: 0 1px 2px rgba(0,0,0,.3); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --page: #0d1219; --card: #161d27; --item-hover: #1a222d;
+  --fg: #e6e9ef; --fg2: #c0c8d4; --muted: #9aa4b3; --border: #323e52; --divider: rgba(255,255,255,.07);
+  --accent: #b5a1f8; --tint-bg: #31334b; --tint-fg: #c8b8fa;
+  --shadow-card: 0 1px 2px rgba(0,0,0,.3); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--page); color: var(--fg); font: 500 14px/1.45 var(--font); padding: 28px 16px 80px }
+main { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px }
+h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02rem }
+h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.02rem }
+p { margin: 0 }
+.lede { color: var(--fg2); max-width: 82ch; display: flex; flex-direction: column; gap: 8px }
+.opt { display: flex; flex-direction: column; gap: 12px }
+.opt .why { color: var(--fg2); max-width: 82ch }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start }
+@media (max-width: 1000px) { .pair { grid-template-columns: minmax(0, 1fr) } }
+.note { background: var(--card); border-radius: 14px; box-shadow: var(--shadow-card); padding: 22px 28px 26px; display: flex; flex-direction: column; gap: 12px; min-width: 0 }
+.note.phone { padding: 16px 0; border-radius: 0 }
+.note.phone .np { padding: 0 16px }
+.note .np { color: var(--fg2) }
+.lbl { font-size: 11px; font-weight: 700; letter-spacing: .06rem; text-transform: uppercase; color: var(--muted) }
+
+/* Option D's player, as built (FilmPlayer.tsx) */
+.dp { display: flex; flex-direction: column; min-width: 0; position: relative; container: dp / inline-size }
+.film { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; overflow: hidden; user-select: none }
+.film > svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.dline { position: relative; height: 16px; margin: 0 0 -6px }
+.dline::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 3px; background: var(--divider) }
+.dline i { position: absolute; left: 0; top: 6px; height: 3px; background: var(--accent); width: 100% }
+.dline .dk { position: absolute; left: 100%; top: 7.5px; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card) }
+.dbar { display: flex; align-items: center; gap: 2px; padding-top: 8px; min-width: 0 }
+.btn { height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--fg); font: 600 13.5px/1 var(--font); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; flex-shrink: 0 }
+.btn:hover { background: var(--item-hover) }
+.btn svg { width: 22px; height: 22px }
+.btn.icon { width: 36px; padding: 0; justify-content: center }
+.btn.dark { background: var(--fg); color: var(--card) }
+.btn.dark svg { width: 20px; height: 20px }
+.btn.dark.ready { box-shadow: 0 0 0 3px var(--tint-bg) }
+.btn.bordered { border-color: var(--border); height: 34px }
+.cnt { color: var(--muted); font-size: 13.5px; white-space: nowrap; padding: 0 6px; position: relative; top: 1.5px }
+.sp { flex: 1 }
+@container dp (max-width: 520px) { .btn { padding: 0 9px } .btn.icon { width: 34px; padding: 0 } .wide-only { display: none } }
+
+/* a slider, Capy's look: thin track, accent fill, round knob */
+input[type=range] { -webkit-appearance: none; appearance: none; background: none; height: 28px; margin: 0; min-width: 0; cursor: pointer; --p: 50% }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--p) 100% no-repeat, var(--divider) }
+input[type=range]::-moz-range-track { height: 3px; background: var(--divider) }
+input[type=range]::-moz-range-progress { height: 3px; background: var(--accent) }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6.5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card) }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card) }
+.val { font-weight: 700; min-width: 3.2em; text-align: right; white-space: nowrap }
+.name { font-weight: 700; white-space: nowrap }
+
+/* A: rows under the bar */
+.rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center; padding-top: 6px }
+.rows .name { font-style: italic; font-family: "Times New Roman", serif; font-size: 17px; font-weight: 500 }
+@container dp (max-width: 520px) { .rows { padding-left: 16px; padding-right: 16px } }
+
+/* B: on the film */
+.onfilm { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 2px; padding: 6px 12px 6px 12px; background: rgba(20,22,28,.78); border-radius: 8px; color: #fff; width: min(300px, 46%) }
+.onfilm .r { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; align-items: center }
+.onfilm .name { font-style: italic; font-family: "Times New Roman", serif; font-size: 16px; font-weight: 500 }
+.onfilm input[type=range] { --track: rgba(255,255,255,.25) }
+.onfilm input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(#b5a1f8, #b5a1f8) 0 / var(--p) 100% no-repeat, rgba(255,255,255,.25) }
+.onfilm input[type=range]::-webkit-slider-thumb { background: #b5a1f8; box-shadow: none }
+@container dp (max-width: 520px) { .onfilm { left: 8px; bottom: 8px; padding: 4px 10px; width: 56% } .onfilm input[type=range] { height: 24px } }
+
+/* C: in the bar */
+.inbar { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 0 10px 0 6px }
+.inbar .name { font-style: italic; font-family: "Times New Roman", serif; font-size: 17px; font-weight: 500 }
+.inbar input { flex: 1; min-width: 90px }
+.inbar .more { color: var(--muted); font-weight: 600; white-space: nowrap }
+@container dp (max-width: 520px) { .inbar > * { display: none } }
+.cfold { display: none; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center; padding: 4px 16px 0 }
+.cfold .name { font-style: italic; font-family: "Times New Roman", serif; font-size: 17px; font-weight: 500 }
+@container dp (max-width: 520px) { .cfold { display: grid } }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:12px">
+    <h1>Film sliders</h1>
+    <div class="lede">
+      <p>A slide whose scene has sliders stops as any slide does; then dragging a slider recomputes the graph, the area under it, the Riemann rectangles and the point in the browser (no stops exported). The scene's own "a = 1.00" on the film follows the slider. Play, Next or a seek puts the film's own drawing back.</p>
+      <p>This film has two sliders, <i>a</i> and <i>k</i>, for y = a·sin(kx). Each option shows the file viewer's width and a 360 px phone.</p>
+    </div>
+  </header>
+  <section class="opt" id="A"><h2>A · Rows under the bar</h2><p class="why">Where the Check task sits today. One row per slider, the full width, a finger-sized track; the film and the bar stay as they are. More sliders make the column taller.</p></section>
+  <section class="opt" id="B"><h2>B · On the film</h2><p class="why">A dark panel over the film's corner, as Desmos and GeoGebra put sliders next to the graph. Nothing below the film moves, but the panel covers part of the scene.</p></section>
+  <section class="opt" id="C"><h2>C · In the bar</h2><p class="why">The first slider takes the bar's empty middle; a second one shows "+1" that opens the rest. On a phone the bar has no room, so the slider drops into a row under it (as A).</p></section>
+</main>
+
+<script>
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>',
+  max: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+  fwd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+};
+const SLIDERS = [
+  { name: 'a', min: 0.25, max: 2.5, value: 1, digits: 2 },
+  { name: 'k', min: 0.5, max: 3, value: 1, digits: 2 },
+];
+
+// the scene, drawn as the engine would: axes x∈[-4,4], y∈[-3,3] on a 16:9 frame
+function scene(v) {
+  const W = 640, H = 360, X = (x) => 70 + (x + 4) * 62.5, Y = (y) => 180 - y * 46;
+  const f = (x) => v.a * Math.sin(v.k * x);
+  let s = `<svg viewBox="0 0 ${W} ${H}">`;
+  for (let i = -4; i <= 4; i++) s += `<line x1="${X(i)}" y1="${Y(-3)}" x2="${X(i)}" y2="${Y(3)}" stroke="#29465a" stroke-width="1"/>`;
+  for (let j = -3; j <= 3; j++) s += `<line x1="${X(-4)}" y1="${Y(j)}" x2="${X(4)}" y2="${Y(j)}" stroke="#29465a" stroke-width="1"/>`;
+  s += `<line x1="${X(-4)}" y1="${Y(0)}" x2="${X(4)}" y2="${Y(0)}" stroke="#ddd" stroke-width="2"/><line x1="${X(0)}" y1="${Y(-3)}" x2="${X(0)}" y2="${Y(3)}" stroke="#ddd" stroke-width="2"/>`;
+  // riemann on [-2,2], n = floor(4a)+2, left rule
+  const n = Math.floor(4 * v.a) + 2, dx = 4 / n;
+  for (let i = 0; i < n; i++) { const x = -2 + i * dx, y = f(x); s += `<rect x="${X(x)}" y="${Math.min(Y(y), Y(0))}" width="${dx * 62.5}" height="${Math.abs(Y(y) - Y(0))}" fill="#58c4dd" fill-opacity=".28" stroke="#58c4dd" stroke-width="1.2"/>`; }
+  // area
+  let area = `M${X(-2)},${Y(0)}`;
+  for (let i = 0; i <= 120; i++) { const x = -2 + (i / 120) * 4; area += `L${X(x).toFixed(1)},${Y(f(x)).toFixed(1)}`; }
+  s += `<path d="${area}L${X(2)},${Y(0)}Z" fill="#83c167" fill-opacity=".22"/>`;
+  let d = '';
+  for (let i = 0; i <= 400; i++) { const x = -4 + (i / 400) * 8, y = Math.max(-3.2, Math.min(3.2, f(x))); d += `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(y).toFixed(1)}`; }
+  s += `<path d="${d}" fill="none" stroke="#ffff00" stroke-width="3.5"/>`;
+  s += `<circle cx="${X(1)}" cy="${Y(f(1))}" r="7" fill="#fff"/>`;
+  s += `<text x="${X(1) + 12}" y="${Y(f(1)) - 10}" fill="#fff" font-family="Times New Roman, serif" font-style="italic" font-size="20">(1, ${f(1).toFixed(2)})</text>`;
+  s += `<text x="${X(-4)}" y="40" fill="#fff" font-family="Times New Roman, serif" font-size="26"><tspan font-style="italic">y</tspan> = ${v.a.toFixed(2)} sin(${v.k.toFixed(2)}<tspan font-style="italic">x</tspan>)</text>`;
+  s += `<text x="${X(4) - 4}" y="40" text-anchor="end" fill="#fff" font-family="Times New Roman, serif" font-size="22">${n} rectangles</text>`;
+  return s + '</svg>';
+}
+
+const fmt = (s, v) => v.toFixed(s.digits);
+const range = (s, v) => `<input type="range" min="${s.min}" max="${s.max}" step="0.01" value="${v}" data-s="${s.name}" aria-label="${s.name}" style="--p:${((v - s.min) / (s.max - s.min)) * 100}%">`;
+const row = (s, v) => `<span class="name">${s.name}</span>${range(s, v)}<span class="val" data-v="${s.name}">${fmt(s, v)}</span>`;
+
+function bar(middle = '<span class="sp"></span>') {
+  return `<div class="dline"><i></i><span class="dk"></span></div>
+  <div class="dbar">
+    <button class="btn icon" aria-label="Play">${ICON.play}</button>
+    <button class="btn">1×</button>
+    <button class="btn icon wide-only" aria-label="Full screen">${ICON.max}</button>
+    <button class="btn icon" aria-label="More">${ICON.more}</button>
+    ${middle}
+    <span class="cnt">2 of 4</span>
+    <button class="btn icon" aria-label="Previous slide">${ICON.back}</button>
+    <button class="btn dark ready">Next ${ICON.fwd}</button>
+  </div>`;
+}
+
+function player(kind) {
+  const v = Object.fromEntries(SLIDERS.map((s) => [s.name, s.value]));
+  const el = document.createElement('div');
+  el.className = 'dp';
+  const draw = () => {
+    const film = `<div class="film">${scene(v)}${kind === 'B' ? `<div class="onfilm">${SLIDERS.map((s) => `<div class="r">${row(s, v[s.name])}</div>`).join('')}</div>` : ''}</div>`;
+    let rest = '';
+    if (kind === 'A') rest = bar() + `<div class="rows">${SLIDERS.map((s) => row(s, v[s.name])).join('')}</div>`;
+    if (kind === 'B') rest = bar();
+    if (kind === 'C') {
+      const s = SLIDERS[0];
+      rest = bar(`<div class="inbar">${row(s, v[s.name])}<button class="btn bordered">+1</button></div>`)
+        + `<div class="cfold">${SLIDERS.map((t) => row(t, v[t.name])).join('')}</div>`;
+    }
+    el.innerHTML = film + rest;
+  };
+  draw();
+  el.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.dataset.s) return;
+    v[t.dataset.s] = +t.value;
+    // keep the dragged input: redraw only the film and the numbers
+    el.querySelector('.film > svg').outerHTML = scene(v);
+    for (const r of el.querySelectorAll(`input[data-s="${t.dataset.s}"]`)) {
+      const s = SLIDERS.find((x) => x.name === t.dataset.s);
+      if (r !== t) r.value = t.value;
+      r.style.setProperty('--p', `${((v[s.name] - s.min) / (s.max - s.min)) * 100}%`);
+    }
+    for (const o of el.querySelectorAll(`[data-v="${t.dataset.s}"]`)) o.textContent = fmt(SLIDERS.find((x) => x.name === t.dataset.s), v[t.dataset.s]);
+  });
+  return el;
+}
+
+for (const kind of ['A', 'B', 'C']) {
+  const pair = document.createElement('div');
+  pair.className = 'pair';
+  for (const phone of [false, true]) {
+    const note = document.createElement('div');
+    note.className = phone ? 'note phone' : 'note';
+    note.innerHTML = `<span class="lbl" style="${phone ? 'padding:0 16px' : ''}">${phone ? 'Phone, 360 px' : 'File viewer'}</span>`;
+    note.append(player(kind));
+    pair.append(note);
+  }
+  document.getElementById(kind).append(pair);
+}
+</script>
+</body>
+</html>

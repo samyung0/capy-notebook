@@ -142,7 +142,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.3';
+export const MANIMGX_VERSION = '0.1.1-capy.4';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {

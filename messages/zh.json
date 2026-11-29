@@ -3714,6 +3714,8 @@
   "film_slides": "幻灯片",
   "film_show_slides": "显示幻灯片",
   "film_hide_slides": "隐藏幻灯片",
+  "film_show_sliders": "显示滑块",
+  "film_hide_sliders": "隐藏滑块",
   "film_previous_slide": "上一页",
   "film_next": "下一页",
   "film_slide_of": "第 {n} 页，共 {count} 页",

@@ -96,6 +96,7 @@ import circleAreaFilmUrl from './fixtures/films/circle_area.cmv?url';
 import descentFilmUrl from './fixtures/films/descent_3d.cmv?url';
 import eulerFilmUrl from './fixtures/films/euler_identity.cmv?url';
 import grabFilmUrl from './fixtures/films/grab_triangle.cmv?url';
+import liveSineFilmUrl from './fixtures/films/live_sine.cmv?url';
 import mengerFilmUrl from './fixtures/films/menger.cmv?url';
 import shapesFilmUrl from './fixtures/films/shapes_to_play_with.cmv?url';
 import shapesVideoFilmUrl from './fixtures/films/shapes_video.cmv?url';
@@ -1083,7 +1084,8 @@ standaloneSeeds.forEach((seed, index) => {
 });
 // Biology 101's films, for a note's Film and the canvas's (Epo 2026-11-27), and
 // four exported from ManimGX's examples to try (Epo 2026-11-28): drawn 3D,
-// drawn 2D, and a video film.
+// drawn 2D, and a video film; "Slide a" has a slider its live objects follow
+// (Epo 2026-11-29).
 (
   [
     ['f_bio_film', 'Derivative.cmv', drawnFilmUrl, 640 * 1024],
@@ -1100,6 +1102,7 @@ standaloneSeeds.forEach((seed, index) => {
     ['f_bio_film_grab', 'Grab the triangle.cmv', grabFilmUrl, 28_585],
     ['f_bio_film_descent', 'Gradient descent 3D.cmv', descentFilmUrl, 81_809],
     ['f_bio_film_shapes', 'Shapes to play with.cmv', shapesFilmUrl, 107_683],
+    ['f_bio_film_live', 'Slide a (live).cmv', liveSineFilmUrl, 140_416],
     [
       'f_bio_film_shapes_video',
       'Shapes to play with (video).cmv',
