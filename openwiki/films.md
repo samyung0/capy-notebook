@@ -12,7 +12,7 @@ exporter is queued in `todo-queue.md`.
 | Piece | Where | Does |
 | --- | --- | --- |
 | Exporter | `cmv-manimgx` in https://github.com/samyung0/cmv-manim (`manimgx/`, Python 3.13, MIT) | Runs a scene with ManimGX 0.1.1, writes both forms and keeps the smaller; `cmv-manimgx validate` runs the server's check. Published on its own (Epo 2026-11-27); a ManimGL exporter will join it. |
-| Check | `server/internal/cmvfile` | Header, chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
+| Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
 | Engine | `public/vendor/manimgx/0.1.1-capy.3/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, and sound started by the page's own Play (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
@@ -120,6 +120,55 @@ the film is stopped and untouched, each tagged object has a faint, slow halo
 (Epo picked cue G2 and asked for it quiet, `artifacts/2026-11-28-film-grab-
 mocks.html`); there is no label on the film (Epo 2026-11-28: it overlapped
 other things).
+
+## Live objects
+
+A drawn film may hold values its viewer sets and objects drawn again from
+them, without the scene: the header's `sliders` and `live` (format v1,
+2026-11-29, shared by the exporter's `slider()`/`live()`, Capy's fork of the
+engine and Capy; Epo approved building it). v1 is 2D: a point, a graph
+y = f(x), a parametric curve, the area under a graph and Riemann rectangles.
+
+- **`sliders`**, at most 8: `name` (`^[a-z][a-z0-9_]{0,15}$`, not `x`, `y`,
+  `t`, `pi`, `e` or a function), `label` (at most 40 characters), `min` <
+  `max`, `value` in between (where the film stops for it, so its own drawing
+  is every live object at `value`), `digits` 0–6, and optionally `section`,
+  the slide it is shown on (an index into `slides`; a film without slides
+  has none).
+- **`live`**, at most 64: `object` (an id the exporter's `interactive` gave),
+  `part` (which of its records, default 0; an (object, part) at most once),
+  `map` (`[ax, bx, cx, ay, by, cy]`: math → scene units) and a `kind`:
+  `point` (`at`: two trees in the sliders), `graph` and `area` (`y` in x,
+  an `x` range, `samples` 2–10,000), `curve` (`xy` in t, a `t` range,
+  `samples`) or `riemann` (`n` in the sliders, floored and kept to 1–1,000;
+  `rule` left, right or mid; `y` in x; an `x` range).
+- **Trees** are a number, a name (the kind's own variable, a slider, `pi`,
+  `e`) or `[op, ...args]`: `+` and `*` take two or more, `-`, `/`, `^` two,
+  `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
+  tanh, exp, ln, log base 10, sqrt, abs, floor, ceil, pow, min, max) plus
+  `sign` and `atan2`, one or two arguments as each takes (not the rows'
+  `root`, `cot`, `sec`, `csc`). At most 512 nodes and 32 deep (a lone leaf is
+  1 deep), and `sliders` and `live` together at most 32 KiB as compact JSON.
+  Fields a kind doesn't read are let be.
+
+The header doesn't list a film's objects (they come in its chunks' notes),
+so the server and the reader check an `object` against the ids the exporter
+gives (1–65,535), and a video film, which has no objects, may have no live
+ones. The server refuses a film that breaks any rule (`cmvfile/live.go`, an
+`*Invalid`); Capy's reader fails it (`checkLive` in `films/live.ts`). Both read
+`server/internal/cmvfile/testdata/live-vectors.json` (objects 1–9, three
+slides), one vector per line (Biome leaves the file alone), so the two agree.
+
+`liveBuilder(object, sliders)` compiles an object's trees into closures over
+a slot array (slot 0 the kind's own variable, then each slider's value: no
+`eval` or `new Function`, which Capy's CSPs refuse) and gives, for the
+sliders' values, a point's scene position or the cubics the engine's
+`livePath` takes: a graph or curve bends through its samples as
+`curvePieces` does (Catmull-Rom), broken into subpaths where a sample has
+no value (not finite); an area closes each run along y = 0; a rectangle is
+four straight cubics. Null is no value (a point or `n` not finite), where
+the page keeps what it drew. A 2,000-sample graph builds in about 0.1 ms on
+the Mac (10,000 samples 0.5 ms), allocating only the two arrays it returns.
 
 ## The take writer
 

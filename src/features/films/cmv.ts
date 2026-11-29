@@ -10,6 +10,7 @@
  * (take.ts writes them as ManimGX's player reads them).
  */
 import { decompress } from 'fzstd';
+import { checkLive, isObjectId, type LiveObject, type Slider } from './live';
 import { refine } from './surface';
 
 export type FilmForm = 'drawn' | 'video';
@@ -28,8 +29,12 @@ export interface FilmMeta {
   fps: number;
   frames: number;
   height: number;
+  /** Objects drawn again from the sliders' values (live.ts). */
+  live?: LiveObject[];
   q?: Record<string, number>;
   scene?: string;
+  /** The values a viewer may set, which the live objects read. */
+  sliders?: Slider[];
   /** The slides (the scene's sections, if it has several), [start, end,
    * title] in seconds. */
   slides?: [number, number, string][];
@@ -268,6 +273,17 @@ export function readFilm(bytes: Uint8Array): {
   const meta = JSON.parse(
     new TextDecoder().decode(bytes.subarray(8, 8 + n))
   ) as FilmMeta;
+  if ('sliders' in meta || 'live' in meta) {
+    // only a drawn film has objects; the header doesn't list them
+    const broken = checkLive(
+      'sliders' in meta ? meta.sliders : [],
+      'live' in meta ? meta.live : [],
+      meta.form === 'drawn' ? isObjectId : () => false,
+      meta.slides?.length ?? 0
+    );
+    if (broken)
+      throw new Error(`the film's live objects are broken: ${broken}`);
+  }
   const chunks: FilmChunk[] = [];
   let at = 8 + n;
   for (let i = 0; i < meta.chunks; i++, at += INDEX_ENTRY) {
