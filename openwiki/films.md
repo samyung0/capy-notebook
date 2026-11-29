@@ -195,9 +195,17 @@ resting film shows no panel; a click on its picture wakes it where it was,
 stopped. Play, a seek,
 Next or Reset lets go (the engine's `reset()` drops live paths and hides), so
 the film's own drawing shows again; a film with a slider set never rests.
-The mock workspace's "Slide a (live).cmv" (Biology 101) is the exporter's
-demo: a graph, the area under it, Riemann rectangles, a point and a curve on
-one slider.
+The mock workspace (Biology 101) has three: "Slide a (live).cmv", the
+exporter's demo (a graph, the area under it, Riemann rectangles, a point and
+a curve on one slider); "Live sliders, every kind.cmv", a slide per kind and
+per known limit (two sliders on one graph; a moving asymptote, broken, not
+drawn across; a gradient Riemann sum of up to 200 rectangles, which turns its
+first rectangle's colour once moved, as a live path takes one record's paint;
+the film's own "b = 0.50", which doesn't follow the slider, the panel showing
+the value; a live area over a draggable dot, which takes the press as the
+engine picks the topmost tagged object; whole-number curves on two sliders);
+and "Live slider, no slides.cmv", whose slider shows at the film's end. Their
+scenes are in `bench/manim/fixtures/live/`.
 
 ## The take writer
 

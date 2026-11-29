@@ -295,9 +295,9 @@ export function FilmPlayer({
   const values = drawn?.sliderValues ?? [];
   const sliders = atEnd
     ? (drawn?.sliders ?? []).flatMap((s, k) =>
-        // one without a section is the film's last slide's, the one frame
-        // its value describes
-        (s.section ?? last) === i ? [{ k, s }] : []
+        // one without a section is the film's last slide's (a film without
+        // slides is its one), the one frame its value describes
+        (s.section ?? Math.max(0, last)) === i ? [{ k, s }] : []
       )
     : [];
   const caption = captionsOn

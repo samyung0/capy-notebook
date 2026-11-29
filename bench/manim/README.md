@@ -25,6 +25,11 @@ gitignored `.results/`.
 | `scripts/image_track_take.py <film.cmv> [frames]` | What a video film's frames would weigh as take TEXTURE arrays (an image track, as `take.ts` codes one) against their H.264 |
 | `scripts/player/note_films_run.mjs <playwright> <base url> <seconds per film> <film>…` | A note holding several films in the app (dev server with mocks): puts the films from `.results/notefilms/<film>.cmv` in a note, plays each in turn, then waits at the top and forces a collection, sampling each Chrome process's macOS footprint and the engine's WebAssembly heap |
 
+`fixtures/live/` holds the scenes behind the mock workspace's live-slider films
+(`src/mocks/fixtures/films/live_*.cmv`): `live_demo.py` (`LiveDemo`, "Slide a") and
+`live_kinds.py` (`LiveKinds`, a slide per kind and per known limit; `LiveNoSlides`). Export
+one with `cmv-manimgx export fixtures/live/live_kinds.py LiveKinds --form drawn -o live_kinds.cmv`.
+
 The pages need `bench/manim` served on port 8765
 (`python3 -m http.server 8765 --directory bench/manim`). The `playback` page also needs
 ManimGX's web engine in `.results/web/`: `engine.js`, `engine.wasm` and `font0..23.bin`, from
