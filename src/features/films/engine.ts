@@ -1,9 +1,10 @@
 /**
- * ManimGX's player for the page: its engine (wasm-bindgen JS and WebAssembly)
- * and the fonts its face is set in, vendored under public/vendor/manimgx at
- * the version the exporter pins (THIRD-PARTY-NOTICES.md). The film's own
- * drawing comes as take messages (take.ts); the engine draws it with WebGPU,
- * with its own controls.
+ * ManimGX's player for the page: its engine (wasm-bindgen JS and WebAssembly),
+ * vendored under public/vendor/manimgx (THIRD-PARTY-NOTICES.md). The film's
+ * own drawing comes as take messages (take.ts); the engine draws it with
+ * WebGPU, its own controls hidden (Capy draws them, FilmPlayer). It is given
+ * no fonts: they only set its hidden controls' words, and a film's text comes
+ * as paths.
  */
 
 /** The interface rust/engine/src/web.rs exports (ManimGX browser/src/engine.ts). */
@@ -128,8 +129,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.2';
-const FONTS = 24;
+export const MANIMGX_VERSION = '0.1.1-capy.3';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {
@@ -146,7 +146,7 @@ export interface FilmEngine {
 export async function loadEngine(): Promise<FilmEngine> {
   const frame = document.createElement('iframe');
   frame.hidden = true;
-  frame.src = `/films/engine-frame.html?v=${MANIMGX_VERSION}&fonts=${FONTS}`;
+  frame.src = `/films/engine-frame.html?v=${MANIMGX_VERSION}`;
   const loaded = new Promise((resolve, reject) => {
     frame.addEventListener('load', resolve, { once: true });
     frame.addEventListener('error', reject, { once: true });
