@@ -222,7 +222,8 @@ export default function FilmView({
   if (state.phase === 'loading') return <FileLoading />;
   const { height, width } = state.meta;
   const fit: FilmFit = embedded ? (contain ? 'contain' : 'width') : 'viewer';
-  const drawnFilm = state.phase === 'drawn' ? player.current : null;
+  // none while it rests: its player is gone
+  const drawnFilm = state.phase === 'drawn' && !resting ? player.current : null;
   const control = state.phase === 'video' ? videoFilm : drawnControl;
   const surface =
     state.phase === 'video' ? (
@@ -255,8 +256,9 @@ export default function FilmView({
             alt=""
             className="absolute inset-0 size-full cursor-pointer"
             onPointerDown={(event) => {
+              // it wakes where it was, stopped: a stopped slide's sliders
+              // come back with it
               if (!resting || event.button !== 0) return;
-              wantPlay.current = true;
               setResting(false);
             }}
             src={poster}

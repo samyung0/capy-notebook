@@ -64,6 +64,12 @@ export const MAX_DEPTH = 32;
 export const MAX_LIVE_BYTES = 32 << 10;
 export const MAX_SAMPLES = 10_000;
 export const MAX_RECTANGLES = 1000;
+/** Scene units past which a sample has no value: far off the frame (8 units
+ * tall), and kept well inside the GPU's float range. */
+const FAR = 100;
+/** A graph that jumps more than a frame's height (scene units) between two
+ * samples crosses an asymptote: the line breaks there, not drawn across. */
+const LEAP = 8;
 const MAX_LABEL = 40;
 const MAX_DIGITS = 6;
 const MAX_PART = 2 ** 32 - 1;
@@ -379,8 +385,14 @@ export function liveBuilder(
             const x = x0 + ((x1 - x0) * i) / (n - 1);
             s[0] = x;
             const y = f(s);
-            xy[2 * i] = ax * x + bx * y + cx;
-            xy[2 * i + 1] = ay * x + by * y + cy;
+            place(xy, i, ax * x + bx * y + cx, ay * x + by * y + cy);
+            // an asymptote: the sample further out has no value
+            const dy = xy[2 * i + 1] - xy[2 * i - 1];
+            if (i > 0 && Math.abs(dy) > LEAP) {
+              const out =
+                Math.abs(xy[2 * i + 1]) > Math.abs(xy[2 * i - 1]) ? i : i - 1;
+              xy[2 * out] = Number.NaN;
+            }
           }
           if (!area) return smoothRuns(xy, n);
           // down to y = 0 and back: sample i's x on the axis
@@ -408,8 +420,7 @@ export function liveBuilder(
             s[0] = t0 + ((t1 - t0) * i) / (n - 1);
             const x = fx(s);
             const y = fy(s);
-            xy[2 * i] = ax * x + bx * y + cx;
-            xy[2 * i + 1] = ay * x + by * y + cy;
+            place(xy, i, ax * x + bx * y + cx, ay * x + by * y + cy);
           }
           return smoothRuns(xy, n);
         },
@@ -436,7 +447,11 @@ export function liveBuilder(
             const right = left + w;
             s[0] = x0 + (i + offset) * w;
             const value = f(s);
-            const h = Number.isFinite(value) ? value : 0;
+            // kept on the frame's scale: FAR scene units at most
+            const reach = FAR / Math.max(1e-9, Math.hypot(bx, by));
+            const h = Number.isFinite(value)
+              ? Math.max(-reach, Math.min(reach, value))
+              : 0;
             // corners on the axis, left and right; (ux, uy) up to f
             const lx = ax * left + cx;
             const ly = ay * left + cy;
@@ -456,6 +471,13 @@ export function liveBuilder(
       };
     }
   }
+}
+
+/** Sample `i` at scene (X, Y), or no value (NaN) past FAR. */
+function place(xy: Float64Array, i: number, X: number, Y: number) {
+  const near = Math.abs(X) <= FAR && Math.abs(Y) <= FAR;
+  xy[2 * i] = near ? X : Number.NaN;
+  xy[2 * i + 1] = near ? Y : Number.NaN;
 }
 
 const finite = (xy: Float64Array, i: number) =>

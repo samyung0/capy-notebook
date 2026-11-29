@@ -127,7 +127,27 @@ describe('live film objects', () => {
       },
       [2]
     );
-    expect([...p.subpaths]).toEqual([0, 99, 0, 0, 99, 198, 0, 0]);
+    // two pieces, neither drawn across x = 0 (samples far off the frame go)
+    expect(p.subpaths.length).toBe(8);
+    // x = 0 is scene X = 1 through MAP
+    expect(p.points[12 * (p.subpaths[1] - 1) + 9]).toBeLessThan(1);
+    expect(p.points[12 * p.subpaths[4]]).toBeGreaterThan(1);
+  });
+
+  it('breaks a graph that leaps across an asymptote between samples', () => {
+    // tan x on [-3, 3]: finite at every sample, crossing pi/2 and -pi/2
+    const p = path(
+      {
+        kind: 'graph',
+        map: MAP,
+        object: 1,
+        samples: 600,
+        x: [-3, 3],
+        y: ['tan', 'x'],
+      },
+      [2]
+    );
+    expect(p.subpaths.length).toBe(12);
   });
 
   it('draws a parametric curve', () => {

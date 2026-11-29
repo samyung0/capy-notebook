@@ -16,6 +16,7 @@ import {
   type LiveObject,
   liveBuilder,
   type Slider,
+  type Tree,
 } from './live';
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -110,6 +111,27 @@ function onLine(line: readonly (readonly number[])[], p: Xy) {
   return best;
 }
 
+/** A live object's trees. */
+function trees(object: LiveObject): Tree[] {
+  switch (object.kind) {
+    case 'point':
+      return object.at;
+    case 'curve':
+      return object.xy;
+    case 'riemann':
+      return [object.n, object.y];
+    default:
+      return [object.y];
+  }
+}
+
+/** Adds the names `tree` reads to `into`. */
+function read(tree: Tree, into: Set<string>) {
+  if (typeof tree === 'string') into.add(tree);
+  else if (Array.isArray(tree))
+    for (const arg of tree.slice(1)) read(arg, into);
+}
+
 /** Whether its viewer may hold a tagged object (move, turn, scale it or step
  * its values), not only see it drawn again from a slider. */
 const holdable = (o: FilmObject) =>
@@ -150,9 +172,21 @@ export class DrawnPlayer implements FilmControl {
   version = 0;
   /** The values its viewer may set, and the objects drawn again from them. */
   sliders: readonly Slider[] = [];
-  private live: { build: LiveBuild; object: LiveObject }[] = [];
+  private live: {
+    build: LiveBuild;
+    object: LiveObject;
+    /** The sliders it reads, by index. */
+    reads: Set<number>;
+  }[] = [];
   /** The sliders' values the viewer set; none: the film's own. */
   private values: number[] | null = null;
+  /** Sliders moved since the live objects were last drawn, drawn on the next
+   * frame (input events come faster than frames). */
+  private readonly moving = new Set<number>();
+  private liveFrame = 0;
+  /** Live objects drawn again since the film last let go (their `hide`
+   * parts hidden). */
+  private readonly redrawn = new Set<LiveObject>();
   /** The tagged object the keyboard holds (Tab picks it). */
   selected: number | undefined;
   private touchAction = '';
@@ -354,10 +388,17 @@ export class DrawnPlayer implements FilmControl {
   /** The film's sliders and its live objects (cmv.ts checked them). */
   setLive(sliders: readonly Slider[], live: readonly LiveObject[]) {
     this.sliders = sliders;
-    this.live = live.map((object) => ({
-      build: liveBuilder(object, sliders),
-      object,
-    }));
+    this.live = live.map((object) => {
+      const names = new Set<string>();
+      for (const tree of trees(object)) read(tree, names);
+      return {
+        build: liveBuilder(object, sliders),
+        object,
+        reads: new Set(
+          sliders.flatMap((s, k) => (names.has(s.name) ? [k] : []))
+        ),
+      };
+    });
   }
 
   /** The sliders' values shown: the viewer's, or the film's own. */
@@ -365,19 +406,28 @@ export class DrawnPlayer implements FilmControl {
     return this.values ?? this.sliders.map((s) => s.value);
   }
 
-  /** Sets slider `index` to `value`: the film pauses and every live object is
-   * drawn again for the sliders' values (a point moved by a pose, any other
-   * object's part replaced by its new path). */
+  /** Sets slider `index` to `value`: the film pauses and, on the next frame,
+   * every live object reading a moved slider is drawn again for the sliders'
+   * values (a point moved by a pose, any other object's part replaced by its
+   * new path, its `hide` parts hidden). */
   slide(index: number, value: number) {
     if (this.failed) return;
-    const first = this.values === null;
     const values = [...this.sliderValues];
     values[index] = value;
     this.hold();
     this.values = values;
+    this.moving.add(index);
+    this.liveFrame ||= requestAnimationFrame(() => this.redraw());
+    this.onChange();
+  }
+
+  private redraw() {
+    this.liveFrame = 0;
+    const values = this.values;
+    if (this.failed || !values) return;
     const own = this.sliders.map((s) => s.value);
-    for (const { build, object } of this.live) {
-      const part = object.part ?? 0;
+    for (const { build, object, reads } of this.live) {
+      if (![...reads].some((k) => this.moving.has(k))) continue;
       if (build.kind === 'point') {
         const at = build.at(values);
         const from = build.at(own);
@@ -393,11 +443,18 @@ export class DrawnPlayer implements FilmControl {
       }
       const path = build.path(values);
       if (!path) continue;
-      this.player.livePath(object.object, part, path.points, path.subpaths);
-      if (first)
-        for (const hidden of object.hide ?? [])
-          this.player.liveHide(object.object, hidden, true);
+      this.player.livePath(
+        object.object,
+        object.part ?? 0,
+        path.points,
+        path.subpaths
+      );
+      if (this.redrawn.has(object)) continue;
+      this.redrawn.add(object);
+      for (const part of object.hide ?? [])
+        this.player.liveHide(object.object, part, true);
     }
+    this.moving.clear();
     this.after();
     this.onChange();
   }
@@ -595,6 +652,10 @@ export class DrawnPlayer implements FilmControl {
     cancelAnimationFrame(this.flick);
     if (!this.moved) return;
     this.values = null;
+    cancelAnimationFrame(this.liveFrame);
+    this.liveFrame = 0;
+    this.moving.clear();
+    this.redrawn.clear();
     this.poses.clear();
     this.stops.clear();
     this.view = [0, 0, 1];
@@ -619,6 +680,7 @@ export class DrawnPlayer implements FilmControl {
     clearTimeout(this.timer);
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.flick);
+    cancelAnimationFrame(this.liveFrame);
     this.player.pause();
     const { time } = this.player;
     this.player.free();

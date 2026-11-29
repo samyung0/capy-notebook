@@ -177,11 +177,22 @@ On the page (Epo 2026-11-29 picked B of `artifacts/2026-11-29-film-slider-mocks.
 once the film has stopped at the end of a slide (or of a film without
 slides), that slide's sliders show in a dark panel over the film's
 bottom-left corner, one row each (label, range, value at `digits`), with a
-chevron that folds it to a "Show sliders" button. Dragging one
-(`DrawnPlayer.slide`) pauses the film and draws every live object again for
-the sliders' values: a point is posed by the difference between its place at
-the value and at the film's own, any other kind's part gets its new path
-(`livePath`) and, the first time, its `hide` parts are hidden. Play, a seek,
+chevron that folds it to a "Show sliders" button; on a narrow film (a phone)
+it starts folded, and it scrolls past the film's height. A slider without a
+`section` shows on the last slide, the one frame its `value` describes.
+Captions move to the top while it shows. A value is kept at its `digits`
+(what shows is what is drawn); arrows step a hundredth of the range, Page
+keys a tenth, Home and End its ends. Dragging one (`DrawnPlayer.slide`)
+pauses the film and, on the next frame (input comes faster than frames),
+draws again every live object that reads a moved slider: a point is posed by
+the difference between its place at the value and at the film's own, any
+other kind's part gets its new path (`livePath`) and, the first time it is
+drawn, its `hide` parts are hidden. A sample past 100 scene units has no
+value (far off the frame, kept inside the GPU's floats), and a graph that
+leaps more than a frame's height (8 units) between samples breaks there, so
+an asymptote isn't drawn across; a Riemann rectangle is kept to 100 units. A
+resting film shows no panel; a click on its picture wakes it where it was,
+stopped. Play, a seek,
 Next or Reset lets go (the engine's `reset()` drops live paths and hides), so
 the film's own drawing shows again; a film with a slider set never rests.
 The mock workspace's "Slide a (live).cmv" (Biology 101) is the exporter's

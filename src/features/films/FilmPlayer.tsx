@@ -14,6 +14,7 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import type { Chapter, FilmControl } from './control';
 import type { DrawnPlayer } from './drawnPlayer';
+import type { Slider } from './live';
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 /** The progress line and the bar under the film, px. */
@@ -24,8 +25,6 @@ const SIDE = 280;
 const WIDE = 860;
 /** Up to this film width the bar is narrow: tighter buttons, full screen in ⋮. */
 const NARROW = 520;
-/** The task row under the bar (a target's Check), px. */
-const TASK = 44;
 
 /** How the player takes its container: the file viewer's (as large as the
  * pane holds, at the top), a note's film block (its full width) or a canvas card (fitted
@@ -39,6 +38,26 @@ const clock = (t: number) =>
  * before the first, the first). */
 const slideAt = (chapters: Chapter[], t: number) =>
   chapters.reduce((at, c, k) => (t >= c.start ? k : at), 0);
+
+/** A slider's value as it shows: at its `digits`, inside its range, so the
+ * value read is the value drawn from. */
+const settle = (s: Slider, v: number) =>
+  Math.min(s.max, Math.max(s.min, Number(v.toFixed(s.digits))));
+
+/** A slider's keys, as a range input's: arrows a hundredth of the range (at
+ * least one shown digit), Page keys a tenth, Home and End its ends. */
+const SLIDER_KEYS: Record<string, (s: Slider, at: number) => number> = {
+  ArrowDown: (s, at) => at - nudge(s, 100),
+  ArrowLeft: (s, at) => at - nudge(s, 100),
+  ArrowRight: (s, at) => at + nudge(s, 100),
+  ArrowUp: (s, at) => at + nudge(s, 100),
+  End: (s) => s.max,
+  Home: (s) => s.min,
+  PageDown: (s, at) => at - nudge(s, 10),
+  PageUp: (s, at) => at + nudge(s, 10),
+};
+const nudge = (s: Slider, parts: number) =>
+  Math.max(10 ** -s.digits, (s.max - s.min) / parts);
 
 /** How near a slide's end (seconds) counts as at it: a drawn film holds on
  * the slide's last frame, a frame before its end. */
@@ -83,7 +102,9 @@ export function FilmPlayer({
   const [full, setFull] = useState(false);
   const [listHidden, setListHidden] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
-  const [slidersOpen, setSlidersOpen] = useState(true);
+  // the sliders' panel, open or folded; untouched, open unless the film is
+  // narrow (a phone), where it would cover most of the film
+  const [slidersOpen, setSlidersOpen] = useState<boolean>();
   // the last Check of a target, until the film moves on
   const [verdict, setVerdict] = useState<{
     distance: number;
@@ -200,8 +221,7 @@ export function FilmPlayer({
   const canWide = steps && fit !== 'width' && availW >= WIDE;
   const wide = canWide && !listHidden;
   let filmW = availW - (wide ? SIDE : 0);
-  if (fit !== 'width' || full)
-    filmW = Math.min(filmW, (availH - BAR - (task ? TASK : 0)) * aspect);
+  if (fit !== 'width' || full) filmW = Math.min(filmW, (availH - BAR) * aspect);
   filmW = Math.max(0, Math.floor(filmW));
   const narrow = filmW <= NARROW;
   const x =
@@ -275,7 +295,9 @@ export function FilmPlayer({
   const values = drawn?.sliderValues ?? [];
   const sliders = atEnd
     ? (drawn?.sliders ?? []).flatMap((s, k) =>
-        s.section === undefined || s.section === i ? [{ k, s }] : []
+        // one without a section is the film's last slide's, the one frame
+        // its value describes
+        (s.section ?? last) === i ? [{ k, s }] : []
       )
     : [];
   const caption = captionsOn
@@ -369,16 +391,21 @@ export function FilmPlayer({
             {shown.find((o) => o.id === drawn?.selected)?.label}
           </span>
           {sliders.length > 0 &&
-            (slidersOpen ? (
+            ((slidersOpen ?? !narrow) ? (
               <div
                 className={cn(
-                  'absolute bottom-3 left-3 grid w-[min(320px,48%)] grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2.5 rounded-md bg-black/78 py-1 pr-1 pl-3 text-white',
+                  'absolute bottom-3 left-3 grid max-h-[calc(100%-1.5rem)] w-[min(320px,48%)] grid-cols-[auto_minmax(4rem,1fr)_auto_auto] items-center gap-x-2.5 overflow-y-auto rounded-md bg-black/78 py-1 pr-1 pl-3 text-white',
                   narrow && 'bottom-2 left-2 w-[62%] gap-x-2 pl-2.5'
                 )}
               >
                 {sliders.map(({ k, s }, row) => (
                   <label className="contents" key={s.name}>
-                    <span className="max-w-24 truncate font-semibold">
+                    <span
+                      className={cn(
+                        'max-w-24 truncate font-semibold',
+                        narrow && 'max-w-14'
+                      )}
+                    >
                       {s.label}
                     </span>
                     <input
@@ -386,10 +413,18 @@ export function FilmPlayer({
                       max={s.max}
                       min={s.min}
                       onChange={(event) => {
-                        drawn?.slide(k, Number(event.target.value));
+                        drawn?.slide(k, settle(s, Number(event.target.value)));
                         refresh();
                       }}
-                      step={10 ** -s.digits}
+                      onKeyDown={(event) => {
+                        const at = values[k] ?? s.value;
+                        const next = SLIDER_KEYS[event.key]?.(s, at);
+                        if (next === undefined) return;
+                        event.preventDefault();
+                        drawn?.slide(k, settle(s, next));
+                        refresh();
+                      }}
+                      step="any"
                       type="range"
                       value={values[k] ?? s.value}
                     />
@@ -428,7 +463,9 @@ export function FilmPlayer({
             <span
               className={cn(
                 'pointer-events-none absolute bottom-3.5 left-1/2 max-w-[86%] -translate-x-1/2 rounded-sm bg-black/72 px-2.5 py-1.25 text-center font-semibold text-[0.95rem] text-white leading-snug',
-                narrow && 'bottom-2 text-[0.8rem]'
+                narrow && 'bottom-2 text-[0.8rem]',
+                // the sliders' panel holds the bottom: captions go on top
+                sliders.length > 0 && 'top-3 bottom-auto'
               )}
             >
               {caption.title}
