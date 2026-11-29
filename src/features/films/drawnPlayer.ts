@@ -11,6 +11,13 @@
  */
 import type { FilmControl } from './control';
 import type { Engine, EnginePlayer, FilmObject } from './engine';
+import {
+  type LiveBuild,
+  type LiveObject,
+  liveBuilder,
+  type Slider,
+  type Tree,
+} from './live';
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -104,6 +111,32 @@ function onLine(line: readonly (readonly number[])[], p: Xy) {
   return best;
 }
 
+/** A live object's trees. */
+function trees(object: LiveObject): Tree[] {
+  switch (object.kind) {
+    case 'point':
+      return object.at;
+    case 'curve':
+      return object.xy;
+    case 'riemann':
+      return [object.n, object.y];
+    default:
+      return [object.y];
+  }
+}
+
+/** Adds the names `tree` reads to `into`. */
+function read(tree: Tree, into: Set<string>) {
+  if (typeof tree === 'string') into.add(tree);
+  else if (Array.isArray(tree))
+    for (const arg of tree.slice(1)) read(arg, into);
+}
+
+/** Whether its viewer may hold a tagged object (move, turn, scale it or step
+ * its values), not only see it drawn again from a slider. */
+const holdable = (o: FilmObject) =>
+  o.move || o.rotate || o.scale || o.handles !== undefined;
+
 /** A tagged object in the frame shown, with its box in CSS pixels. */
 export interface ShownObject extends FilmObject {
   box: [number, number, number, number];
@@ -137,6 +170,23 @@ export class DrawnPlayer implements FilmControl {
   /** Goes up whenever anything is posed, stepped, turned or let go: a Check
    * holds for the version it was made at. */
   version = 0;
+  /** The values its viewer may set, and the objects drawn again from them. */
+  sliders: readonly Slider[] = [];
+  private live: {
+    build: LiveBuild;
+    object: LiveObject;
+    /** The sliders it reads, by index. */
+    reads: Set<number>;
+  }[] = [];
+  /** The sliders' values the viewer set; none: the film's own. */
+  private values: number[] | null = null;
+  /** Sliders moved since the live objects were last drawn, drawn on the next
+   * frame (input events come faster than frames). */
+  private readonly moving = new Set<number>();
+  private liveFrame = 0;
+  /** Live objects drawn again since the film last let go (their `hide`
+   * parts hidden). */
+  private readonly redrawn = new Set<LiveObject>();
   /** The tagged object the keyboard holds (Tab picks it). */
   selected: number | undefined;
   private touchAction = '';
@@ -285,9 +335,10 @@ export class DrawnPlayer implements FilmControl {
     return !(a && b) || near(a, b) > 0.5;
   }
 
-  /** Whether the viewer has moved anything, or turned the view. */
+  /** Whether the viewer has moved anything, turned the view or set a slider. */
   get moved() {
     return (
+      this.values !== null ||
       this.poses.size > 0 ||
       this.stops.size > 0 ||
       this.view.some((v, i) => v !== (i === 2 ? 1 : 0)) ||
@@ -315,7 +366,8 @@ export class DrawnPlayer implements FilmControl {
           },
         ];
       }
-      if (object.follows !== undefined) return []; // its leader is the one held
+      // its leader is the one held; a live object is only drawn again
+      if (object.follows !== undefined || !holdable(object)) return [];
       const b = this.player.bounds(object.id);
       return b
         ? [
@@ -331,6 +383,80 @@ export class DrawnPlayer implements FilmControl {
           ]
         : [];
     });
+  }
+
+  /** The film's sliders and its live objects (cmv.ts checked them). */
+  setLive(sliders: readonly Slider[], live: readonly LiveObject[]) {
+    this.sliders = sliders;
+    this.live = live.map((object) => {
+      const names = new Set<string>();
+      for (const tree of trees(object)) read(tree, names);
+      return {
+        build: liveBuilder(object, sliders),
+        object,
+        reads: new Set(
+          sliders.flatMap((s, k) => (names.has(s.name) ? [k] : []))
+        ),
+      };
+    });
+  }
+
+  /** The sliders' values shown: the viewer's, or the film's own. */
+  get sliderValues(): readonly number[] {
+    return this.values ?? this.sliders.map((s) => s.value);
+  }
+
+  /** Sets slider `index` to `value`: the film pauses and, on the next frame,
+   * every live object reading a moved slider is drawn again for the sliders'
+   * values (a point moved by a pose, any other object's part replaced by its
+   * new path, its `hide` parts hidden). */
+  slide(index: number, value: number) {
+    if (this.failed) return;
+    const values = [...this.sliderValues];
+    values[index] = value;
+    this.hold();
+    this.values = values;
+    this.moving.add(index);
+    this.liveFrame ||= requestAnimationFrame(() => this.redraw());
+    this.onChange();
+  }
+
+  private redraw() {
+    this.liveFrame = 0;
+    const values = this.values;
+    if (this.failed || !values) return;
+    const own = this.sliders.map((s) => s.value);
+    for (const { build, object, reads } of this.live) {
+      if (![...reads].some((k) => this.moving.has(k))) continue;
+      if (build.kind === 'point') {
+        const at = build.at(values);
+        const from = build.at(own);
+        const a = at && this.player.toCanvas(at[0], at[1], 0);
+        const b = from && this.player.toCanvas(from[0], from[1], 0);
+        if (!(a && b)) continue;
+        this.setPose(object.object, {
+          ...STILL,
+          dx: (a[0] ?? 0) - (b[0] ?? 0),
+          dy: (a[1] ?? 0) - (b[1] ?? 0),
+        });
+        continue;
+      }
+      const path = build.path(values);
+      if (!path) continue;
+      this.player.livePath(
+        object.object,
+        object.part ?? 0,
+        path.points,
+        path.subpaths
+      );
+      if (this.redrawn.has(object)) continue;
+      this.redrawn.add(object);
+      for (const part of object.hide ?? [])
+        this.player.liveHide(object.object, part, true);
+    }
+    this.moving.clear();
+    this.after();
+    this.onChange();
   }
 
   /** Puts every object and the view back as the film has them. */
@@ -461,6 +587,14 @@ export class DrawnPlayer implements FilmControl {
     return a && b ? near(a, b) : 10;
   }
 
+  /** The topmost tagged object at (x, y) canvas pixels its viewer may hold:
+   * one tagged only to be drawn again live is part of the picture. */
+  private pick(x: number, y: number): number | undefined {
+    const id = this.player.pick(x, y);
+    const it = this.object(id);
+    return it && holdable(it) ? id : undefined;
+  }
+
   private object(id: number | undefined): FilmObject | undefined {
     return id === undefined
       ? undefined
@@ -517,6 +651,11 @@ export class DrawnPlayer implements FilmControl {
     this.touched = false;
     cancelAnimationFrame(this.flick);
     if (!this.moved) return;
+    this.values = null;
+    cancelAnimationFrame(this.liveFrame);
+    this.liveFrame = 0;
+    this.moving.clear();
+    this.redrawn.clear();
     this.poses.clear();
     this.stops.clear();
     this.view = [0, 0, 1];
@@ -541,6 +680,7 @@ export class DrawnPlayer implements FilmControl {
     clearTimeout(this.timer);
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.flick);
+    cancelAnimationFrame(this.liveFrame);
     this.player.pause();
     const { time } = this.player;
     this.player.free();
@@ -612,7 +752,7 @@ export class DrawnPlayer implements FilmControl {
         drag.kind === 'pose'
           ? drag.id
           : drag.kind === 'click'
-            ? player.pick((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            ? this.pick((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
             : undefined;
       const it = this.object(id);
       const view = id === undefined || !it;
@@ -669,7 +809,7 @@ export class DrawnPlayer implements FilmControl {
         return;
       }
       if (!drag || e.pointerId !== pressed) {
-        const hover = player.pick(x, y) ?? valuesAt(x, y)?.id;
+        const hover = this.pick(x, y) ?? valuesAt(x, y)?.id;
         if (hover !== this.hover) {
           this.hover = hover;
           this.onChange();
@@ -743,7 +883,7 @@ export class DrawnPlayer implements FilmControl {
       canvas.setPointerCapture(e.pointerId);
       const [x, y] = at(e);
       cancelAnimationFrame(this.flick);
-      const id = player.pick(x, y);
+      const id = this.pick(x, y);
       const it = this.object(id);
       const is3d = this.is3d;
       const values = id === undefined ? valuesAt(x, y) : undefined;
@@ -824,7 +964,7 @@ export class DrawnPlayer implements FilmControl {
       'wheel',
       (e) => {
         const [x, y] = at(e);
-        const id = player.pick(x, y);
+        const id = this.pick(x, y);
         const it = this.object(id);
         // pixels, lines (as a window's), pages
         const unit = [1, 20, canvas.clientHeight][e.deltaMode] ?? 1;

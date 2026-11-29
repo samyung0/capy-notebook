@@ -80,6 +80,19 @@ export interface EnginePlayer {
   is3d(): boolean;
   key(key: string, ctrl: boolean, alt: boolean, meta: boolean): boolean;
   leave(): void;
+  /** Hides or shows part `part` of object `id` (a part the live object
+   * doesn't use). */
+  liveHide(id: number, part: number, hidden: boolean): void;
+  /** Replaces part `part` of tagged object `id` with cubic Béziers in scene
+   * units: `points` is x, y, z of 4 control points per cubic; `subpaths` is
+   * [first, end, closed, 0] per subpath (cubic indices). Keeps the record's
+   * paint and draw order. Until `reset()` (live.ts builds both arrays). */
+  livePath(
+    id: number,
+    part: number,
+    points: Float64Array,
+    subpaths: Uint32Array
+  ): number;
   /** The tagged objects drawn in the frame shown. */
   objects(): FilmObject[];
   /** The viewer's turn of a 3D view (radians), on the scene's own camera. */
@@ -103,7 +116,7 @@ export interface EnginePlayer {
   /** Its clock's rate: 1 plays at the film's own speed. */
   rate: number;
   release(): boolean;
-  /** Lets every pose go. */
+  /** Lets every pose and live path go. */
   reset(): void;
   /** Lets the viewer's turn and zoom of a 3D view go. */
   resetView(): void;
@@ -129,7 +142,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.3';
+export const MANIMGX_VERSION = '0.1.1-capy.4';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {

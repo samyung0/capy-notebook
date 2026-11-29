@@ -89,3 +89,44 @@ func TestCheckRefusesBrokenFilms(t *testing.T) {
 		}
 	}
 }
+
+// The vectors Capy's reader also reads (src/features/films/live.test.ts):
+// objects 1–9 exist and the film has 3 slides.
+func TestCheckLiveVectors(t *testing.T) {
+	var vectors []struct {
+		Name    string          `json:"name"`
+		OK      bool            `json:"ok"`
+		Sliders json.RawMessage `json:"sliders"`
+		Live    json.RawMessage `json:"live"`
+	}
+	if err := json.Unmarshal(film(t, "live-vectors.json"), &vectors); err != nil {
+		t.Fatal(err)
+	}
+	objects := map[float64]bool{}
+	for id := range 9 {
+		objects[float64(id+1)] = true
+	}
+	for _, v := range vectors {
+		err := checkLive(v.Sliders, v.Live, objects, 3)
+		var bad *Invalid
+		if v.OK && err != nil {
+			t.Errorf("%s: %v", v.Name, err)
+		} else if !v.OK && !errors.As(err, &bad) {
+			t.Errorf("%s: got %v, want *Invalid", v.Name, err)
+		}
+	}
+}
+
+// A film whose header lists no objects has no live ones.
+func TestCheckRefusesLiveObjectsWithoutObjects(t *testing.T) {
+	video := film(t, "video.cmv")
+	n := binary.LittleEndian.Uint32(video[4:])
+	head := bytes.Replace(video[8:8+n], []byte(`"form":"video"`),
+		[]byte(`"form":"video","live":[{"object":1,"kind":"point","map":[1,0,0,0,1,0],"at":[0,0]}]`), 1)
+	data := binary.LittleEndian.AppendUint32(append([]byte{}, video[:4]...), uint32(len(head)))
+	data = append(append(data, head...), video[8+n:]...)
+	var bad *Invalid
+	if _, err := check(data); !errors.As(err, &bad) || bad.Reason != "live object 0 names an object the film does not have" {
+		t.Fatalf("got %v", err)
+	}
+}

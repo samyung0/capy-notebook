@@ -3714,6 +3714,8 @@
   "film_slides": "Slides",
   "film_show_slides": "Show slides",
   "film_hide_slides": "Hide slides",
+  "film_show_sliders": "Show sliders",
+  "film_hide_sliders": "Hide sliders",
   "film_previous_slide": "Previous slide",
   "film_next": "Next",
   "film_slide_of": "{n} of {count}",

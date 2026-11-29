@@ -23,7 +23,8 @@ type State =
 
 /** A CMV film (a ManimGX scene the user exported, cmv.ts): a video film in
  * the browser's <video>, a drawn film on ManimGX's player, both under Capy's
- * own controls (FilmPlayer). The file viewer centres it at most 48rem wide;
+ * own controls (FilmPlayer). The file viewer gives it as much of the pane as
+ * its proportions allow (Epo 2026-11-29: large before full screen);
  * `embedded` (a note's film block, a canvas card) fills its container's width
  * at the film's proportions, with no frame (Epo 2026-11-27); `contain` (a
  * canvas card) fits it inside its container's box instead. */
@@ -104,9 +105,10 @@ export default function FilmView({
   }, [url]);
 
   const drawn = state.phase === 'drawn';
-  const filmWidth = drawn ? state.meta.width : 0;
+  const meta = drawn ? state.meta : null;
+  const filmWidth = meta?.width ?? 0;
   useEffect(() => {
-    if (!drawn || resting) return;
+    if (!meta || resting) return;
     let cancelled = false;
     let release: (() => void) | undefined;
     loadEngine().then(
@@ -135,6 +137,7 @@ export default function FilmView({
               onToggle: () => toggle.current?.(),
             }
           );
+          player.current.setLive(meta.sliders ?? [], meta.live ?? []);
           player.current.rate = rate.current;
           if (paper.current) player.current.theme = true;
         } catch {
@@ -159,11 +162,10 @@ export default function FilmView({
       player.current = null;
       release?.();
     };
-  }, [drawn, filmWidth, resting, url]);
+  }, [meta, filmWidth, resting, url]);
 
   // a drawn film's controls: its player, or while that isn't up (loading, or
   // resting) where it will be
-  const meta = drawn ? state.meta : null;
   const drawnControl = useMemo((): FilmControl | null => {
     if (!meta) return null;
     const wake = () => setResting(false);
@@ -220,7 +222,8 @@ export default function FilmView({
   if (state.phase === 'loading') return <FileLoading />;
   const { height, width } = state.meta;
   const fit: FilmFit = embedded ? (contain ? 'contain' : 'width') : 'viewer';
-  const drawnFilm = state.phase === 'drawn' ? player.current : null;
+  // none while it rests: its player is gone
+  const drawnFilm = state.phase === 'drawn' && !resting ? player.current : null;
   const control = state.phase === 'video' ? videoFilm : drawnControl;
   const surface =
     state.phase === 'video' ? (
@@ -253,8 +256,9 @@ export default function FilmView({
             alt=""
             className="absolute inset-0 size-full cursor-pointer"
             onPointerDown={(event) => {
+              // it wakes where it was, stopped: a stopped slide's sliders
+              // come back with it
               if (!resting || event.button !== 0) return;
-              wantPlay.current = true;
               setResting(false);
             }}
             src={poster}
@@ -284,8 +288,8 @@ export default function FilmView({
       </div>
     );
   return (
-    // the film at its proportions, at most 48rem wide, at the top so what
-    // shows under it (a task) moves nothing; a phone gives it the whole width
+    // the film as large as the pane holds at its proportions, at the top so
+    // what shows under it (a task) moves nothing; a phone gives it the whole width
     <div className="grid h-full min-h-0 content-start justify-items-center [container-type:size] sm:p-6">
       {film}
     </div>

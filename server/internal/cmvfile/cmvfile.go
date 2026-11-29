@@ -14,7 +14,8 @@
 // alpha) and the H.264 Annex-B units, the first of each a keyframe. A video
 // film's sound (AAC in ADTS frames) may follow the last chunk, where the
 // header's "sound" says; "slides" and "captions" are [start, end, text]
-// rows.
+// rows. "objects" lists a drawn film's tagged objects, which its "live"
+// objects (drawn from its "sliders") name: checked in live.go.
 package cmvfile
 
 import (
@@ -92,6 +93,11 @@ type header struct {
 	} `json:"sound"`
 	Slides   []row `json:"slides"`
 	Captions []row `json:"captions"`
+	Objects  []struct {
+		ID float64 `json:"id"`
+	} `json:"objects"`
+	Sliders json.RawMessage `json:"sliders"`
+	Live    json.RawMessage `json:"live"`
 }
 
 // row is a slide's or a caption's [start, end, text], in seconds.
@@ -249,6 +255,13 @@ func (h *header) check() error {
 	}
 	if !inOrder(h.Slides) {
 		return invalid("the slides overlap or are out of order")
+	}
+	objects := map[float64]bool{}
+	for _, o := range h.Objects {
+		objects[o.ID] = true
+	}
+	if err := checkLive(h.Sliders, h.Live, objects, len(h.Slides)); err != nil {
+		return err
 	}
 	if len(h.Tracks) > MaxTracks {
 		return invalid("too many tracks")
