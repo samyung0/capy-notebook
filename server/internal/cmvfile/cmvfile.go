@@ -14,7 +14,8 @@
 // alpha) and the H.264 Annex-B units, the first of each a keyframe. A video
 // film's sound (AAC in ADTS frames) may follow the last chunk, where the
 // header's "sound" says; "slides" and "captions" are [start, end, text]
-// rows. A drawn film's "sliders" and "live" objects are checked in live.go.
+// rows. "objects" lists a drawn film's tagged objects, which its "live"
+// objects (drawn from its "sliders") name: checked in live.go.
 package cmvfile
 
 import (
@@ -90,10 +91,13 @@ type header struct {
 		Offset int64  `json:"offset"`
 		Bytes  int64  `json:"bytes"`
 	} `json:"sound"`
-	Slides   []row           `json:"slides"`
-	Captions []row           `json:"captions"`
-	Sliders  json.RawMessage `json:"sliders"`
-	Live     json.RawMessage `json:"live"`
+	Slides   []row `json:"slides"`
+	Captions []row `json:"captions"`
+	Objects  []struct {
+		ID float64 `json:"id"`
+	} `json:"objects"`
+	Sliders json.RawMessage `json:"sliders"`
+	Live    json.RawMessage `json:"live"`
 }
 
 // row is a slide's or a caption's [start, end, text], in seconds.
@@ -252,10 +256,9 @@ func (h *header) check() error {
 	if !inOrder(h.Slides) {
 		return invalid("the slides overlap or are out of order")
 	}
-	// only a drawn film has objects for live ones to draw
-	objects := func(float64) bool { return false }
-	if h.Form == "drawn" {
-		objects = isObjectID
+	objects := map[float64]bool{}
+	for _, o := range h.Objects {
+		objects[o.ID] = true
 	}
 	if err := checkLive(h.Sliders, h.Live, objects, len(h.Slides)); err != nil {
 		return err

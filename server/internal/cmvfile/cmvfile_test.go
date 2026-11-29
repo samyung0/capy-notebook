@@ -102,7 +102,10 @@ func TestCheckLiveVectors(t *testing.T) {
 	if err := json.Unmarshal(film(t, "live-vectors.json"), &vectors); err != nil {
 		t.Fatal(err)
 	}
-	objects := func(id float64) bool { return id >= 1 && id <= 9 }
+	objects := map[float64]bool{}
+	for id := range 9 {
+		objects[float64(id+1)] = true
+	}
 	for _, v := range vectors {
 		err := checkLive(v.Sliders, v.Live, objects, 3)
 		var bad *Invalid
@@ -114,8 +117,8 @@ func TestCheckLiveVectors(t *testing.T) {
 	}
 }
 
-// A video film has no objects, so no live ones.
-func TestCheckRefusesLiveObjectsOnAVideoFilm(t *testing.T) {
+// A film whose header lists no objects has no live ones.
+func TestCheckRefusesLiveObjectsWithoutObjects(t *testing.T) {
 	video := film(t, "video.cmv")
 	n := binary.LittleEndian.Uint32(video[4:])
 	head := bytes.Replace(video[8:8+n], []byte(`"form":"video"`),

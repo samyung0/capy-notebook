@@ -24,7 +24,8 @@ Epo 2026-11-27. A note holds a film as a void `film` block `{id, fileId}`
 films); a workspace canvas as a film card (Misc › From the workspace › Film).
 Both are live links to the file, not copies, and play it in place
 (`FilmEmbed`: `FilmView` `embedded` at the column's width, `contain` inside a
-card; the file viewer keeps its 48rem cap), loaded only while on screen and let
+card; the file viewer gives it as much of the pane as its proportions allow,
+Epo 2026-11-29), loaded only while on screen and let
 go 3 s after leaving it (a drawn film's player holds hundreds of MB); scrolled
 back, it opens where it was, paused (`resumeAt` in `FilmView`). The
 reader's own access decides: a film they can't read, or one in the Trash,
@@ -39,8 +40,8 @@ note's clone keeps the link. The agent writes no film. Details:
 
 The exporter's `manimgx/src/cmv_manimgx/cmv.py` describes the format. In short:
 `CMV0`, the header (JSON: `cmv` 1, `form`, size, fps, frames, chunks, tracks;
-a drawn film also its quantization steps and `engine` {`manimgx`, version,
-take 1}; either form may have `slides`, its sections if it has several, and
+a drawn film also its quantization steps, `engine` {`manimgx`, version,
+take 1} and, with tagged objects, `objects`; either form may have `slides`, its sections if it has several, and
 `captions`, both [start, end, text] rows; a video film may have `sound`),
 an index of one-second chunks, then the chunks, then a video film's sound
 (AAC in ADTS frames, where `sound` {offset, bytes} says). A chunk holds a
@@ -135,9 +136,12 @@ y = f(x), a parametric curve, the area under a graph and Riemann rectangles.
   is every live object at `value`), `digits` 0–6, and optionally `section`,
   the slide it is shown on (an index into `slides`; a film without slides
   has none).
-- **`live`**, at most 64: `object` (an id the exporter's `interactive` gave),
-  `part` (which of its records, default 0; an (object, part) at most once),
-  `map` (`[ax, bx, cx, ay, by, cy]`: math → scene units) and a `kind`:
+- **`live`**, at most 64: `object` (one of the ids in the header's
+  `objects`, the film's tagged objects), `part` (which of its records,
+  default 0; an (object, part) at most once), optionally `hide` (up to 1,000
+  other parts of the object, unique, that Capy hides with `liveHide` while
+  the live path shows: a Riemann group's other rectangles, as the path draws
+  them all), `map` (`[ax, bx, cx, ay, by, cy]`: math → scene units) and a `kind`:
   `point` (`at`: two trees in the sliders), `graph` and `area` (`y` in x,
   an `x` range, `samples` 2–10,000), `curve` (`xy` in t, a `t` range,
   `samples`) or `riemann` (`n` in the sliders, floored and kept to 1–1,000;
@@ -147,14 +151,13 @@ y = f(x), a parametric curve, the area under a graph and Riemann rectangles.
   `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
   tanh, exp, ln, log base 10, sqrt, abs, floor, ceil, pow, min, max) plus
   `sign` and `atan2`, one or two arguments as each takes (not the rows'
-  `root`, `cot`, `sec`, `csc`). At most 512 nodes and 32 deep (a lone leaf is
-  1 deep), and `sliders` and `live` together at most 32 KiB as compact JSON.
+  `root`, `cot`, `sec`, `csc`). At most 512 nodes (every array, number and
+  name) and 32 deep (a lone leaf is 1 deep), and `sliders` and `live` together at most 32 KiB as compact JSON.
   Fields a kind doesn't read are let be.
 
-The header doesn't list a film's objects (they come in its chunks' notes),
-so the server and the reader check an `object` against the ids the exporter
-gives (1–65,535), and a video film, which has no objects, may have no live
-ones. The server refuses a film that breaks any rule (`cmvfile/live.go`, an
+The header's `objects` (`[{id, label, move, rotate, scale, …}]`, as the
+exporter's notes list them) gives the ids a live object may name; a film
+without it (a video film) may have no live ones. The server refuses a film that breaks any rule (`cmvfile/live.go`, an
 `*Invalid`); Capy's reader fails it (`checkLive` in `films/live.ts`). Both read
 `server/internal/cmvfile/testdata/live-vectors.json` (objects 1–9, three
 slides), one vector per line (Biome leaves the file alone), so the two agree.

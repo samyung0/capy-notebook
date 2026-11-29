@@ -23,6 +23,7 @@ const A: Slider = {
 /** X = 2x + 1, Y = 3y − 1. */
 const MAP: LiveMap = [2, 0, 1, 0, 3, -1];
 const AY: Tree = ['*', 'a', ['sin', 'x']];
+const NINE = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
 function path(object: LiveObject, values: number[]): LivePath {
   const build = liveBuilder(object, [A]);
@@ -45,18 +46,25 @@ describe('live film objects', () => {
     // objects 1–9 exist and the film has 3 slides, as in cmvfile_test.go
     const verdicts = vectors.map(({ live, name, sliders }) => [
       name,
-      checkLive(sliders, live, (id) => id >= 1 && id <= 9, 3) === undefined,
+      checkLive(sliders, live, NINE, 3) === undefined,
     ]);
     expect(verdicts).toEqual(vectors.map(({ name, ok }) => [name, ok]));
   });
 
-  it('fails a film whose live objects are broken', () => {
+  it("fails a film whose live object isn't one of its objects", () => {
     const bytes = readFileSync('server/internal/cmvfile/testdata/drawn.cmv');
     const n = bytes.readUInt32LE(4);
     const header = JSON.parse(bytes.subarray(8, 8 + n).toString());
     const withLive = (live: unknown) => {
       const head = Buffer.from(
-        JSON.stringify({ ...header, live, sliders: [A] })
+        JSON.stringify({
+          ...header,
+          live,
+          objects: [
+            { id: 1, label: 'y', move: false, rotate: false, scale: false },
+          ],
+          sliders: [A],
+        })
       );
       const size = Buffer.alloc(4);
       size.writeUInt32LE(head.length);
@@ -68,7 +76,7 @@ describe('live film objects', () => {
     expect(
       readFilm(withLive([{ ...graph, object: 1 }])).meta.live
     ).toHaveLength(1);
-    expect(() => readFilm(withLive([{ ...graph, object: 0 }]))).toThrow(
+    expect(() => readFilm(withLive([{ ...graph, object: 2 }]))).toThrow(
       'live objects are broken'
     );
   });

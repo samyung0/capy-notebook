@@ -16,12 +16,12 @@ import (
 )
 
 const (
-	MaxSliders  = 8
-	MaxLive     = 64
-	MaxNodes    = 512
-	MaxDepth    = 32
-	MaxSamples  = 10000
-	MaxObjectID = 65535 // the exporter's interactive ids are 1, 2, …
+	MaxSliders = 8
+	MaxLive    = 64
+	MaxNodes   = 512 // every array, number and name
+	MaxDepth   = 32  // a lone leaf is 1 deep
+	MaxSamples = 10000
+	MaxHide    = 1000
 	// MaxLiveBytes bounds "sliders" and "live" together, as compact JSON.
 	MaxLiveBytes = 32 << 10
 
@@ -43,11 +43,6 @@ var (
 	constants = map[string]bool{"pi": true, "e": true}
 	rules     = map[string]bool{"left": true, "right": true, "mid": true}
 )
-
-// isObjectID is whether id is one the exporter could have tagged. The header
-// doesn't list a film's objects (they come in its chunks' notes, which the
-// check doesn't inflate), so live objects are checked against this.
-func isObjectID(id float64) bool { return isInteger(id, 1, MaxObjectID) }
 
 func reserved(name string) bool {
 	_, op := arity[name]
@@ -83,9 +78,9 @@ func jsonBytes(v any) (int, error) {
 }
 
 // checkLive refuses sliders and live objects that break the format. Absent
-// fields are empty lists; hasObject says which object ids the film has, and
-// slides how many slides it has.
-func checkLive(rawSliders, rawLive json.RawMessage, hasObject func(float64) bool, slides int) error {
+// fields are empty lists; objects are the ids of the film's tagged objects
+// (the header's "objects"), and slides how many slides it has.
+func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, slides int) error {
 	var sliders, live any
 	if len(rawSliders) == 0 {
 		rawSliders = json.RawMessage("[]")
@@ -131,8 +126,8 @@ func checkLive(rawSliders, rawLive json.RawMessage, hasObject func(float64) bool
 		if err != nil {
 			return invalid("live object %d %s", i, err)
 		}
-		object := fields["object"]
-		if !isInteger(object, 1, MaxObjectID) || !hasObject(object.(float64)) {
+		object, ok := fields["object"].(float64)
+		if !ok || !objects[object] {
 			return invalid("live object %d names an object the film does not have", i)
 		}
 		part, given := fields["part"]
@@ -141,13 +136,32 @@ func checkLive(rawSliders, rawLive json.RawMessage, hasObject func(float64) bool
 		} else if !isInteger(part, 0, maxPart) {
 			return invalid("live object %d has a part that is not a record index", i)
 		}
-		key := [2]float64{object.(float64), part.(float64)}
+		if hide, given := fields["hide"]; given && !hides(hide, part.(float64)) {
+			return invalid("live object %d hides parts that are not up to %d other record indexes", i, MaxHide)
+		}
+		key := [2]float64{object, part.(float64)}
 		if parts[key] {
 			return invalid("two live objects draw %v:%v", key[0], key[1])
 		}
 		parts[key] = true
 	}
 	return nil
+}
+
+// hides is whether v is up to MaxHide unique record indexes other than part.
+func hides(v any, part float64) bool {
+	list, ok := v.([]any)
+	if !ok || len(list) > MaxHide {
+		return false
+	}
+	seen := map[float64]bool{}
+	for _, h := range list {
+		if !isInteger(h, 0, maxPart) || h.(float64) == part || seen[h.(float64)] {
+			return false
+		}
+		seen[h.(float64)] = true
+	}
+	return true
 }
 
 func checkSlider(v any, slides int) (string, error) {

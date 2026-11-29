@@ -36,6 +36,9 @@ export type RiemannRule = 'left' | 'mid' | 'right';
 export type LiveObject = {
   map: LiveMap;
   object: number;
+  /** Other parts of the object hidden while the live path shows (a Riemann
+   * group's other rectangles: the path draws them all). */
+  hide?: number[];
   /** Which of the object's records; absent: 0. */
   part?: number;
 } & (
@@ -64,8 +67,7 @@ export const MAX_RECTANGLES = 1000;
 const MAX_LABEL = 40;
 const MAX_DIGITS = 6;
 const MAX_PART = 2 ** 32 - 1;
-/** Object ids the exporter gives (`interactive`: 1, 2, …, at most 65535). */
-const MAX_OBJECT = 65_535;
+const MAX_HIDE = 1000;
 
 const ONE_ARG = [
   'sin',
@@ -140,12 +142,6 @@ const isRange = (v: unknown): v is Range =>
 
 const encoder = new TextEncoder();
 const jsonBytes = (v: unknown) => encoder.encode(JSON.stringify(v)).length;
-
-/** Whether `id` is an id the exporter could have tagged: the header doesn't
- * list a film's objects (they come in its chunks' notes), so the reader and
- * the server check the ids against this. */
-export const isObjectId = (id: number) =>
-  Number.isInteger(id) && id >= 1 && id <= MAX_OBJECT;
 
 /** Why `tree` isn't a tree over `names` (and the constants), if it isn't. */
 function checkTree(tree: unknown, names: readonly string[]) {
@@ -236,12 +232,12 @@ function checkObject(o: unknown, sliders: readonly string[]) {
 }
 
 /** Why a film's `sliders` and `live` break the format, if they do.
- * `hasObject` says which object ids the film has (`isObjectId` where they
- * aren't known), `slides` how many slides it has. */
+ * `objects` are the ids of the film's tagged objects (the header's
+ * `objects`), `slides` how many slides it has. */
 export function checkLive(
   sliders: unknown,
   live: unknown,
-  hasObject: (id: number) => boolean,
+  objects: ReadonlySet<number>,
   slides: number
 ): string | undefined {
   if (!Array.isArray(sliders) || !Array.isArray(live))
@@ -262,12 +258,22 @@ export function checkLive(
   for (const [i, o] of live.entries()) {
     const error = checkObject(o, names);
     if (error) return `live object ${i} ${error}`;
-    const { object, part } = o as Fields;
-    if (!(isInteger(object, 1, MAX_OBJECT) && hasObject(object)))
+    const { hide, object, part = 0 } = o as Fields;
+    if (typeof object !== 'number' || !objects.has(object))
       return `live object ${i} names an object the film does not have`;
-    if (part !== undefined && !isInteger(part, 0, MAX_PART))
+    if (!isInteger(part, 0, MAX_PART))
       return `live object ${i} has a part that is not a record index`;
-    const key = `${object}:${part ?? 0}`;
+    if (
+      hide !== undefined &&
+      !(
+        Array.isArray(hide) &&
+        hide.length <= MAX_HIDE &&
+        hide.every((h) => isInteger(h, 0, MAX_PART) && h !== part) &&
+        new Set(hide).size === hide.length
+      )
+    )
+      return `live object ${i} hides parts that are not up to ${MAX_HIDE} other record indexes`;
+    const key = `${object}:${part}`;
     if (parts.has(key)) return `two live objects draw ${key}`;
     parts.add(key);
   }
