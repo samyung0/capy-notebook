@@ -225,7 +225,9 @@ seven straight cubics per arrow, as ManimGX's `Arrow` is shaped (a tip at
 most a quarter of its length and as wide as long, a shaft at most a
 twentieth), in the record of the first arrow's tip, so every arrow takes
 that one's paint unless its style colours each arrow (a field coloured by
-its vectors' lengths gets that style from the exporter). Streamlines step by Euler, as
+its vectors' lengths gets that style from the exporter, as a two-colour
+Riemann sum gets its gradient; one whose rectangles `show_signed_area`
+inverts below the axis keeps one paint, the exporter saying so). Streamlines step by Euler, as
 ManimGX's `StreamLines` does, from each start until the box or `steps`.
 Both surfaces are a plain mesh on their grid through the engine's
 `liveMesh` (vertex (i, j) at i·(ny + 1) + j, two triangles a cell as
