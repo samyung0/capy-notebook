@@ -39,8 +39,25 @@ const question = {
   ],
 };
 
-// A read's failure for the next render (Q916); none by default.
-const reads = vi.hoisted(() => ({ error: null as Error | null }));
+// A read's failure for the next render (Q916); none by default. `canEdit`:
+// whether the quiz's read says this person may edit it.
+const reads = vi.hoisted(() => ({
+  canEdit: true,
+  error: null as Error | null,
+}));
+// What each embedded quiz editor asked of its rooms.
+const roomAsks = vi.hoisted(() => [] as { writer?: boolean }[]);
+vi.mock('@/features/quizzes/liveQuizRooms', async (original) => {
+  const actual =
+    await original<typeof import('@/features/quizzes/liveQuizRooms')>();
+  return {
+    ...actual,
+    useQuizRooms: (...args: Parameters<typeof actual.useQuizRooms>) => {
+      roomAsks.push(args[1]);
+      return actual.useQuizRooms(...args);
+    },
+  };
+});
 
 const failed = () => ({
   data: undefined,
@@ -93,6 +110,7 @@ vi.mock('@/api/hooks', () => ({
       ? failed()
       : {
           data: {
+            canEditContent: reads.canEdit,
             id: 'quiz',
             provenance: credit('Quiz source book'),
             questions: [question],
@@ -155,6 +173,20 @@ describe('embed credits', () => {
       )
     ).toBe(true);
   });
+});
+
+// Epo 2026-11-30: an embedded quiz whose read says this person may edit it
+// asks its keys token beside the content's, as the quiz page does.
+it("hands an embedded quiz editor its read's edit right", () => {
+  for (const canEdit of [true, false]) {
+    reads.canEdit = canEdit;
+    roomAsks.length = 0;
+    render(
+      <AppEmbedEdit materialId="quiz" onEmpty={() => {}} refKind="quiz" />
+    );
+    expect(roomAsks.at(-1)?.writer).toBe(canEdit);
+  }
+  reads.canEdit = true;
 });
 
 // An embedded quiz or set names the images its uploader deleted in its own
