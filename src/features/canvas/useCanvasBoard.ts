@@ -51,7 +51,7 @@ export type CanvasBoard = ReturnType<typeof mountDrawingBoard>;
 
 /** The board's code (BlockSuite, about 2.8 MB), loaded where the board
  * mounts, so the page, its reads and its room start without waiting for it
- * (Epo 2026-11-30); the app fetches it ahead once idle (`boardPrefetch.ts`). */
+ * (Epo 2026-11-30); the app fetches it ahead once idle and on a Canvas link's hover (`canvasPrefetch.ts`). */
 const loadBoard = () => import('@/features/blocksuite/drawingBoard');
 
 /** A canvas room's cap on its board's state (Epo 2026-11-18). */

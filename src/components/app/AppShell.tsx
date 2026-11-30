@@ -2,7 +2,7 @@ import { Outlet, useRouterState } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { api } from '@/api/client';
 import { useEventStream, useMe } from '@/api/hooks';
-import { prefetchBoard } from '@/features/canvas/boardPrefetch';
+import { prefetchCanvas } from '@/features/canvas/canvasPrefetch';
 import { Tour } from '@/features/guide/Tour';
 import { useRunningTour } from '@/features/guide/tourStore';
 import { useFinishToasts } from '@/features/questions/finishToasts';
@@ -56,8 +56,9 @@ export function AppShell() {
       import('@/features/collaboration/deviceCopy')
         .then(({ startDeviceCopySweep }) => startDeviceCopySweep(actorId))
         .catch(() => undefined);
-      // The board's code for a first canvas open (Epo 2026-11-30).
-      prefetchBoard();
+      // The board's and the canvas pages' code for a first canvas open (Epo
+      // 2026-11-30).
+      prefetchCanvas();
     });
   }, [actorId, filesEditable]);
   useFinishToasts();

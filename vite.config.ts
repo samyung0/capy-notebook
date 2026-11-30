@@ -8,7 +8,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 import { DEV_SHARE_LINK_SECRET } from './src/lib/shareLink';
 import { summaryVitePlugin } from './src/summary/vite';
-import { boardFiles } from './vite-board-files';
+import { canvasFiles } from './vite-canvas-files';
 import { embedFrame } from './vite-embed';
 import { bucketOrigin, policyHeaders } from './vite-image-policy';
 import { mathliveFonts } from './vite-mathlive';
@@ -323,7 +323,7 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
             : [],
       },
       react(),
-      !isSsrBuild && boardFiles(),
+      !isSsrBuild && canvasFiles(),
       mathliveFonts(),
       embedFrame(env.VITE_EMBED_ORIGIN),
       policyHeaders(env),

@@ -9674,6 +9674,9 @@ components:
           type: string
         classLabel:
           type: string
+        collaborationUrl:
+          description: The collaboration service's WebSocket URL, the one every collaboration token names
+          type: string
         customization:
           $ref: "#/components/schemas/Customization"
         email:
@@ -9701,6 +9704,7 @@ components:
       required:
         - account
         - filesEditable
+        - collaborationUrl
         - id
         - name
         - email

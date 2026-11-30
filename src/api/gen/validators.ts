@@ -6782,6 +6782,7 @@ export const GetMeResponse = zod.object({
   "chatSendKey": zod.enum(['enter', 'shift_enter']),
   "chatSteps": zod.enum(['normal', 'verbose']),
   "classLabel": zod.string().optional(),
+  "collaborationUrl": zod.string().describe('The collaboration service\'s WebSocket URL, the one every collaboration token names'),
   "customization": zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "pageFrame": zod.object({
@@ -6873,6 +6874,7 @@ export const UpdateMeResponse = zod.object({
   "chatSendKey": zod.enum(['enter', 'shift_enter']),
   "chatSteps": zod.enum(['normal', 'verbose']),
   "classLabel": zod.string().optional(),
+  "collaborationUrl": zod.string().describe('The collaboration service\'s WebSocket URL, the one every collaboration token names'),
   "customization": zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "pageFrame": zod.object({
