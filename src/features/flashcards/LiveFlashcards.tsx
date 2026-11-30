@@ -86,8 +86,16 @@ export function LiveFlashcards({
   const { room, snapshot } = useItemRoom(
     setId,
     'flashcards',
-    (enabled || held) && !!actorId && (!copy || copy.seed !== undefined),
-    { actorId, inside, keep: copy?.keep, seed: copy?.seed, wake }
+    (enabled || held) && !!actorId,
+    {
+      actorId,
+      inside,
+      keep: copy?.keep,
+      // Its token and drafts are asked while the copy is read.
+      ready: !copy || copy.seed !== undefined,
+      seed: copy?.seed,
+      wake,
+    }
   );
   useEffect(() => {
     setHeld(snapshot.status === 'syncing' || snapshot.status === 'offline');

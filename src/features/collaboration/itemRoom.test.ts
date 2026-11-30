@@ -183,6 +183,18 @@ vi.mock('@/lib/editDrafts', async (load) => ({
     send: rows.filter((row) => !row.accepted && row.grants),
   }),
 }));
+// The tab's socket held open for the JOIN: each hold and release, in order.
+const socketHolds = vi.hoisted(() => [] as string[]);
+vi.mock('./warmSocket', () => ({
+  warmSocket: (url: string) => {
+    socketHolds.push(`warm ${url}`);
+    return () => socketHolds.push(`release ${url}`);
+  },
+  warmTabSocket: () => {
+    socketHolds.push('warm tab');
+    return () => socketHolds.push('release tab');
+  },
+}));
 vi.mock('@/components/ui/userToast', () => ({ userToast: vi.fn() }));
 const invalidateQueries = vi.hoisted(() => vi.fn());
 vi.mock('@/api/queryClient', () => ({ queryClient: { invalidateQueries } }));
@@ -197,7 +209,7 @@ vi.mock('@/lib/sourceCache', async (load) => ({
   dropDeviceCopies: vi.fn(async () => undefined),
 }));
 
-const { ItemRoom, openItemRoom } = await import('./itemRoom');
+const { beginItemRoom, ItemRoom, openItemRoom } = await import('./itemRoom');
 const { collectedSize } = await import('./collectedSize');
 const { NoteSeat } = await import('./noteSeat');
 const { applyDrafts } = await import('@/lib/editDrafts');
@@ -207,6 +219,8 @@ const { draftMaterials, draftSender, dropExpiredGroup } = await import(
   '@/lib/editDrafts'
 );
 const { dropDeviceCopies } = await import('@/lib/sourceCache');
+const { readDrafts } = await import('@/lib/editDrafts');
+const { getMaterialCollaborationToken } = await import('@/api/hooks');
 const { userToast } = await import('@/components/ui/userToast');
 
 beforeEach(() => {
@@ -229,6 +243,9 @@ beforeEach(() => {
   shownDeleted.length = 0;
   vi.mocked(draftMaterials).mockClear();
   vi.mocked(dropDeviceCopies).mockClear();
+  vi.mocked(readDrafts).mockClear();
+  vi.mocked(getMaterialCollaborationToken).mockClear();
+  socketHolds.length = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -1061,6 +1078,76 @@ it('goes offline when its join has not finished 30 s after its token request', a
   vi.advanceTimersByTime(1);
   expect(room.getSnapshot().status).toBe('offline');
   vi.unstubAllGlobals();
+});
+
+// A first open's steps at once (Epo 2026-11-30): the token request, the draft
+// read and the tab's socket start before any of them answers; the token's
+// answer opens its socket while the drafts are decided, and the JOIN (the
+// provider's connect) waits for both.
+it('starts its token, its draft read and the socket at once, joining after the draft decision', async () => {
+  let answerDrafts: (rows: never[]) => void = () => {};
+  vi.mocked(readDrafts).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answerDrafts = resolve;
+      })
+  );
+  const room = new ItemRoom('q', { drafts: { actorId: 'u', kind: 'quiz' } });
+  const starting = room.start();
+  expect(getMaterialCollaborationToken).toHaveBeenCalledTimes(1);
+  expect(readDrafts).toHaveBeenCalledWith('u:material:q');
+  expect(socketHolds).toEqual(['warm tab']);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(socketHolds).toEqual(['warm tab', 'release tab', 'warm ws://x']);
+  expect(providers).toHaveLength(0);
+  answerDrafts([]);
+  await starting;
+  expect(providers[0].connects).toBe(1);
+  // The provider holds the socket from its connect.
+  expect(socketHolds.at(-1)).toBe('release ws://x');
+  expect(readDrafts).toHaveBeenCalledTimes(1);
+  room.destroy();
+});
+
+// The page asks for the token and drafts while it reads the device copy
+// (`beginItemRoom`): the room takes them, asks nothing again, and its 30 s
+// run from the page's token request.
+it('takes the token and drafts its page asked for ahead, its 30 s counted from them', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const opening = beginItemRoom('q', { actorId: 'u' });
+  expect(getMaterialCollaborationToken).toHaveBeenCalledWith('q', {
+    document: undefined,
+  });
+  expect(readDrafts).toHaveBeenCalledWith('u:material:q');
+  vi.advanceTimersByTime(20_000);
+  const room = new ItemRoom('q', {
+    drafts: { actorId: 'u', kind: 'quiz' },
+    opening,
+  });
+  await room.start();
+  expect(getMaterialCollaborationToken).toHaveBeenCalledTimes(1);
+  expect(readDrafts).toHaveBeenCalledTimes(1);
+  expect(providers[0].connects).toBe(1);
+  vi.advanceTimersByTime(10_000 - 1);
+  expect(room.getSnapshot().status).toBe('opening');
+  vi.advanceTimersByTime(1);
+  expect(room.getSnapshot().status).toBe('offline');
+  room.destroy();
+});
+
+// Recovery is the open's answer, so no JOIN follows: the socket's hold goes.
+it('lets the socket go when its stored edits open in recovery', async () => {
+  drafts.rows = [{ lineage: 'material:q:schema:1', refused: true }];
+  const { room } = await started();
+  expect(room.getSnapshot().recovery?.refused).toBe(true);
+  expect(providers).toHaveLength(0);
+  expect(socketHolds).toEqual([
+    'warm tab',
+    'release tab',
+    'warm ws://x',
+    'release ws://x',
+  ]);
+  room.destroy();
 });
 
 // A canvas's room (Epo 2026-11-18): its pointers and selections go through an
