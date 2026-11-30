@@ -49,6 +49,10 @@ export default function FilmView({
   url: string;
 }) {
   const [state, setState] = useState<State>({ phase: 'loading' });
+  // the picker's frame keeps its own place, not where the film rests elsewhere
+  const [resume] = useState(() =>
+    firstStop ? new Map<string, number>() : resumeAt
+  );
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   // a drawn film's take, kept for its life: a film that rests (its player
@@ -84,7 +88,7 @@ export default function FilmView({
       const reply = event.data;
       if (reply.type === 'meta') {
         meta = reply.meta;
-        if (firstStop) resumeAt.set(url, firstStopOf(reply.meta));
+        if (firstStop) resume.set(url, firstStopOf(reply.meta));
         if (reply.meta.form !== 'drawn') return;
         if (hasWebGpu()) setState({ meta: reply.meta, phase: 'drawn' });
         else {
@@ -132,7 +136,7 @@ export default function FilmView({
             box.current,
             canvas.current,
             filmWidth,
-            resumeAt.get(url) ?? 0,
+            resume.get(url) ?? 0,
             {
               onChange: changed,
               onDrawn: () => setPoster(null),
@@ -165,7 +169,7 @@ export default function FilmView({
       cancelled = true;
       if (player.current) {
         paper.current = player.current.theme;
-        resumeAt.set(url, player.current.destroy());
+        resume.set(url, player.current.destroy());
       }
       player.current = null;
       release?.();
@@ -200,12 +204,12 @@ export default function FilmView({
         if (player.current) player.current.rate = r;
       },
       get time() {
-        return player.current?.time ?? resumeAt.get(url) ?? 0;
+        return player.current?.time ?? resume.get(url) ?? 0;
       },
       set time(t) {
         if (player.current) player.current.time = t;
         else {
-          resumeAt.set(url, t);
+          resume.set(url, t);
           wake();
         }
       },
@@ -246,7 +250,7 @@ export default function FilmView({
         onClick={() => toggle.current?.()}
         onError={() => setState({ phase: 'failed' })}
         onLoadedMetadata={(event) => {
-          event.currentTarget.currentTime = resumeAt.get(url) ?? 0;
+          event.currentTarget.currentTime = resume.get(url) ?? 0;
           changed(); // its duration
         }}
         onSeeked={changed}
@@ -254,7 +258,7 @@ export default function FilmView({
           setVideo(element);
           if (!element) return;
           return () => {
-            resumeAt.set(url, element.currentTime);
+            resume.set(url, element.currentTime);
           };
         }}
         src={state.src}

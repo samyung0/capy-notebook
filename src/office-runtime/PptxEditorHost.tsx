@@ -44,7 +44,7 @@ import type {
   OfficeRenderer,
   OfficeThumbnailer,
 } from './runtimeMenus';
-import { isFilmLink, type LinkedPicture } from './slideFilms';
+import { type LinkedPicture, playFilmAction } from './slideFilms';
 import {
   readNotesSize,
   readViewToggle,
@@ -383,9 +383,7 @@ export function PptxEditorHost({
         i18n={pptxStrings(locale)}
         icons={pptxIcons}
         initialZoom={initialZoom}
-        linkedPictureAction={(url) =>
-          isFilmLink(url) ? m.files_office_pptx_play_film() : null
-        }
+        linkedPictureAction={playFilmAction}
         notesWindow={presenter.notes}
         onCommandState={setCommandState}
         // Typing into an equation is refused: a notice, not a failure.

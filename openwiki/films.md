@@ -51,13 +51,19 @@ link and reports a click on a linked picture; Capy decides it is a film.
   the picture's box in `PptxView`, its compact bar over the film's bottom and
   a × (`FilmPlayer` fit `overlay`); a box narrower than 320px opens larger
   over the slide view. The file is read with the reader's access, as a
-  note's film. Escape, the ×, a press outside it, and a click, scroll, zoom,
-  key or resize in the frame close it (`slideFilmReporter`); one at a time.
+  note's film. Escape (typed on the film or the page, not in a box), the ×,
+  a press outside it, a click, scroll, zoom or key in the frame
+  (`slideFilmReporter`), and a change of the stage's size close it; one at a
+  time. The film's own Full screen is not a size change: Escape steps back
+  out of it first. Its menus open inside the stage (`MenuPortalContext`;
+  any menu opens inside the element holding full screen).
 - Only the slide's own plain pictures play: not a layout's or master's, and
   not rotated, flipped, cropped, tiled, masked or recoloured
-  (`filmPictureAt`). In edit mode a click selects; Ctrl/Cmd-click or the
+  (`playsFilm`, asked by View's canvas and by BetterOffice's
+  `linkedPictureAction` in the editor and the show; other linked pictures
+  stay pictures). In edit mode a click selects; Ctrl/Cmd-click or the
   picture's Play film item plays. In the show a click plays it without
-  advancing the slide; Capy holds the show's full screen so the film can
+  advancing the slide, and the press that closes it doesn't advance either; Capy holds the show's full screen so the film can
   draw over it, and in Chromium Escape closes the film and leaves the show
   on (Keyboard Lock). The presenter window shows the still.
 - Insert › Manim film (edit mode, `SlideFilmPicker`): the workspace's films,

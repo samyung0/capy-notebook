@@ -155,7 +155,9 @@ function OfficeRuntime() {
         type: 'open-presenter',
       });
   }, []);
+  const presentingRef = useRef(false);
   const reportPresenting = useCallback((presenting: boolean) => {
+    presentingRef.current = presenting;
     if (revisionRef.current !== null)
       post({ presenting, revision: revisionRef.current, type: 'presenting' });
   }, []);
@@ -174,7 +176,8 @@ function OfficeRuntime() {
       () => {
         if (revisionRef.current !== null)
           post({ revision: revisionRef.current, type: 'linked-picture-close' });
-      }
+      },
+      () => presentingRef.current
     )
   );
   // A show's full screen is Capy's, taking the frame and a slide's film.

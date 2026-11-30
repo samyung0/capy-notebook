@@ -782,6 +782,11 @@ export function useOfficeRuntime({
         bannerSent.current = '';
         setPresenting(false);
         setSlideFilm(null);
+        // a still picked for the frame that left would land nowhere
+        setFilmPicker(false);
+        // A show's full screen doesn't outlive the frame that ran it.
+        if (holdsFullscreen(stageRef.current))
+          void document.exitFullscreen().catch(() => undefined);
         initializedFrame.current = -1;
         setFrameLoaded(true);
         setFrameBoot((value) => value + 1);
@@ -807,7 +812,7 @@ export function useOfficeRuntime({
         // A show the frame started (a key there): its activation reaches
         // Capy's window. One from Present already asked in its click.
         if (message.presenting) enterFullscreen(stageRef.current);
-        else if (document.fullscreenElement === stageRef.current)
+        else if (holdsFullscreen(stageRef.current))
           void document.exitFullscreen().catch(() => undefined);
         return;
       }
@@ -817,7 +822,10 @@ export function useOfficeRuntime({
       }
       if (message.type === 'linked-picture') {
         const fileId = filmLinkFileId(message.url, window.location.origin);
-        setSlideFilm(fileId ? { fileId, rect: message.rect } : null);
+        const frame = iframeRef.current;
+        // The frame parses hostile files: its box is kept inside the frame.
+        const rect = frame && clampRect(message.rect, frame);
+        setSlideFilm(fileId && rect ? { fileId, rect } : null);
         return;
       }
       if (message.type === 'linked-picture-close') {
@@ -1263,8 +1271,8 @@ export function useOfficeRuntime({
   useEffect(() => {
     const change = () =>
       post({
-        active:
-          !!stageRef.current && document.fullscreenElement === stageRef.current,
+        // a slide film's own full screen, inside the stage, keeps the show on
+        active: holdsFullscreen(stageRef.current),
         type: 'fullscreen',
         version: OFFICE_PROTOCOL_VERSION,
       });
@@ -1360,6 +1368,21 @@ export function useOfficeRuntime({
     storageFull: source.session?.storageFull,
     unavailable: outdated ? ('outdated' as const) : source.unavailable,
   };
+}
+
+/** The stage, or a slide film inside it, holds full screen. */
+function holdsFullscreen(stage: HTMLElement | null) {
+  const element = document.fullscreenElement;
+  return !!(stage && element && stage.contains(element));
+}
+
+/** A box from the frame, cut to the frame's own; null when nothing is left. */
+function clampRect(rect: OfficeRect, frame: HTMLElement): OfficeRect | null {
+  const x = Math.max(0, rect.x);
+  const y = Math.max(0, rect.y);
+  const width = Math.min(frame.clientWidth, rect.x + rect.width) - x;
+  const height = Math.min(frame.clientHeight, rect.y + rect.height) - y;
+  return width > 0 && height > 0 ? { height, width, x, y } : null;
 }
 
 /** Full screen for the stage, unless it (or anything) already has it. */

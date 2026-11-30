@@ -12,6 +12,19 @@ import {
 } from './menuOpenState';
 
 const useDropdownScope = DropdownMenuPrimitive.createDropdownMenuScope();
+/** Where a subtree's menus open, when <body> is hidden from it: a slide's
+ * film over the windowed show. */
+export const MenuPortalContext = React.createContext<HTMLElement | null>(null);
+
+/** A menu opens in the full-screen element (anything outside it is not
+ * drawn), else its subtree's own place, else <body>. */
+function useMenuContainer() {
+  const own = React.useContext(MenuPortalContext);
+  // share pages render on the server, where there is no document
+  if (typeof document === 'undefined') return;
+  return document.fullscreenElement ?? own ?? undefined;
+}
+
 const DropdownScopeContext = React.createContext<ReturnType<
   typeof useDropdownScope
 > | null>(null);
@@ -90,8 +103,9 @@ function DropdownMenuContent({
   const open = React.useContext(MenuOpenContext);
   const held = useEditorHeld();
   const scope = useDropdownMenuScope();
+  const container = useMenuContainer();
   return (
-    <DropdownMenuPrimitive.Portal {...scope}>
+    <DropdownMenuPrimitive.Portal {...scope} container={container}>
       <DropdownMenuPrimitive.Content
         {...scope}
         aria-hidden={!open || undefined}
@@ -266,8 +280,9 @@ function DropdownMenuSubContent({
   const open = React.useContext(MenuOpenContext);
   const held = useEditorHeld();
   const scope = useDropdownMenuScope();
+  const container = useMenuContainer();
   return (
-    <DropdownMenuPrimitive.Portal {...scope}>
+    <DropdownMenuPrimitive.Portal {...scope} container={container}>
       <DropdownMenuPrimitive.SubContent
         {...scope}
         aria-hidden={!open || undefined}

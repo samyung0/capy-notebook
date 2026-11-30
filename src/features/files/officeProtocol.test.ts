@@ -56,6 +56,24 @@ describe('office host protocol', () => {
     ).toBe(true);
   });
 
+  it('refuses a picture click without a drawable box or with a long link', () => {
+    const click = (fields: Record<string, unknown>) =>
+      isOfficeRuntimeMessage({
+        rect: { height: 90, width: 160, x: 0, y: 0 },
+        revision: 1,
+        type: 'linked-picture',
+        url: 'https://app.test/files/f1',
+        version: OFFICE_PROTOCOL_VERSION,
+        ...fields,
+      });
+    expect(click({ rect: undefined })).toBe(false);
+    expect(click({ rect: { height: 90, width: 0, x: 0, y: 0 } })).toBe(false);
+    expect(
+      click({ rect: { height: 90, width: 160, x: Number.NaN, y: 0 } })
+    ).toBe(false);
+    expect(click({ url: `https://app.test/${'a'.repeat(2048)}` })).toBe(false);
+  });
+
   it('requires a load to choose its first runtime mode', () => {
     const load = {
       bytes: new ArrayBuffer(4),

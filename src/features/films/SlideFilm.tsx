@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useFile, useFileLinks } from '@/api/hooks';
+import { MenuPortalContext } from '@/components/ui/DropdownMenu';
 import { Skeleton } from '@/components/ui/feedback';
 import type { OfficeRect } from '@/features/files/officeProtocol';
 import { CannotShow } from '@/features/materials/CannotShow';
@@ -22,7 +23,8 @@ const MIN_IN_PLACE = 320;
  * A slide picture's film, played over the picture in the slide frame (Epo
  * 2026-11-30, "in place A"): the file read with the reader's own access, so a
  * film they can't open (or one in the Trash) says it can't be shown. Escape,
- * the × or a press outside it closes it; the frame reports its own input.
+ * the × or a press outside it closes it; the frame reports its own input, and
+ * a change of the stage's size moves the picture from under it.
  */
 export function SlideFilm({
   fileId,
@@ -35,6 +37,8 @@ export function SlideFilm({
   rect: OfficeRect;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  // its menus open inside the stage, which a show paints above everything
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const {
     data: file,
     isError: unreadable,
@@ -49,8 +53,18 @@ export function SlideFilm({
   const gone = unreadable || linkFailed || (!!file && !readable);
 
   useEffect(() => {
+    const own = () => !!box.current?.contains(document.fullscreenElement);
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose(true);
+      const target = event.target as Node;
+      // Escape typed elsewhere (the chat box) is not the film's
+      if (
+        event.key !== 'Escape' ||
+        !(target === document.body || box.current?.contains(target))
+      )
+        return;
+      // the film's own full screen steps back to the show or the page first
+      if (own()) void document.exitFullscreen().catch(() => undefined);
+      else onClose(true);
     };
     const press = (event: PointerEvent) => {
       const target = event.target as Element;
@@ -61,13 +75,25 @@ export function SlideFilm({
       )
         onClose(false);
     };
+    let size: string | null = null;
+    const resized = new ResizeObserver(([entry]) => {
+      if (!entry || own()) {
+        size = null;
+        return;
+      }
+      const now = `${entry.contentRect.width}x${entry.contentRect.height}`;
+      if (size !== null && now !== size) onClose(false);
+      size = now;
+    });
+    if (layer) resized.observe(layer);
     window.addEventListener('keydown', key);
     window.addEventListener('pointerdown', press, true);
     return () => {
+      resized.disconnect();
       window.removeEventListener('keydown', key);
       window.removeEventListener('pointerdown', press, true);
     };
-  }, [onClose]);
+  }, [layer, onClose]);
 
   // In a show's full screen, Escape closes the film and leaves the show on:
   // Chromium hands a held Escape to the page (holding it still leaves).
@@ -81,47 +107,56 @@ export function SlideFilm({
   const inPlace = rect.width >= MIN_IN_PLACE;
   return (
     <div
-      className={cn(
-        'absolute inset-0 overflow-hidden',
-        inPlace
-          ? 'pointer-events-none'
-          : 'grid place-items-center bg-black/55 p-4'
-      )}
+      className="pointer-events-none absolute inset-0 [&>[data-radix-popper-content-wrapper]]:pointer-events-auto"
+      ref={setLayer}
     >
-      <div
-        className={cn(
-          'pointer-events-auto bg-black',
-          inPlace ? 'absolute' : 'relative w-full max-w-160'
-        )}
-        ref={box}
-        style={
-          inPlace
-            ? {
-                height: rect.height,
-                left: rect.x,
-                top: rect.y,
-                width: rect.width,
-              }
-            : { aspectRatio: rect.width / rect.height }
-        }
-      >
-        {gone ? (
-          <CannotShow label={m.film_cannot_show()} />
-        ) : !reading && links ? (
-          <Suspense fallback={<Skeleton className="size-full rounded-none" />}>
-            <FilmView
-              embedded
-              key={links.url}
-              name={file?.name ?? ''}
-              onClose={() => onClose(true)}
-              onRetry={() => void refetch()}
-              url={links.url}
-            />
-          </Suspense>
-        ) : (
-          <Skeleton className="size-full rounded-none" />
-        )}
-      </div>
+      <MenuPortalContext.Provider value={layer}>
+        <div
+          className={cn(
+            'absolute inset-0 overflow-hidden',
+            inPlace
+              ? 'pointer-events-none'
+              : 'grid place-items-center bg-black/55 p-4'
+          )}
+        >
+          <div
+            className={cn(
+              'pointer-events-auto bg-black',
+              inPlace ? 'absolute' : 'relative w-full max-w-160'
+            )}
+            ref={box}
+            style={
+              inPlace
+                ? {
+                    height: rect.height,
+                    left: rect.x,
+                    top: rect.y,
+                    width: rect.width,
+                  }
+                : { aspectRatio: rect.width / rect.height }
+            }
+          >
+            {gone ? (
+              <CannotShow label={m.film_cannot_show()} />
+            ) : !reading && links ? (
+              <Suspense
+                fallback={<Skeleton className="size-full rounded-none" />}
+              >
+                <FilmView
+                  embedded
+                  key={links.url}
+                  name={file?.name ?? ''}
+                  onClose={() => onClose(true)}
+                  onRetry={() => void refetch()}
+                  url={links.url}
+                />
+              </Suspense>
+            ) : (
+              <Skeleton className="size-full rounded-none" />
+            )}
+          </div>
+        </div>
+      </MenuPortalContext.Provider>
     </div>
   );
 }

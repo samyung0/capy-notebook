@@ -38,7 +38,11 @@ import type {
   OfficePositioner,
   OfficeRenderer,
 } from './runtimeMenus';
-import { filmPictureAt, type LinkedPicture } from './slideFilms';
+import {
+  filmPictureAt,
+  type LinkedPicture,
+  playFilmAction,
+} from './slideFilms';
 import { TablerIcon } from './TablerIcon';
 import { notes } from './tablerGlyphs';
 import {
@@ -437,7 +441,6 @@ export function PptxViewer({
               <>
                 <div aria-hidden="true" className="pptx-viewer-canvas">
                   {/* A film picture plays on click (Epo 2026-11-30: in place). */}
-                  {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the slide's pictures are its content; the film plays in Capy's own player */}
                   <canvas
                     onClick={(event) => {
                       const picture = filmPictureUnder(event);
@@ -530,6 +533,7 @@ export function PptxViewer({
               defaultNotesSize={readNotesSize()}
               fullscreen={presentationFullscreen}
               handle={handleRef.current}
+              linkedPictureAction={playFilmAction}
               notesFor={(index) => slides?.[index]?.notes ?? ''}
               notesWindow={presenter.notes}
               onError={(value) => onError(toError(value))}
