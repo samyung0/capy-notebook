@@ -75,7 +75,11 @@ test('a quiz lands where its command ran while the user types elsewhere', async 
   await page.evaluate(() => window.dispatchEvent(new Event('embed-release')));
   const quiz = editor.locator('.slate-material_ref');
   await expect(quiz).toHaveCount(1);
-  await expect(quiz.getByText('Add question', { exact: true })).toBeVisible();
+  // The quiz's read, its room tokens and joins, and its question pane's code
+  // come first; slow runners need more than the default 5 s (Epo 2026-11-30).
+  await expect(quiz.getByText('Add question', { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
   await page.keyboard.type(' and after');
 
   const typed = editor.getByText('typed during and after', { exact: true });
