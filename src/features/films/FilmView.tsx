@@ -27,21 +27,32 @@ type State =
  * its proportions allow (Epo 2026-11-29: large before full screen);
  * `embedded` (a note's film block, a canvas card) fills its container's width
  * at the film's proportions, with no frame (Epo 2026-11-27); `contain` (a
- * canvas card) fits it inside its container's box instead. */
+ * canvas card) fits it inside its container's box instead; `onClose` (a
+ * slide's picture) fills the box with the bar over the film and a ×. */
 export default function FilmView({
   contain = false,
   embedded = false,
+  firstStop = false,
   name,
+  onClose,
   onRetry,
   url,
 }: {
   contain?: boolean;
   embedded?: boolean;
+  /** Open where it first stops, not where it was (Insert › Manim film's
+   * frame: many scenes open on an empty frame). */
+  firstStop?: boolean;
   name: string;
+  onClose?: () => void;
   onRetry: () => void;
   url: string;
 }) {
   const [state, setState] = useState<State>({ phase: 'loading' });
+  // the picker's frame keeps its own place, not where the film rests elsewhere
+  const [resume] = useState(() =>
+    firstStop ? new Map<string, number>() : resumeAt
+  );
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   // a drawn film's take, kept for its life: a film that rests (its player
@@ -77,6 +88,7 @@ export default function FilmView({
       const reply = event.data;
       if (reply.type === 'meta') {
         meta = reply.meta;
+        if (firstStop) resume.set(url, firstStopOf(reply.meta));
         if (reply.meta.form !== 'drawn') return;
         if (hasWebGpu()) setState({ meta: reply.meta, phase: 'drawn' });
         else {
@@ -102,7 +114,7 @@ export default function FilmView({
       worker.terminate();
       if (src) URL.revokeObjectURL(src);
     };
-  }, [url]);
+  }, [firstStop, url]);
 
   const drawn = state.phase === 'drawn';
   const meta = drawn ? state.meta : null;
@@ -124,7 +136,7 @@ export default function FilmView({
             box.current,
             canvas.current,
             filmWidth,
-            resumeAt.get(url) ?? 0,
+            resume.get(url) ?? 0,
             {
               onChange: changed,
               onDrawn: () => setPoster(null),
@@ -157,7 +169,7 @@ export default function FilmView({
       cancelled = true;
       if (player.current) {
         paper.current = player.current.theme;
-        resumeAt.set(url, player.current.destroy());
+        resume.set(url, player.current.destroy());
       }
       player.current = null;
       release?.();
@@ -192,12 +204,12 @@ export default function FilmView({
         if (player.current) player.current.rate = r;
       },
       get time() {
-        return player.current?.time ?? resumeAt.get(url) ?? 0;
+        return player.current?.time ?? resume.get(url) ?? 0;
       },
       set time(t) {
         if (player.current) player.current.time = t;
         else {
-          resumeAt.set(url, t);
+          resume.set(url, t);
           wake();
         }
       },
@@ -221,7 +233,13 @@ export default function FilmView({
     );
   if (state.phase === 'loading') return <FileLoading />;
   const { height, width } = state.meta;
-  const fit: FilmFit = embedded ? (contain ? 'contain' : 'width') : 'viewer';
+  const fit: FilmFit = onClose
+    ? 'overlay'
+    : embedded
+      ? contain
+        ? 'contain'
+        : 'width'
+      : 'viewer';
   // none while it rests: its player is gone
   const drawnFilm = state.phase === 'drawn' && !resting ? player.current : null;
   const control = state.phase === 'video' ? videoFilm : drawnControl;
@@ -232,7 +250,7 @@ export default function FilmView({
         onClick={() => toggle.current?.()}
         onError={() => setState({ phase: 'failed' })}
         onLoadedMetadata={(event) => {
-          event.currentTarget.currentTime = resumeAt.get(url) ?? 0;
+          event.currentTarget.currentTime = resume.get(url) ?? 0;
           changed(); // its duration
         }}
         onSeeked={changed}
@@ -240,7 +258,7 @@ export default function FilmView({
           setVideo(element);
           if (!element) return;
           return () => {
-            resumeAt.set(url, element.currentTime);
+            resume.set(url, element.currentTime);
           };
         }}
         src={state.src}
@@ -275,13 +293,14 @@ export default function FilmView({
       drawn={drawnFilm}
       fit={fit}
       name={name}
+      onClose={onClose}
       toggleRef={toggle}
     >
       {surface}
     </FilmPlayer>
   );
   if (fit === 'width') return film;
-  if (fit === 'contain')
+  if (fit === 'contain' || fit === 'overlay')
     return (
       <div className="grid size-full place-items-center [container-type:size]">
         {film}
@@ -295,6 +314,12 @@ export default function FilmView({
     </div>
   );
 }
+
+/** Where a film first stops: its first slide's end, or its last frame. */
+const firstStopOf = (meta: FilmMeta) =>
+  meta.slides && meta.slides.length > 1
+    ? Math.max(0, (meta.slides[0]?.[1] ?? 0) - 0.001)
+    : Math.max(0, (meta.frames - 1) / meta.fps);
 
 /** A header's [start, end, text] rows as slides or captions. */
 const rows = (list: [number, number, string][] = []): Chapter[] =>

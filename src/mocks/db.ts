@@ -1084,17 +1084,16 @@ standaloneSeeds.forEach((seed, index) => {
     workspaceId: '',
   });
 });
-// Biology 101's films, for a note's Film and the canvas's (Epo 2026-11-27), and
-// four exported from ManimGX's examples to try (Epo 2026-11-28): drawn 3D,
-// drawn 2D, and a video film; "Slide a" has a slider its live objects follow,
+// Biology 101's films, for a note's Film and the canvas's (Epo 2026-11-27),
+// all real scenes (the server's one-frame test films are only the standalone
+// Circle ones): four exported from ManimGX's examples to try (Epo 2026-11-28):
+// drawn 3D, drawn 2D, and a video film; "Slide a" has a slider its live objects follow,
 // "every kind" a slide per kind and per known limit (two sliders, an
 // asymptote, a 200-rectangle gradient Riemann sum, the film's own number, an
 // area over a draggable dot, whole-number curves), "no slides" a slider on a
 // film without slides (Epo 2026-11-29).
 (
   [
-    ['f_bio_film', 'Derivative.cmv', drawnFilmUrl, 640 * 1024],
-    ['f_bio_film_video', 'Secant video.cmv', videoFilmUrl, 640 * 1024],
     ['f_bio_film_menger', 'Menger slice.cmv', mengerFilmUrl, 2_644_204],
     ['f_bio_film_euler', "Euler's identity.cmv", eulerFilmUrl, 265_596],
     ['f_bio_film_circle', 'Area of a circle.cmv', circleAreaFilmUrl, 1_042_168],

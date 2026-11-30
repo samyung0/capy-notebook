@@ -1311,7 +1311,7 @@ prepares, DOCX reports pending input and ignores another pick, as PPTX reports
 its pending insert; when the picture lands, an editor takes the focus back only
 if its frame still has it, so a slow shrink leaves a Capy menu, the chat box or
 a dialog the user moved to alone. Items marked `fullscreen` (and a header action
-marked so) go over with the click's full-screen permission, and items marked
+marked so) have Capy take the show's full screen from the click, and items marked
 `popup: 'presenter'` have Capy open the PPTX presenter window first
 (`officeCommandNeeds`, see PPTX Present below). A header action with `items` is a
 split button: its main part runs the action, its arrow lists the items. Capy
@@ -2144,15 +2144,17 @@ View › Present repeats. None of them edits (`PRESENT_ITEMS` in pptx-react,
 over the page with previous, the slide counter, next, ⋮ and an exit button;
 clicking the slide goes next.
 
-Full screen: the click lands in Capy's header, and a frame on another origin
-gets no user activation from it, so its own `requestFullscreen()` is refused.
-Capy sends those `menu-command`s with `postMessage(…, { delegate: 'fullscreen' })`
-(Chromium's Capability Delegation, Chrome and Edge 104+), which lets the frame
-go full screen from that click. Firefox and Safari have no delegation: there
-the show starts windowed, Capy lets the frame cover the page while the runtime
-reports `presenting` (`PptxView`), and the show offers a Full screen button (a
-click in the frame works in every browser). Esc, or leaving full screen any
-other way, ends the show, and the file returns at the slide it ended on.
+Full screen is Capy's (2026-11-30, so a slide's film can play over the show,
+[films](../films.md#on-slides)): `PptxView`'s box around the frame takes it,
+from the Present click in Capy's header, or, for a show the frame started
+(its ribbon, a key), when the runtime reports `presenting` (a click or key in
+the frame activates Capy's window too). The frame has no `fullscreen`
+permission; the show gets pptx-react's `fullscreen` prop (`{active,
+request}`): Capy's `fullscreen` message says whether it holds it, and the
+show's Full screen button sends `request-fullscreen`. A refused request leaves
+the show windowed over the page (Capy lets the frame cover it while
+`presenting`). Esc, or leaving full screen any other way, ends the show, and
+the file returns at the slide it ended on.
 
 Presenter view follows Google Slides: the tab shows the slides (the audience
 view) and a pop-up shows the speaker notes and controls, which the presenter

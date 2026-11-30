@@ -1,5 +1,8 @@
+import { useCallback } from 'react';
 import type { SourceFile } from '@/api/types';
 import { Skeleton } from '@/components/ui/feedback';
+import { SlideFilm } from '@/features/films/SlideFilm';
+import { SlideFilmPicker } from '@/features/films/SlideFilmPicker';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { FileError, FileUnavailable, SourceBanners } from './FileStates';
@@ -31,6 +34,15 @@ export default function PptxView({
     revision: file.revision,
     swap,
   });
+
+  const { iframeRef, setSlideFilm } = runtime;
+  const closeFilm = useCallback(
+    (back: boolean) => {
+      setSlideFilm(null);
+      if (back) iframeRef.current?.focus();
+    },
+    [iframeRef, setSlideFilm]
+  );
 
   useReportEditorStatus(
     sourceHeaderStatus(runtime.status, {
@@ -106,12 +118,14 @@ export default function PptxView({
         }
         runtime={runtime}
       />
-      {/* A show the browser did not put in full screen still gets the page. */}
+      {/* A show the browser did not put in full screen still gets the page.
+          Capy's full screen takes this box: the frame and a slide's film. */}
       <div
         className={cn(
           'relative min-h-0 flex-1',
           runtime.presenting && 'fixed inset-0 z-[2147483000]'
         )}
+        ref={runtime.stageRef}
       >
         {!runtime.analysis && runtime.mode === 'view' && (
           <Skeleton className="absolute inset-0 h-full w-full" />
@@ -125,7 +139,22 @@ export default function PptxView({
           src={runtime.iframeUrl}
           title={m.files_office_presentation_frame_title({ name: file.name })}
         />
+        {runtime.slideFilm && (
+          <SlideFilm
+            fileId={runtime.slideFilm.fileId}
+            key={`${runtime.slideFilm.fileId}:${runtime.slideFilm.rect.x}:${runtime.slideFilm.rect.y}`}
+            onClose={closeFilm}
+            rect={runtime.slideFilm.rect}
+          />
+        )}
       </div>
+      {runtime.filmPicker && (
+        <SlideFilmPicker
+          onClose={() => runtime.setFilmPicker(false)}
+          onInsert={runtime.insertFilmPicture}
+          workspaceId={file.workspaceId}
+        />
+      )}
     </div>
   );
 }

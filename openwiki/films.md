@@ -36,6 +36,45 @@ drops one whose file wasn't copied (`materialdoc.RewriteFilmFileIDs`); a single
 note's clone keeps the link. The agent writes no film. Details:
 [plate-editor](frontend/plate-editor.md#picking-an-existing-quiz-set-or-film).
 
+## On slides
+
+Epo 2026-11-30 (plan and mocks: `todo-pptx-films.md`,
+`artifacts/2026-11-30-pptx-film-mocks.html`). A PowerPoint slide holds a film
+as a plain picture whose click link (`a:hlinkClick`) is the film's address in
+Capy, `/files/<id>` or `/workspaces/<id>?file=<id>` on the page's own origin
+(`filmLinkFileId` in `filmLink.ts`). Outside Capy it stays the still with a
+link that opens the film in Capy. BetterOffice reads, keeps and writes the
+link and reports a click on a linked picture; Capy decides it is a film.
+
+- Nothing loads until a click: a slide's linked pictures cost no reads.
+- It plays in place (Epo, "in place A"): `SlideFilm` puts `FilmView` over
+  the picture's box in `PptxView`, its compact bar over the film's bottom and
+  a × (`FilmPlayer` fit `overlay`); a box narrower than 320px opens larger
+  over the slide view. The file is read with the reader's access, as a
+  note's film. Escape (typed on the film or the page, not in a box), the ×,
+  a press outside it, a click, scroll, zoom or key in the frame
+  (`slideFilmReporter`), and a change of the stage's size close it; one at a
+  time. The film's own Full screen is not a size change: Escape steps back
+  out of it first. Its menus open inside the stage (`MenuPortalContext`;
+  any menu opens inside the element holding full screen).
+- Only the slide's own plain pictures play: not a layout's or master's, and
+  not rotated, flipped, cropped, tiled, masked or recoloured
+  (`playsFilm`, asked by View's canvas and by BetterOffice's
+  `linkedPictureAction` in the editor and the show; other linked pictures
+  stay pictures). In edit mode a click selects; Ctrl/Cmd-click or the
+  picture's Play film item plays. In the show a click plays it without
+  advancing the slide, and the press that closes it doesn't advance either; Capy holds the show's full screen so the film can
+  draw over it, and in Chromium Escape closes the film and leaves the show
+  on (Keyboard Lock). The presenter window shows the still.
+- Insert › Manim film (edit mode, `SlideFilmPicker`): the workspace's films,
+  then the one picked in its own player, opened where it first stops (its
+  first slide's end, or its last frame); Insert takes the frame shown as a
+  JPEG of at most 1920px with a play circle drawn in (`captureStill`), placed
+  linked to `/files/<id>` through the editor's own picture insert (its
+  `prepareImage` shrink and refusals). A drawn film needs WebGPU to be shown
+  and captured.
+- A cloned deck keeps its links to the original workspace's films.
+
 ## The file
 
 The exporter's `manimgx/src/cmv_manimgx/cmv.py` describes the format. In short:
@@ -80,7 +119,8 @@ instead. Space or k plays and pauses; the arrows step slides, or 5 s.
 Clicking the film plays or pauses. Below 520 px the bar tightens and full
 screen moves into ⋮. Bar buttons are borderless with a hover fill (Epo's
 sign-off against the bordered-button rule, for the film bar only); Next stays
-filled.
+filled, an arrow without its word, and full screen's icon is a size smaller than
+the others (Epo 2026-11-30).
 
 Slides and captions come from the header, for both forms. Captions are off
 until ⋮ › Captions turns them on; the page draws them over the film. A drawn

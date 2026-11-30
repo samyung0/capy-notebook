@@ -3072,6 +3072,12 @@ design, option d), and the nudge's release file on 2026-10-17.
   `MIN_SOURCE` to 49, so source tabs from before it (protocol 48) reload;
   `MIN_MATERIAL` stays 46 and `OFFICE_PROTOCOL_VERSION` stays 15. Its deploy
   request names "client protocol 48 -> 49, source 48 -> 49".
+  The films on slides pin (BetterOffice `capy/pptx-picture-links`: picture
+  click links, deck schema 7.0, a seed change, so it ships in a maintenance
+  window; Epo 2026-11-30) raised `CLIENT_PROTOCOL` to 50 and `MIN_SOURCE` to
+  50 and `OFFICE_PROTOCOL_VERSION` to 16 (`linked-picture`, Capy's show full
+  screen, `insert-picture`); `MIN_MATERIAL` stays 46. Its deploy request
+  names "client protocol 49 -> 50, source 49 -> 50".
 
 #### When to bump
 

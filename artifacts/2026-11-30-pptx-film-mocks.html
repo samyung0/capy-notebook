@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Films on slides</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fustat:wght@400;500;600;700;800&display=swap">
+<style>
+/* Tokens copied from src/styles/tokens/themes/capy.css (latte + mocha). */
+:root {
+  --page: #f7f7f7; --card: #ffffff; --item-hover: #eff1f1; --card-hover: #eff1f1;
+  --fg: #222222; --fg2: #4b4b4b; --muted: #6b6b6b; --border: #d6d6d6; --divider: #e6e6e6;
+  --action: #222222; --action-fg: #ffffff; --accent: #8c7bd9; --tint-bg: #ece6f6; --tint-fg: #5b4aa8;
+  --overlay: #ffffff; --overlay-border: #d6d6d6; --search-bg: #f1f3f2; --canvas: #eceeee;
+  --ok-bg: #dff3e8; --ok-fg: #1f7a4d;
+  --shadow-card: 0 1px 2px rgba(0,0,0,.04), 0 4px 12px rgba(0,0,0,.05);
+  --shadow-pop: 0 10px 34px rgba(0,0,0,.16);
+  --font: "Fustat", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #0d1219; --card: #161d27; --item-hover: #1a222d; --card-hover: #1f2834;
+  --fg: #e6e9ef; --fg2: #c0c8d4; --muted: #9aa4b3; --border: #323e52; --divider: rgba(255,255,255,.07);
+  --action: #cdd4de; --action-fg: #0d1219; --accent: #b5a1f8; --tint-bg: #31334b; --tint-fg: #c8b8fa;
+  --overlay: #1d2633; --overlay-border: #3f4d64; --search-bg: #1c2430; --canvas: #0f151d;
+  --ok-bg: #16301f; --ok-fg: #8fe3b9;
+  --shadow-card: 0 1px 2px rgba(0,0,0,.3); --shadow-pop: 0 10px 34px rgba(0,0,0,.5); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --page: #0d1219; --card: #161d27; --item-hover: #1a222d; --card-hover: #1f2834;
+  --fg: #e6e9ef; --fg2: #c0c8d4; --muted: #9aa4b3; --border: #323e52; --divider: rgba(255,255,255,.07);
+  --action: #cdd4de; --action-fg: #0d1219; --accent: #b5a1f8; --tint-bg: #31334b; --tint-fg: #c8b8fa;
+  --overlay: #1d2633; --overlay-border: #3f4d64; --search-bg: #1c2430; --canvas: #0f151d;
+  --ok-bg: #16301f; --ok-fg: #8fe3b9;
+  --shadow-card: 0 1px 2px rgba(0,0,0,.3); --shadow-pop: 0 10px 34px rgba(0,0,0,.5); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--page); color: var(--fg); font: 500 14px/1.45 var(--font); padding: 28px 16px 80px }
+main { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px }
+h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02rem }
+h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.02rem }
+p { margin: 0 }
+code { font-size: 12px; background: var(--item-hover); padding: 0 4px; border-radius: 4px; overflow-wrap: anywhere }
+.lede { color: var(--fg2); max-width: 82ch; display: flex; flex-direction: column; gap: 8px }
+.opt { display: flex; flex-direction: column; gap: 18px; border-top: 1px solid var(--divider); padding-top: 28px }
+.opt-head { display: flex; flex-direction: column; gap: 6px; max-width: 82ch }
+.opt-head .k { font-size: 12px; font-weight: 800; letter-spacing: .06rem; color: var(--muted); text-transform: uppercase }
+.opt-head p { color: var(--fg2) }
+.board { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start }
+@media (max-width: 1000px) { .board { grid-template-columns: minmax(0, 1fr) } }
+.side { display: flex; flex-direction: column; gap: 8px; color: var(--fg2); font-size: 13.5px; min-width: 0 }
+.side b { color: var(--fg) }
+.side ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px }
+.lbl { font-size: 11px; font-weight: 700; letter-spacing: .06rem; text-transform: uppercase; color: var(--muted) }
+.pick { display: inline-block; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: var(--tint-bg); color: var(--tint-fg); vertical-align: 3px; margin-left: 6px }
+.cols { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start }
+.cols > div:not(.dlg) { width: 360px; max-width: 100%; min-width: 0 }
+
+[data-i] { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0 }
+[data-i] > svg { width: 18px; height: 18px }
+
+/* App frame: the PPTX file in the workspace's centre card */
+.app { background: var(--card); border-radius: 14px; box-shadow: var(--shadow-card); overflow: hidden; min-width: 0; position: relative }
+.top { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; min-width: 0 }
+.top .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.top .sp { flex: 1 }
+.top .fic { width: 20px; height: 20px; border-radius: 4px; border: 1.5px solid #e8590c; color: #e8590c; font: 800 8px/17px var(--font); text-align: center; flex-shrink: 0 }
+.menus { display: flex; gap: 14px; padding: 0 16px 8px; font-size: 13.5px; color: var(--fg) }
+.menus span.on { background: var(--item-hover); border-radius: 6px; padding: 0 6px; margin: 0 -6px }
+.tbtn { height: 32px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; color: var(--fg) }
+.tb { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 10px; border-top: 1px solid var(--divider); border-bottom: 1px solid var(--divider); overflow: hidden; white-space: nowrap }
+.tbb { height: 28px; min-width: 28px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 5px; color: var(--fg); font-size: 13.5px }
+.tbb.on { background: var(--tint-bg); color: var(--tint-fg) }
+.tbsep { width: 1px; height: 20px; background: var(--divider); margin: 0 6px }
+.work { display: flex; background: var(--canvas); min-height: 0; position: relative; overflow: hidden }
+.strip { width: 132px; flex-shrink: 0; background: var(--card); border-right: 1px solid var(--divider); padding: 12px 10px; display: flex; flex-direction: column; gap: 12px }
+.thumb { display: flex; gap: 6px; font-size: 11px; color: var(--muted) }
+.thumb svg { width: 100%; border-radius: 3px; box-shadow: 0 0 0 1px var(--divider) }
+.thumb.on svg { box-shadow: 0 0 0 2px var(--accent) }
+.stage { flex: 1; min-width: 0; display: grid; place-items: center; padding: 28px }
+.view .stage { padding: 22px }
+
+/* The slide (slide content stays as authored, white) */
+.slide { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.12); color: #1d2433; overflow: hidden }
+.slide .st { position: absolute; left: 6%; top: 9%; font: 800 clamp(11px, 2.6cqw, 26px)/1.15 var(--font); letter-spacing: -.01rem; width: 40% }
+.slide ul { position: absolute; left: 6%; top: 28%; width: 38%; margin: 0; padding-left: 1.1em; font: 500 clamp(7px, 1.45cqw, 15px)/1.5 var(--font); color: #3a4356 }
+.slide ul li { margin-bottom: .35em }
+.slwrap { width: 100%; container-type: inline-size }
+.pic { position: absolute; left: 50%; top: 18%; width: 44%; aspect-ratio: 16 / 9; background: #000; cursor: pointer }
+.pic > svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.pic .cursor { position: absolute; left: 58%; top: 52%; width: 22px; height: 22px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)) }
+.sel { position: absolute; inset: -1px; outline: 1.5px solid #4c8bf5 }
+.sel i { position: absolute; width: 8px; height: 8px; background: #fff; border: 1.5px solid #4c8bf5; border-radius: 2px; margin: -4px 0 0 -4px }
+
+/* A film playing in place over the picture: Capy's FilmView, bar inside the box */
+.play { position: absolute; inset: 0 }
+.play .ov { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 6px 4px; background: linear-gradient(transparent, rgba(0,0,0,.72)); color: #fff }
+.pline { position: relative; height: 10px; margin: 0 4px }
+.pline::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 3px; background: rgba(255,255,255,.3) }
+.pline i { position: absolute; left: 0; top: 4px; height: 3px; background: var(--accent); width: 38% }
+.pline b { position: absolute; left: 38%; top: 5.5px; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent) }
+.pbar { display: flex; align-items: center; gap: 0; min-width: 0 }
+.pbar .ib { width: 28px; height: 28px; display: grid; place-items: center; color: #fff; border-radius: 6px }
+.pbar .ib > svg { width: 17px; height: 17px }
+.pbar .tx { font-size: 11.5px; padding: 0 4px; white-space: nowrap; color: rgba(255,255,255,.85) }
+.pbar .nx { width: 28px; height: 28px; display: grid; place-items: center; background: #fff; color: #111; border-radius: 6px }
+.pbar .nx > svg { width: 16px; height: 16px }
+.pbar .sp { flex: 1 }
+.close { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 6px; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center }
+.close > svg { width: 16px; height: 16px }
+
+/* Layer option: the film over the whole slide view */
+.layer { position: absolute; inset: 0; background: rgba(13,18,25,.55); display: grid; place-items: center; padding: 22px }
+.layer .lf { width: min(100%, 520px); background: var(--card); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-pop) }
+.layer .lh { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 14px; font-weight: 600; font-size: 13.5px }
+.layer .lh .sp { flex: 1 }
+.dbar { display: flex; align-items: center; gap: 2px; padding: 6px 8px 8px; min-width: 0 }
+.dbtn { height: 34px; min-width: 34px; padding: 0 8px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--fg); font-weight: 600; font-size: 13px }
+.dbtn > svg { width: 21px; height: 21px }
+.dbtn.fs > svg { width: 18px; height: 18px }
+.dbtn.dk { background: var(--action); color: var(--action-fg) }
+.dline { position: relative; height: 14px; margin: 0 8px -4px }
+.dline::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 3px; background: var(--divider) }
+.dline i { position: absolute; left: 0; top: 6px; height: 3px; background: var(--accent); width: 38% }
+.dline b { position: absolute; left: 38%; top: 7.5px; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card) }
+
+/* Menus */
+.pop { position: absolute; z-index: 3; background: var(--overlay); border: 1px solid var(--overlay-border); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 6px 4px; font-size: 13.5px; min-width: 200px }
+.pi { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 8px; white-space: nowrap; color: var(--fg) }
+.pi > [data-i] > svg { width: 17px; height: 17px }
+.pi.hl { background: var(--card-hover) }
+.pi kbd { margin-left: auto; font: 400 12px var(--font); color: var(--muted); padding-left: 16px }
+.psep { height: 1px; background: var(--divider); margin: 4px 6px }
+
+/* Dialog (SimpleDialog + EmbedPickDialog) */
+.dlg { background: var(--card); border-radius: 14px; box-shadow: var(--shadow-pop); padding: 24px 20px 20px; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--overlay-border); width: 100%; max-width: 520px }
+.dlg-h { display: flex; align-items: center; gap: 12px; padding-bottom: 16px }
+.dlg-h .t { flex: 1; min-width: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.dlg-h .bk { width: 32px; height: 32px; display: grid; place-items: center }
+.xbtn { width: 32px; height: 32px; display: grid; place-items: center; color: var(--fg) }
+.xbtn > svg { width: 20px; height: 20px }
+.search { height: 32px; border-radius: 8px; background: var(--search-bg); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--muted) }
+.search > [data-i] > svg { width: 16px; height: 16px }
+.plist { margin-top: 8px; display: flex; flex-direction: column }
+.prow { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 8px; min-width: 0 }
+.prow.on { background: var(--card-hover) }
+.prow .rd { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); flex-shrink: 0 }
+.prow.on .rd { border: 5px solid var(--action) }
+.prow .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.prow .m { color: var(--muted); font-size: 13px; white-space: nowrap }
+.prow .fi { color: #1c7ed6 }
+.dlg-f { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px }
+.btn { height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font: 600 14px/1 var(--font); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap }
+.btn.dark { background: var(--action); color: var(--action-fg); border-color: var(--action) }
+.dfilm { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000 }
+.dfilm > svg { position: absolute; inset: 0; width: 100%; height: 100% }
+
+/* The show */
+.show { background: #000; border-radius: 10px; overflow: hidden; position: relative; aspect-ratio: 16 / 10; display: grid; place-items: center }
+.show .slwrap { width: 100% }
+.show .slide { box-shadow: none }
+.keys { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap }
+.keys span { font-size: 11.5px; color: rgba(255,255,255,.8); background: rgba(255,255,255,.12); border-radius: 6px; padding: 3px 8px }
+
+/* Phone frames (360 px wide) */
+.phone { width: 100%; background: var(--card); border-radius: 0; box-shadow: var(--shadow-card); overflow: hidden; position: relative; flex-shrink: 0 }
+.phone .top { padding: 0 12px }
+.phone .stage { padding: 14px 12px }
+.phone .work { min-height: 330px }
+.phone .layer { padding: 12px; place-items: center }
+.phone .menus { padding: 0 12px 8px; gap: 12px }
+.cap { font-size: 12.5px; color: var(--muted); margin-top: 6px }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:10px">
+    <h1>Films on slides</h1>
+    <div class="lede">
+      <p>A slide holds a film as a plain picture (a still of the film) whose click link is the film's Capy address. Nothing loads until someone clicks it; then Capy plays the film over the picture. Outside Capy the still and its link stay, so PowerPoint opens the film in Capy. Plan: <code>todo-pptx-films.md</code>.</p>
+      <p>Three things to pick: how a clicked film plays (in place, or a layer over the slide view), how edit mode plays one, and the Insert picker. The show follows whichever play option you pick.</p>
+    </div>
+  </header>
+
+  <!-- ===================== 1. View mode ===================== -->
+  <section class="opt">
+    <div class="opt-head">
+      <span class="k">1 · View mode, before a click</span>
+      <h2>A linked picture is just the still, with a pointer cursor</h2>
+      <p>The play circle is part of the still (Capy draws it into the picture at Insert), so the deck looks the same in PowerPoint. A picture linked by hand has no circle; the pointer cursor is its only sign.</p>
+    </div>
+    <div class="board">
+      <div class="app view" data-app="view-rest"></div>
+      <div class="side">
+        <span class="lbl">What it is</span>
+        <ul>
+          <li><b>Picture</b>: the PPTX's own picture shape; BetterOffice draws it like any other.</li>
+          <li><b>Cursor</b>: BetterOffice shows a pointer over any picture with a click link.</li>
+          <li><b>Cost</b>: none. No film read, download or engine until the click.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="opt">
+    <div class="opt-head">
+      <span class="k">2 · After the click: two options</span>
+      <h2>A. In place, on the slide <span class="pick">Recommended</span></h2>
+      <p>The film plays inside the picture's box, its bar over the bottom of the film (the box is often small, so the bar sits inside it, compact). A × closes it, as do Escape, a click outside, scrolling, zoom and moving to another slide. On a phone the box is too small for a bar, so there it opens as B.</p>
+    </div>
+    <div class="board">
+      <div class="app view" data-app="view-inplace"></div>
+      <div class="side">
+        <span class="lbl">Bar inside the box</span>
+        <ul>
+          <li>Play, time or slide count, back, Next (the arrow), full screen. Speed, Theme and Captions move into full screen's own bar.</li>
+          <li>Sliders and grabbing work as on the file page; the slider panel starts folded (a narrow film).</li>
+          <li>One film open at a time: clicking another picture closes this one.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="opt-head" style="margin-top:14px">
+      <h2>B. A layer over the slide view</h2>
+      <p>The film opens larger, centred over the slide view, with the full bar from the file page. Simpler (no small-box bar), but it leaves the slide while it plays.</p>
+    </div>
+    <div class="board">
+      <div class="app view" data-app="view-layer"></div>
+      <div class="side">
+        <span class="lbl">Layer</span>
+        <ul>
+          <li>The film page's own player (<code>FilmView</code>) at the pane's width, its full bar.</li>
+          <li>× or Escape or a click on the dimmed slide closes it.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="cols">
+      <div>
+        <div class="phone" data-app="phone-rest"></div>
+        <p class="cap">360 px, before the click</p>
+      </div>
+      <div>
+        <div class="phone" data-app="phone-layer"></div>
+        <p class="cap">360 px, after the click (A and B alike)</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 3. Edit mode ===================== -->
+  <section class="opt">
+    <div class="opt-head">
+      <span class="k">3 · Edit mode</span>
+      <h2>A click selects; Ctrl/Cmd-click or "Play film" plays</h2>
+      <p>The picture stays an ordinary shape you can move, resize and delete. Its context menu gets Play film, with ⌘-click beside it (the PowerPoint habit for following links while editing). Playing then works as the option picked above.</p>
+    </div>
+    <div class="board">
+      <div class="app" data-app="edit-menu"></div>
+      <div class="side">
+        <span class="lbl">Edit</span>
+        <ul>
+          <li><b>Context menu</b>: the editor's own, with Play film added for a picture linked to a film (only when Capy has checked the link).</li>
+          <li><b>Moving or resizing</b> the picture closes a film playing over it.</li>
+          <li>Changing or removing the link isn't in v1 (do it in PowerPoint, or delete and insert again).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 4. Insert ===================== -->
+  <section class="opt">
+    <div class="opt-head">
+      <span class="k">4 · Insert › Manim film</span>
+      <h2>Pick the film, then the frame that becomes the still</h2>
+      <p>Insert gets Manim film. It opens the dialog notes use, over the workspace's films; choosing one shows it in the film's own player, opened where it first stops (many scenes start on an empty frame). Scrub to another frame if you like; Insert takes the frame shown and puts the picture, linked, in the middle of the slide.</p>
+    </div>
+    <div class="cols">
+      <div class="dlg" data-dlg="list"></div>
+      <div class="dlg" data-dlg="frame"></div>
+    </div>
+    <div class="side" style="max-width:82ch">
+      <ul>
+        <li><b>Still</b>: a JPEG of the frame shown, long side at most 1920, with the play circle drawn in; it goes through the editor's image compression and the room's picture check like any picture.</li>
+        <li><b>Without WebGPU</b>: a drawn film can't be shown, so the second step says so and Insert stays off (a video film still works).</li>
+        <li><b>Phone</b>: the dialog fills the screen, as every dialog does there.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================== 5. Show ===================== -->
+  <section class="opt">
+    <div class="opt-head">
+      <span class="k">5 · The show</span>
+      <h2>A click plays; Escape gives the keys back to the slides</h2>
+      <p>Shown with option A. While the film is open it has the keys (Space plays, the arrows step its own slides); Escape or a click outside closes it and the arrows step the deck again. A click on the film never advances the slide. Capy, not the slide frame, takes the screen, so the film can draw over it.</p>
+    </div>
+    <div class="board">
+      <div class="show" data-show></div>
+      <div class="side">
+        <span class="lbl">Keys while a film is open</span>
+        <ul>
+          <li>Space plays and pauses, arrows step the film's slides (its own Next).</li>
+          <li>Escape closes the film; a second Escape ends the show.</li>
+          <li>The notes window shows the still.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const I = {
+  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
+  max: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  more: '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>',
+  fwd: '<path d="M4 12h15M14 7l5 5-5 5"/>',
+  back: '<path d="M20 12H5M10 7l-5 5 5 5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4l2 5M13 4l2 5"/>',
+  dots: '<circle cx="12" cy="5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/>',
+  cursor: '<path d="M5 3l14 7-6 2-2 6z" fill="currentColor"/>',
+  text: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6M12 9v7"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>',
+  shapes: '<circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  cut: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M8.5 15L19 4M15.5 15L5 4"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  front: '<rect x="8" y="8" width="12" height="12" rx="1.5" fill="currentColor" fill-opacity=".25"/><path d="M4 16V5a1 1 0 011-1h11"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+};
+const ic = (n, sw = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
+const icn = (n) => `<span data-i>${ic(n)}</span>`;
+
+/* the film's picture: axes, a sine graph and its shaded area, a red point */
+const filmArt = (t = 0, circle = true) => {
+  const pts = []; for (let k = 0; k <= 80; k++) { const x = -4 + 8 * k / 80; const y = (1 + t) * Math.sin(x); pts.push(`${80 + x * 18},${45 - y * 13}`); }
+  const area = []; for (let k = 0; k <= 40; k++) { const x = -2 + 4 * k / 40; const y = (1 + t) * Math.sin(x); area.push(`${80 + x * 18},${45 - y * 13}`); }
+  const py = 45 - (1 + t) * Math.sin(1) * 13;
+  return `<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid meet">
+    <rect width="160" height="90" fill="#000"/>
+    <text x="8" y="12" fill="#fff" font-size="6.5" font-family="Times New Roman, serif" font-style="italic">y = a sin(kx)</text>
+    <path d="M10 45H150M80 12V80" stroke="#ddd" stroke-width=".7"/>
+    <path d="M147 43l3 2-3 2M78 15l2-3 2 3" stroke="#ddd" stroke-width=".7" fill="none"/>
+    <polygon points="44,45 ${area.join(' ')} 116,45" fill="#3f8fb5" fill-opacity=".45"/>
+    <polyline points="${pts.join(' ')}" fill="none" stroke="#f2d13d" stroke-width="1.1"/>
+    <circle cx="98" cy="${py}" r="1.8" fill="#e5484d"/>
+    ${circle ? '<circle cx="18" cy="76" r="8" fill="rgba(255,255,255,.92)"/><path d="M15.6 72.2v7.6l6-3.8z" fill="#111"/>' : ''}
+  </svg>`;
+};
+
+const slideBody = (picInner) => `<div class="slwrap"><div class="slide">
+  <div class="st">The derivative as a limit</div>
+  <ul><li>Secant slope over a shrinking interval</li><li>Change a and k, watch the area</li><li>Click the film to explore</li></ul>
+  <div class="pic">${picInner}</div>
+</div></div>`;
+
+const thumbSvg = (on) => `<svg viewBox="0 0 160 90"><rect width="160" height="90" fill="#fff"/><rect x="10" y="9" width="58" height="7" rx="1" fill="#1d2433"/><rect x="10" y="26" width="52" height="3" rx="1" fill="#9aa3b5"/><rect x="10" y="34" width="46" height="3" rx="1" fill="#9aa3b5"/><rect x="10" y="42" width="50" height="3" rx="1" fill="#9aa3b5"/>${on ? '<rect x="80" y="16" width="70" height="39" fill="#000"/><path d="M84 36H146" stroke="#999" stroke-width=".6"/><path d="M84 36q8-12 16 0t16 0 16 0 14 0" stroke="#f2d13d" fill="none" stroke-width="1"/>' : '<rect x="80" y="16" width="70" height="44" rx="2" fill="#e9eef7"/>'}</svg>`;
+
+const inplace = (small = false) => `<div class="play">${filmArt(.35, false)}
+  <span class="close">${ic('x', 2)}</span>
+  <div class="ov">
+    <div class="pline"><i></i><b></b></div>
+    <div class="pbar">
+      <span class="ib">${ic('pause')}</span>
+      <span class="tx">1/2</span>
+      <span class="sp"></span>
+      <span class="ib">${ic('back', 2)}</span>
+      <span class="nx">${ic('fwd', 2.2)}</span>
+      <span class="ib">${ic('max', 2)}</span>
+    </div>
+  </div></div>`;
+
+const topBar = (edit) => `<div class="top"><span class="fic">P</span><span class="t">Derivatives lecture.pptx</span><span class="sp"></span>
+  <span class="tbtn">${icn('monitor')}Present</span>${edit ? '' : `<span class="tbtn" style="padding:0 8px">${icn('pencil')}</span>`}<span class="tbtn" style="padding:0 6px">${icn('dots')}</span></div>`;
+const menus = (on) => `<div class="menus">${['File', 'Edit', 'View', 'Insert', 'Format', 'Slide', 'Arrange'].map((m) => `<span class="${m === on ? 'on' : ''}">${m}</span>`).join('')}</div>`;
+const toolbar = () => `<div class="tb"><span class="tbb">${icn('plus')}</span><span class="tbsep"></span><span class="tbb">${icn('undo')}</span><span class="tbb">${icn('redo')}</span><span class="tbsep"></span><span class="tbb">Fit</span><span class="tbsep"></span><span class="tbb on">${icn('cursor')}</span><span class="tbb">${icn('text')}</span><span class="tbb">${icn('image')}</span><span class="tbb">${icn('shapes')}</span></div>`;
+const strip = () => `<div class="strip">${[1, 2, 3, 4].map((n) => `<div class="thumb ${n === 2 ? 'on' : ''}"><span>${n}</span>${thumbSvg(n === 2)}</div>`).join('')}</div>`;
+
+const restPic = (cursor = true) => `${filmArt(0, true)}${cursor ? `<svg class="cursor" viewBox="0 0 24 24"><path d="M9 3.5v11.2l-2.3-2.3a1.6 1.6 0 00-2.3 2.3l5.6 5.8h7.3l1.7-6.3a1.6 1.6 0 00-1.2-2l-4.8-1V3.5a1.6 1.6 0 00-3.2 0z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>` : ''}`;
+
+const layerHtml = (phone) => `<div class="layer"><div class="lf">
+  <div class="lh"><span>Live sliders, every kind.cmv</span><span class="sp"></span><span class="xbtn">${ic('x')}</span></div>
+  <div class="dfilm">${filmArt(.35, false)}</div>
+  <div class="dline"><i></i><b></b></div>
+  <div class="dbar"><span class="dbtn">${ic('pause')}</span>${phone ? '' : '<span class="dbtn">1×</span>'}<span class="dbtn fs">${ic('max')}</span><span class="dbtn">${ic('more')}</span><span style="flex:1"></span><span class="dbtn" style="color:var(--muted);font-weight:500">${phone ? '1/6' : '1 of 6'}</span><span class="dbtn">${ic('back')}</span><span class="dbtn dk">${ic('fwd', 2)}</span></div>
+</div></div>`;
+
+const apps = {
+  'view-rest': () => `${topBar(false)}<div class="work">${strip()}<div class="stage">${slideBody(restPic())}</div></div>`,
+  'view-inplace': () => `${topBar(false)}<div class="work">${strip()}<div class="stage">${slideBody(inplace())}</div></div>`,
+  'view-layer': () => `${topBar(false)}<div class="work">${strip()}<div class="stage">${slideBody(restPic(false))}</div>${layerHtml(false)}</div>`,
+  'phone-rest': () => `${topBar(false)}<div class="work"><div class="stage">${slideBody(restPic())}</div></div>`,
+  'phone-layer': () => `${topBar(false)}<div class="work"><div class="stage">${slideBody(restPic(false))}</div>${layerHtml(true)}</div>`,
+  'edit-menu': () => `${topBar(true)}${menus('')}${toolbar()}<div class="work" style="position:relative">${strip()}<div class="stage">${slideBody(restPic(false) + '<div class="sel">' + ['0% 0%', '50% 0%', '100% 0%', '0% 50%', '100% 50%', '0% 100%', '50% 100%', '100% 100%'].map((p) => { const [l, t] = p.split(' '); return `<i style="left:${l};top:${t}"></i>`; }).join('') + '</div>')}</div>
+    <div class="pop" style="right:56px;top:64px">
+      <div class="pi">${icn('cut')}Cut<kbd>⌘X</kbd></div>
+      <div class="pi">${icn('copy')}Copy<kbd>⌘C</kbd></div>
+      <div class="pi">${icn('trash')}Delete<kbd>⌫</kbd></div>
+      <div class="psep"></div>
+      <div class="pi">${icn('front')}Bring to front</div>
+      <div class="psep"></div>
+      <div class="pi hl">${icn('play')}Play film<kbd>⌘-click</kbd></div>
+    </div></div>`,
+};
+for (const el of document.querySelectorAll('[data-app]')) el.innerHTML = apps[el.dataset.app]();
+
+const films = [['Live sliders, every kind.cmv', '57 KB'], ['Slide a (live).cmv', '140 KB'], ['Menger slice.cmv', '2.6 MB'], ["Euler's identity.cmv", '266 KB'], ['Area of a circle.cmv', '1.0 MB']];
+const dlgs = {
+  list: () => `<div class="dlg-h"><span class="t">Manim film</span><span class="xbtn">${ic('x')}</span></div>
+    <div class="search">${icn('search')}<span>Search films</span></div>
+    <div class="plist">${films.map(([n, m], k) => `<div class="prow ${k === 0 ? 'on' : ''}"><span class="rd"></span><span class="fi">${icn('film')}</span><span class="n">${n}</span><span class="m">${m}</span></div>`).join('')}</div>
+    <div class="dlg-f"><span class="btn">Cancel</span><span class="btn dark">Next</span></div>`,
+  frame: () => `<div class="dlg-h"><span class="bk">${ic('back')}</span><span class="t">Live sliders, every kind.cmv</span><span class="xbtn">${ic('x')}</span></div>
+    <div class="dfilm">${filmArt(0, false)}</div>
+    <div class="dline" style="margin:0 0 -4px"><i style="width:9%"></i><b style="left:9%"></b></div>
+    <div class="dbar" style="padding:6px 0 0"><span class="dbtn">${ic('play')}</span><span style="flex:1"></span><span class="dbtn" style="color:var(--muted);font-weight:500">1 of 6</span><span class="dbtn">${ic('back')}</span><span class="dbtn dk">${ic('fwd', 2)}</span></div>
+    <div class="dlg-f"><span class="btn">Cancel</span><span class="btn dark">Insert</span></div>`,
+};
+for (const el of document.querySelectorAll('[data-dlg]')) el.innerHTML = dlgs[el.dataset.dlg]();
+
+document.querySelector('[data-show]').innerHTML = `${slideBody(inplace())}`;
+</script>
+</body>
+</html>
