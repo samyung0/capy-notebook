@@ -1016,6 +1016,7 @@ function MaterialContentBody({
         title={material.title}
         topicId={material.topicId}
         workspaceId={material.workspaceId}
+        writer={material.capabilities.canEditContent}
       />
     );
   }
