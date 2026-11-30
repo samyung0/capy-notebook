@@ -13,11 +13,15 @@ import type { FilmControl } from './control';
 import type { Engine, EnginePlayer, FilmObject } from './engine';
 import {
   type LiveBuild,
+  type LiveElements,
   type LiveMesh,
   type LiveObject,
   liveBuilder,
+  liveReads,
   type Slider,
-  type Tree,
+  type StyleBuild,
+  styleBuilder,
+  styleReads,
 } from './live';
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -112,40 +116,10 @@ function onLine(line: readonly (readonly number[])[], p: Xy) {
   return best;
 }
 
-/** A live object's trees. */
-function trees(object: LiveObject): Tree[] {
-  switch (object.kind) {
-    case 'point':
-      return object.at;
-    case 'curve':
-      return object.xy;
-    case 'riemann':
-      return [object.n, object.y];
-    case 'implicit':
-      return [object.f];
-    case 'field':
-      return [...object.uv, object.length];
-    case 'stream':
-      return object.uv;
-    case 'surface':
-      return [object.z];
-    case 'surface_uv':
-      return object.xyz;
-    default:
-      return [object.y];
-  }
-}
-
 const NO_FLOATS = new Float32Array(0);
 const NO_INDEXES = new Uint32Array(0);
 
 /** Adds the names `tree` reads to `into`. */
-function read(tree: Tree, into: Set<string>) {
-  if (typeof tree === 'string') into.add(tree);
-  else if (Array.isArray(tree))
-    for (const arg of tree.slice(1)) read(arg, into);
-}
-
 /** Whether its viewer may hold a tagged object (move, turn, scale it or step
  * its values), not only see it drawn again from a slider. */
 const holdable = (o: FilmObject) =>
@@ -189,8 +163,11 @@ export class DrawnPlayer implements FilmControl {
   private live: {
     build: LiveBuild;
     object: LiveObject;
-    /** The sliders it reads, by index. */
+    /** The sliders its drawing reads, by index. */
     reads: Set<number>;
+    style: StyleBuild | null;
+    /** The sliders its style reads, by index. */
+    styleReads: Set<number>;
   }[] = [];
   /** The sliders' values the viewer set; none: the film's own. */
   private values: number[] | null = null;
@@ -199,8 +176,12 @@ export class DrawnPlayer implements FilmControl {
   private readonly moving = new Set<number>();
   private liveFrame = 0;
   /** Live objects drawn again since the film last let go (their `hide`
-   * parts hidden), with the triangles a surface last sent the engine. */
-  private readonly redrawn = new Map<LiveObject, Uint32Array | null>();
+   * parts hidden), with the triangles a surface last sent the engine, or a
+   * path's elements its style's rows are made from. */
+  private readonly redrawn = new Map<
+    LiveObject,
+    Uint32Array | LiveElements | null
+  >();
   /** The tagged object the keyboard holds (Tab picks it). */
   selected: number | undefined;
   private touchAction = '';
@@ -402,17 +383,19 @@ export class DrawnPlayer implements FilmControl {
   /** The film's sliders and its live objects (cmv.ts checked them). */
   setLive(sliders: readonly Slider[], live: readonly LiveObject[]) {
     this.sliders = sliders;
-    this.live = live.map((object) => {
-      const names = new Set<string>();
-      for (const tree of trees(object)) read(tree, names);
-      return {
-        build: liveBuilder(object, sliders),
-        object,
-        reads: new Set(
-          sliders.flatMap((s, k) => (names.has(s.name) ? [k] : []))
-        ),
-      };
-    });
+    const indexes = (names: Set<string>) =>
+      new Set(sliders.flatMap((s, k) => (names.has(s.name) ? [k] : [])));
+    this.live = live.map((object) => ({
+      build: liveBuilder(object, sliders, live),
+      object,
+      reads: indexes(liveReads(object, live)),
+      style: object.style
+        ? styleBuilder(object.style, object.kind, sliders)
+        : null,
+      styleReads: indexes(
+        object.style ? styleReads(object.style) : new Set<string>()
+      ),
+    }));
   }
 
   /** The sliders' values shown: the viewer's, or the film's own. */
@@ -440,8 +423,14 @@ export class DrawnPlayer implements FilmControl {
     const values = this.values;
     if (this.failed || !values) return;
     const own = this.sliders.map((s) => s.value);
-    for (const { build, object, reads } of this.live) {
-      if (![...reads].some((k) => this.moving.has(k))) continue;
+    const moved = (reads: Set<number>) =>
+      [...reads].some((k) => this.moving.has(k));
+    for (const { build, object, reads, style, styleReads } of this.live) {
+      const drawing = moved(reads);
+      const styling = style !== null && (drawing || moved(styleReads));
+      if (styling) this.restyle(object, build, style, values, drawing);
+      if (!drawing) continue;
+      if (build.kind === 'style') continue;
       if (build.kind === 'point') {
         const at = build.at(values);
         const from = build.at(own);
@@ -455,24 +444,64 @@ export class DrawnPlayer implements FilmControl {
         });
         continue;
       }
-      const part = object.part ?? 0;
-      let sent: Uint32Array | null = null;
-      if (build.kind === 'mesh') {
-        sent = this.liveMesh(object, build.mesh(values));
-      } else {
-        const path = build.path(values);
-        if (!path) continue;
-        this.player.livePath(object.object, part, path.points, path.subpaths);
-      }
-      const first = !this.redrawn.has(object);
-      this.redrawn.set(object, sent);
-      if (!first) continue;
-      for (const hidden of object.hide ?? [])
-        this.player.liveHide(object.object, hidden, true);
+      if (build.kind === 'mesh')
+        this.drawn(object, this.liveMesh(object, build.mesh(values)));
+      else this.livePath(object, build, values, style);
     }
     this.moving.clear();
     this.after();
     this.onChange();
+  }
+
+  /** Draws a 2D kind's part from its path, coloured per element when its
+   * style reads an element's variables. Whether it drew. */
+  private livePath(
+    object: LiveObject,
+    build: Extract<LiveBuild, { kind: 'path' }>,
+    values: readonly number[],
+    style: StyleBuild | null
+  ) {
+    const path = build.path(values);
+    if (!path) return false;
+    const part = object.part ?? 0;
+    this.player.livePath(object.object, part, path.points, path.subpaths);
+    const elements = path.elements ?? null;
+    if (style?.perElement && elements) {
+      const { fill, stroke } = style.rows(values, elements);
+      this.player.liveColors(object.object, part, fill, stroke);
+    }
+    this.drawn(object, elements);
+    return true;
+  }
+
+  /** Notes `object` drawn again; the first time, its `hide` parts hidden. */
+  private drawn(object: LiveObject, sent: Uint32Array | LiveElements | null) {
+    const first = !this.redrawn.has(object);
+    this.redrawn.set(object, sent);
+    if (!first) return;
+    for (const hidden of object.hide ?? [])
+      this.player.liveHide(object.object, hidden, true);
+  }
+
+  /** Sets a live object's style for the sliders' values: what reads no
+   * element variable by `liveStyle`, the rest by `liveColors` rows from the
+   * elements its path last drew (drawn first at these values if it never
+   * was; when its drawing moves too, `livePath` sends the rows). */
+  private restyle(
+    object: LiveObject,
+    build: LiveBuild,
+    style: StyleBuild,
+    values: readonly number[],
+    drawing: boolean
+  ) {
+    const part = object.part ?? 0;
+    this.player.liveStyle(object.object, part, style.uniform(values));
+    if (!style.perElement || drawing || build.kind !== 'path') return;
+    const elements = this.redrawn.get(object);
+    if (elements && !(elements instanceof Uint32Array)) {
+      const { fill, stroke } = style.rows(values, elements);
+      this.player.liveColors(object.object, part, fill, stroke);
+    } else this.livePath(object, build, values, style);
   }
 
   /** Draws a surface's part from its mesh: its triangles only when they
@@ -647,11 +676,16 @@ export class DrawnPlayer implements FilmControl {
   }
 
   /** The topmost tagged object at (x, y) canvas pixels its viewer may hold:
-   * one tagged only to be drawn again live is part of the picture. */
+   * one tagged only to be drawn again live is part of the picture, so the
+   * press goes through it to what lies under it. */
   private pick(x: number, y: number): number | undefined {
-    const id = this.player.pick(x, y);
-    const it = this.object(id);
-    return it && holdable(it) ? id : undefined;
+    const hits = this.player.pickAll(x, y);
+    if (!hits.length) return;
+    const objects = this.player.objects();
+    return hits.find((id) => {
+      const it = objects.find((o) => o.id === id);
+      return it !== undefined && holdable(it);
+    });
   }
 
   private object(id: number | undefined): FilmObject | undefined {

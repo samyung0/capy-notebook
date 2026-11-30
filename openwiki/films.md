@@ -15,7 +15,7 @@ exporter is queued in `todo-queue.md`.
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
-| Engine | `public/vendor/manimgx/0.1.1-capy.5/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `liveHide`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
+| Engine | `public/vendor/manimgx/0.1.1-capy.6/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
 
 ## In notes and on the canvas
 
@@ -132,7 +132,9 @@ engine and Capy; Epo approved building it). v1 is 2D: a point, a graph
 y = f(x), a parametric curve, the area under a graph and Riemann rectangles.
 Its addendum (2026-11-30, additive: every v1 film reads the same) adds an
 implicit curve, a vector field, streamlines, a surface z = f(x, y) and a
-parametric surface (below).
+parametric surface; addendum 2 (2026-11-30, additive too; Epo: "do the
+general version") adds styles from the sliders, the number kind and a press
+that goes through what can't be held (below).
 
 - **`sliders`**, at most 8: `name` (`^[a-z][a-z0-9_]{0,15}$`, not `x`, `y`,
   `t`, `pi`, `e` or a function), `label` (at most 40 characters), `min` <
@@ -165,6 +167,26 @@ parametric surface (below).
   named as its object's own variable where that isn't reserved (`r` with a
   field, `u` and `v` with a parametric surface). The addendum's caps await
   Epo's sign-off.
+- **Addendum 2.** Any live object may carry a `style`: `fill` and `stroke`
+  (three trees, red, green and blue in 0–1, or a gradient `{stops, t, mix}`:
+  2–16 evenly spaced stops, t in 0–1, mixed in `oklab` as ManimGX's
+  `color_gradient` mixes or in `srgb` as its fields colour by length),
+  `fill_opacity`, `stroke_opacity` (0–1) and `stroke_width` (ManimGX's,
+  hundredths of a scene unit); a key it lacks stays the record's. A Riemann
+  sum's style may read each rectangle's `i`, `n`, `x` and `y`, a field's each
+  arrow's `i`, `n`, `x`, `y` and `r` (a slider may not be named `i` or `n`
+  there); a key reading one is per element, the width never is. `kind:
+  "style"` is a part's style alone (no `map`). `kind: "number"` (no `map`,
+  scene units) is a DecimalNumber written again: `value` (a tree of the
+  sliders and of `from`, up to 4 other live objects' outputs by name: an
+  area's signed size, a Riemann sum's, a point's x or y, in math units),
+  `digits`, `sign`, `commas` (Python's `format`, half to even, no negative
+  zero), `gap`, `anchor` and `edge` (where DecimalNumber keeps its box), and
+  `glyphs`: the outlines of 0–9, the minus and the point, comma and plus it
+  may need, at the size the film shows them (each a box, up to 256 cubics
+  and 64 subpaths). Glyphs count apart from the 32 KiB, at most 64 KiB
+  together. These caps await Epo's sign-off too; the exporter's FORMAT.md
+  addendum 2 has every rule.
 - **Trees** are a number, a name (the kind's own variable, a slider, `pi`,
   `e`) or `[op, ...args]`: `+` and `*` take two or more, `-`, `/`, `^` two,
   `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
@@ -185,7 +207,9 @@ slides), one vector per line (Biome leaves the file alone), so the two agree.
 a slot array (slot 0 the kind's own variable, then each slider's value: no
 `eval` or `new Function`, which Capy's CSPs refuse) and gives, for the
 sliders' values, a point's scene position or the cubics the engine's
-`livePath` takes: a graph or curve bends through its samples as
+`livePath` takes (a number: its text laid out as DecimalNumber lays it out,
+a minus with its top at the next character's middle, a comma half its height
+down, the box's `edge` point at `anchor`; the same text keeps its path): a graph or curve bends through its samples as
 `curvePieces` does (Catmull-Rom), broken into subpaths where a sample has
 no value (not finite); an area closes each run along y = 0; a rectangle is
 four straight cubics. Null is no value (a point or `n` not finite), where
@@ -200,8 +224,8 @@ each run bent through as a graph is. A field draws one closed outline of
 seven straight cubics per arrow, as ManimGX's `Arrow` is shaped (a tip at
 most a quarter of its length and as wide as long, a shaft at most a
 twentieth), in the record of the first arrow's tip, so every arrow takes
-that one's paint (a field coloured by its vectors turns one colour once
-moved, as a gradient Riemann sum does). Streamlines step by Euler, as
+that one's paint unless its style colours each arrow (a field coloured by
+its vectors' lengths gets that style from the exporter). Streamlines step by Euler, as
 ManimGX's `StreamLines` does, from each start until the box or `steps`.
 Both surfaces are a plain mesh on their grid through the engine's
 `liveMesh` (vertex (i, j) at i·(ny + 1) + j, two triangles a cell as
@@ -221,6 +245,24 @@ the mock films' slides below (input every 8 ms for 3 s, in Chrome with
 WebGPU, at 1,400 and 360 px wide) held 60 frames a second, a frame's gap at
 most 16.8 ms but one 50 ms frame once on the parametric surface.
 
+A style compiles as the trees do (`styleBuilder`): what reads no element
+variable goes to the engine's `liveStyle` (fill and stroke RGBA and the
+stroke's width, NaN keeping the record's), what does to `liveColors`, a
+row per element (rectangle or arrow, each a subpath) from the elements the
+path last drew; the engine draws each subpath of a coloured part as a record
+of its own (a path each, made again only when the path changes) and applies
+both to the record before paint, so the Paper theme turns them as it turns
+the film's colours. A slider only a style reads never builds the path
+again. Gradients mix as ManimGX's do (OKLab with its matrices for
+`color_gradient`, a plain sRGB mix for fields), within 1e-6 of its colours.
+Measured on the Mac under other sessions' load (Node, p50 / p95): 200
+Riemann rectangles' path 0.04 / 0.11 ms, with their gradient rows 0.26 /
+0.77 ms; a 12×6 field's path and rows by length 0.05 / 0.11 ms; a number's
+text and path 0.005 / 0.07 ms (from a 400-sample area 0.01 / 0.05 ms); in
+the engine (native, release) a 200-rectangle path 0.09 ms, 0.12 ms coloured
+(200 pieces), new rows alone under a microsecond, the 200 records made per
+frame 4 µs.
+
 On the page (Epo 2026-11-29 picked B of `artifacts/2026-11-29-film-slider-mocks.html`):
 once the film has stopped at the end of a slide (or of a film without
 slides), that slide's sliders show in a dark panel over the film's
@@ -235,7 +277,11 @@ pauses the film and, on the next frame (input comes faster than frames),
 draws again every live object that reads a moved slider: a point is posed by
 the difference between its place at the value and at the film's own, any
 other kind's part gets its new path (`livePath`) and, the first time it is
-drawn, its `hide` parts are hidden. A sample past 100 scene units has no
+drawn, its `hide` parts are hidden; its style follows (`liveStyle`,
+`liveColors`). A press on the film takes the topmost object its viewer may
+hold among all those under it (the engine's `pickAll`): an object tagged
+only to be drawn live is part of the picture, so a live area over a
+draggable dot lets the dot be taken. A sample past 100 scene units has no
 value (far off the frame, kept inside the GPU's floats), and a graph that
 leaps more than a frame's height (8 units) between samples breaks there, so
 an asymptote isn't drawn across; a Riemann rectangle is kept to 100 units. A
@@ -247,16 +293,20 @@ The mock workspace (Biology 101) has three: "Slide a (live).cmv", the
 exporter's demo (a graph, the area under it, Riemann rectangles, a point and
 a curve on one slider); "Live sliders, every kind.cmv", a slide per kind and
 per known limit (two sliders on one graph; a moving asymptote, broken, not
-drawn across; a gradient Riemann sum of up to 200 rectangles, which turns its
-first rectangle's colour once moved, as a live path takes one record's paint;
-the film's own "b = 0.50", which doesn't follow the slider, the panel showing
-the value; a live area over a draggable dot, which takes the press as the
-engine picks the topmost tagged object; whole-number curves on two sliders);
+drawn across; "Riemann gradient, kept", a sum of up to 200 rectangles keeping
+its blue-to-yellow gradient as n moves; "The number follows", the film's own
+"b = 0.50" written again in its font as b moves; "The dot under the area", a
+live area over a dot that can still be grabbed; whole-number curves on two
+sliders);
 "Live slider, no slides.cmv", whose slider shows at the film's end; "Live
 curves and fields.cmv", a slide each for an implicit curve (its loops part
 and join), a vector field and streamlines; and "Live surfaces.cmv", a
 surface coloured by height and a twisted strip (its faces' edges go while
-it is live). Their scenes are in `bench/manim/fixtures/live/`.
+it is live); and "Live styles.cmv" (Epo 2026-11-30), "Style trees" (a
+graph's colour along a gradient and its width, an area's opacity, a ring's
+width and fill, a dot's colour from three trees, and a number showing the
+area's signed size) and "Field colours" (a field coloured by its vectors'
+lengths as it turns). Their scenes are in `bench/manim/fixtures/live/`.
 
 ## The take writer
 

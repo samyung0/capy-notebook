@@ -169,6 +169,27 @@ export class Player {
         wasm.player_leave(this.__wbg_ptr);
     }
     /**
+     * Colour part `part` of tagged object `id`, drawn from a live path, by subpath, until
+     * `reset()`: `fill` and `stroke` RGBA rows, one per subpath in order (NaN: the part's own;
+     * a subpath past the rows takes the part's own colours). Each subpath draws as a record
+     * of its own in the part's place; a new `livePath` keeps the rows, and new rows keep the
+     * path. Empty rows: one paint again. The Paper theme turns them as it does the film's.
+     * @param {number} id
+     * @param {number} part
+     * @param {Float32Array} fill
+     * @param {Float32Array} stroke
+     */
+    liveColors(id, part, fill, stroke) {
+        const ptr0 = passArrayF32ToWasm0(fill, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArrayF32ToWasm0(stroke, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.player_liveColors(this.__wbg_ptr, id, part, ptr0, len0, ptr1, len1);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Hide part `part` of tagged object `id` (one its live drawing doesn't use), or show it
      * again, until `reset()`.
      * @param {number} id
@@ -239,6 +260,23 @@ export class Player {
         return ret[0] >>> 0;
     }
     /**
+     * Restyle part `part` of tagged object `id`, until `reset()`: `values` fill RGBA, stroke
+     * RGBA and stroke width in scene units (nine), each NaN its record's own. A paint given any
+     * value is one colour, its rows (a gradient) let go. Empty: its own style again. The Paper
+     * theme turns these colours as it does the film's; `pick` and `bounds` see the width.
+     * @param {number} id
+     * @param {number} part
+     * @param {Float32Array} values
+     */
+    liveStyle(id, part, values) {
+        const ptr0 = passArrayF32ToWasm0(values, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.player_liveStyle(this.__wbg_ptr, id, part, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * A player on `canvas` (at its size, pixels), from `time` seconds, playing or paused; `mac`:
      * its viewer's keys are a Mac's.
      * @param {HTMLCanvasElement} canvas
@@ -283,6 +321,19 @@ export class Player {
     }
     pause() {
         wasm.player_pause(this.__wbg_ptr);
+    }
+    /**
+     * Every interactive object at (x, y), pixels from the canvas's top left, topmost first
+     * (each as `pick` finds it): a page that can't hold the topmost takes the next.
+     * @param {number} x
+     * @param {number} y
+     * @returns {Uint32Array}
+     */
+    pickAll(x, y) {
+        const ret = wasm.player_pickAll(this.__wbg_ptr, x, y);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * The topmost interactive object at (x, y), pixels from the canvas's top left: its id, or
@@ -370,7 +421,8 @@ export class Player {
         wasm.player_resetView(this.__wbg_ptr);
     }
     /**
-     * Let every pose go, a stop shown, and the live parts (`livePath`, `liveMesh`, `liveHide`):
+     * Let every pose go, a stop shown, and the live parts (`livePath`, `liveMesh`, `liveHide`,
+     * `liveColors`, `liveStyle`):
      * the objects drawn as the film has them.
      */
     reset() {
@@ -1781,12 +1833,12 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 474, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__54);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__57);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 474, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__55);
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__58);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0) {
@@ -1835,15 +1887,15 @@ function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindg
     }
 }
 
-function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__54(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__54(arg0, arg1, arg2);
+function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__57(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__57(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }
 }
 
-function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__55(arg0, arg1, arg2) {
-    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__55(arg0, arg1, arg2);
+function wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__58(arg0, arg1, arg2) {
+    const ret = wasm.wasm_bindgen_ec29c5025a8190___convert__closures_____invoke___wasm_bindgen_ec29c5025a8190___sys__JsNullable_wgpu_a424aa182c24af20___backend__webgpu__webgpu_sys__gen_GpuAdapter__GpuAdapter___core_f0fd674eaa06beef___result__Result_____wasm_bindgen_ec29c5025a8190___JsError___true__58(arg0, arg1, arg2);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }

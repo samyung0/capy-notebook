@@ -32,7 +32,8 @@ const (
 	MaxSurfaceCells  = 100
 	// MaxArrowSize bounds a field's tip and shaft width, in scene units.
 	MaxArrowSize = 10
-	// MaxLiveBytes bounds "sliders" and "live" together, as compact JSON.
+	// MaxLiveBytes bounds "sliders" and "live" together, as compact JSON
+	// (a number's glyphs apart: MaxGlyphBytes).
 	MaxLiveBytes = 32 << 10
 
 	maxLabel  = 40
@@ -112,10 +113,34 @@ func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, sl
 	if len(ls) > MaxLive {
 		return invalid("more than %d live objects", MaxLive)
 	}
+	// a number's glyphs count apart
+	bare := make([]any, len(ls))
+	glyphBytes := 0
+	for i, o := range ls {
+		bare[i] = o
+		fields, ok := o.(map[string]any)
+		if glyphs, given := fields["glyphs"]; ok && given {
+			n, err := jsonBytes(glyphs)
+			if err != nil {
+				return invalid("a number's glyphs are not JSON")
+			}
+			glyphBytes += n
+			rest := map[string]any{}
+			for k, v := range fields {
+				if k != "glyphs" {
+					rest[k] = v
+				}
+			}
+			bare[i] = rest
+		}
+	}
 	n1, err1 := jsonBytes(ss)
-	n2, err2 := jsonBytes(ls)
+	n2, err2 := jsonBytes(bare)
 	if err1 != nil || err2 != nil || n1+n2 > MaxLiveBytes {
 		return invalid("sliders and live take more than %d bytes", MaxLiveBytes)
+	}
+	if glyphBytes > MaxGlyphBytes {
+		return invalid("numbers' glyphs take more than %d bytes", MaxGlyphBytes)
 	}
 	var names []string
 	for i, s := range ss {
@@ -155,7 +180,7 @@ func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, sl
 		}
 		parts[key] = true
 	}
-	return nil
+	return checkOutputs(ls)
 }
 
 // hides is whether v is up to MaxHide unique record indexes other than part.
@@ -209,7 +234,8 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 		return nil, fmt.Errorf("is not an object")
 	}
 	surface := o["kind"] == "surface" || o["kind"] == "surface_uv"
-	if !isMap(o["map"], surface) {
+	mapped := o["kind"] != "style" && o["kind"] != "number"
+	if mapped && !isMap(o["map"], surface) {
 		if surface {
 			return nil, fmt.Errorf("has no 3D map of twelve finite numbers")
 		}
@@ -348,8 +374,23 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 				err = trees(field, n, own(a, b))
 			}
 		}
+	case "style":
+		if _, given := o["style"]; !given {
+			return nil, fmt.Errorf("has no style")
+		}
+	case "number":
+		err = checkNumber(o, sliders)
 	default:
 		return nil, fmt.Errorf("has a kind this player does not draw")
+	}
+	style, styled := o["style"]
+	if err == nil && (styled || o["kind"] == "style") {
+		if e := checkStyle(style, o, sliders); e != nil {
+			err = fmt.Errorf("\"style\": %w", e)
+		}
+		if _, ok := elements[o["kind"].(string)]; ok && styled {
+			own("i", "n")
+		}
 	}
 	if err == nil && shadowed != "" {
 		err = fmt.Errorf("has a slider named %s, its own variable", shadowed)

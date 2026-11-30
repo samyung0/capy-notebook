@@ -140,7 +140,7 @@ License: MIT, Copyright (c) 2020-2024 Paweł Kuna.
 
 ## ManimGX web player (vendored build)
 
-`public/vendor/manimgx/0.1.1-capy.5/` holds ManimGX's player for the page,
+`public/vendor/manimgx/0.1.1-capy.6/` holds ManimGX's player for the page,
 built from Capy's fork https://github.com/samyung0/manimgx, branch
 `capy/interactive` (ManimGX 0.1.1, https://github.com/academa-labs/manimgx,
 with fixes to its GPU memory and the calls Capy's film controls need), the way its 0.1.1 Pyodide wheel builds it:

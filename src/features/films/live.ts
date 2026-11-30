@@ -7,7 +7,8 @@
  * `liveBuilder` compiles one live object's trees into closures over a slot
  * array (no `eval`, no `new Function`: Capy's CSPs allow neither) and builds
  * what the engine's `livePath` or `liveMesh` takes, or a point's scene
- * position, for the sliders' values.
+ * position, for the sliders' values; `styleBuilder` does so for its style
+ * (`liveStyle`, and `liveColors` rows per element).
  */
 import { CALLS } from '@/features/graph/calls';
 import { traceRuns } from '@/features/graph/curves';
@@ -54,6 +55,43 @@ export type Grid = [number, number];
 
 export type RiemannRule = 'left' | 'mid' | 'right';
 
+/** RGB in 0–1 as three trees, or a gradient: `t` in 0–1 along evenly spaced
+ * stops, mixed in OKLab (ManimGX's `color_gradient`) or sRGB (its fields'
+ * colours by length). */
+export type LiveColor =
+  | [Tree, Tree, Tree]
+  | { mix: 'oklab' | 'srgb'; stops: [number, number, number][]; t: Tree };
+
+/** A part's style from the sliders (and, per element, the kind's element
+ * variables): colours and opacities in 0–1, the stroke's width in ManimGX's
+ * units (hundredths of a scene unit). Absent: the record's own. */
+export interface LiveStyle {
+  fill?: LiveColor;
+  fill_opacity?: Tree;
+  stroke?: LiveColor;
+  stroke_opacity?: Tree;
+  stroke_width?: Tree;
+}
+
+/** What a number may show of another live object: an area's signed size, a
+ * Riemann sum's, a point's x or y (math units). */
+export type LiveOutput = 'area' | 'sum' | 'x' | 'y';
+
+export interface LiveRef {
+  object: number;
+  output: LiveOutput;
+  part?: number;
+}
+
+/** A character's outline at the film's size: its box (ManimGX's
+ * `boundary_box`) [width, height], x, y of 4 control points per cubic from
+ * the box's lower left, and [first, end, closed] per subpath. */
+export interface Glyph {
+  box: [number, number];
+  points: number[];
+  subpaths: number[];
+}
+
 export type LiveObject = {
   object: number;
   /** Other parts of the object hidden while the live path shows (a Riemann
@@ -61,6 +99,7 @@ export type LiveObject = {
   hide?: number[];
   /** Which of the object's records; absent: 0. */
   part?: number;
+  style?: LiveStyle;
 } & (
   | { at: [Tree, Tree]; kind: 'point'; map: LiveMap }
   | { kind: 'graph'; map: LiveMap; samples: number; x: Range; y: Tree }
@@ -115,6 +154,23 @@ export type LiveObject = {
       v: Range;
       xyz: [Tree, Tree, Tree];
     }
+  | { kind: 'style' }
+  | {
+      /** The scene point the number's box keeps at `edge` (ManimGX's
+       * `edge_to_fix`: each of x, y −1 low, 0 middle, 1 high). */
+      anchor: [number, number];
+      commas: boolean;
+      digits: number;
+      edge: [number, number];
+      /** Other live objects' outputs the value reads, by name. */
+      from?: Record<string, LiveRef>;
+      /** Scene units between characters' boxes. */
+      gap: number;
+      glyphs: Record<string, Glyph>;
+      kind: 'number';
+      sign: boolean;
+      value: Tree;
+    }
 );
 
 /** What the engine's `liveMesh` takes: f32 x, y, z and normal per vertex, its
@@ -128,9 +184,19 @@ export interface LiveMesh {
   uvs: Float32Array;
 }
 
+/** A path's elements (a Riemann sum's rectangles, a field's arrows drawn),
+ * a subpath each: `values[k * names.length + j]` is element k's variable
+ * `names[j]`. */
+export interface LiveElements {
+  count: number;
+  names: readonly string[];
+  values: Float64Array;
+}
+
 /** What the engine's `livePath` takes: x, y, z of 4 control points per
  * cubic, and [first, end, closed, 0] per subpath in cubic indices. */
 export interface LivePath {
+  elements?: LiveElements;
   points: Float64Array;
   subpaths: Uint32Array;
 }
@@ -161,6 +227,18 @@ export const MAX_ARROWS = 30;
 export const MAX_LINES = 60;
 export const MAX_STEPS = 200;
 export const MAX_SURFACE_CELLS = 100;
+/** Addendum 2's caps (pending Epo's sign-off): a gradient's stops, a
+ * number's `from` names, a glyph's cubics and subpaths, every glyph's JSON
+ * together (outside `MAX_LIVE_BYTES`), the characters a number draws. */
+export const MAX_STOPS = 16;
+export const MAX_FROM = 4;
+export const MAX_GLYPH_CUBICS = 256;
+export const MAX_GLYPH_SUBPATHS = 64;
+export const MAX_GLYPH_BYTES = 64 << 10;
+const MAX_TEXT = 24;
+/** A glyph's box and points, and a number's gap, in scene units. */
+const MAX_GLYPH_SIZE = 10;
+const GLYPHS = '0123456789.-,+';
 /** A field's tip and shaft width at most, scene units. */
 const MAX_ARROW_SIZE = 10;
 /** ManimGX's colormap texels (`set_fill_by_value`): a surface's uvs along it. */
@@ -226,6 +304,18 @@ const RULES = new Set(['left', 'right', 'mid']);
 const UNRESERVED = new Map([
   ['field', ['r']],
   ['surface_uv', ['u', 'v']],
+]);
+/** A styled kind's element variables (a style tree reading one is per
+ * element); `i` and `n` a slider may not take where its object has a style. */
+const ELEMENTS = new Map<string, readonly string[]>([
+  ['riemann', ['i', 'n', 'x', 'y']],
+  ['field', ['i', 'n', 'x', 'y', 'r']],
+]);
+const MIXES = new Set(['oklab', 'srgb']);
+const OUTPUTS = new Map<string, readonly LiveOutput[]>([
+  ['area', ['area']],
+  ['riemann', ['sum']],
+  ['point', ['x', 'y']],
 ]);
 
 type Fields = Record<string, unknown>;
@@ -299,19 +389,141 @@ function checkSlider(s: unknown, slides: number) {
 function checkObject(o: unknown, sliders: readonly string[]) {
   if (!isFields(o)) return 'is not an object';
   const surface = o.kind === 'surface' || o.kind === 'surface_uv';
+  const mapped = o.kind !== 'style' && o.kind !== 'number';
   if (
-    !Array.isArray(o.map) ||
-    o.map.length !== (surface ? 12 : 6) ||
-    !o.map.every((v) => isNumber(v))
+    mapped &&
+    (!Array.isArray(o.map) ||
+      o.map.length !== (surface ? 12 : 6) ||
+      !o.map.every((v) => isNumber(v)))
   )
     return surface
       ? 'has no 3D map of twelve finite numbers'
       : 'has no 2D map of six finite numbers';
   const error = checkKind(o, sliders);
   if (error) return error;
-  const own = UNRESERVED.get(o.kind as string);
-  const shadowed = sliders.find((s) => own?.includes(s));
+  const styled = 'style' in o;
+  if (styled || o.kind === 'style') {
+    const error = checkStyle(o.style, o, sliders);
+    if (error) return `"style": ${error}`;
+  }
+  const own = [
+    ...(UNRESERVED.get(o.kind as string) ?? []),
+    ...(styled && ELEMENTS.has(o.kind as string) ? ['i', 'n'] : []),
+  ];
+  const shadowed = sliders.find((s) => own.includes(s));
   if (shadowed) return `has a slider named ${shadowed}, its own variable`;
+}
+
+/** Why `style` isn't a style for object `o` (its kind's element variables
+ * and the sliders), if it isn't. */
+function checkStyle(style: unknown, o: Fields, sliders: readonly string[]) {
+  if (!isFields(style)) return 'is not an object';
+  const elements = ELEMENTS.get(o.kind as string) ?? [];
+  const names = [...elements, ...sliders];
+  const tree = (key: string, names: readonly string[]) => {
+    const error = checkTree(style[key], names);
+    return error && `"${key}": ${error}`;
+  };
+  const color = (key: string) => {
+    const c = style[key];
+    if (Array.isArray(c)) {
+      if (c.length !== 3) return `"${key}" is not three trees or a gradient`;
+      for (const t of c) {
+        const error = checkTree(t, names);
+        if (error) return `"${key}": ${error}`;
+      }
+      return;
+    }
+    if (!isFields(c)) return `"${key}" is not three trees or a gradient`;
+    if (typeof c.mix !== 'string' || !MIXES.has(c.mix))
+      return `"${key}" mixes neither in oklab nor in srgb`;
+    const { stops } = c;
+    if (
+      !Array.isArray(stops) ||
+      stops.length < 2 ||
+      stops.length > MAX_STOPS ||
+      !stops.every(
+        (rgb) =>
+          Array.isArray(rgb) &&
+          rgb.length === 3 &&
+          rgb.every((v) => isNumber(v) && v >= 0 && v <= 1)
+      )
+    )
+      return `"${key}" has not 2–${MAX_STOPS} stops of three numbers in 0–1`;
+    const error = checkTree(c.t, names);
+    return error && `"${key}": ${error}`;
+  };
+  if (
+    (o.kind === 'surface' || o.kind === 'surface_uv') &&
+    'colormap' in o &&
+    ('fill' in style || 'stroke' in style)
+  )
+    return 'a surface coloured by its colormap keeps its colours';
+  for (const key of ['fill', 'stroke'])
+    if (key in style) {
+      const error = color(key);
+      if (error) return error;
+    }
+  for (const key of ['fill_opacity', 'stroke_opacity'])
+    if (key in style) {
+      const error = tree(key, names);
+      if (error) return error;
+    }
+  if ('stroke_width' in style) return tree('stroke_width', sliders);
+}
+
+/** Why a number's `glyphs` aren't the characters it may draw, if they
+ * aren't. */
+function checkGlyphs(o: Fields) {
+  const { glyphs } = o;
+  if (!isFields(glyphs)) return 'has no glyphs';
+  const needed = [
+    ...'0123456789-',
+    ...((o.digits as number) > 0 ? '.' : ''),
+    ...(o.commas ? ',' : ''),
+    ...(o.sign ? '+' : ''),
+  ];
+  const missing = needed.find((c) => !(c in glyphs));
+  if (missing) return `has no glyph for "${missing}"`;
+  for (const [c, g] of Object.entries(glyphs)) {
+    if (c.length !== 1 || !GLYPHS.includes(c))
+      return `has a glyph for "${c}", not one of ${GLYPHS}`;
+    const size = (v: unknown) => isNumber(v) && Math.abs(v) <= MAX_GLYPH_SIZE;
+    if (
+      !isFields(g) ||
+      !Array.isArray(g.box) ||
+      g.box.length !== 2 ||
+      !g.box.every((v) => size(v) && (v as number) >= 0)
+    )
+      return `has a glyph "${c}" without a box of two sizes`;
+    const { points, subpaths } = g;
+    const cubics = Array.isArray(points) ? points.length / 8 : 0;
+    if (
+      !Array.isArray(points) ||
+      !Number.isInteger(cubics) ||
+      cubics < 1 ||
+      cubics > MAX_GLYPH_CUBICS ||
+      !points.every(size)
+    )
+      return `has a glyph "${c}" whose points are not 1–${MAX_GLYPH_CUBICS} cubics within ${MAX_GLYPH_SIZE} units`;
+    const runs = Array.isArray(subpaths) ? subpaths.length / 3 : 0;
+    if (
+      !Array.isArray(subpaths) ||
+      !Number.isInteger(runs) ||
+      runs < 1 ||
+      runs > MAX_GLYPH_SUBPATHS
+    )
+      return `has a glyph "${c}" without 1–${MAX_GLYPH_SUBPATHS} subpaths`;
+    for (let k = 0; k < subpaths.length; k += 3) {
+      const [first, end, closed] = subpaths.slice(k, k + 3);
+      if (
+        !isInteger(first, 0, cubics - 1) ||
+        !isInteger(end, first + 1, cubics) ||
+        !isInteger(closed, 0, 1)
+      )
+        return `has a glyph "${c}" with a subpath that is not [first, end, closed] of its cubics`;
+    }
+  }
 }
 
 function checkKind(o: Fields, sliders: readonly string[]) {
@@ -395,6 +607,49 @@ function checkKind(o: Fields, sliders: readonly string[]) {
         return 'has no box [x0, x1, y0, y1]';
       return pair('uv', own('x', 'y'));
     }
+    case 'style':
+      return 'style' in o ? undefined : 'has no style';
+    case 'number': {
+      const { from } = o;
+      const names = [...sliders];
+      if (from !== undefined) {
+        if (!isFields(from) || Object.keys(from).length > MAX_FROM)
+          return `has a from that is not up to ${MAX_FROM} named outputs`;
+        for (const [name, ref] of Object.entries(from)) {
+          if (!NAME.test(name) || RESERVED.has(name) || sliders.includes(name))
+            return `has a from name ${name} that is not a free variable name`;
+          if (
+            !isFields(ref) ||
+            typeof ref.object !== 'number' ||
+            ('part' in ref && !isInteger(ref.part, 0, MAX_PART)) ||
+            typeof ref.output !== 'string' ||
+            !['area', 'sum', 'x', 'y'].includes(ref.output)
+          )
+            return `has a from ${name} that is not an object, part and output`;
+          names.push(name);
+        }
+      }
+      if (!isInteger(o.digits, 0, MAX_DIGITS))
+        return `has digits outside 0–${MAX_DIGITS}`;
+      if (typeof o.sign !== 'boolean' || typeof o.commas !== 'boolean')
+        return 'has no sign and commas';
+      if (!isNumber(o.gap) || o.gap < 0 || o.gap > MAX_GLYPH_SIZE)
+        return `has a gap that is not 0–${MAX_GLYPH_SIZE} units`;
+      const { anchor, edge } = o;
+      if (
+        !Array.isArray(anchor) ||
+        anchor.length !== 2 ||
+        !anchor.every((v) => isNumber(v) && Math.abs(v) <= FAR)
+      )
+        return `has no anchor of two numbers within ${FAR} units`;
+      if (
+        !Array.isArray(edge) ||
+        edge.length !== 2 ||
+        !edge.every((v) => v === -1 || v === 0 || v === 1)
+      )
+        return 'has an edge that is not two of -1, 0 and 1';
+      return checkGlyphs(o) ?? tree('value', names);
+    }
     case 'surface':
     case 'surface_uv': {
       const uv = o.kind === 'surface_uv';
@@ -425,8 +680,18 @@ export function checkLive(
     return 'sliders and live are not lists';
   if (sliders.length > MAX_SLIDERS) return `more than ${MAX_SLIDERS} sliders`;
   if (live.length > MAX_LIVE) return `more than ${MAX_LIVE} live objects`;
-  if (jsonBytes(sliders) + jsonBytes(live) > MAX_LIVE_BYTES)
+  // a number's glyphs count apart
+  let glyphBytes = 0;
+  const bare = live.map((o) => {
+    if (!isFields(o) || !('glyphs' in o)) return o;
+    const { glyphs, ...rest } = o;
+    glyphBytes += jsonBytes(glyphs);
+    return rest;
+  });
+  if (jsonBytes(sliders) + jsonBytes(bare) > MAX_LIVE_BYTES)
     return `sliders and live take more than ${MAX_LIVE_BYTES} bytes`;
+  if (glyphBytes > MAX_GLYPH_BYTES)
+    return `numbers' glyphs take more than ${MAX_GLYPH_BYTES} bytes`;
   const names: string[] = [];
   for (const [i, s] of sliders.entries()) {
     const error = checkSlider(s, slides);
@@ -457,6 +722,20 @@ export function checkLive(
     const key = `${object}:${part}`;
     if (parts.has(key)) return `two live objects draw ${key}`;
     parts.add(key);
+  }
+  // a number's outputs: another live object's, of a kind that has them
+  for (const [i, o] of (live as LiveObject[]).entries()) {
+    if (o.kind !== 'number') continue;
+    for (const [name, ref] of Object.entries(o.from ?? {})) {
+      const source = live.find(
+        (s: LiveObject) =>
+          s !== o &&
+          s.object === ref.object &&
+          (s.part ?? 0) === (ref.part ?? 0)
+      ) as LiveObject | undefined;
+      if (!source || !OUTPUTS.get(source.kind)?.includes(ref.output))
+        return `live object ${i} reads ${name} from no live object with output ${ref.output}`;
+    }
   }
 }
 
@@ -507,7 +786,8 @@ export type LiveBuild =
       kind: 'point';
     }
   | { kind: 'path'; path: (values: ArrayLike<number>) => LivePath | null }
-  | { kind: 'mesh'; mesh: (values: ArrayLike<number>) => LiveMesh };
+  | { kind: 'mesh'; mesh: (values: ArrayLike<number>) => LiveMesh }
+  | { kind: 'style' };
 
 /** The kind's own variables first (x, then y), then each slider's value. */
 function slots(sliders: readonly Slider[], ...own: string[]) {
@@ -526,13 +806,17 @@ function slots(sliders: readonly Slider[], ...own: string[]) {
 const startAt = (lo: number, hi: number, k: number, n: number) =>
   n > 1 ? lo + ((hi - lo) * k) / (n - 1) : lo;
 
-/** Compiles a checked live object over `sliders`. */
+/** Compiles a checked live object over `sliders`; a number reads the
+ * outputs of the film's other `live` objects. */
 export function liveBuilder(
   object: LiveObject,
-  sliders: readonly Slider[]
+  sliders: readonly Slider[],
+  live: readonly LiveObject[] = []
 ): LiveBuild {
   if (object.kind === 'surface' || object.kind === 'surface_uv')
     return meshBuilder(object, sliders);
+  if (object.kind === 'style') return { kind: 'style' };
+  if (object.kind === 'number') return numberBuilder(object, sliders, live);
   const [ax, bx, cx, ay, by, cy] = object.map;
   switch (object.kind) {
     case 'point': {
@@ -625,12 +909,14 @@ export function liveBuilder(
           const n = Math.min(MAX_RECTANGLES, Math.max(1, counted));
           const points = new Float64Array(n * 4 * 12);
           const subpaths = new Uint32Array(n * 4);
+          const values_ = new Float64Array(4 * n);
           const w = (x1 - x0) / n;
           for (let i = 0; i < n; i++) {
             const left = x0 + i * w;
             const right = left + w;
             s[0] = x0 + (i + offset) * w;
             const value = f(s);
+            values_.set([i, n, s[0], value], 4 * i);
             // kept on the frame's scale: FAR scene units at most
             const reach = FAR / Math.max(1e-9, Math.hypot(bx, by));
             const h = Number.isFinite(value)
@@ -650,7 +936,8 @@ export function liveBuilder(
             line(points, c + 3, lx + ux, ly + uy, lx, ly);
             subpaths.set([c, c + 4, 1, 0], 4 * i);
           }
-          return { points, subpaths };
+          const elements = { count: n, names: RIEMANN, values: values_ };
+          return { elements, points, subpaths };
         },
       };
     }
@@ -700,8 +987,9 @@ export function liveBuilder(
       const [y0, y1] = object.y;
       const [nx, ny] = object.arrows;
       const { tip, width } = object;
-      // 7 corners (x, y) an arrow
+      // 7 corners (x, y) an arrow, and its element's x, y and r
       const corners = new Float64Array(14 * nx * ny);
+      const vars = new Float64Array(3 * nx * ny);
       return {
         kind: 'path',
         path: (values) => {
@@ -749,7 +1037,9 @@ export function liveBuilder(
               let near = true;
               for (let c = o; c < o + 14; c++)
                 near &&= Math.abs(corners[c]) <= FAR;
-              if (near) count++;
+              if (!near) continue;
+              vars.set([x, y, r[0]], 3 * count);
+              count++;
             }
           const points = new Float64Array(7 * 12 * count);
           const subpaths = new Uint32Array(4 * count);
@@ -768,7 +1058,11 @@ export function liveBuilder(
             }
             subpaths.set([7 * k, 7 * k + 7, 1, 0], 4 * k);
           }
-          return { points, subpaths };
+          const values_ = new Float64Array(5 * count);
+          for (let k = 0; k < count; k++)
+            values_.set([k, count, ...vars.subarray(3 * k, 3 * k + 3)], 5 * k);
+          const elements = { count, names: FIELD, values: values_ };
+          return { elements, points, subpaths };
         },
       };
     }
@@ -812,6 +1106,495 @@ export function liveBuilder(
       };
     }
   }
+}
+
+const RIEMANN = ELEMENTS.get('riemann') ?? [];
+const FIELD = ELEMENTS.get('field') ?? [];
+
+/** Another live object's output for the sliders' values, as a number reads
+ * it: an area's signed size (trapezoids over its samples, each pair of
+ * finite ones), a Riemann sum's (each rectangle's width times its finite
+ * value), a point's x or y; in math units. */
+function outputBuilder(
+  ref: LiveRef,
+  sliders: readonly Slider[],
+  live: readonly LiveObject[]
+): (values: ArrayLike<number>) => number {
+  const source = live.find(
+    (o) => o.object === ref.object && (o.part ?? 0) === (ref.part ?? 0)
+  );
+  if (source?.kind === 'point') {
+    const { set, slot } = slots(sliders);
+    const f = compile(source.at[ref.output === 'x' ? 0 : 1], slot);
+    return (values) => f(set(values));
+  }
+  if (source?.kind === 'area' || source?.kind === 'riemann') {
+    const { set, slot } = slots(sliders, 'x');
+    const f = compile(source.y, slot);
+    const [x0, x1] = source.x;
+    if (source.kind === 'area') {
+      const n = source.samples;
+      const dx = (x1 - x0) / (n - 1);
+      return (values) => {
+        const s = set(values);
+        let sum = 0;
+        let last = Number.NaN;
+        for (let i = 0; i < n; i++) {
+          s[0] = x0 + ((x1 - x0) * i) / (n - 1);
+          const y = f(s);
+          if (Number.isFinite(y) && Number.isFinite(last))
+            sum += ((last + y) / 2) * dx;
+          last = y;
+        }
+        return sum;
+      };
+    }
+    const count = compile(source.n, slot);
+    const offset = { left: 0, mid: 0.5, right: 1 }[source.rule];
+    return (values) => {
+      const s = set(values);
+      const counted = Math.floor(count(s));
+      if (!Number.isFinite(counted)) return Number.NaN;
+      const n = Math.min(MAX_RECTANGLES, Math.max(1, counted));
+      const w = (x1 - x0) / n;
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        s[0] = x0 + (i + offset) * w;
+        const y = f(s);
+        if (Number.isFinite(y)) sum += y * w;
+      }
+      return sum;
+    };
+  }
+  throw new Error(`no live object has output ${ref.output}`);
+}
+
+/** A tie past the kept digits; where commas go; a number rounded to zero. */
+const TIE = /^50*$/;
+const THOUSANDS = /\B(?=(\d{3})+$)/g;
+const ZEROS = /^0*$/;
+
+/** `v` written as Python's `format(v, "z,.{digits}f")` writes it (with `+`
+ * when `sign`, the commas when `commas`): the exact binary value rounded
+ * half to even; none past MAX_TEXT characters or not finite. */
+export function numberText(
+  v: number,
+  digits: number,
+  sign: boolean,
+  commas: boolean
+): string | null {
+  if (!Number.isFinite(v) || Math.abs(v) >= 1e15) return null;
+  // toFixed(100) is the exact expansion for every value that can round to
+  // a nonzero digit here; it rounds only far past a tie
+  const exact = Math.abs(v).toFixed(100);
+  const dot = exact.indexOf('.');
+  const kept = exact.slice(0, dot) + exact.slice(dot + 1, dot + 1 + digits);
+  const rest = exact.slice(dot + 1 + digits);
+  const half = TIE.test(rest);
+  const last = Number(kept.at(-1));
+  const up = rest[0] > '5' || (rest[0] === '5' && !half) || (half && last % 2);
+  let whole = kept;
+  if (up) {
+    const d = [...kept];
+    let k = d.length - 1;
+    while (k >= 0 && d[k] === '9') d[k--] = '0';
+    if (k < 0) d.unshift('1');
+    else d[k] = String(Number(d[k]) + 1);
+    whole = d.join('');
+  }
+  const int = whole.slice(0, whole.length - digits) || '0';
+  const frac = whole.slice(whole.length - digits);
+  const grouped = commas ? int.replace(THOUSANDS, ',') : int;
+  const zero = ZEROS.test(whole);
+  const signed = v < 0 && !zero ? '-' : sign ? '+' : '';
+  const text = signed + grouped + (digits ? `.${frac}` : '');
+  return text.length > MAX_TEXT ? null : text;
+}
+
+/** A number's characters laid out as ManimGX's `DecimalNumber` does: each
+ * glyph's box `gap` after the last, bottoms aligned; a minus with its top at
+ * the next character's middle, a comma half its height down; then the box's
+ * `edge` point moved to `anchor`. One path of every glyph's subpaths. */
+export function numberPath(
+  object: Extract<LiveObject, { kind: 'number' }>,
+  text: string
+): LivePath | null {
+  const { anchor, edge, gap, glyphs } = object;
+  const chars = [...text].map((c) => glyphs[c]);
+  if (chars.some((g) => !g)) return null;
+  const placed = chars as Glyph[];
+  const lefts: number[] = [];
+  const bottoms: number[] = [];
+  let x = 0;
+  for (const [k, g] of placed.entries()) {
+    lefts.push(x);
+    x += g.box[0] + gap;
+    const c = text[k];
+    const next = placed[k + 1];
+    bottoms.push(
+      c === '-' && next
+        ? next.box[1] / 2 - g.box[1]
+        : c === ','
+          ? -g.box[1] / 2
+          : 0
+    );
+  }
+  let [x0, y0, x1, y1] = [
+    Number.POSITIVE_INFINITY,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ];
+  for (const [k, g] of placed.entries()) {
+    x0 = Math.min(x0, lefts[k]);
+    y0 = Math.min(y0, bottoms[k]);
+    x1 = Math.max(x1, lefts[k] + g.box[0]);
+    y1 = Math.max(y1, bottoms[k] + g.box[1]);
+  }
+  const at = (e: number, lo: number, hi: number) =>
+    e < 0 ? lo : e > 0 ? hi : (lo + hi) / 2;
+  const dx = anchor[0] - at(edge[0], x0, x1);
+  const dy = anchor[1] - at(edge[1], y0, y1);
+  let cubics = 0;
+  let runs = 0;
+  for (const g of placed) {
+    cubics += g.points.length / 8;
+    runs += g.subpaths.length / 3;
+  }
+  const points = new Float64Array(12 * cubics);
+  const subpaths = new Uint32Array(4 * runs);
+  let c = 0;
+  let r = 0;
+  for (const [k, g] of placed.entries()) {
+    const ox = lefts[k] + dx;
+    const oy = bottoms[k] + dy;
+    for (let i = 0; i < g.points.length; i += 2) {
+      points[c * 12 + (i / 2) * 3] = g.points[i] + ox;
+      points[c * 12 + (i / 2) * 3 + 1] = g.points[i + 1] + oy;
+    }
+    for (let i = 0; i < g.subpaths.length; i += 3)
+      subpaths.set(
+        [c + g.subpaths[i], c + g.subpaths[i + 1], g.subpaths[i + 2], 0],
+        4 * r++
+      );
+    c += g.points.length / 8;
+  }
+  return { points, subpaths };
+}
+
+function numberBuilder(
+  object: Extract<LiveObject, { kind: 'number' }>,
+  sliders: readonly Slider[],
+  live: readonly LiveObject[]
+): LiveBuild {
+  const from = Object.entries(object.from ?? {});
+  const outputs = from.map(([, ref]) => outputBuilder(ref, sliders, live));
+  const { set, slot } = slots(sliders, ...from.map(([name]) => name));
+  const value = compile(object.value, slot);
+  const { commas, digits, sign } = object;
+  let shown: string | null = null;
+  let path: LivePath | null = null;
+  return {
+    kind: 'path',
+    path: (values) => {
+      const s = set(values);
+      for (const [k, output] of outputs.entries()) s[k] = output(values);
+      const text = numberText(value(s), digits, sign, commas);
+      if (text === null) return null;
+      // the same text: the same path
+      if (text !== shown) [shown, path] = [text, numberPath(object, text)];
+      return path;
+    },
+  };
+}
+
+/** The sliders a live object's drawing reads: its trees', and a number's
+ * sources' too. */
+export function liveReads(
+  object: LiveObject,
+  live: readonly LiveObject[]
+): Set<string> {
+  const names = new Set<string>();
+  const walk = (tree: Tree) => {
+    if (typeof tree === 'string') names.add(tree);
+    else if (Array.isArray(tree))
+      for (const t of tree.slice(1)) walk(t as Tree);
+  };
+  const trees = (o: LiveObject): Tree[] => {
+    switch (o.kind) {
+      case 'point':
+        return o.at;
+      case 'curve':
+        return o.xy;
+      case 'riemann':
+        return [o.n, o.y];
+      case 'implicit':
+        return [o.f];
+      case 'field':
+        return [...o.uv, o.length];
+      case 'stream':
+        return o.uv;
+      case 'surface':
+        return [o.z];
+      case 'surface_uv':
+        return o.xyz;
+      case 'style':
+        return [];
+      case 'number':
+        return [
+          o.value,
+          ...Object.values(o.from ?? {}).flatMap((ref) => {
+            const source = live.find(
+              (s) =>
+                s.object === ref.object && (s.part ?? 0) === (ref.part ?? 0)
+            );
+            return source ? trees(source) : [];
+          }),
+        ];
+      default:
+        return [o.y];
+    }
+  };
+  for (const tree of trees(object)) walk(tree);
+  return names;
+}
+
+/** A style's trees, every one. */
+function styleTrees(style: LiveStyle): Tree[] {
+  const color = (c: LiveColor | undefined): Tree[] =>
+    c === undefined ? [] : Array.isArray(c) ? c : [c.t];
+  return [
+    ...color(style.fill),
+    ...color(style.stroke),
+    ...[style.fill_opacity, style.stroke_opacity, style.stroke_width].filter(
+      (t): t is Tree => t !== undefined
+    ),
+  ];
+}
+
+/** The names a style reads. */
+export function styleReads(style: LiveStyle): Set<string> {
+  const names = new Set<string>();
+  const walk = (tree: Tree) => {
+    if (typeof tree === 'string') names.add(tree);
+    else if (Array.isArray(tree))
+      for (const t of tree.slice(1)) walk(t as Tree);
+  };
+  for (const tree of styleTrees(style)) walk(tree);
+  return names;
+}
+
+// ManimGX's OKLab (drawing/paint.py: sRGB → linear → LMS → cube root → Lab)
+const LMS = [
+  [0.412_221_470_8, 0.536_332_536_3, 0.051_445_992_9],
+  [0.211_903_498_2, 0.680_699_545_1, 0.107_396_956_6],
+  [0.088_302_461_9, 0.281_718_837_6, 0.629_978_700_5],
+];
+const LAB = [
+  [0.210_454_255_3, 0.793_617_785, -0.004_072_046_8],
+  [1.977_998_495_1, -2.428_592_205, 0.450_593_709_9],
+  [0.025_904_037_1, 0.782_771_766_2, -0.808_675_766],
+];
+function inverse3(m: number[][]): number[][] {
+  const [[a, b, c], [d, e, f], [g, h, i]] = m;
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return [
+    [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
+    [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
+    [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det],
+  ];
+}
+const LMS_INV = inverse3(LMS);
+const LAB_INV = inverse3(LAB);
+const times = (m: number[][], v: readonly number[]) =>
+  m.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+
+export function toOklab(rgb: readonly number[]): number[] {
+  const linear = rgb.map((c) =>
+    c <= 0.040_45 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  );
+  return times(LAB, times(LMS, linear).map(Math.cbrt));
+}
+
+export function fromOklab(lab: readonly number[]): number[] {
+  const linear = times(
+    LMS_INV,
+    times(LAB_INV, lab).map((c) => c ** 3)
+  ).map((c) => Math.min(1, Math.max(0, c)));
+  return linear.map((c) =>
+    c <= 0.003_130_8 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055
+  );
+}
+
+/** A gradient's colour at t (clamped to 0–1): between the two stops on
+ * either side, as ManimGX's `color_gradient` (OKLab) or its fields'
+ * `pos_to_rgb` (sRGB) place them. */
+export function gradientAt(
+  stops: readonly (readonly number[])[],
+  mix: 'oklab' | 'srgb',
+  t: number
+): number[] {
+  const p = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+  const k = Math.min(Math.floor(p), stops.length - 2);
+  const a = p - k;
+  const [from, to] = [stops[k], stops[k + 1]];
+  if (a <= 0) return [...from];
+  if (a >= 1) return [...to];
+  if (mix === 'srgb' || from.every((c, i) => c === to[i]))
+    return from.map((c, i) => c + (to[i] - c) * a);
+  const [la, lb] = [toOklab(from), toOklab(to)];
+  return fromOklab(la.map((c, i) => c * (1 - a) + lb[i] * a));
+}
+
+/** A style compiled: `uniform` the values `liveStyle` takes for what reads
+ * no element variable (NaN for the rest and what it doesn't set), `rows` the
+ * `liveColors` fill and stroke rows, one per element, for what does. */
+export interface StyleBuild {
+  perElement: boolean;
+  rows: (
+    values: ArrayLike<number>,
+    elements: LiveElements
+  ) => { fill: Float32Array; stroke: Float32Array };
+  uniform: (values: ArrayLike<number>) => Float32Array;
+}
+
+const unit = (v: number) =>
+  Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : Number.NaN;
+
+/** Compiles a checked style of a live object of `kind` over `sliders`. */
+export function styleBuilder(
+  style: LiveStyle,
+  kind: LiveObject['kind'],
+  sliders: readonly Slider[]
+): StyleBuild {
+  const own = ELEMENTS.get(kind) ?? [];
+  const { set, slot } = slots(sliders, ...own);
+  const element = (trees: Tree[]) => {
+    const names = new Set<string>();
+    const walk = (tree: Tree) => {
+      if (typeof tree === 'string') names.add(tree);
+      else if (Array.isArray(tree))
+        for (const t of tree.slice(1)) walk(t as Tree);
+    };
+    for (const t of trees) walk(t);
+    return own.some((v) => names.has(v));
+  };
+  type Rgb = (s: Float64Array) => number[];
+  const color = (c: LiveColor | undefined): Rgb | null => {
+    if (c === undefined) return null;
+    if (Array.isArray(c)) {
+      const fs = c.map((t) => compile(t, slot));
+      return (s) => fs.map((f) => unit(f(s)));
+    }
+    const t = compile(c.t, slot);
+    return (s) => {
+      const at = t(s);
+      return Number.isFinite(at)
+        ? gradientAt(c.stops, c.mix, at)
+        : [Number.NaN, Number.NaN, Number.NaN];
+    };
+  };
+  const opacity = (t: Tree | undefined) => {
+    if (t === undefined) return null;
+    const f = compile(t, slot);
+    return (s: Float64Array) => unit(f(s));
+  };
+  const keys = {
+    fill: color(style.fill),
+    fillOpacity: opacity(style.fill_opacity),
+    stroke: color(style.stroke),
+    strokeOpacity: opacity(style.stroke_opacity),
+  };
+  const per = {
+    fill: style.fill !== undefined && element(styleTrees({ fill: style.fill })),
+    fillOpacity:
+      style.fill_opacity !== undefined && element([style.fill_opacity]),
+    stroke:
+      style.stroke !== undefined &&
+      element(styleTrees({ stroke: style.stroke })),
+    strokeOpacity:
+      style.stroke_opacity !== undefined && element([style.stroke_opacity]),
+  };
+  const width =
+    style.stroke_width === undefined ? null : compile(style.stroke_width, slot);
+  const perElement = Object.values(per).some(Boolean);
+  const out = new Float32Array(9);
+  // one paint's RGBA into `into` at `at`, each part only where `take` says
+  const paint = (
+    s: Float64Array,
+    into: Float32Array,
+    at: number,
+    rgb: Rgb | null,
+    alpha: ((s: Float64Array) => number) | null,
+    takeRgb: boolean,
+    takeAlpha: boolean
+  ) => {
+    const c = rgb && takeRgb ? rgb(s) : null;
+    for (let i = 0; i < 3; i++) into[at + i] = c ? c[i] : Number.NaN;
+    into[at + 3] = alpha && takeAlpha ? alpha(s) : Number.NaN;
+  };
+  let fill = new Float32Array(0);
+  let stroke = new Float32Array(0);
+  return {
+    perElement,
+    rows: (values, elements) => {
+      const s = set(values);
+      const n = elements.count;
+      const stride = elements.names.length;
+      if (fill.length !== 4 * n) {
+        fill = new Float32Array(4 * n);
+        stroke = new Float32Array(4 * n);
+      }
+      for (let k = 0; k < n; k++) {
+        for (const [j, name] of elements.names.entries())
+          s[own.indexOf(name)] = elements.values[k * stride + j];
+        paint(
+          s,
+          fill,
+          4 * k,
+          keys.fill,
+          keys.fillOpacity,
+          per.fill,
+          per.fillOpacity
+        );
+        paint(
+          s,
+          stroke,
+          4 * k,
+          keys.stroke,
+          keys.strokeOpacity,
+          per.stroke,
+          per.strokeOpacity
+        );
+      }
+      return { fill, stroke };
+    },
+    uniform: (values) => {
+      const s = set(values);
+      paint(
+        s,
+        out,
+        0,
+        keys.fill,
+        keys.fillOpacity,
+        !per.fill,
+        !per.fillOpacity
+      );
+      paint(
+        s,
+        out,
+        4,
+        keys.stroke,
+        keys.strokeOpacity,
+        !per.stroke,
+        !per.strokeOpacity
+      );
+      // ManimGX's widths are hundredths of a scene unit
+      const w = width ? width(s) : Number.NaN;
+      out[8] = Number.isFinite(w) ? Math.max(0, w) / 100 : Number.NaN;
+      return out;
+    },
+  };
 }
 
 /** A surface, z = f(x, y) or (x, y, z)(u, v), as a plain mesh on its grid

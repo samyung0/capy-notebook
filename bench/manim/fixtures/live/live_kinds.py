@@ -24,7 +24,6 @@ from manimgx import (
     Scene,
     Text,
     ValueTracker,
-    VGroup,
     always_redraw,
 )
 
@@ -78,13 +77,14 @@ class LiveKinds(Scene):
         self.play(Create(axes), Create(curve))
         self.wait(0.5)
 
-        # 3. a Riemann sum of up to 200 rectangles in a gradient: live, one colour
-        self.next_section("Riemann, many rectangles")
+        # 3. a Riemann sum of up to 200 rectangles in a gradient, kept as n moves (the exporter
+        # records the film's two colours; Capy mixes each rectangle's as color_gradient does)
+        self.next_section("Riemann gradient, kept")
         self.play(*(FadeOut_(m) for m in (axes, curve, title)))
-        title = titled(self, "Riemann sum, gradient")
+        title = titled(self, "Riemann sum, its gradient kept")
         axes = Axes(x_range=[-0.5, 3.5, 1], y_range=[-0.5, 2.5, 1], x_length=10, y_length=5.6).shift(0.4 * DOWN)
         m = ValueTracker(8)
-        slider(m, 2, 200, label="n", digits=0)
+        slider(m, 2, 200, label="n", digits=0, name="m")
         f = axes.plot(lambda x: 1 + np.sin(2 * x) / 2, x_range=[0, 3], color=WHITE)
 
         def rects():
@@ -92,32 +92,29 @@ class LiveKinds(Scene):
             return axes.get_riemann_rectangles(f, x_range=[0, 3 - dx / 2], dx=dx, fill_opacity=0.6, color=(BLUE, YELLOW))
 
         bars = always_redraw(rects)
-        live(bars, axes=axes, riemann="1 + sin(2*x)/2", x=(0, 3), n="floor(n)", rule="left", label="rectangles")
+        live(bars, axes=axes, riemann="1 + sin(2*x)/2", x=(0, 3), n="floor(m)", rule="left", label="rectangles")
         self.play(Create(axes), Create(f))
         self.play(FadeIn(bars))
         self.wait(0.5)
 
-        # 4. the film's own number doesn't follow the slider (the panel shows it)
-        self.next_section("The film's own number")
+        # 4. the film's own number follows the slider (its digits laid out again in its font)
+        self.next_section("The number follows")
         self.play(*(FadeOut_(o) for o in (axes, f, bars, title)))
         title = titled(self, "y = b x²")
         axes = Axes(x_range=[-3, 3, 1], y_range=[-1, 5, 1], x_length=9, y_length=5.6).shift(0.4 * DOWN + LEFT)
         b = ValueTracker(0.5)
         slider(b, 0.1, 2, label="b")
         parabola = always_redraw(lambda: axes.plot(lambda x: b.get_value() * x**2, x_range=[-3, 3], color=GREEN))
-        number = always_redraw(
-            lambda: VGroup(Text("b =", font_size=36), DecimalNumber(b.get_value(), num_decimal_places=2, font_size=40))
-            .arrange(RIGHT)
-            .to_edge(RIGHT)
-            .shift(UP)
-        )
+        name = Text("b =", font_size=36).to_edge(RIGHT, buff=1.6).shift(UP)
+        number = always_redraw(lambda: DecimalNumber(b.get_value(), num_decimal_places=2, font_size=40).next_to(name, RIGHT))
         live(parabola, axes=axes, y="b*x^2", x=(-3, 3), label="parabola")
-        self.play(Create(axes), Create(parabola), FadeIn(number))
+        live(number, number="b", label="b's value")
+        self.play(Create(axes), Create(parabola), FadeIn(name), FadeIn(number))
         self.wait(0.5)
 
-        # 5. a filled live area drawn over a dot you can drag: the area takes the press
-        self.next_section("Area over a draggable dot")
-        self.play(*(FadeOut_(o) for o in (axes, parabola, number, title)))
+        # 5. a filled live area drawn over a dot you can drag: the press goes through the area
+        self.next_section("The dot under the area")
+        self.play(*(FadeOut_(o) for o in (axes, parabola, name, number, title)))
         title = titled(self, "Drag the dot (under the area)")
         axes = Axes(x_range=[-4, 4, 1], y_range=[-2, 3, 1], x_length=10, y_length=5.2).shift(0.5 * DOWN)
         h = ValueTracker(1.5)
