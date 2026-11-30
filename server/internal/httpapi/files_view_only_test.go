@@ -35,10 +35,10 @@ func doCollaboration(t *testing.T, h http.Handler, method, path string, body any
 }
 
 // Files are view-only (Q852 A, Q853 A): /me says so, an editor's Office and
-// text files open their read session only, and every route that would edit
-// one refuses as forbidden (read as not found): the edit session and room
-// token, the room service's join, save and processing request, Process,
-// Blank DOCX/XLSX and a thumbnail capture.
+// text files give View their links only, and every route that would edit one
+// refuses as forbidden (read as not found): the edit session and room token,
+// the room service's join, save and processing request, Process, Blank
+// DOCX/XLSX and a thumbnail capture.
 func TestFilesViewOnlyRefusesEveryFileEditRoute(t *testing.T) {
 	testdb.SkipWhileFilesEditable(t)
 	fx, authority := openBlankFiles(t)
@@ -58,10 +58,8 @@ func TestFilesViewOnlyRefusesEveryFileEditRoute(t *testing.T) {
 		t.Fatalf("me = %d %s, want filesEditable false", rec.Code, rec.Body.String())
 	}
 	for _, id := range []string{docx, md} {
-		rec = doAsUser(t, fx.h, http.MethodGet, "/api/files/"+id+"/source-session?view=true", fx.editor, nil)
-		var view struct{ Access string }
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &view) != nil || view.Access != "read" {
-			t.Fatalf("%s view session = %d %s, want a read session", id, rec.Code, rec.Body.String())
+		if rec = doAsUser(t, fx.h, http.MethodGet, "/api/files/"+id+"/links", fx.editor, nil); rec.Code != http.StatusOK {
+			t.Fatalf("%s links = %d %s, want its bytes for View", id, rec.Code, rec.Body.String())
 		}
 		for _, call := range []struct{ method, path string }{
 			{http.MethodGet, "/api/files/" + id + "/source-session"},

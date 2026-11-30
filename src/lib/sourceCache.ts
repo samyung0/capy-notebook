@@ -10,8 +10,8 @@ import type { MaterialKind } from '@/api/types';
  * write the quota refuses deletes entries here, least recently opened first
  * (`evictOldestSource`, draftStore.ts).
  *
- * - Office and text source bytes (Epo 2026-10-17), keyed by the base SHA-256
- *   the source session names, so a reopen skips the whole-file download and a
+ * - Office and text source bytes (Epo 2026-10-17), keyed by the SHA-256 the
+ *   file's link or its edit session names, so a reopen skips the download and a
  *   changed file (a new base) is never served stale. Bytes are hashed before
  *   they are stored and again when read, so nothing whose hash differs from
  *   its key is ever served.

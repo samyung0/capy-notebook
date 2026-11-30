@@ -104,7 +104,7 @@ export async function runJourney(
       `${input.value}\n${marker}`
     );
   };
-  // The text a source's viewer read returns: its last saved checkpoint.
+  // A source's last saved checkpoint, as the mock room holds it.
   const savedText = (fileId: string) => {
     const state = savedSourceState(fileId);
     if (!state) return '';
@@ -289,7 +289,8 @@ export async function runJourney(
         ),
       'initial source checkpoint'
     );
-    // A saved edit, which is not published: View shows it all the same.
+    // A saved edit, which is not published: View shows the file's own
+    // bytes without it (Epo 2026-11-30).
     await textEdit(scenarioSavedMarker);
     await textSave();
     await ui.wait(
@@ -302,7 +303,7 @@ export async function runJourney(
     fail();
     announceReadOnly();
     await readOnlyStrip();
-    return 'The source drops to view mode under the read-only strip, showing its saved edit and discarding the unsaved text.';
+    return "The source drops to view mode under the read-only strip, showing the file's own bytes and discarding the unsaved text.";
   }
   if (id === 'note-merge-review') {
     // Pieces the merge view shows (Q251): a block changed on both sides and

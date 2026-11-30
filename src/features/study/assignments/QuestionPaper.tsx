@@ -31,7 +31,7 @@ import { assignmentFileIcon, SectionLabel } from './todoParts';
 type PaperChange = { assignmentId: string; workspaceId: string };
 
 /** The question paper's card beside Your answers (mock Attempt): its name and
- * Download, the latest saved state as the Files page's download gives it.
+ * Download, the file's own bytes as the Files page's download gives them.
  * With `onOpen`, one row holding Open and Download (the results' Question
  * paper, mock QEetGvcmf2vvkVfqcYAKLz), Download's word dropped on phones. */
 export function QuestionPaperCard({

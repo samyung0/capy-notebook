@@ -796,18 +796,18 @@ func trashedCols(t, wsCol string) string {
 	return `COALESCE(` + t + `.trash_episode_id, ''), ` + t + `.purge_after, COALESCE(` + wsCol + `, '') = '' OR ` + editableWorkspaceSQL(wsCol, "$2")
 }
 
-// TrashedFile reads a trashed file for its trash readers, with the path of its
-// bytes. Anyone else, or a file not in the trash, is ErrNotFound.
-func (s *Store) TrashedFile(ctx context.Context, actorID, id string) (File, string, error) {
-	var blobPath string
+// TrashedFile reads a trashed file for its trash readers, with its bytes.
+// Anyone else, or a file not in the trash, is ErrNotFound.
+func (s *Store) TrashedFile(ctx context.Context, actorID, id string) (File, FileBlob, error) {
+	var blob FileBlob
 	var t Trashed
-	file, err := scanFile(withExtra{s.pool.QueryRow(ctx, `SELECT `+fileCols+`, COALESCE(blob_path, ''), `+trashedCols("f", "f.workspace_id")+` FROM files f
-		WHERE f.id=$1 AND f.trashed_at IS NOT NULL AND `+trashReaderSQL("f.user_id", "f.workspace_id"), id, actorID), []any{&blobPath, &t.EpisodeID, &t.PurgeAfter, &t.CanRestore}})
+	file, err := scanFile(withExtra{s.pool.QueryRow(ctx, `SELECT `+fileCols+`, COALESCE(blob_path, ''), COALESCE(source_sha256, ''), `+trashedCols("f", "f.workspace_id")+` FROM files f
+		WHERE f.id=$1 AND f.trashed_at IS NOT NULL AND `+trashReaderSQL("f.user_id", "f.workspace_id"), id, actorID), []any{&blob.Path, &blob.SHA256, &t.EpisodeID, &t.PurgeAfter, &t.CanRestore}})
 	if isNoRows(err) {
-		return File{}, "", ErrNotFound
+		return File{}, FileBlob{}, ErrNotFound
 	}
 	file.Trash = &t
-	return file, blobPath, err
+	return file, blob, err
 }
 
 // TrashedMaterial reads a trashed material (not one embedded in a note) for

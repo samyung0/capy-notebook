@@ -240,23 +240,27 @@ func (s *Store) enqueueFileJobTx(ctx context.Context, tx pgx.Tx, j fileJob, plan
 	return jobID, err
 }
 
+// FileBlob is a file's stored bytes: their object and the SHA-256 recorded for
+// them at upload or publication ("" when none), the key of a device's copy.
+type FileBlob struct {
+	Path   string
+	SHA256 string
+}
+
 // FileBlobPaths returns the source and the same object as a preview for PDFs.
 // Office sources have no retained PDF. Either path is empty without stored bytes.
-func (s *Store) FileBlobPaths(ctx context.Context, id string) (source, preview string, err error) {
-	var sourcePath, previewPath *string
-	err = s.pool.QueryRow(ctx, `SELECT blob_path,
+func (s *Store) FileBlobPaths(ctx context.Context, id string) (source FileBlob, preview string, err error) {
+	var previewPath *string
+	err = s.pool.QueryRow(ctx, `SELECT COALESCE(blob_path, ''), COALESCE(source_sha256, ''),
 		CASE WHEN status='ready' THEN
 			CASE WHEN kind='pdf' THEN blob_path END
 		END
-	FROM files WHERE id=$1 AND trashed_at IS NULL`, id).Scan(&sourcePath, &previewPath)
+	FROM files WHERE id=$1 AND trashed_at IS NULL`, id).Scan(&source.Path, &source.SHA256, &previewPath)
 	if isNoRows(err) {
-		return "", "", ErrNotFound
+		return FileBlob{}, "", ErrNotFound
 	}
 	if err != nil {
-		return "", "", err
-	}
-	if sourcePath != nil {
-		source = *sourcePath
+		return FileBlob{}, "", err
 	}
 	if previewPath != nil {
 		preview = *previewPath

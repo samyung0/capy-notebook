@@ -1,24 +1,20 @@
 import type { QueryClient } from '@tanstack/react-query';
-import * as Y from 'yjs';
 import { fileLinksQuery, materialWithBodyQuery } from '@/api/hooks';
 import type { SourceFile } from '@/api/types';
 import { parseMaterialDocument } from '@/features/materials/document';
 import type { ExportFormat } from '@/features/notes/export/render';
 import { trackDownload } from '@/features/workspace/sourceTransfers';
 import { isSourceText, officeFormatOf } from './fileUtils';
-import { readSourceView } from './sourceOpen';
-import { applySavedSource, savedSourceUpdate } from './sourceState';
+import { readSourceBytes } from './sourceOpen';
 
 /** Note export (Markdown and DOCX, with its parsers) loads with the first
  * download, not with the pages showing an item menu (Q908). */
 const documentAdapters = () => import('@/features/notes/documentAdapters');
 
-/** Download from an item menu (Epo 2026-10-27/28): a file's latest saved
- * state under its own name, shown as Preparing download until it saves. An
- * Office or text file reads view mode's source session: its saved edits
- * merged over the session's base in the browser (view mode's export worker
- * for Office), or the base alone when it carries none. Any other file is its
- * stored bytes. */
+/** Download from an item menu (Epo 2026-10-27): a file's stored bytes under
+ * its own name, shown as Preparing download until it saves. An Office or text
+ * file reads them through the shared source download: its link, with this
+ * device's copy used when it has one (the copy an Office view also keeps). */
 export function downloadFile(
   file: Pick<SourceFile, 'id' | 'kind' | 'name' | 'workspaceId'>,
   queryClient: QueryClient
@@ -39,39 +35,12 @@ async function fileBlob(
   file: Pick<SourceFile, 'id' | 'kind' | 'name'>,
   queryClient: QueryClient
 ): Promise<Blob> {
-  const office = officeFormatOf(file);
-  if (!office && !isSourceText(file)) {
-    const { url } = await queryClient.fetchQuery(fileLinksQuery(file.id));
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.blob();
-  }
-  // The session carries saved edits while they are ahead of the published
-  // file, or while a publication waits to become the editing base: every
-  // saved edit is stored against the session's base, so they merge over it
-  // whenever present. With none, the base is the published file. The
-  // session is read afresh, never the one the route read at open.
-  const { base, session } = await readSourceView(file.id);
-  const bytes = await base;
-  const saved = savedSourceUpdate(session);
-  if (!saved) return new Blob([bytes]);
-  if (!office) {
-    const doc = new Y.Doc();
-    applySavedSource(doc, session);
-    const text = doc.getText('source').toString();
-    doc.destroy();
-    return new Blob([text], { type: 'text/plain;charset=utf-8' });
-  }
-  const { exportCheckpoint } = await import(
-    '@/office-runtime/exportCheckpoint'
-  );
-  const exported = await exportCheckpoint(
-    office,
-    bytes.slice().buffer,
-    saved.slice().buffer,
-    session.stateSeedSHA256 ?? undefined
-  );
-  return new Blob([exported.slice()]);
+  if (officeFormatOf(file) || isSourceText(file))
+    return new Blob([await readSourceBytes(file.id)]);
+  const { url } = await queryClient.fetchQuery(fileLinksQuery(file.id));
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.blob();
 }
 
 /** A note as Markdown or DOCX from its stored document, with no editor

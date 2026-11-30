@@ -94,7 +94,6 @@ import {
   mockMaterialRoom,
   noteTokenHold,
   roomRefusedReader,
-  savedSourceState,
   sourceRoom,
   sourceRoomName,
   sourceRoomState,
@@ -112,7 +111,6 @@ import { questionBankHandlers } from './questionBank';
 import {
   blankOffice,
   clearMockThumbnailStale,
-  mockAtSizeLimit,
   prepareBlankOffice,
   scenarioSourceSession,
   seedUploadedOffice,
@@ -322,13 +320,11 @@ const workspaceLimitResponse = () =>
 /** Fixture Office sources use native checkpoint seeds; text sources seed from
  * their mock byte link. Intentionally broken preview files still answer 503. */
 async function mockSourceSession(
-  fileId: string,
-  view = false
+  fileId: string
 ): Promise<SourceSession | null> {
-  const scenario = await scenarioSourceSession(fileId, view);
+  const scenario = await scenarioSourceSession(fileId);
   if (scenario) return scenario;
-  const file =
-    db.files.find((row) => row.id === fileId) ?? trashedEntry(fileId)?.file;
+  const file = db.files.find((row) => row.id === fileId);
   const link = db.fileLinks[fileId];
   if (!(file && link?.url.startsWith('data:text/plain'))) return null;
   const text = decodeURIComponent(link.url.slice(link.url.indexOf(',') + 1));
@@ -1032,11 +1028,7 @@ export const handlers = [
     ? []
     : [
         http.post('/api/files/:id/collaboration-token', viewOnlyAnswer),
-        http.get('/api/files/:id/source-session', ({ request }) =>
-          new URL(request.url).searchParams.get('view') === 'true'
-            ? undefined
-            : viewOnlyAnswer()
-        ),
+        http.get('/api/files/:id/source-session', viewOnlyAnswer),
         http.post('/api/files/:id/process-changes', viewOnlyAnswer),
         http.post('/api/files/:id/thumbnail', viewOnlyAnswer),
         http.post('/api/workspaces/:id/files/blank', viewOnlyAnswer),
@@ -1047,10 +1039,8 @@ export const handlers = [
   http.post('/api/files/:id/collaboration-token', deletedAnswer),
   http.get('/api/files/:id', deletedAnswer),
   // An edit open's session answers as its token does, to its payer too.
-  http.get('/api/files/:id/source-session', ({ params, request }) =>
-    new URL(request.url).searchParams.get('view') === 'true'
-      ? undefined
-      : deletedResponse(String(params.id))
+  http.get('/api/files/:id/source-session', ({ params }) =>
+    deletedResponse(String(params.id))
   ),
   ...extractionHandlers((workspaceId, title, questions, hidden) => {
     const quiz = db.makeMaterial({
@@ -1177,21 +1167,8 @@ export const handlers = [
     '/__mock/preview/unavailable',
     () => new HttpResponse(null, { status: 503 })
   ),
-  http.get('/api/files/:id/source-session', async ({ params, request }) => {
-    const file =
-      db.files.find((row) => row.id === params.id) ??
-      trashedEntry(params.id)?.file;
-    const view = new URL(request.url).searchParams.get('view') === 'true';
-    // The viewer's read of a text source is lock-free on the server: only the
-    // last saved state, while one is ahead of the published bytes.
-    if (view && file && !/\.(docx|xlsx|pptx)$/i.test(file.name))
-      return HttpResponse.json({
-        access: 'read',
-        atSizeLimit: mockAtSizeLimit(file.id),
-        fileId: file.id,
-        format: 'text',
-        state: savedSourceState(file.id),
-      });
+  http.get('/api/files/:id/source-session', async ({ params }) => {
+    const file = db.files.find((row) => row.id === params.id);
     if (isDialogFile(params.id)) {
       return HttpResponse.json(
         { detail: 'Mock source session unavailable.', status: 503 },
@@ -1200,8 +1177,8 @@ export const handlers = [
     }
     if (!file) return new HttpResponse(null, { status: 404 });
     // A hung edit open (`holdSourceSessions`): never answered.
-    if (sourceSessionHeld() && !view) await new Promise(() => {});
-    const session = await mockSourceSession(String(params.id), view);
+    if (sourceSessionHeld()) await new Promise(() => {});
+    const session = await mockSourceSession(String(params.id));
     return session
       ? HttpResponse.json(session)
       : HttpResponse.json(

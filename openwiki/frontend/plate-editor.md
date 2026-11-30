@@ -64,7 +64,8 @@ gone, so old links open as any link does; the question bank keeps its own Edit
 button. Office and text files keep theirs, while `/api/me` says
 `filesEditable` (Q853 A: false while files are view-only, when every file opens
 in View with no Edit, no edit session and no room token, and the draft sweep
-asks for no file's room): they remember their last View/Edit in
+asks for no file's room; a file's View shows its own bytes from its link,
+reading no source session, Epo 2026-11-30): they remember their last View/Edit in
 localStorage, keyed by item kind and ID, take `mode=view|edit` from the URL, and
 the header toggle shows the mode it switches to; a successful toggle replaces
 that query parameter and a failed transition keeps the editor and URL as they were.

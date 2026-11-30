@@ -17,9 +17,8 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 )
 
-// BrowserSourceSession is the browser's read of a source; the viewer read
-// sends null state unless a checkpoint is ahead of the indexed one. A null
-// state is seed(base). An Office state is its change over seed(base), whose
+// BrowserSourceSession is the browser's edit read of a source (views read the
+// file's link instead, Epo 2026-11-30). A null state is seed(base). An Office state is its change over seed(base), whose
 // SHA-256 stateSeedSHA256 is; a text state is complete. Every save since
 // appends a row (delta saves): the saved document is the state, then
 // stateRows in order, which browser reads carry with the state. The indexed
@@ -60,11 +59,6 @@ type BrowserSourceSession struct {
 	// the file to view only, and the Office editor refuses an inserted image
 	// past it.
 	GrowthBudgetBytes *int64 `json:"growthBudgetBytes,omitempty"`
-	// AtSizeLimit: the browser's view read only. The file has no growth
-	// budget left, so the view shows it cannot be edited before any attempt
-	// (Epo 2026-10-20). Known on the current base only; editing that stays
-	// on an older one learns it from the edit read.
-	AtSizeLimit bool `json:"atSizeLimit,omitempty"`
 	// ThumbnailStale: the browser's Office edit read only. The file's card is
 	// older than its saved document (ThumbnailStale), so the editor uploads
 	// the page 1 it draws, once per open.
@@ -430,45 +424,6 @@ func (s *Store) SourceSession(ctx context.Context, actor, fileID string) (Source
 		}
 	}
 	return out, tx.Commit(ctx)
-}
-
-// ViewSourceSession is the viewer's read: authorization is the caller's
-// (fileRead), so it takes no locks, inserts no row and never consults account
-// state. State rides along only when a saved checkpoint is ahead of the
-// indexed one, or while a rebuild is pending (the base is the old file, the
-// published edits live in the state); a file nobody has edited answers with
-// its blob alone.
-func (s *Store) ViewSourceSession(ctx context.Context, fileID string) (BrowserSourceSession, error) {
-	return s.viewSourceSession(ctx, fileID, "f.trashed_at IS NULL")
-}
-
-// TrashedSourceSession is ViewSourceSession for a trashed file, whose saved
-// edits may be ahead of its bytes; the caller checked TrashedFile's access.
-func (s *Store) TrashedSourceSession(ctx context.Context, fileID string) (BrowserSourceSession, error) {
-	return s.viewSourceSession(ctx, fileID, "f.trashed_at IS NOT NULL")
-}
-
-func (s *Store) viewSourceSession(ctx context.Context, fileID, trashed string) (BrowserSourceSession, error) {
-	out := BrowserSourceSession{FileID: fileID, Access: "read"}
-	var name, kind string
-	var revision, size int64
-	err := s.pool.QueryRow(ctx, `SELECT f.revision,f.size_bytes,`+sourceGrowthSQL+`,COALESCE(f.workspace_id,''),f.name,f.kind,COALESCE(d.epoch,0),COALESCE(d.checkpoint,0),COALESCE(d.indexed_checkpoint,0),COALESCE(d.base_revision,f.revision),COALESCE(d.base_blob_path,f.blob_path,''),COALESCE(d.base_source_sha256,f.source_sha256,''),CASE WHEN d.checkpoint>d.indexed_checkpoint OR d.rebuild_pending THEN d.state END,CASE WHEN d.checkpoint>d.indexed_checkpoint OR d.rebuild_pending THEN d.state_seed_sha256 END,CASE WHEN d.checkpoint>d.indexed_checkpoint OR d.rebuild_pending THEN `+sourceStateRowsSQL+` END FROM files f LEFT JOIN source_documents d ON d.file_id=f.id WHERE f.id=$1 AND `+trashed, fileID).Scan(&revision, &size, &out.GrownBytes, &out.WorkspaceID, &name, &kind, &out.Epoch, &out.Checkpoint, &out.IndexedCheckpoint, &out.BaseRevision, &out.BaseBlobPath, &out.BaseSourceSHA256, &out.State, &out.StateSeedSHA256, &out.StateRows)
-	if isNoRows(err) {
-		return out, ErrNotFound
-	}
-	if err != nil {
-		return out, err
-	}
-	out.Format = editableSourceFormat(name, kind)
-	if out.Format == "" || out.BaseBlobPath == "" {
-		return out, ErrForbidden
-	}
-	if out.BaseRevision == revision {
-		out.BaseBytes = &size
-	}
-	out.Room = fmt.Sprintf("source:%s:epoch:%d", fileID, out.Epoch)
-	out.SourceIdentity = fmt.Sprintf("revision:%d", out.BaseRevision)
-	return out, nil
 }
 
 // CheckSourceAccess revalidates each incoming edit without loading or encoding

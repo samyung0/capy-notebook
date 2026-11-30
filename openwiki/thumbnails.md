@@ -339,7 +339,7 @@ success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
   Without this, an open editor's drawing from before an agent's edit could
   land after it (review round 2 H1b).
 - **On open.** The editor read of the source session
-  (`GET /api/files/{id}/source-session`, not the view read) carries
+  (`GET /api/files/{id}/source-session`) carries
   `thumbnailStale` when the card is older than the saved document
   (`ThumbnailStale`, Epo 2026-10-14): a saved change (`source_documents` with
   a stored state or rows) whose `last_edited_at`, which every checkpoint sets

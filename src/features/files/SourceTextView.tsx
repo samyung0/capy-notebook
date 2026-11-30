@@ -1,20 +1,12 @@
 import { type ReactNode, Suspense, useEffect, useState } from 'react';
-import * as Y from 'yjs';
-import { api } from '@/api/client';
-import type { SourceSession, ViewableFile } from '@/api/types';
+import type { ViewableFile } from '@/api/types';
 import { Skeleton } from '@/components/ui/feedback';
 import { CollaborationHold } from '@/features/collaboration/CollaborationHold';
 import { m } from '@/i18n';
 import { FileModeControl, useFileMode } from './FileModeControl';
-import {
-  FileError,
-  FileLoading,
-  FileUnavailable,
-  SourceBanners,
-} from './FileStates';
+import { FileLoading, FileUnavailable, SourceBanners } from './FileStates';
 import { useReportEditorStatus } from './fileModeContext';
 import { SourceTextEditor } from './SourceTextEditor';
-import { applySavedSource } from './sourceState';
 import {
   sourceHeaderStatus,
   useSizeLimitView,
@@ -48,14 +40,11 @@ export function SourceTextView({
     setJoined(false);
     setMode('view');
   }, [editing, pausedAtOpen, setMode]);
-  // The view read says the file is at its size limit before any Edit
-  // attempt; an edit open stopped there drops to view.
-  const [viewAtSizeLimit, setViewAtSizeLimit] = useState(false);
-  const sizeLimited =
-    useSizeLimitView(source.atSizeLimit, editing, () => {
-      setJoined(false);
-      setMode('view');
-    }) || viewAtSizeLimit;
+  // An edit open stopped at the file's size limit drops to view.
+  const sizeLimited = useSizeLimitView(source.atSizeLimit, editing, () => {
+    setJoined(false);
+    setMode('view');
+  });
   useEffect(() => {
     if (editing || !source.doc || source.status === 'recovery') return;
     const text = source.doc.getText('source');
@@ -75,41 +64,6 @@ export function SourceTextView({
       setPreviewURL(undefined);
     };
   }, [editing, source.doc, source.status === 'recovery']);
-  // View mode without an open session (a fresh open, or the drop after a
-  // storage or frozen refusal) shows the latest saved state, as Office does:
-  // the view session carries it while a saved checkpoint is ahead of the
-  // indexed one, and the published bytes are current otherwise.
-  const [saved, setSaved] = useState<{ url?: string } | 'failed' | null>(null);
-  const [savedAttempt, setSavedAttempt] = useState(0);
-  useEffect(() => {
-    if (editing || source.doc) return;
-    let cancelled = false;
-    let url: string | undefined;
-    setSaved(null);
-    api
-      .get<SourceSession>(`/files/${file.id}/source-session?view=true`)
-      .then((session) => {
-        if (cancelled) return;
-        setViewAtSizeLimit(!!session.atSizeLimit);
-        const doc = new Y.Doc();
-        if (applySavedSource(doc, session)) {
-          url = URL.createObjectURL(
-            new Blob([doc.getText('source').toString()], {
-              type: 'text/plain;charset=utf-8',
-            })
-          );
-        }
-        doc.destroy();
-        setSaved({ url });
-      })
-      .catch(() => {
-        if (!cancelled) setSaved('failed');
-      });
-    return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [editing, source.doc, file.id, file.revision, savedAttempt]);
   const downloadDraft = () => {
     if (!source.doc) return;
     const url = URL.createObjectURL(
@@ -233,14 +187,11 @@ export function SourceTextView({
               ))}
             </div>
           )
-        ) : source.doc ? (
-          preview(previewURL)
-        ) : saved === 'failed' ? (
-          <FileError onRetry={() => setSavedAttempt((value) => value + 1)} />
-        ) : saved ? (
-          preview(saved.url)
         ) : (
-          <FileLoading />
+          // Without an open session (a fresh open, or the drop after a
+          // storage or frozen refusal) the file's own bytes show, from its
+          // link (Epo 2026-11-30).
+          preview(source.doc ? previewURL : undefined)
         )}
       </div>
     </div>

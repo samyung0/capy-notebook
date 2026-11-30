@@ -40,11 +40,12 @@ func TestTrashedFileOpensForItsTrashReaders(t *testing.T) {
 		ModelRegistry: reg,
 	})
 	const id = "f_trash_open"
+	sha := strings.Repeat("a", 64)
 	if _, err := st.Pool().Exec(ctx, `INSERT INTO files
 		(id, workspace_id, user_id, name, kind, size_bytes, status, blob_path,
-		 trashed_at, trash_episode_id, purge_after)
+		 source_sha256, trashed_at, trash_episode_id, purge_after)
 		VALUES ($1,'ws_e2e_private','u_owner','plan.pdf','pdf',1,'ready','sources/f_trash_open/plan.pdf',
-		 now(), 'ep_open', now() + interval '30 days')`, id); err != nil {
+		 $2, now(), 'ep_open', now() + interval '30 days')`, id, sha); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -68,13 +69,15 @@ func TestTrashedFileOpensForItsTrashReaders(t *testing.T) {
 	if file.Trash == nil || file.Trash.EpisodeID != "ep_open" || !file.Trash.CanRestore || file.PreviewURL != nil {
 		t.Fatalf("owner read = %s", rec.Body.String())
 	}
-	// Its bytes, and a ready PDF's own citation preview, come signed.
+	// Its bytes, named by their SHA-256, and a ready PDF's own citation
+	// preview, come signed.
 	rec = doReq(t, h, http.MethodGet, "/api/files/"+id+"/links", "u_owner", nil)
 	var links struct {
-		PreviewURL string `json:"previewUrl"`
-		URL        string `json:"url"`
+		PreviewURL   string `json:"previewUrl"`
+		SourceSHA256 string `json:"sourceSHA256"`
+		URL          string `json:"url"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &links); rec.Code != http.StatusOK || err != nil || links.URL == "" || links.PreviewURL != links.URL {
+	if err := json.Unmarshal(rec.Body.Bytes(), &links); rec.Code != http.StatusOK || err != nil || links.URL == "" || links.PreviewURL != links.URL || links.SourceSHA256 != sha {
 		t.Fatalf("owner links = %d %s", rec.Code, rec.Body.String())
 	}
 

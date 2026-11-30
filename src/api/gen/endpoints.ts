@@ -105,7 +105,6 @@ import type {
   Generate200,
   GenerateReq,
   GetMaterialParams,
-  GetSourceSessionParams,
   GetSourceUploadPolicyParams,
   GetStudyQuestionCountParams,
   GetTodoDoneParams,
@@ -6369,29 +6368,20 @@ export type getSourceSessionResponseError = (getSourceSessionResponseDefault) & 
 
 export type getSourceSessionResponse = (getSourceSessionResponseSuccess | getSourceSessionResponseError)
 
-export const getGetSourceSessionUrl = (id: string,
-    params?: GetSourceSessionParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getGetSourceSessionUrl = (id: string,) => {
 
-  Object.entries(params || {}).forEach(([key, value]) => {
 
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
 
-  const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/files/${id}/source-session?${stringifiedParams}` : `/api/files/${id}/source-session`
+  return `/api/files/${id}/source-session`
 }
 
 /**
  * @summary Read source editing session
  */
-export const getSourceSession = async (id: string,
-    params?: GetSourceSessionParams, options?: RequestInit): Promise<getSourceSessionResponse> => {
+export const getSourceSession = async (id: string, options?: RequestInit): Promise<getSourceSessionResponse> => {
 
-  const res = await fetch(getGetSourceSessionUrl(id,params),
+  const res = await fetch(getGetSourceSessionUrl(id),
   {
     ...options,
     method: 'GET'

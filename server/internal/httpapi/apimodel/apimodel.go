@@ -610,6 +610,9 @@ type FileLinks struct {
 	// so its content (annotations included) is view-only; "self" when that
 	// is the viewer.
 	StorageFull store.StorageFullBy `json:"storageFull,omitempty"`
+	// SourceSHA256 is the SHA-256 recorded for the bytes (files.source_sha256),
+	// the key of this device's copy of them; absent when none was recorded.
+	SourceSHA256 string `json:"sourceSHA256,omitempty"`
 }
 
 // Invoice is one Stripe invoice on the Subscription tab. Total is in the

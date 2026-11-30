@@ -11,6 +11,7 @@ export interface FileLinks {
   readonly $schema?: string;
   expiresAt: string;
   previewUrl?: string;
+  sourceSHA256?: string;
   storageFull?: StorageFullBy;
   url: string;
 }
