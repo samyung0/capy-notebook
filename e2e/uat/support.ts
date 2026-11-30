@@ -166,15 +166,23 @@ export async function signIn(page: Page, actor: Actor) {
 export async function signOut(page: Page) {
   // A test may sign out before it has ever loaded the app, so there is no Clerk
   // on the page yet and nothing to sign out of.
-  await retryAcrossNavigation(page, () =>
+  const hadSession = await retryAcrossNavigation(page, () =>
     page.evaluate(async () => {
       const clerk = (window as unknown as { Clerk?: ClerkBrowser }).Clerk;
       if (!clerk?.loaded) {
-        return;
+        return false;
       }
+      const signedIn = Boolean(clerk.session);
       await clerk.signOut();
+      return signedIn;
     })
   );
+  // Clerk resolves before its redirect to /sign-in lands. A goto started in that
+  // gap is interrupted by the redirect, and its retry can wait for a load that
+  // never fires (authorization.spec.ts:32, 2026-11-29 and 11-30).
+  if (hadSession) {
+    await page.waitForURL((url) => /\/sign-in(?:[/?]|$)/.test(url.pathname));
+  }
 }
 
 export async function api(
