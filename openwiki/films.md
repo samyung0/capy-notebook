@@ -263,7 +263,10 @@ Riemann rectangles' path 0.04 / 0.11 ms, with their gradient rows 0.26 /
 text and path 0.005 / 0.07 ms (from a 400-sample area 0.01 / 0.05 ms); in
 the engine (native, release) a 200-rectangle path 0.09 ms, 0.12 ms coloured
 (200 pieces), new rows alone under a microsecond, the 200 records made per
-frame 4 µs.
+frame 4 µs. Dragging each slider of the re-exported slides and of "Live
+styles" (as for the addendum's) held 60 frames a second at 1,400 and 360 px,
+a frame's gap at most 16.8 ms, once the Mac was quiet (under other sessions'
+load the same runs fell to 14–55 frames a second).
 
 On the page (Epo 2026-11-29 picked B of `artifacts/2026-11-29-film-slider-mocks.html`):
 once the film has stopped at the end of a slide (or of a film without
