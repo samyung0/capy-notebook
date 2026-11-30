@@ -3460,13 +3460,17 @@ milliseconds. Now:
 - **At once:** the room's token, an editor's stored drafts and the device copy's
   read. While the page reads the copy, `useItemRoom` (enabled, not yet `ready`)
   asks for the token and the drafts (`beginItemRoom`), and the room takes them as
-  it starts, its 30 s counted from that token request. A canvas, a quiz, a set and
-  a diagram open this way; an embed in a note asks nothing ahead (its note's seat
-  may hold its room already).
+  it starts, its 30 s counted from that token request. A token request that failed
+  (offline, a server error), or one older than a token is reused for (3 minutes,
+  `MATERIAL_TOKEN_STALE_MS`), is not replayed: the room asks again as it starts,
+  its 30 s counted from then. A canvas, a quiz, a set and a diagram open this
+  way; an embed in a note asks nothing ahead (its note's seat may hold its room
+  already).
 - **The socket** opens beside them once a room has used the tab's socket this page
   load (`CollabSocket.tabUrl`), else at the token's answer, which names its URL:
-  it can't open before the first token says where. The hold (`warmSocket`,
-  `CollabSocket.warm`; none under MSW) ends as the provider attaches, when no JOIN
+  it can't open before the first token says where (a token naming none opens
+  nothing). The hold (`warmSocket`, `CollabSocket.warm`; none under MSW) starts
+  with the page's early requests, ends as the provider attaches, when no JOIN
   follows (recovery, a refused token) or when the open ends, and after 8 s at
   most. A note's page holds it from its token request (`MaterialContentBody`)
   while the editor's chunk loads.
@@ -3481,7 +3485,9 @@ milliseconds. Now:
   KiB waits for JOINED (`PRE_JOIN_MAX_FRAME`: the server closes a socket that
   sends a larger frame before any of its rooms joined), as does everything during
   a timeout (the JOIN is answered by the notice). A JOIN held behind eight pending
-  ones (`MAX_PENDING_JOINS`) holds its frames with it.
+  ones (`MAX_PENDING_JOINS`) holds its frames with it, and frames dropped on their
+  way behind a JOIN that went (a timeout, a dropped group: `takeUnsent`) go at
+  JOINED instead.
 - **A quiz's keys:** when the page's read says the person may edit the quiz
   (`capabilities.canEditContent`, `QuizEditor`'s `writer`), the keys' token is
   asked beside the content's. The keys room still starts on the content room's
@@ -7397,17 +7403,23 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     loads apart (`loadBoard` in `useCanvasBoard`, the `drawingBoard` chunk of about
     2.8 MB, 0.75 MB over the wire), so the room joins and syncs while it downloads
     and the board mounts on the room's document once it lands, the opening state
-    showing meanwhile. A failed load shows the board's open error. A `c` in the URL
-    starts its room and the board's code at once, while the list (then its next
-    pages, then the Trash) is checked for it (`checking`). The board mounts once the
-    check finds it, so one the check doesn't find (a workspace's canvas named on the
-    account's page, one gone) never shows and goes with the same states as before;
-    a refusal or a failed read waits for the check too. Once the signed-in shell is idle after load, the app fetches the board's
+    showing meanwhile. A failed load shows the board's open error, which a later read
+    of the canvas leaves in place; its Retry can't recover it without a reload, as
+    with Preview's code (the browser keeps a failed import for the page). A `c` in
+    the URL asks for its room's token and drafts, opens the socket and loads the
+    board's code at once, while the list (then its next pages, then the Trash) is
+    checked for it (`checking`). Its room starts and its board mounts once the check
+    finds it, so one the check doesn't find (a workspace's canvas named on the
+    account's page, one gone or in the Trash) never joins, restores or sends drafts,
+    and goes with the same states as before; a failed read waits for the check too. Once the signed-in shell is idle after load, the app fetches the board's
     script files into the browser's cache (`prefetchBoard`: a `<link rel="prefetch">`
     each, at the lowest priority, evaluating nothing; the files are the board chunk
-    and the chunks it imports, which `vite-board-files.ts` writes into the build as
-    `virtual:board-files`, not its CSS). There's none under MSW or in the benches'
-    builds. The page and the Canvas tab share `useCanvasPicker` (the canvas shown,
+    and the chunks it imports less the page's own, not its CSS, which
+    `vite-board-files.ts` lists in the built `index.html` as `#board-files`). The
+    links name each file by its full URL: Vite's preload helper skips a file a link
+    names by its path, and a board opened before the prefetch finished still
+    preloads its files at full priority. A browser that doesn't prefetch (Safari)
+    gets no links, and there are none under MSW or in the benches' builds. The page and the Canvas tab share `useCanvasPicker` (the canvas shown,
     the first one made, New, Rename, the sharing switch and Delete). The panel at the top left
     (`CanvasSwitcher`) is the editor's popover (`ToolbarPopoverContent` and its 30px
     rows, as Plate's All blocks, Epo 2026-11-12) and
