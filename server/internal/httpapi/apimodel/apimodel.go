@@ -64,6 +64,9 @@ type User struct {
 	// FilesEditable is sourceupload.FilesEditable: the one place the browser
 	// learns whether any file opens in Edit or can be made blank.
 	FilesEditable bool `json:"filesEditable" doc:"Files (Office, text, CSV) can be edited and made blank; false while every file is view-only (Q853 A)"`
+	// CollaborationURL is the URL every collaboration token names, so a page's
+	// first room opens its socket while its token is still being asked.
+	CollaborationURL string `json:"collaborationUrl" doc:"The collaboration service's WebSocket URL, the one every collaboration token names"`
 }
 
 /* ------------------------------------------------------------------ responses

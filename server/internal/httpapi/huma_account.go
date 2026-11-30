@@ -188,7 +188,9 @@ func (a *api) getMe(ctx context.Context, _ *struct{}) (*meOutput, error) {
 	if account, err = a.s.WithStorageUsage(ctx, account); err != nil {
 		return nil, hErr(err)
 	}
-	return &meOutput{Body: apimodel.User{User: u, Account: account, FilesEditable: sourceupload.FilesEditable}}, nil
+	return &meOutput{Body: apimodel.User{
+		User: u, Account: account, FilesEditable: sourceupload.FilesEditable, CollaborationURL: a.cfg.CollaborationURL,
+	}}, nil
 }
 
 func (a *api) updateMe(ctx context.Context, in *updateMeInput) (*meOutput, error) {

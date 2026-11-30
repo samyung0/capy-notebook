@@ -3467,10 +3467,12 @@ milliseconds. Now:
   its 30 s counted from then. A canvas, a quiz, a set and a diagram open this
   way; an embed in a note asks nothing ahead (its note's seat may hold its room
   already).
-- **The socket** opens beside them once a room has used the tab's socket this page
-  load (`CollabSocket.tabUrl`), else at the token's answer, which names its URL:
-  it can't open before the first token says where (a token naming none opens
-  nothing). The hold (`warmSocket`, `CollabSocket.warm`; none under MSW) starts
+- **The socket** opens beside them: at the tab's socket once a room has used one
+  this page load (`CollabSocket.tabUrl`), else at the URL `/api/me` names
+  (`collaborationUrl`, the one every token names; `/api/me` is cached across
+  loads), so a page's first room connects while its token is asked (Epo
+  2026-11-30); the token's answer then holds its own URL (a token naming none
+  opens nothing). The hold (`warmSocket`, `CollabSocket.warm`; none under MSW) starts
   with the page's early requests, ends as the provider attaches, when no JOIN
   follows (recovery, a refused token) or when the open ends, and after 8 s at
   most. A note's page holds it from its token request (`MaterialContentBody`)
@@ -7412,11 +7414,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     checked for it (`checking`). Its room starts and its board mounts once the check
     finds it, so one the check doesn't find (a workspace's canvas named on the
     account's page, one gone or in the Trash) never joins, restores or sends drafts,
-    and goes with the same states as before; a failed read waits for the check too. Once the signed-in shell is idle after load, the app fetches the board's
-    script files into the browser's cache (`prefetchBoard`: a `<link rel="prefetch">`
-    each, at the lowest priority, evaluating nothing; the files are the board chunk
-    and the chunks it imports less the page's own, not its CSS, which
-    `vite-board-files.ts` lists in the built `index.html` as `#board-files`). The
+    and goes with the same states as before; a failed read waits for the check too. Once the signed-in shell is idle after load, the app fetches the canvas's
+    files into the browser's cache (`prefetchCanvas`: a `<link rel="prefetch">`
+    each, at the lowest priority, evaluating nothing), the board's (its chunk, the
+    chunks it imports and their CSS) and the canvas pages' own (the account's
+    Canvas page and the workspace canvas view, less the board's), each less what
+    the app's page loads, which `vite-canvas-files.ts` lists in the built
+    `index.html` as `#canvas-files` (`board`, `pages`; Epo 2026-11-30). A Canvas
+    link under the pointer or focus (the sidebar's, whose route loader runs on
+    its preload, and the workspace rail's) fetches the board's files the same way
+    (`prefetchBoard`), its own preload loading its page's code. The
     links name each file by its full URL: Vite's preload helper skips a file a link
     names by its path, and a board opened before the prefetch finished still
     preloads its files at full priority. A browser that doesn't prefetch (Safari)

@@ -217,6 +217,7 @@ export const user: Omit<User, 'account'> = {
   chatSendKey: 'enter',
   chatSteps: 'verbose',
   classLabel: 'Grade 11 · Science',
+  collaborationUrl: 'mock://collaboration',
   email: 'kate@capynotebook.app',
   filesEditable: FILES_EDITABLE,
   id: 'u_1',

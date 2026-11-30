@@ -21,8 +21,9 @@ vi.mock('@/api/auth', () => ({ USE_MSW: true }));
 // The note mock's Plate plugins import CSS.
 vi.mock('@/features/notes/plugins', () => ({ MaterialKit: [] }));
 vi.mock('@/components/ui/userToast', () => ({ userToast: vi.fn() }));
+// No /api/me cached: a first room warms no socket before its token.
 vi.mock('@/api/queryClient', () => ({
-  queryClient: { invalidateQueries: vi.fn() },
+  queryClient: { getQueryData: () => undefined, invalidateQueries: vi.fn() },
 }));
 vi.mock('@/lib/editIncidents', async (original) => ({
   ...(await original<typeof import('@/lib/editIncidents')>()),
