@@ -27,17 +27,24 @@ type State =
  * its proportions allow (Epo 2026-11-29: large before full screen);
  * `embedded` (a note's film block, a canvas card) fills its container's width
  * at the film's proportions, with no frame (Epo 2026-11-27); `contain` (a
- * canvas card) fits it inside its container's box instead. */
+ * canvas card) fits it inside its container's box instead; `onClose` (a
+ * slide's picture) fills the box with the bar over the film and a ×. */
 export default function FilmView({
   contain = false,
   embedded = false,
+  firstStop = false,
   name,
+  onClose,
   onRetry,
   url,
 }: {
   contain?: boolean;
   embedded?: boolean;
+  /** Open where it first stops, not where it was (Insert › Manim film's
+   * frame: many scenes open on an empty frame). */
+  firstStop?: boolean;
   name: string;
+  onClose?: () => void;
   onRetry: () => void;
   url: string;
 }) {
@@ -77,6 +84,7 @@ export default function FilmView({
       const reply = event.data;
       if (reply.type === 'meta') {
         meta = reply.meta;
+        if (firstStop) resumeAt.set(url, firstStopOf(reply.meta));
         if (reply.meta.form !== 'drawn') return;
         if (hasWebGpu()) setState({ meta: reply.meta, phase: 'drawn' });
         else {
@@ -102,7 +110,7 @@ export default function FilmView({
       worker.terminate();
       if (src) URL.revokeObjectURL(src);
     };
-  }, [url]);
+  }, [firstStop, url]);
 
   const drawn = state.phase === 'drawn';
   const meta = drawn ? state.meta : null;
@@ -221,7 +229,13 @@ export default function FilmView({
     );
   if (state.phase === 'loading') return <FileLoading />;
   const { height, width } = state.meta;
-  const fit: FilmFit = embedded ? (contain ? 'contain' : 'width') : 'viewer';
+  const fit: FilmFit = onClose
+    ? 'overlay'
+    : embedded
+      ? contain
+        ? 'contain'
+        : 'width'
+      : 'viewer';
   // none while it rests: its player is gone
   const drawnFilm = state.phase === 'drawn' && !resting ? player.current : null;
   const control = state.phase === 'video' ? videoFilm : drawnControl;
@@ -275,13 +289,14 @@ export default function FilmView({
       drawn={drawnFilm}
       fit={fit}
       name={name}
+      onClose={onClose}
       toggleRef={toggle}
     >
       {surface}
     </FilmPlayer>
   );
   if (fit === 'width') return film;
-  if (fit === 'contain')
+  if (fit === 'contain' || fit === 'overlay')
     return (
       <div className="grid size-full place-items-center [container-type:size]">
         {film}
@@ -295,6 +310,12 @@ export default function FilmView({
     </div>
   );
 }
+
+/** Where a film first stops: its first slide's end, or its last frame. */
+const firstStopOf = (meta: FilmMeta) =>
+  meta.slides && meta.slides.length > 1
+    ? Math.max(0, (meta.slides[0]?.[1] ?? 0) - 0.001)
+    : Math.max(0, (meta.frames - 1) / meta.fps);
 
 /** A header's [start, end, text] rows as slides or captions. */
 const rows = (list: [number, number, string][] = []): Chapter[] =>

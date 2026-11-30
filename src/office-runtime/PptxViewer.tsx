@@ -38,6 +38,7 @@ import type {
   OfficePositioner,
   OfficeRenderer,
 } from './runtimeMenus';
+import { filmPictureAt, type LinkedPicture } from './slideFilms';
 import { TablerIcon } from './TablerIcon';
 import { notes } from './tablerGlyphs';
 import {
@@ -56,12 +57,14 @@ export function PptxViewer({
   narrow,
   onAnalysis,
   onError,
+  onLinkedPicture,
   onMenus,
   onAskPresenter,
   onPositioner,
   onPresentingChange,
   onRenderer,
   onZoomChange,
+  presentationFullscreen,
 }: {
   bytes: Uint8Array;
   citation: OfficeCitation | null;
@@ -72,6 +75,8 @@ export function PptxViewer({
   narrow: boolean;
   onAnalysis: (analysis: PresentationAnalysis) => void;
   onError: (error: Error) => void;
+  /** A click on a film picture, here or in the show. */
+  onLinkedPicture: (picture: LinkedPicture) => void;
   onMenus: OfficeMenuReporter;
   /** Asks Capy for Presenter view's notes window, from a click in the show. */
   onAskPresenter: () => void;
@@ -79,8 +84,12 @@ export function PptxViewer({
   onPresentingChange: (presenting: boolean) => void;
   onRenderer: (renderer: OfficeRenderer | null) => void;
   onZoomChange: (zoom: OfficeZoom) => void;
+  /** The show's full screen, Capy's. */
+  presentationFullscreen: { active: boolean; request: () => void };
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // The scale the visible canvas was last painted at, for its clicks.
+  const paintedScaleRef = useRef(1);
   // As pptx-react's narrow layout: below desktop, or a frame under 640px.
   const stripBelow = useMediaQuery('(max-width: 639.98px)') || narrow;
   const stageRef = useRef<HTMLDivElement>(null);
@@ -177,6 +186,27 @@ export function PptxViewer({
     return () => onPositioner(null);
   }, [onPositioner]);
   const frame = slides?.[slideIndex]?.frame ?? null;
+  // The film picture under a pointer on the canvas, and its box on screen.
+  const filmPictureUnder = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!frame) return null;
+    const box = event.currentTarget.getBoundingClientRect();
+    const scale = paintedScaleRef.current;
+    const picture = filmPictureAt(
+      frame,
+      (event.clientX - box.left) / scale,
+      (event.clientY - box.top) / scale
+    );
+    if (!(picture?.link && picture.w > 0 && picture.h > 0)) return null;
+    return {
+      rect: {
+        height: picture.h * scale,
+        width: picture.w * scale,
+        x: box.left + picture.x * scale,
+        y: box.top + picture.y * scale,
+      },
+      url: picture.link,
+    };
+  };
   const accessibleItems = useMemo(
     () => (frame ? slideA11yItems(frame) : []),
     [frame]
@@ -314,6 +344,7 @@ export function PptxViewer({
           context.restore();
         }
         sizeCanvasForSlide(visibleCanvas, frame, dpr, scale);
+        paintedScaleRef.current = scale;
         const visibleContext = visibleCanvas.getContext('2d');
         if (visibleContext) visibleContext.drawImage(renderCanvas, 0, 0);
         const host = stageRef.current;
@@ -405,7 +436,20 @@ export function PptxViewer({
             {frame ? (
               <>
                 <div aria-hidden="true" className="pptx-viewer-canvas">
-                  <canvas ref={canvasRef} />
+                  {/* A film picture plays on click (Epo 2026-11-30: in place). */}
+                  {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the slide's pictures are its content; the film plays in Capy's own player */}
+                  <canvas
+                    onClick={(event) => {
+                      const picture = filmPictureUnder(event);
+                      if (picture) onLinkedPicture(picture);
+                    }}
+                    onPointerMove={(event) => {
+                      event.currentTarget.style.cursor = filmPictureUnder(event)
+                        ? 'pointer'
+                        : '';
+                    }}
+                    ref={canvasRef}
+                  />
                 </div>
                 <div
                   aria-label={m.files_office_slide_content({
@@ -484,6 +528,7 @@ export function PptxViewer({
           <IconSetContext.Provider value={pptxIcons}>
             <PresentationOverlay
               defaultNotesSize={readNotesSize()}
+              fullscreen={presentationFullscreen}
               handle={handleRef.current}
               notesFor={(index) => slides?.[index]?.notes ?? ''}
               notesWindow={presenter.notes}
@@ -492,6 +537,7 @@ export function PptxViewer({
                 setPresenting(null);
                 setSlideIndex(index);
               }}
+              onLinkedPicture={onLinkedPicture}
               onNotesSizeChange={(size) => writeNotesSize(size)}
               resolveImage={resolveImage}
               slideCount={slideCount}

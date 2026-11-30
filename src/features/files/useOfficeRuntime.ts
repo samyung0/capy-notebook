@@ -8,6 +8,7 @@ import { userToast } from '@/components/ui/userToast';
 import { isHeld, useCollaborationHeld } from '@/features/collaboration/held';
 import { frameInput } from '@/features/collaboration/idle';
 import { RoomProvider } from '@/features/collaboration/roomProvider';
+import { filmLinkFileId } from '@/features/films/filmLink';
 import { getLocale, m } from '@/i18n';
 import { errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { imageLimit } from '@/lib/fitImage';
@@ -37,6 +38,7 @@ import {
   type OfficeMode,
   type OfficeNotice,
   type OfficePosition,
+  type OfficeRect,
   type OfficeRenderedPage,
   type OfficeZoom,
 } from './officeProtocol';
@@ -229,6 +231,15 @@ export function useOfficeRuntime({
   );
   // A PPTX show is on: the frame covers the page.
   const [presenting, setPresenting] = useState(false);
+  // The frame and a slide's film: what a show's full screen takes.
+  const stageRef = useRef<HTMLDivElement>(null);
+  // A slide picture's film playing over it (todo-pptx-films.md).
+  const [slideFilm, setSlideFilm] = useState<{
+    fileId: string;
+    rect: OfficeRect;
+  } | null>(null);
+  // Insert › Manim film's picker is open.
+  const [filmPicker, setFilmPicker] = useState(false);
   const [replicaReady, setReplicaReady] = useState(false);
   const [leaving, setLeaving] = useState(false);
   // The room turned read-only (a storage or frozen refusal): the session
@@ -770,6 +781,7 @@ export function useOfficeRuntime({
         setMenus(null);
         bannerSent.current = '';
         setPresenting(false);
+        setSlideFilm(null);
         initializedFrame.current = -1;
         setFrameLoaded(true);
         setFrameBoot((value) => value + 1);
@@ -791,6 +803,25 @@ export function useOfficeRuntime({
       }
       if (message.type === 'presenting') {
         setPresenting(message.presenting);
+        setSlideFilm(null);
+        // A show the frame started (a key there): its activation reaches
+        // Capy's window. One from Present already asked in its click.
+        if (message.presenting) enterFullscreen(stageRef.current);
+        else if (document.fullscreenElement === stageRef.current)
+          void document.exitFullscreen().catch(() => undefined);
+        return;
+      }
+      if (message.type === 'request-fullscreen') {
+        enterFullscreen(stageRef.current);
+        return;
+      }
+      if (message.type === 'linked-picture') {
+        const fileId = filmLinkFileId(message.url, window.location.origin);
+        setSlideFilm(fileId ? { fileId, rect: message.rect } : null);
+        return;
+      }
+      if (message.type === 'linked-picture-close') {
+        setSlideFilm(null);
         return;
       }
       if (message.type === 'bottom-inset') {
@@ -1064,27 +1095,14 @@ export function useOfficeRuntime({
     (id: string, value?: string) => {
       const needs = officeCommandNeeds(menusRef.current, id);
       if (needs.popup === 'presenter') return openPresenter(id);
-      if (needs.fullscreen) {
-        // Chromium lets the frame go full screen from this click; elsewhere
-        // (or without the click's activation) the show starts windowed.
-        const message: OfficeHostMessage = {
-          id,
-          type: 'menu-command',
-          value,
-          version: OFFICE_PROTOCOL_VERSION,
-        };
-        const target = iframeRef.current?.contentWindow;
-        try {
-          target?.postMessage(message, {
-            delegate: 'fullscreen',
-            targetOrigin: config.origin,
-          } as WindowPostMessageOptions);
-        } catch {
-          post(message);
-        }
+      // Capy takes the show's full screen from this click; a refusal leaves
+      // the show windowed over the page.
+      if (needs.fullscreen) enterFullscreen(stageRef.current);
+      const command = officeHostCommand(id);
+      if (command === 'film') {
+        setFilmPicker(true);
         return;
       }
-      const command = officeHostCommand(id);
       const run = async () => {
         if (command === 'save') {
           // Disabled in the paused menus; a stale click does nothing.
@@ -1240,6 +1258,36 @@ export function useOfficeRuntime({
     return () => swapRef.current?.onPosition(null);
   }, [post]);
 
+  // The show's full screen is Capy's: the frame hears whether it holds it,
+  // and ends the show when it is left.
+  useEffect(() => {
+    const change = () =>
+      post({
+        active:
+          !!stageRef.current && document.fullscreenElement === stageRef.current,
+        type: 'fullscreen',
+        version: OFFICE_PROTOCOL_VERSION,
+      });
+    document.addEventListener('fullscreenchange', change);
+    return () => document.removeEventListener('fullscreenchange', change);
+  }, [post]);
+
+  const insertFilmPicture = useCallback(
+    (bytes: ArrayBuffer, name: string, link: string) =>
+      post(
+        {
+          bytes,
+          link,
+          mime: 'image/jpeg',
+          name,
+          type: 'insert-picture',
+          version: OFFICE_PROTOCOL_VERSION,
+        },
+        [bytes]
+      ),
+    [post]
+  );
+
   // Each frame's URL names the format and the mode it opened in, fixed for
   // its lifetime: a changed src reloads the frame, and the pause's drop to
   // View keeps the frame opened for Edit.
@@ -1270,12 +1318,14 @@ export function useOfficeRuntime({
     downloadDraft,
     error: error ?? source.error,
     errorId: error ? errorId : null,
+    filmPicker,
     handoff: source.handoff,
     iframeAllow: config.allow,
     iframeKey: `${file.id}:${frameGeneration}`,
     iframeRef,
     iframeSandbox: config.sandbox,
     iframeUrl: frameUrl.current.url,
+    insertFilmPicture,
     menus,
     mode,
     paused: source.paused,
@@ -1291,11 +1341,15 @@ export function useOfficeRuntime({
     retryView,
     runMenuCommand,
     saving: leaving || source.status === 'saving',
+    setFilmPicker,
     setFrameLoaded,
     setRuntimeMode,
+    setSlideFilm,
     showFrameBanner,
     sizeLimited,
+    slideFilm,
     slowed: mode === 'edit' && source.slowed,
+    stageRef,
     // The header says Reconnecting until the new view takes over.
     // Building: Reconnecting until it takes the screen, as the swap's header
     // reads (Epo 2026-10-22); offline and an error show as a first join's.
@@ -1306,6 +1360,12 @@ export function useOfficeRuntime({
     storageFull: source.session?.storageFull,
     unavailable: outdated ? ('outdated' as const) : source.unavailable,
   };
+}
+
+/** Full screen for the stage, unless it (or anything) already has it. */
+function enterFullscreen(stage: HTMLElement | null) {
+  if (!stage || document.fullscreenElement) return;
+  stage.requestFullscreen?.().catch(() => undefined);
 }
 
 interface Rendered {

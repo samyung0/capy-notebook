@@ -166,10 +166,14 @@ check and copy bytes): a later option, as old films wouldn't have one.
 - Playwright (CI): view mode, edit mode and the show with a film link;
   insert a film; the link survives save and reopen.
 
+## Decided
+- Epo 2026-11-30, "for powerpoint, do in place A": a clicked film plays in
+  place over the picture, its compact bar inside the box, × to close (mock
+  `artifacts/2026-11-30-pptx-film-mocks.html` section 2, A). On a phone the
+  box is too small for a bar, so there it opens larger over the slide view.
+  Edit mode, the Insert picker and the show follow the mock as drawn.
+
 ## Pending Epo
-- Play on click everywhere (nothing loads until asked); edit mode's
-  Ctrl/Cmd-click and context item. Mock first.
-- Keys in the show while a film is open. Mock first.
 - Only the page's own origin counts; both address forms accepted.
 - Which pictures play (the conditions above).
 - The still: picked in the Insert picker, opened at the first stop, JPEG,

@@ -139,16 +139,13 @@ test("PPTX's View tab presents in the frame and has Capy open the presenter wind
 
   await present();
   await ribbonCommand(page, 'view.present').click();
+  // Capy holds the show's full screen (the frame and any slide film).
   await expect
-    .poll(() =>
-      frame.locator('body').evaluate(() => !!document.fullscreenElement)
-    )
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
     .toBe(true);
   await page.keyboard.press('Escape');
   await expect
-    .poll(() =>
-      frame.locator('body').evaluate(() => !!document.fullscreenElement)
-    )
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
     .toBe(false);
 
   await present();

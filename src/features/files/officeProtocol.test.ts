@@ -14,6 +14,48 @@ import {
 } from './useOfficeRuntime';
 
 describe('office host protocol', () => {
+  it("carries a slide film's picture click, Capy's full screen and the film still", () => {
+    const version = OFFICE_PROTOCOL_VERSION;
+    const rect = { height: 90, width: 160, x: -20, y: 40 };
+    const url = 'https://app.test/files/f1';
+    expect(
+      isOfficeRuntimeMessage({
+        rect,
+        revision: 1,
+        type: 'linked-picture',
+        url,
+        version,
+      })
+    ).toBe(true);
+    expect(
+      isOfficeRuntimeMessage({
+        revision: 1,
+        type: 'linked-picture-close',
+        version,
+      })
+    ).toBe(true);
+    expect(
+      isOfficeRuntimeMessage({
+        revision: 1,
+        type: 'request-fullscreen',
+        version,
+      })
+    ).toBe(true);
+    expect(
+      isOfficeHostMessage({ active: true, type: 'fullscreen', version })
+    ).toBe(true);
+    expect(
+      isOfficeHostMessage({
+        bytes: new ArrayBuffer(4),
+        link: url,
+        mime: 'image/jpeg',
+        name: 'Film.jpg',
+        type: 'insert-picture',
+        version,
+      })
+    ).toBe(true);
+  });
+
   it('requires a load to choose its first runtime mode', () => {
     const load = {
       bytes: new ArrayBuffer(4),
@@ -754,7 +796,7 @@ it('accepts a reader place in each format and nothing else', () => {
 // Q608 A, Office protocol 15: View says where its reader is too, naming an
 // XLSX sheet by name, and every place carries its frame's zoom.
 it("accepts View's reader place by sheet name and a place's zoom", () => {
-  expect(OFFICE_PROTOCOL_VERSION).toBe(15);
+  expect(OFFICE_PROTOCOL_VERSION).toBe(16);
   const view = {
     anchor: { col: 1, row: 3 },
     format: 'xlsx',

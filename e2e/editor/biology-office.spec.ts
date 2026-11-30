@@ -2659,8 +2659,13 @@ test('PPTX Present fills the screen, and Presenter view drives the show from a s
     timeout: 60_000,
   });
   const show = frame.getByRole('dialog', { name: 'Slide presentation' });
+  // Capy's box around the frame (and any slide film) holds full screen.
   const fullscreen = () =>
-    page.evaluate(() => document.fullscreenElement?.tagName ?? null);
+    page.evaluate(() =>
+      document.fullscreenElement?.querySelector('iframe[src*="office-runtime"]')
+        ? 'STAGE'
+        : (document.fullscreenElement?.tagName ?? null)
+    );
   // Each notes window loads the runtime's page before it hands itself over
   // to the show, which takes seconds on CI's dev server.
   const presenterView = async () => {
@@ -2679,7 +2684,7 @@ test('PPTX Present fills the screen, and Presenter view drives the show from a s
   // Present: the slides in full screen in this tab, no second window.
   await page.getByRole('button', { exact: true, name: 'Present' }).click();
   await expect(show).toBeVisible();
-  await expect.poll(fullscreen).toBe('IFRAME');
+  await expect.poll(fullscreen).toBe('STAGE');
   await show.press('Escape');
   await expect(show).toHaveCount(0);
   await expect.poll(fullscreen).toBeNull();

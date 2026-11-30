@@ -74,7 +74,8 @@ function useMaterialRows(kind: 'quiz' | 'flashcards', workspaceId: string) {
   return { list, rows };
 }
 
-function useFilmRows(workspaceId: string) {
+/** The films a note (or a deck) in this workspace can place. */
+export function useFilmRows(workspaceId: string) {
   const list = useOwnedFiles({ kinds: ['film'], ...scopeOf(workspaceId) });
   const items = useAllPages(list);
   return { list, rows: items && paperFileRows(items) };
