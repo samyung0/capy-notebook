@@ -95,8 +95,8 @@ func TestPDFPreviewUsesTheOriginalSourceBlob(t *testing.T) {
 		t.Fatal(err)
 	}
 	source, preview, err := st.FileBlobPaths(ctx, file.ID)
-	if err != nil || source != "sources/paper.pdf" || preview != "sources/paper.pdf" {
-		t.Fatalf("PDF blob paths = %q, %q err=%v", source, preview, err)
+	if err != nil || source.Path != "sources/paper.pdf" || preview != "sources/paper.pdf" {
+		t.Fatalf("PDF blob paths = %q, %q err=%v", source.Path, preview, err)
 	}
 	if _, err := st.Pool().Exec(ctx, `UPDATE files SET blob_path=NULL WHERE id=$1`, file.ID); err != nil {
 		t.Fatal(err)

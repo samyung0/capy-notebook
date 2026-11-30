@@ -383,6 +383,7 @@ export const GetPaperFileLinksResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "expiresAt": zod.iso.datetime({"offset":true}),
   "previewUrl": zod.string().optional(),
+  "sourceSHA256": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
   "url": zod.string()
 })
@@ -921,6 +922,7 @@ export const GetHandInFileLinksResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "expiresAt": zod.iso.datetime({"offset":true}),
   "previewUrl": zod.string().optional(),
+  "sourceSHA256": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
   "url": zod.string()
 })
@@ -4393,6 +4395,7 @@ export const GetFileLinksResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "expiresAt": zod.iso.datetime({"offset":true}),
   "previewUrl": zod.string().optional(),
+  "sourceSHA256": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
   "url": zod.string()
 })

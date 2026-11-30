@@ -370,9 +370,9 @@ func TestTrashedItemReaders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, blobPath, err := s.TrashedFile(ctx, ownerID, file.ID)
-	if err != nil || got.ID != file.ID || blobPath == "" || got.Trash == nil || got.Trash.EpisodeID == "" || !got.Trash.CanRestore {
-		t.Fatalf("owner file read = %+v %q %v", got, blobPath, err)
+	got, blob, err := s.TrashedFile(ctx, ownerID, file.ID)
+	if err != nil || got.ID != file.ID || blob.Path == "" || got.Trash == nil || got.Trash.EpisodeID == "" || !got.Trash.CanRestore {
+		t.Fatalf("owner file read = %+v %q %v", got, blob.Path, err)
 	}
 	note, err := s.TrashedMaterial(ctx, ownerID, mt.ID)
 	if err != nil || note.ID != mt.ID || len(note.Content) == 0 || note.Trash == nil || note.Trash.PurgeAfter.IsZero() {
