@@ -55,10 +55,10 @@ function newTitle(taken: string[]) {
  * person's Trash, which opens read-only from there as a trashed note does,
  * with no Rename, sharing or Delete; Restore brings it back into the list.
  *
- * With no canvas on the page yet, the URL's `c` starts its room at once
- * (`board`, Epo 2026-11-30) while the list, then the Trash, is checked for
- * it (`checking`); its board mounts once found, so one they do not hold
- * never shows.
+ * With no canvas on the page yet, the URL's `c` asks for its room's token
+ * and loads the board's code at once (`board`, Epo 2026-11-30) while the
+ * list, then the Trash, is checked for it (`checking`); its room starts and
+ * its board mounts once found, so one they do not hold never joins or shows.
  *
  * A canvas shared or taken back raises the workspace's tree event (0189),
  * which reads the list again, as do the picker opening and the person's own

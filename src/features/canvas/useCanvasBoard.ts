@@ -160,9 +160,10 @@ export function useCanvasBoard(
   id: string,
   options: {
     /** The page still looks for this canvas in its list (a link's, started
-     * before the list answered): its room joins and its code loads, but the
-     * board mounts only once it is found, a refusal or a failed read showing
-     * as opening meanwhile; one it does not find goes, as before. */
+     * before the list answered): its token and drafts are asked, the socket
+     * opens and its code loads, but its room starts and its board mounts only
+     * once it is found, a failed read showing as opening meanwhile; one it
+     * does not find goes, as before. */
     checking?: boolean;
     /** The canvas is being deleted: its room's refusal is no news. */
     gone?: () => boolean;
@@ -190,6 +191,11 @@ export function useCanvasBoard(
   // be read-only, whether it is in the Trash, its image assets.
   const [canvas, setCanvas] = useState<CanvasBody | null>(null);
   const [failed, setFailed] = useState<CanvasBoardState['failed']>(null);
+  // The board could not show (its code did not load, it threw, or the
+  // document holds none): kept through a read of the canvas, which clears
+  // `failed`, until the board mounts again.
+  const [boardFailed, setBoardFailed] =
+    useState<CanvasBoardState['failed']>(null);
   // Asked for while the device was offline: asked again (`attempt`) once it is
   // back, as the room joins again by itself. Read again too when the room
   // turned read-only, for why.
@@ -287,7 +293,10 @@ export function useCanvasBoard(
       shown.current?.closeEditor();
       shown.current?.closeNoteSizes(locked.current ? 'drop' : 'save');
     },
-    ready: seed !== undefined,
+    // Not while the page still looks for the canvas (a link's `c`): its
+    // token and drafts are asked, and the room starts once it is found, so
+    // one the page does not hold joins nothing and is refused nothing.
+    ready: seed !== undefined && !options.checking,
     seed,
   });
   // A member keeps a copy of what the room confirmed, under the canvas's
@@ -422,16 +431,18 @@ export function useCanvasBoard(
   useEffect(() => {
     loadBoard().catch(() => undefined);
   }, []);
-  // While the page still looks for the canvas the board mounts nothing: one
-  // it doesn't find never shows (the account's page with a workspace's).
+  // While the page still looks for the canvas the board mounts nothing (from
+  // the device's copy either): one it doesn't find never shows (the account's
+  // page with a workspace's).
   const held = !!options.checking;
   useEffect(() => {
     const host = container.current;
     if (!(host && doc && ready) || held) return;
+    setBoardFailed(null);
     if (!holdsBoard(doc)) {
       // Edits to copy that hold no board show their strip alone.
       if (!copyOnly)
-        setFailed({
+        setBoardFailed({
           errorId: null,
           message: m.workspace_canvas_open_failed(),
         });
@@ -474,7 +485,7 @@ export function useCanvasBoard(
         } catch (error) {
           // The board's own failure: reported, as an editor's crash is.
           captureException(error, { tags: { component: 'canvas-board' } });
-          setFailed({
+          setBoardFailed({
             errorId: null,
             message: errorCopy(error, m.workspace_canvas_open_failed()),
           });
@@ -492,7 +503,7 @@ export function useCanvasBoard(
         // Its code did not load (offline with nothing cached, a deploy that
         // renamed it): said as the canvas's failure to open.
         captureException(error, { tags: { component: 'canvas-board' } });
-        setFailed({
+        setBoardFailed({
           errorId: unexpectedErrorId(error),
           message: errorCopy(error, m.workspace_canvas_open_failed()),
         });
@@ -721,7 +732,8 @@ export function useCanvasBoard(
     !mounted &&
     !trash &&
     (away || (snapshot.status === 'offline' && !snapshot.synced));
-  const failedShown = mounted || options.checking ? null : failed;
+  const failedShown =
+    mounted || options.checking ? null : (failed ?? boardFailed);
   return {
     failed: failedShown,
     // Edits to copy that hold no board show their strip alone.
