@@ -228,8 +228,8 @@ export function useOfficeRuntime({
   const [replicaReady, setReplicaReady] = useState(false);
   const [leaving, setLeaving] = useState(false);
   // The room turned read-only (a storage or frozen refusal): the session
-  // discarded its unsaved edits, and the frame reloads the saved view. The
-  // join ends once the frame reports its replica ready.
+  // discarded its unsaved edits, and the frame reloads in view mode with the
+  // file's own bytes. The join ends once the frame reports its replica ready.
   const source = useSourceSession(
     file.id,
     joined,
@@ -245,9 +245,9 @@ export function useOfficeRuntime({
     },
     replicaReady
   );
-  // The maintenance pause refused editing before the room opened: show the
-  // saved view instead. The frame was never loaded for editing, so view mode
-  // loads into the same frame.
+  // The maintenance pause refused editing before the room opened: drop to
+  // view instead. The frame was never loaded for editing, so view mode loads
+  // into the same frame.
   const pausedAtOpen = source.paused && !source.doc;
   useEffect(() => {
     if (mode !== 'edit' || !pausedAtOpen) return;

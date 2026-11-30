@@ -865,7 +865,7 @@ function OfficeRuntime() {
     [runtimeRevision]
   );
 
-  // View mode downloads what it shows: the saved state it opened.
+  // View mode downloads what it shows: the file's own bytes it opened.
   useEffect(() => {
     if (mode !== 'view' || !file) return;
     const bytes = file.bytes;

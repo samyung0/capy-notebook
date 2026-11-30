@@ -13,8 +13,8 @@ const documentAdapters = () => import('@/features/notes/documentAdapters');
 
 /** Download from an item menu (Epo 2026-10-27): a file's stored bytes under
  * its own name, shown as Preparing download until it saves. An Office or text
- * file reads them as its view does, from this device's copy when it has one
- * (Epo 2026-11-30: no saved edits). */
+ * file reads them through the shared source download: its link, with this
+ * device's copy used when it has one (the copy an Office view also keeps). */
 export function downloadFile(
   file: Pick<SourceFile, 'id' | 'kind' | 'name' | 'workspaceId'>,
   queryClient: QueryClient

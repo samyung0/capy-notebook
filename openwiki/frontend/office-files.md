@@ -221,8 +221,9 @@ file's link, `sourceSHA256`, for View and Download; the session's base for
 Edit), so a reopen skips the download and a changed file (a new base) is never
 served stale. The server records an uploaded file's SHA-256 when its upload
 completes ([backend-storage-quota](../backend-storage-quota.md#reservations-and-clones)),
-so the link names it from the first open, before ingest or a save; a read
-naming none reads as a miss. Bytes are hashed before
+so the link names it from the first open, before ingest or a save; bytes a
+link names by no SHA-256 are only downloaded, the device copy neither read nor
+kept. Bytes are hashed before
 they are stored (a download that does not hash to the named SHA-256 is not
 kept) and again when read (bytes that no longer match are deleted and
 downloaded again). The store keeps about 200 MB, least recently opened first
@@ -3008,8 +3009,10 @@ writing past them (Q829 A): the authority answers 503, which the agent's tool
 retries and then reports as "might have been saved, re-read before further
 editing", so the agent redoes the edit. A file with no
 growth budget left reads as not editable (Epo 2026-10-20) once Edit is
-pressed: View reads no session, so the mode control stays on until then
-(Epo 2026-11-30 dropped the view read that disabled it up front). An edit
+pressed. View reads no session, so the mode control stays on until then: the
+up-front check that disabled it in View went with the view read (2026-11-30),
+and it matters only once editing is back (files are view-only for now, Q853
+A). An edit
 open whose read says `growthBudgetBytes` 0 stops before it joins the room
 (`opensAtSizeLimit`) and drops to view with a size-limit notice, the control
 disabled from then on (`useSizeLimitView`), unless it holds drafts (recovery,

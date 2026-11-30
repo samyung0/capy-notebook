@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { get, post, readCachedSource, cacheSource } = vi.hoisted(() => ({
@@ -9,8 +10,34 @@ const { get, post, readCachedSource, cacheSource } = vi.hoisted(() => ({
 vi.mock('@/api/client', () => ({ api: { get, post } }));
 vi.mock('@/lib/sourceCache', () => ({ cacheSource, readCachedSource }));
 vi.mock('./sourceProvider', () => ({ warmSourceSocket: vi.fn() }));
+// The rows a route reads before it opens a file: a deck in the Trash of a
+// workspace its reader edits.
+vi.mock('@/api/hooks', () => ({
+  fileQuery: (id: string) => ({
+    queryFn: async () => ({
+      hasBytes: true,
+      name: 'deck.pptx',
+      trash: {},
+      workspaceId: 'ws_1',
+    }),
+    queryKey: ['file', id],
+  }),
+  meQuery: () => ({
+    queryFn: async () => ({
+      account: { state: 'active' },
+      filesEditable: true,
+    }),
+    queryKey: ['me'],
+  }),
+  workspaceQuery: (id: string) => ({
+    queryFn: async () => ({ capabilities: { canEditContent: true } }),
+    queryKey: ['workspace', id],
+  }),
+}));
+vi.mock('./PptxView', () => ({}));
 
 import { keepUndoPayloads, undoPayload } from '@/lib/undoPayloads';
+import { prefetchOfficeFile } from './prefetchOfficeFile';
 import {
   dropSourceOpens,
   holdSource,
@@ -51,6 +78,8 @@ beforeEach(() => {
   fetches = [];
   get.mockReset();
   post.mockReset();
+  readCachedSource.mockClear();
+  cacheSource.mockClear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -121,6 +150,32 @@ describe('opening a source from its route', () => {
     const open: SourceEdit = await opening;
     expect(open.credentials).toBe(TOKEN);
     expect(order).toEqual(['session', 'base', 'token']);
+  });
+
+  // An Office file opened from the Trash takes no edits: its route starts
+  // View alone, which reads the file's link like any other view.
+  it('reads only the link of an Office file opened from the Trash', async () => {
+    get.mockImplementation(answer);
+    prefetchOfficeFile(new QueryClient(), 'f_trashed', {
+      abortController: new AbortController(),
+      preload: false,
+    });
+    await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
+    const open = await takeSourceOpen('f_trashed', 'view');
+    expect(await open.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(get.mock.calls.map(([path]) => path)).toEqual([
+      '/files/f_trashed/links',
+    ]);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('downloads the bytes of a link that names no hash, with no device copy read or kept', async () => {
+    get.mockResolvedValue({ url: LINKS.url });
+    const open = await takeSourceOpen('f_unhashed', 'view');
+    expect(await open.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(fetches.map(({ url }) => url)).toEqual([LINKS.url]);
+    expect(readCachedSource).not.toHaveBeenCalled();
+    expect(cacheSource).not.toHaveBeenCalled();
   });
 
   it("serves the bytes kept on the device for the file's hash", async () => {

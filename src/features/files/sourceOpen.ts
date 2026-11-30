@@ -72,13 +72,14 @@ export function holdSource(fileId: string) {
 }
 
 /** The bytes at `url`: this device's copy when it still hashes to `sha`,
- * else the download, kept for the next open. */
+ * else the download, kept for the next open. Bytes named by no hash (a link
+ * without one) are only downloaded. */
 async function sourceBytes(
   sha: string,
   url: string,
   signal?: AbortSignal
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const cached = await readCachedSource(sha);
+  const cached = sha ? await readCachedSource(sha) : null;
   if (cached) {
     officeMark('base', { bytes: cached.byteLength, cached: true });
     return cached;
@@ -87,7 +88,7 @@ async function sourceBytes(
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   officeMark('base', { bytes: bytes.byteLength, cached: false });
-  void cacheSource(sha, bytes);
+  if (sha) void cacheSource(sha, bytes);
   return bytes;
 }
 
