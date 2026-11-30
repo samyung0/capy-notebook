@@ -301,19 +301,13 @@ function mockGrowthBudget(fileId: string) {
   );
 }
 
-/** A view read's `atSizeLimit`: the test set the file's budget to 0. */
-export function mockAtSizeLimit(fileId: string) {
-  return mockGrowthBudget(fileId) === 0 || undefined;
-}
-
 export function clearMockThumbnailStale(fileId: string) {
   if (typeof sessionStorage !== 'undefined')
     sessionStorage.removeItem(thumbnailStaleKey(fileId));
 }
 
 export async function scenarioSourceSession(
-  fileId: string,
-  view = false
+  fileId: string
 ): Promise<SourceSession | null> {
   const biologyFixture = [
     ...biologyOfficeFixtures,
@@ -333,10 +327,8 @@ export async function scenarioSourceSession(
       new AbortController().signal
     );
   const seed = sourceSeeds.get(fileId);
-  if (!seed) return null;
-  // A trashed file's view read too (opened from the Trash).
-  const file = (db.files.find((item) => item.id === fileId) ??
-    db.trash.find((entry) => entry.item.id === fileId)?.file)!;
+  const file = db.files.find((item) => item.id === fileId);
+  if (!(seed && file)) return null;
   const text =
     seed.format === 'text'
       ? decodeURIComponent(seed.sourceURL.split(',')[1])
@@ -344,7 +336,6 @@ export async function scenarioSourceSession(
   const room = sourceRoom(fileId, seed.epoch, text, seed.state, seed.format);
   return {
     access: 'write',
-    atSizeLimit: mockAtSizeLimit(fileId),
     baseRevision: file.revision,
     baseSourceSHA256: `scenario-${fileId}-${seed.epoch}`,
     checkpoint: room.version,
@@ -362,10 +353,8 @@ export async function scenarioSourceSession(
     room: sourceRoomName(fileId, seed.epoch),
     sourceIdentity: fileId,
     sourceURL: seed.sourceURL,
-    // Go's view read (ViewSourceSession) sends the state only while the saved
-    // checkpoint is ahead of the indexed one (0: the mock never publishes, so
-    // no rebuild waits). The room holds its whole state, which names no seed.
-    state: view && room.version === 0 ? null : sourceRoomState(room),
+    // The room holds its whole state, which names no seed.
+    state: sourceRoomState(room),
     stateSeedSHA256: null,
     thumbnailStale:
       seed.format !== 'text' &&

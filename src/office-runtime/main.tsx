@@ -41,7 +41,6 @@ import { THEMES } from '@/theme/theme';
 import { reportInput } from './activity';
 import { useBottomInset } from './bottomInset';
 import { dropDocxViewerWorker } from './docxViewerWorker';
-import { exportCheckpoint } from './exportCheckpoint';
 import { ImageBudgetError, imageRoom } from './imageBudget';
 import type {
   OfficeExporter,
@@ -583,17 +582,8 @@ function OfficeRuntime() {
         setReadOnly(pausedRef.current);
         setMode(nextMode);
         setCitation(message.citation ?? null);
-        const bytes =
-          nextMode === 'view' && message.checkpoint
-            ? await exportCheckpoint(
-                message.format,
-                message.bytes,
-                message.checkpoint,
-                message.checkpointSeedSHA256
-              )
-            : new Uint8Array(message.bytes);
         setFile({
-          bytes,
+          bytes: new Uint8Array(message.bytes),
           clientId: message.collaboration?.clientId,
           epoch: message.collaboration?.epoch,
           fileName: message.fileName,
@@ -875,7 +865,7 @@ function OfficeRuntime() {
     [runtimeRevision]
   );
 
-  // View mode downloads what it shows: the saved state it opened.
+  // View mode downloads what it shows: the file's own bytes it opened.
   useEffect(() => {
     if (mode !== 'view' || !file) return;
     const bytes = file.bytes;

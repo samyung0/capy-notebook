@@ -370,9 +370,9 @@ func TestTrashedItemReaders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, blobPath, err := s.TrashedFile(ctx, ownerID, file.ID)
-	if err != nil || got.ID != file.ID || blobPath == "" || got.Trash == nil || got.Trash.EpisodeID == "" || !got.Trash.CanRestore {
-		t.Fatalf("owner file read = %+v %q %v", got, blobPath, err)
+	got, blob, err := s.TrashedFile(ctx, ownerID, file.ID)
+	if err != nil || got.ID != file.ID || blob.Path == "" || got.Trash == nil || got.Trash.EpisodeID == "" || !got.Trash.CanRestore {
+		t.Fatalf("owner file read = %+v %q %v", got, blob.Path, err)
 	}
 	note, err := s.TrashedMaterial(ctx, ownerID, mt.ID)
 	if err != nil || note.ID != mt.ID || len(note.Content) == 0 || note.Trash == nil || note.Trash.PurgeAfter.IsZero() {
@@ -388,13 +388,6 @@ func TestTrashedItemReaders(t *testing.T) {
 	}
 	if _, _, err := s.TrashedFile(ctx, ownerID, editorFile.ID); err != nil {
 		t.Fatalf("owner preview of a member's file = %v", err)
-	}
-	// A trashed text file's saved state reads only through the trash reader.
-	if view, err := s.TrashedSourceSession(ctx, editorFile.ID); err != nil || view.Format != "text" || view.BaseBlobPath == "" {
-		t.Fatalf("trashed text session = %+v %v", view, err)
-	}
-	if _, err := s.ViewSourceSession(ctx, editorFile.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("view session of a trashed file = %v", err)
 	}
 	if _, _, err := s.TrashedFile(ctx, editorID, file.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("editor preview of the owner's file = %v", err)

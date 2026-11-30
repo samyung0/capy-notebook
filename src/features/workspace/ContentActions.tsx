@@ -38,7 +38,7 @@ export function trashErrorMessage(error: unknown): string {
     : errorCopy(error, m.source_try_again());
 }
 
-/** Download (Epo 2026-10-27): a file's latest saved state; a note as
+/** Download (Epo 2026-10-27, 2026-11-30): a file's own bytes; a note as
  * Markdown or Word; quizzes and flashcard sets get none for now. */
 export function downloadMenuItems(
   content: Pick<ContentActionTarget, 'id' | 'kind' | 'name' | 'type'>,

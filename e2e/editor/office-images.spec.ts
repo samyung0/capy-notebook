@@ -285,7 +285,7 @@ test('docx Insert › Image refuses a picture past the growth budget of the file
   expect(media(await download(page, 'docx')).size).toBe(before.size);
 });
 
-test('a DOCX with no growth budget left opens to view only with the size-limit notice', async ({
+test('a DOCX with no growth budget left stops its Edit open with the size-limit notice', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -314,13 +314,6 @@ test('a DOCX with no growth budget left opens to view only with the size-limit n
   expect(
     await page.evaluate(() => sessionStorage.getItem('capy.mock.sourceJoins'))
   ).toBeNull();
-  // A fresh view knows before any attempt (review r3 E1).
-  await page.reload();
-  await expect(frame.locator('canvas').first()).toBeVisible({
-    timeout: 60_000,
-  });
-  await expect(toggle).toBeDisabled();
-  await expect(page.getByText(m.files_size_limit())).toHaveCount(0);
 });
 
 test('pptx Insert › Image shrinks a picture toward the growth budget and refuses one that still does not fit', async ({

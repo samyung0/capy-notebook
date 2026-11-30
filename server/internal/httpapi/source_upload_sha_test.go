@@ -113,8 +113,8 @@ func uploadNote(t *testing.T, th thumbnailHarness, ws string) string {
 
 // Every streamed upload records the SHA-256 the gateway hashed as the bytes
 // arrived, whatever its kind (Epo 2026-10-22), under a 128-bit blob key that
-// keeps only a plain extension; an Office file's first session names it (Epo
-// 2026-10-17).
+// keeps only a plain extension; an Office file's first links answer names it
+// (Epo 2026-10-17).
 func TestSourceUploadRecordsTheSHA256OfEveryKind(t *testing.T) {
 	bucket := blob.NewMemory()
 	th := openThumbnailHarnessWith(t, bucket)
@@ -156,16 +156,17 @@ func TestSourceUploadRecordsTheSHA256OfEveryKind(t *testing.T) {
 		if tc.ext != ".docx" {
 			continue
 		}
-		view := doReq(t, th.h, http.MethodGet, "/api/files/"+file.ID+"/source-session?view=true", "u_owner", nil)
-		expectStatus(t, view, http.StatusOK, "view session")
-		var session struct {
-			BaseSourceSHA256 string `json:"baseSourceSHA256"`
+		// A view keys this device's copy by it from the first open.
+		read := doReq(t, th.h, http.MethodGet, "/api/files/"+file.ID+"/links", "u_owner", nil)
+		expectStatus(t, read, http.StatusOK, "links")
+		var links struct {
+			SourceSHA256 string `json:"sourceSHA256"`
 		}
-		if err := json.Unmarshal(view.Body.Bytes(), &session); err != nil {
+		if err := json.Unmarshal(read.Body.Bytes(), &links); err != nil {
 			t.Fatal(err)
 		}
-		if session.BaseSourceSHA256 != want {
-			t.Fatalf("first session names %q, want %q", session.BaseSourceSHA256, want)
+		if links.SourceSHA256 != want {
+			t.Fatalf("first links name %q, want %q", links.SourceSHA256, want)
 		}
 	}
 }

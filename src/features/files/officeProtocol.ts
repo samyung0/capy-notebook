@@ -162,13 +162,6 @@ export type OfficeHostMessage =
        * session was read; an inserted image past what is left is refused.
        */
       growthBudgetBytes?: number;
-      /** View mode only: saved Yrs state to export over `bytes` before opening. */
-      checkpoint?: ArrayBuffer;
-      /**
-       * With a checkpoint: it is the change over seed(`bytes`) whose SHA-256
-       * this is; without, the checkpoint is a complete state.
-       */
-      checkpointSeedSHA256?: string;
       citation?: OfficeCitation | null;
       /** The zoom the file was last shown at; the format's default without. */
       zoom?: OfficeZoom;
@@ -590,10 +583,6 @@ export function isOfficeHostMessage(
       (candidate as { bytes?: unknown }).bytes instanceof ArrayBuffer &&
       typeof (candidate as { revision?: unknown }).revision === 'number' &&
       isRevision((candidate as { revision: number }).revision) &&
-      ['undefined', 'string'].includes(
-        typeof (candidate as { checkpointSeedSHA256?: unknown })
-          .checkpointSeedSHA256
-      ) &&
       (candidate.mode === 'view' ||
         (isCollaboration(
           candidate.collaboration,

@@ -293,33 +293,34 @@ func (a *api) getFileLinks(ctx context.Context, in *fileIDInput) (*fileLinksOutp
 	// The read check (fileRead, or the payer's Download) and the role the
 	// strip needs, in one lookup.
 	role, err := a.fileReadOrPayer(ctx, in.ID)
-	var source, preview string
+	var source store.FileBlob
+	var preview string
 	if err == nil {
 		source, preview, err = a.s.FileBlobPaths(ctx, in.ID)
 	}
 	if err != nil {
 		// Opened from the Trash: a ready PDF is its own citation preview, as
 		// in FileBlobPaths.
-		file, blobPath, err := a.trashedFile(ctx, in.ID, err)
+		file, blob, err := a.trashedFile(ctx, in.ID, err)
 		if err != nil {
 			return nil, hErr(err)
 		}
-		source, role = blobPath, ""
+		source, role = blob, ""
 		if file.PreviewURL != nil {
-			preview = blobPath
+			preview = blob.Path
 		}
 	}
 	if a.blob == nil {
 		return nil, huma.Error503ServiceUnavailable("blob store not configured")
 	}
-	if source == "" {
+	if source.Path == "" {
 		return nil, huma.Error404NotFound("no content")
 	}
-	signed, err := a.blob.PresignGetWithExpiry(ctx, source)
+	signed, err := a.blob.PresignGetWithExpiry(ctx, source.Path)
 	if err != nil {
 		return nil, hErr(err)
 	}
-	out := apimodel.FileLinks{URL: signed.URL, ExpiresAt: signed.ExpiresAt}
+	out := apimodel.FileLinks{URL: signed.URL, ExpiresAt: signed.ExpiresAt, SourceSHA256: source.SHA256}
 	// The payer's full storage explains view-only only to those who could
 	// edit; a viewer was never editing (like materials and source sessions).
 	if store.RoleCanEdit(role) {

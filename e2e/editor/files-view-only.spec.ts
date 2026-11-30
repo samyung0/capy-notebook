@@ -7,7 +7,8 @@ import { m } from '../i18n';
 // switch, src/mocks/db.ts FILES_EDITABLE), so an Office or text file opens in
 // View with no Edit, no edit session and no room token, and the Create tab
 // offers no Blank DOCX or XLSX; a note keeps its room and saves. The first
-// two run only while the switch is off.
+// two run only while the switch is off. A view shows the file's own bytes
+// from its link, reading no source session (Epo 2026-11-30).
 
 /** Every request path (and query) the page makes. */
 function watchRequests(page: Page) {
@@ -19,16 +20,16 @@ function watchRequests(page: Page) {
   return paths;
 }
 
-/** What a file's open asked for that only Edit asks for. */
+/** What a file's open asked for that a view never asks for. */
 const editRequests = (paths: string[], fileId: string) =>
   paths.filter(
     (path) =>
       path.startsWith(`/api/files/${fileId}/collaboration-token`) ||
-      path === `/api/files/${fileId}/source-session` ||
+      path.startsWith(`/api/files/${fileId}/source-session`) ||
       path.startsWith(`/api/files/${fileId}/thumbnail`)
   );
 
-test('an Office file and a text file open in View with no Edit, edit session or room token', async ({
+test('an Office file and a text file open in View from their links, with no Edit, source session or room token', async ({
   page,
 }) => {
   skipWhileFilesEditable();
@@ -39,9 +40,7 @@ test('an Office file and a text file open in View with no Edit, edit session or 
   await expect(frame.locator('canvas').first()).toBeVisible({
     timeout: 60_000,
   });
-  expect(paths).toContain(
-    '/api/files/bio-office-docx/source-session?view=true'
-  );
+  expect(paths).toContain('/api/files/bio-office-docx/links');
   await expect(
     page.getByRole('button', { name: m.material_mode() })
   ).toHaveCount(0);
@@ -50,9 +49,7 @@ test('an Office file and a text file open in View with no Edit, edit session or 
   await expect(page.locator('[data-source-status]')).toBeVisible({
     timeout: 30_000,
   });
-  await expect
-    .poll(() => paths.includes('/api/files/f_2/source-session?view=true'))
-    .toBe(true);
+  await expect.poll(() => paths.includes('/api/files/f_2/links')).toBe(true);
   await expect(
     page.getByRole('button', { name: m.material_mode() })
   ).toHaveCount(0);

@@ -254,9 +254,9 @@ Excel files and names Capy does not recognize keep the per-file cap. It holds at
   and Reload returns to the last saved version. An agent edit past it answers 413.
 
 A text file already over the cap, or within the 64 KiB reserve of it, keeps its
-bytes and stays readable: it opens view-only with the size-limit notice and
-its mode control disabled (`atSizeLimit`, `growthBudgetBytes` 0), as any source
-at its size limit does.
+bytes and stays readable: its Edit open stops with the size-limit notice and
+leaves it in View with its mode control disabled (`growthBudgetBytes` 0), as
+any source at its size limit does.
 
 Office parsing keeps its structured handoff temporarily on the ingest host, with
 no durable B2 parse cache or preview PDF. Temporary parse output is a platform

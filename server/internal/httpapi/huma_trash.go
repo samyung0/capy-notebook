@@ -53,16 +53,16 @@ func (a *api) registerTrash(api huma.API) {
 // trashedFile serves a trashed file to its trash readers (TrashedFile) when
 // the live read did not find it (denied): the file page opens it read-only
 // from the Trash (Epo 2026-11-12). Anyone else still gets denied.
-func (a *api) trashedFile(ctx context.Context, id string, denied error) (store.File, string, error) {
+func (a *api) trashedFile(ctx context.Context, id string, denied error) (store.File, store.FileBlob, error) {
 	if !errors.Is(denied, store.ErrNotFound) {
-		return store.File{}, "", denied
+		return store.File{}, store.FileBlob{}, denied
 	}
-	file, blobPath, err := a.s.TrashedFile(ctx, userID(ctx), id)
+	file, blob, err := a.s.TrashedFile(ctx, userID(ctx), id)
 	if errors.Is(err, store.ErrNotFound) {
-		return store.File{}, "", denied
+		return store.File{}, store.FileBlob{}, denied
 	}
 	file.IsPayer = file.PayerID == userID(ctx)
-	return file, blobPath, err
+	return file, blob, err
 }
 
 // deletedError answers a trashed item to a caller who could read it were it

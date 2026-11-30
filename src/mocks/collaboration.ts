@@ -442,10 +442,9 @@ export function sourceRoomState(room: Room): string {
   return bytesToBase64(Y.encodeStateAsUpdate(room.document));
 }
 
-/** A source's last saved state, as the server's lock-free viewer read
- * (`source-session?view=true`) returns it: the latest epoch's checkpoint once
- * a save landed, null while the published bytes are current. Saving does not
- * publish: the file's link keeps its bytes. */
+/** A source's last saved state: the latest epoch's checkpoint once a save
+ * landed, null before. Saving does not publish: the file's link keeps its
+ * bytes. */
 export function savedSourceState(fileId: string): string | null {
   let latest: { checkpoint: Checkpoint; epoch: number } | null = null;
   for (const [name, checkpoint] of checkpoints) {

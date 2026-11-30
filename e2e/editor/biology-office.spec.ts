@@ -403,9 +403,11 @@ test('Office viewer keeps its iframe when the workspace layout changes', async (
   page,
 }) => {
   test.setTimeout(120_000);
-  let sessions = 0;
+  // A view reads the file's link once; a remount would read it again.
+  let links = 0;
   page.on('request', (request) => {
-    if (request.url().includes('/source-session')) sessions++;
+    if (new URL(request.url()).pathname === '/api/files/bio-office-docx/links')
+      links++;
   });
   await page.setViewportSize({ height: 800, width: 1280 });
   await page.goto('/workspaces/ws_bio?file=bio-office-docx');
@@ -417,7 +419,8 @@ test('Office viewer keeps its iframe when the workspace layout changes', async (
   await iframe.evaluate((element) => {
     element.dataset.layoutProbe = 'kept';
   });
-  const opened = sessions;
+  const opened = links;
+  expect(opened).toBeGreaterThan(0);
 
   // One column below lg, two columns at lg: both switch the surrounding layout.
   // Below lg an open Office file keeps chat to its round button; at lg the
@@ -432,7 +435,7 @@ test('Office viewer keeps its iframe when the workspace layout changes', async (
     ).toBeVisible();
     await expect(iframe).toHaveAttribute('data-layout-probe', 'kept');
   }
-  expect(sessions).toBe(opened);
+  expect(links).toBe(opened);
 });
 
 test('XLSX keyboard selection scrolls into view and takes typing', async ({
