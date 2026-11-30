@@ -26,7 +26,11 @@ import {
   Writer,
 } from './protocol';
 import { adoptClientId } from './renameClient';
-import { type ChannelHandler, CollabSocket } from './socket';
+import {
+  type ChannelHandler,
+  CollabSocket,
+  PRE_JOIN_MAX_FRAME,
+} from './socket';
 
 export interface RoomProviderConfig {
   /** Shared with the editor (Plate passes its own). */
@@ -286,6 +290,11 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
   private lastReported: number | null = null;
   /** This channel heard its answer's `stored`, which is no store's. */
   private answered = false;
+  /** The channel's step 1 waits for JOINED (it did not go with the JOIN). */
+  private step1AtJoined = false;
+  /** The clock of this client's presence the JOIN carried; null when it
+   * carried none. */
+  private presenceAt: number | null = null;
 
   constructor(config: RoomProviderConfig) {
     this.config = config;
@@ -957,21 +966,48 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
         throw error;
       }
     }
-    this.socket.join(
+    const join = message(
       channel,
-      message(
-        channel,
-        MessageKind.Join,
-        joinPayload(
-          this.config.name,
-          token,
-          this.awareness.clientID,
-          this.joinVersion(),
-          this.sessionId,
-          note
-        )
+      MessageKind.Join,
+      joinPayload(
+        this.config.name,
+        token,
+        this.awareness.clientID,
+        this.joinVersion(),
+        this.sessionId,
+        note
       )
     );
+    // Step 1 and presence go right behind the JOIN (Epo 2026-11-30): the
+    // server queues a channel's messages while it authenticates the JOIN and
+    // forwards them once it sent JOINED, so the room's step 2 comes back in
+    // the JOIN's round trip. They wait for JOINED, as before, when one is
+    // larger than a socket may send before its first room joined (a state
+    // vector of some 2,000 writers) or in a timeout, which drops them.
+    const own = this.awareness.clientID;
+    const step1 = message(
+      channel,
+      MessageKind.Sync,
+      syncMessage(SyncKind.Step1, Y.encodeStateVector(this.document))
+    );
+    const presence =
+      this.awareness.getLocalState() === null
+        ? null
+        : message(
+            channel,
+            MessageKind.Awareness,
+            encodeAwarenessUpdate(this.awareness, [own])
+          );
+    const after = presence ? [step1, presence] : [step1];
+    const pipelined =
+      !this.socket.timedOut &&
+      after.every((frame) => frame.byteLength <= PRE_JOIN_MAX_FRAME);
+    this.step1AtJoined = !pipelined;
+    this.presenceAt =
+      pipelined && presence
+        ? (this.awareness.meta.get(own)?.clock ?? null)
+        : null;
+    this.socket.join(channel, join, pipelined ? after : []);
   }
 
   /** The version a JOIN names, which its session counts at until an ack. */
@@ -1008,14 +1044,23 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     this.config.onAuthenticated?.();
     this.config.onConnect?.();
     this.noteSeat?.joined();
-    this.send(
-      MessageKind.Sync,
-      syncMessage(SyncKind.Step1, Y.encodeStateVector(this.document))
-    );
-    if (this.awareness.getLocalState() !== null)
+    if (this.step1AtJoined)
+      this.send(
+        MessageKind.Sync,
+        syncMessage(SyncKind.Step1, Y.encodeStateVector(this.document))
+      );
+    // Presence the JOIN did not carry: none went with it, or it changed
+    // since (set, updated or cleared while the JOIN was answered).
+    const own = this.awareness.clientID;
+    const carried = this.presenceAt;
+    const changed =
+      this.awareness.getLocalState() === null
+        ? carried !== null
+        : this.awareness.meta.get(own)?.clock !== carried;
+    if (changed)
       this.send(
         MessageKind.Awareness,
-        encodeAwarenessUpdate(this.awareness, [this.awareness.clientID])
+        encodeAwarenessUpdate(this.awareness, [own])
       );
   }
 

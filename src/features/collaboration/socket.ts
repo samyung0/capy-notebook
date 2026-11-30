@@ -32,6 +32,9 @@ const IDLE_CLOSE_MS = 5000;
  * the server's 10 s deadline for a socket that joins no room
  * (`JOIN_DEADLINE`, collaboration-rs/crates/server/src/socket.rs). */
 const WARM_MS = 8000;
+/** The largest frame a socket may send before any of its rooms joined; the
+ * server closes it on a larger one (`PRE_JOIN_MAX_FRAME`, same file). */
+export const PRE_JOIN_MAX_FRAME = 16 * 1024;
 /** Joins the server authenticates at once per socket; it closes the socket on
  * one more (`MAX_PENDING_JOINS`, collaboration-rs/crates/server/src/socket.rs).
  * A note with many embeds on screen queues the rest here. */
@@ -76,8 +79,17 @@ export class CollabSocket {
     return socket;
   }
 
+  /** The URL of the tab's socket once a room has used one this page load:
+   * where the next room's token points too (the server names one
+   * collaboration URL). */
+  static tabUrl(): string | null {
+    return [...CollabSocket.sockets.keys()].at(-1) ?? null;
+  }
+
   /** Opens the tab's socket now for a room about to join on it (its token
-   * just arrived), so the join does not wait for the connection. */
+   * just arrived), so the join does not wait for the connection. The hold
+   * ends as a room attaches (it holds the socket from then on), at the
+   * returned release (the open ended), or after WARM_MS. */
   static warm(url: string) {
     const socket = CollabSocket.for(url);
     const holder: ChannelHandler = {
@@ -87,17 +99,31 @@ export class CollabSocket {
       onSocketClose() {},
       onSocketOpen() {},
     };
+    const release = () => {
+      clearTimeout(timer);
+      if (!socket.warmers.delete(holder)) return;
+      socket.detach(holder);
+    };
+    const timer = setTimeout(release, WARM_MS);
+    socket.warmers.set(holder, release);
     socket.attach(holder);
-    setTimeout(() => socket.detach(holder), WARM_MS);
+    return release;
   }
 
   status: SocketStatus = 'disconnected';
   private ws: WebSocket | null = null;
   private readonly handlers = new Set<ChannelHandler>();
+  /** `warm`'s holds and their releases. */
+  private readonly warmers = new Map<ChannelHandler, () => void>();
   private readonly channels = new Map<number, ChannelHandler>();
   /** Channels whose JOIN went out without an answer yet. */
   private readonly pending = new Set<number>();
-  private queued: { bytes: Uint8Array<ArrayBuffer>; channel: number }[] = [];
+  /** JOINs held while eight others wait, each with the frames behind it. */
+  private queued: {
+    after: readonly Uint8Array<ArrayBuffer>[];
+    bytes: Uint8Array<ArrayBuffer>;
+    channel: number;
+  }[] = [];
   /** Frames waiting for the allowance (`reserve`), in order, each with the
    * time it may go, its channel and what it reserved (bytes; none for a free
    * frame); a frame sent behind them waits its turn. */
@@ -164,6 +190,9 @@ export class CollabSocket {
     this.idle = undefined;
     if (this.status === 'disconnected' && !this.retry && !this.asleep)
       this.open();
+    // A room holds it now: the warm holds give way.
+    if (!this.warmers.has(handler))
+      for (const release of [...this.warmers.values()]) release();
   }
 
   /** The room no longer wants it; the last one out closes it after a while. */
@@ -373,14 +402,38 @@ export class CollabSocket {
     this.updateHeld();
   }
 
+  /** The user is in a timeout: charged frames are not sent. */
+  get timedOut() {
+    return this.timeout !== undefined;
+  }
+
   /** Sends a channel's JOIN, or holds it while eight others wait for theirs.
    * A channel whose JOIN the server answered with a timeout notice keeps its
-   * place and joins again from it when the timeout ends. */
-  join(channel: number, bytes: Uint8Array<ArrayBuffer>) {
+   * place and joins again from it when the timeout ends. `after`: charged
+   * frames that go right behind the JOIN (its step 1 and presence), held
+   * with it, so none reaches the server ahead of it. */
+  join(
+    channel: number,
+    bytes: Uint8Array<ArrayBuffer>,
+    after: readonly Uint8Array<ArrayBuffer>[] = []
+  ) {
     if (this.pending.has(channel) || this.pending.size < MAX_PENDING_JOINS) {
       this.pending.add(channel);
-      this.send(bytes, 'join');
-    } else this.queued.push({ bytes, channel });
+      this.sendJoin(channel, bytes, after);
+      return;
+    }
+    // A later JOIN of the channel (a timeout's end) takes the held one's place.
+    this.queued = this.queued.filter((join) => join.channel !== channel);
+    this.queued.push({ after, bytes, channel });
+  }
+
+  private sendJoin(
+    channel: number,
+    bytes: Uint8Array<ArrayBuffer>,
+    after: readonly Uint8Array<ArrayBuffer>[]
+  ) {
+    this.send(bytes, 'join');
+    for (const frame of after) this.send(frame, 'charged', channel);
   }
 
   /** The channel's JOIN was answered or the channel ended: the next goes. */
@@ -392,7 +445,7 @@ export class CollabSocket {
     while (this.pending.size < MAX_PENDING_JOINS && this.queued.length) {
       const next = this.queued.shift() as (typeof this.queued)[number];
       this.pending.add(next.channel);
-      this.send(next.bytes, 'join');
+      this.sendJoin(next.channel, next.bytes, next.after);
     }
   }
 
