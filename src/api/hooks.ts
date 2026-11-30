@@ -3166,13 +3166,16 @@ export const getMaterialCollaborationToken = (
       return token;
     });
 
+/** How long a material's room token is reused from the cache. */
+export const MATERIAL_TOKEN_STALE_MS = 3 * 60 * 1000;
+
 /** A material's room token, as its editor asks for it. */
 export const materialTokenQuery = (materialId: string) =>
   queryOptions({
     meta: queryMeta({ errorBoundary: false }),
     queryFn: () => getMaterialCollaborationToken(materialId),
     queryKey: ['material', materialId, 'collaboration-token'],
-    staleTime: 3 * 60 * 1000,
+    staleTime: MATERIAL_TOKEN_STALE_MS,
   });
 
 export function useMaterialCollaborationToken(
