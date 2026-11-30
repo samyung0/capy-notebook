@@ -15,7 +15,7 @@ import {
   dropSourceOpens,
   holdSource,
   prefetchSourceOpen,
-  type SourceOpen,
+  type SourceEdit,
   takeSourceOpen,
 } from './sourceOpen';
 
@@ -35,6 +35,14 @@ const SESSION = {
   sourceURL: 'https://bucket.test/base',
 };
 const TOKEN = { epoch: 1, room: SESSION.room, token: 't', url: 'wss://c' };
+/** The file's link, naming the same bytes as the session's base. */
+const LINKS = {
+  sourceSHA256: SESSION.baseSourceSHA256,
+  url: 'https://bucket.test/file',
+};
+/** View reads the link, Edit the session. */
+const answer = async (path: string) =>
+  path.endsWith('/links') ? LINKS : SESSION;
 
 let order: string[];
 let fetches: { signal?: AbortSignal | null; url: string }[];
@@ -84,17 +92,16 @@ describe('opening a source from its route', () => {
     expect(await undoPayload('op_other')).toBeDefined();
   });
 
-  it('hands the view the session and bytes the route started, reading each once', async () => {
-    get.mockResolvedValue(SESSION);
+  // Epo 2026-11-30: a view shows the file's own bytes, read through its
+  // link as a PDF view reads them, never the source session.
+  it("hands the view the file's link and bytes the route started, reading each once", async () => {
+    get.mockImplementation(answer);
     prefetchSourceOpen('f_view', false);
     const open = await takeSourceOpen('f_view', 'view');
-    expect(open.session).toBe(SESSION);
     expect(await open.base).toEqual(new Uint8Array([1, 2, 3]));
     expect(get).toHaveBeenCalledOnce();
-    expect(get).toHaveBeenCalledWith(
-      '/files/f_view/source-session?view=true',
-      expect.anything()
-    );
+    expect(get).toHaveBeenCalledWith('/files/f_view/links', expect.anything());
+    expect(fetches.map(({ url }) => url)).toEqual([LINKS.url]);
     // Taken once: a later open (Retry, another frame) reads again.
     await takeSourceOpen('f_view', 'view');
     expect(get).toHaveBeenCalledTimes(2);
@@ -111,22 +118,22 @@ describe('opening a source from its route', () => {
     await vi.waitFor(() => expect(order).toEqual(['session', 'base']));
     order.push('token');
     token.resolve(TOKEN);
-    const open: SourceOpen = await opening;
+    const open: SourceEdit = await opening;
     expect(open.credentials).toBe(TOKEN);
     expect(order).toEqual(['session', 'base', 'token']);
   });
 
-  it('serves the bytes kept on the device for the session base', async () => {
-    get.mockResolvedValue(SESSION);
+  it("serves the bytes kept on the device for the file's hash", async () => {
+    get.mockImplementation(answer);
     readCachedSource.mockResolvedValueOnce(new Uint8Array([9]));
     const open = await takeSourceOpen('f_cached', 'view');
     expect(await open.base).toEqual(new Uint8Array([9]));
-    expect(readCachedSource).toHaveBeenLastCalledWith(SESSION.baseSourceSHA256);
+    expect(readCachedSource).toHaveBeenLastCalledWith(LINKS.sourceSHA256);
     expect(fetches).toEqual([]);
   });
 
   it('keeps one started open: a quick switch aborts the earlier download', async () => {
-    get.mockResolvedValue(SESSION);
+    get.mockImplementation(answer);
     prefetchSourceOpen('f_first', false);
     await vi.waitFor(() => expect(fetches).toHaveLength(1));
     prefetchSourceOpen('f_second', false);
@@ -137,14 +144,14 @@ describe('opening a source from its route', () => {
 
   it('drops an open nobody takes within 30 s', async () => {
     vi.useFakeTimers();
-    const session = deferred<typeof SESSION>();
+    const links = deferred<typeof LINKS>();
     get.mockImplementation(
       (_path: string, init: RequestInit) =>
         new Promise((resolve, reject) => {
           init.signal?.addEventListener('abort', () =>
             reject(new DOMException('aborted', 'AbortError'))
           );
-          void session.promise.then(resolve);
+          void links.promise.then(resolve);
         })
     );
     prefetchSourceOpen('f_idle', false);
@@ -153,14 +160,14 @@ describe('opening a source from its route', () => {
     vi.advanceTimersByTime(30_000);
     expect(signal.aborted).toBe(true);
     // The view mounting later reads afresh.
-    get.mockResolvedValue(SESSION);
+    get.mockImplementation(answer);
     vi.useRealTimers();
     await takeSourceOpen('f_idle', 'view');
     expect(get).toHaveBeenCalledTimes(2);
   });
 
   it('starts nothing for a file a view already shows, nor for another mode it was not started in', async () => {
-    get.mockResolvedValue(SESSION);
+    get.mockImplementation(answer);
     const release = holdSource('f_shown');
     prefetchSourceOpen('f_shown', false);
     expect(get).not.toHaveBeenCalled();
@@ -177,16 +184,16 @@ describe('opening a source from its route', () => {
   });
 
   // Q608 A: an editor's open starts the View read, the edit session and the
-  // room token together; both sessions name one base, downloaded once, and
-  // each part goes to its own taker.
-  it("starts an editor's View read, edit session and token together, downloading their base once", async () => {
-    get.mockResolvedValue(SESSION);
+  // room token together; the link and the session name one hash, downloaded
+  // once, and each part goes to its own taker.
+  it("starts an editor's View read, edit session and token together, downloading their bytes once", async () => {
+    get.mockImplementation(answer);
     post.mockResolvedValue(TOKEN);
     prefetchSourceOpen('f_both', true);
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(get.mock.calls.map(([path]) => path).sort()).toEqual([
+      '/files/f_both/links',
       '/files/f_both/source-session',
-      '/files/f_both/source-session?view=true',
     ]);
     expect(post).toHaveBeenCalledOnce();
     const view = await takeSourceOpen('f_both', 'view');
@@ -205,7 +212,7 @@ describe('opening a source from its route', () => {
   });
 
   it('keeps the edit part when View is taken, and its base download while a part needs it', async () => {
-    get.mockResolvedValue(SESSION);
+    get.mockImplementation(answer);
     post.mockResolvedValue(TOKEN);
     prefetchSourceOpen('f_part', true);
     const viewer = new AbortController();
@@ -225,16 +232,16 @@ describe('opening a source from its route', () => {
   });
 
   // Q818 A: the View read made at open goes once Edit takes its part, so the
-  // room turning read-only (or a reopen in View) shows what was saved since.
+  // room turning read-only (or a reopen in View) reads afresh.
   it('reads View afresh after Edit took its part', async () => {
-    get.mockResolvedValue(SESSION);
+    get.mockImplementation(answer);
     post.mockResolvedValue(TOKEN);
     prefetchSourceOpen('f_stale', true);
     const edit = await takeSourceOpen('f_stale', 'edit');
-    const savedSince = { ...SESSION, checkpoint: 2 };
-    get.mockResolvedValue(savedSince);
-    const view = await takeSourceOpen('f_stale', 'view');
-    expect(view.session).toBe(savedSince);
+    await takeSourceOpen('f_stale', 'view');
+    expect(
+      get.mock.calls.filter(([path]) => path === '/files/f_stale/links')
+    ).toHaveLength(2);
     // Edit's download went on.
     await edit.base;
     expect(fetches[0]?.signal?.aborted).toBe(false);
@@ -244,7 +251,7 @@ describe('opening a source from its route', () => {
   // that part, so the download they shared stops at unmount; a quick reopen
   // downloads the base once.
   it('stops the edit part and its download when the file is left before Edit', async () => {
-    get.mockResolvedValue(SESSION);
+    get.mockImplementation(answer);
     post.mockResolvedValue(TOKEN);
     prefetchSourceOpen('f_left', true);
     const release = holdSource('f_left');
@@ -262,7 +269,7 @@ describe('opening a source from its route', () => {
   });
 
   it("drops the previous account's started open when another account signs in", async () => {
-    get.mockResolvedValue(SESSION);
+    get.mockImplementation(answer);
     post.mockResolvedValue(TOKEN);
     prefetchSourceOpen('f_account', true);
     await vi.waitFor(() => expect(fetches).toHaveLength(1));

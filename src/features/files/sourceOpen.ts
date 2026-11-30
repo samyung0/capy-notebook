@@ -1,5 +1,9 @@
 import { api } from '@/api/client';
-import type { SourceCollaborationToken, SourceSession } from '@/api/types';
+import type {
+  FileLinks,
+  SourceCollaborationToken,
+  SourceSession,
+} from '@/api/types';
 import { clearOfficeMarks, officeMark } from '@/lib/officeMarks';
 import { cacheSource, readCachedSource } from '@/lib/sourceCache';
 import { retireUndoPayloads, sawRoom } from '@/lib/undoPayloads';
@@ -8,29 +12,40 @@ import { warmSourceSocket } from './sourceProvider';
 export type SourceOpenMode = 'view' | 'edit';
 
 /**
- * What opening a source reads from the network for one mode: the session
- * (View: the lock-free read; Edit: the editing session and its room token),
- * then the base bytes as soon as the session names them.
+ * What opening a source reads for View: the file's link, as a PDF view or a
+ * download reads it, then the file's own bytes (Epo 2026-11-30: views show
+ * no saved edits).
  */
-export interface SourceOpen {
-  /** The base bytes; rejects with the download's failure. */
+export interface SourceView {
+  /** The bytes; rejects with the download's failure. */
   base: Promise<Uint8Array<ArrayBuffer>>;
-  /** Edit only. */
-  credentials?: SourceCollaborationToken;
+}
+
+/** What opening a source reads for Edit: the editing session and its room
+ * token, then the session's base bytes as soon as the session names them. */
+export interface SourceEdit extends SourceView {
+  credentials: SourceCollaborationToken;
   session: SourceSession;
 }
 
-/** One mode's part of an open; aborting `controller` stops its requests. */
-interface Part {
-  controller: AbortController;
-  open: Promise<SourceOpen>;
+interface Opens {
+  edit: SourceEdit;
+  view: SourceView;
 }
+
+/** One mode's part of an open; aborting `controller` stops its requests. */
+interface Part<T> {
+  controller: AbortController;
+  open: Promise<T>;
+}
+
+type Parts = { [M in SourceOpenMode]?: Part<Opens[M]> };
 
 /** An open the route started that a view or editor has not taken: View for
  * everyone, Edit beside it for an editor, each part taken on its own. */
 interface Pending {
   fileId: string;
-  parts: Partial<Record<SourceOpenMode, Part>>;
+  parts: Parts;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -56,37 +71,46 @@ export function holdSource(fileId: string) {
   };
 }
 
-/** The base bytes: this device's copy when it still hashes to the session's
- * base, else the download, kept for the next open. */
-async function sourceBase(
-  session: SourceSession,
+/** The bytes at `url`: this device's copy when it still hashes to `sha`,
+ * else the download, kept for the next open. */
+async function sourceBytes(
+  sha: string,
+  url: string,
   signal?: AbortSignal
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const cached = await readCachedSource(session.baseSourceSHA256);
+  const cached = await readCachedSource(sha);
   if (cached) {
     officeMark('base', { bytes: cached.byteLength, cached: true });
     return cached;
   }
-  const response = await fetch(session.sourceURL, { signal });
+  const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   officeMark('base', { bytes: bytes.byteLength, cached: false });
-  void cacheSource(session.baseSourceSHA256, bytes);
+  void cacheSource(sha, bytes);
   return bytes;
 }
 
 /**
- * Starts the parts of one open together (Q608 A). A base one part's session
- * names is downloaded once for every part naming it, and that download stops
- * only once every part has stopped.
+ * Starts the parts of one open together (Q608 A). Bytes both parts name by
+ * one hash are downloaded once, and that download stops only once every part
+ * has stopped.
  */
-function startOpen(fileId: string, modes: readonly SourceOpenMode[]) {
+function startOpen(fileId: string, modes: readonly SourceOpenMode[]): Parts {
   clearOfficeMarks();
   officeMark('open', { modes: modes.join(',') });
   const download = new AbortController();
   const bases = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+  // Bytes named by no hash share nothing.
+  const bytes = (sha: string, url: string) => {
+    const started = sha ? bases.get(sha) : undefined;
+    if (started) return started;
+    const read = sourceBytes(sha, url, download.signal);
+    if (sha) bases.set(sha, read);
+    return read;
+  };
   let running = modes.length;
-  const parts: Partial<Record<SourceOpenMode, Part>> = {};
+  const parts: Parts = {};
   for (const mode of modes) {
     const controller = new AbortController();
     const { signal } = controller;
@@ -98,53 +122,57 @@ function startOpen(fileId: string, modes: readonly SourceOpenMode[]) {
       },
       { once: true }
     );
+    if (mode === 'view') {
+      const links = api
+        .get<FileLinks>(`/files/${fileId}/links`, { signal })
+        .then((value) => {
+          officeMark('links');
+          return value;
+        });
+      const base = links.then((value) =>
+        bytes(value.sourceSHA256 ?? '', value.url)
+      );
+      // A caller that stops before awaiting the bytes leaves them unhandled.
+      base.catch(() => {});
+      const open = links.then(() => ({ base }));
+      // So does a part nobody takes.
+      open.catch(() => {});
+      parts.view = { controller, open };
+      continue;
+    }
     const session = api
-      .get<SourceSession>(
-        `/files/${fileId}/source-session${mode === 'view' ? '?view=true' : ''}`,
-        { signal }
-      )
+      .get<SourceSession>(`/files/${fileId}/source-session`, { signal })
       .then((value) => {
         officeMark('session', { mode });
         // A newer epoch retires the file's agent Undo payloads (Q122).
         retireUndoPayloads(value.fileId, value.epoch);
         return value;
       });
-    const credentials =
-      mode === 'edit'
-        ? api
-            .post<SourceCollaborationToken>(
-              `/files/${fileId}/collaboration-token`,
-              {},
-              { signal }
-            )
-            .then((value) => {
-              officeMark('token');
-              sawRoom(value.room);
-              // The room joins on this socket when its editor takes the open.
-              warmSourceSocket(value.url);
-              return value;
-            })
-        : undefined;
-    // The download starts with the session, not after the token. A session
-    // naming no base hash shares nothing.
-    const base = session.then((value) => {
-      const key = value.baseSourceSHA256;
-      const started = key ? bases.get(key) : undefined;
-      if (started) return started;
-      const bytes = sourceBase(value, download.signal);
-      if (key) bases.set(key, bytes);
-      return bytes;
-    });
-    // A caller that stops before awaiting the bytes leaves them unhandled.
+    const credentials = api
+      .post<SourceCollaborationToken>(
+        `/files/${fileId}/collaboration-token`,
+        {},
+        { signal }
+      )
+      .then((value) => {
+        officeMark('token');
+        sawRoom(value.room);
+        // The room joins on this socket when its editor takes the open.
+        warmSourceSocket(value.url);
+        return value;
+      });
+    // The download starts with the session, not after the token.
+    const base = session.then((value) =>
+      bytes(value.baseSourceSHA256, value.sourceURL)
+    );
     base.catch(() => {});
     const open = Promise.all([session, credentials]).then(([value, token]) => ({
       base,
       credentials: token,
       session: value,
     }));
-    // So does a part nobody takes.
     open.catch(() => {});
-    parts[mode] = { controller, open };
+    parts.edit = { controller, open };
   }
   return parts;
 }
@@ -190,16 +218,16 @@ export function dropSourceOpens() {
 /** The part the route started for this file and mode, or a new open;
  * aborting `signal` stops it either way. A View take leaves the edit part
  * for Edit pressed within the 30 s; an Edit take drops the View read made at
- * open, so a later View (the room turning read-only, a reopen) reads the
- * saved state afresh (Q818 A). */
-export function takeSourceOpen(
+ * open, so a later View (the room turning read-only, a reopen) reads afresh
+ * (Q818 A). */
+export function takeSourceOpen<M extends SourceOpenMode>(
   fileId: string,
-  mode: SourceOpenMode,
+  mode: M,
   signal?: AbortSignal
-): Promise<SourceOpen> {
+): Promise<Opens[M]> {
   const controller = new AbortController();
   link(signal, controller);
-  let part: Part | undefined;
+  let part: Parts[M] | undefined;
   if (pending?.fileId === fileId) {
     part = pending.parts[mode];
     delete pending.parts[mode];
@@ -207,13 +235,13 @@ export function takeSourceOpen(
   }
   part ??= startOpen(fileId, [mode])[mode]!;
   link(controller.signal, part.controller);
-  // A refused session or token stops the download it started.
+  // A refused read or token stops the download it started.
   part.open.catch(() => controller.abort());
   return part.open;
 }
 
-/** A View read of its own, never a part the route started: Download saves
- * the latest saved state (Epo 2026-10-27, Q818 A). */
-export function readSourceView(fileId: string): Promise<SourceOpen> {
-  return startOpen(fileId, ['view']).view!.open;
+/** The file's bytes, read on their own, never a part the route started:
+ * Download saves them (Q818 A). */
+export function readSourceBytes(fileId: string) {
+  return startOpen(fileId, ['view']).view!.open.then(({ base }) => base);
 }

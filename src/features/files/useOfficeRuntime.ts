@@ -2,7 +2,7 @@ import { captureException } from '@sentry/react';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { authHeaders } from '@/api/auth';
-import type { SourceFile, SourceSession } from '@/api/types';
+import type { SourceFile } from '@/api/types';
 import { OfficeInsetContext } from '@/components/ui/floatingBarContext';
 import { userToast } from '@/components/ui/userToast';
 import { isHeld, useCollaborationHeld } from '@/features/collaboration/held';
@@ -47,7 +47,7 @@ import {
 } from './officeRuntimeConfig';
 import { printPages } from './printPages';
 import { holdSource, takeSourceOpen } from './sourceOpen';
-import { applyOwnUpdate, savedSourceUpdate } from './sourceState';
+import { applyOwnUpdate } from './sourceState';
 import {
   canEncodeWebp,
   createThumbnailCapture,
@@ -204,11 +204,7 @@ export function useOfficeRuntime({
   const [frameGeneration, setFrameGeneration] = useState(0);
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameBoot, setFrameBoot] = useState(0);
-  const [viewBytes, setViewBytes] = useState<{
-    bytes: ArrayBuffer;
-    checkpoint?: ArrayBuffer;
-    checkpointSeedSHA256?: string;
-  } | null>(null);
+  const [viewBytes, setViewBytes] = useState<ArrayBuffer | null>(null);
   const [analysis, setAnalysis] = useState<OfficeAnalysis | null>(null);
   const [error, setError] = useState<string | null>(config.error);
   // A failed view read's trace id, which the error panel shows.
@@ -258,14 +254,15 @@ export function useOfficeRuntime({
     setJoined(false);
     setMode('view');
   }, [mode, pausedAtOpen, setMode]);
-  // The view read says the file is at its size limit before any Edit
-  // attempt; an edit open stopped there drops to view.
-  const [viewAtSizeLimit, setViewAtSizeLimit] = useState(false);
-  const sizeLimited =
-    useSizeLimitView(source.atSizeLimit, mode === 'edit', () => {
+  // An edit open stopped at the file's size limit drops to view.
+  const sizeLimited = useSizeLimitView(
+    source.atSizeLimit,
+    mode === 'edit',
+    () => {
       setJoined(false);
       setMode('view');
-    }) || viewAtSizeLimit;
+    }
+  );
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const modeRef = useRef(mode);
@@ -490,12 +487,8 @@ export function useOfficeRuntime({
   // The route started this file's open (sourceOpen.ts) unless a view shows it.
   useEffect(() => holdSource(file.id), [file.id]);
 
-  // View mode reads the session's base plus its saved edits, so a viewer sees
-  // what was last saved rather than what was last published. The session
-  // carries saved edits while they are ahead of the published file, or while
-  // a publication waits to become the editing base (checkpoints equal, every
-  // edit still stored against the old base); the runtime exports them over
-  // the base before opening the viewer, else the base opens as is.
+  // View mode opens the file's own bytes, read through its link as a PDF
+  // view reads them (Epo 2026-11-30).
   useEffect(() => {
     if (mode !== 'view' || viewBytes || config.error) return;
     const controller = new AbortController();
@@ -503,7 +496,7 @@ export function useOfficeRuntime({
     if (own) {
       void own(controller.signal)
         .then((bytes) => {
-          if (!controller.signal.aborted) setViewBytes({ bytes });
+          if (!controller.signal.aborted) setViewBytes(bytes);
         })
         .catch((value: unknown) => {
           if (controller.signal.aborted) return;
@@ -513,12 +506,9 @@ export function useOfficeRuntime({
       return () => controller.abort();
     }
     void takeSourceOpen(file.id, 'view', controller.signal)
-      .then(async ({ base, session }) => {
-        if (!controller.signal.aborted)
-          setViewAtSizeLimit(!!session.atSizeLimit);
+      .then(async ({ base }) => {
         const bytes = (await base).buffer;
-        if (!controller.signal.aborted)
-          setViewBytes({ bytes, ...viewCheckpoint(session) });
+        if (!controller.signal.aborted) setViewBytes(bytes);
       })
       .catch((value: unknown) => {
         if (controller.signal.aborted) return;
@@ -540,11 +530,7 @@ export function useOfficeRuntime({
       return;
     if (mode === 'view' && !viewBytes) return;
     const bytes =
-      mode === 'edit'
-        ? source.bytes!.slice().buffer
-        : viewBytes!.bytes.slice(0);
-    const checkpoint =
-      mode === 'view' ? viewBytes!.checkpoint?.slice(0) : undefined;
+      mode === 'edit' ? source.bytes!.slice().buffer : viewBytes!.slice(0);
     // Copy-only recovery joins no room and never writes, so a DOCX layout
     // worker there takes a local id instead of the room's (Q427).
     const workerClientId =
@@ -589,7 +575,6 @@ export function useOfficeRuntime({
     frameDoc.current = mode === 'edit' ? source.doc! : null;
     officeMark('load-posted', {
       bytes: bytes.byteLength,
-      checkpointBytes: checkpoint?.byteLength ?? 0,
       initialUpdateBytes: collaboration?.initialUpdate.byteLength ?? 0,
       mode,
     });
@@ -597,9 +582,6 @@ export function useOfficeRuntime({
       {
         bytes,
         canEdit,
-        checkpoint,
-        checkpointSeedSHA256:
-          mode === 'view' ? viewBytes!.checkpointSeedSHA256 : undefined,
         citation: citationRef.current,
         collaboration,
         fileName: file.name,
@@ -623,7 +605,7 @@ export function useOfficeRuntime({
         version: OFFICE_PROTOCOL_VERSION,
         zoom: zoomRef.current,
       },
-      [bytes, collaboration?.initialUpdate, checkpoint].filter(
+      [bytes, collaboration?.initialUpdate].filter(
         (item): item is ArrayBuffer => !!item
       )
     );
@@ -1166,8 +1148,7 @@ export function useOfficeRuntime({
         setLeaving(true);
         try {
           await checkpoint();
-          const bytes = await request('export');
-          setViewBytes({ bytes });
+          setViewBytes(await request('export'));
         } catch (value) {
           if (!sessionReported(value))
             setError(errorCopy(value, m.source_edit_save_failed()));
@@ -1451,22 +1432,6 @@ export function frameCanEdit({
   sending: boolean;
 }) {
   return editable && current && !(sending && format !== 'xlsx');
-}
-
-/**
- * What view mode exports over the session's base: its saved edits whenever it
- * carries any, whatever the checkpoints say, as a change over seed(base)
- * named by that seed's hash; nothing when it carries none.
- */
-export function viewCheckpoint(
-  session: Pick<SourceSession, 'state' | 'stateRows' | 'stateSeedSHA256'>
-) {
-  const saved = savedSourceUpdate(session);
-  if (!saved) return {};
-  return {
-    checkpoint: saved.slice().buffer,
-    checkpointSeedSHA256: session.stateSeedSHA256 ?? undefined,
-  };
 }
 
 /**

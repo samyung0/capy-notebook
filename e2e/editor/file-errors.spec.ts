@@ -102,7 +102,7 @@ for (const kind of ['text', 'csv', 'image'] as const) {
   });
 }
 
-test('Office retry recovers from both session and parser failures', async ({
+test('Office retry recovers from both link and parser failures', async ({
   page,
   baseURL,
 }) => {
@@ -125,18 +125,16 @@ test('Office retry recovers from both session and parser failures', async ({
             stage === 1 ? 'Invalid workbook bytes' : new Uint8Array(workbook)
           );
         }),
-        http.get('/api/files/mock-preview-xlsx/source-session', () =>
+        http.get('/api/files/mock-preview-xlsx/links', () =>
           stage === 0
             ? HttpResponse.json(
-                { detail: 'Session unavailable' },
+                { detail: 'Links unavailable' },
                 { status: 503 }
               )
-            : HttpResponse.json({
-                // Not a SHA-256: the device copy is never read or kept.
-                baseSourceSHA256: 'retry-workbook',
-                checkpoint: 0,
-                indexedCheckpoint: 0,
-                sourceURL: url,
+            : // No SHA-256: the device copy is never read or kept.
+              HttpResponse.json({
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                url,
               })
         )
       );

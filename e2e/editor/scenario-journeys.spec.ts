@@ -752,33 +752,9 @@ test('a frozen account or full storage mid-edit drops open editors to view and d
   );
 });
 
-test('a text source in view mode shows its latest saved state, not only the published bytes', async ({
-  page,
-}) => {
-  skipWhileFilesViewOnly();
-  // Leaving Edit: the saved edit stays in view.
-  await page.goto('/workspaces/ws_scenarios?file=mock-scenario-text&mode=edit');
-  const input = page.getByRole('textbox', { name: m.source_edit_raw() });
-  await expect(input).not.toHaveValue('', { timeout: 30_000 });
-  await input.fill(`${await input.inputValue()}\n${savedMarker}`);
-  await page.getByRole('button', { name: m.material_mode() }).click();
-  await expect(input).toHaveCount(0);
-  await expect(page.getByText(savedMarker)).toBeVisible();
-  // A fresh open in view mode reads the viewer session: saving did not
-  // publish, yet the edit shows.
-  await showPanelView(page, m.workspace_tab_files());
-  await page
-    .locator('[data-workspace-file-tree] a[href*="file=mock-scenario-pdf"]')
-    .click();
-  await expect(page.getByText(savedMarker)).toHaveCount(0);
-  await page
-    .locator('[data-workspace-file-tree] a[href*="file=mock-scenario-text"]')
-    .click();
-  await expect(page.getByText(savedMarker)).toBeVisible();
-});
-
 // Epo 2026-10-20: a text source published over the plan file limit (no
-// growth budget) opens to view only with a notice, its mode control disabled.
+// growth budget) stops its Edit open with a notice and stays in view, its
+// mode control disabled.
 test('a text source at its size limit opens to view only', async ({ page }) => {
   skipWhileFilesViewOnly();
   await page.goto('/workspaces/ws_scenarios?file=mock-scenario-text');
@@ -802,10 +778,6 @@ test('a text source at its size limit opens to view only', async ({ page }) => {
   expect(
     await page.evaluate(() => sessionStorage.getItem('capy.mock.sourceJoins'))
   ).toBeNull();
-  // A fresh view knows before any attempt (review r3 E1).
-  await page.reload();
-  await expect(toggle).toBeDisabled({ timeout: 30_000 });
-  await expect(page.getByText(m.files_size_limit())).toHaveCount(0);
 });
 
 test('a failed annotation save shows its strip on the PDF', async ({
