@@ -34,7 +34,7 @@ import {
   track,
   trackItemCloned,
 } from '@/lib/analytics';
-import { NOTIFICATION_PAGE_SIZE } from '@/lib/const';
+import { MATERIAL_TOKEN_STALE_MS, NOTIFICATION_PAGE_SIZE } from '@/lib/const';
 import { dropOpen, type OpenKey, takeOpen } from '@/lib/sentOpens';
 import { holdsNoteCopy } from '@/lib/sourceCache';
 import {
@@ -3165,9 +3165,6 @@ export const getMaterialCollaborationToken = (
       sawRoom(token.room);
       return token;
     });
-
-/** How long a material's room token is reused from the cache. */
-export const MATERIAL_TOKEN_STALE_MS = 3 * 60 * 1000;
 
 /** A material's room token, as its editor asks for it. */
 export const materialTokenQuery = (materialId: string) =>

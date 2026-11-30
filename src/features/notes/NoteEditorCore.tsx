@@ -147,6 +147,7 @@ import type { NoteEditorStatus } from './editorMode';
 import { EditorScrollAreaContext } from './editorScrollArea';
 import { EmbedUndoHost } from './embedUndo';
 import { FloatingToolbar } from './FloatingToolbar';
+import { firstRoomToken } from './firstRoomToken';
 import { type BoundCopy, mergeAtBind } from './merge/applyBlocks';
 import {
   deleteOnceStored,
@@ -183,7 +184,6 @@ import {
   whenBound,
 } from './roomBinding';
 import {
-  firstRoomToken,
   type RoomReconnector,
   refusalDropsDrafts,
   refusalKeepsDrafts,
