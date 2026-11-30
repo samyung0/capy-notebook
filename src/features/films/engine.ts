@@ -83,6 +83,24 @@ export interface EnginePlayer {
   /** Hides or shows part `part` of object `id` (a part the live object
    * doesn't use). */
   liveHide(id: number, part: number, hidden: boolean): void;
+  /** Replaces part `part` of tagged object `id` with a mesh in scene units:
+   * f32 x, y, z, normal and uv per vertex; `triangles` indexes them (empty:
+   * the same triangles as last time, the vertices rewritten in place);
+   * `outline`, `block` as a recorded mesh's (0: none); `rows` RGBA per vertex
+   * (empty: the record's own). Keeps the record's paint, texture, light and
+   * draw order. No points: draws nothing. Until `reset()` (live.ts builds
+   * the arrays). */
+  liveMesh(
+    id: number,
+    part: number,
+    points: Float32Array,
+    normals: Float32Array,
+    uvs: Float32Array,
+    triangles: Uint32Array,
+    outline: number,
+    block: number,
+    rows: Float32Array
+  ): number;
   /** Replaces part `part` of tagged object `id` with cubic Béziers in scene
    * units: `points` is x, y, z of 4 control points per cubic; `subpaths` is
    * [first, end, closed, 0] per subpath (cubic indices). Keeps the record's
@@ -142,7 +160,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.4';
+export const MANIMGX_VERSION = '0.1.1-capy.5';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {

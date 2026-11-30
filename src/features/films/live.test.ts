@@ -5,6 +5,8 @@ import { readFilm } from './cmv';
 import {
   checkLive,
   type LiveMap,
+  type LiveMap3,
+  type LiveMesh,
   type LiveObject,
   type LivePath,
   liveBuilder,
@@ -226,4 +228,149 @@ describe('live film objects', () => {
     if (build.kind !== 'point') throw new Error('not a point');
     expect(build.at([2])).toEqual([3, expect.closeTo(6 * Math.sin(1) - 1)]);
   });
+
+  it('draws an implicit curve where F = 0, a circle as one closed loop', () => {
+    const p = path(
+      {
+        f: ['-', ['+', ['^', 'x', 2], ['^', 'y', 2]], 'a'],
+        grid: [80, 80],
+        kind: 'implicit',
+        map: [1, 0, 0, 0, 1, 0],
+        object: 1,
+        x: [-2, 2],
+        y: [-2, 2],
+      },
+      [1]
+    );
+    expect(p.subpaths.length).toBe(4);
+    const cubics = p.subpaths[1];
+    for (let c = 0; c < cubics; c++)
+      expect(Math.hypot(...control(p, c, 0))).toBeCloseTo(1, 2);
+    // a loop: it ends where it starts
+    expect(control(p, cubics - 1, 3)).toEqual(control(p, 0, 0));
+  });
+
+  it('draws a field as one closed arrow outline per grid point', () => {
+    // a unit field along x: arrows 1 long by `length`, tip 0.25, shaft 0.05
+    const p = path(
+      {
+        arrows: [2, 3],
+        kind: 'field',
+        length: ['*', 'a', 'r'],
+        map: [1, 0, 0, 0, 1, 0],
+        object: 1,
+        tip: 0.35,
+        uv: [1, 0],
+        width: 0.06,
+        x: [0, 1],
+        y: [0, 2],
+      },
+      [1]
+    );
+    expect(p.subpaths).toHaveLength(6 * 4);
+    expect([...p.subpaths.subarray(0, 4)]).toEqual([0, 7, 1, 0]);
+    // the first arrow, from (0, 0): its tail's corner, its point
+    expect(control(p, 0, 0)).toEqual([0, 0.025, 0]);
+    expect(control(p, 3, 0)).toEqual([1, 0, 0]);
+    // the tip's base, as wide as the tip is long
+    expect(control(p, 2, 0)).toEqual([0.75, 0.125, 0]);
+    // a vector of no length draws no arrow
+    expect(path({ ...fieldOf([0, 0]) }, [1]).subpaths).toHaveLength(0);
+  });
+
+  it('follows streamlines by Euler steps inside the box', () => {
+    const p = path(
+      {
+        box: [-1, 1, -1, 1],
+        dt: 0.1,
+        kind: 'stream',
+        lines: [1, 1],
+        map: [1, 0, 0, 0, 1, 0],
+        object: 1,
+        steps: 50,
+        uv: ['a', 0],
+        x: [0, 1],
+        y: [0, 1],
+      },
+      [1]
+    );
+    // from (0, 0) right in steps of 0.1 to x = 1 (11 points), then out
+    expect([...p.subpaths]).toEqual([0, 10, 0, 0]);
+    expect(control(p, 9, 3)[0]).toBeCloseTo(1);
+  });
+
+  it('builds a surface mesh on its grid, through the 3D map', () => {
+    // X = x, Y = z, Z = -y: a ManimGX-style axes turned up
+    const MAP3: LiveMap3 = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0];
+    const surface = (z: Tree): LiveObject => ({
+      colormap: [-1, 1],
+      grid: [2, 3],
+      kind: 'surface',
+      map: MAP3,
+      object: 1,
+      x: [0, 2],
+      y: [0, 3],
+      z,
+    });
+    const m = mesh(surface(['*', 'a', 'x']), [0.5]);
+    expect(m.points).toHaveLength(3 * 12);
+    // vertex (i, j) = (1, 2) is x = 1, y = 2, z = 0.5
+    expect([...m.points.subarray(3 * 6, 3 * 7)]).toEqual([1, 0.5, -2]);
+    expect([...m.triangles.subarray(0, 6)]).toEqual([0, 4, 5, 0, 5, 1]);
+    expect(m.triangles).toHaveLength(6 * 6);
+    // the plane z = x / 2 tilts its normal back along X
+    const n = [...m.normals.subarray(3 * 5, 3 * 6)];
+    expect(n[0]).toBeCloseTo(-0.5 / Math.hypot(1, 0.5));
+    expect(n[2]).toBeCloseTo(0);
+    // the colormap's texel for z = 0.5 of [-1, 1]
+    expect(m.uvs[2 * 6]).toBeCloseTo((0.5 + 255 * 0.75) / 256);
+    expect(m.uvs[2 * 6 + 1]).toBe(0.5);
+    // cells with a corner of no value are left out; the triangles are a new
+    // array only when that changes
+    const build = liveBuilder(surface(['/', 1, ['-', 'x', 'a']]), [A]);
+    if (build.kind !== 'mesh') throw new Error('not a mesh');
+    const first = build.mesh([2]).triangles;
+    expect(first).toHaveLength(3 * 6);
+    expect(build.mesh([2]).triangles).toBe(first);
+    expect(build.mesh([0.5]).triangles).toHaveLength(6 * 6);
+  });
+
+  it('builds a parametric surface from its three trees in u and v', () => {
+    const m = mesh(
+      {
+        grid: [4, 1],
+        kind: 'surface_uv',
+        map: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+        object: 1,
+        u: [0, 2 * Math.PI],
+        v: [0, 1],
+        xyz: [['*', 'a', ['cos', 'u']], ['*', 'a', ['sin', 'u']], 'v'],
+      },
+      [2]
+    );
+    for (let k = 0; k < 10; k++)
+      expect(Math.hypot(m.points[3 * k], m.points[3 * k + 1])).toBeCloseTo(2);
+    expect([...m.uvs]).toEqual(new Array(20).fill(0));
+  });
 });
+
+function fieldOf(uv: [Tree, Tree]): LiveObject {
+  return {
+    arrows: [1, 1],
+    kind: 'field',
+    length: 'r',
+    map: [1, 0, 0, 0, 1, 0],
+    object: 1,
+    tip: 0.35,
+    uv,
+    width: 0.06,
+    x: [0, 1],
+    y: [0, 1],
+  };
+}
+
+function mesh(object: LiveObject, values: number[]): LiveMesh {
+  const build = liveBuilder(object, [A]);
+  if (build.kind !== 'mesh') throw new Error('not a mesh');
+  return build.mesh(values);
+}

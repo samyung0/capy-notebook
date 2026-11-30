@@ -13,6 +13,7 @@ import type { FilmControl } from './control';
 import type { Engine, EnginePlayer, FilmObject } from './engine';
 import {
   type LiveBuild,
+  type LiveMesh,
   type LiveObject,
   liveBuilder,
   type Slider,
@@ -120,10 +121,23 @@ function trees(object: LiveObject): Tree[] {
       return object.xy;
     case 'riemann':
       return [object.n, object.y];
+    case 'implicit':
+      return [object.f];
+    case 'field':
+      return [...object.uv, object.length];
+    case 'stream':
+      return object.uv;
+    case 'surface':
+      return [object.z];
+    case 'surface_uv':
+      return object.xyz;
     default:
       return [object.y];
   }
 }
+
+const NO_FLOATS = new Float32Array(0);
+const NO_INDEXES = new Uint32Array(0);
 
 /** Adds the names `tree` reads to `into`. */
 function read(tree: Tree, into: Set<string>) {
@@ -185,8 +199,8 @@ export class DrawnPlayer implements FilmControl {
   private readonly moving = new Set<number>();
   private liveFrame = 0;
   /** Live objects drawn again since the film last let go (their `hide`
-   * parts hidden). */
-  private readonly redrawn = new Set<LiveObject>();
+   * parts hidden), with the triangles a surface last sent the engine. */
+  private readonly redrawn = new Map<LiveObject, Uint32Array | null>();
   /** The tagged object the keyboard holds (Tab picks it). */
   selected: number | undefined;
   private touchAction = '';
@@ -441,22 +455,67 @@ export class DrawnPlayer implements FilmControl {
         });
         continue;
       }
-      const path = build.path(values);
-      if (!path) continue;
-      this.player.livePath(
-        object.object,
-        object.part ?? 0,
-        path.points,
-        path.subpaths
-      );
-      if (this.redrawn.has(object)) continue;
-      this.redrawn.add(object);
-      for (const part of object.hide ?? [])
-        this.player.liveHide(object.object, part, true);
+      const part = object.part ?? 0;
+      let sent: Uint32Array | null = null;
+      if (build.kind === 'mesh') {
+        sent = this.liveMesh(object, build.mesh(values));
+      } else {
+        const path = build.path(values);
+        if (!path) continue;
+        this.player.livePath(object.object, part, path.points, path.subpaths);
+      }
+      const first = !this.redrawn.has(object);
+      this.redrawn.set(object, sent);
+      if (!first) continue;
+      for (const hidden of object.hide ?? [])
+        this.player.liveHide(object.object, hidden, true);
     }
     this.moving.clear();
     this.after();
     this.onChange();
+  }
+
+  /** Draws a surface's part from its mesh: its triangles only when they
+   * changed (else the engine rewrites the vertices in place); no cell drawn
+   * draws nothing. Returns the triangles the engine now has. */
+  private liveMesh(object: LiveObject, mesh: LiveMesh) {
+    const { normals, points, triangles, uvs } = mesh;
+    const part = object.part ?? 0;
+    if (!triangles.length) {
+      this.player.liveMesh(
+        object.object,
+        part,
+        NO_FLOATS,
+        NO_FLOATS,
+        NO_FLOATS,
+        NO_INDEXES,
+        0,
+        0,
+        NO_FLOATS
+      );
+      return triangles;
+    }
+    const send = (t: Uint32Array) =>
+      this.player.liveMesh(
+        object.object,
+        part,
+        points,
+        normals,
+        uvs,
+        t,
+        0,
+        0,
+        NO_FLOATS
+      );
+    if (this.redrawn.get(object) === triangles) {
+      try {
+        send(NO_INDEXES);
+      } catch {
+        // the engine let its mesh go (a newer take): sent whole again
+        send(triangles);
+      }
+    } else send(triangles);
+    return triangles;
   }
 
   /** Puts every object and the view back as the film has them. */

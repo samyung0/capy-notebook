@@ -182,7 +182,10 @@ export class Player {
      * Draw part `part` of tagged object `id` from this mesh in scene units, until `reset()`:
      * `points` and `normals` x, y, z and `uvs` u, v per vertex; `triangles` (empty: the same
      * mesh, its vertices written in place), `outline` and `block` as a recorded mesh's; `rows`
-     * RGBA per vertex (empty: its record's own colors). Its raster count.
+     * RGBA per vertex (empty: its record's own colors). It keeps its record's paint, texture
+     * (a colormap read by `uvs`), light, place in the draw order and pose. Empty `points`: the
+     * part draws nothing, its mesh kept to be written in place again. `pick`, `bounds` and
+     * `toCanvas`-based handles see it as drawn. Its raster count.
      * @param {number} id
      * @param {number} part
      * @param {Float32Array} points

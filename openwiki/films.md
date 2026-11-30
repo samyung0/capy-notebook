@@ -15,7 +15,7 @@ exporter is queued in `todo-queue.md`.
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
-| Engine | `public/vendor/manimgx/0.1.1-capy.4/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live paths (`livePath`, `liveHide`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
+| Engine | `public/vendor/manimgx/0.1.1-capy.5/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `liveHide`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
 
 ## In notes and on the canvas
 
@@ -129,6 +129,9 @@ them, without the scene: the header's `sliders` and `live` (format v1,
 2026-11-29, shared by the exporter's `slider()`/`live()`, Capy's fork of the
 engine and Capy; Epo approved building it). v1 is 2D: a point, a graph
 y = f(x), a parametric curve, the area under a graph and Riemann rectangles.
+Its addendum (2026-11-30, additive: every v1 film reads the same) adds an
+implicit curve, a vector field, streamlines, a surface z = f(x, y) and a
+parametric surface (below).
 
 - **`sliders`**, at most 8: `name` (`^[a-z][a-z0-9_]{0,15}$`, not `x`, `y`,
   `t`, `pi`, `e` or a function), `label` (at most 40 characters), `min` <
@@ -145,7 +148,22 @@ y = f(x), a parametric curve, the area under a graph and Riemann rectangles.
   `point` (`at`: two trees in the sliders), `graph` and `area` (`y` in x,
   an `x` range, `samples` 2–10,000), `curve` (`xy` in t, a `t` range,
   `samples`) or `riemann` (`n` in the sliders, floored and kept to 1–1,000;
-  `rule` left, right or mid; `y` in x; an `x` range).
+  `rule` left, right or mid; `y` in x; an `x` range); or, from the
+  addendum: `implicit` (`f` in x and y, `x` and `y` ranges, `grid` of fine
+  cells, 2–200 each way and 20,000 in all), `field` (`uv`, two trees in x
+  and y; `x` and `y` ranges; `arrows` [nx, ny], 1–30 each way, start points
+  with both ends; `length` in r, the vector's length in scene units; `tip`
+  and `width` in scene units, above 0 and at most 10), `stream` (`uv`; `x`
+  and `y` ranges and `lines` [nx, ny], 60 in all, where they start; `dt`
+  above 0; `steps` 1–200; a `box` [x0, x1, y0, y1] they stop at), `surface`
+  (`z` in x and y; `x` and `y` ranges; `grid` of cells, 1–100 each way;
+  optionally `colormap` [lo, hi]) and `surface_uv` (`xyz`, three trees in u
+  and v; `u` and `v` ranges; `grid`; `colormap`). Surfaces carry a 3D `map`
+  of twelve numbers (`[ax, bx, cx, dx, ay, …, dz]`: X = ax·x + bx·y + cx·z +
+  dx, from `ThreeDAxes.c2p`); every other kind the six. A slider may not be
+  named as its object's own variable where that isn't reserved (`r` with a
+  field, `u` and `v` with a parametric surface). The addendum's caps await
+  Epo's sign-off.
 - **Trees** are a number, a name (the kind's own variable, a slider, `pi`,
   `e`) or `[op, ...args]`: `+` and `*` take two or more, `-`, `/`, `^` two,
   `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
@@ -172,6 +190,35 @@ no value (not finite); an area closes each run along y = 0; a rectangle is
 four straight cubics. Null is no value (a point or `n` not finite), where
 the page keeps what it drew. A 2,000-sample graph builds in about 0.1 ms on
 the Mac (10,000 samples 0.5 ms), allocating only the two arrays it returns.
+
+The addendum's kinds, as the format has them (the exporter's FORMAT.md
+addendum, shared by all three): an implicit curve is traced by the graph
+rows' marching squares (`traceRuns` in `graph/curves.ts`, which
+`equationRuns` keeps per view; a live curve traces anew on every input) and
+each run bent through as a graph is. A field draws one closed outline of
+seven straight cubics per arrow, as ManimGX's `Arrow` is shaped (a tip at
+most a quarter of its length and as wide as long, a shaft at most a
+twentieth), in the record of the first arrow's tip, so every arrow takes
+that one's paint (a field coloured by its vectors turns one colour once
+moved, as a gradient Riemann sum does). Streamlines step by Euler, as
+ManimGX's `StreamLines` does, from each start until the box or `steps`.
+Both surfaces are a plain mesh on their grid through the engine's
+`liveMesh` (vertex (i, j) at i·(ny + 1) + j, two triangles a cell as
+ManimGX's `grid_triangles`, normals from the differences along each way, a
+cell with a corner of no value left out), not ManimGX's spline-refined
+faces, and without their faces' edges; with a `colormap` each vertex's u is
+its height's place on the record's 256-texel colormap (ManimGX's
+`set_fill_by_value`), so the film's own colours follow. The mesh's arrays
+are the builder's, written again on each input, and its triangles go to the
+engine only when the cells drawn change; otherwise the engine rewrites the
+vertices in place. Measured on the Mac (Node, p50 / p95 of 200 builds): an
+implicit curve on 160×120 cells 0.54 / 0.8 ms (200×100: 0.9 / 1.3 ms), a
+30×30 field 0.15 / 0.3 ms, 60 streamlines of 200 steps 0.3 / 0.7 ms, a
+100×100 surface 0.64 / 0.72 ms (parametric 0.83 / 1.24 ms): under the 2 ms
+past which a Worker would pay, so they build on the page. Dragging each of
+the mock films' slides below (input every 8 ms for 3 s, in Chrome with
+WebGPU, at 1,400 and 360 px wide) held 60 frames a second, a frame's gap at
+most 16.8 ms but one 50 ms frame once on the parametric surface.
 
 On the page (Epo 2026-11-29 picked B of `artifacts/2026-11-29-film-slider-mocks.html`):
 once the film has stopped at the end of a slide (or of a film without
@@ -204,8 +251,11 @@ first rectangle's colour once moved, as a live path takes one record's paint;
 the film's own "b = 0.50", which doesn't follow the slider, the panel showing
 the value; a live area over a draggable dot, which takes the press as the
 engine picks the topmost tagged object; whole-number curves on two sliders);
-and "Live slider, no slides.cmv", whose slider shows at the film's end. Their
-scenes are in `bench/manim/fixtures/live/`.
+"Live slider, no slides.cmv", whose slider shows at the film's end; "Live
+curves and fields.cmv", a slide each for an implicit curve (its loops part
+and join), a vector field and streamlines; and "Live surfaces.cmv", a
+surface coloured by height and a twisted strip (its faces' edges go while
+it is live). Their scenes are in `bench/manim/fixtures/live/`.
 
 ## The take writer
 

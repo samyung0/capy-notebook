@@ -98,7 +98,9 @@ import eulerFilmUrl from './fixtures/films/euler_identity.cmv?url';
 import grabFilmUrl from './fixtures/films/grab_triangle.cmv?url';
 import liveKindsFilmUrl from './fixtures/films/live_kinds.cmv?url';
 import liveNoSlidesFilmUrl from './fixtures/films/live_no_slides.cmv?url';
+import liveRungsFilmUrl from './fixtures/films/live_rungs.cmv?url';
 import liveSineFilmUrl from './fixtures/films/live_sine.cmv?url';
+import liveSurfacesFilmUrl from './fixtures/films/live_surfaces.cmv?url';
 import mengerFilmUrl from './fixtures/films/menger.cmv?url';
 import shapesFilmUrl from './fixtures/films/shapes_to_play_with.cmv?url';
 import shapesVideoFilmUrl from './fixtures/films/shapes_video.cmv?url';
@@ -1091,7 +1093,9 @@ standaloneSeeds.forEach((seed, index) => {
 // "every kind" a slide per kind and per known limit (two sliders, an
 // asymptote, a 200-rectangle gradient Riemann sum, the film's own number, an
 // area over a draggable dot, whole-number curves), "no slides" a slider on a
-// film without slides (Epo 2026-11-29).
+// film without slides (Epo 2026-11-29); "curves and fields" and "surfaces" a
+// slide per kind of rungs 4 and 5 (implicit curve, vector field,
+// streamlines; a surface by height, a parametric surface).
 (
   [
     ['f_bio_film_menger', 'Menger slice.cmv', mengerFilmUrl, 2_644_204],
@@ -1118,6 +1122,18 @@ standaloneSeeds.forEach((seed, index) => {
       'Live slider, no slides.cmv',
       liveNoSlidesFilmUrl,
       7943,
+    ],
+    [
+      'f_bio_film_live_rungs',
+      'Live curves and fields.cmv',
+      liveRungsFilmUrl,
+      45_477,
+    ],
+    [
+      'f_bio_film_live_surfaces',
+      'Live surfaces.cmv',
+      liveSurfacesFilmUrl,
+      29_206,
     ],
     [
       'f_bio_film_shapes_video',
