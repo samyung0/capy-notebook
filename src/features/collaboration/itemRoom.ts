@@ -35,6 +35,7 @@ import {
   BOARD_OFFLINE_MARGIN,
   BOARD_SIZE_SHOWN,
   MATERIAL_DOCUMENT_LIMITS,
+  MATERIAL_TOKEN_STALE_MS,
 } from '@/lib/const';
 import { type DraftRef, mergedRows } from '@/lib/draftStore';
 import {
@@ -331,9 +332,9 @@ const itemDraftKey = (
 };
 
 /** A first open's requests, started beside the read of the room's device
- * copy rather than after it (Epo 2026-11-30): the room's token and its
- * stored drafts. The room's first start takes them; any later start asks
- * again. */
+ * copy rather than after it (Epo 2026-11-30): the room's token, its stored
+ * drafts and the tab's socket. The room's first start takes them; any later
+ * start asks again. */
 export interface ItemRoomOpening {
   /** The editor whose drafts these are; none for a reader. */
   actorId: string | null;
@@ -342,32 +343,56 @@ export interface ItemRoomOpening {
   document: 'keys' | undefined;
   /** An editor's stored drafts; none for a reader. */
   drafts: Promise<EditDraft[]> | null;
+  /** The token request failed: the room asks again rather than take its
+   * stale answer. */
+  failed: boolean;
   materialId: string;
+  /** Lets the tab's socket go (`warmSocket`): the room took over, or no
+   * room will. */
+  release: () => void;
   token: ReturnType<typeof getMaterialCollaborationToken>;
 }
 
 /** Starts what `materialId`'s room asks for first, as an editor (`actorId`)
- * or a reader: the token request its own start would make, and an editor's
- * stored drafts. A failure is for the room's start to read; one no room
- * takes says nothing. */
+ * or a reader: the token request its own start would make, an editor's
+ * stored drafts, and the tab's socket (at once when the tab has one, else
+ * at the token's answer, which names it). A failure is for the room's start
+ * to read; one no room takes says nothing. */
 export function beginItemRoom(
   materialId: string,
   { actorId, document }: { actorId?: string | null; document?: 'keys' }
 ): ItemRoomOpening {
   const token = getMaterialCollaborationToken(materialId, { document });
-  token.catch(() => undefined);
   const drafts = actorId
     ? readDrafts(itemDraftKey(actorId, materialId, document))
     : null;
   drafts?.catch(() => undefined);
-  return {
+  let hold = warmTabSocket();
+  let released = false;
+  const opening: ItemRoomOpening = {
     actorId: actorId ?? null,
     at: Date.now(),
     document,
     drafts,
+    failed: false,
     materialId,
+    release: () => {
+      released = true;
+      hold();
+    },
     token,
   };
+  token.then(
+    ({ url }) => {
+      if (released) return;
+      hold();
+      hold = warmSocket(url);
+    },
+    () => {
+      opening.failed = true;
+    }
+  );
+  return opening;
 }
 
 /** A 409 from a token request: the item was restored between the server's
@@ -839,8 +864,17 @@ export class ItemRoom {
   }
 
   async start() {
-    const opening = this.opening;
+    const taken = this.opening;
     this.opening = null;
+    // A token request that failed (offline, a server error) is asked again
+    // rather than replayed, as is one older than a token is reused for (a
+    // quiz's keys wait for its content room's answer): the room starts as
+    // it would without it.
+    const opening =
+      taken && !taken.failed && Date.now() - taken.at < MATERIAL_TOKEN_STALE_MS
+        ? taken
+        : null;
+    if (taken && !opening) taken.release();
     // The join has 30 s from its token request until the first sync (Epo
     // 2026-10-23); past them it shows this room's connection error, offline.
     this.reconnector.started(opening?.at);
@@ -853,7 +887,8 @@ export class ItemRoom {
     this.stored?.catch(() => undefined);
     // The tab's socket opens beside the token, once a room has used it this
     // page load; a first one opens at the token's answer, which names it.
-    this.socketHold ??= warmTabSocket();
+    // An opening holds it already.
+    this.socketHold ??= opening ? opening.release : warmTabSocket();
     if (this.canOpenEarly) this.earlyOpen ??= this.openEarly();
     let first: Awaited<ReturnType<typeof getMaterialCollaborationToken>>;
     try {
@@ -2574,13 +2609,22 @@ export function useItemRoom(
     opening.current = begun;
     return () => {
       if (opening.current !== begun) return;
-      if (!(now.current.enabled && now.current.ready)) opening.current = null;
+      if (now.current.enabled && now.current.ready) return;
+      opening.current = null;
+      begun.release();
     };
   }, [waits, materialId, actorId, document]);
   useEffect(() => {
     if (!(materialId && enabled && ready)) return;
     const begun = opening.current;
     opening.current = null;
+    const taken =
+      begun?.materialId === materialId &&
+      begun.document === document &&
+      begun.actorId === (actorId ?? null)
+        ? begun
+        : null;
+    if (begun && !taken) begun.release();
     const { close, room: created } = openItemRoom(materialId, {
       awareness,
       board: start.current.board,
@@ -2591,12 +2635,7 @@ export function useItemRoom(
       kind,
       onLeave: () => start.current.onLeave?.(),
       onReplace: () => setGeneration((value) => value + 1),
-      opening:
-        begun?.materialId === materialId &&
-        begun.document === document &&
-        begun.actorId === (actorId ?? null)
-          ? begun
-          : null,
+      opening: taken,
       // Unusable once a room ended on it (its document went with the room).
       seed: start.current.seed?.doc.isDestroyed ? null : start.current.seed,
     });

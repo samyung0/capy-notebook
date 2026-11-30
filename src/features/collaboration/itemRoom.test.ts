@@ -1135,6 +1135,44 @@ it('takes the token and drafts its page asked for ahead, its 30 s counted from t
   room.destroy();
 });
 
+// An opening whose token request failed (offline, a server error) is not
+// replayed: the room asks again as it starts, its 30 s counted from that
+// request. A quiz's keys room starts late, on its content room's answer.
+it('asks afresh when the token its page asked ahead failed, its 30 s from the fresh request', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  tokens.push(new Error('offline'));
+  const opening = beginItemRoom('q', { actorId: 'u' });
+  await vi.advanceTimersByTimeAsync(20_000);
+  const room = new ItemRoom('q', {
+    drafts: { actorId: 'u', kind: 'quiz' },
+    opening,
+  });
+  await room.start();
+  expect(getMaterialCollaborationToken).toHaveBeenCalledTimes(2);
+  expect(providers[0].connects).toBe(1);
+  // The page's hold on the socket went with its opening.
+  expect(socketHolds.slice(0, 2)).toEqual(['warm tab', 'release tab']);
+  vi.advanceTimersByTime(30_000 - 1);
+  expect(room.getSnapshot().status).toBe('opening');
+  vi.advanceTimersByTime(1);
+  expect(room.getSnapshot().status).toBe('offline');
+  room.destroy();
+});
+
+// A token is reused for 3 minutes, as the token query reuses one.
+it('asks afresh for an opening older than a token is reused for', async () => {
+  const opening = beginItemRoom('q', { actorId: 'u' });
+  await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+  const room = new ItemRoom('q', {
+    drafts: { actorId: 'u', kind: 'quiz' },
+    opening,
+  });
+  await room.start();
+  expect(getMaterialCollaborationToken).toHaveBeenCalledTimes(2);
+  expect(providers[0].connects).toBe(1);
+  room.destroy();
+});
+
 // Recovery is the open's answer, so no JOIN follows: the socket's hold goes.
 it('lets the socket go when its stored edits open in recovery', async () => {
   drafts.rows = [{ lineage: 'material:q:schema:1', refused: true }];
