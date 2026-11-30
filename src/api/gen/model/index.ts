@@ -202,7 +202,6 @@ export * from './generate200.ts';
 export * from './generateQuestionType.ts';
 export * from './generateReq.ts';
 export * from './getMaterialParams.ts';
-export * from './getSourceSessionParams.ts';
 export * from './getSourceUploadPolicyParams.ts';
 export * from './getStudyQuestionCountGroup.ts';
 export * from './getStudyQuestionCountParams.ts';

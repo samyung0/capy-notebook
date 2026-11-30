@@ -12,7 +12,6 @@ export interface SourceSession {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   access: SourceSessionAccess;
-  atSizeLimit?: boolean;
   baseRevision: number;
   baseSourceSHA256: string;
   checkpoint: number;

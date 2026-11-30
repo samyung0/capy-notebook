@@ -55,13 +55,6 @@ type annotationChangesInput struct {
 	ID   string `path:"id"`
 	Body store.PDFAnnotationChanges
 }
-type sourceSessionInput struct {
-	ID string `path:"id"`
-	// View is the lock-free viewer read: read authorization only, no row
-	// insert, and state only while a saved checkpoint is ahead of the indexed
-	// one or a publication waits for its rebuild.
-	View bool `query:"view" doc:"Viewer read: read access only, omits state unless checkpoint is ahead of indexedCheckpoint or a publication waits for its rebuild"`
-}
 
 // sourceBodyDeadline lets a large source body arrive for as long as the
 // collaboration service waits for the whole request (requestPath, 60 s),
@@ -129,32 +122,7 @@ func (a *api) browserSourceSession(ctx context.Context, session store.BrowserSou
 	}
 	return &browserSourceSessionOutput{Body: session}, nil
 }
-func (a *api) getSourceSession(ctx context.Context, in *sourceSessionInput) (*browserSourceSessionOutput, error) {
-	if in.View {
-		_, err := a.fileReadOrPayer(ctx, in.ID)
-		var session store.BrowserSourceSession
-		if err == nil {
-			session, err = a.s.ViewSourceSession(ctx, in.ID)
-		}
-		if err != nil {
-			// Opened from the Trash: its saved edits may be ahead of its bytes.
-			if _, _, err = a.trashedFile(ctx, in.ID, err); err != nil {
-				return nil, hErr(err)
-			}
-			if session, err = a.s.TrashedSourceSession(ctx, in.ID); err != nil {
-				return nil, hErr(err)
-			}
-		}
-		// On the current base only: the view read heads no blob.
-		if session.BaseBytes != nil {
-			exportCap, err := a.s.SourceExportCap(session.Format)
-			if err != nil {
-				return nil, hErr(err)
-			}
-			session.AtSizeLimit = store.SourceGrowthBudget(session.Format, exportCap, *session.BaseBytes, session.GrownBytes) == 0
-		}
-		return a.browserSourceSession(ctx, session)
-	}
+func (a *api) getSourceSession(ctx context.Context, in *fileIDInput) (*browserSourceSessionOutput, error) {
 	session, err := a.sourceSession(ctx, in.ID)
 	if err != nil {
 		return nil, err
