@@ -6,7 +6,6 @@ import { showPanelView } from '../helpers/panelView';
 import { m } from '../i18n';
 
 const marker = 'My unsaved scenario edit.';
-const savedMarker = 'My saved scenario edit.';
 async function launch(page: Page, id: string) {
   const panel = page.getByTestId('mock-scenario-panel');
   await panel.evaluate((node: HTMLDetailsElement) => {
@@ -734,7 +733,7 @@ test('a frozen account or full storage mid-edit drops open editors to view and d
   }
 
   // Unsaved source text is discarded too, with no recovery path and no Saved
-  // state, while the view shows the saved but unpublished edit.
+  // state, while the view shows the file's own bytes (Epo 2026-11-30).
   await launch(page, 'source-frozen-while-editing');
   await expect(strip).toBeVisible();
   await expect(
@@ -744,7 +743,9 @@ test('a frozen account or full storage mid-edit drops open editors to view and d
   await expect(
     page.getByRole('alert').and(page.locator(':not([data-toast])'))
   ).toHaveCount(0);
-  await expect(page.getByText(savedMarker)).toBeVisible();
+  await expect(
+    page.getByText('A source for trying application errors.')
+  ).toBeVisible();
   await expect(page.getByText(marker)).toHaveCount(0);
   await expect(page.locator('[data-source-status]')).not.toHaveAttribute(
     'data-source-status',
