@@ -80,7 +80,8 @@ instead. Space or k plays and pauses; the arrows step slides, or 5 s.
 Clicking the film plays or pauses. Below 520 px the bar tightens and full
 screen moves into ⋮. Bar buttons are borderless with a hover fill (Epo's
 sign-off against the bordered-button rule, for the film bar only); Next stays
-filled.
+filled, an arrow without its word, and full screen's icon is a size smaller than
+the others (Epo 2026-11-30).
 
 Slides and captions come from the header, for both forms. Captions are off
 until ⋮ › Captions turns them on; the page draws them over the film. A drawn

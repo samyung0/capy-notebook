@@ -580,10 +580,7 @@ export function FilmPlayer({
           />
           {!narrow && (
             <IconButton
-              className={cn(
-                'size-9 p-0 [&>svg]:size-5.5',
-                narrow && 'size-8.5'
-              )}
+              className="size-9 p-0 [&>svg]:size-4.75"
               icon="maximize"
               label={m.film_full_screen()}
               onClick={fullScreen}
@@ -661,19 +658,18 @@ export function FilmPlayer({
                 onClick={prev}
                 variant="ghost-hover"
               />
-              <Button
+              <IconButton
                 className={cn(
-                  'h-9 px-3',
-                  narrow && 'px-2.25',
+                  'size-9 p-0 [&>svg]:size-5',
+                  narrow && 'size-8.5',
                   waiting && 'ring-3 ring-tint-accent-1'
                 )}
                 disabled={i >= last}
-                iconRight="navigationForward"
+                icon="navigationForward"
+                label={m.film_next()}
                 onClick={() => go(i + 1)}
                 variant="dark"
-              >
-                <span className="relative top-[1.5px]">{m.film_next()}</span>
-              </Button>
+              />
             </>
           ) : (
             <span className="relative top-[1.5px] whitespace-nowrap px-1 text-[0.8rem] text-fg-muted">
