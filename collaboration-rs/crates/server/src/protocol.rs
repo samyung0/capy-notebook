@@ -594,7 +594,8 @@ mod tests {
     /// and a canvas a film card: a tab from before (45) edits the film as a
     /// text block and refuses the card, so material rooms refuse it. The
     /// caret no-op pin raised source rooms to 47, the lower View peak pin to
-    /// 48, and the packed View pages pin to 49.
+    /// 48, the packed View pages pin to 49, and the films on slides pin to
+    /// 50.
     #[test]
     fn a_material_tab_from_before_the_board_rules_is_outdated() {
         assert!(outdated(MIN_MATERIAL, Some(36)));
@@ -602,8 +603,8 @@ mod tests {
         assert!(outdated(MIN_MATERIAL, Some(40)));
         assert!(outdated(MIN_MATERIAL, Some(45)));
         assert!(!outdated(MIN_MATERIAL, Some(46)));
-        assert!(outdated(MIN_SOURCE, Some(48)));
-        assert!(!outdated(MIN_SOURCE, Some(49)));
+        assert!(outdated(MIN_SOURCE, Some(49)));
+        assert!(!outdated(MIN_SOURCE, Some(50)));
     }
 
     #[test]
