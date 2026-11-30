@@ -1617,12 +1617,11 @@ extension.
   or marks anything, and Grading shows every page of the hand-in with one mark
   out of N and no AI line.
 - The member's attempt shows the Question paper card (name, Download of the
-  latest saved state) above Your answers, and the file in the workspace's own
+  file's bytes) above Your answers, and the file in the workspace's own
   viewer beside them (on a phone the file first, its name and Download over it,
-  Your answers under it). A member reads it in View: an Office, text or CSV file
-  is one `GET /api/files/{id}/source-session?view=true` (its saved edits read
-  once), a PDF, image or audio its signed link; no room joins, so they see what
-  was last saved, not live typing. The report's Questions tab is Question paper,
+  Your answers under it). A member reads it in View: every file is its signed
+  link (`GET /api/files/{id}/links`), the file's own bytes; no room joins, so
+  they see the published file, not live typing. The report's Questions tab is Question paper,
   the same viewer, where staff who may edit the file can; Preview shows it too.
 - Who reads it (Epo 2026-11-20, "just like quiz"): those it is given to see its
   name; once they start they read the file through the quiz, even when it is

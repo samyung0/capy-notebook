@@ -167,12 +167,13 @@ the `outdated` save strip, and its drafts stay for the reloaded page
 - **Route.** The workspace and `/files/{id}` routes' loaders start the open
   as soon as `GET /files/{id}` says the file is DOCX, XLSX or PPTX: the view's
   code (`DocxView`/`SheetView`/`PptxView`), the workspace read whose
-  capability decides Edit, and the sessions, whichever mode the view then
-  shows (Q608 A): the View read (`source-session?view=true`) for everyone
-  and, for an editor (not from the Trash), the editing session and the room
-  token beside it, all started together. The base bytes start as soon as a
-  session names them, once per base SHA-256 for both sessions; that download
-  stops only once both parts have. A hover's preload stops at the file row,
+  capability decides Edit, and the reads, whichever mode the view then
+  shows (Q608 A): the View read (the file's link, `GET /files/{id}/links`)
+  for everyone and, for an editor (not from the Trash), the editing session
+  and the room token beside it, all started together. The bytes start as
+  soon as the link or the session names them, once per SHA-256 for both
+  parts (the link's `sourceSHA256`, the session's base); that download stops
+  only once both parts have. A hover's preload stops at the file row,
   and a route left before the rows arrive (its loader's abort signal) starts
   no open. One started open waits at a time: a quick switch to another file
   aborts the earlier one (its download included), and a part nobody takes
@@ -180,14 +181,13 @@ the `outdated` save strip, and its drafts stay for the reloaded page
   (the loader runs again on every search change); leaving it before Edit
   took its part drops that part, so their shared download stops at unmount
   and a quick reopen downloads the base once (Q818 A).
-- **View.** `FileViewer` mounts an Office view without `GET /files/{id}/links`
-  (only the published file's link, which no Office view uses), once the
-  workspace capability is known. The view takes the started open's part for
-  the mode it shows (`takeSourceOpen`), or starts its own. A View take
-  leaves the edit part for Edit pressed within the 30 s, so the file never
-  downloads twice in parallel; an Edit take drops the View read made at open,
-  so a later View (the room turning read-only, a reopen) reads the saved
-  state afresh. Download reads its own View session (`readSourceView`), never
+- **View.** `FileViewer` mounts an Office view without reading its link
+  itself, once the workspace capability is known. The view takes the started
+  open's part for the mode it shows (`takeSourceOpen`), or starts its own. A
+  View take leaves the edit part for Edit pressed within the 30 s, so the
+  file never downloads twice in parallel; an Edit take drops the View read
+  made at open, so a later View (the room turning read-only, a reopen) reads
+  afresh. Download reads its own link and bytes (`readSourceBytes`), never
   the route's (Q818 A).
 - **Frame.** The runtime frame's URL names the format and the mode it opened
   in (`runtimeFrameUrl`), fixed for the frame's life (a changed `src` would
@@ -214,15 +214,16 @@ the `outdated` save strip, and its drafts stay for the reloaded page
   from the build's `VITE_OFFICE_RUNTIME_ORIGIN` and `B2_*` values.
 
 **Source bytes on the device** (`src/lib/sourceCache.ts`, Epo 2026-10-17).
-The base bytes of an opened Office or text source (View and Edit reads
-alike) are kept in the browser's Cache Storage (`capy-source-bytes`), keyed
-by the base SHA-256 the session names, so a reopen skips the download and a
-changed file (a new base) is never served stale. The server records an
-uploaded file's SHA-256 when its upload completes
-([backend-storage-quota](../backend-storage-quota.md#reservations-and-clones)),
-so the session names it from the first open, before ingest or a save; a
-session naming none reads as a miss. Bytes are hashed before
-they are stored (a download that does not hash to the session's base is not
+The bytes of an opened Office source (View and Edit alike), a text source's
+edit base and a downloaded Office or text file are kept in the browser's
+Cache Storage (`capy-source-bytes`), keyed by the SHA-256 the read names (the
+file's link, `sourceSHA256`, for View and Download; the session's base for
+Edit), so a reopen skips the download and a changed file (a new base) is never
+served stale. The server records an uploaded file's SHA-256 when its upload
+completes ([backend-storage-quota](../backend-storage-quota.md#reservations-and-clones)),
+so the link names it from the first open, before ingest or a save; a read
+naming none reads as a miss. Bytes are hashed before
+they are stored (a download that does not hash to the named SHA-256 is not
 kept) and again when read (bytes that no longer match are deleted and
 downloaded again). The store keeps about 200 MB, least recently opened first
 out, with its index (sizes, last use, owner) as one entry beside the bytes.
@@ -463,35 +464,19 @@ table row split across pages copies as two rows, rows set to an exact height
 that hides their text copy nothing, and a vertically merged cell's continuation
 adds no empty cell.
 
-Viewing shows the last saved state, not only the last published blob. View
-mode reads `GET /api/files/{id}/source-session?view=true`, a lock-free read
-(read authorization only, no `source_documents` row is created, no account
-lock; a deleted, deletion-pending or suspended owner's files are not found)
-that returns the
-presigned base URL and checkpoint numbers and carries `state` when the saved
-checkpoint is ahead of the indexed one or a publication waits to become the
-editing base (`rebuild_pending`, checkpoints equal, every edit still stored
-against the old base), with its `stateSeedSHA256`.
-Browser reads are `BrowserSourceSession`, which has no `pendingEffects`: only
-the collaboration service's bootstrap and publish answers (`SourceSession`)
-carry them. Whenever the read carries state, the host passes it as
-`checkpoint` (`viewCheckpoint`, whatever the checkpoint numbers say) and the
-hash as `checkpointSeedSHA256` on the `load` message (protocol version 7); the
-runtime applies it over the base with the editor engines in a disposable
-`exportCheckpoint` worker, which for a change seeds the base first and refuses
-a seed whose hash differs (the same composition as the
-collaboration service's headless export), terminates it, and opens the viewer
-on the exported bytes. With no state in the read the base opens directly and
-no editor engine loads. The view is not live: it reflects the state at open,
-and a reopen or revision change reads again.
+Viewing shows the file's own bytes (Epo 2026-11-30: saved edits are not
+shown; the only ones were old UAT test data). View mode reads the file's link
+(`GET /api/files/{id}/links`), as a PDF view does, for a live file and for one
+opened from the Trash, and opens the bytes directly; no editor engine loads
+and no source session is read. The view is not live: it reflects the file at
+open, and a reopen or revision change reads again.
 
 Text and CSV/TSV sources follow the same rule. With no open session (a fresh
 open in view mode, or the drop to view after a storage or frozen refusal)
-`SourceTextView` reads the same `source-session?view=true` and renders its
-text state when one is present, else the published bytes; leaving Edit keeps
-rendering the open session's shared text, whose edits the leave just saved.
-Every other editable type already views its latest state: materials render
-their projected content, and nothing else in a workspace is edited in place.
+`SourceTextView` previews the link its file view already read; leaving Edit
+keeps rendering the open session's shared text, whose edits the leave just
+saved. Download saves the same bytes. Materials render their projected
+content.
 
 Workspace and standalone file pages read `?mode=view|edit` on entry and update it after accepted toggles. Leaving Edit updates the URL only after checkpoint/export succeeds; failed saves keep Edit, its URL and the saved mode. Text/CSV sources use the same URL contract. A PDF has no mode: its marks are private, so their tools are always on (Epo 2026-11-24).
 
@@ -2748,9 +2733,7 @@ room admits it). Checkpoint writes do not
 check storage: a save only updates the ledger (see [storage quota](../backend-storage-quota.md)). The checkpoint answers with the new
 checkpoint and an agent edit's receipt only. The browser's editing session read
 carries neither the baseline nor pending effects, and a text state only: an
-Office editor takes its document from the room's sync. The view read carries
-the saved state with its seed hash, and the runtime's export worker seeds the
-base, checks the hash and applies the change before exporting. Saved means the
+Office editor takes its document from the room's sync. Saved means the
 server has acknowledged the requested checkpoint; Ctrl/Cmd+S flushes that same
 path. The browser asks for a checkpoint 1 s after typing pauses. Like a
 material room, that request only registers its receipt for the room's next
@@ -3024,10 +3007,10 @@ for three rounds, refuse the edit before anything applied instead of the edit
 writing past them (Q829 A): the authority answers 503, which the agent's tool
 retries and then reports as "might have been saved, re-read before further
 editing", so the agent redoes the edit. A file with no
-growth budget left reads as not editable (Epo 2026-10-20): the view read's
-`atSizeLimit` (Go works it out on the current base, with no blob read)
-disables the mode control before any Edit attempt. An edit open whose read
-says `growthBudgetBytes` 0 stops before it joins the room
+growth budget left reads as not editable (Epo 2026-10-20) once Edit is
+pressed: View reads no session, so the mode control stays on until then
+(Epo 2026-11-30 dropped the view read that disabled it up front). An edit
+open whose read says `growthBudgetBytes` 0 stops before it joins the room
 (`opensAtSizeLimit`) and drops to view with a size-limit notice, the control
 disabled from then on (`useSizeLimitView`), unless it holds drafts (recovery,
 or restored drafts being sent), which still open so they can be seen, copied
@@ -3200,8 +3183,8 @@ holds for saves made while the capture is still parsing too: the pipeline's
 attach fence (`_lock_source_candidate`) accepts a saved checkpoint past the
 capture's, like the heartbeat's, so a save before the attach keeps the parse. A
 save carries the base revision its effects were measured under, so one
-measured before a publication is refused and retried. The
-viewer reads the old base plus the state while the rebuild waits. Nothing is
+measured before a publication is refused and retried. A view reads the
+published file meanwhile, like any other. Nothing is
 charged for the kept capture or the old base, and the state is charged only
 beyond the capture, which the published file already holds (migration 0054).
 
@@ -3291,8 +3274,8 @@ typing continues. Its published checkpoint may lag the current document,
 with exact residual edits retained in the same Y.Text lineage and Undo history.
 The text preview follows that current shared text after Done, including remote
 edits; publication metadata does not replace a mounted editor's newer state.
-Opened in view mode without a session, the preview reads the saved state from
-the viewer's session (see "Viewing shows the last saved state" above).
+Opened in view mode without a session, the preview shows the file's own bytes
+from its link (see "Viewing shows the file's own bytes" above).
 The CSV/TSV table preview parses in a Web Worker with Capy's own RFC 4180
 reader (`src/features/files/csvPreviewCore.ts`): an Excel `sep=` first line
 names the delimiter, otherwise the most frequent of comma, tab, semicolon and
@@ -3617,7 +3600,7 @@ is paused and its changes were saved (no swap: the pause opens no new epoch);
 one with unsaved changes goes to recovery.
 A client refused on reconnect (a token request answered 423, or the
 authentication reason) takes the same path; opening Edit during the pause shows
-the paused error. Viewing (`source-session?view=true`) and text sources are
+the paused error. Viewing (the file's link) and text sources are
 unaffected.
 
 **Publish all.** It refuses to run unless the pause is on. Every Office source
