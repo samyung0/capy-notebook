@@ -90,11 +90,15 @@ Branch from `origin/capy-ci`, per AGENTS.md's BetterOffice workflow.
   already keeps the address (`relationships.rs` only leaves
   `resolved_target` empty). Only `http`/`https` targets count.
 - Display list image and `ShapeSnapshot` carry `link: string | null`.
-- **Seeds stay as they are:** a source picture's link is read from the
-  package when the snapshot is built (the `aspect_ratio_locked` pattern in
-  `pptx-edit/src/deck.rs`), never seeded into the Yrs shape map, so no
-  Office maintenance window (`collaboration-rs/crates/sources/src/seed_check.rs`).
-  Only an inserted picture carries a `link` key, beside `pendingMedia`.
+- **The link is seeded:** every picture's shape map gets a `link` key (null
+  when it has none), read from the file at seed time and written by an
+  insert, so source and inserted pictures are one model and a later "change
+  or remove link" is an ordinary edit. This changes seeds, so the pin's
+  deploy runs the Office maintenance window
+  (`collaboration-rs/crates/sources/src/seed_check.rs`); Epo 2026-11-30: fine,
+  no one is using UAT. (The review's seed-free alternative, reading a source
+  picture's link from the package like `aspect_ratio_locked` in
+  `pptx-edit/src/deck.rs`, stays the fallback if a window is ever a problem.)
 - Insert: `insertImage(bytes, name, type, { link })`; the writer's
   `picture_shape` (today `cNvPr` with only id and name, `write.rs`) writes
   `a:hlinkClick` and the external relationship for an added picture.
