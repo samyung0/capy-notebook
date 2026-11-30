@@ -1044,15 +1044,20 @@ export class RoomProvider implements ChannelHandler, SeatedRoom {
     this.config.onAuthenticated?.();
     this.config.onConnect?.();
     this.noteSeat?.joined();
-    if (this.step1AtJoined)
+    // What went behind the JOIN but was dropped on the way (a timeout, a
+    // dropped group) goes now, as a step 1 that waited does.
+    const dropped =
+      this.channel !== null && this.socket.takeUnsent(this.channel);
+    if (this.step1AtJoined || dropped)
       this.send(
         MessageKind.Sync,
         syncMessage(SyncKind.Step1, Y.encodeStateVector(this.document))
       );
-    // Presence the JOIN did not carry: none went with it, or it changed
-    // since (set, updated or cleared while the JOIN was answered).
+    // Presence the JOIN did not carry: none went with it, it was dropped,
+    // or it changed since (set, updated or cleared while the JOIN was
+    // answered).
     const own = this.awareness.clientID;
-    const carried = this.presenceAt;
+    const carried = dropped ? null : this.presenceAt;
     const changed =
       this.awareness.getLocalState() === null
         ? carried !== null

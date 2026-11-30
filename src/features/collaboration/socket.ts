@@ -132,8 +132,14 @@ export class CollabSocket {
     bytes: Uint8Array<ArrayBuffer>;
     channel: number | undefined;
     charged: boolean;
+    /** It went right behind its channel's JOIN (`join`'s `after`). */
+    joining: boolean;
     reserved: number | null;
   }[] = [];
+  /** Channels a frame sent behind their JOIN was dropped for (a timeout, a
+   * dropped group) before it went: their room sends it again at JOINED
+   * (`takeUnsent`). */
+  private readonly unsent = new Set<number>();
   /** The room sending a group of pieces, until the room acknowledged it, and
    * the rooms waiting to send theirs, in order (`groupTurn`). */
   private turn: ChannelHandler | null = null;
@@ -262,11 +268,15 @@ export class CollabSocket {
   send(
     bytes: Uint8Array<ArrayBuffer>,
     cost: 'free' | 'charged' | 'join' = 'free',
-    channel?: number
+    channel?: number,
+    joining = false
   ) {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     const charged = cost === 'charged';
-    if (charged && this.timeout) return;
+    if (charged && this.timeout) {
+      if (joining && channel !== undefined) this.unsent.add(channel);
+      return;
+    }
     const now = performance.now();
     const reserved = cost === 'free' ? null : charged ? bytes.byteLength : 0;
     const wait = reserved === null ? 0 : this.reserve(reserved);
@@ -275,7 +285,7 @@ export class CollabSocket {
       this.ws.send(bytes);
       return;
     }
-    this.outbox.push({ at, bytes, channel, charged, reserved });
+    this.outbox.push({ at, bytes, channel, charged, joining, reserved });
     this.drainLater();
     this.updateHeld();
   }
@@ -296,6 +306,7 @@ export class CollabSocket {
     const dropped = (frame: (typeof this.outbox)[number]) =>
       frame.charged && frame.channel === channel;
     if (!this.outbox.some(dropped)) return;
+    this.markUnsent(this.outbox.filter(dropped));
     const allowance = this.allowance ?? tabAllowance;
     for (const frame of this.outbox)
       if (frame.reserved !== null) allowance.refund(frame.reserved);
@@ -355,6 +366,7 @@ export class CollabSocket {
       for (const handler of [...this.handlers]) handler.onResume();
     }, ms);
     const now = performance.now();
+    this.markUnsent(this.outbox.filter((frame) => frame.charged));
     this.outbox = this.outbox
       .filter((frame) => !frame.charged)
       .map((frame) => ({ ...frame, at: now }));
@@ -362,6 +374,19 @@ export class CollabSocket {
     this.draining = undefined;
     this.drainLater();
     this.updateHeld();
+  }
+
+  /** Dropped frames that went behind a JOIN: their rooms send them again. */
+  private markUnsent(dropped: readonly (typeof this.outbox)[number][]) {
+    for (const frame of dropped)
+      if (frame.joining && frame.channel !== undefined)
+        this.unsent.add(frame.channel);
+  }
+
+  /** Whether a frame sent behind `channel`'s JOIN was dropped before it
+   * went; asking clears it. */
+  takeUnsent(channel: number) {
+    return this.unsent.delete(channel);
   }
 
   private drainLater() {
@@ -395,6 +420,7 @@ export class CollabSocket {
     clearTimeout(this.draining);
     this.draining = undefined;
     this.outbox = [];
+    this.unsent.clear();
     this.turn = null;
     this.turnWaiting = [];
     clearTimeout(this.timeout);
@@ -432,8 +458,9 @@ export class CollabSocket {
     bytes: Uint8Array<ArrayBuffer>,
     after: readonly Uint8Array<ArrayBuffer>[]
   ) {
+    this.unsent.delete(channel);
     this.send(bytes, 'join');
-    for (const frame of after) this.send(frame, 'charged', channel);
+    for (const frame of after) this.send(frame, 'charged', channel, true);
   }
 
   /** The channel's JOIN was answered or the channel ended: the next goes. */

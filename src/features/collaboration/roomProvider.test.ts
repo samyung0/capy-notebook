@@ -1965,6 +1965,43 @@ it('holds a JOIN past the eight pending with its step 1 behind it', async () => 
   for (const room of rooms) room.destroy();
 });
 
+// A step 1 and presence that went behind the JOIN but were dropped on the
+// way (a timeout, a dropped group) go at JOINED, or the room never syncs.
+it('sends at JOINED the step 1 and presence a timeout dropped behind its JOIN', async () => {
+  vi.useFakeTimers();
+  const address = `wss://collab.test/${url++}`;
+  const provider = new RoomProvider({
+    document: new Y.Doc(),
+    name: 'material:m1:schema:1',
+    token: async () => token('token-1'),
+    url: address,
+  });
+  provider.awareness.setLocalStateField('user', { name: 'A' });
+  // The allowance spent: what the socket sends waits in its outbox.
+  tabAllowance.reserve(9 * 1024 * 1024);
+  provider.connect();
+  const socket = FakeSocket.instances.at(-1) as FakeSocket;
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(socket.sent).toEqual([]);
+  // A timeout (another room's notice) drops the charged frames: the JOIN,
+  // which costs no bytes, goes alone.
+  CollabSocket.for(address).timeOut(1000);
+  await vi.advanceTimersByTimeAsync(0);
+  const [join, ...rest] = socket.sent.splice(0);
+  expect(join.kind).toBe(MessageKind.Join);
+  expect(rest).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1000);
+  socket.deliver(message(join.channel, MessageKind.Joined, Uint8Array.of(1)));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(socket.sent.map(({ kind }) => kind)).toEqual([
+    MessageKind.Sync,
+    MessageKind.Awareness,
+  ]);
+  expect(readSync(socket.sent[0].payload).kind).toBe(SyncKind.Step1);
+  provider.destroy();
+});
+
 // A frame past what a socket may send before its first room joined closes
 // it (PRE_JOIN_MAX_FRAME, socket.rs): such a step 1 waits for JOINED.
 it('sends a step 1 over the pre-join frame cap at JOINED instead', async () => {
