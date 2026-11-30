@@ -17,7 +17,7 @@ const CMV = /\.cmv$/i;
 
 /**
  * Insert › Manim film (mock section 4): the workspace's films, then the one
- * picked in its own player, opened where it first stops; Insert takes the
+ * picked in its own player, opened on its first frame; Insert takes the
  * frame shown as the slide's picture, linked to the film.
  */
 export function SlideFilmPicker({
@@ -107,7 +107,7 @@ export function SlideFilmPicker({
             >
               <FilmView
                 embedded
-                firstStop
+                fresh
                 key={links.url}
                 name={name}
                 onRetry={() => void refetch()}

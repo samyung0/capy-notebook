@@ -32,7 +32,7 @@ type State =
 export default function FilmView({
   contain = false,
   embedded = false,
-  firstStop = false,
+  fresh = false,
   name,
   onClose,
   onRetry,
@@ -40,18 +40,17 @@ export default function FilmView({
 }: {
   contain?: boolean;
   embedded?: boolean;
-  /** Open where it first stops, not where it was (Insert › Manim film's
-   * frame: many scenes open on an empty frame). */
-  firstStop?: boolean;
+  /** Open on its first frame, not where it rests elsewhere on the page
+   * (Insert › Manim film's still; Epo 2026-11-30, "use first frame"). */
+  fresh?: boolean;
   name: string;
   onClose?: () => void;
   onRetry: () => void;
   url: string;
 }) {
   const [state, setState] = useState<State>({ phase: 'loading' });
-  // the picker's frame keeps its own place, not where the film rests elsewhere
   const [resume] = useState(() =>
-    firstStop ? new Map<string, number>() : resumeAt
+    fresh ? new Map<string, number>() : resumeAt
   );
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -88,7 +87,6 @@ export default function FilmView({
       const reply = event.data;
       if (reply.type === 'meta') {
         meta = reply.meta;
-        if (firstStop) resume.set(url, firstStopOf(reply.meta));
         if (reply.meta.form !== 'drawn') return;
         if (hasWebGpu()) setState({ meta: reply.meta, phase: 'drawn' });
         else {
@@ -114,7 +112,7 @@ export default function FilmView({
       worker.terminate();
       if (src) URL.revokeObjectURL(src);
     };
-  }, [firstStop, url]);
+  }, [url]);
 
   const drawn = state.phase === 'drawn';
   const meta = drawn ? state.meta : null;
@@ -314,12 +312,6 @@ export default function FilmView({
     </div>
   );
 }
-
-/** Where a film first stops: its first slide's end, or its last frame. */
-const firstStopOf = (meta: FilmMeta) =>
-  meta.slides && meta.slides.length > 1
-    ? Math.max(0, (meta.slides[0]?.[1] ?? 0) - 0.001)
-    : Math.max(0, (meta.frames - 1) / meta.fps);
 
 /** A header's [start, end, text] rows as slides or captions. */
 const rows = (list: [number, number, string][] = []): Chapter[] =>

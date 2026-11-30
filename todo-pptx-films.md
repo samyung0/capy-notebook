@@ -136,11 +136,11 @@ film at a time, keys in the show.
 ### 4. Insert film (edit mode)
 - PPTX editor menu: Insert › Manim film, opening the workspace-film picker
   notes use.
-- The picker shows the chosen film in a visible `FilmView`, opened at its
-  first stop (the end of its first slide, or its last frame without slides),
-  since many Manim scenes open on an empty frame (two mock films do). The user
-  can scrub to another frame; Insert captures what the canvas shows. This
-  replaces "first frame" and settles which frame without seek-and-wait
+- The picker shows the chosen film in a visible `FilmView`, opened on its
+  first frame (Epo 2026-11-30, "use first frame, its more likely to have
+  blank last frame then first frame"; it first opened at the first stop). The
+  user can scrub to another frame; Insert captures what the canvas shows. This
+  settles which frame without seek-and-wait
   machinery: an unshown player draws nothing and has no "frame drawn" signal
   after a seek (`drawnPlayer.ts`).
 - Capture: `toDataURL('image/jpeg')` on the shown canvas (the resting poster
@@ -173,11 +173,18 @@ check and copy bytes): a later option, as old films wouldn't have one.
   box is too small for a bar, so there it opens larger over the slide view.
   Edit mode, the Insert picker and the show follow the mock as drawn.
 
+- Epo 2026-11-30, "its fine": the review's open points stay as built. A
+  transparent shape over a film picture doesn't block its click; the
+  edit-mode film is clipped to the deck view, not the slide, so it can cover
+  the ribbon; the picker lists films not shared with members, with no hint;
+  the show's cursor is an arrow, a pointer only over a picture that plays.
+- Epo 2026-11-30, "use first frame": the picker opens the film on its first
+  frame.
+
 ## Pending Epo
 - Only the page's own origin counts; both address forms accepted.
 - Which pictures play (the conditions above).
-- The still: picked in the Insert picker, opened at the first stop, JPEG,
-  long side at most 1920.
+- The still: JPEG, long side at most 1920.
 - Clones: a workspace clone rewrites a note's films to the copies
   (`materialdoc.RewriteFilmFileIDs`), but a cloned deck would still point at
   the original workspace's films, so a class clone's members may see only the

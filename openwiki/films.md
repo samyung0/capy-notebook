@@ -67,8 +67,8 @@ link and reports a click on a linked picture; Capy decides it is a film.
   draw over it, and in Chromium Escape closes the film and leaves the show
   on (Keyboard Lock). The presenter window shows the still.
 - Insert › Manim film (edit mode, `SlideFilmPicker`): the workspace's films,
-  then the one picked in its own player, opened where it first stops (its
-  first slide's end, or its last frame); Insert takes the frame shown as a
+  then the one picked in its own player, opened on its first frame (Epo:
+  a last frame is likelier blank than a first); Insert takes the frame shown as a
   JPEG of at most 1920px with a play circle drawn in (`captureStill`), placed
   linked to `/files/<id>` through the editor's own picture insert (its
   `prepareImage` shrink and refusals). A drawn film needs WebGPU to be shown
