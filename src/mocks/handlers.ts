@@ -3020,11 +3020,11 @@ export const handlers = [
       const material = db.materials.find((item) => item.id === params.id);
       if (!material || roomRefusedReader(material.id))
         return new HttpResponse(null, { status: 404 });
-      await noteTokenHold(material.id);
       const body = (await request.json().catch(() => null)) as {
         access?: string;
         document?: string;
       } | null;
+      await noteTokenHold(material.id, body?.document);
       const keys = body?.document === 'keys';
       const write = material.capabilities.canEdit && body?.access !== 'read';
       if (keys && material.kind !== 'quiz')
