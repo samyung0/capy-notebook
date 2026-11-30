@@ -996,6 +996,9 @@ it('answers a token request in band', async () => {
 
 it('applies remote awareness and sends back only its own re-asserted state', async () => {
   const { document, join, provider, socket } = await joined();
+  // Its presence went with the JOIN; one set while the JOIN is answered goes
+  // at JOINED.
+  socket.take(MessageKind.Awareness);
   provider.awareness.setLocalStateField('user', { name: 'A' });
   socket.deliver(message(join.channel, MessageKind.Joined, Uint8Array.of(1)));
   expect(socket.take(MessageKind.Awareness)).toHaveLength(1);
@@ -1888,6 +1891,134 @@ it('holds joins past the eight the server authenticates at once', async () => {
   expect(new Reader(next[1].payload).varString()).toBe('material:m9:schema:1');
 });
 
+// The join takes one round trip (Epo 2026-11-30): step 1 and presence go
+// right behind the JOIN, which the server queues until JOINED, and nothing
+// goes again at JOINED.
+it('sends its step 1 and presence right behind the JOIN, not again at JOINED', async () => {
+  const document = new Y.Doc();
+  document.getText('t').insert(0, 'kept');
+  const provider = new RoomProvider({
+    document,
+    name: 'material:m1:schema:1',
+    token: async () => token('token-1'),
+    url: `wss://collab.test/${url++}`,
+  });
+  provider.awareness.setLocalStateField('user', { name: 'A' });
+  provider.connect();
+  const socket = FakeSocket.instances.at(-1) as FakeSocket;
+  socket.open();
+  await flush();
+  const [join, step1, presence, ...rest] = socket.sent.splice(0);
+  expect([join.kind, step1.kind, presence.kind]).toEqual([
+    MessageKind.Join,
+    MessageKind.Sync,
+    MessageKind.Awareness,
+  ]);
+  expect(rest).toEqual([]);
+  expect(readSync(step1.payload).kind).toBe(SyncKind.Step1);
+  expect(readSync(step1.payload).body).toEqual(Y.encodeStateVector(document));
+  expect(new Set([step1.channel, presence.channel])).toEqual(
+    new Set([join.channel])
+  );
+  socket.deliver(message(join.channel, MessageKind.Joined, Uint8Array.of(1)));
+  expect(socket.sent).toEqual([]);
+  provider.destroy();
+});
+
+it('holds a JOIN past the eight pending with its step 1 behind it', async () => {
+  const address = `wss://collab.test/${url++}`;
+  const rooms = Array.from(
+    { length: 9 },
+    (_, i) =>
+      new RoomProvider({
+        document: new Y.Doc(),
+        name: `material:m${i}:schema:1`,
+        token: async () => token(`token-${i}`),
+        url: address,
+      })
+  );
+  for (const room of rooms) room.connect();
+  const socket = FakeSocket.instances.at(-1) as FakeSocket;
+  socket.open();
+  await flush();
+  const joins = socket.sent.filter((sent) => sent.kind === MessageKind.Join);
+  expect(joins).toHaveLength(8);
+  // Nothing of the ninth channel's reaches the server ahead of its JOIN.
+  const pending = new Set(joins.map((sent) => sent.channel));
+  expect(socket.sent.every((sent) => pending.has(sent.channel))).toBe(true);
+  socket.sent = [];
+  socket.deliver(
+    message(joins[0].channel, MessageKind.Joined, Uint8Array.of(1))
+  );
+  const [join, step1, ...rest] = socket.sent;
+  expect(join.kind).toBe(MessageKind.Join);
+  expect(new Reader(join.payload).varString()).toBe('material:m8:schema:1');
+  expect(step1).toMatchObject({
+    channel: join.channel,
+    kind: MessageKind.Sync,
+  });
+  expect(readSync(step1.payload).kind).toBe(SyncKind.Step1);
+  // A fresh Awareness holds a state, which goes with the JOIN too.
+  expect(rest.map((sent) => [sent.channel, sent.kind])).toEqual([
+    [join.channel, MessageKind.Awareness],
+  ]);
+  for (const room of rooms) room.destroy();
+});
+
+// A step 1 and presence that went behind the JOIN but were dropped on the
+// way (a timeout, a dropped group) go at JOINED, or the room never syncs.
+it('sends at JOINED the step 1 and presence a timeout dropped behind its JOIN', async () => {
+  vi.useFakeTimers();
+  const address = `wss://collab.test/${url++}`;
+  const provider = new RoomProvider({
+    document: new Y.Doc(),
+    name: 'material:m1:schema:1',
+    token: async () => token('token-1'),
+    url: address,
+  });
+  provider.awareness.setLocalStateField('user', { name: 'A' });
+  // The allowance spent: what the socket sends waits in its outbox.
+  tabAllowance.reserve(9 * 1024 * 1024);
+  provider.connect();
+  const socket = FakeSocket.instances.at(-1) as FakeSocket;
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(socket.sent).toEqual([]);
+  // A timeout (another room's notice) drops the charged frames: the JOIN,
+  // which costs no bytes, goes alone.
+  CollabSocket.for(address).timeOut(1000);
+  await vi.advanceTimersByTimeAsync(0);
+  const [join, ...rest] = socket.sent.splice(0);
+  expect(join.kind).toBe(MessageKind.Join);
+  expect(rest).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1000);
+  socket.deliver(message(join.channel, MessageKind.Joined, Uint8Array.of(1)));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(socket.sent.map(({ kind }) => kind)).toEqual([
+    MessageKind.Sync,
+    MessageKind.Awareness,
+  ]);
+  expect(readSync(socket.sent[0].payload).kind).toBe(SyncKind.Step1);
+  provider.destroy();
+});
+
+// A frame past what a socket may send before its first room joined closes
+// it (PRE_JOIN_MAX_FRAME, socket.rs): such a step 1 waits for JOINED.
+it('sends a step 1 over the pre-join frame cap at JOINED instead', async () => {
+  const document = new Y.Doc();
+  const text = document.getText('t');
+  for (let client = 1; client <= 4000; client++) {
+    document.clientID = client * 7919;
+    text.insert(0, 'x');
+  }
+  const { join, socket } = await joined({ document });
+  expect(socket.take(MessageKind.Sync)).toEqual([]);
+  socket.deliver(message(join.channel, MessageKind.Joined, Uint8Array.of(1)));
+  const [step1] = socket.take(MessageKind.Sync);
+  expect(readSync(step1.payload).kind).toBe(SyncKind.Step1);
+  expect(step1.payload.byteLength).toBeGreaterThan(16 * 1024);
+});
+
 // A JOIN during a timeout is answered with the notice instead of JOINED
 // (Epo 2026-10-19): each such channel keeps its place among the eight and
 // joins again from it when the timeout ends.
@@ -1943,6 +2074,34 @@ it('closes a warmed socket no room joined once its hold and the idle delay pass'
   expect(socket.readyState).toBe(1);
   vi.advanceTimersByTime(1);
   expect(socket.readyState).toBe(3);
+});
+
+// A warm hold lasts until the room it was for attaches, or the open ends.
+it('lets a warm hold go as a room attaches, or at its release', async () => {
+  vi.useFakeTimers();
+  const address = `wss://collab.test/${url++}`;
+  CollabSocket.warm(address);
+  const socket = FakeSocket.instances.at(-1) as FakeSocket;
+  socket.open();
+  const provider = new RoomProvider({
+    document: new Y.Doc(),
+    name: 'material:m1:schema:1',
+    token: async () => token('token-1'),
+    url: address,
+  });
+  provider.connect();
+  await vi.advanceTimersByTimeAsync(0);
+  provider.destroy();
+  // The idle close's 5 s, the hold's 8 s gone.
+  vi.advanceTimersByTime(5000);
+  expect(socket.readyState).toBe(3);
+  const other = `wss://collab.test/${url++}`;
+  const release = CollabSocket.warm(other);
+  const second = FakeSocket.instances.at(-1) as FakeSocket;
+  second.open();
+  release();
+  vi.advanceTimersByTime(5000);
+  expect(second.readyState).toBe(3);
 });
 
 it('speaks the collaboration server’s client protocol', () => {

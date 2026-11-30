@@ -107,8 +107,14 @@ export default function MermaidMaterialEditor({
   const { room, snapshot } = useItemRoom(
     materialId,
     kind,
-    !!actorId && copy.seed !== undefined,
-    { actorId, keep: copy.keep, seed: copy.seed }
+    !!actorId,
+    // Its token and drafts are asked while the copy is read.
+    {
+      actorId,
+      keep: copy.keep,
+      ready: copy.seed !== undefined,
+      seed: copy.seed,
+    }
   );
   const live = useMermaid(room?.doc);
   const [stored] = useState(() => {

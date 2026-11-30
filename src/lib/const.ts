@@ -36,3 +36,7 @@ export const MATERIAL_RENDER_WARNING = {
   contentBytes: 1_500_000,
   nodeCount: 6000,
 } as const;
+
+/** How long a material's room token is reused once asked for: from the
+ * token query's cache, a note's first join and an item room's opening. */
+export const MATERIAL_TOKEN_STALE_MS = 3 * 60 * 1000;

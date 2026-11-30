@@ -50,7 +50,7 @@ export default function WorkspaceCanvas({
 }) {
   const { c } = useSearch({ strict: false }) as WorkspaceOpenSearch;
   const navigate = useNavigate();
-  const { boardKey, current, dialogs, gone, none, picker, retry } =
+  const { board, boardKey, checking, dialogs, gone, none, picker, retry } =
     useCanvasPicker({
       c,
       firstTitle: props.workspaceName,
@@ -65,11 +65,12 @@ export default function WorkspaceCanvas({
   return (
     // The board's ☰ is the picker's height (32px).
     <div className="relative h-full [--capy-board-menu-size:32px]">
-      {current && (
+      {board && (
         <CanvasBoard
           {...props}
-          gone={() => gone(current.id)}
-          id={current.id}
+          checking={checking}
+          gone={() => gone(board)}
+          id={board}
           key={boardKey}
           onRetry={retry}
         />
@@ -77,7 +78,7 @@ export default function WorkspaceCanvas({
       {none && (
         <p className="t-body m-6 pt-14 text-fg-muted">{m.canvas_none()}</p>
       )}
-      {!(current || none) && <CanvasOpening />}
+      {!(board || none) && <CanvasOpening />}
       {picker && (
         // The row stops 8px short of the board's status and ☰ at the top right
         // (--capy-board-chrome, useCanvasBoard): a phone's picker fills it, a
@@ -101,6 +102,7 @@ export default function WorkspaceCanvas({
 /** One canvas's drawing board (`useCanvasBoard`), with the workspace's quizzes
  * and sets for its cards. */
 function CanvasBoard({
+  checking,
   gone,
   id,
   onRetry,
@@ -109,7 +111,12 @@ function CanvasBoard({
   openMaterialId,
   workspaceId,
   workspaceName,
-}: BoardProps & { gone: () => boolean; id: string; onRetry: () => void }) {
+}: BoardProps & {
+  checking: boolean;
+  gone: () => boolean;
+  id: string;
+  onRetry: () => void;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const { open } = useSearch({ strict: false }) as WorkspaceOpenSearch;
   const navigate = useNavigate();
@@ -169,6 +176,7 @@ function CanvasBoard({
   });
   const { openPlane, planeEditor } = usePlaneEditor();
   const state = useCanvasBoard(container, id, {
+    checking,
     gone,
     link,
     onBoard,

@@ -401,6 +401,7 @@ export function QuizEditor({
   target,
   topicId,
   workspaceId,
+  writer,
 }: {
   /** Its rooms turned read-only (a demotion, a frozen account): the page
    * reads it under its strip, as a set's or a diagram's editor reports it. */
@@ -427,8 +428,10 @@ export function QuizEditor({
   /** The room's other editors, for the header's avatar group. */
   onPresenceChange?: (connections: PresenceConnection[] | null) => void;
   onStatusChange?: (status: NoteEditorStatus | null) => void;
+  /** The page's read says this person may edit it (`useQuizRooms`). */
+  writer?: boolean;
 }) {
-  const rooms = useQuizRooms(quizId, { copy, edit: true });
+  const rooms = useQuizRooms(quizId, { copy, edit: true, writer });
   const pick = useQuizPick(target);
   const questions = useQuizQuestions(rooms.content?.doc, rooms.keys?.doc);
   // Optional: without topics (loading or failed) the Topic field hides.

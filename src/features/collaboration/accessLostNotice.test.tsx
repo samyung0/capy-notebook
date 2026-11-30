@@ -29,6 +29,11 @@ vi.mock('./roomProvider', () => ({
     sendStateless() {}
   },
 }));
+// No socket: the provider is recorded.
+vi.mock('./warmSocket', () => ({
+  warmSocket: () => () => undefined,
+  warmTabSocket: () => () => undefined,
+}));
 // The next token requests' refusals; a reader's token otherwise.
 const refusals: Error[] = [];
 vi.mock('@/api/hooks', () => ({

@@ -34,10 +34,12 @@ import { useOpenLink } from '@/lib/openLink';
  * workspace, and a card opens in a dialog (Epo 2026-11-13, mock
  * DnhMYffHEjdxiUansbBDde A + W1). */
 function OwnCanvas({
+  checking,
   gone,
   id,
   onRetry,
 }: {
+  checking: boolean;
   gone: () => boolean;
   id: string;
   onRetry: () => void;
@@ -106,6 +108,7 @@ function OwnCanvas({
   });
   const { openPlane, planeEditor } = usePlaneEditor();
   const state = useCanvasBoard(container, id, {
+    checking,
     gone,
     link,
     onBoard,
@@ -139,7 +142,7 @@ function OwnCanvas({
 export default function CanvasPage() {
   const { c } = useSearch({ from: '/auth-shell/canvas' });
   const navigate = useNavigate();
-  const { boardKey, current, dialogs, gone, none, picker, retry } =
+  const { board, boardKey, checking, dialogs, gone, none, picker, retry } =
     useCanvasPicker({
       c,
       firstTitle: m.canvas_first_title(),
@@ -163,10 +166,11 @@ export default function CanvasPage() {
         className="relative min-h-0 flex-1 [--capy-board-menu-size:32px]"
         data-canvas-board
       >
-        {current && (
+        {board && (
           <OwnCanvas
-            gone={() => gone(current.id)}
-            id={current.id}
+            checking={checking}
+            gone={() => gone(board)}
+            id={board}
             key={boardKey}
             onRetry={retry}
           />
@@ -174,7 +178,7 @@ export default function CanvasPage() {
         {none && (
           <p className="t-body m-6 pt-14 text-fg-muted">{m.canvas_none()}</p>
         )}
-        {!(current || none) && <CanvasOpening />}
+        {!(board || none) && <CanvasOpening />}
         {picker && (
           // The row stops 8px short of the board's status and ☰ at the top
           // right (--capy-board-chrome, useCanvasBoard): a phone's picker fills

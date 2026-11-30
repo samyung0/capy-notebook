@@ -34,7 +34,7 @@ import {
   track,
   trackItemCloned,
 } from '@/lib/analytics';
-import { NOTIFICATION_PAGE_SIZE } from '@/lib/const';
+import { MATERIAL_TOKEN_STALE_MS, NOTIFICATION_PAGE_SIZE } from '@/lib/const';
 import { dropOpen, type OpenKey, takeOpen } from '@/lib/sentOpens';
 import { holdsNoteCopy } from '@/lib/sourceCache';
 import {
@@ -3172,7 +3172,7 @@ export const materialTokenQuery = (materialId: string) =>
     meta: queryMeta({ errorBoundary: false }),
     queryFn: () => getMaterialCollaborationToken(materialId),
     queryKey: ['material', materialId, 'collaboration-token'],
-    staleTime: 3 * 60 * 1000,
+    staleTime: MATERIAL_TOKEN_STALE_MS,
   });
 
 export function useMaterialCollaborationToken(

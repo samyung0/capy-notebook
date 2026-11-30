@@ -675,6 +675,17 @@ frame 2.95 s (5.0 s); the bench now opens three times at 4x and waits for the
 machine's load under `PERF_CAP_MAX_LOAD`:
 [report](../bench/editor/reports/2026-11-18-board-open-fixes.md).
 
+A first canvas open (Epo 2026-11-30) no longer waits for the board chunk: the
+canvas pages load it apart, its room joining meanwhile in one round trip, and the
+signed-in shell prefetches it once idle
+([plate-editor](frontend/plate-editor.md#opening-an-item), the Canvas page). The
+figures above for an open through the room predate that. On UAT from the Mac
+before the change, an in-app first open of an empty canvas took 6.4 s, of which
+the chunk's download was 2.4 s and the server a few milliseconds; the estimate
+after it is about 2.7-3 s, or about 1.5 s with the chunk prefetched, not yet
+measured. No bench times this open; MSW and the benches' builds prefetch
+nothing.
+
 ## Formula parity audit (`pnpm bench:formula`)
 
 [`bench/editor/scripts/formula-parity.audit.ts`](../bench/editor/scripts/formula-parity.audit.ts)

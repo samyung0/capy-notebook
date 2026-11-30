@@ -81,6 +81,7 @@ import {
   createPresenceStore,
   type PresenceConnection,
 } from '@/features/collaboration/presence';
+import { warmSocket, warmTabSocket } from '@/features/collaboration/warmSocket';
 import {
   FileError,
   FileLoading,
@@ -725,10 +726,24 @@ function MaterialContentBody({
     if (!opensNote) return;
     const token = materialTokenQuery(materialId);
     noteOpen.current = true;
-    void queryClient.prefetchQuery(token);
+    // The tab's socket opens beside the token, or as it answers (its URL),
+    // while the editor's code loads (Epo 2026-11-30); the hold gives way
+    // as the note's room attaches, or goes with the page.
+    let release = warmTabSocket();
+    let live = true;
+    queryClient.fetchQuery(token).then(
+      ({ url }) => {
+        if (!live) return;
+        release();
+        release = warmSocket(url);
+      },
+      () => undefined
+    );
     // A read token nothing took goes with the note: an editor mounted later, this
     // person raised meanwhile, would start from it.
     return () => {
+      live = false;
+      release();
       noteOpen.current = false;
       const drop = () => {
         if (
@@ -1001,6 +1016,7 @@ function MaterialContentBody({
         title={material.title}
         topicId={material.topicId}
         workspaceId={material.workspaceId}
+        writer={material.capabilities.canEditContent}
       />
     );
   }

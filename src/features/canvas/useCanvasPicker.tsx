@@ -55,6 +55,11 @@ function newTitle(taken: string[]) {
  * person's Trash, which opens read-only from there as a trashed note does,
  * with no Rename, sharing or Delete; Restore brings it back into the list.
  *
+ * With no canvas on the page yet, the URL's `c` asks for its room's token
+ * and loads the board's code at once (`board`, Epo 2026-11-30) while the
+ * list, then the Trash, is checked for it (`checking`); its room starts and
+ * its board mounts once found, so one they do not hold never joins or shows.
+ *
  * A canvas shared or taken back raises the workspace's tree event (0189),
  * which reads the list again, as do the picker opening and the person's own
  * change. Sharing asks first, as a file's switch does (Epo 2026-11-16);
@@ -152,6 +157,16 @@ export function useCanvasPicker({
     (unlisted || (asksTrash && (askingTrash || !!deletedItemOf(trashError))));
   const current = listed ?? fromTrash ?? (stays ? shown.current : undefined);
   const trashed = !!fromTrash && current === fromTrash;
+  // The link's canvas is still being looked for: the list loading, its next
+  // pages, the Trash, or the list read again for a restored one.
+  const checking =
+    !!wanted &&
+    !current &&
+    (!own ||
+      unlisted ||
+      (asksTrash &&
+        (askingTrash || (!!restored && (relisted !== restored || listing)))));
+  const board = current?.id ?? (checking ? wanted : undefined);
   if (current) shown.current = current;
   // The canvas on screen, watched past its board's unmount. Taken back or its
   // workspace left, a list read again (its tree event) drops it before its
@@ -348,9 +363,15 @@ export function useCanvasPicker({
     </>
   );
   return {
+    /** The canvas whose board shows: the one shown, or the URL's while it is
+     * being looked for. */
+    board,
     /** The board's key: the canvas, each Retry after it failed to open, and
      * whether it is in the Trash (Restore opens it live). */
-    boardKey: current && `${current.id}:${attempt}${trashed ? ':trash' : ''}`,
+    boardKey: board && `${board}:${attempt}${trashed ? ':trash' : ''}`,
+    /** The board shows the URL's canvas before the list found it: a refusal
+     * or a failed read is no news yet. */
+    checking,
     current,
     dialogs,
     /** The canvas shown is being deleted. */

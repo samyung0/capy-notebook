@@ -93,23 +93,30 @@ export function useQuizRooms(
     enabled = true,
     inside,
     wake,
+    writer = false,
   }: {
     /** The page's device copy of the content room; it reads the keys' itself. */
     copy?: RoomCopy;
     edit: boolean;
     enabled?: boolean;
+    /** The page's read says this person may edit the quiz (its
+     * capabilities): the keys' token is asked beside the content's (Epo
+     * 2026-11-30), the keys room still starting on the content room's
+     * answer. */
+    writer?: boolean;
   } & InNote
 ): QuizRooms {
   const { data: me } = useMe();
   const actorId = edit ? (me?.id ?? null) : null;
   const keysSeed = useRoomSeed(copy ? (quizId ?? '') : '', actorId, 'keys');
-  // A page's rooms wait for its copy's read, a few milliseconds.
-  const contentEnabled =
-    enabled && (!edit || !!actorId) && (!copy || copy.seed !== undefined);
+  // A page's rooms wait for its copy's read, a few milliseconds, their
+  // tokens asked meanwhile.
+  const contentEnabled = enabled && (!edit || !!actorId);
   const content = useItemRoom(quizId, 'quiz', contentEnabled, {
     actorId,
     inside,
     keep: copy?.keep,
+    ready: !copy || copy.seed !== undefined,
     seed: copy?.seed,
     wake,
   });
@@ -120,18 +127,23 @@ export function useQuizRooms(
   else if (content.snapshot.access === 'read') wrote.current = false;
   // A deleted quiz's keys show their unsent edits beside its content's (Q39).
   const deleted = content.snapshot.deleted;
-  const wantKeys =
+  const keysFor =
     contentEnabled &&
     edit &&
     (content.snapshot.access === 'write' ||
       (content.snapshot.access === null && wrote.current) ||
-      deleted) &&
-    (!copy || keysSeed !== undefined);
-  const keys = useItemRoom(quizId, 'quiz', wantKeys, {
+      deleted);
+  const wantKeys = keysFor && (!copy || keysSeed !== undefined);
+  // Its token goes with the content's while that has not answered, when the
+  // page says this person may edit; a read answer drops it unused.
+  const keysAhead =
+    contentEnabled && edit && writer && content.snapshot.access === null;
+  const keys = useItemRoom(quizId, 'quiz', keysFor || keysAhead, {
     actorId,
     document: 'keys',
     inside,
     keep: copy?.keep,
+    ready: wantKeys,
     seed: copy ? keysSeed : undefined,
     wake,
   });
