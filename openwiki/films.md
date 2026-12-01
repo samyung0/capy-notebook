@@ -119,14 +119,16 @@ slides are listed beside the film when the player is 860 px or wider
 instead. Space or k plays and pauses; the arrows step slides, or 5 s.
 Clicking the film plays or pauses. Below 520 px the bar tightens. Bar buttons
 are borderless with a hover fill (Epo's sign-off against the bordered-button
-rule, for the film bar only); full screen is the filled one, its icon a size
-smaller than the others, and Next is an arrow without its word (Epo 2026-11-30,
-2026-12-01). A slide with nothing to narrate can be one frame (`self.add(…)`,
+rule, for the film bar only); full screen sits at the far right, its icon a
+size smaller than the others, and Next is an arrow without its word (Epo
+2026-11-30, 2026-12-01). The ⋮ menu's theme choice reads Dark and Light (the
+engine's film colours and its Paper theme). A slide with nothing to narrate can be one frame (`self.add(…)`,
 then `self.wait(1 / config.frame_rate)`): it opens on that frame with its
 sliders, no fade in, since the page counts a slide within 0.1 s of its end as
 stopped there (`AT_END`, half the slide for one shorter than 0.2 s, so Next and
 play from a short slide's start still play it); the Live fractals mock is four
-such slides.
+such slides. A slide shorter than 0.2 s hides its progress line (invisible,
+keeping its room), since there is nothing to seek.
 
 Slides and captions come from the header, for both forms. Captions are off
 until ⋮ › Captions turns them on; the page draws them over the film. A drawn

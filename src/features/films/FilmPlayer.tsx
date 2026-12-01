@@ -73,7 +73,7 @@ const atEndOf = (t: number, start: number, end: number) =>
  * A film with Capy's controls under it (option D of the film controls mock,
  * Epo 2026-11-28): a thin progress line with a knob, play, speed and ⋮ on
  * the left; with slides (the scene's sections), the slide count, back and
- * Next on the right, then the dark full screen button at the far right (Epo
+ * Next on the right, then full screen at the far right (Epo
  * 2026-12-01), the film stopping at each slide's end, and the
  * slides listed beside the film when there's room. The same for a drawn film
  * and a video film. On a drawn film, the objects its author tagged pulse
@@ -256,6 +256,10 @@ export function FilmPlayer({
       ? (time - slide.start) / Math.max(1e-6, slide.end - slide.start)
       : time / Math.max(1e-6, duration);
 
+  // a slide of a frame or two (a picture with sliders) has nothing to seek:
+  // its line is hidden, keeping its room
+  const still = steps && !!slide && slide.end - slide.start < 2 * AT_END;
+
   const more: MenuItem[] = [
     ...(captions.length > 0
       ? [
@@ -274,16 +278,17 @@ export function FilmPlayer({
           {
             checked: !drawn.theme,
             heading: m.film_theme(),
-            label: m.film_theme_film(),
+            label: m.film_theme_dark(),
             onClick: () => {
               drawn.theme = false;
               refresh();
             },
-            separated: true,
+            // a line only under the captions switch, never atop the menu
+            separated: captions.length > 0,
           },
           {
             checked: drawn.theme,
-            label: m.film_theme_paper(),
+            label: m.film_theme_light(),
             onClick: () => {
               drawn.theme = true;
               refresh();
@@ -342,7 +347,10 @@ export function FilmPlayer({
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={Math.round(Math.min(1, Math.max(0, x)) * 100)}
-        className="group relative z-1 -mt-1.5 -mb-3 h-7 cursor-pointer touch-none"
+        className={cn(
+          'group relative z-1 -mt-1.5 -mb-3 h-7 cursor-pointer touch-none',
+          still && 'invisible'
+        )}
         onPointerCancel={() => {
           seeking.current = null;
           refresh();
@@ -534,18 +542,18 @@ export function FilmPlayer({
             {clock(time)} / {clock(duration)}
           </span>
         )}
-        {/* far right, the bar's one filled button (Epo 2026-12-01) */}
+        {/* far right (Epo 2026-12-01) */}
         <IconButton
           className={cn(
-            'ml-1 size-9 p-0 [&>svg]:size-4.75',
+            'size-9 p-0 [&>svg]:size-4.75',
             narrow && 'size-8.5',
-            overlay &&
-              'size-7 bg-white text-black hover:bg-white/88 [&>svg]:size-4'
+            overlay && 'size-7 [&>svg]:size-4',
+            onFilm
           )}
           icon={full ? 'minimize' : 'maximize'}
           label={full ? m.film_exit_full_screen() : m.film_full_screen()}
           onClick={fullScreen}
-          variant="dark"
+          variant="ghost-hover"
         />
       </div>
       {task && (
