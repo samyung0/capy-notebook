@@ -237,6 +237,11 @@ func TestUnknownWritesNameTheirAimAndLargeResultsTrim(t *testing.T) {
 		*st.writes[0].unknown != want {
 		t.Fatalf("unknown pipeline write = %s, activity %+v", resultText(res), st.writes)
 	}
+	// It began aimed from its arguments, so a call the service never
+	// answers names its target too.
+	if begun := (store.MCPWrite{WorkspaceID: "ws_1", Item: want.Item}); st.writes[0].aim != begun {
+		t.Fatalf("pipeline write began aimed at %+v, want %+v", st.writes[0].aim, begun)
+	}
 
 	res = callTool(t, session, "save_topic", map[string]any{"workspace_id": "ws_1", "name": "Cells"})
 	if w := st.writes[1]; !res.IsError || w.aim != (store.MCPWrite{WorkspaceID: "ws_1"}) || w.unknown == nil || w.settled != nil {

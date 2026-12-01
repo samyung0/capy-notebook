@@ -577,8 +577,11 @@ reads and writes in one table:
   name and the workspace and item come from its arguments (`aimed`: the item
   where it is now, the workspace a file moves into, a copy's destination with
   its source item), kept only when the user is a member of that workspace. A
-  pipeline write begins with no aim; `/tools/call`'s `write_unknown` answer
-  names it (`wrote`). Once a route it ran succeeded the handler names what
+  pipeline write begins aimed from its `id`, `quiz_id` or `set_id` (the item
+  where it is now), else its `workspace_id` (`pipelineAim`), so a call the
+  retrieval service never answers still names its target; `/tools/call`'s
+  `write_unknown` answer names it more exactly (`wrote`). An aim's item id
+  longer than any id (200 characters) is dropped, not stored. Once a route it ran succeeded the handler names what
   changed (`call.wrote`: an operation such as `create_topic`, `trash` or
   `upload`, the workspace, and the item it named or made, `item_kind` file,
   material, topic, workspace or asset) and the row settles `succeeded`

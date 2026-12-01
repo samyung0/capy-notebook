@@ -166,6 +166,21 @@ type aimed interface {
 	aim(ctx context.Context, s Store) store.MCPWrite
 }
 
+// pipelineAim is a pipeline write's aim from its arguments, so a call the
+// retrieval service never answers still names its target: the note, quiz or
+// set it edits, else the workspace it creates in.
+func pipelineAim(ctx context.Context, s Store, args map[string]any) store.MCPWrite {
+	for _, key := range []string{"id", "quiz_id", "set_id"} {
+		if id, _ := args[key].(string); id != "" {
+			return aimAt(ctx, s, store.MCPItem{Kind: store.MCPItemMaterial, ID: id})
+		}
+	}
+	if workspace, _ := args["workspace_id"].(string); workspace != "" && workspace != "none" {
+		return store.MCPWrite{WorkspaceID: workspace}
+	}
+	return store.MCPWrite{}
+}
+
 // bind registers a handler under its catalog entry: the entry's name,
 // description, input schema and annotations, an output schema inferred from
 // Out, and around the handler the result budget, the read log and the
@@ -194,8 +209,11 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			c.clientID, _ = info.Extra["client_id"].(string)
 			start := time.Now()
 			if !entry.ReadOnly {
-				if a, ok := any(in).(aimed); ok {
+				switch a := any(in).(type) {
+				case aimed:
 					c.aim = a.aim(ctx, t.store)
+				case map[string]any:
+					c.aim = pipelineAim(ctx, t.store, a)
 				}
 				// A write that cannot be recorded does not run (D18, D21).
 				row, err := t.store.BeginMCPWrite(ctx, c.ref(), c.aim)

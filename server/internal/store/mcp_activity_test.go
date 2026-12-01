@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -191,5 +192,30 @@ func TestMCPActivity(t *testing.T) {
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM agent_operations WHERE actor_user_id=$1`, user).Scan(&receipts); err != nil ||
 		receipts != 1 {
 		t.Fatalf("receipts after the prune = %d, %v", receipts, err)
+	}
+}
+
+// An aim's item id comes from the call's arguments: one longer than any item
+// id begins the row naming no item instead of failing it (review R1).
+func TestMCPWriteAimWithOverlongID(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	user := newBlobTestUser(t, s, "u_mcp_overlong")
+	conn, err := s.AdmitMCPConnection(ctx, user, "client_dcr_overlong", []string{"capy:write"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := MCPCallRef{UserID: user, ConnectionID: conn, CallID: "mcall_000000000000000000000001", Tool: "trash_item"}
+	long := MCPItem{Kind: MCPItemMaterial, ID: strings.Repeat("m", mcpItemIDMax+1)}
+	row, err := s.BeginMCPWrite(ctx, ref, MCPWrite{Item: long})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LeaveMCPWriteUnknown(ctx, row, MCPWrite{WorkspaceID: "ws_x", Item: long}); err != nil {
+		t.Fatal(err)
+	}
+	var itemID *string
+	if err := s.pool.QueryRow(ctx, `SELECT item_id FROM mcp_activity WHERE id=$1`, row).Scan(&itemID); err != nil || itemID != nil {
+		t.Fatalf("item_id = %v, %v; want none", itemID, err)
 	}
 }

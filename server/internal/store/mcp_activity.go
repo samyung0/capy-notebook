@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // MCPLogDays is how long MCP activity is kept: the workspace read log, the
@@ -61,6 +62,19 @@ type MCPWrite struct {
 	Item        MCPItem
 }
 
+// mcpItemIDMax is the longest item id an activity row holds (its CHECK).
+const mcpItemIDMax = 200
+
+// stored is the write as a row can hold it: an aim's item comes from the
+// call's arguments, so an id no item can have names no item rather than
+// failing the row.
+func (w MCPWrite) stored() MCPWrite {
+	if utf8.RuneCountInString(w.Item.ID) > mcpItemIDMax {
+		w.Item = MCPItem{}
+	}
+	return w
+}
+
 // RecordMCPReads writes one row per workspace a read touched. A workspace
 // deleted since the read takes no row.
 func (s *Store) RecordMCPReads(ctx context.Context, call MCPCallRef, reads []MCPRead) error {
@@ -103,6 +117,7 @@ func mcpAimSQL(workspace, user string) string {
 // name when empty), its workspace and its item, so a write whose outcome
 // stays unknown still names them. It returns the row's id.
 func (s *Store) BeginMCPWrite(ctx context.Context, call MCPCallRef, aim MCPWrite) (int64, error) {
+	aim = aim.stored()
 	var id int64
 	err := s.pool.QueryRow(ctx, `INSERT INTO mcp_activity
 			(kind, user_id, connection_id, call_id, tool, operation, outcome, workspace_id, item_kind, item_id)
@@ -130,6 +145,7 @@ func (s *Store) SettleMCPWrite(ctx context.Context, id int64, w MCPWrite) error 
 // the retrieval service names in its failure); otherwise the row keeps the
 // aim it began with.
 func (s *Store) LeaveMCPWriteUnknown(ctx context.Context, id int64, aim MCPWrite) error {
+	aim = aim.stored()
 	_, err := s.pool.Exec(ctx, `UPDATE mcp_activity a SET outcome='unknown',
 			workspace_id=CASE WHEN $2='' THEN a.workspace_id ELSE `+mcpAimSQL("$2", "a.user_id")+` END,
 			item_kind=COALESCE(NULLIF($3, ''), a.item_kind), item_id=CASE WHEN $3='' THEN a.item_id ELSE $4 END
