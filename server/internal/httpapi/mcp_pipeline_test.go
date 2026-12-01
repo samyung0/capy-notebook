@@ -268,6 +268,50 @@ func TestMCPPipelineHeavyClass(t *testing.T) {
 	}
 }
 
+// Review finding 1: the class charge follows the call the SDK runs. A
+// batch is refused before anything runs or is charged; keys differing only
+// in case ("Method", "Name"), which encoding/json would read, leave the call
+// the SDK runs (view_pages) charged as heavy; and N heavy calls take N heavy
+// tokens, the next one rate_limited.
+func TestMCPChargesTheCallTheSDKRuns(t *testing.T) {
+	f, retrieval := newMCPPipelineFixture(t, func(c *Config) {
+		c.RateLimit.MCPHeavy = ratelimit.Rule{Limit: 3, Window: time.Hour}
+	})
+	token := f.mcpToken(t, f.user)
+	viewPages := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"view_pages",` +
+		`"arguments":{"file_id":"` + f.shown.ID + `","pages":[1]}}}`
+	post := func(body string) *httptest.ResponseRecorder {
+		return f.send(mcpTestHost, http.MethodPost, "/mcp", token, body, nil)
+	}
+	viewed := func() int {
+		retrieval.mu.Lock()
+		defer retrieval.mu.Unlock()
+		n := 0
+		for _, body := range retrieval.bodies {
+			if body.Tool == "view_pages" {
+				n++
+			}
+		}
+		return n
+	}
+
+	if rec := post("[" + viewPages + "," + viewPages + "]"); rec.Code != http.StatusBadRequest ||
+		responseCode(rec) != "batch_not_supported" || viewed() != 0 {
+		t.Fatalf("batch = %d %s, %d view_pages run", rec.Code, rec.Body, viewed())
+	}
+	crafted := `{"jsonrpc":"2.0","id":1,"method":"tools/call","Method":"ping","params":{"name":"view_pages",` +
+		`"Name":"list_files","arguments":{"file_id":"` + f.shown.ID + `","pages":[1]}}}`
+	for i, body := range []string{crafted, viewPages, viewPages} {
+		if rec := post(body); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"isError":true`) {
+			t.Fatalf("heavy call %d = %d %s", i+1, rec.Code, rec.Body)
+		}
+	}
+	rec := post(viewPages)
+	if !strings.Contains(rec.Body.String(), `\"code\":\"rate_limited\"`) || viewed() != 3 {
+		t.Fatalf("fourth heavy call = %d %s, %d view_pages run", rec.Code, rec.Body, viewed())
+	}
+}
+
 // §5 row 4: fetch reads a note's Plate JSON, its comment threads and a PDF's
 // own marks through the app's routes as the user: comments for the note's
 // owner and editors only, a quiz's Plate JSON without keys for anyone, and

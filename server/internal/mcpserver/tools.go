@@ -125,8 +125,8 @@ type handler[In, Out any] func(ctx context.Context, c *call, in In) (Out, error)
 
 // bind registers a handler under its catalog entry: the entry's name,
 // description, input schema and annotations, an output schema inferred from
-// Out, and around the handler the rate refusal, the result budget, the read
-// log and the telemetry every call shares.
+// Out, and around the handler the result budget, the read log and the
+// telemetry every call shares (perCall answers rate refusals before it).
 func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) func(*mcp.Server) {
 	return func(entry agenttools.MCPEntry) func(*mcp.Server) {
 		tool := &mcp.Tool{
@@ -146,10 +146,6 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			c.connectionID, _ = info.Extra["connection_id"].(string)
 			c.clientID, _ = info.Extra["client_id"].(string)
 			start := time.Now()
-			if retry := limitedFrom(ctx); retry > 0 {
-				report(ctx, c, start, outcomeLimited, nil)
-				return rateLimited(retry), zero, nil
-			}
 			out, err := h(ctx, c, in)
 			if err == nil {
 				err = fits(out)

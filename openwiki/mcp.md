@@ -23,8 +23,9 @@ The Go gateway serves MCP from `server/internal/mcpserver`, wired in
 client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   mcpserver.Gate: MCP host → MCP handler (/healthz → app router); other hosts → app router (MCP paths 404)
   MCP handler (own chain: trace, access log, recovery, Sentry):
-    POST /mcp: Origin check → signing keys held → bearer token → method and tool read
-               → account → connection → user:base → tool scope → mcp class → go-sdk (stateless)
+    POST /mcp: Origin check → signing keys held → bearer token → one message (no batch)
+               → account → connection → user:base → go-sdk (stateless)
+               → per call, as the SDK parsed it: tool scope → mcp class → tool
     GET /dl/{token}: signature and expiry → connection → account → 302 to a fresh presigned URL
     GET /.well-known/oauth-protected-resource[/mcp]: RFC 9728 metadata
   Go tool → in-process request through the app router as the user
@@ -50,7 +51,10 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   included) takes one request from the user's general allowance, `user:base`,
   which the app shares (300 a minute, §7; `ratelimit.Limiter.TakeBase`),
   after the account and connection checks, so a revoked client's refused
-  calls spend none of it. Over it a `tools/call` gets a `rate_limited` tool
+  calls spend none of it. A POST holds one message: a JSON-RPC batch (a JSON
+  array, which 2026-07-28 removed and the SDK still serves to older
+  revisions) is refused with 400 `batch_not_supported` before anything is
+  charged or run. Over it a `tools/call` gets a `rate_limited` tool
   result (Rate classes, below) and any other message HTTP 429 `rate_limited`
   with `Retry-After`; while Redis cannot count, the message passes, as the
   app's base bucket does. A tool's in-process requests carry
@@ -286,7 +290,11 @@ the token segment (`obs.LogPath`).
 
 On top of the general allowance each `tools/call` takes its tool's `mcp`
 class bucket per user (§7, D11; `ratelimit.Limiter.TakeMCP`, keys
-`mcp-<class>:user:<id>`): read 600 an hour (burst 60), write 300 an hour
+`mcp-<class>:user:<id>`), charged by a receiving middleware on each go-sdk
+server (`perCall`) from the call as the SDK parsed it, so the tool charged is
+the tool run, whatever the body's other keys say. The scope check (§2's 403)
+sits in the same middleware; both HTTP answers replace the SDK's response
+(`httpAnswer`). The classes: read 600 an hour (burst 60), write 300 an hour
 (burst 30), heavy 60 an hour (burst 10). A read-only tool is a read, any
 other a write, and the catalog's `heavy` makes it heavy. A call over its
 class, or over the general allowance, gets an `isError` result whose text is

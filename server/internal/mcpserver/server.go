@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
@@ -67,9 +69,10 @@ type Options struct {
 
 // New serves an MCP host: POST /mcp, GET /dl/{token} and the protected
 // resource metadata, and 404 for every other path. The chain is its own: the
-// Origin check, the token check, then the account and connection checks and
-// the rate buckets, never the session middleware or the global limiter
-// (todo-mcp.md §1).
+// Origin check, the token check, one message per POST, the account and
+// connection checks and the general allowance, then in the SDK each call's
+// scope and mcp class (perCall); never the session middleware or the global
+// limiter (todo-mcp.md §1).
 func New(opts Options) http.Handler {
 	if len(opts.Config.LinkSecret) == 0 {
 		panic("mcpserver: Config.LinkSecret signs download links and is unset")
@@ -92,6 +95,7 @@ func New(opts Options) http.Handler {
 	for _, read := range []bool{false, true} {
 		for _, write := range []bool{false, true} {
 			s := newServer()
+			s.AddReceivingMiddleware(perCall(opts.Config.metadataURL(), opts.Limiter, catalog))
 			for _, tool := range catalog {
 				if (!slices.Contains(tool.scopes, ScopeRead) || read) && (!slices.Contains(tool.scopes, ScopeWrite) || write) {
 					tool.add(s)
@@ -110,9 +114,7 @@ func New(opts Options) http.Handler {
 		mcpauth.RequireBearerToken(tokens.Verify, &mcpauth.RequireBearerTokenOptions{
 			ResourceMetadataURL: opts.Config.metadataURL(),
 			ClockSkew:           clockSkew,
-		})(peek(admit(opts.Store, opts.Limiter,
-			requireToolScope(opts.Config.metadataURL(), catalog,
-				chargeClass(opts.Limiter, catalog, streamable))))),
+		})(oneMessage(admit(opts.Store, opts.Limiter, answering(streamable)))),
 	)))
 	mux.Handle("/dl/", &downloads{links: links, store: opts.Store, tools: t})
 	metadata := mcpauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
@@ -131,44 +133,44 @@ func newServer() *mcp.Server {
 	return mcp.NewServer(&mcp.Implementation{Name: "capy-notebook", Title: "Capy Notebook", Version: "0.1.0"}, nil)
 }
 
-// message is the JSON-RPC method of an MCP POST and, for tools/call, the
-// tool's name, which the chain reads before the SDK does.
-type message struct {
-	method string
-	tool   string
+// methodKey carries the method of a POST's one message, as the SDK decodes
+// it, to admit.
+type methodKey struct{}
+
+func methodFrom(ctx context.Context) string {
+	method, _ := ctx.Value(methodKey{}).(string)
+	return method
 }
 
-type messageKey struct{}
-
-func messageFrom(ctx context.Context) message {
-	msg, _ := ctx.Value(messageKey{}).(message)
-	return msg
-}
-
-func (m message) toolCall() bool { return m.method == "tools/call" }
-
-// peek reads the message's method and tool name, leaving the body intact for
-// the SDK.
-func peek(next http.Handler) http.Handler {
+// oneMessage refuses a JSON-RPC batch: 2026-07-28 has none, and the SDK
+// still serves one to an older revision, which would run every call in it
+// for one general-allowance charge. So each POST is one message, charged
+// once (§7). It reads that message's method with the SDK's own decoder
+// (jsonrpc.DecodeMessage, what the SDK runs a single message through), for
+// admit's choice between HTTP 429 and a tool's rate_limited result.
+func oneMessage(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var msg message
+		var method string
 		if r.Method == http.MethodPost {
 			body, err := io.ReadAll(io.LimitReader(r.Body, mcp.DefaultMaxRequestBodyBytes))
 			r.Body = struct {
 				io.Reader
 				io.Closer
 			}{io.MultiReader(bytes.NewReader(body), r.Body), r.Body}
-			var raw struct {
-				Method string `json:"method"`
-				Params struct {
-					Name string `json:"name"`
-				} `json:"params"`
+			if trimmed := bytes.TrimLeft(body, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+				writeJSON(w, http.StatusBadRequest, "batch_not_supported",
+					"JSON-RPC batches are not supported: send one message per request.")
+				return
 			}
-			if err == nil && json.Unmarshal(body, &raw) == nil {
-				msg = message{method: raw.Method, tool: raw.Params.Name}
+			if err == nil {
+				if msg, err := jsonrpc.DecodeMessage(body); err == nil {
+					if req, ok := msg.(*jsonrpc.Request); ok {
+						method = req.Method
+					}
+				}
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), messageKey{}, msg)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), methodKey{}, method)))
 	})
 }
 
@@ -192,7 +194,7 @@ func limitedFrom(ctx context.Context) time.Duration {
 // tools. The charge comes after the connection check: Clerk keeps refreshing
 // a revoked client's tokens, and its refused calls must not spend the
 // allowance the user's own app requests need. Over the allowance a tools/call
-// goes on to its tool, which answers rate_limited; any other message gets
+// goes on to perCall, which answers rate_limited; any other message gets
 // HTTP 429, having no tool result to carry it.
 func admit(st Store, limiter *ratelimit.Limiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +219,7 @@ func admit(st Store, limiter *ratelimit.Limiter, next http.Handler) http.Handler
 			return
 		}
 		if retry := limiter.TakeBase(ctx, info.UserID); retry > 0 {
-			if !messageFrom(ctx).toolCall() {
+			if methodFrom(ctx) != "tools/call" {
 				writeRetry(w, retry, "rate_limited", "too many requests")
 				return
 			}
@@ -246,54 +248,134 @@ func refusedConnection(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-// requireToolScope answers a tools/call of a known tool the token lacks scope
-// for with 403 insufficient_scope naming every scope the tool needs (§2,
-// RFC 6750 §3.1), so the client can ask its user for them; tools/list already
-// leaves such tools out. Anything else, an unknown tool included, goes on to
-// the SDK.
-func requireToolScope(metadataURL string, catalog map[string]boundTool, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		msg := messageFrom(r.Context())
-		if tool, known := catalog[msg.tool]; msg.toolCall() && known {
-			granted := mcpauth.TokenInfoFromContext(r.Context()).Scopes
-			if slices.ContainsFunc(tool.scopes, func(scope string) bool { return !slices.Contains(granted, scope) }) {
-				w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer error="insufficient_scope", scope=%q, resource_metadata=%q`,
-					strings.Join(tool.scopes, " "), metadataURL))
-				writeJSON(w, http.StatusForbidden, "insufficient_scope",
-					msg.tool+" needs "+strings.Join(tool.scopes, " ")+", which this app was not granted.")
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // unavailableRetry is the wait a refusal names while Redis cannot count.
 const unavailableRetry = 5 * time.Second
 
-// chargeClass takes a tools/call from its tool's mcp class bucket, on top of
-// the general allowance (§7, D11). Over it the tool answers rate_limited; a
-// call the general allowance already refused takes nothing more. While Redis
-// cannot count the class the call is refused with 503, as the AI class is.
-func chargeClass(limiter *ratelimit.Limiter, catalog map[string]boundTool, next http.Handler) http.Handler {
+// perCall checks each tools/call's scope and charges it to its tool's mcp
+// class from the call as the SDK parsed it, so the tool charged is the tool
+// run (§2, §7, D11). A known tool the token lacks scope for answers 403
+// insufficient_scope naming every scope it needs, so the client can ask its
+// user for more; tools/list already leaves such tools out. A call the
+// general allowance refused, or one over its class, gets a rate_limited
+// result and takes nothing more; while Redis cannot count the class the call
+// is refused with 503, as the AI class is. Anything else, an unknown tool
+// included, goes on to the SDK.
+func perCall(metadataURL string, limiter *ratelimit.Limiter, catalog map[string]boundTool) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			params, _ := req.GetParams().(*mcp.CallToolParamsRaw)
+			extra := req.GetExtra()
+			if method != "tools/call" || params == nil || extra == nil || extra.TokenInfo == nil {
+				return next(ctx, method, req)
+			}
+			tool, known := catalog[params.Name]
+			if !known {
+				return next(ctx, method, req)
+			}
+			info := extra.TokenInfo
+			if slices.ContainsFunc(tool.scopes, func(scope string) bool { return !slices.Contains(info.Scopes, scope) }) {
+				return answerHTTP(ctx, func(w http.ResponseWriter) {
+					w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer error="insufficient_scope", scope=%q, resource_metadata=%q`,
+						strings.Join(tool.scopes, " "), metadataURL))
+					writeJSON(w, http.StatusForbidden, "insufficient_scope",
+						params.Name+" needs "+strings.Join(tool.scopes, " ")+", which this app was not granted.")
+				})
+			}
+			c := &call{tool: params.Name}
+			c.clientID, _ = info.Extra["client_id"].(string)
+			if retry := limitedFrom(ctx); retry > 0 {
+				report(ctx, c, time.Now(), outcomeLimited, nil)
+				return rateLimited(retry), nil
+			}
+			retry, err := limiter.TakeMCP(ctx, info.UserID, tool.class)
+			if err != nil {
+				obs.Log(ctx).Warn("rate limiter unavailable", "bucket", "mcp-"+string(tool.class), "error", err)
+				return answerHTTP(ctx, func(w http.ResponseWriter) {
+					writeRetry(w, unavailableRetry, "rate_limit_unavailable", "try again shortly")
+				})
+			}
+			if retry > 0 {
+				report(ctx, c, time.Now(), outcomeLimited, nil)
+				return rateLimited(retry), nil
+			}
+			return next(ctx, method, req)
+		}
+	}
+}
+
+// errAnsweredOverHTTP is a call perCall answered at the HTTP level; the SDK's
+// error response for it is never sent.
+var errAnsweredOverHTTP = errors.New("answered over HTTP")
+
+// answerHTTP has the POST answer with write in place of the SDK's response.
+func answerHTTP(ctx context.Context, write func(http.ResponseWriter)) (mcp.Result, error) {
+	if a, _ := ctx.Value(answerKey{}).(*httpAnswer); a != nil {
+		a.set(write)
+	}
+	return nil, errAnsweredOverHTTP
+}
+
+type answerKey struct{}
+
+// httpAnswer lets perCall answer what only HTTP can say (a missing scope's
+// 403, a limiter's 503) from the SDK's parse of the call. A POST holds one
+// message (oneMessage), so the answer replaces the SDK's response whole; the
+// SDK writes nothing before the call's handler returns.
+type httpAnswer struct {
+	http.ResponseWriter
+	mu    sync.Mutex
+	write func(http.ResponseWriter)
+	sent  bool
+}
+
+func (a *httpAnswer) set(write func(http.ResponseWriter)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.write = write
+}
+
+// replaced sends the answer once, if there is one, and reports whether there
+// is.
+func (a *httpAnswer) replaced() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.write == nil {
+		return false
+	}
+	if !a.sent {
+		a.sent = true
+		a.write(a.ResponseWriter)
+	}
+	return true
+}
+
+func (a *httpAnswer) WriteHeader(status int) {
+	if !a.replaced() {
+		a.ResponseWriter.WriteHeader(status)
+	}
+}
+
+func (a *httpAnswer) Write(p []byte) (int, error) {
+	if a.replaced() {
+		return len(p), nil
+	}
+	return a.ResponseWriter.Write(p)
+}
+
+func (a *httpAnswer) Flush() {
+	if !a.replaced() {
+		_ = http.NewResponseController(a.ResponseWriter).Flush()
+	}
+}
+
+func (a *httpAnswer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
+// answering gives the SDK a writer perCall can answer through.
+func answering(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		msg := messageFrom(ctx)
-		tool, known := catalog[msg.tool]
-		if !msg.toolCall() || !known || limitedFrom(ctx) > 0 {
-			next.ServeHTTP(w, r)
-			return
-		}
-		retry, err := limiter.TakeMCP(ctx, mcpauth.TokenInfoFromContext(ctx).UserID, tool.class)
-		if err != nil {
-			obs.Log(ctx).Warn("rate limiter unavailable", "bucket", "mcp-"+string(tool.class), "error", err)
-			writeRetry(w, unavailableRetry, "rate_limit_unavailable", "try again shortly")
-			return
-		}
-		if retry > 0 {
-			ctx = withLimited(ctx, retry)
-		}
-		next.ServeHTTP(w, r.WithContext(ctx))
+		a := &httpAnswer{ResponseWriter: w}
+		next.ServeHTTP(a, r.WithContext(context.WithValue(r.Context(), answerKey{}, a)))
+		a.replaced()
 	})
 }
 
