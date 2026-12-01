@@ -11,7 +11,9 @@
  */
 import type { FilmControl } from './control';
 import type { Engine, EnginePlayer, FilmObject } from './engine';
+import { FractalLayer } from './fractal';
 import {
+  type Fractal,
   type LiveBuild,
   type LiveElements,
   type LiveMesh,
@@ -180,6 +182,15 @@ export class DrawnPlayer implements FilmControl {
   private readonly redrawn = new Map<
     LiveObject,
     Uint32Array | LiveElements | null
+  >();
+  /** The canvas changed size since the engine last drew. */
+  private resized = false;
+  /** Each fractal drawn since the film last let go: its canvas over the
+   * film, and the numbers it was drawn from (drawn again when the canvas
+   * resizes). */
+  private readonly fractals = new Map<
+    Fractal,
+    { layer: FractalLayer; numbers: Float32Array | null }
   >();
   /** The tagged object the keyboard holds (Tab picks it). */
   selected: number | undefined;
@@ -382,6 +393,8 @@ export class DrawnPlayer implements FilmControl {
   /** The film's sliders and its live objects (cmv.ts checked them). */
   setLive(sliders: readonly Slider[], live: readonly LiveObject[]) {
     this.sliders = sliders;
+    for (const { layer } of this.fractals.values()) layer.destroy();
+    this.fractals.clear();
     const indexes = (names: Set<string>) =>
       new Set(sliders.flatMap((s, k) => (names.has(s.name) ? [k] : [])));
     this.live = live.map((object) => ({
@@ -445,11 +458,58 @@ export class DrawnPlayer implements FilmControl {
       }
       if (build.kind === 'mesh')
         this.drawn(object, this.liveMesh(object, build.mesh(values)));
-      else this.livePath(object, build, values, style);
+      else if (build.kind === 'cloud') {
+        const cloud = build.cloud(values);
+        if (!cloud) continue;
+        this.player.livePoints(object.object, object.part ?? 0, cloud);
+        this.drawn(object, null);
+      } else if (build.kind === 'fractal') {
+        const numbers = build.fractal(values);
+        if (numbers && object.kind === 'fractal')
+          this.drawFractal(object, numbers, true);
+      } else this.livePath(object, build, values, style);
     }
     this.moving.clear();
     this.after();
     this.onChange();
+  }
+
+  /** Draws a fractal on its canvas over the box's place on the film (its
+   * corners through `toCanvas`), in the film canvas's pixels; not on a 3D
+   * view or a frame without its object, where the film's own shows. */
+  private drawFractal(object: Fractal, numbers: Float32Array, moving: boolean) {
+    let fractal = this.fractals.get(object);
+    if (!fractal) {
+      fractal = {
+        layer: new FractalLayer(this.canvas, object, this.sliders),
+        numbers,
+      };
+      this.fractals.set(object, fractal);
+    }
+    fractal.numbers = numbers;
+    const [x0, x1, y0, y1] = object.box;
+    const shown = !this.player.is3d() && this.player.bounds(object.object);
+    const a = shown && this.player.toCanvas(x0, y1, 0);
+    const b = shown && this.player.toCanvas(x1, y0, 0);
+    if (!(a && b)) {
+      fractal.layer.hide();
+      return;
+    }
+    const [ax = 0, ay = 0] = a;
+    const [bx = 0, by = 0] = b;
+    const ratio = this.canvas.width / Math.max(1, this.canvas.clientWidth);
+    fractal.layer.draw(
+      {
+        numbers,
+        pixels: [
+          Math.max(1, Math.round(bx - ax)),
+          Math.max(1, Math.round(by - ay)),
+        ],
+        rect: [ax / ratio, ay / ratio, (bx - ax) / ratio, (by - ay) / ratio],
+      },
+      moving
+    );
+    this.drawn(object, null);
   }
 
   /** Draws a 2D kind's part from its path, coloured per element when its
@@ -747,6 +807,10 @@ export class DrawnPlayer implements FilmControl {
     this.liveFrame = 0;
     this.moving.clear();
     this.redrawn.clear();
+    for (const fractal of this.fractals.values()) {
+      fractal.layer.hide();
+      fractal.numbers = null;
+    }
     this.poses.clear();
     this.stops.clear();
     this.view = [0, 0, 1];
@@ -772,6 +836,7 @@ export class DrawnPlayer implements FilmControl {
     cancelAnimationFrame(this.frame);
     cancelAnimationFrame(this.flick);
     cancelAnimationFrame(this.liveFrame);
+    for (const { layer } of this.fractals.values()) layer.destroy();
     this.player.pause();
     const { time } = this.player;
     this.player.free();
@@ -905,8 +970,9 @@ export class DrawnPlayer implements FilmControl {
           this.hover = hover;
           this.onChange();
         }
+        // the arrow over empty film, as a video player's (Epo 2026-12-01)
         canvas.style.cursor =
-          hover !== undefined || this.is3d ? 'grab' : 'pointer';
+          hover !== undefined || this.is3d ? 'grab' : 'default';
         return;
       }
       if (drag.kind === 'click') return; // a 2D film's empty space
@@ -1041,7 +1107,7 @@ export class DrawnPlayer implements FilmControl {
         if (drag.kind === 'spin' && !still) flick(drag.id);
       }
       canvas.style.cursor =
-        this.hover !== undefined || this.is3d ? 'grab' : 'pointer';
+        this.hover !== undefined || this.is3d ? 'grab' : 'default';
       this.onChange();
     };
     on('pointerup', (e) => end(e, false));
@@ -1089,6 +1155,7 @@ export class DrawnPlayer implements FilmControl {
         device ? device.inlineSize : css.inlineSize * devicePixelRatio,
         device ? device.blockSize : css.blockSize * devicePixelRatio
       );
+      this.resized = true;
       this.after();
     });
     resize.observe(canvas);
@@ -1135,6 +1202,13 @@ export class DrawnPlayer implements FilmControl {
     }
     this.onDrawn?.();
     this.onDrawn = undefined;
+    // a fractal's canvas follows the film's size, once a frame of that size
+    // is drawn (`toCanvas` maps through the frame drawn last)
+    if (this.resized) {
+      this.resized = false;
+      for (const [object, { numbers }] of this.fractals)
+        if (numbers) this.drawFractal(object, numbers, false);
+    }
     // a still frame's objects (their halos, FilmPlayer) may have moved
     if (!this.player.playing) this.onChange();
     // a finger on a film with something to hold (or a 3D view) is the

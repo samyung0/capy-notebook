@@ -23,7 +23,7 @@ const BAR = 54;
 const SIDE = 280;
 /** From this width the slides list sits beside the film. */
 const WIDE = 860;
-/** Up to this film width the bar is narrow: tighter buttons, full screen in ⋮. */
+/** Up to this film width the bar is narrow: tighter buttons. */
 const NARROW = 520;
 
 /** How the player takes its container: the file viewer's (as large as the
@@ -64,11 +64,21 @@ const nudge = (s: Slider, parts: number) =>
  * the slide's last frame, a frame before its end. */
 const AT_END = 0.1;
 
+/** A stretch of a frame or two (a slide that is a picture with sliders):
+ * nothing to play or seek. */
+const isStill = (start: number, end: number) => end - start < 2 * AT_END;
+
+/** Whether `t` is at the end of a stretch `start`–`end`: within AT_END; a
+ * still one anywhere in it. */
+const atEndOf = (t: number, start: number, end: number) =>
+  t >= (isStill(start, end) ? start : end - AT_END);
+
 /**
  * A film with Capy's controls under it (option D of the film controls mock,
- * Epo 2026-11-28): a thin progress line with a knob, play, speed, full screen
- * and ⋮ on the left; with slides (the scene's sections), the slide count,
- * back and Next on the right, the film stopping at each slide's end, and the
+ * Epo 2026-11-28): a thin progress line with a knob, play, speed and ⋮ on
+ * the left; with slides (the scene's sections), the slide count, back and
+ * Next on the right, then full screen at the far right (Epo
+ * 2026-12-01), the film stopping at each slide's end, and the
  * slides listed beside the film when there's room. The same for a drawn film
  * and a video film. On a drawn film, the objects its author tagged pulse
  * faintly while it is stopped, and Reset puts back what its viewer moved.
@@ -174,22 +184,37 @@ export function FilmPlayer({
   const slide = chapters[i];
   const last = chapters.length - 1;
   const waiting =
-    steps && !playing && i < last && !!slide && time >= slide.end - AT_END;
+    steps &&
+    !playing &&
+    i < last &&
+    !!slide &&
+    atEndOf(time, slide.start, slide.end);
 
   const play = (from?: number) => {
     if (from !== undefined) control.time = from;
     // at the end of the film (or of its last slide), from the start again
-    const end = steps ? (chapters[last]?.end ?? duration) : duration;
-    if (control.time >= end - AT_END) control.time = chapters[0]?.start ?? 0;
+    const final = steps ? chapters[last] : undefined;
+    if (atEndOf(control.time, final?.start ?? 0, final?.end ?? duration))
+      control.time = chapters[0]?.start ?? 0;
     stopAt.current = steps
       ? (chapters[slideAt(chapters, control.time)]?.end ?? null)
       : null;
     control.play(stopAt.current ?? undefined);
     refresh();
   };
+  // a slide played from its start; a still one shown, stopped on its frame
   const go = (k: number) => {
     const c = chapters[k];
-    if (c) play(c.start);
+    if (!c) return;
+    if (!isStill(c.start, c.end)) {
+      play(c.start);
+      return;
+    }
+    if (control.playing) control.pause();
+    stopAt.current = null;
+    // inside it even when it has no length (a section with no frames after)
+    control.time = Math.max(c.start, c.end - 0.001);
+    refresh();
   };
   const toggle = () => {
     if (control.playing) {
@@ -198,8 +223,19 @@ export function FilmPlayer({
     } else if (waiting) go(i + 1);
     else play();
   };
-  const prev = () =>
-    go(!waiting && slide && time - slide.start < 1 && i > 0 ? i - 1 : i);
+  // the previous slide's first frame, stopped (Epo 2026-12-01)
+  const prev = () => {
+    const c = chapters[i - 1];
+    if (!c) return;
+    if (isStill(c.start, c.end)) {
+      go(i - 1);
+      return;
+    }
+    if (control.playing) control.pause();
+    stopAt.current = null;
+    control.time = c.start;
+    refresh();
+  };
   const fullScreen = () => {
     if (document.fullscreenElement === root.current) document.exitFullscreen();
     else root.current?.requestFullscreen?.().catch(() => undefined);
@@ -244,7 +280,9 @@ export function FilmPlayer({
     steps && slide
       ? (time - slide.start) / Math.max(1e-6, slide.end - slide.start)
       : time / Math.max(1e-6, duration);
-  const progress = `${Math.min(1, Math.max(0, x)) * 100}%`;
+
+  // a still slide's progress line is hidden, keeping its room
+  const still = steps && !!slide && isStill(slide.start, slide.end);
 
   const more: MenuItem[] = [
     ...(captions.length > 0
@@ -259,30 +297,22 @@ export function FilmPlayer({
           },
         ]
       : []),
-    ...(narrow
-      ? [
-          {
-            icon: 'maximize' as const,
-            label: m.film_full_screen(),
-            onClick: fullScreen,
-          },
-        ]
-      : []),
     ...(drawn
       ? [
           {
             checked: !drawn.theme,
             heading: m.film_theme(),
-            label: m.film_theme_film(),
+            label: m.film_theme_dark(),
             onClick: () => {
               drawn.theme = false;
               refresh();
             },
-            separated: true,
+            // a line only under the captions switch, never atop the menu
+            separated: captions.length > 0,
           },
           {
             checked: drawn.theme,
-            label: m.film_theme_paper(),
+            label: m.film_theme_light(),
             onClick: () => {
               drawn.theme = true;
               refresh();
@@ -307,7 +337,11 @@ export function FilmPlayer({
   // the frame the live objects were made for
   const atEnd =
     !playing &&
-    (steps && slide ? time >= slide.end - AT_END : time >= duration - AT_END);
+    (steps && slide
+      ? atEndOf(time, slide.start, slide.end)
+      : atEndOf(time, 0, duration));
+  // full at a slide's end, where a drawn film holds a frame before it
+  const progress = `${atEnd ? 100 : Math.min(1, Math.max(0, x)) * 100}%`;
   const values = drawn?.sliderValues ?? [];
   const sliders = atEnd
     ? (drawn?.sliders ?? []).flatMap((s, k) =>
@@ -337,7 +371,10 @@ export function FilmPlayer({
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={Math.round(Math.min(1, Math.max(0, x)) * 100)}
-        className="group relative z-1 -mt-1.5 -mb-3 h-7 cursor-pointer touch-none"
+        className={cn(
+          'group relative z-1 -mt-1.5 -mb-3 h-7 cursor-pointer touch-none',
+          still && 'invisible'
+        )}
         onPointerCancel={() => {
           seeking.current = null;
           refresh();
@@ -422,15 +459,6 @@ export function FilmPlayer({
             </Button>
           }
         />
-        {!narrow && (
-          <IconButton
-            className="size-9 p-0 [&>svg]:size-4.75"
-            icon="maximize"
-            label={m.film_full_screen()}
-            onClick={fullScreen}
-            variant="ghost-hover"
-          />
-        )}
         {more.length > 0 && (
           <Menu
             align="start"
@@ -507,7 +535,7 @@ export function FilmPlayer({
                 overlay && 'size-7 [&>svg]:size-4.25',
                 onFilm
               )}
-              disabled={i === 0 && time < 0.05}
+              disabled={i === 0}
               icon="navigationBack"
               label={m.film_previous_slide()}
               onClick={prev}
@@ -517,15 +545,15 @@ export function FilmPlayer({
               className={cn(
                 'size-9 p-0 [&>svg]:size-5',
                 narrow && 'size-8.5',
-                overlay &&
-                  'size-7 bg-white text-black hover:bg-white/88 [&>svg]:size-4.25',
+                overlay && 'size-7 [&>svg]:size-4.25',
+                onFilm,
                 waiting && 'ring-3 ring-tint-accent-1'
               )}
               disabled={i >= last}
               icon="navigationForward"
               label={m.film_next()}
               onClick={() => go(i + 1)}
-              variant="dark"
+              variant="ghost-hover"
             />
           </>
         ) : (
@@ -538,6 +566,19 @@ export function FilmPlayer({
             {clock(time)} / {clock(duration)}
           </span>
         )}
+        {/* far right (Epo 2026-12-01) */}
+        <IconButton
+          className={cn(
+            'size-9 p-0 [&>svg]:size-4.75',
+            narrow && 'size-8.5',
+            overlay && 'size-7 [&>svg]:size-4',
+            onFilm
+          )}
+          icon={full ? 'minimize' : 'maximize'}
+          label={full ? m.film_exit_full_screen() : m.film_full_screen()}
+          onClick={fullScreen}
+          variant="ghost-hover"
+        />
       </div>
       {task && (
         <div className="flex min-w-0 items-center gap-2.5 pt-3">
@@ -694,7 +735,9 @@ export function FilmPlayer({
                       type="range"
                       value={values[k] ?? s.value}
                     />
-                    <span className="text-right font-semibold">
+                    {/* even figures so the value holds still as it changes
+                        (tabular-nums allowed here, Epo 2026-12-01) */}
+                    <span className="text-right font-semibold tabular-nums">
                       {(values[k] ?? s.value).toFixed(s.digits)}
                     </span>
                     {row === 0 ? (

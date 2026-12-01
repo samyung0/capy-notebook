@@ -37,11 +37,13 @@ const (
 	MaxLiveBytes = 32 << 10
 
 	// MaxWork bounds one slider move's worst case over every live object, in
-	// tree nodes evaluated (liveWork; pending Epo's sign-off).
+	// tree nodes evaluated (liveWork; Epo 2026-12-01).
 	MaxWork = 4000000
-	// An implicit curve's evaluations per fine cell at worst: its corner, four
-	// halvings on each of two crossed edges and a saddle's middle.
-	implicitEvaluations = 10
+	// An implicit curve's evaluations per fine cell counted (Epo 2026-12-01,
+	// x5): its worst is 10 (its corner, four halvings on each of two crossed
+	// edges and a saddle's middle), but the coarse pass leaves most cells
+	// untouched; the busiest curve measured took 4.7 (a circle 0.36).
+	implicitEvaluations = 5
 	// The Riemann rectangles Capy draws at most, whatever n comes to.
 	maxRectangles = 1000
 
@@ -255,6 +257,18 @@ func liveWork(o map[string]any) float64 {
 		work = corners(o["grid"]) * sumNodes(o["xyz"])
 	case "number":
 		work = nodes(o["value"])
+	case "lsystem":
+		// its trees once, then each letter of its longest string and each step drawn
+		longest, steps := lsystemGrowth(o["axiom"].(string), stringRules(o["rules"]), int(o["max_depth"].(float64)))
+		work = nodes(o["depth"]) + nodes(o["angle"]) + nodes(o["step"]) + nodes(o["heading"]) + sumNodes(o["start"]) + longest + steps
+	case "ifs":
+		// its trees once, then each iteration of the chaos game
+		for _, m := range o["maps"].([]any) {
+			work += sumNodes(m)
+		}
+		work += sumNodes(o["weights"]) + ifsIteration*(o["skip"].(float64)+o["points"].(float64))
+	case "fractal":
+		work = fractalNodes(o)
 	}
 	if style, ok := o["style"].(map[string]any); ok {
 		work += elements * styleNodes(style)
@@ -332,7 +346,7 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 		return nil, fmt.Errorf("is not an object")
 	}
 	surface := o["kind"] == "surface" || o["kind"] == "surface_uv"
-	mapped := o["kind"] != "style" && o["kind"] != "number"
+	mapped := o["kind"] != "style" && o["kind"] != "number" && o["kind"] != "fractal"
 	if mapped && !isMap(o["map"], surface) {
 		if surface {
 			return nil, fmt.Errorf("has no 3D map of twelve finite numbers")
@@ -478,6 +492,10 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 		}
 	case "number":
 		err = checkNumber(o, sliders)
+	case "lsystem", "ifs":
+		err = checkDesign(o, sliders, tree)
+	case "fractal":
+		err = checkFractal(o, sliders, tree)
 	default:
 		return nil, fmt.Errorf("has a kind this player does not draw")
 	}

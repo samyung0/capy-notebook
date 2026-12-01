@@ -156,6 +156,31 @@ export type LiveObject = {
     }
   | { kind: 'style' }
   | {
+      angle: Tree;
+      /** Letters and the turtle's + - [ ] |: F and G draw a step. */
+      axiom: string;
+      /** In the sliders: floored, kept to 0–`max_depth`. */
+      depth: Tree;
+      heading: Tree;
+      kind: 'lsystem';
+      map: LiveMap;
+      max_depth: number;
+      rules: Record<string, string>;
+      start: [Tree, Tree];
+      step: Tree;
+    }
+  | {
+      kind: 'ifs';
+      map: LiveMap;
+      /** Each [a, b, c, d, e, f]: (x, y) → (ax + by + e, cx + dy + f). */
+      maps: Tree[][];
+      points: number;
+      seed: number;
+      skip: number;
+      weights: Tree[];
+    }
+  | FractalFields
+  | {
       /** The scene point the number's box keeps at `edge` (ManimGX's
        * `edge_to_fix`: each of x, y −1 low, 0 middle, 1 high). */
       anchor: [number, number];
@@ -172,6 +197,36 @@ export type LiveObject = {
       value: Tree;
     }
 );
+
+/** A picture computed per pixel from a preset kernel (addendum 4), drawn
+ * by the page over `box` (fractal.ts). */
+type FractalFields = {
+  /** [x0, x1, y0, y1], scene units. */
+  box: [number, number, number, number];
+  colors: [number, number, number][];
+  inside: [number, number, number];
+  kind: 'fractal';
+  /** The plane at the box's left, right, bottom and top edges. */
+  window: [Tree, Tree, Tree, Tree];
+} & (
+  | {
+      c: [Tree, Tree];
+      cycle: number;
+      iterations: number;
+      kernel: 'julia';
+      power: number;
+    }
+  | { cycle: number; iterations: number; kernel: 'mandelbrot'; power: number }
+  | {
+      /** [re, im] each, from the highest power down. */
+      coefficients: [Tree, Tree][];
+      iterations: number;
+      kernel: 'newton';
+    }
+  | { f: Tree; kernel: 'field'; range: Range }
+);
+
+export type Fractal = Extract<LiveObject, { kind: 'fractal' }>;
 
 /** What the engine's `liveMesh` takes: f32 x, y, z and normal per vertex, its
  * uvs, and the triangles (the same array as last time while the cells drawn
@@ -236,18 +291,46 @@ export const MAX_GLYPH_CUBICS = 256;
 export const MAX_GLYPH_SUBPATHS = 64;
 export const MAX_GLYPH_BYTES = 64 << 10;
 /** One slider move's worst case over every live object, in tree nodes
- * evaluated (`liveWork`; pending Epo's sign-off): about 15 ms of the page's
+ * evaluated (`liveWork`; Epo 2026-12-01): about 15 ms of the page's
  * time on an M1. */
 export const MAX_WORK = 4_000_000;
-/** An implicit curve's evaluations per fine cell at worst: its corner, four
- * halvings on each of two crossed edges and a saddle's middle. */
-const IMPLICIT_EVALUATIONS = 10;
+/** An implicit curve's evaluations per fine cell counted (Epo 2026-12-01,
+ * ×5): its worst is 10 (its corner, four halvings on each of two crossed
+ * edges and a saddle's middle), but the coarse pass leaves most cells
+ * untouched; the busiest curve measured took 4.7 (a circle 0.36). */
+const IMPLICIT_EVALUATIONS = 5;
+/** One chaos-game iteration's share of `MAX_WORK`, in tree nodes (pending
+ * Epo's sign-off). */
+const IFS_ITERATION = 4;
 const MAX_TEXT = 24;
 /** A glyph's box and points, and a number's gap, in scene units. */
 const MAX_GLYPH_SIZE = 10;
 const GLYPHS = '0123456789.-,+';
 /** A field's tip and shaft width at most, scene units. */
 const MAX_ARROW_SIZE = 10;
+// Addendum 3 (pending Epo's sign-off): an L-system's rules, the letters of
+// its axiom and each rule, its deepest depth, the string and drawn steps it
+// may grow to by then; an IFS's maps, points and the iterations it skips.
+export const MAX_RULES = 16;
+export const MAX_SYMBOLS = 64;
+export const MAX_DEPTH_DRAWN = 12;
+export const MAX_LSYSTEM_LENGTH = 200_000;
+export const MAX_LSYSTEM_STEPS = 20_000;
+export const MAX_MAPS = 8;
+export const MAX_IFS_POINTS = 100_000;
+export const MAX_IFS_SKIP = 1000;
+// Addendum 4 (pending Epo's sign-off): an iterating kernel's iterations,
+// the colours a fractal mixes, a Newton polynomial's coefficients (degree
+// 2–8) and an escape kernel's power.
+export const MAX_ITERATIONS = 2000;
+export const MAX_COLORS = 16;
+export const MAX_COEFFICIENTS = 9;
+export const MAX_POWER = 8;
+const KERNELS = new Set(['mandelbrot', 'julia', 'newton', 'field']);
+/** Counts past every cap stop growing here (exact in a double). */
+const SATURATED = 1e15;
+const LETTERS = /^[A-Za-z+\-[\]|]*$/;
+const RULE_KEY = /^[A-Za-z]$/;
 /** ManimGX's colormap texels (`set_fill_by_value`): a surface's uvs along it. */
 const TEXELS = 256;
 
@@ -310,6 +393,7 @@ const RULES = new Set(['left', 'right', 'mid']);
  * may): a slider named so is refused where its object reads them. */
 const UNRESERVED = new Map([
   ['field', ['r']],
+  ['lsystem', ['d']],
   ['surface_uv', ['u', 'v']],
 ]);
 /** A styled kind's element variables (a style tree reading one is per
@@ -398,7 +482,8 @@ function checkSlider(s: unknown, slides: number) {
 function checkObject(o: unknown, sliders: readonly string[]) {
   if (!isFields(o)) return 'is not an object';
   const surface = o.kind === 'surface' || o.kind === 'surface_uv';
-  const mapped = o.kind !== 'style' && o.kind !== 'number';
+  const mapped =
+    o.kind !== 'style' && o.kind !== 'number' && o.kind !== 'fractal';
   if (
     mapped &&
     (!Array.isArray(o.map) ||
@@ -618,6 +703,11 @@ function checkKind(o: Fields, sliders: readonly string[]) {
     }
     case 'style':
       return 'style' in o ? undefined : 'has no style';
+    case 'lsystem':
+    case 'ifs':
+      return checkDesign(o, sliders);
+    case 'fractal':
+      return checkFractal(o, sliders);
     case 'number': {
       const { from } = o;
       const names = [...sliders];
@@ -674,6 +764,187 @@ function checkKind(o: Fields, sliders: readonly string[]) {
     default:
       return 'has a kind this player does not draw';
   }
+}
+
+/** Whether `v` is `low`–MAX_SYMBOLS letters whose brackets close in order. */
+function isWord(v: unknown, low: number): v is string {
+  if (typeof v !== 'string' || v.length < low || v.length > MAX_SYMBOLS)
+    return false;
+  if (!LETTERS.test(v)) return false;
+  let depth = 0;
+  for (const c of v) {
+    depth += c === '[' ? 1 : c === ']' ? -1 : 0;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** The longest string an L-system grows to at any depth up to `depth`, and
+ * the most steps it draws (F, G), counted with each letter's rule (never
+ * expanded), saturating at SATURATED. */
+export function lsystemGrowth(
+  axiom: string,
+  rules: Readonly<Record<string, string>>,
+  depth: number
+): [number, number] {
+  const letters = [
+    ...new Set([
+      ...axiom,
+      ...Object.keys(rules),
+      ...Object.values(rules).join(''),
+    ]),
+  ].sort();
+  const at = new Map(letters.map((c, i) => [c, i]));
+  const index = (c: string) => at.get(c) ?? 0;
+  const bodies = letters.map((c) => [...(rules[c] ?? c)].map(index));
+  const draws = ['F', 'G'].flatMap((c) => (at.has(c) ? [index(c)] : []));
+  let count = new Float64Array(letters.length);
+  for (const c of axiom) count[index(c)]++;
+  const drawn = () =>
+    Math.min(
+      draws.reduce((n, i) => n + count[i], 0),
+      SATURATED
+    );
+  let longest = axiom.length;
+  let most = drawn();
+  for (let k = 0; k < depth; k++) {
+    const grown = new Float64Array(letters.length);
+    for (const [i, n] of count.entries()) {
+      if (!n) continue;
+      for (const j of bodies[i]) grown[j] = Math.min(grown[j] + n, SATURATED);
+    }
+    count = grown;
+    longest = Math.max(
+      longest,
+      Math.min(
+        count.reduce((a, b) => a + b, 0),
+        SATURATED
+      )
+    );
+    most = Math.max(most, drawn());
+  }
+  return [longest, most];
+}
+
+/** Why an L-system or IFS breaks addendum 3, if it does. */
+function checkDesign(o: Fields, sliders: readonly string[]) {
+  const trees = (
+    v: unknown,
+    n: number,
+    what: string,
+    names: readonly string[]
+  ) => {
+    if (!Array.isArray(v) || v.length !== n)
+      return `has ${what} that is not ${n} trees`;
+    for (const t of v) {
+      const error = checkTree(t, names);
+      if (error) return `${what}: ${error}`;
+    }
+  };
+  if (o.kind === 'ifs') {
+    const { maps } = o;
+    if (!Array.isArray(maps) || maps.length < 1 || maps.length > MAX_MAPS)
+      return `has maps that are not 1–${MAX_MAPS}`;
+    for (const m of maps) {
+      const error = trees(m, 6, 'a map', sliders);
+      if (error) return error;
+    }
+    const error = trees(o.weights, maps.length, 'weights', sliders);
+    if (error) return error;
+    if (!isInteger(o.points, 1, MAX_IFS_POINTS))
+      return `has points outside 1–${MAX_IFS_POINTS}`;
+    if (!isInteger(o.skip, 0, MAX_IFS_SKIP))
+      return `has a skip outside 0–${MAX_IFS_SKIP}`;
+    if (!isInteger(o.seed, 0, MAX_PART))
+      return 'has a seed that is not a whole number below 2^32';
+    return;
+  }
+  const { axiom, rules } = o;
+  if (!isWord(axiom, 1))
+    return `has an axiom that is not 1–${MAX_SYMBOLS} letters with its brackets closed`;
+  if (!isFields(rules) || Object.keys(rules).length > MAX_RULES)
+    return `has rules that are not up to ${MAX_RULES} letters' rules`;
+  for (const [key, body] of Object.entries(rules)) {
+    if (!RULE_KEY.test(key)) return `has a rule for "${key}", not one letter`;
+    if (!isWord(body, 0))
+      return `has a rule for ${key} that is not up to ${MAX_SYMBOLS} letters with its brackets closed`;
+  }
+  if (!isInteger(o.max_depth, 0, MAX_DEPTH_DRAWN))
+    return `has a max_depth outside 0–${MAX_DEPTH_DRAWN}`;
+  const [longest, steps] = lsystemGrowth(
+    axiom,
+    rules as Record<string, string>,
+    o.max_depth
+  );
+  if (longest > MAX_LSYSTEM_LENGTH || steps > MAX_LSYSTEM_STEPS)
+    return `grows past ${MAX_LSYSTEM_LENGTH} letters or ${MAX_LSYSTEM_STEPS} steps by its max_depth`;
+  const own = ['d', ...sliders];
+  const depth = checkTree(o.depth, sliders);
+  if (depth) return `"depth": ${depth}`;
+  for (const field of ['angle', 'step', 'heading']) {
+    const error = checkTree(o[field], own);
+    if (error) return `"${field}": ${error}`;
+  }
+  return trees(o.start, 2, 'a start', own);
+}
+
+const isColor = (v: unknown) =>
+  Array.isArray(v) &&
+  v.length === 3 &&
+  v.every((x) => isNumber(x) && x >= 0 && x <= 1);
+
+/** Why a fractal breaks addendum 4, if it does. */
+function checkFractal(o: Fields, sliders: readonly string[]) {
+  const trees = (v: unknown, n: number, what: string) => {
+    if (!Array.isArray(v) || v.length !== n)
+      return `has ${what} that is not ${n} trees`;
+    for (const t of v) {
+      const error = checkTree(t, sliders);
+      if (error) return `${what}: ${error}`;
+    }
+  };
+  const { box, colors, kernel } = o;
+  if (typeof kernel !== 'string' || !KERNELS.has(kernel))
+    return 'has a kernel that is not mandelbrot, julia, newton or field';
+  if ('style' in o) return "has a style (a fractal's colours are its own)";
+  if (
+    !Array.isArray(box) ||
+    box.length !== 4 ||
+    !isRange(box.slice(0, 2)) ||
+    !isRange(box.slice(2))
+  )
+    return 'has no box [x0, x1, y0, y1]';
+  if (box.some((x: number) => Math.abs(x) > FAR))
+    return `has a box past ${FAR} scene units`;
+  const window = trees(o.window, 4, 'a window');
+  if (window) return window;
+  if (!Array.isArray(colors) || colors.length < 2 || colors.length > MAX_COLORS)
+    return `has colors that are not 2–${MAX_COLORS}`;
+  if (!colors.every(isColor))
+    return 'has a colour that is not [r, g, b] in 0–1';
+  if (!isColor(o.inside)) return 'has an inside that is not [r, g, b] in 0–1';
+  if (kernel === 'field') {
+    if (!isRange(o.range)) return 'has no range [lo, hi]';
+    const error = checkTree(o.f, ['x', 'y', ...sliders]);
+    return error && `"f": ${error}`;
+  }
+  if (!isInteger(o.iterations, 1, MAX_ITERATIONS))
+    return `has iterations outside 1–${MAX_ITERATIONS}`;
+  if (kernel === 'newton') {
+    const cs = o.coefficients;
+    if (!Array.isArray(cs) || cs.length < 3 || cs.length > MAX_COEFFICIENTS)
+      return `has coefficients that are not 3–${MAX_COEFFICIENTS}`;
+    for (const c of cs) {
+      const error = trees(c, 2, 'a coefficient');
+      if (error) return error;
+    }
+    return;
+  }
+  if (!isInteger(o.power, 2, MAX_POWER))
+    return `has a power outside 2–${MAX_POWER}`;
+  if (!isNumber(o.cycle) || o.cycle <= 0 || o.cycle > MAX_ITERATIONS)
+    return `has a cycle that is not above 0 and at most ${MAX_ITERATIONS}`;
+  if (kernel === 'julia') return trees(o.c, 2, 'a c');
 }
 
 /** Why a film's `sliders` and `live` break the format, if they do.
@@ -801,6 +1072,34 @@ function liveWork(o: Fields): number {
     case 'number':
       work = nodes(o.value);
       break;
+    case 'lsystem': {
+      // its trees once, then each letter of its longest string and each step drawn
+      const [longest, steps] = lsystemGrowth(
+        o.axiom as string,
+        o.rules as Record<string, string>,
+        o.max_depth as number
+      );
+      work =
+        nodes(o.depth) +
+        nodes(o.angle) +
+        nodes(o.step) +
+        nodes(o.heading) +
+        sumNodes(o.start) +
+        longest +
+        steps;
+      break;
+    }
+    case 'ifs':
+      // its trees once, then each iteration of the chaos game
+      work =
+        sumNodes((o.maps as unknown[][]).flat()) +
+        sumNodes(o.weights) +
+        IFS_ITERATION * ((o.skip as number) + (o.points as number));
+      break;
+    case 'fractal':
+      // its trees once a move (a field's f once per pixel, on the GPU)
+      work = sumNodes(fractalTrees(o as Fractal));
+      break;
     default:
   }
   if (isFields(o.style))
@@ -855,6 +1154,19 @@ export type LiveBuild =
       kind: 'point';
     }
   | { kind: 'path'; path: (values: ArrayLike<number>) => LivePath | null }
+  | {
+      /** An IFS's points, f32 x, y, z each (what the engine's `livePoints`
+       * takes); null where no weight is above 0. */
+      cloud: (values: ArrayLike<number>) => Float32Array | null;
+      kind: 'cloud';
+    }
+  | {
+      /** A fractal's numbers (fractal.ts sends them to its shader): its
+       * window, then a julia's c, a newton's coefficients or, for a field,
+       * every slider's value; null where one isn't finite. */
+      fractal: (values: ArrayLike<number>) => Float32Array | null;
+      kind: 'fractal';
+    }
   | { kind: 'mesh'; mesh: (values: ArrayLike<number>) => LiveMesh }
   | { kind: 'style' };
 
@@ -886,6 +1198,9 @@ export function liveBuilder(
     return meshBuilder(object, sliders);
   if (object.kind === 'style') return { kind: 'style' };
   if (object.kind === 'number') return numberBuilder(object, sliders, live);
+  if (object.kind === 'lsystem') return lsystemBuilder(object, sliders);
+  if (object.kind === 'ifs') return ifsBuilder(object, sliders);
+  if (object.kind === 'fractal') return fractalBuilder(object, sliders);
   const [ax, bx, cx, ay, by, cy] = object.map;
   switch (object.kind) {
     case 'point': {
@@ -1184,6 +1499,222 @@ export function liveBuilder(
   }
 }
 
+/** A fractal's numbers for the sliders' values: its window and its
+ * kernel's trees evaluated (a field's tree runs on the GPU: its sliders'
+ * values go instead). */
+function fractalBuilder(
+  object: Fractal,
+  sliders: readonly Slider[]
+): LiveBuild {
+  const { set, slot } = slots(sliders);
+  const trees =
+    object.kernel === 'field' ? object.window : fractalTrees(object);
+  const evaluate = trees.map((t) => compile(t, slot));
+  const field = object.kernel === 'field';
+  const out = new Float32Array(evaluate.length + (field ? sliders.length : 0));
+  return {
+    fractal: (values) => {
+      const s = set(values);
+      for (const [i, f] of evaluate.entries()) {
+        const v = f(s);
+        if (!Number.isFinite(v)) return null;
+        out[i] = v;
+      }
+      if (field) out.set(Array.from(values), evaluate.length);
+      return out;
+    },
+    kind: 'fractal',
+  };
+}
+
+type LSystem = Extract<LiveObject, { kind: 'lsystem' }>;
+type Ifs = Extract<LiveObject, { kind: 'ifs' }>;
+
+const NO_PATH: LivePath = {
+  points: new Float64Array(0),
+  subpaths: new Uint32Array(0),
+};
+
+/** An L-system: its string at the depth drawn (each depth's kept once
+ * made), walked by the turtle (F and G draw a step, f and g move one, + and
+ * - turn by the angle in degrees, | turns round, [ and ] keep and take back
+ * its place and heading): a straight cubic a step, a subpath each run of
+ * steps without a move or ] between them, a step with an end past FAR left
+ * out. Null where the depth has no value; no path where the turtle's numbers
+ * have none. */
+function lsystemBuilder(
+  object: LSystem,
+  sliders: readonly Slider[]
+): LiveBuild {
+  const plain = slots(sliders);
+  const depthOf = compile(object.depth, plain.slot);
+  const { set, slot } = slots(sliders, 'd');
+  const [angleOf, stepOf, headingOf, x0Of, y0Of] = [
+    object.angle,
+    object.step,
+    object.heading,
+    ...object.start,
+  ].map((t) => compile(t, slot));
+  const [ax, bx, cx, ay, by, cy] = object.map;
+  const code = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+  const bodies = new Map(
+    Object.entries(object.rules).map(([k, body]) => [
+      k.charCodeAt(0),
+      code(body),
+    ])
+  );
+  const words = [code(object.axiom)];
+  const wordAt = (d: number) => {
+    for (let k = words.length; k <= d; k++) {
+      const last = words[k - 1];
+      let n = 0;
+      for (const c of last) n += bodies.get(c)?.length ?? 1;
+      const next = new Uint8Array(n);
+      let i = 0;
+      for (const c of last) {
+        const body = bodies.get(c);
+        if (body) {
+          next.set(body, i);
+          i += body.length;
+        } else next[i++] = c;
+      }
+      words.push(next);
+    }
+    return words[d];
+  };
+  const [F, G, f, g] = [70, 71, 102, 103];
+  return {
+    kind: 'path',
+    path: (values) => {
+      const counted = Math.floor(depthOf(plain.set(values)));
+      if (!Number.isFinite(counted)) return null;
+      const d = Math.min(object.max_depth, Math.max(0, counted));
+      const s = set(values);
+      s[0] = d;
+      const angle = angleOf(s);
+      const step = stepOf(s);
+      let th = headingOf(s);
+      let x = x0Of(s);
+      let y = y0Of(s);
+      if (![angle, step, th, x, y].every(Number.isFinite)) return NO_PATH;
+      const word = wordAt(d);
+      let steps = 0;
+      for (const c of word) if (c === F || c === G) steps++;
+      const points = new Float64Array(12 * steps);
+      const subpaths: number[] = [];
+      const stack: number[] = [];
+      let cubics = 0;
+      let first = -1; // the open subpath's first cubic
+      const close = () => {
+        if (first >= 0 && cubics > first) subpaths.push(first, cubics, 0, 0);
+        first = -1;
+      };
+      for (const c of word) {
+        if (c === F || c === G || c === f || c === g) {
+          const r = (th * Math.PI) / 180;
+          const nx = x + step * Math.cos(r);
+          const ny = y + step * Math.sin(r);
+          if (c === F || c === G) {
+            const X0 = ax * x + bx * y + cx;
+            const Y0 = ay * x + by * y + cy;
+            const X1 = ax * nx + bx * ny + cx;
+            const Y1 = ay * nx + by * ny + cy;
+            const near =
+              Math.abs(X0) <= FAR &&
+              Math.abs(Y0) <= FAR &&
+              Math.abs(X1) <= FAR &&
+              Math.abs(Y1) <= FAR;
+            if (near) {
+              if (first < 0) first = cubics;
+              line(points, cubics++, X0, Y0, X1, Y1);
+            } else close();
+          } else close();
+          x = nx;
+          y = ny;
+        } else if (c === 43)
+          th += angle; // +
+        else if (c === 45)
+          th -= angle; // -
+        else if (c === 124)
+          th += 180; // |
+        else if (c === 91)
+          stack.push(x, y, th); // [
+        else if (c === 93) {
+          // ]
+          th = stack.pop() ?? th;
+          y = stack.pop() ?? y;
+          x = stack.pop() ?? x;
+          close();
+        }
+      }
+      close();
+      return {
+        points: points.subarray(0, 12 * cubics),
+        subpaths: Uint32Array.from(subpaths),
+      };
+    },
+  };
+}
+
+/** An IFS by the chaos game: from (0, 0), each iteration applies the map
+ * its weight picks with mulberry32's next number from `seed` (the first
+ * whose share of the weights so far is above it), the first `skip` dropped;
+ * a point past FAR is left out. */
+function ifsBuilder(object: Ifs, sliders: readonly Slider[]): LiveBuild {
+  const { set, slot } = slots(sliders);
+  const maps = object.maps.flat().map((t) => compile(t, slot));
+  const weights = object.weights.map((t) => compile(t, slot));
+  const [ax, bx, cx, ay, by, cy] = object.map;
+  const k = weights.length;
+  const m = new Float64Array(6 * k);
+  const cum = new Float64Array(k);
+  const out = new Float32Array(3 * object.points);
+  return {
+    cloud: (values) => {
+      const s = set(values);
+      for (let i = 0; i < 6 * k; i++) m[i] = maps[i](s);
+      let total = 0;
+      let last = -1;
+      for (let i = 0; i < k; i++) {
+        const w = weights[i](s);
+        const kept = Number.isFinite(w) && w > 0 ? w : 0;
+        total += kept;
+        cum[i] = total;
+        if (kept > 0) last = i;
+      }
+      if (!(total > 0)) return null;
+      for (let i = 0; i < k; i++) cum[i] /= total;
+      let a = object.seed | 0;
+      let x = 0;
+      let y = 0;
+      let n = 0;
+      for (let i = 0; i < object.skip + object.points; i++) {
+        // mulberry32
+        a = (a + 0x6d_2b_79_f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), a | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        const u = ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+        let j = 0;
+        while (j < k && !(u < cum[j])) j++;
+        const o = 6 * (j < k ? j : last);
+        const nx = m[o] * x + m[o + 1] * y + m[o + 4];
+        y = m[o + 2] * x + m[o + 3] * y + m[o + 5];
+        x = nx;
+        if (i < object.skip) continue;
+        const X = ax * x + bx * y + cx;
+        const Y = ay * x + by * y + cy;
+        if (!(Math.abs(X) <= FAR && Math.abs(Y) <= FAR)) continue;
+        out[3 * n] = X;
+        out[3 * n + 1] = Y;
+        out[3 * n + 2] = 0;
+        n++;
+      }
+      return out.subarray(0, 3 * n);
+    },
+    kind: 'cloud',
+  };
+}
+
 /** Another live object's output for the sliders' values, as a number reads
  * it: an area's signed size (trapezoids over its samples, each pair of
  * finite ones), a Riemann sum's (each rectangle's width times its finite
@@ -1407,6 +1938,12 @@ export function liveReads(
         return o.xyz;
       case 'style':
         return [];
+      case 'lsystem':
+        return [o.depth, o.angle, o.step, o.heading, ...o.start];
+      case 'ifs':
+        return [...o.maps.flat(), ...o.weights];
+      case 'fractal':
+        return fractalTrees(o);
       case 'number':
         return [
           o.value,
@@ -1423,6 +1960,19 @@ export function liveReads(
     }
   };
   return treeNames(trees(object));
+}
+
+/** A fractal's trees: its window and its kernel's own. */
+function fractalTrees(o: Fractal): Tree[] {
+  const own =
+    o.kernel === 'julia'
+      ? o.c
+      : o.kernel === 'newton'
+        ? o.coefficients.flat()
+        : o.kernel === 'field'
+          ? [o.f]
+          : [];
+  return [...o.window, ...own];
 }
 
 /** The names `trees` read. */
