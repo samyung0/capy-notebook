@@ -2434,6 +2434,12 @@ export function assignmentTitle(id: string): string | null {
   return rows.get(id)?.title ?? null;
 }
 
+/** An assignment's kind beside its title in Agent activity; null once gone. */
+export function assignmentKind(id: string) {
+  seed();
+  return rows.get(id)?.kind ?? null;
+}
+
 /** GET /api/recent: a graded quiz's own quiz lists nowhere (migration 0174). */
 export function recentFor(url: string) {
   const page = db.listRecent(new URL(url));

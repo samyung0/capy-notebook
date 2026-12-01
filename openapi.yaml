@@ -4911,6 +4911,13 @@ components:
     MCPWorkspaceCall:
       additionalProperties: false
       properties:
+        assignmentKind:
+          description: "An assignment's kind when itemName is given (marked: a graded quiz); null for other items"
+          enum:
+            - marked
+            - unmarked
+          nullable: true
+          type: string
         at:
           format: date-time
           type: string
@@ -5018,6 +5025,7 @@ components:
         - itemId
         - itemName
         - materialKind
+        - assignmentKind
         - pages
       type: object
     MCPWorkspaceCallPage:

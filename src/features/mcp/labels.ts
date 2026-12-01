@@ -5,6 +5,7 @@ import {
 } from '@/features/materials/MaterialListCard';
 import {
   dayMonth,
+  kindLabel,
   timeLabel,
 } from '@/features/study/assignments/assignmentText';
 import { getLocale, m } from '@/i18n';
@@ -320,12 +321,18 @@ const KINDS: Record<ItemKind, () => string> = {
 };
 
 /** Recent activity's line under a call: the item's kind (a material's own,
- * as the Files page names it) and its workspace, or that a write still runs
- * or may not have finished. */
+ * as the Files page names it; a graded quiz or an assignment, as the
+ * Assignments page does) and its workspace, or that a write still runs or may
+ * not have finished. */
 export function callPlace(
   call: Pick<
     MCPWorkspaceCall,
-    'itemKind' | 'materialKind' | 'outcome' | 'workspaceId' | 'workspaceName'
+    | 'assignmentKind'
+    | 'itemKind'
+    | 'materialKind'
+    | 'outcome'
+    | 'workspaceId'
+    | 'workspaceName'
   >
 ): string {
   if (call.outcome === 'running') return m.mcp_activity_running();
@@ -336,6 +343,8 @@ export function callPlace(
   if (!call.itemKind) return place;
   const kind = call.materialKind
     ? materialKindLabel(call.materialKind)
-    : KINDS[call.itemKind]();
+    : call.assignmentKind
+      ? kindLabel({ kind: call.assignmentKind })
+      : KINDS[call.itemKind]();
   return m.mcp_activity_place({ kind, place });
 }

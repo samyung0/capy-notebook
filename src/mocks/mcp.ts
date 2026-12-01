@@ -1,6 +1,6 @@
 import { HttpResponse, http } from 'msw';
 import type { MCPConnection, MCPWorkspaceCall } from '@/api/types';
-import { assignmentTitle } from './assignments';
+import { assignmentKind, assignmentTitle } from './assignments';
 import * as db from './db';
 import { mockPage } from './paging';
 
@@ -454,6 +454,8 @@ const calls = (): MCPWorkspaceCall[] =>
       const workspaceId =
         seed.workspaceId === undefined ? 'ws_bio' : seed.workspaceId;
       return {
+        assignmentKind:
+          seed.item?.[0] === 'assignment' ? assignmentKind(seed.item[1]) : null,
         at: ago(seed.minutes),
         callId: `mcall_${i.toString(16).padStart(24, '0')}`,
         clientId: APPS[seed.app],

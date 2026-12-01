@@ -199,7 +199,9 @@ type MCPWorkspaceCall struct {
 	// MaterialKind follows itemName's reach, so a hidden item's kind stays
 	// hidden too.
 	MaterialKind *string `json:"materialKind" enum:"mindmap,diagram,quiz,flashcards,note,canvas" doc:"A material's kind when itemName is given; null for other items"`
-	Pages        []int32 `json:"pages" doc:"The pages a page view (view_pages) showed, ascending; null for every other row"`
+	// AssignmentKind follows itemName's reach as MaterialKind does.
+	AssignmentKind *string `json:"assignmentKind" enum:"marked,unmarked" doc:"An assignment's kind when itemName is given (marked: a graded quiz); null for other items"`
+	Pages          []int32 `json:"pages" doc:"The pages a page view (view_pages) showed, ascending; null for every other row"`
 }
 
 type MCPWorkspaceCallPage struct {
@@ -220,11 +222,12 @@ type MCPCallFilter struct {
 
 // mcpItemNameSQL is an activity row a's item's current name as reader may
 // see it in the app (a scope CTE of reader's workspaces is in the query, and
-// mat, the row's material as the reader may see it): a file or material in a
-// workspace of theirs, hidden ones only where they edit, or their own outside
-// workspaces (trash included, which they may restore); their own chat; a
-// topic or workspace of theirs; an asset of a material they may see; an
-// assignment of a class they own or edit, or one given to them.
+// mat and asg, the row's material and assignment as the reader may see
+// them): a file or material in a workspace of theirs, hidden ones only where
+// they edit, or their own outside workspaces (trash included, which they may
+// restore); their own chat; a topic or workspace of theirs; an asset of a
+// material they may see; an assignment of a class of theirs they own or edit,
+// or one given to them.
 func mcpItemNameSQL(reader string) string {
 	return `CASE a.item_kind
 		WHEN 'file' THEN (SELECT f.name FROM files f LEFT JOIN scope s ON s.id=f.workspace_id
@@ -237,12 +240,21 @@ func mcpItemNameSQL(reader string) string {
 		WHEN 'chat' THEN (SELECT cv.title FROM conversations cv WHERE cv.id=a.item_id AND cv.user_id=` + reader + `)
 		WHEN 'topic' THEN (SELECT t.name FROM topics t JOIN scope s ON s.id=t.workspace_id WHERE t.id=a.item_id)
 		WHEN 'workspace' THEN (SELECT s.name FROM scope s WHERE s.id=a.item_id)
-		WHEN 'assignment' THEN (SELECT asg.title FROM assignments asg JOIN workspaces w ON w.id=asg.workspace_id
-			LEFT JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=` + reader + `
-			WHERE asg.id=a.item_id AND w.kind='class' AND (w.user_id=` + reader + ` OR wm.role='editor'
-				OR (wm.role IS NOT NULL AND NOT asg.draft AND (asg.assign_all
-					OR EXISTS (SELECT 1 FROM assignment_assignees aa WHERE aa.assignment_id=asg.id AND aa.user_id=` + reader + `)))))
+		WHEN 'assignment' THEN asg.title
 	END`
+}
+
+// mcpAssignmentSeenSQL is the LATERAL row of activity row a's assignment as
+// reader may see it in the app: in a class of the scope CTE (its owner's
+// account live) they own or are an editor member of, or given to them once
+// published.
+func mcpAssignmentSeenSQL(reader string) string {
+	return `SELECT asg.title, asg.kind FROM assignments asg JOIN scope s ON s.id=asg.workspace_id
+		JOIN workspaces w ON w.id=asg.workspace_id
+		LEFT JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=` + reader + `
+		WHERE a.item_kind='assignment' AND asg.id=a.item_id AND w.kind='class' AND (w.user_id=` + reader + ` OR wm.role='editor'
+			OR (wm.role IS NOT NULL AND NOT asg.draft AND (asg.assign_all
+				OR EXISTS (SELECT 1 FROM assignment_assignees aa WHERE aa.assignment_id=asg.id AND aa.user_id=` + reader + `))))`
 }
 
 // mcpMaterialSeenSQL holds when reader may see material m (s its workspace
@@ -296,11 +308,12 @@ func (s *Store) ListMCPCalls(ctx context.Context, reader string, filter MCPCallF
 	rows, err := s.pool.Query(ctx, `WITH scope AS (`+accountScopeSQL("$1")+`)
 		SELECT a.id, a.kind, a.created_at, a.user_id, COALESCE(u.name, ''), a.connection_id, c.client_id,
 			c.client_name, a.call_id, a.tool, a.operation, a.outcome, a.workspace_id, ws.name,
-			a.item_kind, a.item_id, `+mcpItemNameSQL("$1")+`, mat.kind, a.pages
+			a.item_kind, a.item_id, `+mcpItemNameSQL("$1")+`, mat.kind, asg.kind, a.pages
 		FROM mcp_activity a JOIN users u ON u.id = a.user_id JOIN mcp_connections c ON c.id = a.connection_id
 			LEFT JOIN scope ws ON ws.id = a.workspace_id
 			LEFT JOIN LATERAL (SELECT m.title, m.kind FROM materials m LEFT JOIN scope s ON s.id=m.workspace_id
 				WHERE a.item_kind='material' AND m.id=a.item_id AND `+mcpMaterialSeenSQL("$1")+`) mat ON true
+			LEFT JOIN LATERAL (`+mcpAssignmentSeenSQL("$1")+`) asg ON true
 		WHERE a.created_at >= now() - make_interval(days => $2)`+where+`
 		ORDER BY a.created_at DESC, a.id DESC LIMIT `+arg(limit+1), args...)
 	if err != nil {
@@ -319,7 +332,7 @@ func (s *Store) ListMCPCalls(ctx context.Context, reader string, filter MCPCallF
 		if err := rows.Scan(&lastID, &call.Kind, &call.At, &call.UserID, &call.UserName, &call.ConnectionID,
 			&call.ClientID, &call.ClientName, &call.CallID, &call.Tool, &call.Operation, &call.Outcome,
 			&call.WorkspaceID, &call.WorkspaceName, &call.ItemKind, &call.ItemID, &call.ItemName,
-			&call.MaterialKind, &call.Pages); err != nil {
+			&call.MaterialKind, &call.AssignmentKind, &call.Pages); err != nil {
 			return MCPWorkspaceCallPage{}, err
 		}
 		call.ID = strconv.FormatInt(lastID, 10)

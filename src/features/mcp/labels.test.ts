@@ -233,3 +233,22 @@ it("places a call by its item's kind and workspace", () => {
     m.mcp_activity_left_workspace()
   );
 });
+
+it('names a graded quiz and an assignment by their own kinds', () => {
+  const place = (assignmentKind: MCPWorkspaceCall['assignmentKind']) =>
+    callPlace(
+      call({ assignmentKind, itemKind: 'assignment', tool: 'get_assignment' })
+    );
+  expect(place('marked')).toBe(
+    m.mcp_activity_place({
+      kind: m.assignment_kind_marked(),
+      place: 'Biology 101',
+    })
+  );
+  expect(place('unmarked')).toBe(
+    m.mcp_activity_place({
+      kind: m.assignment_kind_assignment(),
+      place: 'Biology 101',
+    })
+  );
+});

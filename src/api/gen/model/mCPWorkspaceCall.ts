@@ -4,12 +4,18 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { MCPWorkspaceCallAssignmentKind } from './mCPWorkspaceCallAssignmentKind.ts';
 import type { MCPWorkspaceCallItemKind } from './mCPWorkspaceCallItemKind.ts';
 import type { MCPWorkspaceCallKind } from './mCPWorkspaceCallKind.ts';
 import type { MCPWorkspaceCallMaterialKind } from './mCPWorkspaceCallMaterialKind.ts';
 import type { MCPWorkspaceCallOutcome } from './mCPWorkspaceCallOutcome.ts';
 
 export interface MCPWorkspaceCall {
+  /**
+     * An assignment's kind when itemName is given (marked: a graded quiz); null for other items
+     * @nullable
+     */
+  assignmentKind: MCPWorkspaceCallAssignmentKind;
   at: string;
   /** The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link */
   callId: string;

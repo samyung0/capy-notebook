@@ -6796,6 +6796,7 @@ export const ListMCPConnectionCallsQueryParams = zod.object({
 export const ListMCPConnectionCallsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "items": zod.array(zod.object({
+  "assignmentKind": zod.union([zod.literal('marked'),zod.literal('unmarked'),zod.literal(null)]).nullable().describe('An assignment\'s kind when itemName is given (marked: a graded quiz); null for other items'),
   "at": zod.iso.datetime({"offset":true}),
   "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
   "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
@@ -11032,6 +11033,7 @@ export const ListWorkspaceMCPCallsQueryParams = zod.object({
 export const ListWorkspaceMCPCallsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "items": zod.array(zod.object({
+  "assignmentKind": zod.union([zod.literal('marked'),zod.literal('unmarked'),zod.literal(null)]).nullable().describe('An assignment\'s kind when itemName is given (marked: a graded quiz); null for other items'),
   "at": zod.iso.datetime({"offset":true}),
   "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
   "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),

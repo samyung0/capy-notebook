@@ -1,8 +1,30 @@
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { MCPWorkspaceCall } from '@/api/types';
 import { m } from '@/i18n';
 import { CallText } from './CallText';
+
+// A link's path with its params and search filled in.
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    params = {},
+    search = {},
+    to,
+  }: {
+    children: ReactNode;
+    params?: Record<string, string>;
+    search?: Record<string, string>;
+    to: string;
+  }) => (
+    <a
+      href={`${to.replace(/\$(\w+)/g, (_, key: string) => params[key])}?${new URLSearchParams(search)}`}
+    >
+      {children}
+    </a>
+  ),
+}));
 
 const call = (row: Partial<MCPWorkspaceCall>) =>
   ({
@@ -59,4 +81,22 @@ it('names the item a write that may not have finished aimed at', () => {
   );
   expect(html).toContain(m.mcp_activity_tried_save());
   expect(html).toContain('Cell structure');
+});
+
+it("links an assignment to its class's Assignments page", () => {
+  const html = text(
+    <CallText
+      call={call({
+        itemId: 'asg_1',
+        itemKind: 'assignment',
+        itemName: 'Osmosis check',
+        tool: 'get_assignment',
+        workspaceId: 'ws_bio',
+      })}
+    />
+  );
+  expect(html).toContain(
+    'href="/workspaces/ws_bio/assignments?assignment=asg_1"'
+  );
+  expect(html).toContain('Osmosis check');
 });

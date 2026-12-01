@@ -329,6 +329,7 @@ export * from './mCPConnection.ts';
 export * from './mCPConnectionRegistration.ts';
 export * from './mCPConnectionState.ts';
 export * from './mCPWorkspaceCall.ts';
+export * from './mCPWorkspaceCallAssignmentKind.ts';
 export * from './mCPWorkspaceCallItemKind.ts';
 export * from './mCPWorkspaceCallKind.ts';
 export * from './mCPWorkspaceCallMaterialKind.ts';
