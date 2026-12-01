@@ -23,7 +23,7 @@ const BAR = 54;
 const SIDE = 280;
 /** From this width the slides list sits beside the film. */
 const WIDE = 860;
-/** Up to this film width the bar is narrow: tighter buttons, full screen in ⋮. */
+/** Up to this film width the bar is narrow: tighter buttons. */
 const NARROW = 520;
 
 /** How the player takes its container: the file viewer's (as large as the
@@ -66,9 +66,10 @@ const AT_END = 0.1;
 
 /**
  * A film with Capy's controls under it (option D of the film controls mock,
- * Epo 2026-11-28): a thin progress line with a knob, play, speed, full screen
- * and ⋮ on the left; with slides (the scene's sections), the slide count,
- * back and Next on the right, the film stopping at each slide's end, and the
+ * Epo 2026-11-28): a thin progress line with a knob, play, speed and ⋮ on
+ * the left; with slides (the scene's sections), the slide count, back and
+ * Next on the right, then the dark full screen button at the far right (Epo
+ * 2026-12-01), the film stopping at each slide's end, and the
  * slides listed beside the film when there's room. The same for a drawn film
  * and a video film. On a drawn film, the objects its author tagged pulse
  * faintly while it is stopped, and Reset puts back what its viewer moved.
@@ -259,15 +260,6 @@ export function FilmPlayer({
           },
         ]
       : []),
-    ...(narrow
-      ? [
-          {
-            icon: 'maximize' as const,
-            label: m.film_full_screen(),
-            onClick: fullScreen,
-          },
-        ]
-      : []),
     ...(drawn
       ? [
           {
@@ -422,15 +414,6 @@ export function FilmPlayer({
             </Button>
           }
         />
-        {!narrow && (
-          <IconButton
-            className="size-9 p-0 [&>svg]:size-4.75"
-            icon="maximize"
-            label={m.film_full_screen()}
-            onClick={fullScreen}
-            variant="ghost-hover"
-          />
-        )}
         {more.length > 0 && (
           <Menu
             align="start"
@@ -517,15 +500,15 @@ export function FilmPlayer({
               className={cn(
                 'size-9 p-0 [&>svg]:size-5',
                 narrow && 'size-8.5',
-                overlay &&
-                  'size-7 bg-white text-black hover:bg-white/88 [&>svg]:size-4.25',
+                overlay && 'size-7 [&>svg]:size-4.25',
+                onFilm,
                 waiting && 'ring-3 ring-tint-accent-1'
               )}
               disabled={i >= last}
               icon="navigationForward"
               label={m.film_next()}
               onClick={() => go(i + 1)}
-              variant="dark"
+              variant="ghost-hover"
             />
           </>
         ) : (
@@ -538,6 +521,19 @@ export function FilmPlayer({
             {clock(time)} / {clock(duration)}
           </span>
         )}
+        {/* far right, the bar's one filled button (Epo 2026-12-01) */}
+        <IconButton
+          className={cn(
+            'ml-1 size-9 p-0 [&>svg]:size-4.75',
+            narrow && 'size-8.5',
+            overlay &&
+              'size-7 bg-white text-black hover:bg-white/88 [&>svg]:size-4'
+          )}
+          icon={full ? 'minimize' : 'maximize'}
+          label={full ? m.film_exit_full_screen() : m.film_full_screen()}
+          onClick={fullScreen}
+          variant="dark"
+        />
       </div>
       {task && (
         <div className="flex min-w-0 items-center gap-2.5 pt-3">

@@ -107,20 +107,24 @@ whole ADTS frames end to end.
 Epo 2026-11-28 (option D of `artifacts/2026-11-27-film-controls-mocks.html`,
 like a course player such as iSpring's). `FilmPlayer` draws the same controls
 under a drawn film and a video film (`control.ts` makes both a
-`FilmControl`): a thin progress line with a knob, then play, speed, full
-screen and ⋮ on the left. A film with sections (two or more) plays as slides:
+`FilmControl`): a thin progress line with a knob, then play, speed and ⋮
+on the left, and full screen at the far right, the bar's one dark button
+(Epo 2026-12-01). A film with sections (two or more) plays as slides:
 the line covers the current slide, the film stops at each slide's end with
 Next ringed (a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's
-end starts again from the first, the right side has the slide count, back and Next, and the
+end starts again from the first, the right side has the slide count, back and Next before full screen, and the
 slides are listed beside the film when the player is 860 px or wider
 (hideable), else in a "2/4" menu. A film without sections shows its time
 instead. Space or k plays and pauses; the arrows step slides, or 5 s.
-Clicking the film plays or pauses. Below 520 px the bar tightens and full
-screen moves into ⋮. Bar buttons are borderless with a hover fill (Epo's
-sign-off against the bordered-button rule, for the film bar only); Next stays
-filled, an arrow without its word, and full screen's icon is a size smaller than
-the others (Epo 2026-11-30).
+Clicking the film plays or pauses. Below 520 px the bar tightens. Bar buttons
+are borderless with a hover fill (Epo's sign-off against the bordered-button
+rule, for the film bar only); full screen is the filled one, its icon a size
+smaller than the others, and Next is an arrow without its word (Epo 2026-11-30,
+2026-12-01). A slide with nothing to narrate can be one frame (`self.add(…)`,
+then `self.wait(1 / config.frame_rate)`): it opens on that frame with its
+sliders, no fade in, since the page counts a slide within 0.1 s of its end as
+stopped there (`AT_END`); the Live fractals mock is four such slides.
 
 Slides and captions come from the header, for both forms. Captions are off
 until ⋮ › Captions turns them on; the page draws them over the film. A drawn
