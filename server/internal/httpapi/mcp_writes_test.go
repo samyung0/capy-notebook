@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -215,6 +216,14 @@ func TestMCPWriteToolsThroughTheGateway(t *testing.T) {
 	if copied.ID == "" || copied.ID == f.note.ID || copied.Name != "My copy" || copied.WorkspaceID != "" {
 		t.Fatalf("copy_item = %+v", copied)
 	}
+	// The copy outside workspaces goes to the trash: its row is outside
+	// workspaces too, in the user's own list (below).
+	var trashedCopy struct {
+		EpisodeID string `json:"episode_id"`
+	}
+	if callMCPTool(t, s, "trash_item", map[string]any{"type": "material", "id": copied.ID}, &trashedCopy); trashedCopy.EpisodeID == "" {
+		t.Fatalf("trash_item of the copy = %+v", trashedCopy)
+	}
 
 	// retry_processing: refused for a file that did not fail, queued for one
 	// that did.
@@ -273,6 +282,19 @@ func TestMCPWriteToolsThroughTheGateway(t *testing.T) {
 	if last == nil || *last.Operation != "upload" || *last.ItemName != "mitosis.txt" || *last.WorkspaceName != "MCP biology II" {
 		t.Fatalf("newest write = %+v", last)
 	}
+	// A copy out of the workspace is a read there, naming what was copied
+	// (D21); a note's rows name its kind.
+	if !slices.ContainsFunc(page.Items, func(row store.MCPWorkspaceCall) bool {
+		return row.Kind == "read" && row.Tool == "copy_item" && *row.ItemID == f.note.ID && *row.ItemName == "Cell note II"
+	}) {
+		t.Fatalf("no read row for the copy out of the workspace: %+v", page.Items)
+	}
+	if !slices.ContainsFunc(page.Items, func(row store.MCPWorkspaceCall) bool {
+		return row.Operation != nil && *row.Operation == "trash" && *row.ItemID == f.note.ID &&
+			row.MaterialKind != nil && *row.MaterialKind == "note"
+	}) {
+		t.Fatalf("no trash row naming the note's kind: %+v", page.Items)
+	}
 	// The workspace made outside this one has its row there.
 	if page := f.activity(t, f.user, "/api/workspaces/"+made+"/mcp-calls"); len(page.Items) != 1 ||
 		*page.Items[0].Operation != "create_workspace" || *page.Items[0].ItemName != "Made by MCP" {
@@ -286,9 +308,12 @@ func TestMCPWriteToolsThroughTheGateway(t *testing.T) {
 		t.Fatalf("connections = %+v, %v", connections, err)
 	}
 	mine := f.activity(t, f.user, "/api/mcp-connections/"+connections[0].ID+"/calls?limit=100")
-	if !slices.ContainsFunc(mine.Items, func(row store.MCPWorkspaceCall) bool {
-		return row.Operation != nil && *row.Operation == "copy_item" && row.WorkspaceID == nil && *row.ItemName == "My copy"
-	}) || len(mine.Items) <= len(page.Items) {
+	outside := func(operation string) bool {
+		return slices.ContainsFunc(mine.Items, func(row store.MCPWorkspaceCall) bool {
+			return row.Operation != nil && *row.Operation == operation && row.WorkspaceID == nil && *row.ItemName == "My copy"
+		})
+	}
+	if !outside("copy_item") || !outside("trash") || len(mine.Items) <= len(page.Items) {
 		t.Fatalf("connection activity = %d rows, workspace %d", len(mine.Items), len(page.Items))
 	}
 }
@@ -453,14 +478,26 @@ func TestMCPUploadLinks(t *testing.T) {
 }
 
 // D21 and the Connected apps' Recent activity: the workspace list is its
-// owner's alone and narrows by member and app; a connection's list is its
-// user's alone and holds only that user's calls through it.
+// owner's alone and narrows by member and app, whose choices its filters
+// route lists; another member's chat keeps its title from the owner; an
+// app's list is its user's alone and holds their calls through every
+// connection of theirs to it, those before a Reconnect too.
 func TestMCPActivityLists(t *testing.T) {
 	f := newMCPFixture(t, nil)
 	ctx := context.Background()
 	callMCPTool(t, f.writeSession(t, f.user), "save_topic", map[string]any{"workspace_id": f.ws.ID, "name": "Owner's"}, nil)
 	callMCPTool(t, f.writeSession(t, f.editor), "save_topic", map[string]any{"workspace_id": f.ws.ID, "name": "Editor's"}, nil)
 	callMCPTool(t, f.session(t, f.viewer), "list_files", map[string]any{"workspace_id": f.ws.ID}, nil)
+
+	var filters store.MCPCallFilters
+	if rec := f.serve("app.example.test", http.MethodGet, "/api/workspaces/"+f.ws.ID+"/mcp-calls/filters", f.sessionToken(t), nil); rec.Code != http.StatusOK ||
+		json.Unmarshal(rec.Body.Bytes(), &filters) != nil || len(filters.Members) != 3 || len(filters.Apps) != 1 ||
+		filters.Apps[0].ClientID != mcpTestClient {
+		t.Fatalf("filters = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.serve("app.example.test", http.MethodGet, "/api/workspaces/"+f.ws.ID+"/mcp-calls/filters", f.sessionTokenFor(t, f.editor), nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("editor reads the filters: %d", rec.Code)
+	}
 
 	path := "/api/workspaces/" + f.ws.ID + "/mcp-calls"
 	if page := f.activity(t, f.user, path); len(page.Items) != 3 || page.Items[0].UserID != f.viewer ||
@@ -497,14 +534,156 @@ func TestMCPActivityLists(t *testing.T) {
 	if rec := f.serve("app.example.test", http.MethodGet, mine, f.sessionToken(t), nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("owner reads the editor's connection: %d", rec.Code)
 	}
+
+	// The editor revokes and reconnects the app, then reads their own chat
+	// in the workspace: both connections' calls list under either, and the
+	// owner sees the read without the chat's title.
+	if _, err := f.st.RevokeMCPConnection(ctx, f.editor, connections[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	reconnected, err := f.st.ReconnectMCPConnection(ctx, f.editor, connections[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := f.st.CreateConversation(ctx, f.editor, f.ws.ID, "Editor's exam plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	callMCPTool(t, f.session(t, f.editor), "list_chats", map[string]any{"conversation_id": chat.ID}, nil)
+	for _, id := range []string{connections[0].ID, reconnected.ID} {
+		page := f.activity(t, f.editor, "/api/mcp-connections/"+id+"/calls")
+		if len(page.Items) != 2 || page.Items[0].ConnectionID != reconnected.ID || *page.Items[0].ItemName != "Editor's exam plan" ||
+			page.Items[1].ConnectionID != connections[0].ID {
+			t.Fatalf("app list through %s = %+v", id, page.Items)
+		}
+	}
+	page := f.activity(t, f.user, path+"?userId="+f.editor)
+	if len(page.Items) != 2 || page.Items[0].Tool != "list_chats" || *page.Items[0].ItemKind != "chat" || page.Items[0].ItemName != nil {
+		t.Fatalf("owner's view of the editor's chat read = %+v", page.Items)
+	}
+}
+
+// save_workspace runs the app's workspace cap (10 owned and joined
+// together on Free): past it the tool is refused and nothing is made. The
+// route's 403 reads "not found or not allowed", as every 403 does (§5).
+func TestMCPSaveWorkspaceCap(t *testing.T) {
+	f := newMCPFixture(t, nil)
+	ctx := context.Background()
+	limits, err := f.st.PlanLimits(store.PlanFree)
+	if err != nil || limits.OwnedWorkspaces == 0 {
+		t.Fatalf("Free limits = %+v, %v", limits, err)
+	}
+	s := f.writeSession(t, f.editor)
+	for i := 1; i < limits.OwnedWorkspaces; i++ {
+		if text, isErr := callMCPTool(t, s, "save_workspace", map[string]any{"name": fmt.Sprintf("Mine %d", i)}, nil); isErr {
+			t.Fatalf("workspace %d (one joined before) refused: %s", i+1, text)
+		}
+	}
+	text, isErr := callMCPTool(t, s, "save_workspace", map[string]any{"name": "One too many"}, nil)
+	var made int
+	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM workspace_members WHERE user_id=$1`, f.editor).Scan(&made); err != nil {
+		t.Fatal(err)
+	}
+	if !isErr || made != limits.OwnedWorkspaces {
+		t.Fatalf("past the cap = %q (error %v), %d workspaces", text, isErr, made)
+	}
+}
+
+// ?check=1 on the app's ticket routes (create_upload_link's check, §5 row
+// 19): the checks run and answer 204, opening no batch and taking no ticket,
+// and refuse as the ticket does; the app's own ticket is unchanged.
+func TestUploadTicketCheckMode(t *testing.T) {
+	f := newMCPFixture(t, func(g *mcpGateway, c *Config) { withModelRegistry(t, g, c) })
+	ctx := context.Background()
+	path := "/api/workspaces/" + f.ws.ID + "/sources/uploads/tickets"
+	// Over a real connection: the ticket route sets its read deadline on it.
+	post := func(user, path string, body map[string]any) (int, []byte) {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		req, err := http.NewRequest(http.MethodPost, f.srv.URL+path, bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "app.example.test"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+f.sessionTokenFor(t, user))
+		resp, err := f.srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var answer bytes.Buffer
+		_, _ = answer.ReadFrom(resp.Body)
+		return resp.StatusCode, answer.Bytes()
+	}
+	ticket := func(user, query, batch string) (int, []byte) {
+		return post(user, path+query, map[string]any{"name": "check.txt", "sizeBytes": 3, "contentType": "text/plain",
+			"batchId": batch, "batchTotal": 1})
+	}
+	batches := func(batch string) int {
+		var n int
+		if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM source_batches WHERE id=$1`, batch).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	notifications := func() int {
+		var n int
+		if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM notifications`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := notifications()
+	if status, body := ticket(f.editor, "?check=1", "b_check_mode"); status != http.StatusNoContent || len(body) != 0 ||
+		batches("b_check_mode") != 0 {
+		t.Fatalf("check = %d %s, batches %d", status, body, batches("b_check_mode"))
+	}
+	if status, body := ticket(f.viewer, "?check=1", "b_check_viewer"); status != http.StatusNotFound && status != http.StatusForbidden {
+		t.Fatalf("viewer's check = %d %s", status, body)
+	}
+	status, body := ticket(f.editor, "", "b_check_mode")
+	var turn struct {
+		TicketID string `json:"ticketId"`
+		Position int    `json:"position"`
+	}
+	if status != http.StatusCreated || json.Unmarshal(body, &turn) != nil || turn.TicketID == "" ||
+		turn.Position != 0 || batches("b_check_mode") != 1 {
+		t.Fatalf("the app's ticket = %d %s, batches %d", status, body, batches("b_check_mode"))
+	}
+	if after := notifications(); after != before {
+		t.Fatalf("notifications %d → %d", before, after)
+	}
+	assets := "/api/materials/" + f.note.ID + "/editor-assets/uploads/tickets"
+	asset := map[string]any{"name": "fig.png", "purpose": "image", "sizeBytes": 3, "contentType": "image/png"}
+	if status, body := post(f.editor, assets+"?check=1", asset); status != http.StatusNoContent {
+		t.Fatalf("asset check = %d %s", status, body)
+	}
+	if status, body := post(f.editor, assets, asset); status != http.StatusCreated {
+		t.Fatalf("the app's asset ticket = %d %s", status, body)
+	}
+}
+
+// beginMCPWrite records a running write of user's call through connection,
+// as the gateway does before a pipeline write: the internal write routes
+// admit an MCP actor only while it runs.
+func (f *mcpFixture) beginMCPWrite(t *testing.T, user, connection, callID, tool string) int64 {
+	t.Helper()
+	row, err := f.st.BeginMCPWrite(context.Background(),
+		store.MCPCallRef{UserID: user, ConnectionID: connection, CallID: callID, Tool: tool}, store.MCPWrite{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
 }
 
 // The actor binding of the internal write routes (todo-mcp.md §1, §4): a chat
 // turn's message binds as before; an MCP call binds to its user's live
-// connection, its receipt carrying the call id and no conversation, the
-// material's id derived from the call id; another user's connection is not
-// found, a revoked one refused, and a call id the gateway did not mint
-// invalid.
+// connection and a write the gateway is running for it, its receipt carrying
+// the call id and no conversation, the material's id derived from the call
+// id; another user's connection is not found, a revoked one refused, a call
+// id the gateway did not mint invalid, and one it is not running (made up,
+// or settled before a late retry) refused.
 func TestInternalWriteActors(t *testing.T) {
 	f, _ := newMCPPipelineFixture(t, nil)
 	ctx := context.Background()
@@ -548,6 +727,10 @@ func TestInternalWriteActors(t *testing.T) {
 	const callID = "mcall_0123456789abcdef01234567"
 	byMCP := note("From an agent")
 	byMCP["mcp"] = map[string]string{"connectionId": connections[0].ID, "callId": callID, "tool": "create_note"}
+	if status, out := internal(byMCP); status != http.StatusConflict || out["code"] != "mcp_call_not_running" {
+		t.Fatalf("a call the gateway is not running = %d %v", status, out)
+	}
+	row := f.beginMCPWrite(t, f.editor, connections[0].ID, callID, "create_note")
 	if status, out := internal(byMCP); status != http.StatusCreated && status != http.StatusOK {
 		t.Fatalf("mcp = %d %v", status, out)
 	}
@@ -557,6 +740,13 @@ func TestInternalWriteActors(t *testing.T) {
 	}
 	if material, err := f.st.GetMaterial(ctx, store.ChatMaterialID("", callID)); err != nil || material.Title != "From an agent" {
 		t.Fatalf("mcp material = %+v, %v", material, err)
+	}
+	// Once the gateway settled the call, a late retry writes nothing.
+	if err := f.st.SettleMCPWrite(ctx, row, store.MCPWrite{}); err != nil {
+		t.Fatal(err)
+	}
+	if status, out := internal(byMCP); status != http.StatusConflict || out["code"] != "mcp_call_not_running" {
+		t.Fatalf("a retry after the call settled = %d %v", status, out)
 	}
 
 	foreign := note("Foreign")
@@ -575,6 +765,7 @@ func TestInternalWriteActors(t *testing.T) {
 	}
 	revoked := note("Revoked")
 	revoked["mcp"] = map[string]string{"connectionId": connections[0].ID, "callId": "mcall_0123456789abcdef01234569", "tool": "create_note"}
+	f.beginMCPWrite(t, f.editor, connections[0].ID, "mcall_0123456789abcdef01234569", "create_note")
 	if status, out := internal(revoked); status != http.StatusForbidden || out["code"] != "connection_revoked" {
 		t.Fatalf("revoked connection = %d %v", status, out)
 	}

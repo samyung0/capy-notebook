@@ -323,6 +323,13 @@ function itemName([kind, id]: [ItemKind, string]): string | null {
   return null;
 }
 
+/** A material's kind beside its name, as the server gives it; null for
+ * other items and once the name is gone. */
+function materialKind([kind, id]: [ItemKind, string]) {
+  if (kind !== 'material') return null;
+  return db.materials.find((m) => m.id === id)?.kind ?? null;
+}
+
 /** The rows as the server lists them, names read now. */
 const calls = (): MCPWorkspaceCall[] =>
   seeds.map((seed, i) => {
@@ -343,8 +350,10 @@ const calls = (): MCPWorkspaceCall[] =>
       itemKind: seed.item?.[0] ?? null,
       itemName: seed.item ? itemName(seed.item) : null,
       kind: seed.write ? 'write' : 'read',
+      materialKind: seed.item ? materialKind(seed.item) : null,
       operation: seed.write ?? null,
       outcome: seed.unknown ? 'unknown' : 'succeeded',
+      pages: seed.tool === 'view_pages' ? [3, 4] : null,
       tool: seed.tool,
       userId: seed.by.id,
       userName: seed.by.name,

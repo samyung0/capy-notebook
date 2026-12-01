@@ -6773,7 +6773,7 @@ export const ListMCPConnectionsResponse = zod.array(ListMCPConnectionsResponseIt
 
 
 /**
- * @summary The caller's own MCP calls through one of their connections, reads and writes, newest first, kept 30 days
+ * @summary The caller's own MCP calls through the app of one of their connections (every connection of theirs to its client id), reads and writes, newest first, kept 30 days
  */
 export const listMCPConnectionCallsPathIdMax = 64;
 
@@ -6806,12 +6806,14 @@ export const ListMCPConnectionCallsResponse = zod.object({
   "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal(null)]).nullable().describe('The kind of item the call named or made; null for a listing'),
   "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
   "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
-  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload, retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name while the outcome is unknown. Null for a read'),
-  "outcome": zod.enum(['succeeded', 'unknown']).describe('unknown: a write that failed in a way that may have changed something, or is still running'),
+  "materialKind": zod.union([zod.literal('mindmap'),zod.literal('diagram'),zod.literal('quiz'),zod.literal('flashcards'),zod.literal('note'),zod.literal('canvas'),zod.literal(null)]).nullable().describe('A material\'s kind when itemName is given; null for other items'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name while it runs or when its outcome is unknown, until it settles. Null for a read'),
+  "outcome": zod.enum(['running', 'succeeded', 'unknown']).describe('A write\'s: running while the call runs, succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded'),
+  "pages": zod.array(zod.int()).nullable().describe('The pages a page view (view_pages) showed, ascending; null for every other row'),
   "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),
   "userId": zod.string(),
   "userName": zod.string(),
-  "workspaceId": zod.string().nullable().describe('Null for a write outside workspaces, or one whose outcome is unknown'),
+  "workspaceId": zod.string().nullable().describe('Null for a write outside workspaces, or a running pipeline write (its workspace is known once it answers)'),
   "workspaceName": zod.string().nullable().describe('The workspace\'s current name; null when the reader is no longer in it')
 })),
   "nextCursor": zod.string().optional().describe('Absent on the last page')
@@ -11040,15 +11042,37 @@ export const ListWorkspaceMCPCallsResponse = zod.object({
   "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal(null)]).nullable().describe('The kind of item the call named or made; null for a listing'),
   "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
   "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
-  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload, retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name while the outcome is unknown. Null for a read'),
-  "outcome": zod.enum(['succeeded', 'unknown']).describe('unknown: a write that failed in a way that may have changed something, or is still running'),
+  "materialKind": zod.union([zod.literal('mindmap'),zod.literal('diagram'),zod.literal('quiz'),zod.literal('flashcards'),zod.literal('note'),zod.literal('canvas'),zod.literal(null)]).nullable().describe('A material\'s kind when itemName is given; null for other items'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name while it runs or when its outcome is unknown, until it settles. Null for a read'),
+  "outcome": zod.enum(['running', 'succeeded', 'unknown']).describe('A write\'s: running while the call runs, succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded'),
+  "pages": zod.array(zod.int()).nullable().describe('The pages a page view (view_pages) showed, ascending; null for every other row'),
   "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),
   "userId": zod.string(),
   "userName": zod.string(),
-  "workspaceId": zod.string().nullable().describe('Null for a write outside workspaces, or one whose outcome is unknown'),
+  "workspaceId": zod.string().nullable().describe('Null for a write outside workspaces, or a running pipeline write (its workspace is known once it answers)'),
   "workspaceName": zod.string().nullable().describe('The workspace\'s current name; null when the reader is no longer in it')
 })),
   "nextCursor": zod.string().optional().describe('Absent on the last page')
+})
+
+
+/**
+ * @summary The members and apps with MCP calls in the workspace in the last 30 days, for its log's Member and App choices
+ */
+export const ListWorkspaceMCPCallFiltersParams = zod.object({
+  "id": zod.string()
+})
+
+export const ListWorkspaceMCPCallFiltersResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "apps": zod.array(zod.object({
+  "clientId": zod.string().describe('The OAuth client id, as the list\'s clientId filter takes it'),
+  "clientName": zod.string().nullable().describe('The client\'s own name from the newest of its connections; null until read')
+})).describe('By client id'),
+  "members": zod.array(zod.object({
+  "userId": zod.string(),
+  "userName": zod.string()
+})).describe('By name')
 })
 
 

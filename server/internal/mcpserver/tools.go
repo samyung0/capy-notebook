@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -115,9 +117,13 @@ type call struct {
 	tool   string
 	// reads are the workspaces the call touched, for the read log (D21).
 	reads []store.MCPRead
-	// row is a write's activity row, begun before the handler runs, and
-	// write what the handler changed, which settles it (D18, D21).
+	// row is a write's activity row, begun before the handler runs; aim is
+	// where the write is to change something, as its arguments name it (or,
+	// for a pipeline write, as the retrieval service names it in a failure),
+	// so an outcome left unknown still reaches the workspace's owner; write
+	// is what the handler changed, which settles the row (D18, D21).
 	row   int64
+	aim   store.MCPWrite
 	write *store.MCPWrite
 	// content is what the result shows after its JSON: images.
 	content []mcp.Content
@@ -128,19 +134,18 @@ func (c *call) ref() store.MCPCallRef {
 }
 
 // touch records that the call read workspaceID, naming item when it read one
-// (zero for a listing); an empty workspace (an item outside workspaces)
-// records nothing.
-func (c *call) touch(workspaceID string, item store.MCPItem) {
+// (zero for a listing) and the pages a page view showed; an empty workspace
+// (an item outside workspaces) records nothing.
+func (c *call) touch(workspaceID string, item store.MCPItem, pages ...int) {
 	if workspaceID == "" {
 		return
 	}
-	read := store.MCPRead{WorkspaceID: workspaceID, Item: item}
 	for _, seen := range c.reads {
-		if seen == read {
+		if seen.WorkspaceID == workspaceID && seen.Item == item && slices.Equal(seen.Pages, pages) {
 			return
 		}
 	}
-	c.reads = append(c.reads, read)
+	c.reads = append(c.reads, store.MCPRead{WorkspaceID: workspaceID, Item: item, Pages: pages})
 }
 
 // wrote records that the call changed something: operation in workspaceID
@@ -153,6 +158,13 @@ func (c *call) wrote(operation, workspaceID string, item store.MCPItem) {
 // handler is a Go tool's own work: its output, or an error the result
 // reports.
 type handler[In, Out any] func(ctx context.Context, c *call, in In) (Out, error)
+
+// aimed is a write's input that names where it is to write, read before it
+// runs: its activity row begins naming that workspace and item, so a write
+// whose outcome stays unknown still reaches the workspace's owner (D21).
+type aimed interface {
+	aim(ctx context.Context, s Store) store.MCPWrite
+}
 
 // bind registers a handler under its catalog entry: the entry's name,
 // description, input schema and annotations, an output schema inferred from
@@ -182,8 +194,11 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			c.clientID, _ = info.Extra["client_id"].(string)
 			start := time.Now()
 			if !entry.ReadOnly {
+				if a, ok := any(in).(aimed); ok {
+					c.aim = a.aim(ctx, t.store)
+				}
 				// A write that cannot be recorded does not run (D18, D21).
-				row, err := t.store.BeginMCPWrite(ctx, c.ref())
+				row, err := t.store.BeginMCPWrite(ctx, c.ref(), c.aim)
 				if err != nil {
 					report(ctx, c, start, outcomeFailed, fmt.Errorf("activity: %w", err))
 					return nil, zero, fmt.Errorf("%s failed; Capy's logs hold the detail (trace %s)", c.tool, obs.TraceID(ctx))
@@ -191,7 +206,9 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 				c.row = row
 			}
 			out, err := h(ctx, c, in)
-			if err == nil {
+			if err == nil && entry.ReadOnly {
+				// A write that landed is never refused for its size: its
+				// result is trimmed instead (trimWrite).
 				err = fits(out, entry.InputSchema)
 			}
 			if err == nil {
@@ -230,9 +247,9 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 }
 
 // settleWrite closes a write's activity row: what it changed once anything did,
-// gone when it was refused before changing anything, and unknown after a
-// failure that may have changed something. The write ran, so a row that
-// cannot be closed is logged rather than failing the call.
+// gone when it was refused before changing anything, and unknown, naming
+// where it aimed, after a failure that may have changed something. The write
+// ran, so a row that cannot be closed is logged rather than failing the call.
 func (t *tools) settleWrite(ctx context.Context, c *call, err error) {
 	ctx, cancel := obs.Detach(ctx, settleTimeout)
 	defer cancel()
@@ -241,9 +258,11 @@ func (t *tools) settleWrite(ctx context.Context, c *call, err error) {
 	case c.write != nil:
 		closeErr = t.store.SettleMCPWrite(ctx, c.row, *c.write)
 	case err == nil:
-		closeErr = t.store.SettleMCPWrite(ctx, c.row, store.MCPWrite{})
+		closeErr = t.store.SettleMCPWrite(ctx, c.row, c.aim)
 	case refused(err):
 		closeErr = t.store.DropMCPWrite(ctx, c.row)
+	default:
+		closeErr = t.store.LeaveMCPWriteUnknown(ctx, c.row, c.aim)
 	}
 	if closeErr != nil {
 		obs.Log(ctx).Error("mcp write activity", "tool", c.tool, "error", closeErr)
@@ -270,7 +289,9 @@ func report(ctx context.Context, c *call, start time.Time, outcome string, err e
 		obs.Log(ctx).Info("mcp_tool_call", attrs...)
 		return
 	}
-	obs.Log(ctx).Error("mcp_tool_call", append(attrs, "error", err)...)
+	// An error may name a link or a signed URL (an attached file's): the log
+	// keeps it scrubbed, as Sentry's events are.
+	obs.Log(ctx).Error("mcp_tool_call", append(attrs, "error", obs.ScrubText(err.Error()))...)
 	obs.CaptureErr(ctx, err, map[string]string{"surface": store.SurfaceMCP, "tool": c.tool})
 }
 
@@ -302,8 +323,32 @@ func refused(err error) bool {
 	return errors.As(err, &r)
 }
 
-// fits refuses a result over the budget, naming the argument that asks for
-// less where the tool takes one.
+// trimWrite holds a write's result to the budget: the write landed, so it is
+// never refused for its size (D6). Its longest lists are cut, each marked
+// with a <name>_cut flag, until it fits or no list is left to cut.
+func trimWrite(result map[string]any) {
+	for size(result) > resultBudget {
+		key := ""
+		for k, v := range result {
+			if list, ok := v.([]any); ok && len(list) > 0 && (key == "" || size(list) > size(result[key])) {
+				key = k
+			}
+		}
+		if key == "" {
+			return
+		}
+		list := result[key].([]any)
+		result[key+"_cut"] = true
+		keep := sort.Search(len(list), func(n int) bool {
+			result[key] = list[:n+1]
+			return size(result) > resultBudget
+		})
+		result[key] = list[:keep]
+	}
+}
+
+// fits refuses a read's result over the budget, naming the argument that
+// asks for less where the tool takes one.
 func fits(out any, schema map[string]any) error {
 	raw, err := json.Marshal(out)
 	if err != nil {

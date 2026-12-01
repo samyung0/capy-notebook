@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -108,7 +109,7 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	jpeg := []byte("\xff\xd8jpeg")
 	pipe.answer = `{"result":{"id":"f_1","pages":[{"page":2}]},"images":[{"data":"` +
 		base64.StdEncoding.EncodeToString(jpeg) + `","mimeType":"image/jpeg"}],` +
-		`"reads":[{"workspaceId":"ws_1","itemKind":"file","itemId":"f_1"}]}`
+		`"reads":[{"workspaceId":"ws_1","itemKind":"file","itemId":"f_1","pages":[2]}]}`
 	res = callTool(t, session, "view_pages", map[string]any{"file_id": "f_1", "pages": []any{2}})
 	if res.IsError || len(res.Content) != 2 || resultText(res) != `{"id":"f_1","pages":[{"page":2}]}` {
 		t.Fatalf("view_pages = %+v", res)
@@ -120,7 +121,9 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	if pipe.bodies[1]["spendSessionId"] != nil || len(st.sessions) != 1 {
 		t.Fatalf("view_pages opened a session: %+v", pipe.bodies[1])
 	}
-	if got := st.reads[len(st.reads)-1]; got != (loggedRead{"view_pages", store.MCPRead{WorkspaceID: "ws_1", Item: store.MCPItem{Kind: store.MCPItemFile, ID: "f_1"}}}) {
+	// The read names the pages viewed, for "Viewed pages 2 of …".
+	if got := st.reads[len(st.reads)-1]; !reflect.DeepEqual(got, loggedRead{"view_pages", store.MCPRead{WorkspaceID: "ws_1",
+		Item: store.MCPItem{Kind: store.MCPItemFile, ID: "f_1"}, Pages: []int{2}}}) {
 		t.Fatalf("read log %+v", st.reads)
 	}
 }
@@ -215,5 +218,45 @@ func TestPipelineWritesSettleTheirActivity(t *testing.T) {
 	if got := operations([]string{ScopeRead}); !reflect.DeepEqual(got,
 		[]agenttools.Operation{agenttools.OpSourceRead, agenttools.OpMaterialRead}) {
 		t.Fatalf("capy:read grants %v", got)
+	}
+}
+
+// Review findings 3 and 5: a write whose outcome is unknown names where it
+// aimed, a Go tool's from its arguments and a pipeline write's from the
+// service's failure, so its row reaches the workspace's owner; a write's
+// result over the budget is trimmed, never refused after it landed.
+func TestUnknownWritesNameTheirAimAndLargeResultsTrim(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	pipe := &fakePipeline{err: &pipeline.Error{Status: http.StatusBadGateway, Body: []byte(`{"code":"write_unknown",` +
+		`"message":"no try answered","wrote":{"operation":"edit_document","workspaceId":"ws_1","itemKind":"material","itemId":"mat_1"}}`)}}
+	session := pipelineSession(t, st, pipe)
+	res := callTool(t, session, "edit_document", map[string]any{"id": "mat_1", "commands": []any{
+		map[string]any{"type": "remove_block", "block_id": "b1", "expected_text": "Old"}}})
+	want := store.MCPWrite{Operation: "edit_document", WorkspaceID: "ws_1", Item: store.MCPItem{Kind: store.MCPItemMaterial, ID: "mat_1"}}
+	if !res.IsError || !strings.HasPrefix(resultText(res), "edit_document failed") || st.writes[0].unknown == nil ||
+		*st.writes[0].unknown != want {
+		t.Fatalf("unknown pipeline write = %s, activity %+v", resultText(res), st.writes)
+	}
+
+	res = callTool(t, session, "save_topic", map[string]any{"workspace_id": "ws_1", "name": "Cells"})
+	if w := st.writes[1]; !res.IsError || w.aim != (store.MCPWrite{WorkspaceID: "ws_1"}) || w.unknown == nil || w.settled != nil {
+		t.Fatalf("unknown Go write = %s, activity %+v", resultText(res), w)
+	}
+
+	ids := make([]string, 5000)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("b_%010d", i)
+	}
+	raw, _ := json.Marshal(map[string]any{"result": map[string]any{"id": "mat_2", "block_ids": ids}, "images": []any{}, "reads": []any{},
+		"wrote": map[string]any{"operation": "create_material", "workspaceId": "ws_1", "itemKind": "material", "itemId": "mat_2"}})
+	pipe.err, pipe.answer = nil, string(raw)
+	res = callTool(t, session, "create_note", map[string]any{"workspace_id": "ws_1", "title": "Long", "markdown": "# Long"})
+	var out struct {
+		BlockIDs []string `json:"block_ids"`
+		Cut      bool     `json:"block_ids_cut"`
+	}
+	if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil || !out.Cut || len(out.BlockIDs) == 0 ||
+		len(out.BlockIDs) >= len(ids) || len(resultText(res)) > resultBudget || st.writes[2].settled == nil {
+		t.Fatalf("large create_note = %d bytes, cut %v, %d ids, activity %+v", len(resultText(res)), out.Cut, len(out.BlockIDs), st.writes[2])
 	}
 }

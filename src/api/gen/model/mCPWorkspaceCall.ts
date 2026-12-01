@@ -6,6 +6,7 @@
  */
 import type { MCPWorkspaceCallItemKind } from './mCPWorkspaceCallItemKind.ts';
 import type { MCPWorkspaceCallKind } from './mCPWorkspaceCallKind.ts';
+import type { MCPWorkspaceCallMaterialKind } from './mCPWorkspaceCallMaterialKind.ts';
 import type { MCPWorkspaceCallOutcome } from './mCPWorkspaceCallOutcome.ts';
 
 export interface MCPWorkspaceCall {
@@ -40,18 +41,28 @@ export interface MCPWorkspaceCall {
   /** read: a read, one row per workspace it touched; write: a change an outside agent made */
   kind: MCPWorkspaceCallKind;
   /**
-     * A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload, retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name while the outcome is unknown. Null for a read
+     * A material's kind when itemName is given; null for other items
+     * @nullable
+     */
+  materialKind: MCPWorkspaceCallMaterialKind;
+  /**
+     * A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name while it runs or when its outcome is unknown, until it settles. Null for a read
      * @nullable
      */
   operation: string | null;
-  /** unknown: a write that failed in a way that may have changed something, or is still running */
+  /** A write's: running while the call runs, succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded */
   outcome: MCPWorkspaceCallOutcome;
+  /**
+     * The pages a page view (view_pages) showed, ascending; null for every other row
+     * @nullable
+     */
+  pages: number[] | null;
   /** The MCP tool, such as fetch or save_topic */
   tool: string;
   userId: string;
   userName: string;
   /**
-     * Null for a write outside workspaces, or one whose outcome is unknown
+     * Null for a write outside workspaces, or a running pipeline write (its workspace is known once it answers)
      * @nullable
      */
   workspaceId: string | null;

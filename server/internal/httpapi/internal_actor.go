@@ -48,8 +48,10 @@ func writeActorGiven(messageID, toolCallID string, mcp *mcpCaller) bool {
 // assistant message must belong to userID's conversation in conversationWS
 // ("" for their account conversation): a deleted turn is no authorization
 // for a late callback. An MCP call's connection must be userID's and live
-// (neither revoked nor lapsed), and its call id one the gateway mints. ok is
-// false once a response has been written.
+// (neither revoked nor lapsed), and its call a write the gateway is running
+// for that connection and user (its mcp_activity row), so a made-up call id
+// or a retry landing after the gateway answered writes nothing. ok is false
+// once a response has been written.
 func (a *api) bindWriteActor(
 	w http.ResponseWriter, r *http.Request, userID, conversationWS, messageID, toolCallID string, mcp *mcpCaller,
 ) (writeActor, bool) {
@@ -83,7 +85,17 @@ func (a *api) bindWriteActor(
 	case err != nil:
 		a.fail(w, err)
 	default:
-		return writeActor{callID: mcp.CallID}, true
+		running, err := a.s.MCPWriteRunning(r.Context(), mcp.CallID, mcp.ConnectionID, userID)
+		switch {
+		case err != nil:
+			a.fail(w, err)
+		case !running:
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"code": "mcp_call_not_running", "message": "This MCP call is not running, so nothing was changed.",
+			})
+		default:
+			return writeActor{callID: mcp.CallID}, true
+		}
 	}
 	return writeActor{}, false
 }

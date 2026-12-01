@@ -4801,6 +4801,54 @@ components:
       required:
         - locale
       type: object
+    MCPCallApp:
+      additionalProperties: false
+      properties:
+        clientId:
+          description: The OAuth client id, as the list's clientId filter takes it
+          type: string
+        clientName:
+          description: The client's own name from the newest of its connections; null until read
+          nullable: true
+          type: string
+      required:
+        - clientId
+        - clientName
+      type: object
+    MCPCallFilters:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPCallFilters.json
+          format: uri
+          readOnly: true
+          type: string
+        apps:
+          description: By client id
+          items:
+            $ref: "#/components/schemas/MCPCallApp"
+          type: array
+        members:
+          description: By name
+          items:
+            $ref: "#/components/schemas/MCPCallMember"
+          type: array
+      required:
+        - members
+        - apps
+      type: object
+    MCPCallMember:
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+        userName:
+          type: string
+      required:
+        - userId
+        - userName
+      type: object
     MCPConnection:
       additionalProperties: false
       properties:
@@ -4906,16 +4954,35 @@ components:
             - read
             - write
           type: string
+        materialKind:
+          description: A material's kind when itemName is given; null for other items
+          enum:
+            - mindmap
+            - diagram
+            - quiz
+            - flashcards
+            - note
+            - canvas
+          nullable: true
+          type: string
         operation:
-          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload, retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name while the outcome is unknown. Null for a read"
+          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name while it runs or when its outcome is unknown, until it settles. Null for a read"
           nullable: true
           type: string
         outcome:
-          description: "unknown: a write that failed in a way that may have changed something, or is still running"
+          description: "A write's: running while the call runs, succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded"
           enum:
+            - running
             - succeeded
             - unknown
           type: string
+        pages:
+          description: The pages a page view (view_pages) showed, ascending; null for every other row
+          items:
+            format: int32
+            type: integer
+          nullable: true
+          type: array
         tool:
           description: The MCP tool, such as fetch or save_topic
           type: string
@@ -4924,7 +4991,7 @@ components:
         userName:
           type: string
         workspaceId:
-          description: Null for a write outside workspaces, or one whose outcome is unknown
+          description: Null for a write outside workspaces, or a running pipeline write (its workspace is known once it answers)
           nullable: true
           type: string
         workspaceName:
@@ -4949,6 +5016,8 @@ components:
         - itemKind
         - itemId
         - itemName
+        - materialKind
+        - pages
       type: object
     MCPWorkspaceCallPage:
       additionalProperties: false
@@ -14672,7 +14741,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: The caller's own MCP calls through one of their connections, reads and writes, newest first, kept 30 days
+      summary: The caller's own MCP calls through the app of one of their connections (every connection of theirs to its client id), reads and writes, newest first, kept 30 days
       tags:
         - MCP connections
   /api/mcp-connections/{id}/reconnect:
@@ -17329,6 +17398,31 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: The owner's log of every outside agent's MCP call in the workspace, reads and writes, newest first, kept 30 days
+      tags:
+        - MCP connections
+  /api/workspaces/{id}/mcp-calls/filters:
+    get:
+      operationId: listWorkspaceMCPCallFilters
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPCallFilters"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The members and apps with MCP calls in the workspace in the last 30 days, for its log's Member and App choices
       tags:
         - MCP connections
   /api/workspaces/{id}/members:

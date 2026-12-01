@@ -3,9 +3,13 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -28,6 +32,7 @@ func TestMCPPipelineCreatesInAccountScope(t *testing.T) {
 	}
 	create := func(user, connectionID, callID, tool string, body map[string]any) (int, map[string]any) {
 		t.Helper()
+		f.beginMCPWrite(t, user, connectionID, callID, tool)
 		body["scope"], body["userId"], body["sources"] = "account", user, []string{}
 		body["mcp"] = map[string]string{"connectionId": connectionID, "callId": callID, "tool": tool}
 		raw, _ := json.Marshal(body)
@@ -72,5 +77,240 @@ func TestMCPPipelineCreatesInAccountScope(t *testing.T) {
 		"kind": "quiz", "workspaceId": f.ws.ID, "topicId": "", "title": "Not mine", "questions": []any{question}})
 	if status != http.StatusForbidden || out["code"] != "permission_denied" {
 		t.Fatalf("viewer = %d %v", status, out)
+	}
+}
+
+// editAuthority is the collaboration server as the internal edit route
+// reaches it: it keeps each edit it was sent and commits the edit's receipt,
+// which the real one does through Go's checkpoint route (written here
+// directly).
+type editAuthority struct {
+	st    *store.Store
+	mu    sync.Mutex
+	edits []struct {
+		Operation store.DocumentOperation `json:"operation"`
+		Commands  []map[string]any        `json:"commands"`
+	}
+}
+
+func (a *editAuthority) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/internal/documents/edit" {
+		http.NotFound(w, r)
+		return
+	}
+	var edit struct {
+		Operation   store.DocumentOperation `json:"operation"`
+		ActorUserID string                  `json:"actorUserId"`
+		Commands    []map[string]any        `json:"commands"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&edit); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	a.mu.Lock()
+	a.edits = append(a.edits, struct {
+		Operation store.DocumentOperation `json:"operation"`
+		Commands  []map[string]any        `json:"commands"`
+	}{edit.Operation, edit.Commands})
+	a.mu.Unlock()
+	op := edit.Operation
+	ctx := context.Background()
+	if _, err := a.st.Pool().Exec(ctx, `INSERT INTO agent_operations
+		(id, kind, request_hash, actor_user_id, message_id, call_id, outcome)
+		VALUES ($1, 'edit_document', $2, $3, NULLIF($4, ''), $5, 'succeeded')`,
+		op.ID, op.RequestHash, edit.ActorUserID, op.MessageID, op.CallID); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	receipt, err := a.st.GetAgentOperation(ctx, op.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(receipt)
+}
+
+// The pipeline writes' edits (§5 rows 12–14) through the real internal edit
+// route with the MCP actor, as the retrieval service sends them: save_questions'
+// replace and add, save_flashcards' add (keeping its card id) and replace
+// (with its expectations), edit_document's block removal. Each reaches the
+// authority once, as the call's receipt with no conversation; the same call
+// sent again replays that receipt and writes nothing more.
+func TestMCPPipelineEditsThroughTheInternalRoute(t *testing.T) {
+	f, _ := newMCPPipelineFixture(t, nil)
+	ctx := context.Background()
+	authority := &editAuthority{st: f.st}
+	server := httptest.NewServer(authority)
+	t.Cleanup(server.Close)
+	f.st.ConfigureCollaboration(server.URL, "collab-test-secret")
+	quiz := f.makeQuiz(t)
+	cards, err := materialdoc.FlashcardsDocument([]materialdoc.Card{{ID: "c_0000000001", Front: "Osmosis", Back: "Water moves"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := f.st.CreateMaterial(ctx, store.Material{CreatedBy: f.user, WorkspaceID: f.ws.ID, Kind: "flashcards", Title: "Terms", Content: cards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callMCPTool(t, f.writeSession(t, f.editor), "list_files", map[string]any{"workspace_id": f.ws.ID}, nil)
+	connections, err := f.st.ListMCPConnections(ctx, f.editor)
+	if err != nil || len(connections) != 1 {
+		t.Fatalf("connections = %+v, %v", connections, err)
+	}
+	connection := connections[0].ID
+	edit := func(callID, tool, target string, commands ...map[string]any) (int, map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"scope": "account", "userId": f.editor,
+			"mcp":    map[string]string{"connectionId": connection, "callId": callID, "tool": tool},
+			"target": map[string]string{"kind": "material", "id": target}, "commands": commands})
+		rec := f.send("api.example.test", http.MethodPost, "/api/internal/documents/edit", "", string(raw),
+			map[string]string{"X-Pipeline-Secret": mcpPipeSecret})
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	question := func(id, text string) map[string]any {
+		return map[string]any{"id": id, "stem": []any{}, "layout": "paper", "labels": "letters",
+			"parts": []any{map[string]any{"id": id + ":part:1", "blocks": []any{map[string]any{"type": "text", "text": text}},
+				"answer": map[string]any{"type": "boolean", "correct": true}, "marks": 1, "solution": []any{}}}}
+	}
+
+	const questionsCall = "mcall_00000000000000000000e001"
+	f.beginMCPWrite(t, f.editor, connection, questionsCall, "save_questions")
+	commands := []map[string]any{
+		{"type": "replace_question", "question_id": "q_mcp_1", "question": question("q_mcp_1", "Do cells divide?")},
+		{"type": "add_question", "question": question("q_0123456789", "Do cells grow?"), "after_question_id": "q_mcp_1"},
+	}
+	status, first := edit(questionsCall, "save_questions", quiz.ID, commands...)
+	if status != http.StatusOK || first["callId"] != questionsCall || first["conversationId"] != nil {
+		t.Fatalf("save_questions edit = %d %v", status, first)
+	}
+	sent := authority.edits[0]
+	if sent.Operation.ID != store.ChatOperationID("", questionsCall) || sent.Operation.CallID != questionsCall ||
+		sent.Operation.MessageID != "" || sent.Operation.ConversationID != "" || len(sent.Commands) != 2 ||
+		sent.Commands[0]["type"] != "replace_child" || sent.Commands[0]["nodeId"] != "q_mcp_1" ||
+		sent.Commands[1]["type"] != "insert_child" || sent.Commands[1]["afterNodeId"] != "q_mcp_1" {
+		t.Fatalf("authority got %+v", sent)
+	}
+	// The retrieval service's retry of the same call: the receipt again.
+	if status, again := edit(questionsCall, "save_questions", quiz.ID, commands...); status != http.StatusOK ||
+		again["operationId"] != first["operationId"] || len(authority.edits) != 1 {
+		t.Fatalf("replay = %d %v, authority edits %d", status, again, len(authority.edits))
+	}
+
+	const cardsCall = "mcall_00000000000000000000e002"
+	f.beginMCPWrite(t, f.editor, connection, cardsCall, "save_flashcards")
+	if status, out := edit(cardsCall, "save_flashcards", set.ID,
+		map[string]any{"type": "replace_card", "card_id": "c_0000000001", "front": "Osmosis", "back": "Water crosses",
+			"expected_front": "Osmosis", "expected_back": "Water moves"},
+		map[string]any{"type": "add_card", "card_id": "c_00000000aa", "front": "Diffusion", "back": "Particles spread",
+			"after_card_id": "c_0000000001"}); status != http.StatusOK {
+		t.Fatalf("save_flashcards edit = %d %v", status, out)
+	}
+	sent = authority.edits[1]
+	node, _ := sent.Commands[1]["node"].(map[string]any)
+	if sent.Commands[0]["type"] != "replace_card" || sent.Commands[0]["expectedBack"] != "Water moves" ||
+		sent.Commands[1]["type"] != "insert_child" || node["id"] != "c_00000000aa" {
+		t.Fatalf("authority got %+v", sent.Commands)
+	}
+
+	const noteCall = "mcall_00000000000000000000e003"
+	f.beginMCPWrite(t, f.editor, connection, noteCall, "edit_document")
+	if status, out := edit(noteCall, "edit_document", f.note.ID,
+		map[string]any{"type": "remove_block", "block_id": "b1", "expected_text": "body"}); status != http.StatusOK {
+		t.Fatalf("edit_document = %d %v", status, out)
+	}
+	if sent = authority.edits[2]; sent.Commands[0]["type"] != "remove_block" || sent.Commands[0]["expectedText"] != "body" {
+		t.Fatalf("authority got %+v", sent.Commands)
+	}
+}
+
+// §9's matrix for the pipeline writes through the real internal routes: a
+// viewer may not create in the workspace or edit its quiz, a frozen editor
+// may not create (its edits the collaboration authority refuses, which the
+// fake here does not), a suspended account is refused, and a revoked or
+// lapsed connection is refused; none reaches the authority.
+func TestMCPPipelineWritesMatrix(t *testing.T) {
+	f, _ := newMCPPipelineFixture(t, nil)
+	ctx := context.Background()
+	authority := &editAuthority{st: f.st}
+	server := httptest.NewServer(authority)
+	t.Cleanup(server.Close)
+	f.st.ConfigureCollaboration(server.URL, "collab-test-secret")
+	quiz := f.makeQuiz(t)
+	frozen := f.frozenEditor(t)
+	suspended, revoked, lapsed := f.user+"_suspended", f.user+"_revoked", f.user+"_lapsed"
+	connections := map[string]string{}
+	for _, user := range []string{f.viewer, frozen, suspended, revoked, lapsed} {
+		if user == suspended || user == revoked || user == lapsed {
+			f.addUser(t, user)
+			f.member(t, user, "editor")
+		}
+		id, err := f.st.AdmitMCPConnection(ctx, user, mcpTestClient, []string{"capy:read", "capy:write"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		connections[user] = id
+	}
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE users SET suspended_at=now(), suspended_reason='test' WHERE id=$1`, suspended); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.RevokeMCPConnection(ctx, revoked, connections[revoked]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE mcp_connections SET last_used_at=now() - interval '31 days' WHERE id=$1`,
+		connections[lapsed]); err != nil {
+		t.Fatal(err)
+	}
+	post := func(user, callID, path string, body map[string]any) (int, string) {
+		t.Helper()
+		f.beginMCPWrite(t, user, connections[user], callID, "save_questions")
+		body["scope"], body["userId"] = "account", user
+		body["mcp"] = map[string]string{"connectionId": connections[user], "callId": callID, "tool": "save_questions"}
+		raw, _ := json.Marshal(body)
+		rec := f.send("api.example.test", http.MethodPost, path, "", string(raw), map[string]string{"X-Pipeline-Secret": mcpPipeSecret})
+		var out struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out.Code
+	}
+	create := map[string]any{"kind": "flashcards", "workspaceId": f.ws.ID, "topicId": "", "title": "Terms", "sources": []string{},
+		"cards": []any{map[string]any{"front": "Osmosis", "back": "Water moves"}}}
+	removal := map[string]any{"target": map[string]string{"kind": "material", "id": quiz.ID},
+		"commands": []any{map[string]any{"type": "remove_question", "question_id": "q_mcp_1"}}}
+	n := 0
+	for _, tc := range []struct {
+		name, user string
+		status     int
+		code       string
+	}{
+		{"viewer", f.viewer, http.StatusForbidden, "permission_denied"},
+		{"frozen editor", frozen, http.StatusForbidden, "account_over_quota"},
+		{"suspended", suspended, http.StatusForbidden, "account_suspended"},
+		{"revoked", revoked, http.StatusForbidden, "connection_revoked"},
+		{"lapsed", lapsed, http.StatusForbidden, "connection_lapsed"},
+	} {
+		for path, body := range map[string]map[string]any{"/api/internal/materials": create, "/api/internal/documents/edit": removal} {
+			if tc.user == frozen && path == "/api/internal/documents/edit" {
+				continue
+			}
+			n++
+			copied := map[string]any{}
+			for k, v := range body {
+				copied[k] = v
+			}
+			if status, code := post(tc.user, fmt.Sprintf("mcall_%024x", 0xf000+n), path, copied); status != tc.status || code != tc.code {
+				t.Errorf("%s %s = %d %s, want %d %s", tc.name, path, status, code, tc.status, tc.code)
+			}
+		}
+	}
+	if len(authority.edits) != 0 {
+		t.Fatalf("refused edits reached the authority: %+v", authority.edits)
+	}
+	var made int
+	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM materials WHERE title='Terms' AND workspace_id=$1`, f.ws.ID).Scan(&made); err != nil || made != 0 {
+		t.Fatalf("refused creates made %d sets, %v", made, err)
 	}
 }

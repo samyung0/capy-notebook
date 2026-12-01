@@ -111,8 +111,12 @@ type fakeStore struct {
 
 type loggedWrite struct {
 	call    store.MCPCallRef
+	aim     store.MCPWrite
 	settled *store.MCPWrite
 	dropped bool
+	// unknown is set when the write was left unknown, with the aim it then
+	// named.
+	unknown *store.MCPWrite
 }
 
 type loggedRead struct {
@@ -171,9 +175,14 @@ func (f *fakeStore) RecordMCPReads(_ context.Context, call store.MCPCallRef, rea
 	return nil
 }
 
-func (f *fakeStore) BeginMCPWrite(_ context.Context, call store.MCPCallRef) (int64, error) {
-	f.writes = append(f.writes, loggedWrite{call: call})
+func (f *fakeStore) BeginMCPWrite(_ context.Context, call store.MCPCallRef, aim store.MCPWrite) (int64, error) {
+	f.writes = append(f.writes, loggedWrite{call: call, aim: aim})
 	return int64(len(f.writes)), nil
+}
+
+func (f *fakeStore) LeaveMCPWriteUnknown(_ context.Context, id int64, aim store.MCPWrite) error {
+	f.writes[id-1].unknown = &aim
+	return nil
 }
 
 func (f *fakeStore) SettleMCPWrite(_ context.Context, id int64, w store.MCPWrite) error {
@@ -227,6 +236,11 @@ func testApp() http.Handler {
 	})
 	mux.HandleFunc("GET /api/files/f_1/links", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"url": "https://bucket.example.test/f_1?signed"})
+	})
+	// A route that fails, as a database outage would after it may have
+	// written.
+	mux.HandleFunc("POST /api/workspaces/ws_1/topics", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"code":"internal","message":"boom"}`, http.StatusInternalServerError)
 	})
 	return capyauth.Middleware(capyauth.Config{})(mux)
 }

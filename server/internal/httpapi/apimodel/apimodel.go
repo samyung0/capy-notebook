@@ -80,6 +80,7 @@ type (
 	MCPConnection      = store.MCPConnection
 	MCPWorkspaceCall   = store.MCPWorkspaceCall
 	MCPCallPage        = store.MCPWorkspaceCallPage
+	MCPCallFilters     = store.MCPCallFilters
 	File               = store.File
 	FilePage           = store.FilePage
 	MaterialListItem   = store.MaterialListItem

@@ -153,6 +153,7 @@ import type {
   ListWorkspaceMCPCallsParams,
   ListWorkspacesParams,
   LocaleInputBody,
+  MCPCallFilters,
   MCPConnection,
   MCPWorkspaceCallPage,
   MarkAssignmentWithAIOutputBody,
@@ -8859,7 +8860,7 @@ export const getListMCPConnectionCallsUrl = (id: string,
 }
 
 /**
- * @summary The caller's own MCP calls through one of their connections, reads and writes, newest first, kept 30 days
+ * @summary The caller's own MCP calls through the app of one of their connections (every connection of theirs to its client id), reads and writes, newest first, kept 30 days
  */
 export const listMCPConnectionCalls = async (id: string,
     params?: ListMCPConnectionCallsParams, options?: RequestInit): Promise<listMCPConnectionCallsResponse> => {
@@ -14131,6 +14132,56 @@ export const listWorkspaceMCPCalls = async (id: string,
 
   const data: listWorkspaceMCPCallsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as listWorkspaceMCPCallsResponse
+}
+
+
+
+export type listWorkspaceMCPCallFiltersResponse200 = {
+  data: MCPCallFilters
+  status: 200
+}
+
+export type listWorkspaceMCPCallFiltersResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listWorkspaceMCPCallFiltersResponseSuccess = (listWorkspaceMCPCallFiltersResponse200) & {
+  headers: Headers;
+};
+export type listWorkspaceMCPCallFiltersResponseError = (listWorkspaceMCPCallFiltersResponseDefault) & {
+  headers: Headers;
+};
+
+export type listWorkspaceMCPCallFiltersResponse = (listWorkspaceMCPCallFiltersResponseSuccess | listWorkspaceMCPCallFiltersResponseError)
+
+export const getListWorkspaceMCPCallFiltersUrl = (id: string,) => {
+
+
+
+
+  return `/api/workspaces/${id}/mcp-calls/filters`
+}
+
+/**
+ * @summary The members and apps with MCP calls in the workspace in the last 30 days, for its log's Member and App choices
+ */
+export const listWorkspaceMCPCallFilters = async (id: string, options?: RequestInit): Promise<listWorkspaceMCPCallFiltersResponse> => {
+
+  const res = await fetch(getListWorkspaceMCPCallFiltersUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listWorkspaceMCPCallFiltersResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listWorkspaceMCPCallFiltersResponse
 }
 
 

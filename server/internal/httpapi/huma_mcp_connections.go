@@ -20,6 +20,9 @@ type mcpConnectionOutput struct {
 type mcpConnectionIDInput struct {
 	ID string `path:"id" maxLength:"64"`
 }
+type mcpWorkspaceIDInput struct {
+	ID string `path:"id"`
+}
 type mcpCallsInput struct {
 	ID       string `path:"id"`
 	Limit    int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
@@ -35,6 +38,9 @@ type mcpConnectionCallsInput struct {
 type mcpCallsOutput struct {
 	Body apimodel.MCPCallPage
 }
+type mcpCallFiltersOutput struct {
+	Body apimodel.MCPCallFilters
+}
 
 // The caller's outside agents (todo-mcp.md §3): list, revoke, and reconnect a
 // revoked or lapsed one, for Settings → Connected apps.
@@ -47,11 +53,15 @@ func (a *api) registerMCPConnections(api huma.API) {
 	reg(api, http.MethodPost, "/api/mcp-connections/{id}/reconnect", "reconnectMCPConnection", tag,
 		"Reconnect a revoked or lapsed connection as a new one", http.StatusCreated, a.reconnectMCPConnection)
 	reg(api, http.MethodGet, "/api/mcp-connections/{id}/calls", "listMCPConnectionCalls", tag,
-		"The caller's own MCP calls through one of their connections, reads and writes, newest first, kept 30 days",
+		"The caller's own MCP calls through the app of one of their connections (every connection of theirs to "+
+			"its client id), reads and writes, newest first, kept 30 days",
 		http.StatusOK, a.listMCPConnectionCalls)
 	reg(api, http.MethodGet, "/api/workspaces/{id}/mcp-calls", "listWorkspaceMCPCalls", tag,
 		"The owner's log of every outside agent's MCP call in the workspace, reads and writes, newest first, kept 30 days",
 		http.StatusOK, a.listWorkspaceMCPCalls)
+	reg(api, http.MethodGet, "/api/workspaces/{id}/mcp-calls/filters", "listWorkspaceMCPCallFilters", tag,
+		"The members and apps with MCP calls in the workspace in the last 30 days, for its log's Member and App choices",
+		http.StatusOK, a.listWorkspaceMCPCallFilters)
 }
 
 // listWorkspaceMCPCalls is the activity of D21 for the workspace's owner
@@ -69,15 +79,30 @@ func (a *api) listWorkspaceMCPCalls(ctx context.Context, in *mcpCallsInput) (*mc
 	return &mcpCallsOutput{Body: page}, nil
 }
 
-// listMCPConnectionCalls is a connection's Recent activity in Settings →
-// Connected apps: the caller's own calls through it, in any workspace or
-// none. Another account's connection answers 404.
+// listWorkspaceMCPCallFilters is the Member and App choices of the
+// workspace's activity, for its owner alone; anyone else gets 404.
+func (a *api) listWorkspaceMCPCallFilters(ctx context.Context, in *mcpWorkspaceIDInput) (*mcpCallFiltersOutput, error) {
+	if err := a.s.AssertWorkspaceOwner(ctx, userID(ctx), in.ID); err != nil {
+		return nil, hErr(err)
+	}
+	filters, err := a.s.ListMCPCallFilters(ctx, in.ID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return &mcpCallFiltersOutput{Body: filters}, nil
+}
+
+// listMCPConnectionCalls is an app's Recent activity in Settings →
+// Connected apps: the caller's own calls through every connection of theirs
+// to the app of connection {id}, in any workspace or none, so the calls
+// before a Reconnect stay listed. Another account's connection answers 404.
 func (a *api) listMCPConnectionCalls(ctx context.Context, in *mcpConnectionCallsInput) (*mcpCallsOutput, error) {
-	if err := a.s.AssertMCPConnectionOwner(ctx, userID(ctx), in.ID); err != nil {
+	client, err := a.s.MCPConnectionClient(ctx, userID(ctx), in.ID)
+	if err != nil {
 		return nil, hErr(err)
 	}
 	page, err := a.s.ListMCPCalls(ctx, userID(ctx), store.MCPCallFilter{
-		ConnectionID: in.ID, UserID: userID(ctx),
+		UserID: userID(ctx), ClientID: client,
 	}, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, hErr(err)

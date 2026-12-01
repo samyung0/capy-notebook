@@ -40,12 +40,15 @@ type Store interface {
 	MCPConnectionUser(ctx context.Context, connectionID string) (string, error)
 	// RecordMCPReads writes the workspace read log (D21).
 	RecordMCPReads(ctx context.Context, call store.MCPCallRef, reads []store.MCPRead) error
-	// BeginMCPWrite, SettleMCPWrite and DropMCPWrite record a write tool's
-	// activity row: begun before it runs, settled with what it changed, or
-	// dropped when it was refused before changing anything (D18, D21).
-	BeginMCPWrite(ctx context.Context, call store.MCPCallRef) (int64, error)
+	// BeginMCPWrite, SettleMCPWrite, DropMCPWrite and LeaveMCPWriteUnknown
+	// record a write tool's activity row: begun running before it runs,
+	// naming where it aims, then settled with what it changed, dropped when
+	// it was refused before changing anything, or left unknown after a
+	// failure that may have changed something (D18, D21).
+	BeginMCPWrite(ctx context.Context, call store.MCPCallRef, aim store.MCPWrite) (int64, error)
 	SettleMCPWrite(ctx context.Context, id int64, w store.MCPWrite) error
 	DropMCPWrite(ctx context.Context, id int64) error
+	LeaveMCPWriteUnknown(ctx context.Context, id int64, aim store.MCPWrite) error
 	// MCPItemPlace is where an item is now, for a write's activity row and
 	// update_item's ordering; it admits nothing, a route does.
 	MCPItemPlace(ctx context.Context, item store.MCPItem) (store.MCPPlace, error)

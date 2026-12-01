@@ -49,6 +49,23 @@ func itemPath(item store.MCPItem, rest ...string) string {
 	return pathOf(append([]string{collection, item.ID}, rest...)...)
 }
 
+// aimAt is a write's aim at an item where it is now (outside workspaces when
+// it cannot be read).
+func aimAt(ctx context.Context, s Store, item store.MCPItem) store.MCPWrite {
+	place, _ := s.MCPItemPlace(ctx, item)
+	return store.MCPWrite{WorkspaceID: place.WorkspaceID, Item: item}
+}
+
+// aimRef is aimAt for an item an argument names, or no aim for a type that
+// is neither file nor material (the handler refuses it).
+func aimRef(ctx context.Context, s Store, kind, id string) store.MCPWrite {
+	item, err := itemRef(kind, id)
+	if err != nil {
+		return store.MCPWrite{}
+	}
+	return aimAt(ctx, s, item)
+}
+
 // wroteItem records operation on item where it is now (outside workspaces
 // when it cannot be read).
 func (t *tools) wroteItem(ctx context.Context, c *call, operation string, item store.MCPItem) store.MCPPlace {
@@ -63,6 +80,13 @@ type saveWorkspaceIn struct {
 	Description *string   `json:"description,omitempty"`
 	Kind        string    `json:"kind,omitempty"`
 	Tags        *[]string `json:"tags,omitempty"`
+}
+
+func (in saveWorkspaceIn) aim(context.Context, Store) store.MCPWrite {
+	if in.WorkspaceID == "" {
+		return store.MCPWrite{}
+	}
+	return store.MCPWrite{WorkspaceID: in.WorkspaceID, Item: store.MCPItem{Kind: store.MCPItemWorkspace, ID: in.WorkspaceID}}
 }
 
 type saveWorkspaceOut struct {
@@ -132,6 +156,14 @@ type saveTopicIn struct {
 	Description *string `json:"description,omitempty"`
 	Order       *int    `json:"order,omitempty"`
 	Delete      bool    `json:"delete,omitempty"`
+}
+
+func (in saveTopicIn) aim(context.Context, Store) store.MCPWrite {
+	aim := store.MCPWrite{WorkspaceID: in.WorkspaceID}
+	if in.TopicID != "" {
+		aim.Item = store.MCPItem{Kind: store.MCPItemTopic, ID: in.TopicID}
+	}
+	return aim
 }
 
 type savedTopic struct {
@@ -251,6 +283,15 @@ type updateItemIn struct {
 	TopicID     string `json:"topic_id,omitempty"`
 	AfterID     string `json:"after_id,omitempty"`
 	Hidden      *bool  `json:"hidden,omitempty"`
+}
+
+// aim is the item where it is now, or the workspace a file moves into.
+func (in updateItemIn) aim(ctx context.Context, s Store) store.MCPWrite {
+	aim := aimRef(ctx, s, in.Type, in.ID)
+	if in.WorkspaceID != "" {
+		aim.WorkspaceID = in.WorkspaceID
+	}
+	return aim
 }
 
 type updateItemOut struct {
@@ -449,6 +490,10 @@ type itemIn struct {
 	ID   string `json:"id"`
 }
 
+func (in itemIn) aim(ctx context.Context, s Store) store.MCPWrite {
+	return aimRef(ctx, s, in.Type, in.ID)
+}
+
 type trashItemOut struct {
 	Type       string     `json:"type"`
 	ID         string     `json:"id"`
@@ -486,6 +531,10 @@ type restoreItemIn struct {
 	EpisodeID string `json:"episode_id"`
 }
 
+func (in restoreItemIn) aim(ctx context.Context, s Store) store.MCPWrite {
+	return aimRef(ctx, s, in.Type, in.ID)
+}
+
 type restoredItem struct {
 	Type        string `json:"type"`
 	ID          string `json:"id"`
@@ -517,6 +566,14 @@ type copyBankIn struct {
 	TopicID     string   `json:"topic_id,omitempty"`
 }
 
+func (in copyBankIn) aim(context.Context, Store) store.MCPWrite {
+	aim := store.MCPWrite{WorkspaceID: in.WorkspaceID}
+	if in.QuizID != "" {
+		aim.Item = store.MCPItem{Kind: store.MCPItemMaterial, ID: in.QuizID}
+	}
+	return aim
+}
+
 type copyBankOut struct {
 	QuizID      string `json:"quiz_id"`
 	WorkspaceID string `json:"workspace_id"`
@@ -546,6 +603,10 @@ type retryIn struct {
 	FileID string `json:"file_id"`
 }
 
+func (in retryIn) aim(ctx context.Context, s Store) store.MCPWrite {
+	return aimAt(ctx, s, store.MCPItem{Kind: store.MCPItemFile, ID: in.FileID})
+}
+
 type retryOut struct {
 	FileID string `json:"file_id"`
 	Queued bool   `json:"queued" jsonschema:"Processing starts again; list_files shows its status"`
@@ -571,6 +632,20 @@ type copyItemIn struct {
 	TopicID     string `json:"topic_id,omitempty"`
 }
 
+// aim is the workspace the copy goes in, naming the item copied: the copy's
+// id is known only once it is made.
+func (in copyItemIn) aim(context.Context, Store) store.MCPWrite {
+	item, err := itemRef(in.Type, in.ID)
+	if err != nil {
+		return store.MCPWrite{}
+	}
+	aim := store.MCPWrite{Item: item}
+	if in.WorkspaceID != "none" {
+		aim.WorkspaceID = in.WorkspaceID
+	}
+	return aim
+}
+
 type copiedItem struct {
 	Type        string `json:"type"`
 	ID          string `json:"id" jsonschema:"The copy's id"`
@@ -580,9 +655,19 @@ type copiedItem struct {
 }
 
 // copyItem runs POST /api/files/{id}/clone or /api/materials/{id}/clone
-// (§5 row 21, D24): a file's copy shares the original's index.
+// (§5 row 21, D24): a file's copy shares the original's index. The copy's
+// row is a write where the copy lands; a copy out of another workspace is
+// also a read there, so that workspace's owner sees its content leave (D21),
+// as download_file's read is.
 func (t *tools) copyItem(ctx context.Context, c *call, in copyItemIn) (copiedItem, error) {
 	item, err := itemRef(in.Type, in.ID)
+	if err != nil {
+		return copiedItem{}, err
+	}
+	source, err := t.store.MCPItemPlace(ctx, item)
+	if errors.Is(err, store.ErrNotFound) {
+		return copiedItem{}, refusal("not found or not allowed")
+	}
 	if err != nil {
 		return copiedItem{}, err
 	}
@@ -612,6 +697,9 @@ func (t *tools) copyItem(ctx context.Context, c *call, in copyItemIn) (copiedIte
 	}
 	made := store.MCPItem{Kind: item.Kind, ID: copied.ID}
 	place := t.wroteItem(ctx, c, "copy_item", made)
+	if source.WorkspaceID != place.WorkspaceID {
+		c.touch(source.WorkspaceID, item)
+	}
 	return copiedItem{Type: in.Type, ID: copied.ID, Name: copied.Name + copied.Title, WorkspaceID: place.WorkspaceID,
 		TopicID: place.TopicID}, nil
 }
