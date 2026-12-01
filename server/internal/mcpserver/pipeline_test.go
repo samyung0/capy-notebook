@@ -65,9 +65,9 @@ func resultText(res *mcp.CallToolResult) string {
 
 // §1, §5 rows 3–6: a pipeline tool is one POST /tools/call naming the actor
 // (the token's user and connection, a fresh call id), the account scope, the
-// operations capy:read grants and the arguments; its reads land in the read
-// log and its images follow the JSON. A search runs on a session opened for
-// it and closed after (D10).
+// operations capy:read and capy:write grant and the arguments; its reads land
+// in the read log and its images follow the JSON. A search runs on a session
+// opened for it and closed after (D10).
 func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	pipe := &fakePipeline{answer: `{"result":{"results":[{"id":"f_1","title":"Cells"}]},"images":[],` +
@@ -87,7 +87,7 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	want := map[string]any{
 		"actor":           actor,
 		"scope":           map[string]any{"workspaces": []any{map[string]any{"id": "ws_1", "name": "Biology", "canEdit": true}}},
-		"operations":      []any{"source.read", "material.read"},
+		"operations":      []any{"source.read", "material.read", "material.create", "document.edit"},
 		"tool":            "search",
 		"args":            map[string]any{"query": "cells"},
 		"contractVersion": float64(agenttools.ContractVersion),
@@ -178,5 +178,42 @@ func TestPipelineRefusals(t *testing.T) {
 	}
 	if len(st.reads) != 0 {
 		t.Fatalf("a refused call logged reads: %+v", st.reads)
+	}
+}
+
+// §5 rows 11–14: a pipeline write needs capy:write, is one /tools/call
+// granting the write operations, and settles its activity row with what the
+// retrieval service says it wrote; a refused write drops the row. A
+// capy:read token is granted reads only.
+func TestPipelineWritesSettleTheirActivity(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	pipe := &fakePipeline{answer: `{"result":{"id":"mat_1","kind":"note"},"images":[],"reads":[],` +
+		`"wrote":{"operation":"create_material","workspaceId":"ws_1","itemKind":"material","itemId":"mat_1"}}`}
+	session := pipelineSession(t, st, pipe)
+	args := map[string]any{"workspace_id": "ws_1", "title": "Cells", "markdown": "# Cells"}
+	if res := callTool(t, session, "create_note", args); res.IsError || resultText(res) != `{"id":"mat_1","kind":"note"}` {
+		t.Fatalf("create_note = %+v", res.Content)
+	}
+	sent := pipe.bodies[0]
+	if sent["tool"] != "create_note" || !reflect.DeepEqual(sent["operations"],
+		[]any{"source.read", "material.read", "material.create", "document.edit"}) || sent["spendSessionId"] != nil {
+		t.Fatalf("sent %+v", sent)
+	}
+	want := store.MCPWrite{Operation: "create_material", WorkspaceID: "ws_1", Item: store.MCPItem{Kind: store.MCPItemMaterial, ID: "mat_1"}}
+	if len(st.writes) != 1 || st.writes[0].call.Tool != "create_note" || st.writes[0].settled == nil || *st.writes[0].settled != want {
+		t.Fatalf("activity %+v", st.writes)
+	}
+
+	pipe.err = &pipeline.Error{Status: http.StatusUnprocessableEntity,
+		Body: []byte(`{"code":"stale_target","message":"block b1 changed"}`)}
+	res := callTool(t, session, "edit_document", map[string]any{"id": "mat_1", "commands": []any{
+		map[string]any{"type": "remove_block", "block_id": "b1", "expected_text": "Old"}}})
+	if !res.IsError || resultText(res) != "block b1 changed" || len(st.writes) != 2 || !st.writes[1].dropped {
+		t.Fatalf("refused edit = %+v, activity %+v", res.Content, st.writes)
+	}
+
+	if got := operations([]string{ScopeRead}); !reflect.DeepEqual(got,
+		[]agenttools.Operation{agenttools.OpSourceRead, agenttools.OpMaterialRead}) {
+		t.Fatalf("capy:read grants %v", got)
 	}
 }

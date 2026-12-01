@@ -1,6 +1,7 @@
-"""The MCP tools the retrieval service runs (todo-mcp.md §1, §5 rows 3–6):
+"""The MCP reads the retrieval service runs (todo-mcp.md §1, §5 rows 3–6):
 POST /tools/call's checks, its MCP actor, and each tool's result. The gateway
-routes are faked here; the Go suite runs them for real."""
+routes are faked here; the Go suite runs them for real. The writes are in
+test_mcp_writes.py."""
 
 from __future__ import annotations
 
@@ -153,8 +154,13 @@ def test_every_pipeline_tool_on_mcp_has_its_handler():
         "fetch",
         "view_pages",
         "inspect_office_document",
+        "create_note",
+        "save_questions",
+        "save_flashcards",
+        "edit_document",
     }
     assert mcp.TOOLS["fetch"]["name"] == "read_document"
+    assert mcp.TOOLS["create_note"]["name"] == "create_material"
 
 
 # -------------------------------------------------------------------- fetch

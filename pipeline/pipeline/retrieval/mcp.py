@@ -1,23 +1,26 @@
 """The MCP tools this service runs for outside agents (todo-mcp.md §1, §4,
-§5 rows 3–6; openwiki/mcp.md): search, fetch's content read, view_pages and
-inspect_office_document.
+§5 rows 3–6 and 11–14; openwiki/mcp.md): search, fetch's content read,
+view_pages and inspect_office_document, and the writes create_note,
+save_questions, save_flashcards and edit_document.
 
 The gateway's ``POST /tools/call`` names an MCP actor (a connection's user,
 with no conversation), the actor's account scope and the operations its token
 grants. Each item is checked through the gateway's account-scope routes as
-account chat's are, so a read is what the user can open in the app (D9). A
-result is JSON the gateway passes on as structured content, its text within
-the 16,000-token budget with cursors (D6). The in-app chat's handlers, prompts
-and result text stay as they are (D17): this module reads through them and
-renders its own results.
+account chat's are, so a read is what the user can open in the app and a
+write what the app lets them write (D9). A result is JSON the gateway passes
+on as structured content, its text within the 16,000-token budget with
+cursors (D6). The in-app chat's handlers, prompts and result text stay as they
+are (D17): this module reads through them and renders its own results.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import itertools
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,7 +29,7 @@ from jsonschema import Draft202012Validator
 
 from ..config import cfg
 from ..prompts.sources import source_block
-from . import capture, contract, limits, store, tools
+from . import capture, contract, limits, questions, store, tools
 from .chunking import strip_carried
 from .scope import AccountScope
 from .search import search_account
@@ -81,8 +84,8 @@ def not_found() -> Refused:
 @dataclass
 class Call:
     """One MCP call: its actor, scope and operations from the gateway, and
-    what the result shows beside its JSON (images) and the workspaces it read
-    (the owner's read log, D21)."""
+    what the result shows beside its JSON (images), the workspaces it read
+    (the owner's read log, D21) and what it wrote (its activity row)."""
 
     user_id: str
     connection_id: str
@@ -90,8 +93,11 @@ class Call:
     scope: AccountScope
     operations: frozenset[str]
     app_url: str
+    # The tool's MCP name, which an internal write names with the actor.
+    tool: str = ""
     images: list[dict[str, str]] = field(default_factory=list)
     reads: list[dict[str, str]] = field(default_factory=list)
+    wrote: dict[str, str] | None = None
 
     def touch(
         self, workspace_id: str | None, item_kind: str = "", item_id: str = ""
@@ -133,10 +139,14 @@ def validate(tool: str, args: dict[str, Any]) -> str | None:
 
 
 async def run(tool: str, args: dict[str, Any], c: Call) -> dict[str, Any]:
-    """Run one admitted call: its result, images and reads; Refused when the
-    agent can change the call."""
+    """Run one admitted call: its result, images and reads, and for a write
+    what it changed; Refused when the agent can change the call."""
+    c.tool = tool
     result = await HANDLERS[tool](args, c)
-    return {"result": result, "images": c.images, "reads": c.reads}
+    answer = {"result": result, "images": c.images, "reads": c.reads}
+    if c.wrote is not None:
+        answer["wrote"] = c.wrote
+    return answer
 
 
 # ------------------------------------------------------------------ gateway
@@ -469,10 +479,9 @@ async def _fetch_note(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
     return out
 
 
-async def _fetch_items(c: Call, row: dict[str, Any], start: int) -> dict[str, Any]:
-    """A quiz's questions or a set's cards as JSON, read whole from the
-    inspect route and paged by item."""
-    rid, kind = row["id"], row["materialKind"]
+async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
+    """A quiz's questions in the stored format or a set's cards ({id, front,
+    back}) as the inspect route has them now, read whole, with the title."""
     title, items, at = "", [], 0
     while True:
         body = await _inspect(c, rid, start=at, count=INSPECT_PAGE)
@@ -493,8 +502,15 @@ async def _fetch_items(c: Call, row: dict[str, Any], start: int) -> dict[str, An
                         }
                     )
         if body.get("nextStart") is None:
-            break
+            return title, items
         at = int(body["nextStart"])
+
+
+async def _fetch_items(c: Call, row: dict[str, Any], start: int) -> dict[str, Any]:
+    """A quiz's questions or a set's cards as JSON, read whole from the
+    inspect route and paged by item."""
+    rid, kind = row["id"], row["materialKind"]
+    title, items = await _stored_items(c, rid)
     if start > len(items) or (start and start == len(items)):
         raise Refused(f"The cursor is past the {kind}'s end.")
     page: list[Any] = []
@@ -664,10 +680,614 @@ async def _office_picture(c: Call, item: dict[str, Any]) -> str:
     return f"image {len(c.images)}"
 
 
+# ------------------------------------------------------------------- writes
+#
+# The writes (§5 rows 11–14) run on the internal create and edit routes the
+# chat's writes use, naming the MCP actor in place of a chat turn
+# (internal_actor.go), so the app's role and account checks decide and what a
+# call creates derives from its call id there. A transient failure retries the
+# same call, which Go answers from its receipt; a refusal is not retried, and
+# nothing undoes a write (D14).
+
+# How long one try of a write waits, as the chat's do.
+WRITE_TIMEOUT = 10
+# Go's refusals that say why the connection or account may not act: passed on
+# as they read. Any other 403 reads as not found or not allowed.
+ACTOR_REFUSALS = frozenset(
+    {
+        "connection_revoked",
+        "connection_lapsed",
+        "account_suspended",
+        "account_deleted",
+        "account_deletion_pending",
+        "account_locked",
+        "account_over_quota",
+    }
+)
+
+
+def _actor(c: Call) -> dict[str, Any]:
+    """Who an internal write is for: the actor's account scope and its MCP
+    call."""
+    return {
+        "scope": "account",
+        "userId": c.user_id,
+        "mcp": {"connectionId": c.connection_id, "callId": c.call_id, "tool": c.tool},
+    }
+
+
+def _new_ids(c: Call, prefix: str) -> Callable[[], str]:
+    """The ids of a call's new questions (q_) or cards (c_), in order, derived
+    from its call id as a chat call's are from its message and tool call."""
+    counter = itertools.count()
+    return lambda: questions.question_id("", c.call_id, next(counter)).replace(
+        "q_", prefix, 1
+    )
+
+
+def _post_write(path: str, payload: dict[str, Any]) -> requests.Response:
+    return requests.post(
+        tools._material_url(path),
+        headers=tools._material_headers(),
+        data=json.dumps(payload),
+        timeout=WRITE_TIMEOUT,
+    )
+
+
+async def _write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """One internal write's receipt; a Refused for what the agent can change;
+    an error when no try answered, since the write may have landed (the
+    gateway then leaves its activity unknown)."""
+    last: Exception | None = None
+    for attempt in range(tools._POST_ATTEMPTS):
+        try:
+            resp = await asyncio.to_thread(_post_write, path, payload)
+        except requests.RequestException as exc:
+            last = exc
+        else:
+            if resp.status_code < 300:
+                body = resp.json()
+                if body.get("outcome") != "succeeded" or not isinstance(
+                    body.get("effect"), dict
+                ):
+                    raise RuntimeError(f"{path}: receipt {body.get('outcome')}")
+                return body
+            # A wrong pipeline secret (401) fails like an outage, untried again.
+            if resp.status_code != 401 and not tools._is_transient(
+                None, resp.status_code
+            ):
+                raise _write_refused(resp)
+            last = requests.HTTPError(
+                f"{path} answered {resp.status_code}", response=resp
+            )
+            if resp.status_code == 401:
+                break
+        if attempt < tools._POST_ATTEMPTS - 1:
+            await asyncio.sleep(0.25 * 2**attempt)
+    raise RuntimeError(f"{path}: no try answered; the write may have landed") from last
+
+
+def _write_refused(resp: requests.Response) -> Refused:
+    """A write route's refusal: 404 and 403 read as not found or not
+    allowed, except the connection's and account's own refusals; a stale edit
+    says what its target holds now."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    code = str(body.get("code") or "")
+    message = str(body.get("message") or "") or f"status {resp.status_code}"
+    if resp.status_code == 403 and code in ACTOR_REFUSALS:
+        return Refused(message, status=403, code=code)
+    if resp.status_code in (403, 404):
+        return not_found()
+    now = _now(body.get("details"))
+    return Refused(
+        f"{message}\n{now}" if now else message, code=code or "invalid_input"
+    )
+
+
+def _now(details: Any) -> str:
+    """A refused edit's target as it is now, so the agent can send it again
+    without another fetch: the block's text, or the note's blocks for an id
+    that is gone."""
+    if not isinstance(details, dict):
+        return ""
+    block = details.get("block")
+    if isinstance(block, dict):
+        text = str(block.get("text") or "")
+        cut = tools.SHOWN_BLOCK_CHARS
+        if len(text) > cut:
+            text = (
+                text[:cut] + f" … ({len(text) - cut} more characters; fetch reads them)"
+            )
+        return f"Block {block.get('id')} ({block.get('type')}) now reads:\n{text}"
+    blocks = details.get("blocks")
+    if not isinstance(blocks, list):
+        return ""
+    lines = [
+        f"[{b.get('id')}] ({b.get('type')}) {b.get('text')}"
+        for b in blocks
+        if isinstance(b, dict)
+    ]
+    more = int(details.get("total") or len(lines)) - len(lines)
+    tail = f"\n… {more} more; fetch reads them" if more > 0 else ""
+    return "The note's blocks now, with the start of each:\n" + "\n".join(lines) + tail
+
+
+def _wrote(operation: str, workspace_id: str, item_id: str) -> dict[str, str]:
+    """What the activity row names: create_material or edit_document (the
+    internal route that ran), its workspace and the material."""
+    return {
+        "operation": operation,
+        "workspaceId": workspace_id,
+        "itemKind": "material",
+        "itemId": item_id,
+    }
+
+
+def _made(
+    c: Call, body: dict[str, Any], kind: str, workspace_id: str
+) -> dict[str, Any]:
+    """A create's result: the material its receipt names and where it is."""
+    resource = body["effect"].get("resource") or {}
+    rid = str(resource.get("id") or "")
+    return {
+        "id": rid,
+        "title": resource.get("title") or "",
+        "url": c.url("material", rid),
+        "kind": kind,
+        "workspace_id": workspace_id,
+        "created": True,
+    }
+
+
+def _destination(args: dict[str, Any], what: str) -> dict[str, Any]:
+    """Where a create lands: a workspace, or outside workspaces for "none";
+    a topic only in a workspace. The route checks the user edits there."""
+    workspace = args.get("workspace_id")
+    if not workspace:
+        raise Refused(f'To create {what}, name workspace_id: a workspace or "none".')
+    if workspace != "none":
+        return {"workspaceId": workspace, "topicId": args.get("topic_id") or ""}
+    if args.get("topic_id"):
+        raise Refused(
+            "topic_id needs a workspace: items outside workspaces have no topics."
+        )
+    return {"topicId": ""}
+
+
+def _title(args: dict[str, Any], what: str) -> str:
+    title = str(args.get("title") or "").strip()
+    if not title:
+        raise Refused(f"To create {what}, give it a title.")
+    return title
+
+
+def _existing(args: dict[str, Any], key: str, what: str) -> None:
+    """A call naming an existing item takes no create arguments."""
+    given = [k for k in ("workspace_id", "title", "topic_id") if k in args]
+    if given:
+        raise Refused(
+            f"{', '.join(given)}: only to create {what}; {key} names one that exists."
+        )
+
+
+def _kind_name(kind: str) -> str:
+    return "flashcard set" if kind == "flashcards" else kind or "file"
+
+
+async def _material(c: Call, rid: str, kind: str, key: str) -> dict[str, Any]:
+    """The access row of a material of kind the actor can read."""
+    row = await _item(c, rid, ("material",))
+    if row.get("materialKind") != kind:
+        found = _kind_name(str(row.get("materialKind") or ""))
+        raise Refused(f"{key}: {rid} is a {found}, not a {_kind_name(kind)}.")
+    return row
+
+
+async def _create_note(args: dict[str, Any], c: Call) -> dict[str, Any]:
+    """A note from markdown (§5 row 11) through account chat's create, which
+    converts it with the editor's importer and creates its fenced quizzes and
+    sets beside it."""
+    place = _destination(args, "a note")
+    body = await _write(
+        "/api/internal/materials",
+        {
+            **_actor(c),
+            **place,
+            "kind": "note",
+            "title": _title(args, "a note"),
+            "content": args["markdown"],
+            "sources": [],
+        },
+    )
+    out = _made(c, body, "note", place.get("workspaceId", ""))
+    out["block_ids"] = list(body["effect"].get("blockIds") or [])
+    if body.get("notice"):
+        out["notice"] = body["notice"]
+    c.wrote = _wrote("create_material", out["workspace_id"], out["id"])
+    return out
+
+
+def _blocks(question: dict[str, Any]) -> list[list[Any]]:
+    """A question's block lists: its stem, its groups' and its parts' blocks
+    and solutions (Go's questions.blockLists)."""
+    lists = [question.get("stem")]
+    lists += [
+        g.get("blocks") for g in question.get("groups") or [] if isinstance(g, dict)
+    ]
+    for part in question.get("parts") or []:
+        if isinstance(part, dict):
+            lists += [part.get("blocks"), part.get("solution")]
+    return [blocks for blocks in lists if isinstance(blocks, list)]
+
+
+def _question_assets(question: dict[str, Any]) -> list[str]:
+    """The editor assets a stored question names: its images, its drawn
+    canvases' boards and pictures, and its parts' drawn sample answers (Go's
+    questions.AssetIDs)."""
+
+    def named(*values: Any) -> list[str]:
+        return [v for v in values if isinstance(v, str) and v]
+
+    ids: list[str] = []
+    for blocks in _blocks(question):
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            image = block.get("image")
+            if block.get("type") == "image" and isinstance(image, dict):
+                ids += named(image.get("assetId"))
+            if (
+                block.get("type") == "canvas"
+                and len(named(block.get("board"), image)) == 2
+            ):
+                ids += named(block.get("board"), image)
+    for part in question.get("parts") or []:
+        answer = part.get("answer") if isinstance(part, dict) else None
+        sample = answer.get("sample") if isinstance(answer, dict) else None
+        if answer and answer.get("type") == "canvas" and isinstance(sample, dict):
+            pair = named(sample.get("board"), sample.get("image"))
+            ids += pair if len(pair) == 2 else []
+    return ids
+
+
+async def _quiz_assets(quiz_id: str | None, sent: list[dict[str, Any]]) -> None:
+    """Every asset the questions name is one of the quiz's own; a new quiz
+    has none yet."""
+    named = list(dict.fromkeys(a for q in sent for a in _question_assets(q)))
+    if not named:
+        return
+    if quiz_id is None:
+        raise Refused(
+            "A new quiz has no images yet: create it without them, upload each with "
+            "create_upload_link and the quiz's id as material_id, then add the "
+            "questions naming the asset ids it returns."
+        )
+    held = await store.material_asset_ids(quiz_id, named)
+    missing = [a for a in named if a not in held]
+    if missing:
+        raise Refused(
+            f"Not an image of quiz {quiz_id}: {', '.join(missing)}. Upload each with "
+            f"create_upload_link and material_id {quiz_id}, then name the asset id it returns."
+        )
+
+
+async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
+    """Create a quiz, or add and replace questions of one (§5 row 12), in
+    the stored format: a question naming one of the quiz's ids replaces it,
+    the rest are added with ids from the call id, in order after
+    after_question_id or at the end."""
+    sent = [dict(q) for q in args["questions"]]
+    new_id = _new_ids(c, "q_")
+    quiz_id = args.get("quiz_id")
+    if not quiz_id:
+        if "after_question_id" in args:
+            raise Refused("after_question_id goes with quiz_id.")
+        place = _destination(args, "a quiz")
+        title = _title(args, "a quiz")
+        await _quiz_assets(None, sent)
+        written = [{**q, "id": new_id()} for q in sent]
+        body = await _write(
+            "/api/internal/materials",
+            {
+                **_actor(c),
+                **place,
+                "kind": "quiz",
+                "title": title,
+                "questions": written,
+                "sources": [],
+            },
+        )
+        out = _made(c, body, "quiz", place.get("workspaceId", ""))
+        out["questions"] = [{"id": q["id"], "replaced": False} for q in written]
+        c.wrote = _wrote("create_material", out["workspace_id"], out["id"])
+        return out
+    _existing(args, "quiz_id", "a quiz")
+    row = await _material(c, quiz_id, "quiz", "quiz_id")
+    title, quiz = await _stored_items(c, quiz_id)
+    ids = [str(q.get("id")) for q in quiz]
+    after = args.get("after_question_id")
+    if after is not None and after not in ids:
+        raise Refused(
+            f"after_question_id: {after} is not a question of quiz {quiz_id}."
+        )
+    anchor = after if after is not None else (ids[-1] if ids else None)
+    commands: list[dict[str, Any]] = []
+    shown: list[dict[str, Any]] = []
+    for i, question in enumerate(sent):
+        qid = question.get("id")
+        if qid in ids:
+            if any(s["id"] == qid and s["replaced"] for s in shown):
+                raise Refused(f"questions[{i}]: question {qid} is replaced twice.")
+            commands.append(
+                {"type": "replace_question", "question_id": qid, "question": question}
+            )
+            shown.append({"id": qid, "replaced": True})
+            continue
+        fresh = new_id()
+        commands.append(
+            {
+                "type": "add_question",
+                "question": {**question, "id": fresh},
+                "after_question_id": anchor,
+            }
+        )
+        anchor = fresh
+        shown.append({"id": fresh, "replaced": False})
+    await _quiz_assets(quiz_id, sent)
+    body = await _write(
+        "/api/internal/documents/edit",
+        {
+            **_actor(c),
+            "target": {"kind": "material", "id": quiz_id},
+            "commands": commands,
+        },
+    )
+    workspace = row.get("workspaceId") or ""
+    c.wrote = _wrote("edit_document", workspace, quiz_id)
+    resource = body["effect"].get("resource") or {}
+    return {
+        "id": quiz_id,
+        "title": resource.get("title") or title,
+        "url": c.url("material", quiz_id),
+        "kind": "quiz",
+        "workspace_id": workspace,
+        "created": False,
+        "questions": shown,
+    }
+
+
+async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
+    """Create a flashcard set, or add and replace cards of one (§5 row 13): a
+    card naming one of the set's ids replaces its front and back, expecting
+    them as a read now has them; the rest are added at the end with ids from
+    the call id."""
+    cards = args["cards"]
+    set_id = args.get("set_id")
+    if not set_id:
+        place = _destination(args, "a set")
+        body = await _write(
+            "/api/internal/materials",
+            {
+                **_actor(c),
+                **place,
+                "kind": "flashcards",
+                "title": _title(args, "a set"),
+                "cards": [{"front": k["front"], "back": k["back"]} for k in cards],
+                "sources": [],
+            },
+        )
+        out = _made(c, body, "flashcards", place.get("workspaceId", ""))
+        out["card_count"] = len(cards)
+        c.wrote = _wrote("create_material", out["workspace_id"], out["id"])
+        return out
+    _existing(args, "set_id", "a set")
+    row = await _material(c, set_id, "flashcards", "set_id")
+    title, held = await _stored_items(c, set_id)
+    now = {card["id"]: card for card in held}
+    anchor = held[-1]["id"] if held else None
+    new_id = _new_ids(c, "c_")
+    commands: list[dict[str, Any]] = []
+    shown: list[dict[str, Any]] = []
+    for i, card in enumerate(cards):
+        cid = card.get("id")
+        if cid in now:
+            if any(s["id"] == cid for s in shown):
+                raise Refused(f"cards[{i}]: card {cid} is replaced twice.")
+            commands.append(
+                {
+                    "type": "replace_card",
+                    "card_id": cid,
+                    "front": card["front"],
+                    "back": card["back"],
+                    "expected_front": now[cid]["front"],
+                    "expected_back": now[cid]["back"],
+                }
+            )
+            shown.append({"id": cid, "replaced": True})
+            continue
+        fresh = new_id()
+        commands.append(
+            {
+                "type": "add_card",
+                "card_id": fresh,
+                "front": card["front"],
+                "back": card["back"],
+                "after_card_id": anchor,
+            }
+        )
+        anchor = fresh
+        shown.append({"id": fresh, "replaced": False})
+    body = await _write(
+        "/api/internal/documents/edit",
+        {
+            **_actor(c),
+            "target": {"kind": "material", "id": set_id},
+            "commands": commands,
+        },
+    )
+    workspace = row.get("workspaceId") or ""
+    c.wrote = _wrote("edit_document", workspace, set_id)
+    resource = body["effect"].get("resource") or {}
+    return {
+        "id": set_id,
+        "title": resource.get("title") or title,
+        "url": c.url("material", set_id),
+        "kind": "flashcards",
+        "workspace_id": workspace,
+        "created": False,
+        "cards": shown,
+    }
+
+
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _question_text(question: dict[str, Any]) -> str:
+    """A question's text: its stem's, groups' and parts' text blocks, as
+    fetch shows them, whitespace collapsed."""
+    lists = [question.get("stem")]
+    lists += [
+        g.get("blocks") for g in question.get("groups") or [] if isinstance(g, dict)
+    ]
+    lists += [
+        p.get("blocks") for p in question.get("parts") or [] if isinstance(p, dict)
+    ]
+    return _words(
+        " ".join(
+            str(b.get("text") or "")
+            for blocks in lists
+            if isinstance(blocks, list)
+            for b in blocks
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
+    )
+
+
+async def _note_texts(c: Call, rid: str) -> dict[str, str]:
+    """Each block's text as the inspect route has it now, by id."""
+    texts: dict[str, str] = {}
+    at: Any = 0
+    while at is not None:
+        body = await _inspect(c, rid, start=int(at), count=INSPECT_PAGE)
+        for block in body.get("blocks") or []:
+            texts[str(block.get("id"))] = str(block.get("text") or "")
+        at = body.get("nextStart")
+    return texts
+
+
+# The removal each item kind takes, and the id it names.
+REMOVALS = {
+    "quiz": ("remove_question", "question_id"),
+    "flashcards": ("remove_card", "card_id"),
+}
+
+
+async def _expected(
+    c: Call, row: dict[str, Any], commands: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The commands as Go takes them, each expectation checked against what
+    fetch shows now (§4): a removed question must still hold its expected
+    text and a removed card its front, and a block's expected text that
+    differs from the block's only by the whitespace at its ends, which
+    fetch's line hides, expects the stored text, as the chat's shown views
+    do."""
+    rid, kind = row["id"], str(row.get("materialKind") or "")
+    out: list[dict[str, Any]] = []
+    items: dict[str, dict[str, Any]] | None = None
+    blocks: dict[str, str] | None = None
+    for i, command in enumerate(commands):
+        if command["type"] in ("remove_question", "remove_card"):
+            key = "question_id" if command["type"] == "remove_question" else "card_id"
+            out.append({"type": command["type"], key: command[key]})
+            if REMOVALS.get(kind) != (command["type"], key):
+                continue  # the route refuses it, naming what this kind takes
+            if items is None:
+                items = {str(x["id"]): x for x in (await _stored_items(c, rid))[1]}
+            target = items.get(str(command[key]))
+            if target is None:
+                raise Refused(
+                    f"commands[{i}]: {command[key]} is not in this {_kind_name(kind)}."
+                )
+            if key == "card_id" and command["expected_front"] != target["front"]:
+                raise Refused(
+                    f"commands[{i}]: card {command[key]}'s front now reads:\n"
+                    + target["front"]
+                )
+            expected = _words(str(command.get("expected_text") or ""))
+            if key == "question_id" and (
+                not expected or expected not in _question_text(target)
+            ):
+                raise Refused(
+                    f"commands[{i}]: question {command[key]} does not hold the "
+                    f"expected text; its text now reads:\n{_question_text(target)}"
+                )
+            continue
+        if (
+            command["type"] in ("replace_block", "remove_block")
+            and kind not in REMOVALS
+        ):
+            if blocks is None:
+                blocks = await _note_texts(c, rid)
+            stored = blocks.get(str(command["block_id"]))
+            expected = str(command["expected_text"])
+            if (
+                stored is not None
+                and stored != expected
+                and stored.strip() == expected.strip()
+            ):
+                command = {**command, "expected_text": stored}
+        out.append(command)
+    return out
+
+
+async def _edit_document(args: dict[str, Any], c: Call) -> dict[str, Any]:
+    """Edit a note, quiz or set (§5 row 14) through the internal edit route:
+    a note's block edits, a quiz's question removals, a set's card
+    removals, each expecting what fetch shows of its target."""
+    rid = str(args["id"])
+    row = await _item(c, rid, ("material",))
+    if row.get("materialKind") == "canvas":
+        raise Refused("Canvases cannot be edited yet.")
+    commands = await _expected(c, row, [dict(x) for x in args["commands"]])
+    body = await _write(
+        "/api/internal/documents/edit",
+        {**_actor(c), "target": {"kind": "material", "id": rid}, "commands": commands},
+    )
+    effect = body["effect"]
+    workspace = row.get("workspaceId") or ""
+    c.wrote = _wrote("edit_document", workspace, rid)
+    out: dict[str, Any] = {
+        "id": rid,
+        "title": (effect.get("resource") or {}).get("title") or "",
+        "url": c.url("material", rid),
+        "kind": row.get("materialKind") or "",
+        "workspace_id": workspace,
+        "block_ids": list(effect.get("blockIds") or []),
+    }
+    moved = [
+        m for m in effect.get("relocated") or [] if m.get("anchor") != tools.END_ANCHOR
+    ]
+    if moved:
+        # Inserts whose anchor block was gone, and where they landed instead.
+        out["relocated"] = moved
+    if body.get("notice"):
+        out["notice"] = body["notice"]
+    return out
+
+
 HANDLERS = {
     "search": _search,
     "fetch": _fetch,
     "view_pages": _view_pages,
     "inspect_office_document": _inspect_office,
+    "create_note": _create_note,
+    "save_questions": _save_questions,
+    "save_flashcards": _save_flashcards,
+    "edit_document": _edit_document,
 }
 assert set(HANDLERS) == set(TOOLS), "every pipeline tool on MCP has a handler here"

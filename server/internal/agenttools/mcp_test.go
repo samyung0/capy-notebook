@@ -45,36 +45,46 @@ func TestMCPCatalog(t *testing.T) {
 	}
 	for _, name := range []string{"list_workspaces", "list_files", "download_file", "browse_bank",
 		"list_chats", "list_notifications", "get_account", "search", "fetch", "view_pages",
-		"inspect_office_document"} {
+		"inspect_office_document", "create_note", "save_questions", "save_flashcards", "edit_document"} {
 		if !mcpNames[name] {
 			t.Errorf("no MCP tool %s", name)
 		}
 	}
-	// §5 rows 3–6 run in the retrieval service; 5 and 6 are heavy (§7) and
-	// search alone embeds (D10).
+	// §5 rows 3–6 and 11–14 run in the retrieval service; 5 and 6 are heavy
+	// (§7) and search alone embeds (D10).
 	for name, heavy := range map[string]bool{"search": false, "fetch": false, "view_pages": true,
-		"inspect_office_document": true} {
+		"inspect_office_document": true, "create_note": false, "save_questions": false,
+		"save_flashcards": false, "edit_document": false} {
 		tool := byName[name]
 		if !tool.Pipeline || tool.Heavy != heavy || tool.UsesEmbedding != (name == "search") {
 			t.Errorf("%s = %+v", name, tool)
 		}
 	}
+	// The pipeline writes (§8): edit_document removes, so it is destructive.
+	for name, destructive := range map[string]bool{"create_note": false, "save_questions": false,
+		"save_flashcards": false, "edit_document": true} {
+		tool := byName[name]
+		if tool.ReadOnly || tool.Idempotent || tool.Destructive != destructive {
+			t.Errorf("%s annotations = %+v", name, tool)
+		}
+	}
 }
 
-// D17: the retrieval service's file keeps every chat definition as it was and
-// takes no Go-only MCP tool; a chat definition offered on MCP only gains its
-// scope and MCP block.
+// D17: the retrieval service's file keeps every chat definition as it was,
+// then the MCP-only tools it runs, and takes no Go-only MCP tool; a chat
+// definition offered on MCP only gains its scope and MCP block.
 func TestExportKeepsTheChatDefinitions(t *testing.T) {
 	var names []string
 	for _, def := range Export().Tools {
 		names = append(names, def.Name)
 	}
-	var chat []string
+	var want []string
 	for _, def := range Definitions() {
-		chat = append(chat, def.Name)
+		want = append(want, def.Name)
 	}
-	if !slices.Equal(names, chat) {
-		t.Fatalf("exported %v, want the chat's %v", names, chat)
+	want = append(want, "save_questions", "save_flashcards")
+	if !slices.Equal(names, want) {
+		t.Fatalf("exported %v, want %v", names, want)
 	}
 	raw, err := json.Marshal(Lookup("list_sources"))
 	if err != nil {
@@ -91,7 +101,8 @@ func TestExportKeepsTheChatDefinitions(t *testing.T) {
 	// The pipeline tools ride on their chat definitions, which the retrieval
 	// service finds by MCP name.
 	for chat, name := range map[string]string{"search_files_content": "search", "read_document": "fetch",
-		"capture_page": "view_pages", "inspect_office_document": ""} {
+		"capture_page": "view_pages", "inspect_office_document": "", "create_material": "create_note",
+		"edit_document": ""} {
 		block := Lookup(chat).MCP
 		if block == nil || block.Name != name || !block.Pipeline {
 			t.Errorf("%s's MCP block = %+v", chat, block)

@@ -1832,6 +1832,25 @@ async def item_authors(
         }
 
 
+async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]:
+    """The asset ids among these that are live editor assets of the material
+    (a quiz's images and drawings), for MCP's save_questions, whose image
+    blocks may name only the quiz's own assets (todo-mcp.md §5 Build notes)."""
+    if not asset_ids:
+        return set()
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT id FROM editor_assets
+            WHERE material_id = %s AND id = ANY(%s)
+              AND status = 'ready' AND trashed_at IS NULL
+            """,
+            (material_id, list(asset_ids)),
+        )
+        return {row["id"] for row in await cur.fetchall()}
+
+
 async def account_history_passages(
     user_id: str, workspace_ids: list[str], chunk_ids: list[str]
 ) -> list[dict[str, Any]]:

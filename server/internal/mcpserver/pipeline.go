@@ -20,12 +20,13 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// The pipeline tools (todo-mcp.md §1, §5 rows 3–6) run in the retrieval
-// service: POST /tools/call with the pipeline secret, never the client's
-// token, naming the actor (the connection's user, no conversation), the
-// actor's account scope and the operations the token grants. The retrieval
-// service checks each item through the gateway's internal routes as account
-// chat does, so every read is what the user can open in the app (D9).
+// The pipeline tools (todo-mcp.md §1, §5 rows 3–6 and 11–14) run in the
+// retrieval service: POST /tools/call with the pipeline secret, never the
+// client's token, naming the actor (the connection's user, no conversation),
+// the actor's account scope and the operations the token grants. The
+// retrieval service checks each item through the gateway's internal routes as
+// account chat does, so every read is what the user can open in the app and
+// every write what the app lets them write (D9).
 
 // Pipeline is the retrieval service's client.
 type Pipeline interface {
@@ -55,13 +56,17 @@ type toolsCallAnswer struct {
 }
 
 // operations are what an MCP call may do (agenttools operations): with
-// capy:read, read whatever its user can open, item by item. Writes come with
-// phase 2.
+// capy:read, read whatever its user can open; with capy:write, create and
+// edit materials. Each item is still checked by the app's routes.
 func operations(scopes []string) []agenttools.Operation {
+	ops := []agenttools.Operation{}
 	if slices.Contains(scopes, ScopeRead) {
-		return []agenttools.Operation{agenttools.OpSourceRead, agenttools.OpMaterialRead}
+		ops = append(ops, agenttools.OpSourceRead, agenttools.OpMaterialRead)
 	}
-	return []agenttools.Operation{}
+	if slices.Contains(scopes, ScopeWrite) {
+		ops = append(ops, agenttools.OpMaterialCreate, agenttools.OpDocumentEdit)
+	}
+	return ops
 }
 
 // pipelineTool runs entry in the retrieval service.

@@ -1159,8 +1159,10 @@ func Definitions() []Definition {
 			RequiredOperations: []Operation{OpSourceRead},
 		}),
 		chatTool(Definition{
-			Name:      "create_material",
-			Scopes:    both,
+			Name: "create_material",
+			// Also outside agents' create_note (todo-mcp.md §5 row 11).
+			Scopes:    []Scope{ScopeWorkspace, ScopeAccount, ScopeMCP},
+			MCP:       mcpCreateNote(),
 			Retention: RetainFull,
 			Description: "Create a study material from content you wrote, in the formats the " +
 				"editing skill describes (a note: the note_building skill). A quiz is made with add_questions.",
@@ -1321,8 +1323,10 @@ func Definitions() []Definition {
 			RequiredOperations: []Operation{OpSourceRead, OpMaterialRead},
 		}),
 		chatTool(Definition{
-			Name:      "edit_document",
-			Scopes:    both,
+			Name: "edit_document",
+			// Also outside agents' (todo-mcp.md §5 row 14), with MCP commands.
+			Scopes:    []Scope{ScopeWorkspace, ScopeAccount, ScopeMCP},
+			MCP:       mcpEditDocument(),
 			Retention: RetainFull,
 			Description: "Edit the content of one inspected document: each command names a " +
 				"target and the exact text or value it expects, and one stale expectation refuses " +

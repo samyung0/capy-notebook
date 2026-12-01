@@ -330,5 +330,5 @@ func mcpOnlyDefinitions() []Definition {
 			}),
 			MCP: &account,
 		}),
-	}, mcpWriteDefinitions()...)
+	}, append(mcpWriteDefinitions(), mcpPipelineWriteDefinitions()...)...)
 }

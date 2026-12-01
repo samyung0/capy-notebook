@@ -916,12 +916,54 @@
       ],
       "scopes": [
         "workspace",
-        "account"
+        "account",
+        "mcp"
       ],
       "requiredOperations": [
         "material.create"
       ],
-      "retention": "full"
+      "retention": "full",
+      "mcp": {
+        "name": "create_note",
+        "description": "Create a note from markdown, in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold ```chart fences comparing labelled categories, JSON {\"type\": \"chart\", \"kind\": \"bar\"|\"hbar\"|\"line\"|\"area\"|\"pie\"|\"stacked\", \"title\", \"labels\": [...], \"series\": [{\"name\", \"values\": one number per label}]} with any unit in the title; ```plot fences for numbers against numbers: curves of a quantity along a numeric axis (a membrane potential over time, a titration curve) or a scatter of points, JSON {\"type\": \"plot\", \"kind\"?: \"line\"|\"scatter\" (default line), \"title\", \"xTitle\", \"yTitle\" (axis names with units), \"series\": 1 to 4 [{\"name\", \"points\": [[x, y], ...] in x order for a line, 2 to 60 (1 or more for a scatter)}], \"lines\"?: [{\"axis\": \"x\"|\"y\", \"value\", \"label\"?}] dashed reference lines, \"marks\"?: [{\"x\", \"y\", \"label\"}] labelled points}; ```quiz fences (a YAML or JSON `questions:` list, each question in the stored format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), each becoming a quiz or flashcard set embedded in the note. An image with a URL becomes a link. Returns the note's id and the ids of its top-level blocks, which edit_document and fetch name.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "markdown": {
+              "description": "The note's content.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": {
+              "description": "The note's title.",
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "topic_id": {
+              "description": "With a workspace: a topic of it to file the note in.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "workspace_id": {
+              "description": "A workspace id from list_workspaces, where the user edits, or \"none\" for the user's own notes outside workspaces.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "workspace_id",
+            "title",
+            "markdown"
+          ],
+          "type": "object"
+        },
+        "title": "Create a note",
+        "readOnly": false,
+        "destructive": false,
+        "idempotent": false,
+        "pipeline": true
+      }
     },
     {
       "name": "add_questions",
@@ -1635,12 +1677,211 @@
       ],
       "scopes": [
         "workspace",
-        "account"
+        "account",
+        "mcp"
       ],
       "requiredOperations": [
         "document.edit"
       ],
-      "retention": "full"
+      "retention": "full",
+      "mcp": {
+        "description": "Edit a note, quiz or flashcard set the user edits, as it is now. Each command names its target by the id fetch shows and the text it expects there, and one stale expectation refuses the whole call, saying what the target holds now. A note takes replace_text, replace_block, insert_markdown and remove_block; a mind map or diagram replace_block on its one block; a quiz remove_question; a flashcard set remove_card. save_questions and save_flashcards add and replace questions and cards. Edits save at once and people editing see them land. There is no undo: reverse an edit with the opposite one. Returns the ids of the blocks the markdown became.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "commands": {
+              "items": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "description": "A note: replace text inside one block, keeping the block's formatting, links and math; prefer it to replace_block.",
+                    "properties": {
+                      "expected_text": {
+                        "description": "The exact text to replace as fetch shows it in that block, without math; it must occur there once.",
+                        "maxLength": 200000,
+                        "type": "string"
+                      },
+                      "target_id": {
+                        "description": "A block id fetch shows, as [id].",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "text": {
+                        "description": "The plain replacement text; empty deletes the expected text.",
+                        "maxLength": 200000,
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "replace_text"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "target_id",
+                      "expected_text",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "A note: rewrite one block from markdown (formatting fetch does not show is lost). A mind map or diagram: its one block, as one ```mermaid fence.",
+                    "properties": {
+                      "block_id": {
+                        "description": "A block id fetch shows, as [id].",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "expected_text": {
+                        "description": "The block's whole text as fetch shows it.",
+                        "maxLength": 200000,
+                        "type": "string"
+                      },
+                      "markdown": {
+                        "description": "Note markdown, as create_note takes it.",
+                        "maxLength": 200000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "replace_block"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "block_id",
+                      "expected_text",
+                      "markdown"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "A note: add blocks from markdown.",
+                    "properties": {
+                      "after_block_id": {
+                        "description": "Insert after this block; \"end\" appends after the last block, null inserts at the start.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "markdown": {
+                        "description": "Note markdown, as create_note takes it.",
+                        "maxLength": 200000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "insert_markdown"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "after_block_id",
+                      "markdown"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "A note: remove one block, media included.",
+                    "properties": {
+                      "block_id": {
+                        "description": "A block id fetch shows, as [id].",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "expected_text": {
+                        "description": "The block's whole text as fetch shows it.",
+                        "maxLength": 200000,
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "remove_block"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "block_id",
+                      "expected_text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "A quiz: remove one question.",
+                    "properties": {
+                      "expected_text": {
+                        "description": "Text the question holds as fetch shows it, copied from its text blocks.",
+                        "maxLength": 200000,
+                        "type": "string"
+                      },
+                      "question_id": {
+                        "description": "A question's id from fetch.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "remove_question"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "question_id",
+                      "expected_text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "A flashcard set: remove one card.",
+                    "properties": {
+                      "card_id": {
+                        "description": "A card's id from fetch.",
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "expected_front": {
+                        "description": "The card's front as fetch shows it.",
+                        "maxLength": 200000,
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "remove_card"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "card_id",
+                      "expected_front"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            "id": {
+              "description": "The note's, quiz's or set's id, from list_files or search.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "commands"
+          ],
+          "type": "object"
+        },
+        "title": "Edit a note, quiz or flashcard set",
+        "readOnly": false,
+        "destructive": true,
+        "idempotent": false,
+        "pipeline": true
+      }
     },
     {
       "name": "trash_file",
@@ -1837,6 +2078,158 @@
         "destructive": false,
         "idempotent": true,
         "heavy": true,
+        "pipeline": true
+      }
+    },
+    {
+      "name": "save_questions",
+      "version": 1,
+      "description": "Create a quiz, or add and replace questions of one, in the stored format fetch returns for a quiz. Without quiz_id it creates a quiz titled title in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\"; a new quiz starts hidden from the workspace's members until update_item shows it. With quiz_id, a question whose id is one of the quiz's replaces that question in place, and every other question is added with a new id, after after_question_id or at the end. edit_document removes questions. An image block names an image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new quiz takes its images in a second call. Returns the quiz's id and each question's id in the order sent.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "after_question_id": {
+            "description": "With quiz_id: add the new questions after this question of it, in order; omitted, they go at the end.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "additionalProperties": true,
+              "description": "A question in the stored format fetch returns for a quiz, answers, solutions and mark schemes included; its id names the question it replaces.",
+              "type": "object"
+            },
+            "maxItems": 150,
+            "minItems": 1,
+            "type": "array"
+          },
+          "quiz_id": {
+            "description": "A quiz the user edits, from list_files (a note's embedded quiz too): add to and replace questions of it. Omit to create a quiz.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "description": "To create a quiz: its title.",
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "topic_id": {
+            "description": "To create a quiz in a workspace: a topic of it to file it in.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace_id": {
+            "description": "To create a quiz: a workspace id from list_workspaces, where the user edits, or \"none\" for the user's own items outside workspaces.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "type": "object"
+      },
+      "mutates": true,
+      "usesEmbedding": false,
+      "concurrency": "mutate",
+      "allowedSlots": null,
+      "scopes": [
+        "mcp"
+      ],
+      "requiredOperations": [
+        "material.create",
+        "document.edit"
+      ],
+      "retention": "full",
+      "mcp": {
+        "title": "Save quiz questions",
+        "readOnly": false,
+        "destructive": false,
+        "idempotent": false,
+        "pipeline": true
+      }
+    },
+    {
+      "name": "save_flashcards",
+      "version": 1,
+      "description": "Create a flashcard set, or add and replace cards of one. Without set_id it creates a set titled title in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". With set_id, a card whose id is one of the set's replaces that card's front and back in place, and every other card is added at the end. edit_document removes cards. Returns the set's id, and with set_id each card's id in the order sent; fetch lists every card with its id.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cards": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "back": {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "front": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "description": "A card's id from fetch: replace that card.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "front",
+                "back"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "set_id": {
+            "description": "A flashcard set the user edits, from list_files (a note's embedded set too): add to and replace cards of it. Omit to create a set.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "description": "To create a set: its title.",
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "topic_id": {
+            "description": "To create a set in a workspace: a topic of it to file it in.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace_id": {
+            "description": "To create a set: a workspace id from list_workspaces, where the user edits, or \"none\" for the user's own items outside workspaces.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "cards"
+        ],
+        "type": "object"
+      },
+      "mutates": true,
+      "usesEmbedding": false,
+      "concurrency": "mutate",
+      "allowedSlots": null,
+      "scopes": [
+        "mcp"
+      ],
+      "requiredOperations": [
+        "material.create",
+        "document.edit"
+      ],
+      "retention": "full",
+      "mcp": {
+        "title": "Save flashcards",
+        "readOnly": false,
+        "destructive": false,
+        "idempotent": false,
         "pipeline": true
       }
     }
