@@ -8,127 +8,265 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
-	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
+	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
 // tools are the Go tools: each runs the app's own routes as the caller.
 type tools struct {
-	app http.Handler
+	app   http.Handler
+	store Store
+	links *linkSigner
+}
+
+// boundTool is a catalog tool with its handler, the scopes a call needs and
+// its mcp rate class.
+type boundTool struct {
+	scopes []string
+	class  ratelimit.MCPClass
+	add    func(*mcp.Server)
+}
+
+// handlers binds each Go tool's MCP name to its handler. A part 1b pipeline
+// tool (agenttools.MCPTool.Pipeline) goes to the retrieval service's
+// /tools/call instead and gets its binder there.
+func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server) {
+	return map[string]func(agenttools.MCPEntry) func(*mcp.Server){
+		"list_workspaces":    bind(t, t.listWorkspaces),
+		"list_files":         bind(t, t.listFiles),
+		"download_file":      bind(t, t.downloadFile),
+		"browse_bank":        bind(t, t.browseBank),
+		"list_chats":         bind(t, t.listChats),
+		"list_notifications": bind(t, t.listNotifications),
+		"get_account":        bind(t, t.getAccount),
+	}
+}
+
+// catalog binds every MCP tool of the shared catalog (todo-mcp.md §1, D2) by
+// its MCP name. A read needs capy:read and anything else capy:write (D5); the
+// rate class is heavy, read or write (§7).
+func (t *tools) catalog() map[string]boundTool {
+	handlers := t.handlers()
+	out := map[string]boundTool{}
+	for _, entry := range agenttools.MCPTools() {
+		handler := handlers[entry.Name]
+		if entry.Pipeline || handler == nil {
+			panic("mcpserver: no handler for MCP tool " + entry.Name)
+		}
+		tool := boundTool{scopes: []string{ScopeWrite}, class: ratelimit.MCPWrite, add: handler(entry)}
+		if entry.ReadOnly {
+			tool.scopes, tool.class = []string{ScopeRead}, ratelimit.MCPRead
+		}
+		if entry.Heavy {
+			tool.class = ratelimit.MCPHeavy
+		}
+		out[entry.Name] = tool
+	}
+	return out
 }
 
 func boolPtr(v bool) *bool { return &v }
 
-// toolScopes names every scope a call of each tool needs (§2): tools/list
-// shows a tool only to a token holding them all, and a call without them
-// answers 403 insufficient_scope (requireToolScope). Every tool is listed.
-var toolScopes = map[string][]string{
-	"list_workspaces": {ScopeRead},
+// call is one tools/call as its handler sees it.
+type call struct {
+	userID       string
+	connectionID string
+	clientID     string
+	tool         string
+	// reads are the workspaces the call touched, for the read log (D21).
+	reads []store.MCPRead
 }
 
-// addRead adds the tools that need capy:read alone.
-func (t *tools) addRead(s *mcp.Server) {
-	mcp.AddTool(s, &mcp.Tool{
-		Name:  "list_workspaces",
-		Title: "List workspaces",
-		Description: "List the user's Capy workspaces with each one's kind (class or personal), " +
-			"the user's role and rights, and its topic and file counts. With workspace_id, " +
-			"return only that workspace, with its topics in order.",
-		Annotations: &mcp.ToolAnnotations{
-			Title:           "List workspaces",
-			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(false),
-		},
-	}, t.listWorkspaces)
-}
-
-type listWorkspacesIn struct {
-	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"A workspace id from an earlier list: return that workspace and its topics"`
-}
-
-type listWorkspacesOut struct {
-	Workspaces []workspace `json:"workspaces" jsonschema:"The user's workspaces; with workspace_id, only that one"`
-	Topics     []topic     `json:"topics,omitempty" jsonschema:"With workspace_id: the workspace's topics in order"`
-}
-
-type workspace struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Kind        string   `json:"kind" jsonschema:"class or personal"`
-	Role        string   `json:"role,omitempty" jsonschema:"The user's membership: owner, editor or viewer; absent when the user reaches the workspace through a link"`
-	CanEdit     bool     `json:"can_edit" jsonschema:"The user may add and change content"`
-	CanManage   bool     `json:"can_manage_members" jsonschema:"The user may manage members"`
-	TopicCount  int      `json:"topic_count"`
-	FileCount   int      `json:"file_count"`
-	Tags        []string `json:"tags"`
-}
-
-type topic struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-func (t *tools) listWorkspaces(ctx context.Context, req *mcp.CallToolRequest, in listWorkspacesIn) (*mcp.CallToolResult, listWorkspacesOut, error) {
-	userID := req.Extra.TokenInfo.UserID
-	out := listWorkspacesOut{Workspaces: []workspace{}}
-	if in.WorkspaceID == "" {
-		var list []apimodel.Workspace
-		if err := t.get(ctx, userID, "/api/workspaces", &list); err != nil {
-			return nil, out, err
+// touch records that the call read workspaceID, naming itemID when it read
+// one item; an empty workspace (an item outside workspaces) records nothing.
+func (c *call) touch(workspaceID, itemID string) {
+	if workspaceID == "" {
+		return
+	}
+	read := store.MCPRead{WorkspaceID: workspaceID, ItemID: itemID}
+	for _, seen := range c.reads {
+		if seen == read {
+			return
 		}
-		for _, w := range list {
-			out.Workspaces = append(out.Workspaces, workspaceRow(w))
+	}
+	c.reads = append(c.reads, read)
+}
+
+// handler is a Go tool's own work: its output, or an error the result
+// reports.
+type handler[In, Out any] func(ctx context.Context, c *call, in In) (Out, error)
+
+// bind registers a handler under its catalog entry: the entry's name,
+// description, input schema and annotations, an output schema inferred from
+// Out, and around the handler the rate refusal, the result budget, the read
+// log and the telemetry every call shares.
+func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) func(*mcp.Server) {
+	return func(entry agenttools.MCPEntry) func(*mcp.Server) {
+		tool := &mcp.Tool{
+			Name: entry.Name, Title: entry.Title, Description: entry.Description, InputSchema: entry.InputSchema,
+			Annotations: &mcp.ToolAnnotations{
+				Title:           entry.Title,
+				ReadOnlyHint:    entry.ReadOnly,
+				DestructiveHint: boolPtr(entry.Destructive),
+				IdempotentHint:  entry.Idempotent,
+				OpenWorldHint:   boolPtr(false),
+			},
 		}
-		return nil, out, nil
+		run := func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+			var zero Out
+			info := req.Extra.TokenInfo
+			c := &call{userID: info.UserID, tool: entry.Name}
+			c.connectionID, _ = info.Extra["connection_id"].(string)
+			c.clientID, _ = info.Extra["client_id"].(string)
+			start := time.Now()
+			if retry := limitedFrom(ctx); retry > 0 {
+				report(ctx, c, start, outcomeLimited, nil)
+				return rateLimited(retry), zero, nil
+			}
+			out, err := h(ctx, c, in)
+			if err == nil {
+				err = fits(out)
+			}
+			if err == nil {
+				// Every read a result returns is in the owner's log first.
+				if logErr := t.store.RecordMCPReads(ctx, c.userID, c.connectionID, c.tool, c.reads); logErr != nil {
+					err = fmt.Errorf("read log: %w", logErr)
+				}
+			}
+			var limited *routeErr
+			switch {
+			case err == nil:
+				report(ctx, c, start, outcomeSucceeded, nil)
+				return nil, out, nil
+			case errors.As(err, &limited) && limited.status == http.StatusTooManyRequests:
+				report(ctx, c, start, outcomeLimited, nil)
+				return rateLimited(limited.retry), zero, nil
+			case refused(err):
+				report(ctx, c, start, outcomeRefused, nil)
+				return nil, zero, err
+			}
+			report(ctx, c, start, outcomeFailed, err)
+			return nil, zero, fmt.Errorf("%w (trace %s)", err, obs.TraceID(ctx))
+		}
+		return func(s *mcp.Server) { mcp.AddTool(s, tool, run) }
 	}
-	path := "/api/workspaces/" + url.PathEscape(in.WorkspaceID)
-	var one apimodel.Workspace
-	if err := t.get(ctx, userID, path, &one); err != nil {
-		return nil, out, err
-	}
-	var topics []apimodel.Topic
-	if err := t.get(ctx, userID, path+"/topics", &topics); err != nil {
-		return nil, out, err
-	}
-	out.Workspaces = append(out.Workspaces, workspaceRow(one))
-	out.Topics = []topic{}
-	for _, tp := range topics {
-		out.Topics = append(out.Topics, topic{ID: tp.ID, Name: tp.Name, Description: tp.Description})
-	}
-	return nil, out, nil
 }
 
-func workspaceRow(w apimodel.Workspace) workspace {
-	row := workspace{
-		ID: w.ID, Name: w.Name, Description: w.Description, Kind: string(w.Kind),
-		CanEdit: w.Capabilities.CanEdit, CanManage: w.Capabilities.CanManageMembers,
-		TopicCount: w.TopicCount, FileCount: w.FileCount, Tags: []string{},
+// The outcomes a call's telemetry names.
+const (
+	outcomeSucceeded = "succeeded"
+	outcomeRefused   = "refused"
+	outcomeLimited   = "rate_limited"
+	outcomeFailed    = "failed"
+)
+
+// report is a call's telemetry (§7, openwiki/observability-metering.md): one
+// structured mcp_tool_call line with the tool, the client, the latency and
+// the outcome, carrying the trace id like every log line, and a Sentry event
+// for a failure; a route's own 5xx keeps the event the app already captured.
+func report(ctx context.Context, c *call, start time.Time, outcome string, err error) {
+	obs.Log(ctx).Info("mcp_tool_call", "tool", c.tool, "client", c.clientID,
+		"latency_ms", time.Since(start).Milliseconds(), "outcome", outcome)
+	if err != nil {
+		obs.CaptureErr(ctx, err, map[string]string{"surface": store.SurfaceMCP, "tool": c.tool})
 	}
-	if w.Role != nil {
-		row.Role = string(*w.Role)
-	}
-	for _, tag := range w.Tags {
-		row.Tags = append(row.Tags, string(tag.Value))
-	}
-	return row
 }
 
-// get runs GET path through the app router as userID and decodes the JSON
-// answer into out. The route's validation, body caps, per-operation
+// rateLimited is a limited call's result (§7): an isError result whose text is
+// {code: rate_limited, retry_after_seconds}. It carries no structured content,
+// which a client would check against the tool's output schema.
+func rateLimited(retry time.Duration) *mcp.CallToolResult {
+	raw, _ := json.Marshal(map[string]any{"code": "rate_limited", "retry_after_seconds": retrySeconds(retry)})
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
+}
+
+// resultBudget bounds a result's JSON: about 16,000 tokens at three bytes a
+// token (D6). Lists past it page with cursors; a result still over it is
+// refused, asking for less.
+const resultBudget = 48_000
+
+// refusal is a call the tool or a route refused: the caller can change the
+// call, and nothing failed.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+func refused(err error) bool {
+	var route *routeErr
+	if errors.As(err, &route) {
+		return route.status < http.StatusInternalServerError
+	}
+	var r refusal
+	return errors.As(err, &r)
+}
+
+func fits(out any) error {
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	if len(raw) > resultBudget {
+		return refusal("the result is over 16,000 tokens: ask for less, with a smaller limit or a narrower filter")
+	}
+	return nil
+}
+
+// size is the length of v's JSON.
+func size(v any) int {
+	raw, _ := json.Marshal(v)
+	return len(raw)
+}
+
+// pageRows pages rows the route returns whole: from the offset cursor names,
+// the rows that fit in room bytes of JSON, and the cursor of the rest (empty
+// at the end). The first row is always taken; fits refuses a result it still
+// overflows.
+func pageRows[T any](rows []T, cursor string, room int) ([]T, string, error) {
+	start := 0
+	if cursor != "" {
+		n, err := strconv.Atoi(cursor)
+		if err != nil || n < 0 || n > len(rows) {
+			return nil, "", refusal("the cursor is not one this list gave")
+		}
+		start = n
+	}
+	out := []T{}
+	used := 0
+	for i := start; i < len(rows); i++ {
+		n := size(rows[i]) + 1
+		if len(out) > 0 && used+n > room {
+			return out, strconv.Itoa(i), nil
+		}
+		used += n
+		out = append(out, rows[i])
+	}
+	return out, "", nil
+}
+
+// get runs GET path?query through the app router as c's user and decodes the
+// JSON answer into out. The route's validation, body caps, per-operation
 // middlewares, account gates and rate classes apply as for the app (§1); the
 // general allowance does not, since the MCP message already took it (§7).
-func (t *tools) get(ctx context.Context, userID, path string, out any) error {
-	ctx = ratelimit.WithBaseTaken(capyauth.WithDispatchedUser(ctx, userID))
+func (t *tools) get(ctx context.Context, c *call, path string, query url.Values, out any) error {
+	return t.serve(ratelimit.WithBaseTaken(ctx), c.userID, path, query, out)
+}
+
+// serve runs GET path?query through the app router as userID: the general
+// allowance is charged unless ctx says it was taken.
+func (t *tools) serve(ctx context.Context, userID, path string, query url.Values, out any) error {
+	ctx = capyauth.WithDispatchedUser(ctx, userID)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return err
@@ -137,17 +275,32 @@ func (t *tools) get(ctx context.Context, userID, path string, out any) error {
 	rec := &recorder{header: http.Header{}, status: http.StatusOK}
 	t.app.ServeHTTP(rec, req)
 	if rec.status >= http.StatusBadRequest {
-		return routeError(rec)
+		return newRouteErr(rec)
 	}
 	return json.Unmarshal(rec.body.Bytes(), out)
 }
 
-// routeError is a refused route as the tool reports it: 404 and 403 read
-// "not found or not allowed" (§5), others their status and the route's own
-// message.
-func routeError(rec *recorder) error {
+// routeErr is a refused route as the tool reports it: 404 and 403 read "not
+// found or not allowed" (§5), others their status and the route's own
+// message. A 5xx keeps the Sentry event the app captured for it.
+type routeErr struct {
+	status  int
+	retry   time.Duration
+	message string
+	eventID string
+}
+
+func (e *routeErr) Error() string         { return e.message }
+func (e *routeErr) SentryEventID() string { return e.eventID }
+
+func newRouteErr(rec *recorder) *routeErr {
+	e := &routeErr{status: rec.status, eventID: rec.header.Get(obs.ErrorEventHeader)}
+	if seconds, err := strconv.Atoi(rec.header.Get("Retry-After")); err == nil {
+		e.retry = time.Duration(seconds) * time.Second
+	}
 	if rec.status == http.StatusNotFound || rec.status == http.StatusForbidden {
-		return errors.New("not found or not allowed")
+		e.message = "not found or not allowed"
+		return e
 	}
 	var body struct {
 		Code    string `json:"code"`
@@ -161,10 +314,18 @@ func routeError(rec *recorder) error {
 			parts = append(parts, part)
 		}
 	}
-	if retry := rec.header.Get("Retry-After"); retry != "" {
-		parts = append(parts, "retry after "+retry+" s")
+	if e.retry > 0 {
+		parts = append(parts, fmt.Sprintf("retry after %d s", int(e.retry.Seconds())))
 	}
-	return errors.New(strings.Join(parts, ": "))
+	e.message = strings.Join(parts, ": ")
+	return e
+}
+
+// forbidden reports a route that answered 403: the reader may open the
+// resource but not this view of it.
+func forbidden(err error) bool {
+	var route *routeErr
+	return errors.As(err, &route) && route.status == http.StatusForbidden
 }
 
 // recorder holds an in-process route's answer.
@@ -186,4 +347,12 @@ func (r *recorder) WriteHeader(status int) {
 func (r *recorder) Write(p []byte) (int, error) {
 	r.wrote = true
 	return r.body.Write(p)
+}
+
+// pathOf joins escaped segments under /api.
+func pathOf(segments ...string) string {
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return "/api/" + strings.Join(segments, "/")
 }

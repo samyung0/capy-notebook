@@ -37,20 +37,30 @@ const (
 // mcpGateway is the full gateway with an MCP host, a fake Clerk JWKS and a
 // limiter whose anonymous bucket holds one request.
 type mcpGateway struct {
-	h    http.Handler
-	st   *store.Store
-	key  *rsa.PrivateKey
-	kid  string
-	user string
+	h     http.Handler
+	st    *store.Store
+	blobs *blob.Memory
+	rdb   *redis.Client
+	key   *rsa.PrivateKey
+	kid   string
+	user  string
 }
 
 func newMCPGateway(t *testing.T) *mcpGateway {
 	t.Helper()
-	return newMCPGatewayWith(t, ratelimit.Rule{Limit: 1000, Window: time.Minute})
+	return newMCPGatewayConfig(t, nil)
 }
 
 // newMCPGatewayWith takes the general allowance per user (Authenticated).
 func newMCPGatewayWith(t *testing.T, authenticated ratelimit.Rule) *mcpGateway {
+	t.Helper()
+	return newMCPGatewayConfig(t, func(_ *mcpGateway, c *Config) { c.RateLimit.Authenticated = authenticated })
+}
+
+// newMCPGatewayConfig lets edit change the gateway's Config before it is
+// built: a general allowance of 1000 a minute and no mcp classes unless it
+// sets them.
+func newMCPGatewayConfig(t *testing.T, edit func(*mcpGateway, *Config)) *mcpGateway {
 	t.Helper()
 	redisURL := os.Getenv("CAPY_GO_TEST_REDIS_URL")
 	if redisURL == "" {
@@ -68,7 +78,8 @@ func newMCPGatewayWith(t *testing.T, authenticated ratelimit.Rule) *mcpGateway {
 	}
 	suffix := make([]byte, 5)
 	_, _ = rand.Read(suffix)
-	g := &mcpGateway{key: key, kid: "kid_mcp_" + hex.EncodeToString(suffix), user: "user_mcp_" + hex.EncodeToString(suffix)}
+	g := &mcpGateway{key: key, kid: "kid_mcp_" + hex.EncodeToString(suffix), user: "user_mcp_" + hex.EncodeToString(suffix),
+		blobs: blob.NewMemory(), rdb: rdb}
 	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/jwks" {
 			http.NotFound(w, r)
@@ -96,18 +107,23 @@ func newMCPGatewayWith(t *testing.T, authenticated ratelimit.Rule) *mcpGateway {
 		t.Fatal(err)
 	}
 	g.addUser(t, g.user)
-	g.h = New(g.st, blob.NewMemory(), nil, rdb, "docling", Config{
+	cfg := Config{
 		ClerkSecretKey:      "sk_test_fake",
 		AuthorizedParties:   []string{"https://app.example.test"},
 		CollaborationSecret: testCollaborationSecret,
 		RateLimit: ratelimit.Config{
 			Anonymous:     ratelimit.Rule{Limit: 1, Window: time.Hour},
-			Authenticated: authenticated,
+			Authenticated: ratelimit.Rule{Limit: 1000, Window: time.Minute},
 		},
 		MCP: mcpserver.Config{
 			Hosts: []string{mcpTestHost, "127.0.0.1"}, ResourceURL: mcpTestResource, Issuer: mcpTestIssuer,
+			LinkSecret: []byte("mcp-test-link-secret-mcp-test-link"),
 		},
-	})
+	}
+	if edit != nil {
+		edit(g, &cfg)
+	}
+	g.h = New(g.st, g.blobs, nil, rdb, "docling", cfg)
 	return g
 }
 

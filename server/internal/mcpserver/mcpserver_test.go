@@ -19,6 +19,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -27,6 +28,7 @@ var testConfig = Config{
 	Hosts:       []string{"mcp.capynotebook.com", "127.0.0.1"},
 	ResourceURL: "https://mcp.capynotebook.com/mcp",
 	Issuer:      "https://clerk.capynotebook.com",
+	LinkSecret:  []byte("test-link-secret-test-link-secret"),
 }
 
 const testMetadata = `resource_metadata="https://mcp.capynotebook.com/.well-known/oauth-protected-resource"`
@@ -88,10 +90,17 @@ func (k *testKeys) mcpToken(t *testing.T, edit map[string]any) string {
 }
 
 // fakeStore is the account and connection state: accounts maps a user to its
-// lock code ("" for a live account); connErr is AdmitMCPConnection's answer.
+// lock code ("" for a live account); connErr is AdmitMCPConnection's and
+// MCPConnectionUser's answer; reads collects the read log.
 type fakeStore struct {
 	accounts map[string]string
 	connErr  error
+	reads    []loggedRead
+}
+
+type loggedRead struct {
+	tool string
+	read store.MCPRead
 }
 
 func (f *fakeStore) MCPAccountAllowed(_ context.Context, userID string) (bool, string, error) {
@@ -104,6 +113,20 @@ func (f *fakeStore) MCPAccountAllowed(_ context.Context, userID string) (bool, s
 
 func (f *fakeStore) AdmitMCPConnection(context.Context, string, string, []string) (string, error) {
 	return "conn_1", f.connErr
+}
+
+func (f *fakeStore) MCPConnectionUser(_ context.Context, connectionID string) (string, error) {
+	if connectionID != "conn_1" {
+		return "", store.ErrNotFound
+	}
+	return "user_mcp", f.connErr
+}
+
+func (f *fakeStore) RecordMCPReads(_ context.Context, _, _, tool string, reads []store.MCPRead) error {
+	for _, read := range reads {
+		f.reads = append(f.reads, loggedRead{tool, read})
+	}
+	return nil
 }
 
 // testApp is the app router as far as list_workspaces reads it, behind the
@@ -130,6 +153,15 @@ func testApp() http.Handler {
 	mux.HandleFunc("GET /api/workspaces/ws_1", func(w http.ResponseWriter, _ *http.Request) { write(w, ws) })
 	mux.HandleFunc("GET /api/workspaces/ws_1/topics", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, []any{map[string]any{"id": "tp_1", "workspaceId": "ws_1", "name": "Cells", "description": "", "order": 0, "fileIds": []string{}}})
+	})
+	mux.HandleFunc("GET /api/workspaces/ws_1/dashboard", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"ownerName": "Ada", "members": 2, "activity": []any{}})
+	})
+	mux.HandleFunc("GET /api/workspaces/ws_1/members", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, []any{map[string]any{"userId": "user_mcp", "name": "Ada", "role": owner, "createdAt": time.Unix(0, 0)}})
+	})
+	mux.HandleFunc("GET /api/files/f_1/links", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"url": "https://bucket.example.test/f_1?signed"})
 	})
 	return capyauth.Middleware(capyauth.Config{})(mux)
 }
@@ -409,7 +441,8 @@ func connect(t *testing.T, url, token string) *mcp.ClientSession {
 // answers structured content with the same JSON as text.
 func TestListWorkspacesOverMCP(t *testing.T) {
 	k := newTestKeys(t)
-	srv := httptest.NewServer(newTestHandler(k, &fakeStore{accounts: map[string]string{"user_mcp": ""}}))
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	srv := httptest.NewServer(newTestHandler(k, st))
 	t.Cleanup(srv.Close)
 	ctx := context.Background()
 	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
@@ -419,20 +452,33 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 		t.Fatalf("protocol %q, want 2026-07-28", got)
 	}
 	listed, err := session.ListTools(ctx, nil)
-	if err != nil || len(listed.Tools) != len(toolScopes) {
-		t.Fatalf("tools = %+v, %v", listed, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tool := range listed.Tools {
-		if toolScopes[tool.Name] == nil {
-			t.Errorf("%s names no scope in toolScopes", tool.Name)
+	var names []string
+	for _, entry := range agenttools.MCPTools() {
+		if entry.ReadOnly {
+			names = append(names, entry.Name)
 		}
 	}
-	tool := listed.Tools[0]
+	var got []string
+	var tool *mcp.Tool
+	for _, listedTool := range listed.Tools {
+		got = append(got, listedTool.Name)
+		if listedTool.Name == "list_workspaces" {
+			tool = listedTool
+		}
+	}
+	slices.Sort(names)
+	slices.Sort(got)
+	if !slices.Equal(got, names) {
+		t.Fatalf("tools %v, want the catalog's reads %v", got, names)
+	}
 	f := false
 	wantAnnotations := &mcp.ToolAnnotations{Title: "List workspaces", ReadOnlyHint: true,
 		DestructiveHint: &f, IdempotentHint: true, OpenWorldHint: &f}
-	if tool.Name != "list_workspaces" || !reflect.DeepEqual(tool.Annotations, wantAnnotations) {
-		t.Fatalf("tool = %s %+v", tool.Name, tool.Annotations)
+	if tool == nil || !reflect.DeepEqual(tool.Annotations, wantAnnotations) || tool.OutputSchema == nil {
+		t.Fatalf("list_workspaces = %+v", tool)
 	}
 
 	call := func(args map[string]any) (*mcp.CallToolResult, listWorkspacesOut) {
@@ -463,8 +509,13 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 		t.Fatalf("list = %+v", all)
 	}
 	_, one := call(map[string]any{"workspace_id": "ws_1"})
-	if len(one.Workspaces) != 1 || len(one.Topics) != 1 || one.Topics[0].Name != "Cells" {
+	if len(one.Workspaces) != 1 || len(one.Topics) != 1 || one.Topics[0].Name != "Cells" ||
+		one.Dashboard == nil || one.Dashboard.OwnerName != "Ada" || len(one.Members) != 1 {
 		t.Fatalf("one workspace = %+v", one)
+	}
+	// D21: the one workspace read is in its owner's log; the list is not.
+	if want := []loggedRead{{"list_workspaces", store.MCPRead{WorkspaceID: "ws_1"}}}; !reflect.DeepEqual(st.reads, want) {
+		t.Fatalf("read log %+v, want %+v", st.reads, want)
 	}
 	if res, _ := call(map[string]any{"workspace_id": "ws_missing"}); !res.IsError ||
 		!strings.Contains(res.Content[0].(*mcp.TextContent).Text, "not found or not allowed") {
@@ -475,5 +526,124 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 	writeOnly := connect(t, srv.URL+"/mcp", k.mcpToken(t, map[string]any{"scope": "capy:write"}))
 	if listed, err := writeOnly.ListTools(ctx, nil); err != nil || len(listed.Tools) != 0 {
 		t.Fatalf("write-only tools = %+v, %v", listed, err)
+	}
+}
+
+// D2: each Go tool's input struct takes exactly the properties its catalog
+// schema names, so no argument the schema admits is dropped on decode.
+func TestToolInputsMatchTheirSchemas(t *testing.T) {
+	inputs := map[string]reflect.Type{
+		"list_workspaces":    reflect.TypeFor[listWorkspacesIn](),
+		"list_files":         reflect.TypeFor[listFilesIn](),
+		"download_file":      reflect.TypeFor[downloadFileIn](),
+		"browse_bank":        reflect.TypeFor[browseBankIn](),
+		"list_chats":         reflect.TypeFor[listChatsIn](),
+		"list_notifications": reflect.TypeFor[listNotificationsIn](),
+		"get_account":        reflect.TypeFor[getAccountIn](),
+	}
+	entries := agenttools.MCPTools()
+	if len(entries) != len(inputs) {
+		t.Fatalf("%d catalog tools, %d inputs here", len(entries), len(inputs))
+	}
+	for _, entry := range entries {
+		in, ok := inputs[entry.Name]
+		if !ok {
+			t.Errorf("%s: no input struct", entry.Name)
+			continue
+		}
+		var fields []string
+		for i := range in.NumField() {
+			fields = append(fields, strings.Split(in.Field(i).Tag.Get("json"), ",")[0])
+		}
+		properties, _ := entry.InputSchema["properties"].(map[string]any)
+		var names []string
+		for name := range properties {
+			names = append(names, name)
+		}
+		slices.Sort(fields)
+		slices.Sort(names)
+		if !slices.Equal(fields, names) {
+			t.Errorf("%s: struct fields %v, schema properties %v", entry.Name, fields, names)
+		}
+	}
+}
+
+// §5 Build notes: a download link names its file and connection under an
+// HMAC and an hour's expiry; a changed part, a foreign secret or a passed
+// expiry is refused.
+func TestDownloadLinkSignatures(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	links := &linkSigner{secret: testConfig.LinkSecret, origin: "https://mcp.capynotebook.com", now: func() time.Time { return now }}
+	link, expires := links.mint("f_1", "conn_1")
+	token, ok := strings.CutPrefix(link, "https://mcp.capynotebook.com/dl/")
+	if !ok || !expires.Equal(now.Add(time.Hour)) {
+		t.Fatalf("link %s expiring %s", link, expires)
+	}
+	if file, conn, err := links.open(token); err != nil || file != "f_1" || conn != "conn_1" {
+		t.Fatalf("open = %s %s %v", file, conn, err)
+	}
+	parts := strings.Split(token, ".")
+	foreign := &linkSigner{secret: []byte("another-secret-another-secret-xx"), origin: links.origin, now: links.now}
+	foreignLink, _ := foreign.mint("f_1", "conn_1")
+	for name, bad := range map[string]string{
+		"other file":       strings.Join([]string{"f_2", parts[1], parts[2], parts[3]}, "."),
+		"other connection": strings.Join([]string{parts[0], "conn_2", parts[2], parts[3]}, "."),
+		"later expiry":     strings.Join([]string{parts[0], parts[1], "1900000000", parts[3]}, "."),
+		"bad signature":    strings.Join([]string{parts[0], parts[1], parts[2], "AAAA"}, "."),
+		"foreign secret":   strings.TrimPrefix(foreignLink, links.origin+"/dl/"),
+		"malformed":        "f_1.conn_1",
+	} {
+		if _, _, err := links.open(bad); !errors.Is(err, errLinkInvalid) {
+			t.Errorf("%s: %v, want invalid", name, err)
+		}
+	}
+	now = now.Add(time.Hour)
+	if _, _, err := links.open(token); !errors.Is(err, errLinkExpired) {
+		t.Fatalf("an hour on: %v, want expired", err)
+	}
+}
+
+// §5 Build notes: GET /dl/{token} checks the connection, the account and the
+// file's read access on every fetch, then redirects to a fresh presigned URL.
+func TestDownloadRoute(t *testing.T) {
+	now := time.Now()
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	h := New(Options{Config: testConfig, Store: st, App: testApp(), fetch: newTestKeys(t).fetch, now: func() time.Time { return now }})
+	links := &linkSigner{secret: testConfig.LinkSecret, origin: "https://mcp.capynotebook.com", now: func() time.Time { return now }}
+	get := func(link string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, strings.TrimPrefix(link, links.origin), nil))
+		return rec
+	}
+	link, _ := links.mint("f_1", "conn_1")
+	if rec := get(link); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/f_1?signed" ||
+		rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("live link: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	unreadable, _ := links.mint("f_2", "conn_1")
+	unknown, _ := links.mint("f_1", "conn_9")
+	for name, tc := range map[string]struct {
+		link   string
+		status int
+	}{
+		"tampered":           {link + "x", http.StatusNotFound},
+		"file not readable":  {unreadable, http.StatusNotFound},
+		"unknown connection": {unknown, http.StatusNotFound},
+	} {
+		if rec := get(tc.link); rec.Code != tc.status {
+			t.Errorf("%s: %d, want %d (%s)", name, rec.Code, tc.status, rec.Body)
+		}
+	}
+	st.accounts["user_mcp"] = "account_suspended"
+	if rec := get(link); rec.Code != http.StatusForbidden {
+		t.Fatalf("suspended: %d %s", rec.Code, rec.Body)
+	}
+	st.accounts["user_mcp"], st.connErr = "", store.ErrMCPConnectionRevoked
+	if rec := get(link); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "connection_revoked") {
+		t.Fatalf("revoked: %d %s", rec.Code, rec.Body)
+	}
+	st.connErr, now = nil, now.Add(time.Hour)
+	if rec := get(link); rec.Code != http.StatusGone {
+		t.Fatalf("expired: %d %s", rec.Code, rec.Body)
 	}
 }

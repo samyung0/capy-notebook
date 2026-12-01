@@ -238,6 +238,9 @@ const (
 	SurfaceQuiz     = "quiz"
 	SurfaceIngest   = "ingest"
 	SurfaceSystem   = "system"
+	// SurfaceMCP is an outside agent's call through /mcp: its search's query
+	// embedding, charged as chat's is (todo-mcp.md §7, D10).
+	SurfaceMCP = "mcp"
 )
 
 /* --------------------------------------------------------------- counter */

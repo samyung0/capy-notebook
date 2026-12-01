@@ -355,6 +355,7 @@ func main() {
 		log.Fatal("SHARE_LINK_SECRET must be at least 32 characters and match the site Worker's")
 	}
 	st.ConfigureShareLinks(shareLinkSecret)
+	mcpConfig.LinkSecret = []byte(shareLinkSecret)
 
 	blobStore, err := openBlobStore(appEnv)
 	if err != nil {

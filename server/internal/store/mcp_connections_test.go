@@ -160,3 +160,33 @@ func TestMCPConnectionTouchAndScopes(t *testing.T) {
 		t.Fatalf("reconnected row's scopes after its next call = %v", scopes)
 	}
 }
+
+// A download link's connection check: the user of a live connection, and
+// refused once it is revoked or lapsed.
+func TestMCPConnectionUser(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	user := newBlobTestUser(t, s, "u_mcp_link")
+	conn, err := s.AdmitMCPConnection(ctx, user, "client_dcr_link", []string{"capy:read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.MCPConnectionUser(ctx, conn); got != user || err != nil {
+		t.Fatalf("live = %q, %v", got, err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE mcp_connections SET last_used_at = now() - interval '31 days' WHERE id=$1`, conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MCPConnectionUser(ctx, conn); !errors.Is(err, ErrMCPConnectionLapsed) {
+		t.Fatalf("lapsed = %v", err)
+	}
+	if _, err := s.RevokeMCPConnection(ctx, user, conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MCPConnectionUser(ctx, conn); !errors.Is(err, ErrMCPConnectionRevoked) {
+		t.Fatalf("revoked = %v", err)
+	}
+	if _, err := s.MCPConnectionUser(ctx, "no_such_connection"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown = %v", err)
+	}
+}

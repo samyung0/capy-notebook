@@ -21,6 +21,7 @@ func TestLogPathHashesTokenSegments(t *testing.T) {
 		"/api/public/notes/" + token + "/quizzes/q1/grade",
 		"/api/public/workspaces/" + token + "/summary",
 		"/api/workspace-invites/" + token + "/accept",
+		"/dl/" + token,
 	} {
 		got := LogPath(path)
 		if strings.Contains(got, token) || !strings.Contains(got, "/h_") || LogPath(path) != got {

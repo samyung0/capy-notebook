@@ -136,6 +136,29 @@ func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string,
 	return id, err
 }
 
+// MCPConnectionUser returns the user of a connection that is neither revoked
+// nor lapsed, for a request that names the connection itself rather than
+// carrying its token: a download link (todo-mcp.md §5, download_file). It
+// moves nothing; an unknown id is ErrNotFound.
+func (s *Store) MCPConnectionUser(ctx context.Context, connectionID string) (string, error) {
+	var userID string
+	var revoked, lapsed bool
+	err := s.pool.QueryRow(ctx, `SELECT user_id, revoked_at IS NOT NULL,
+			last_used_at < now() - make_interval(days => $2)
+		FROM mcp_connections WHERE id=$1`, connectionID, MCPConnectionLapseDays).Scan(&userID, &revoked, &lapsed)
+	switch {
+	case isNoRows(err):
+		return "", ErrNotFound
+	case err != nil:
+		return "", err
+	case revoked:
+		return "", ErrMCPConnectionRevoked
+	case lapsed:
+		return "", ErrMCPConnectionLapsed
+	}
+	return userID, nil
+}
+
 // createMCPConnection is the one place a connection starts, so the row can
 // move to the consent page's Allow once Capy can run code there (§3).
 func createMCPConnection(ctx context.Context, tx pgx.Tx, userID, clientID string, scopes []string) (string, error) {

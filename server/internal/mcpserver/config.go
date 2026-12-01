@@ -33,6 +33,9 @@ type Config struct {
 	// Issuer is the Clerk instance's Frontend API origin, the authorization
 	// server the metadata names and every token's iss.
 	Issuer string
+	// LinkSecret signs download links (/dl/{token}): SHARE_LINK_SECRET, as
+	// share links are signed, under its own prefix (todo-mcp.md §5).
+	LinkSecret []byte
 }
 
 // Enabled reports whether any host serves MCP.
@@ -83,6 +86,12 @@ func (c Config) isHost(hostport string) bool {
 // metadataURL is where the protected resource metadata is served: the root
 // well-known path on the resource's origin.
 func (c Config) metadataURL() string {
+	return c.origin() + metadataPath
+}
+
+// origin is the resource URL's scheme and host, where the download links
+// point too.
+func (c Config) origin() string {
 	resource, _ := url.Parse(c.ResourceURL)
-	return resource.Scheme + "://" + resource.Host + metadataPath
+	return resource.Scheme + "://" + resource.Host
 }
