@@ -359,7 +359,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	// but tracing, logging, recovery and Sentry (todo-mcp.md §1).
 	var mcpHandler http.Handler
 	if cfg.MCP.Enabled() {
-		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL}
+		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL, Blob: a.blob}
 		if pipe != nil {
 			opts.Pipeline = pipe
 		}

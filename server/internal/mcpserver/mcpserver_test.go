@@ -107,6 +107,10 @@ type fakeStore struct {
 	readsErr error
 	// writes are the write rows begun, by id, with what settled them.
 	writes []loggedWrite
+	// assets and drawings are the stored figures by id and an attempt's
+	// drawings by part, for get_assignment's images.
+	assets   map[string]store.EditorAsset
+	drawings map[string]store.Drawing
 }
 
 type loggedWrite struct {
@@ -163,6 +167,22 @@ func (f *fakeStore) SettleCredits(_ context.Context, id string) error {
 
 func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string, string) (store.Author, error) {
 	return store.Author{}, nil
+}
+
+func (f *fakeStore) MCPAttemptAssignment(context.Context, string) (string, error) {
+	return "", store.ErrNotFound
+}
+
+func (f *fakeStore) GetEditorAsset(_ context.Context, id string) (store.EditorAsset, error) {
+	asset, ok := f.assets[id]
+	if !ok {
+		return store.EditorAsset{}, store.ErrNotFound
+	}
+	return asset, nil
+}
+
+func (f *fakeStore) AttemptDrawings(context.Context, string) (map[string]store.Drawing, error) {
+	return f.drawings, nil
 }
 
 func (f *fakeStore) RecordMCPReads(_ context.Context, call store.MCPCallRef, reads []store.MCPRead) error {
@@ -761,22 +781,29 @@ func TestFitsNamesOnlyArgumentsTheToolTakes(t *testing.T) {
 // pipeline tools pass their arguments on whole.
 func TestToolInputsMatchTheirSchemas(t *testing.T) {
 	inputs := map[string]reflect.Type{
-		"list_workspaces":     reflect.TypeFor[listWorkspacesIn](),
-		"list_files":          reflect.TypeFor[listFilesIn](),
-		"download_file":       reflect.TypeFor[downloadFileIn](),
-		"browse_bank":         reflect.TypeFor[browseBankIn](),
-		"list_chats":          reflect.TypeFor[listChatsIn](),
-		"list_notifications":  reflect.TypeFor[listNotificationsIn](),
-		"get_account":         reflect.TypeFor[getAccountIn](),
-		"save_workspace":      reflect.TypeFor[saveWorkspaceIn](),
-		"save_topic":          reflect.TypeFor[saveTopicIn](),
-		"update_item":         reflect.TypeFor[updateItemIn](),
-		"trash_item":          reflect.TypeFor[itemIn](),
-		"restore_item":        reflect.TypeFor[restoreItemIn](),
-		"copy_bank_questions": reflect.TypeFor[copyBankIn](),
-		"create_upload_link":  reflect.TypeFor[uploadIn](),
-		"retry_processing":    reflect.TypeFor[retryIn](),
-		"copy_item":           reflect.TypeFor[copyItemIn](),
+		"list_workspaces":      reflect.TypeFor[listWorkspacesIn](),
+		"list_files":           reflect.TypeFor[listFilesIn](),
+		"download_file":        reflect.TypeFor[downloadFileIn](),
+		"browse_bank":          reflect.TypeFor[browseBankIn](),
+		"list_chats":           reflect.TypeFor[listChatsIn](),
+		"list_notifications":   reflect.TypeFor[listNotificationsIn](),
+		"get_account":          reflect.TypeFor[getAccountIn](),
+		"save_workspace":       reflect.TypeFor[saveWorkspaceIn](),
+		"save_topic":           reflect.TypeFor[saveTopicIn](),
+		"update_item":          reflect.TypeFor[updateItemIn](),
+		"trash_item":           reflect.TypeFor[itemIn](),
+		"restore_item":         reflect.TypeFor[restoreItemIn](),
+		"copy_bank_questions":  reflect.TypeFor[copyBankIn](),
+		"create_upload_link":   reflect.TypeFor[uploadIn](),
+		"retry_processing":     reflect.TypeFor[retryIn](),
+		"copy_item":            reflect.TypeFor[copyItemIn](),
+		"list_assignments":     reflect.TypeFor[listAssignmentsIn](),
+		"get_assignment":       reflect.TypeFor[getAssignmentIn](),
+		"save_assignment":      reflect.TypeFor[saveAssignmentIn](),
+		"set_assignment_state": reflect.TypeFor[setAssignmentStateIn](),
+		"set_marks":            reflect.TypeFor[setMarksIn](),
+		"get_study":            reflect.TypeFor[getStudyIn](),
+		"list_attempts":        reflect.TypeFor[listAttemptsIn](),
 	}
 	var entries []agenttools.MCPEntry
 	for _, entry := range agenttools.MCPTools() {

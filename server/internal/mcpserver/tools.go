@@ -32,6 +32,7 @@ type tools struct {
 	links *linkSigner
 	ul    *uploadLinks
 	pipe  Pipeline
+	blob  Blob
 	// appURL is the app's origin, where an item's link opens it.
 	appURL string
 	// attachedHost admits an attached file's download URL, which
@@ -53,22 +54,29 @@ type boundTool struct {
 // annotations are the app's routes.
 func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server) {
 	return map[string]func(agenttools.MCPEntry) func(*mcp.Server){
-		"list_workspaces":     bind(t, t.listWorkspaces),
-		"list_files":          bind(t, t.listFiles),
-		"download_file":       bind(t, t.downloadFile),
-		"browse_bank":         bind(t, t.browseBank),
-		"list_chats":          bind(t, t.listChats),
-		"list_notifications":  bind(t, t.listNotifications),
-		"get_account":         bind(t, t.getAccount),
-		"save_workspace":      bind(t, t.saveWorkspace),
-		"save_topic":          bind(t, t.saveTopic),
-		"update_item":         bind(t, t.updateItem),
-		"trash_item":          bind(t, t.trashItem),
-		"restore_item":        bind(t, t.restoreItem),
-		"copy_bank_questions": bind(t, t.copyBankQuestions),
-		"create_upload_link":  bind(t, t.createUploadLink),
-		"retry_processing":    bind(t, t.retryProcessing),
-		"copy_item":           bind(t, t.copyItem),
+		"list_workspaces":      bind(t, t.listWorkspaces),
+		"list_files":           bind(t, t.listFiles),
+		"download_file":        bind(t, t.downloadFile),
+		"browse_bank":          bind(t, t.browseBank),
+		"list_chats":           bind(t, t.listChats),
+		"list_notifications":   bind(t, t.listNotifications),
+		"get_account":          bind(t, t.getAccount),
+		"save_workspace":       bind(t, t.saveWorkspace),
+		"save_topic":           bind(t, t.saveTopic),
+		"update_item":          bind(t, t.updateItem),
+		"trash_item":           bind(t, t.trashItem),
+		"restore_item":         bind(t, t.restoreItem),
+		"copy_bank_questions":  bind(t, t.copyBankQuestions),
+		"create_upload_link":   bind(t, t.createUploadLink),
+		"retry_processing":     bind(t, t.retryProcessing),
+		"copy_item":            bind(t, t.copyItem),
+		"list_assignments":     bind(t, t.listAssignments),
+		"get_assignment":       bind(t, t.getAssignment),
+		"save_assignment":      bind(t, t.saveAssignment),
+		"set_assignment_state": bind(t, t.setAssignmentState),
+		"set_marks":            bind(t, t.setMarks),
+		"get_study":            bind(t, t.getStudy),
+		"list_attempts":        bind(t, t.listAttempts),
 		"fetch": func(entry agenttools.MCPEntry) func(*mcp.Server) {
 			return bind(t, t.fetch(entry))(entry)
 		},

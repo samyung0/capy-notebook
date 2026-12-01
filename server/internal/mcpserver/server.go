@@ -65,6 +65,13 @@ type Store interface {
 	// ItemAuthor names who wrote or uploaded an item fetch read (§8), to
 	// the author and the workspace's owner and members only.
 	ItemAuthor(ctx context.Context, kind agenttools.ResourceKind, id, callerID string) (store.Author, error)
+	// MCPAttemptAssignment names an attempt's assignment, for a mark's
+	// activity row.
+	MCPAttemptAssignment(ctx context.Context, attemptID string) (string, error)
+	// GetEditorAsset and AttemptDrawings read an attempt's figures and drawn
+	// answers once the attempt route admitted the read (§5 row 23).
+	GetEditorAsset(ctx context.Context, assetID string) (store.EditorAsset, error)
+	AttemptDrawings(ctx context.Context, attemptID string) (map[string]store.Drawing, error)
 }
 
 // Options builds the MCP handler.
@@ -76,6 +83,9 @@ type Options struct {
 	// Pipeline runs the pipeline tools; nil fails them, as chat fails
 	// without it.
 	Pipeline Pipeline
+	// Blob reads an attempt's images from the app's bucket; nil fails a read
+	// that shows one.
+	Blob Blob
 	// AppURL is the app's origin (APP_URL), where an item's link opens it.
 	AppURL string
 	// Limiter charges each MCP message to the user's general allowance and
@@ -112,7 +122,7 @@ func New(opts Options) http.Handler {
 	tokens.now = now
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	ul := &uploadLinks{links: map[string]*uploadLink{}, secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
-	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, appURL: opts.AppURL,
+	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, appURL: opts.AppURL,
 		attachedHost: openAIFileHost, attachedClient: attachedClient}
 	if opts.attachedHost != nil {
 		t.attachedHost, t.attachedClient = opts.attachedHost, opts.attachedClient

@@ -1,0 +1,477 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
+	"github.com/samyung0/capy-notebook/server/internal/store"
+)
+
+// mcpClass is a class beside the fixture's personal workspace: the
+// fixture's user owns it, its editor teaches, its viewer and a second
+// member learn, and its stranger is not in it. It holds a practice quiz of
+// an open question and a multiple choice one.
+type mcpClass struct {
+	*mcpFixture
+	class  store.Workspace
+	quiz   store.Material
+	member string
+}
+
+func newMCPClass(t *testing.T) *mcpClass {
+	t.Helper()
+	f := &mcpClass{mcpFixture: newMCPFixture(t, nil)}
+	ctx := context.Background()
+	f.member = f.user + "_member"
+	f.addUser(t, f.member)
+	var err error
+	if f.class, err = f.st.CreateWorkspace(ctx, f.user, store.WorkspaceCreate{Name: "MCP class", Kind: store.WorkspaceClass,
+		Tags: []store.TagRef{}}); err != nil {
+		t.Fatal(err)
+	}
+	for user, role := range map[string]string{f.editor: "editor", f.viewer: "viewer", f.member: "viewer"} {
+		if _, err := f.st.Pool().Exec(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)`,
+			f.class.ID, user, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	content, err := materialdoc.QuizDocument(json.RawMessage(`[`+
+		`{"id":"q_open","stem":[],"layout":"paper","labels":"letters","parts":[{"id":"q_open:part:1",`+
+		`"blocks":[{"type":"text","text":"Explain osmosis."}],"answer":{"type":"open","accepted":[]},"marks":2,`+
+		`"markscheme":[{"text":"Water moves across a membrane","marks":2}],"solution":[]}]},`+
+		`{"id":"q_mcq","stem":[],"layout":"paper","labels":"letters","parts":[{"id":"q_mcq:part:1",`+
+		`"blocks":[{"type":"text","text":"Pick the second"}],"answer":{"type":"mcq","options":["a","b"],"correct":[1]},`+
+		`"marks":1,"solution":[]}]}]`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.quiz, err = f.st.CreateMaterial(ctx, store.Material{CreatedBy: f.user, WorkspaceID: f.class.ID, Kind: "quiz",
+		Title: "Osmosis practice", Content: content}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// app runs an app route as user with a session token, as the browser does.
+func (f *mcpClass) app(t *testing.T, user, method, path string, body any, out any) {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	if body == nil {
+		raw = nil
+	}
+	rec := f.send("app.example.test", method, path, f.sessionTokenFor(t, user), string(raw), nil)
+	if rec.Code >= http.StatusBadRequest {
+		t.Fatalf("%s %s as %s = %d %s", method, path, user, rec.Code, rec.Body)
+	}
+	if out != nil {
+		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// takeQuiz starts and submits the graded quiz in the app as user, the
+// open part answered with text, and returns the attempt with its questions'
+// ids: a graded quiz's copy mints its own.
+func (f *mcpClass) takeQuiz(t *testing.T, user, assignmentID, text string) (attempt, openQ, openPart string) {
+	t.Helper()
+	var started struct {
+		ID        string `json:"id"`
+		Questions []struct {
+			ID    string `json:"id"`
+			Parts []struct {
+				ID string `json:"id"`
+			} `json:"parts"`
+		} `json:"questions"`
+	}
+	f.app(t, user, http.MethodPost, "/api/assignments/"+assignmentID+"/start", map[string]any{}, &started)
+	openQ, openPart = started.Questions[0].ID, started.Questions[0].Parts[0].ID
+	f.app(t, user, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{
+		"answers": map[string]any{openPart: text, started.Questions[1].Parts[0].ID: []int{1}},
+	}, nil)
+	return started.ID, openQ, openPart
+}
+
+// refused calls a tool expecting a refusal and returns its text.
+func mcpRefusal(t *testing.T, f *mcpClass, user, tool string, args map[string]any) string {
+	t.Helper()
+	text, isErr := callMCPTool(t, f.writeSession(t, user), tool, args, nil)
+	if !isErr {
+		t.Fatalf("%s %s as %s was not refused: %s", tool, args, user, text)
+	}
+	return text
+}
+
+type mcpAssignment struct {
+	Assignment struct {
+		ID           string `json:"id"`
+		WorkspaceID  string `json:"workspaceId"`
+		Kind         string `json:"kind"`
+		Title        string `json:"title"`
+		Draft        bool   `json:"draft"`
+		Closed       bool   `json:"closed"`
+		GradesHidden bool   `json:"gradesHidden"`
+		Manage       *struct {
+			QuizID    string `json:"quizId"`
+			AssignAll bool   `json:"assignAll"`
+			Marking   string `json:"marking"`
+			ToApprove int    `json:"toApprove"`
+		} `json:"manage"`
+		Mine *struct {
+			Done             bool    `json:"done"`
+			CountedAttemptID *string `json:"countedAttemptId"`
+		} `json:"mine"`
+	} `json:"assignment"`
+	Created bool `json:"created"`
+}
+
+// §5 rows 22–26 and §9 (phase 3): a teacher's agent makes and publishes a
+// graded quiz, a member submits it in the app, the agent reads the answers
+// and marks them as a teacher's save and releases the grades, and the member
+// then sees the marks and the comment; each write and read is in the owner's
+// activity, named by the assignment.
+func TestMCPClassToolsThroughTheGateway(t *testing.T) {
+	f := newMCPClass(t)
+	teacher := f.writeSession(t, f.user)
+
+	// save_assignment names every setting at create: no defaults are taken.
+	if text := mcpRefusal(t, f, f.user, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID,
+		"title": "Osmosis"}); !strings.Contains(text, "creating needs") {
+		t.Fatalf("a create without its settings = %s", text)
+	}
+	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	var made mcpAssignment
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "Osmosis",
+		"due_at": due, "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "submitted",
+		"show_grades": "manual", "draft": true}, &made)
+	quiz := made.Assignment
+	if !made.Created || quiz.Kind != "marked" || !quiz.Draft || quiz.WorkspaceID != f.class.ID || quiz.Manage == nil ||
+		quiz.Manage.QuizID == "" || quiz.Manage.QuizID == f.quiz.ID {
+		t.Fatalf("graded quiz made = %+v", made)
+	}
+	var state struct {
+		Assignment struct {
+			Draft  bool `json:"draft"`
+			Closed bool `json:"closed"`
+		} `json:"assignment"`
+	}
+	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "publish"}, &state)
+	if state.Assignment.Draft {
+		t.Fatalf("published = %+v", state)
+	}
+	// A change names only what changes; the rest stays as it was.
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"assignment_id": quiz.ID, "title": "Osmosis check"}, &made)
+	if made.Created || made.Assignment.Title != "Osmosis check" || !made.Assignment.Manage.AssignAll ||
+		made.Assignment.Manage.Marking != "manual" {
+		t.Fatalf("renamed = %+v", made)
+	}
+	// An unmarked assignment in the class, for its members to tick.
+	var task mcpAssignment
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+		"title": "Read chapter 4", "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "closed",
+		"show_grades": "automatic"}, &task)
+	if task.Assignment.Kind != "unmarked" || task.Assignment.Draft {
+		t.Fatalf("task made = %+v", task)
+	}
+
+	// The member submits in the app.
+	attempt, openQ, openPart := f.takeQuiz(t, f.viewer, quiz.ID, "Water crosses a membrane.")
+
+	// list_assignments: the class's pending list holds the quiz, the To do
+	// names its class.
+	var list struct {
+		Assignments []map[string]any `json:"assignments"`
+	}
+	callMCPTool(t, teacher, "list_assignments", map[string]any{"workspace_id": f.class.ID, "pending": true}, &list)
+	if len(list.Assignments) != 1 || list.Assignments[0]["id"] != quiz.ID {
+		t.Fatalf("pending = %+v", list.Assignments)
+	}
+	callMCPTool(t, f.session(t, f.member), "list_assignments", nil, &list)
+	if len(list.Assignments) != 2 || list.Assignments[0]["workspaceName"] != "MCP class" {
+		t.Fatalf("a member's To do = %+v", list.Assignments)
+	}
+
+	// get_assignment: the report names the attempt and the answer waiting.
+	var report struct {
+		Report struct {
+			Members []struct {
+				UserID    string  `json:"userId"`
+				AttemptID *string `json:"attemptId"`
+			} `json:"members"`
+			Questions []map[string]any `json:"questions"`
+			Answers   []struct {
+				AttemptID  string `json:"attemptId"`
+				QuestionID string `json:"questionId"`
+				Waiting    bool   `json:"waiting"`
+			} `json:"answers"`
+		} `json:"report"`
+	}
+	callMCPTool(t, teacher, "get_assignment", map[string]any{"assignment_id": quiz.ID}, &report)
+	waiting := slices.IndexFunc(report.Report.Answers, func(a struct {
+		AttemptID  string `json:"attemptId"`
+		QuestionID string `json:"questionId"`
+		Waiting    bool   `json:"waiting"`
+	}) bool {
+		return a.Waiting
+	})
+	if len(report.Report.Questions) != 2 || waiting < 0 || report.Report.Answers[waiting].AttemptID != attempt ||
+		report.Report.Answers[waiting].QuestionID != openQ {
+		t.Fatalf("report = %+v", report.Report)
+	}
+	// With attempt_id: each question with the member's answers beside it.
+	var read struct {
+		Attempt   map[string]any `json:"attempt"`
+		Questions []struct {
+			Question map[string]any `json:"question"`
+			Answers  map[string]any `json:"answers"`
+		} `json:"questions"`
+	}
+	callMCPTool(t, teacher, "get_assignment", map[string]any{"attempt_id": attempt}, &read)
+	if len(read.Questions) != 2 || read.Questions[0].Answers[openPart] != "Water crosses a membrane." ||
+		read.Attempt["userId"] != f.viewer || read.Attempt["questions"] != nil {
+		t.Fatalf("attempt read = %+v", read)
+	}
+
+	// set_marks: a teacher's save, then a second save without a comment keeps it.
+	var marked struct {
+		WaitingAnswers int    `json:"waiting_answers"`
+		Comment        string `json:"comment"`
+		Parts          []struct {
+			PartID  string   `json:"part_id"`
+			Awarded *float64 `json:"awarded"`
+		} `json:"parts"`
+	}
+	callMCPTool(t, teacher, "set_marks", map[string]any{"attempt_id": attempt, "question_id": openQ,
+		"parts": []any{map[string]any{"part_id": openPart, "items": []float64{2}}}, "comment": "Clear."}, &marked)
+	if marked.WaitingAnswers != 0 || marked.Comment != "Clear." || len(marked.Parts) != 1 || *marked.Parts[0].Awarded != 2 {
+		t.Fatalf("marked = %+v", marked)
+	}
+	callMCPTool(t, f.writeSession(t, f.editor), "set_marks", map[string]any{"attempt_id": attempt, "question_id": openQ,
+		"parts": []any{map[string]any{"part_id": openPart, "items": []float64{1.5}}}}, &marked)
+	if marked.Comment != "Clear." || *marked.Parts[0].Awarded != 1.5 {
+		t.Fatalf("an editor's second mark = %+v", marked)
+	}
+
+	// Grades held for release: the member sees no mark until they are released.
+	member := f.session(t, f.viewer)
+	memberView := func() map[string]any {
+		t.Helper()
+		var own struct {
+			Attempt   map[string]any `json:"attempt"`
+			Questions []struct {
+				Question map[string]any `json:"question"`
+			} `json:"questions"`
+		}
+		callMCPTool(t, member, "get_assignment", map[string]any{"attempt_id": attempt}, &own)
+		own.Attempt["question"] = own.Questions[0].Question
+		return own.Attempt
+	}
+	if held := memberView(); held["gradesHidden"] != true || held["question"].(map[string]any)["comment"] != nil {
+		t.Fatalf("before release the member sees = %+v", held)
+	}
+	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "release_grades"}, nil)
+	shown := memberView()
+	part := shown["question"].(map[string]any)["parts"].([]any)[0].(map[string]any)
+	if shown["gradesHidden"] != false || shown["question"].(map[string]any)["comment"] != "Clear." || part["awarded"] != 1.5 {
+		t.Fatalf("after release the member sees = %+v", shown)
+	}
+	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "close"}, &state)
+	if !state.Assignment.Closed {
+		t.Fatalf("closed = %+v", state)
+	}
+
+	// A member ticks their own unmarked assignment.
+	callMCPTool(t, f.writeSession(t, f.viewer), "set_assignment_state", map[string]any{"assignment_id": task.Assignment.ID,
+		"state": "done"}, nil)
+	var mine mcpAssignment
+	callMCPTool(t, member, "get_assignment", map[string]any{"assignment_id": task.Assignment.ID}, &mine)
+	if mine.Assignment.Mine == nil || !mine.Assignment.Mine.Done || mine.Assignment.Manage != nil {
+		t.Fatalf("a member's own assignment = %+v", mine.Assignment)
+	}
+
+	// Each write, and each read of the class, is in its owner's activity,
+	// named by the assignment.
+	page := f.activity(t, f.user, "/api/workspaces/"+f.class.ID+"/mcp-calls")
+	var writes []string
+	for _, row := range page.Items {
+		if row.Kind == "write" {
+			if *row.ItemKind != store.MCPItemAssignment || row.ItemName == nil || row.Outcome != "succeeded" {
+				t.Fatalf("write row = %+v", row)
+			}
+			writes = append(writes, *row.Operation)
+		}
+	}
+	slices.Reverse(writes)
+	if want := []string{"create_assignment", "publish_assignment", "update_assignment", "create_assignment", "set_marks",
+		"set_marks", "release_grades", "close_assignment", "set_done"}; !slices.Equal(writes, want) {
+		t.Fatalf("writes = %v, want %v", writes, want)
+	}
+	reads := map[string]bool{}
+	for _, row := range page.Items {
+		if row.Kind == "read" {
+			reads[row.Tool] = true
+		}
+	}
+	if !reads["list_assignments"] || !reads["get_assignment"] {
+		t.Fatalf("reads = %v", reads)
+	}
+}
+
+// §9's matrix for the class tools: a member's connection is refused every
+// staff action and every other member's work, a stranger reads nothing of
+// the class, and a personal workspace has no assignments. Every refusal
+// reads "not found or not allowed", as the routes answer 404 or 403.
+func TestMCPClassToolsAuthorizationMatrix(t *testing.T) {
+	f := newMCPClass(t)
+	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	var made mcpAssignment
+	callMCPTool(t, f.writeSession(t, f.editor), "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID,
+		"title": "Osmosis", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
+		"show_answers": "submitted", "show_grades": "automatic"}, &made)
+	quiz := made.Assignment.ID
+	attempt, openQ, openPart := f.takeQuiz(t, f.member, quiz, "Diffusion of water.")
+
+	staffActions := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"save_assignment", map[string]any{"assignment_id": quiz, "title": "Mine now"}},
+		{"save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID, "title": "x", "attempts": 1,
+			"assign_all": true, "marking": "manual", "show_answers": "closed", "show_grades": "automatic"}},
+		{"save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "x", "due_at": due, "attempts": 1,
+			"assign_all": true, "marking": "manual", "show_answers": "closed", "show_grades": "automatic"}},
+		{"set_assignment_state", map[string]any{"assignment_id": quiz, "state": "publish"}},
+		{"set_assignment_state", map[string]any{"assignment_id": quiz, "state": "republish"}},
+		{"set_assignment_state", map[string]any{"assignment_id": quiz, "state": "close"}},
+		{"set_assignment_state", map[string]any{"assignment_id": quiz, "state": "release_grades"}},
+		{"set_marks", map[string]any{"attempt_id": attempt, "question_id": openQ, "comment": "x",
+			"parts": []any{map[string]any{"part_id": openPart, "items": []float64{2}}}}},
+		{"get_study", map[string]any{"workspace_id": f.class.ID, "member_id": f.member}},
+	}
+	for _, user := range []string{f.viewer, f.member, f.stranger} {
+		for _, action := range staffActions {
+			if text := mcpRefusal(t, f, user, action.tool, action.args); text != "not found or not allowed" {
+				t.Fatalf("%s %s as %s = %s", action.tool, action.args, user, text)
+			}
+		}
+	}
+	// A learner never reads another member's attempt or the report; a
+	// stranger reads nothing.
+	for _, user := range []string{f.viewer, f.stranger} {
+		if text := mcpRefusal(t, f, user, "get_assignment", map[string]any{"attempt_id": attempt}); text != "not found or not allowed" {
+			t.Fatalf("%s reads another's attempt = %s", user, text)
+		}
+	}
+	var learner mcpAssignment
+	callMCPTool(t, f.session(t, f.viewer), "get_assignment", map[string]any{"assignment_id": quiz}, &learner)
+	if learner.Assignment.Manage != nil {
+		t.Fatalf("a member reads staff's side = %+v", learner.Assignment)
+	}
+	if text := mcpRefusal(t, f, f.viewer, "get_assignment", map[string]any{"assignment_id": quiz, "cursor": "1"}); !strings.Contains(text, "report") {
+		t.Fatalf("a member pages the report = %s", text)
+	}
+	if text := mcpRefusal(t, f, f.stranger, "list_assignments", map[string]any{"workspace_id": f.class.ID}); text != "not found or not allowed" {
+		t.Fatalf("a stranger lists the class = %s", text)
+	}
+	// A personal workspace has no assignments.
+	if text := mcpRefusal(t, f, f.user, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.ws.ID, "title": "x",
+		"attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "closed", "show_grades": "automatic"}); text != "not found or not allowed" {
+		t.Fatalf("an assignment in a personal workspace = %s", text)
+	}
+	// A member ticks only an unmarked assignment of theirs.
+	if text := mcpRefusal(t, f, f.member, "set_assignment_state", map[string]any{"assignment_id": quiz, "state": "done"}); text == "" {
+		t.Fatal("a member ticked a graded quiz")
+	}
+	// The editor marks as the owner does.
+	callMCPTool(t, f.writeSession(t, f.editor), "set_marks", map[string]any{"attempt_id": attempt, "question_id": openQ,
+		"parts": []any{map[string]any{"part_id": openPart, "items": []float64{1}}}, "comment": ""}, nil)
+	// No write a refusal stopped is in the activity.
+	for _, row := range f.activity(t, f.user, "/api/workspaces/"+f.class.ID+"/mcp-calls").Items {
+		if row.Kind == "write" && row.UserID != f.editor {
+			t.Fatalf("a refused write left a row: %+v", row)
+		}
+	}
+}
+
+// §5 rows 27 and 28 (D8): the study reads return what the learner's Study
+// and History pages show, staff read the members' standings and one
+// member's profile, and a learner reads no other member's (D9).
+func TestMCPStudyTools(t *testing.T) {
+	f := newMCPClass(t)
+	// The member practises the class's quiz in the app.
+	f.app(t, f.member, http.MethodPost, "/api/quizzes/"+f.quiz.ID+"/check", map[string]any{
+		"questionId": "q_mcq", "answers": map[string]any{"q_mcq:part:1": []int{1}},
+	}, nil)
+
+	learner := f.session(t, f.member)
+	var overview map[string]any
+	callMCPTool(t, learner, "get_study", nil, &overview)
+	if overview["view"] != "overview" || overview["workspaces"] == nil || overview["continue"] == nil {
+		t.Fatalf("overview = %+v", overview)
+	}
+	var study map[string]any
+	callMCPTool(t, learner, "get_study", map[string]any{"workspace_id": f.class.ID}, &study)
+	if study["view"] != "learner" || study["topics"] == nil || study["practice_items"] == nil {
+		t.Fatalf("a learner's study = %+v", study)
+	}
+	var wrong map[string]any
+	callMCPTool(t, learner, "get_study", map[string]any{"workspace_id": f.class.ID, "list": "wrong"}, &wrong)
+	if wrong["view"] != "questions" {
+		t.Fatalf("frequently wrong = %+v", wrong)
+	}
+	if text, isErr := callMCPTool(t, learner, "get_study", map[string]any{"workspace_id": f.class.ID, "member_id": f.viewer}, nil); !isErr ||
+		text != "not found or not allowed" {
+		t.Fatalf("a learner reads another member = %s", text)
+	}
+
+	var history struct {
+		Attempts []map[string]any `json:"attempts"`
+	}
+	callMCPTool(t, learner, "list_attempts", nil, &history)
+	if len(history.Attempts) != 1 || history.Attempts[0]["kind"] != "quiz" || history.Attempts[0]["materialId"] != f.quiz.ID {
+		t.Fatalf("history = %+v", history.Attempts)
+	}
+	practised, _ := history.Attempts[0]["id"].(string)
+	var result struct {
+		View      string `json:"view"`
+		Questions []struct {
+			Answers map[string]any `json:"answers"`
+		} `json:"questions"`
+	}
+	callMCPTool(t, learner, "list_attempts", map[string]any{"attempt_id": practised}, &result)
+	if result.View != "attempt_result" || len(result.Questions) == 0 {
+		t.Fatalf("attempt result = %+v", result)
+	}
+	if text, isErr := callMCPTool(t, f.session(t, f.viewer), "list_attempts", map[string]any{"attempt_id": practised}, nil); !isErr ||
+		text != "not found or not allowed" {
+		t.Fatalf("another member reads the attempt = %s", text)
+	}
+
+	teacher := f.session(t, f.editor)
+	var staff map[string]any
+	callMCPTool(t, teacher, "get_study", map[string]any{"workspace_id": f.class.ID}, &staff)
+	members, _ := staff["members"].([]any)
+	if staff["view"] != "staff" || len(members) != 2 {
+		t.Fatalf("staff's study = %+v", staff)
+	}
+	var profile map[string]any
+	callMCPTool(t, teacher, "get_study", map[string]any{"workspace_id": f.class.ID, "member_id": f.member}, &profile)
+	if profile["view"] != "member" || profile["userId"] != f.member {
+		t.Fatalf("a member's profile = %+v", profile)
+	}
+
+	// Each read of the class is in its owner's log.
+	tools := map[string]bool{}
+	for _, row := range f.activity(t, f.user, "/api/workspaces/"+f.class.ID+"/mcp-calls").Items {
+		tools[row.Tool] = true
+	}
+	if !tools["get_study"] || !tools["list_attempts"] {
+		t.Fatalf("reads = %v", tools)
+	}
+}
