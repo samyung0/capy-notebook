@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
+	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -110,13 +111,15 @@ func mcpRefusal(t *testing.T, f *mcpClass, user, tool string, args map[string]an
 
 type mcpAssignment struct {
 	Assignment struct {
-		ID           string `json:"id"`
-		WorkspaceID  string `json:"workspaceId"`
-		Kind         string `json:"kind"`
-		Title        string `json:"title"`
-		Draft        bool   `json:"draft"`
-		Closed       bool   `json:"closed"`
-		GradesHidden bool   `json:"gradesHidden"`
+		ID           string  `json:"id"`
+		WorkspaceID  string  `json:"workspaceId"`
+		Kind         string  `json:"kind"`
+		Title        string  `json:"title"`
+		DueAt        *string `json:"dueAt"`
+		Draft        bool    `json:"draft"`
+		Closed       bool    `json:"closed"`
+		ClosedAt     *string `json:"closedAt"`
+		GradesHidden bool    `json:"gradesHidden"`
 		Manage       *struct {
 			QuizID    string `json:"quizId"`
 			AssignAll bool   `json:"assignAll"`
@@ -157,8 +160,9 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 	}
 	var state struct {
 		Assignment struct {
-			Draft  bool `json:"draft"`
-			Closed bool `json:"closed"`
+			Draft    bool    `json:"draft"`
+			Closed   bool    `json:"closed"`
+			ClosedAt *string `json:"closedAt"`
 		} `json:"assignment"`
 	}
 	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "publish"}, &state)
@@ -174,11 +178,22 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 	// An unmarked assignment in the class, for its members to tick.
 	var task mcpAssignment
 	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
-		"title": "Read chapter 4", "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "closed",
-		"show_grades": "automatic"}, &task)
-	if task.Assignment.Kind != "unmarked" || task.Assignment.Draft {
+		"title": "Read chapter 4", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
+		"show_answers": "closed", "show_grades": "automatic"}, &task)
+	if task.Assignment.Kind != "unmarked" || task.Assignment.Draft || task.Assignment.DueAt == nil {
 		t.Fatalf("task made = %+v", task)
 	}
+	// Review finding 2: null clears the due date, and the result says so.
+	var undated mcpAssignment
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"assignment_id": task.Assignment.ID, "due_at": nil}, &undated)
+	if undated.Assignment.DueAt != nil || undated.Assignment.Title != "Read chapter 4" {
+		t.Fatalf("due date cleared = %+v", undated.Assignment)
+	}
+	// One graded on points, which staff grade per member.
+	var graded mcpAssignment
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+		"title": "Lab report", "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "closed",
+		"show_grades": "automatic", "allow_uploads": true, "points": 10}, &graded)
 
 	// The member submits in the app.
 	attempt, openQ, openPart := f.takeQuiz(t, f.viewer, quiz.ID, "Water crosses a membrane.")
@@ -193,7 +208,7 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 		t.Fatalf("pending = %+v", list.Assignments)
 	}
 	callMCPTool(t, f.session(t, f.member), "list_assignments", nil, &list)
-	if len(list.Assignments) != 2 || list.Assignments[0]["workspaceName"] != "MCP class" {
+	if len(list.Assignments) != 3 || list.Assignments[0]["workspaceName"] != "MCP class" {
 		t.Fatalf("a member's To do = %+v", list.Assignments)
 	}
 
@@ -247,8 +262,13 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 			Awarded *float64 `json:"awarded"`
 		} `json:"parts"`
 	}
+	// Review finding 9: a save with neither marks nor a comment would only
+	// re-sign the comment, so it is refused.
+	if text := mcpRefusal(t, f, f.user, "set_marks", map[string]any{"attempt_id": attempt, "question_id": openQ}); !strings.Contains(text, "give parts or comment") {
+		t.Fatalf("an empty save = %s", text)
+	}
 	callMCPTool(t, teacher, "set_marks", map[string]any{"attempt_id": attempt, "question_id": openQ,
-		"parts": []any{map[string]any{"part_id": openPart, "items": []float64{2}}}, "comment": "Clear."}, &marked)
+		"parts": []any{map[string]any{"part_id": openPart, "items": []float64{2}}}, "comment": "  Clear.\n"}, &marked)
 	if marked.WaitingAnswers != 0 || marked.Comment != "Clear." || len(marked.Parts) != 1 || *marked.Parts[0].Awarded != 2 {
 		t.Fatalf("marked = %+v", marked)
 	}
@@ -282,8 +302,22 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 		t.Fatalf("after release the member sees = %+v", shown)
 	}
 	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "close"}, &state)
-	if !state.Assignment.Closed {
+	if !state.Assignment.Closed || state.Assignment.ClosedAt == nil {
 		t.Fatalf("closed = %+v", state)
+	}
+	state.Assignment.ClosedAt = nil
+	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "reopen"}, &state)
+	if state.Assignment.Closed || state.Assignment.ClosedAt != nil {
+		t.Fatalf("reopened = %+v", state)
+	}
+	// A member's points grade.
+	var grade struct {
+		Points *float64 `json:"points"`
+	}
+	callMCPTool(t, teacher, "set_marks", map[string]any{"assignment_id": graded.Assignment.ID, "user_id": f.viewer,
+		"points": 7.5}, &grade)
+	if grade.Points == nil || *grade.Points != 7.5 {
+		t.Fatalf("graded = %+v", grade)
 	}
 
 	// A member ticks their own unmarked assignment.
@@ -294,22 +328,32 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 	if mine.Assignment.Mine == nil || !mine.Assignment.Mine.Done || mine.Assignment.Manage != nil {
 		t.Fatalf("a member's own assignment = %+v", mine.Assignment)
 	}
+	callMCPTool(t, f.writeSession(t, f.viewer), "set_assignment_state", map[string]any{"assignment_id": task.Assignment.ID,
+		"state": "not_done"}, nil)
+	mine = mcpAssignment{}
+	callMCPTool(t, member, "get_assignment", map[string]any{"assignment_id": task.Assignment.ID}, &mine)
+	if mine.Assignment.Mine == nil || mine.Assignment.Mine.Done {
+		t.Fatalf("a member's unticked assignment = %+v", mine.Assignment)
+	}
 
 	// Each write, and each read of the class, is in its owner's activity,
-	// named by the assignment.
+	// named by the assignment, a graded quiz's kind marked.
 	page := f.activity(t, f.user, "/api/workspaces/"+f.class.ID+"/mcp-calls")
 	var writes []string
 	for _, row := range page.Items {
 		if row.Kind == "write" {
-			if *row.ItemKind != store.MCPItemAssignment || row.ItemName == nil || row.Outcome != "succeeded" {
+			kind := map[bool]string{true: "marked", false: "unmarked"}[*row.ItemID == quiz.ID]
+			if *row.ItemKind != store.MCPItemAssignment || row.ItemName == nil || row.Outcome != "succeeded" ||
+				row.AssignmentKind == nil || *row.AssignmentKind != kind {
 				t.Fatalf("write row = %+v", row)
 			}
 			writes = append(writes, *row.Operation)
 		}
 	}
 	slices.Reverse(writes)
-	if want := []string{"create_assignment", "publish_assignment", "update_assignment", "create_assignment", "set_marks",
-		"set_marks", "release_grades", "close_assignment", "set_done"}; !slices.Equal(writes, want) {
+	if want := []string{"create_assignment", "publish_assignment", "update_assignment", "create_assignment",
+		"update_assignment", "create_assignment", "set_marks", "set_marks", "release_grades", "close_assignment",
+		"reopen_assignment", "set_grade", "set_done", "set_not_done"}; !slices.Equal(writes, want) {
 		t.Fatalf("writes = %v, want %v", writes, want)
 	}
 	reads := map[string]bool{}
@@ -473,5 +517,49 @@ func TestMCPStudyTools(t *testing.T) {
 	}
 	if !tools["get_study"] || !tools["list_attempts"] {
 		t.Fatalf("reads = %v", tools)
+	}
+}
+
+// Review finding 3: get_study picks the staff view by the persisted role, as
+// the app's Study page and the members routes do: a class's link editor
+// reads their own study, and a frozen owner still reads the members'.
+func TestMCPGetStudyFollowsTheWorkspaceRole(t *testing.T) {
+	f := newMCPClass(t)
+	ctx := context.Background()
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE workspaces SET privacy='link', share_role='editor' WHERE id=$1`, f.class.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO workspace_link_grants (workspace_id, user_id) VALUES ($1, $2)`,
+		f.class.ID, f.stranger); err != nil {
+		t.Fatal(err)
+	}
+	var study map[string]any
+	callMCPTool(t, f.session(t, f.stranger), "get_study", map[string]any{"workspace_id": f.class.ID}, &study)
+	if study["view"] != "learner" {
+		t.Fatalf("a link editor's study = %+v", study)
+	}
+	f.freeze(t, f.user)
+	callMCPTool(t, f.session(t, f.user), "get_study", map[string]any{"workspace_id": f.class.ID}, &study)
+	if members, _ := study["members"].([]any); study["view"] != "staff" || len(members) != 2 {
+		t.Fatalf("a frozen owner's study = %+v", study)
+	}
+}
+
+// Review finding 7 (§7, D11): get_assignment with pages renders pages as
+// view_pages does, so it takes the heavy class; without pages it is a read.
+func TestMCPGetAssignmentPagesTakeTheHeavyClass(t *testing.T) {
+	f := newMCPFixture(t, func(_ *mcpGateway, c *Config) {
+		c.RateLimit.MCPHeavy = ratelimit.Rule{Limit: 1, Window: time.Hour}
+	})
+	s := f.session(t, f.user)
+	pages := map[string]any{"attempt_id": "att_none", "pages": []int{1}}
+	if text, _ := callMCPTool(t, s, "get_assignment", pages, nil); text != "not found or not allowed" {
+		t.Fatalf("first call with pages = %s", text)
+	}
+	if text, _ := callMCPTool(t, s, "get_assignment", pages, nil); !strings.Contains(text, `"code":"rate_limited"`) {
+		t.Fatalf("second call with pages = %s", text)
+	}
+	if text, _ := callMCPTool(t, s, "get_assignment", map[string]any{"attempt_id": "att_none"}, nil); text != "not found or not allowed" {
+		t.Fatalf("a call without pages = %s", text)
 	}
 }

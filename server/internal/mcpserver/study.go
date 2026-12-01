@@ -120,7 +120,9 @@ func (t *tools) getStudy(ctx context.Context, c *call, in getStudyIn) (map[strin
 
 // practice is a workspace's Practice page with its study standing: a
 // learner's own labels per topic, or for a class's owner and editors each
-// member's standing (Study → Members), as the app's Study page picks.
+// member's standing (Study → Members), as the app's Study page picks: by the
+// persisted role (studyView), so a link editor reads their own and a frozen
+// owner still reads the members', as the members routes admit them.
 func (t *tools) practice(ctx context.Context, c *call, workspaceID string) (map[string]any, string, []string, error) {
 	var w apimodel.Workspace
 	if err := t.get(ctx, c, pathOf("workspaces", workspaceID), nil, &w); err != nil {
@@ -135,7 +137,7 @@ func (t *tools) practice(ctx context.Context, c *call, workspaceID string) (map[
 	if members, ok := practice["members"]; ok {
 		body["class_members"] = members
 	}
-	if w.Kind == store.WorkspaceClass && w.Capabilities.CanEdit {
+	if w.Kind == store.WorkspaceClass && w.Role != nil && store.RoleCanEdit(*w.Role) {
 		var standing map[string]any
 		if err := t.get(ctx, c, pathOf("workspaces", workspaceID, "study", "members"), nil, &standing); err != nil {
 			return nil, "", nil, err

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -56,16 +57,23 @@ func pngOf(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
+// jsonApp answers each GET path with its JSON, as the app's routes do.
+func jsonApp(routes map[string]any) http.Handler {
+	mux := http.NewServeMux()
+	for path, body := range routes {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(body)
+		})
+	}
+	return capyauth.Middleware(capyauth.Config{})(mux)
+}
+
 // attemptApp answers the attempt routes get_assignment reads: att_1 answered
 // in the app with a figure and two drawings, att_paper answered on paper.
 func attemptApp() http.Handler {
-	mux := http.NewServeMux()
-	write := func(w http.ResponseWriter, v any) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(v)
-	}
-	mux.HandleFunc("GET /api/assignment-attempts/att_1", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, map[string]any{
+	return jsonApp(map[string]any{
+		"/api/assignment-attempts/att_1": map[string]any{
 			"id": "att_1", "workspaceId": "ws_1", "assignmentId": "asg_1", "paperFiles": []any{},
 			"questions": []any{map[string]any{
 				"id":   "q1",
@@ -76,32 +84,48 @@ func attemptApp() http.Handler {
 				},
 			}},
 			"answers": map[string]any{"p1": map[string]any{"drawing": "d1"}, "p2": map[string]any{"drawing": "d2"}},
-		})
-	})
-	mux.HandleFunc("GET /api/assignment-attempts/att_paper", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, map[string]any{
+		},
+		"/api/assignment-attempts/att_paper": map[string]any{
 			"id": "att_paper", "workspaceId": "ws_1", "assignmentId": "asg_1", "paper": "read",
 			"paperFiles": []any{map[string]any{"id": "f_scan", "name": "scan.pdf"}},
 			"questions":  []any{}, "answers": map[string]any{},
-		})
+		},
 	})
-	return capyauth.Middleware(capyauth.Config{})(mux)
 }
 
 func attemptSession(t *testing.T, st *fakeStore, pipe Pipeline, b Blob) *mcp.ClientSession {
 	t.Helper()
+	return appSession(t, st, attemptApp(), pipe, b)
+}
+
+func appSession(t *testing.T, st *fakeStore, app http.Handler, pipe Pipeline, b Blob) *mcp.ClientSession {
+	t.Helper()
 	k := newTestKeys(t)
 	srv := httptest.NewServer(New(Options{
-		Config: testConfig, Store: st, App: attemptApp(), fetch: k.fetch, Pipeline: pipe, Blob: b,
+		Config: testConfig, Store: st, App: app, fetch: k.fetch, Pipeline: pipe, Blob: b,
 	}))
 	t.Cleanup(srv.Close)
 	return connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
 }
 
-// §5 row 23: an attempt's question figure follows its JSON as the grader is
-// sent it (JPEG), then each drawn answer whose marking image Capy keeps; a
-// drawing with no kept image says image false, since no server render of a
-// drawing exists.
+// readAttempt calls get_assignment with args and decodes its JSON.
+func readAttempt(t *testing.T, session *mcp.ClientSession, args map[string]any) (getAssignmentOut, *mcp.CallToolResult) {
+	t.Helper()
+	res := callTool(t, session, "get_assignment", args)
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	var out getAssignmentOut
+	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out, res
+}
+
+// §5 row 23: each drawn answer whose marking image Capy keeps follows an
+// attempt's JSON, then the question's figure as the grader is sent it
+// (JPEG); a drawing with no kept image says image false, since no server
+// render of a drawing exists.
 func TestGetAssignmentShowsAnAttemptsImages(t *testing.T) {
 	figure, drawn := pngOf(t), pngOf(t)
 	st := &fakeStore{
@@ -116,17 +140,10 @@ func TestGetAssignmentShowsAnAttemptsImages(t *testing.T) {
 	}
 	session := attemptSession(t, st, nil, fakeBlob{"figs/as_fig": figure, "drawings/p1": drawn})
 
-	res := callTool(t, session, "get_assignment", map[string]any{"attempt_id": "att_1"})
-	if res.IsError {
-		t.Fatal(resultText(res))
-	}
-	var out getAssignmentOut
-	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
-		t.Fatal(err)
-	}
+	out, res := readAttempt(t, session, map[string]any{"attempt_id": "att_1"})
 	wantShown := []shownImage{
-		{Kind: "figure", QuestionID: "q1", AssetID: "as_fig"},
 		{Kind: "drawing", QuestionID: "q1", PartID: "p1"},
+		{Kind: "figure", QuestionID: "q1", AssetID: "as_fig"},
 	}
 	if !reflect.DeepEqual(out.Images, wantShown) {
 		t.Fatalf("images %+v, want %+v", out.Images, wantShown)
@@ -138,11 +155,11 @@ func TestGetAssignmentShowsAnAttemptsImages(t *testing.T) {
 	if len(res.Content) != 3 {
 		t.Fatalf("content %d, want the JSON and two images", len(res.Content))
 	}
-	if got := res.Content[1].(*mcp.ImageContent); got.MIMEType != "image/jpeg" {
-		t.Fatalf("figure %s, want image/jpeg", got.MIMEType)
-	}
-	if got := res.Content[2].(*mcp.ImageContent); got.MIMEType != "image/png" || !bytes.Equal(got.Data, drawn) {
+	if got := res.Content[1].(*mcp.ImageContent); got.MIMEType != "image/png" || !bytes.Equal(got.Data, drawn) {
 		t.Fatalf("drawing %s, want the kept marking image", got.MIMEType)
+	}
+	if got := res.Content[2].(*mcp.ImageContent); got.MIMEType != "image/jpeg" {
+		t.Fatalf("figure %s, want image/jpeg", got.MIMEType)
 	}
 	if len(st.reads) != 1 || st.reads[0].read.Item != (store.MCPItem{Kind: store.MCPItemAssignment, ID: "asg_1"}) {
 		t.Fatalf("reads %+v, want the assignment", st.reads)
@@ -184,5 +201,83 @@ func TestGetAssignmentShowsAPapersPages(t *testing.T) {
 	res = callTool(t, session, "get_assignment", map[string]any{"attempt_id": "att_1", "pages": []int{1}})
 	if !res.IsError || resultText(res) != "pages go with an attempt answered on paper" {
 		t.Fatalf("pages of an in-app attempt: %v %q", res.IsError, resultText(res))
+	}
+}
+
+// Review findings 5 and 8: with more images than a page shows, the member's
+// drawing is kept and figures are cut; an image that cannot be read is left
+// out and named, and the read goes on.
+func TestGetAssignmentKeepsTheMembersDrawingAndSkipsUnreadableImages(t *testing.T) {
+	var stem []any
+	assets := map[string]store.EditorAsset{}
+	blobs := fakeBlob{"drawings/p1": pngOf(t)}
+	for _, id := range []string{"f1", "f2", "f3", "f4"} {
+		stem = append(stem, map[string]any{"type": "image", "image": map[string]any{"assetId": id}})
+		assets[id] = store.EditorAsset{ID: id, AssignmentID: "asg_1", Purpose: "image", Status: "ready", ObjectPath: "figs/" + id}
+		blobs["figs/"+id] = pngOf(t)
+	}
+	delete(blobs, "figs/f2")
+	app := jsonApp(map[string]any{"/api/assignment-attempts/att_1": map[string]any{
+		"id": "att_1", "workspaceId": "ws_1", "assignmentId": "asg_1",
+		"questions": []any{map[string]any{"id": "q1", "stem": stem, "parts": []any{map[string]any{"id": "p1"}}}},
+		"answers":   map[string]any{"p1": map[string]any{"drawing": "d1"}},
+	}})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, assets: assets,
+		drawings: map[string]store.Drawing{"p1": {PartID: "p1", ImageKey: "drawings/p1", ImageType: "image/png"}}}
+	out, res := readAttempt(t, appSession(t, st, app, nil, blobs), map[string]any{"attempt_id": "att_1"})
+
+	q := out.Questions[0]
+	if !q.ImagesCut || !reflect.DeepEqual(q.Drawings, []drawnAnswer{{PartID: "p1", Image: true}}) {
+		t.Fatalf("question %+v, want its drawing shown and figures cut", q)
+	}
+	wantShown := []shownImage{
+		{Kind: "drawing", QuestionID: "q1", PartID: "p1"},
+		{Kind: "figure", QuestionID: "q1", AssetID: "f1"},
+		{Kind: "figure", QuestionID: "q1", AssetID: "f3"},
+	}
+	if !reflect.DeepEqual(out.Images, wantShown) || len(res.Content) != 4 {
+		t.Fatalf("images %+v (%d contents), want %+v", out.Images, len(res.Content), wantShown)
+	}
+	if want := []shownImage{{Kind: "figure", QuestionID: "q1", AssetID: "f2"}}; !reflect.DeepEqual(out.Unreadable, want) {
+		t.Fatalf("unreadable %+v, want %+v", out.Unreadable, want)
+	}
+}
+
+// Review finding 6 (D6): a question too long for a result on its own is cut
+// and marked, and the next question pages after it; a paper's text page too
+// long is cut and marked too.
+func TestGetAssignmentCutsWhatIsTooLargeAlone(t *testing.T) {
+	essay := strings.Repeat("Osmosis moves water. ", 4000)
+	app := jsonApp(map[string]any{"/api/assignment-attempts/att_1": map[string]any{
+		"id": "att_1", "workspaceId": "ws_1", "assignmentId": "asg_1",
+		"questions": []any{
+			map[string]any{"id": "q1", "parts": []any{map[string]any{"id": "p1"}}},
+			map[string]any{"id": "q2", "parts": []any{map[string]any{"id": "p2"}}},
+		},
+		"answers": map[string]any{"p1": essay, "p2": "Short."},
+	}})
+	pipe := &pagesPipeline{answer: `{"pages":[{"page":1,"file_id":"f_doc","file_page":1,"text":"` + essay + `"}]}`}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, app, pipe, fakeBlob{})
+
+	out, _ := readAttempt(t, session, map[string]any{"attempt_id": "att_1"})
+	if len(out.Questions) != 1 || !out.Questions[0].Cut || out.NextCursor != "1" {
+		t.Fatalf("first page %d questions, cut %v, next %q", len(out.Questions), out.Questions[0].Cut, out.NextCursor)
+	}
+	if answer := out.Questions[0].Answers["p1"].(string); !strings.HasPrefix(essay, answer) || len(answer) < 40_000 {
+		t.Fatalf("cut answer %d bytes, want most of the essay", len(answer))
+	}
+	if out, _ = readAttempt(t, session, map[string]any{"attempt_id": "att_1", "cursor": "1"}); len(out.Questions) != 1 ||
+		out.Questions[0].Cut || out.Questions[0].Answers["p2"] != "Short." {
+		t.Fatalf("second page %+v", out.Questions)
+	}
+
+	paper := jsonApp(map[string]any{"/api/assignment-attempts/att_paper": map[string]any{
+		"id": "att_paper", "workspaceId": "ws_1", "assignmentId": "asg_1", "paper": "read",
+		"paperFiles": []any{map[string]any{"id": "f_doc", "name": "essay.docx"}},
+	}})
+	out, _ = readAttempt(t, appSession(t, st, paper, pipe, fakeBlob{}), map[string]any{"attempt_id": "att_paper", "pages": []int{1}})
+	if page := out.Pages[0]; !page.TextCut || !strings.HasPrefix(essay, page.Text) || len(page.Text) < 40_000 {
+		t.Fatalf("text page cut %v, %d bytes", page.TextCut, len(page.Text))
 	}
 }

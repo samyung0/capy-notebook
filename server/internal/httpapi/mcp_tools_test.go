@@ -129,14 +129,21 @@ func (f *mcpFixture) makeNote(t *testing.T, title string, topicID *string) store
 	return note
 }
 
-// frozenEditor adds an editor whose account is frozen: a lapsed Pro period
-// 20 days gone, over the Free limit.
+// frozenEditor adds an editor whose account is frozen (freeze).
 func (f *mcpFixture) frozenEditor(t *testing.T) string {
 	t.Helper()
-	ctx := context.Background()
 	frozen := f.user + "_frozen"
 	f.addUser(t, frozen)
 	f.member(t, frozen, "editor")
+	f.freeze(t, frozen)
+	return frozen
+}
+
+// freeze freezes user's account: a lapsed Pro period 20 days gone, over the
+// Free limit.
+func (f *mcpFixture) freeze(t *testing.T, frozen string) {
+	t.Helper()
+	ctx := context.Background()
 	limits, err := f.st.PlanLimits(store.PlanFree)
 	if err != nil {
 		t.Fatal(err)
@@ -147,14 +154,14 @@ func (f *mcpFixture) frozenEditor(t *testing.T) string {
 		`, frozen); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO user_storage (user_id, used_bytes) VALUES ($1, $2)`,
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO user_storage (user_id, used_bytes) VALUES ($1, $2)
+		ON CONFLICT (user_id) DO UPDATE SET used_bytes=excluded.used_bytes`,
 		frozen, limits.StorageBytes+1); err != nil {
 		t.Fatal(err)
 	}
 	if status, err := f.st.AccountAccess(ctx, frozen); err != nil || status.State != store.AccountOverQuotaFrozen {
 		t.Fatalf("frozen setup: %+v %v", status, err)
 	}
-	return frozen
 }
 
 // session connects an in-process go-sdk client as user, with capy:read.

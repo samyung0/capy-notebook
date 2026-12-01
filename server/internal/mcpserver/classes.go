@@ -1,11 +1,13 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -46,6 +48,21 @@ func offsetOf(cursor string) (int, error) {
 		return 0, refusal("the cursor is not one this list gave")
 	}
 	return n, nil
+}
+
+// doneCursor reads a Done-tab cursor: the route's own offset, or after a page
+// the budget cut, "<offset>:<shown>", that route page again past the rows of
+// it already shown. The route groups its page by class, out of its own
+// order, so an offset into the grouped rows means nothing to it.
+func doneCursor(cursor string) (route, shown string, err error) {
+	route, shown, cut := strings.Cut(cursor, ":")
+	if _, err := offsetOf(route); err != nil {
+		return "", "", err
+	}
+	if n, err := strconv.Atoi(shown); cut && (err != nil || n < 1) {
+		return "", "", refusal("the cursor is not one this list gave")
+	}
+	return route, shown, nil
 }
 
 // pageRoute pages a route's page of rows that started at offset under room
@@ -118,12 +135,12 @@ type todoClass struct {
 // /api/workspaces/{id}/assignments with the page's filters (§5 row 22).
 func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignmentsIn) (listAssignmentsOut, error) {
 	out := listAssignmentsOut{Assignments: []map[string]any{}}
-	offset, err := offsetOf(in.Cursor)
-	if err != nil {
-		return out, err
-	}
 	room := resultBudget - 512
 	if in.WorkspaceID != "" {
+		offset, err := offsetOf(in.Cursor)
+		if err != nil {
+			return out, err
+		}
 		query := url.Values{}
 		for name, on := range map[string]bool{"pending": in.Pending, "closed": in.Closed, "done": in.Done} {
 			if on {
@@ -156,11 +173,15 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 		return out, refusal("without workspace_id, kind and order go with done")
 	}
 	var classes []todoClass
-	routeNext := ""
+	routeNext, routeCursor, skip := "", "", ""
+	var err error
 	if in.Done {
+		if routeCursor, skip, err = doneCursor(in.Cursor); err != nil {
+			return out, err
+		}
 		query := url.Values{}
-		if in.Cursor != "" {
-			query.Set("cursor", in.Cursor)
+		if routeCursor != "" {
+			query.Set("cursor", routeCursor)
 		}
 		if in.Order != "" {
 			query.Set("dir", in.Order)
@@ -192,10 +213,20 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 			rows = append(rows, row)
 		}
 	}
-	if in.Done {
-		out.Assignments, out.NextCursor = pageRoute(rows, offset, routeNext, room)
-	} else if out.Assignments, out.NextCursor, err = pageRows(rows, in.Cursor, room, size); err != nil {
+	if !in.Done {
+		skip = in.Cursor
+	}
+	var next string
+	if out.Assignments, next, err = pageRows(rows, skip, room, size); err != nil {
 		return out, err
+	}
+	switch {
+	case in.Done && next != "":
+		out.NextCursor = cmp.Or(routeCursor, "0") + ":" + next
+	case in.Done:
+		out.NextCursor = routeNext
+	default:
+		out.NextCursor = next
 	}
 	for _, row := range out.Assignments {
 		ws, _ := row["workspaceId"].(string)
@@ -218,6 +249,7 @@ type getAssignmentOut struct {
 	Questions  []attemptQuestion `json:"questions,omitempty" jsonschema:"With attempt_id: its questions, each with the member's answers"`
 	Pages      []paperPage       `json:"pages,omitempty" jsonschema:"With pages: the paper's pages, each an image after the JSON or, for a text or Office file, its text"`
 	Images     []shownImage      `json:"images,omitempty" jsonschema:"What each image after the JSON shows, in order"`
+	Unreadable []shownImage      `json:"images_unreadable,omitempty" jsonschema:"Images that could not be read just now, so are left out: what each would have shown"`
 	NextCursor string            `json:"next_cursor,omitempty" jsonschema:"Pass as cursor for the next page"`
 }
 
@@ -227,8 +259,10 @@ type attemptQuestion struct {
 	Question  map[string]any `json:"question" jsonschema:"The question as the attempt shows it to the user: a submitted one's graded copy, with keys, mark schemes and marks so far where the user may see them"`
 	Answers   map[string]any `json:"answers" jsonschema:"The member's answers to its parts, by part id; a drawn answer is {drawing: id}"`
 	Drawings  []drawnAnswer  `json:"drawings,omitempty" jsonschema:"Its drawn answers: whether each follows as an image"`
-	ImagesCut bool           `json:"images_cut,omitempty" jsonschema:"It has more images than one page shows: the rest are left out"`
-	// images are what follows the JSON for it: figures, then drawings.
+	ImagesCut bool           `json:"images_cut,omitempty" jsonschema:"It has more images than one page shows: its figures past them are left out, never the member's drawings"`
+	Cut       bool           `json:"cut,omitempty" jsonschema:"Too long for one result on its own: its longest texts (answers, feedback, comments or the question's own) were cut"`
+	// images are what follows the JSON for it: the member's drawings, then
+	// the question's figures, so a cut keeps the member's work.
 	images []pendingImage
 }
 
@@ -255,6 +289,7 @@ type paperPage struct {
 	FileID   string `json:"file_id"`
 	FilePage int    `json:"file_page" jsonschema:"Its page within its file"`
 	Text     string `json:"text,omitempty" jsonschema:"A text or Office file's whole text, as one page"`
+	TextCut  bool   `json:"text_cut,omitempty" jsonschema:"Its text was cut to fit one result; asked for alone, the page keeps the most of it"`
 }
 
 // getAssignment reads an assignment, with its report for staff (GET
@@ -301,7 +336,8 @@ const attemptImages = 4
 
 // getAttempt reads one attempt: its questions with the member's answers,
 // paged so the JSON fits the budget and at most four images follow it, or
-// with pages the paper's pages.
+// with pages the paper's pages. A question too long for a result on its own
+// is cut (fitQuestion), so every question reads.
 func (t *tools) getAttempt(ctx context.Context, c *call, in getAssignmentIn) (getAssignmentOut, error) {
 	var out getAssignmentOut
 	var attempt map[string]any
@@ -319,10 +355,17 @@ func (t *tools) getAttempt(ctx context.Context, c *call, in getAssignmentIn) (ge
 	delete(attempt, "questions")
 	delete(attempt, "answers")
 	out.Attempt = attempt
+	var drawings map[string]store.Drawing
+	if drawn(answers) {
+		var err error
+		if drawings, err = t.store.AttemptDrawings(ctx, in.AttemptID); err != nil {
+			return out, err
+		}
+	}
 	rows := make([]attemptQuestion, 0, len(questions))
 	for _, raw := range questions {
 		q, _ := raw.(map[string]any)
-		rows = append(rows, t.questionWithAnswers(ctx, in.AttemptID, assignmentID, q, answers))
+		rows = append(rows, questionWithAnswers(assignmentID, q, answers, drawings))
 	}
 	start, err := offsetOf(in.Cursor)
 	if err != nil || start > len(rows) {
@@ -332,6 +375,9 @@ func (t *tools) getAttempt(ctx context.Context, c *call, in getAssignmentIn) (ge
 	shown := 0
 	for i := start; i < len(rows); i++ {
 		row := rows[i]
+		if len(out.Questions) == 0 {
+			row = fitQuestion(row, room-1)
+		}
 		n := size(row) + 1
 		if len(out.Questions) > 0 && (room-n < 0 || shown+len(row.images) > attemptImages) {
 			out.NextCursor = strconv.Itoa(i)
@@ -352,10 +398,20 @@ func (t *tools) getAttempt(ctx context.Context, c *call, in getAssignmentIn) (ge
 	return out, nil
 }
 
+// drawn says whether any answer is a drawing.
+func drawn(answers map[string]any) bool {
+	for _, answer := range answers {
+		if m, _ := answer.(map[string]any); m != nil && m["drawing"] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // questionWithAnswers is q with the member's answers to its parts and the
-// images that show it: its figures, then its drawn answers whose image Capy
-// keeps.
-func (t *tools) questionWithAnswers(ctx context.Context, attemptID, assignmentID string, q, answers map[string]any) attemptQuestion {
+// images that show it: its drawn answers whose marking image Capy keeps
+// (drawings, by part), then its figures.
+func questionWithAnswers(assignmentID string, q, answers map[string]any, drawings map[string]store.Drawing) attemptQuestion {
 	row := attemptQuestion{Question: q, Answers: map[string]any{}}
 	id, _ := q["id"].(string)
 	parts, _ := q["parts"].([]any)
@@ -367,19 +423,67 @@ func (t *tools) questionWithAnswers(ctx context.Context, attemptID, assignmentID
 			continue
 		}
 		row.Answers[partID] = answer
-		if drawn, _ := answer.(map[string]any); drawn != nil && drawn["drawing"] != nil {
+		if m, _ := answer.(map[string]any); m != nil && m["drawing"] != nil {
 			row.Drawings = append(row.Drawings, drawnAnswer{PartID: partID})
 		}
+	}
+	for i := range row.Drawings {
+		d := drawings[row.Drawings[i].PartID]
+		if d.ImageKey == "" {
+			continue
+		}
+		row.images = append(row.images, pendingImage{shown: shownImage{Kind: "drawing", QuestionID: id,
+			PartID: d.PartID}, key: d.ImageKey, mime: d.ImageType, drawing: &row.Drawings[i]})
 	}
 	for _, assetID := range figureAssets(q) {
 		row.images = append(row.images, pendingImage{shown: shownImage{Kind: "figure", QuestionID: id, AssetID: assetID},
 			assignmentID: assignmentID})
 	}
-	for i := range row.Drawings {
-		row.images = append(row.images, pendingImage{shown: shownImage{Kind: "drawing", QuestionID: id,
-			PartID: row.Drawings[i].PartID}, attemptID: attemptID, drawing: &row.Drawings[i]})
+	return row
+}
+
+// fitQuestion is row whole, or when it alone is over room bytes (a long
+// essay answered in three parts, with feedback), cut as D6 cuts a row too
+// large alone: its longest texts are shortened until it fits, and it is
+// marked cut. Ids and other short strings stay whole.
+func fitQuestion(row attemptQuestion, room int) attemptQuestion {
+	for over := size(row) - room; over > 0; over = size(row) - room {
+		text, set := longestText(map[string]any{"q": row.Question, "a": row.Answers})
+		if len(text) <= cutFloor {
+			break
+		}
+		row.Cut = true
+		set(cut(text, max(len(text)-over-16, cutFloor)))
 	}
 	return row
+}
+
+// cutFloor is the length below which fitQuestion leaves a string whole.
+const cutFloor = 256
+
+// longestText finds v's longest string leaf, through maps and lists, with
+// a setter that replaces it in place.
+func longestText(v any) (string, func(string)) {
+	best, set := "", func(string) {}
+	var walk func(v any, put func(string))
+	walk = func(v any, put func(string)) {
+		switch v := v.(type) {
+		case string:
+			if len(v) > len(best) {
+				best, set = v, put
+			}
+		case map[string]any:
+			for k, child := range v {
+				walk(child, func(s string) { v[k] = s })
+			}
+		case []any:
+			for i, child := range v {
+				walk(child, func(s string) { v[i] = s })
+			}
+		}
+	}
+	walk(v, nil)
+	return best, set
 }
 
 // figureAssets are a question's figures stored as its assignment's images,
@@ -485,12 +589,17 @@ func (t *tools) saveAssignment(ctx context.Context, c *call, in saveAssignmentIn
 	if current["manage"] == nil {
 		return out, refusal("not found or not allowed")
 	}
+	// Each route's answer is decoded into a fresh map: the app leaves a
+	// cleared field out (dueAt, closedAt …), and decoding over the last read
+	// would keep its old value.
 	if in.PaperFileID != "" {
+		var updated map[string]any
 		if err := t.send(ctx, c, http.MethodPut, pathOf("assignments", in.AssignmentID, "paper-file"), nil,
-			map[string]any{"fileId": in.PaperFileID}, &current); err != nil {
+			map[string]any{"fileId": in.PaperFileID}, &updated); err != nil {
 			return out, err
 		}
 		t.wroteItem(ctx, c, "update_assignment", item)
+		current = updated
 	}
 	form, err := formOf(current)
 	if err != nil {
@@ -501,13 +610,15 @@ func (t *tools) saveAssignment(ctx context.Context, c *call, in saveAssignmentIn
 		return out, err
 	}
 	if changed {
-		if err := t.send(ctx, c, http.MethodPut, pathOf("assignments", in.AssignmentID), nil, form, &current); err != nil {
+		var updated map[string]any
+		if err := t.send(ctx, c, http.MethodPut, pathOf("assignments", in.AssignmentID), nil, form, &updated); err != nil {
 			if c.write != nil && refused(err) {
 				return out, refusal("the paper file was changed; then the settings were refused: " + err.Error())
 			}
 			return out, err
 		}
 		t.wroteItem(ctx, c, "update_assignment", item)
+		current = updated
 	} else if in.PaperFileID == "" {
 		return out, refusal("give something to change")
 	}
@@ -782,6 +893,10 @@ func (t *tools) setMarks(ctx context.Context, c *call, in setMarksIn) (setMarksO
 		return out, refusal("a grade needs assignment_id, user_id and points (null clears it)")
 	case marks && (in.AttemptID == "" || in.QuestionID == ""):
 		return out, refusal("marks need attempt_id and question_id")
+	case marks && len(in.Parts) == 0 && in.Comment == nil:
+		// Saving signs the comment, so a save changing nothing would re-sign
+		// it, as the app's Save refuses to.
+		return out, refusal("give parts or comment: nothing to save")
 	}
 	if grade {
 		var points *float64
@@ -800,7 +915,8 @@ func (t *tools) setMarks(ctx context.Context, c *call, in setMarksIn) (setMarksO
 	}
 	comment := ""
 	if in.Comment != nil {
-		comment = *in.Comment
+		// Trimmed, as the app's box sends it.
+		comment = strings.TrimSpace(*in.Comment)
 	} else {
 		var attempt struct {
 			Questions []map[string]any `json:"questions"`

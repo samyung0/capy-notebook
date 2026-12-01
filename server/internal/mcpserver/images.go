@@ -12,6 +12,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -40,58 +41,56 @@ const (
 type pendingImage struct {
 	shown shownImage
 	// assignmentID is a figure's assignment, whose stored image it must be;
-	// attemptID a drawing's attempt, whose drawing it must be.
+	// key and mime are a drawing's kept marking image, which drawing says
+	// follows once read.
 	assignmentID string
-	attemptID    string
+	key, mime    string
 	drawing      *drawnAnswer
 }
 
 // showImages reads q's images and puts them after the JSON, each named in
-// out.Images. A figure that is not its assignment's ready image, or that
-// cannot be read, is left out, as is a drawing whose marking image is gone
-// (marked already, or saved under manual marking): no server render of a
-// drawing exists, so its part says image false.
+// out.Images. A figure that is not its assignment's ready image is left out
+// (its JSON names it); one that cannot be read, or a drawing's image that
+// cannot, is left out and named in out.Unreadable, the rest of the read
+// going on. A drawing whose marking image is gone (marked already, or saved
+// under manual marking) has no pending image: no server render of a drawing
+// exists, so its part says image false.
 func (t *tools) showImages(ctx context.Context, c *call, out *getAssignmentOut, q *attemptQuestion) error {
-	var drawings map[string]store.Drawing
+	if len(q.images) > 0 && t.blob == nil {
+		return errors.New("mcpserver: no blob store for an attempt's images")
+	}
 	for _, image := range q.images {
 		var data []byte
 		var mime string
+		var err error
 		switch image.shown.Kind {
 		case "figure":
-			asset, err := t.store.GetEditorAsset(ctx, image.shown.AssetID)
-			if errors.Is(err, store.ErrNotFound) {
+			asset, getErr := t.store.GetEditorAsset(ctx, image.shown.AssetID)
+			if errors.Is(getErr, store.ErrNotFound) {
 				continue
 			}
-			if err != nil {
-				return err
+			if getErr != nil {
+				return getErr
 			}
 			if asset.AssignmentID != image.assignmentID || asset.Purpose != "image" || asset.Status != "ready" || asset.Trashed {
 				continue
 			}
-			raw, err := t.readBlob(ctx, asset.ObjectPath, figureReadMax)
-			if err != nil {
-				return err
-			}
-			if data, err = assetthumb.Fit(raw, figureEdge, figureQuality); err != nil {
-				continue
+			var raw []byte
+			if raw, err = t.readBlob(ctx, asset.ObjectPath, figureReadMax); err == nil {
+				data, err = assetthumb.Fit(raw, figureEdge, figureQuality)
 			}
 			mime = "image/jpeg"
 		case "drawing":
-			if drawings == nil {
-				var err error
-				if drawings, err = t.store.AttemptDrawings(ctx, image.attemptID); err != nil {
-					return err
-				}
-			}
-			d := drawings[image.shown.PartID]
-			if d.ImageKey == "" {
-				continue
-			}
-			var err error
-			if data, err = t.readBlob(ctx, d.ImageKey, fieldlimits.DrawingImageBytes); err != nil {
-				return err
-			}
-			mime = d.ImageType
+			data, err = t.readBlob(ctx, image.key, fieldlimits.DrawingImageBytes)
+			mime = image.mime
+		}
+		if err != nil {
+			obs.Log(ctx).Warn("mcp attempt image unreadable", "kind", image.shown.Kind, "question", image.shown.QuestionID,
+				"error", obs.ScrubText(err.Error()))
+			out.Unreadable = append(out.Unreadable, image.shown)
+			continue
+		}
+		if image.drawing != nil {
 			image.drawing.Image = true
 		}
 		c.content = append(c.content, &mcp.ImageContent{Data: data, MIMEType: mime})
@@ -102,9 +101,6 @@ func (t *tools) showImages(ctx context.Context, c *call, out *getAssignmentOut, 
 
 // readBlob reads a stored object of at most max bytes.
 func (t *tools) readBlob(ctx context.Context, path string, max int64) ([]byte, error) {
-	if t.blob == nil {
-		return nil, errors.New("mcpserver: no blob store for an attempt's images")
-	}
 	r, err := t.blob.Open(ctx, path)
 	if err != nil {
 		return nil, err
@@ -170,5 +166,20 @@ func (t *tools) paperPages(ctx context.Context, c *call, attempt map[string]any,
 	delete(attempt, "questions")
 	delete(attempt, "answers")
 	out.Attempt = attempt
+	// A text page too long for the result is cut, as D6 cuts a row too large
+	// alone, longest first.
+	for over := size(out) - resultBudget + 512; over > 0; over = size(out) - resultBudget + 512 {
+		i := 0
+		for j := range out.Pages {
+			if len(out.Pages[j].Text) > len(out.Pages[i].Text) {
+				i = j
+			}
+		}
+		if len(out.Pages) == 0 || len(out.Pages[i].Text) <= cutFloor {
+			break
+		}
+		page := &out.Pages[i]
+		page.Text, page.TextCut = cut(page.Text, max(len(page.Text)-over-16, cutFloor)), true
+	}
 	return out, nil
 }

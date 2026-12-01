@@ -28,6 +28,9 @@ type MCPTool struct {
 	// Heavy puts the tool in the mcp heavy rate class (§7, D11): view_pages,
 	// inspect_office_document, create_upload_link and retry_processing.
 	Heavy bool `json:"heavy,omitempty"`
+	// HeavyWith names an argument that puts a call giving it in the heavy
+	// class: get_assignment's pages renders paper pages as view_pages does.
+	HeavyWith string `json:"heavyWith,omitempty"`
 	// Pipeline: the call runs in the retrieval service through /tools/call;
 	// otherwise it is a Go tool in internal/mcpserver. fetch is both: its
 	// content read is the pipeline's, its Plate JSON, comments and
@@ -51,6 +54,7 @@ type MCPEntry struct {
 	Destructive bool
 	Idempotent  bool
 	Heavy       bool
+	HeavyWith   string
 	Pipeline    bool
 	FileParams  []string
 	// UsesEmbedding: the call embeds its query, charged to the user (D10).
@@ -73,7 +77,7 @@ func MCPTools() []MCPEntry {
 		entry := MCPEntry{
 			Definition: def.Name, Name: def.Name, Title: m.Title, Description: def.Description,
 			InputSchema: def.InputSchema, ReadOnly: m.ReadOnly, Destructive: m.Destructive,
-			Idempotent: m.Idempotent, Heavy: m.Heavy, Pipeline: m.Pipeline, FileParams: m.FileParams,
+			Idempotent: m.Idempotent, Heavy: m.Heavy, HeavyWith: m.HeavyWith, Pipeline: m.Pipeline, FileParams: m.FileParams,
 			UsesEmbedding: def.UsesEmbedding,
 		}
 		if m.Name != "" {

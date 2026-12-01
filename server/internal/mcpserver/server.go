@@ -292,7 +292,7 @@ const unavailableRetry = 5 * time.Second
 
 // perCall checks each tools/call's scope and charges it to its tool's mcp
 // class from the call as the SDK parsed it, so the tool charged is the tool
-// run (§2, §7, D11). A known tool the token lacks scope for answers 403
+// run (§2, §7, D11); a call giving the tool's heavyWith argument is heavy. A known tool the token lacks scope for answers 403
 // insufficient_scope naming every scope it needs, so the client can ask its
 // user for more; tools/list already leaves such tools out. A call the
 // general allowance refused, or one over its class, gets a rate_limited
@@ -326,9 +326,10 @@ func perCall(metadataURL string, limiter *ratelimit.Limiter, catalog map[string]
 				report(ctx, c, time.Now(), outcomeLimited, nil)
 				return rateLimited(retry), nil
 			}
-			retry, err := limiter.TakeMCP(ctx, info.UserID, tool.class)
+			class := tool.classOf(params.Arguments)
+			retry, err := limiter.TakeMCP(ctx, info.UserID, class)
 			if err != nil {
-				obs.Log(ctx).Warn("rate limiter unavailable", "bucket", "mcp-"+string(tool.class), "error", err)
+				obs.Log(ctx).Warn("rate limiter unavailable", "bucket", "mcp-"+string(class), "error", err)
 				return answerHTTP(ctx, func(w http.ResponseWriter) {
 					writeRetry(w, unavailableRetry, "rate_limit_unavailable", "try again shortly")
 				})

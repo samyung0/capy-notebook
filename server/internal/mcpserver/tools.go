@@ -42,11 +42,32 @@ type tools struct {
 }
 
 // boundTool is a catalog tool with its handler, the scopes a call needs and
-// its mcp rate class.
+// its mcp rate class, heavy for a call giving heavyWith (classOf).
 type boundTool struct {
-	scopes []string
-	class  ratelimit.MCPClass
-	add    func(*mcp.Server)
+	scopes    []string
+	class     ratelimit.MCPClass
+	heavyWith string
+	add       func(*mcp.Server)
+}
+
+// classOf is the mcp class a call with these arguments takes: the tool's,
+// or heavy when it gives heavyWith. The key is matched as encoding/json
+// matches the handler's field (any case), so no spelling the handler reads
+// escapes the charge.
+func (b boundTool) classOf(arguments json.RawMessage) ratelimit.MCPClass {
+	if b.heavyWith == "" {
+		return b.class
+	}
+	var args map[string]json.RawMessage
+	if json.Unmarshal(arguments, &args) != nil {
+		return b.class
+	}
+	for key, value := range args {
+		if strings.EqualFold(key, b.heavyWith) && string(value) != "null" {
+			return ratelimit.MCPHeavy
+		}
+	}
+	return b.class
 }
 
 // handlers binds each Go tool's MCP name to its handler, and fetch, whose
@@ -86,7 +107,8 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 // catalog binds every MCP tool of the shared catalog (todo-mcp.md §1, D2) by
 // its MCP name: a Go tool to its handler, a pipeline tool to /tools/call
 // unless it has one. A read needs capy:read and anything else capy:write
-// (D5); the rate class is heavy, read or write (§7).
+// (D5); the rate class is heavy, read or write (§7), and a call giving the
+// entry's HeavyWith argument is heavy.
 func (t *tools) catalog() map[string]boundTool {
 	handlers := t.handlers()
 	out := map[string]boundTool{}
@@ -100,7 +122,7 @@ func (t *tools) catalog() map[string]boundTool {
 		if handler == nil {
 			panic("mcpserver: no handler for MCP tool " + entry.Name)
 		}
-		tool := boundTool{scopes: []string{ScopeWrite}, class: ratelimit.MCPWrite, add: handler(entry)}
+		tool := boundTool{scopes: []string{ScopeWrite}, class: ratelimit.MCPWrite, heavyWith: entry.HeavyWith, add: handler(entry)}
 		if entry.ReadOnly {
 			tool.scopes, tool.class = []string{ScopeRead}, ratelimit.MCPRead
 		}
