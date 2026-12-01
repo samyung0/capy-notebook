@@ -330,6 +330,17 @@ inside the bench network. Reports live in `gateway/reports/`: the
 and its [files and paging follow-up](gateway/reports/2026-10-25-files-and-paging.md)
 of 2026-10-25.
 
+`gateway/scripts/browser-rates/` counts what the browser sends instead: a
+Playwright harness that drives the production build with MSW in the page
+(`bench/editor/scripts/vite.cap.config.ts`, served by `vite preview`), records
+every `/api/` request per page and phase, models the event stream, and scores
+the timelines with the gateway's GCRA at candidate limits. `run.mjs` runs the
+pages, `approve.mjs`, `bulk.mjs` and `images.mjs` (the 150-image note of a
+`VITE_LOAD_TEST_SEED` build) the fan-outs, `model.mjs` the bursts the mock
+cannot show, and `compact.mjs` and `pages-md.mjs` the tables. The
+[2026-12-01 run](gateway/reports/2026-12-01-browser-request-rates.md) set the
+general limit at 180 a minute.
+
 ### parity
 
 One checklist per Office format in `parity/fixtures/` (`docx.tsv`, `xlsx.tsv`,
