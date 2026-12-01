@@ -128,12 +128,23 @@ func scrubEvent(event *sentry.Event) *sentry.Event {
 
 // scrubPaths hashes the token segment of any request path inside text, such
 // as the "GET /api/public/notes/{token}: HTTP 500" a failed response reports
-// or an MCP download or upload link (/dl/{token}, /ul/{token}).
+// or an MCP download or upload link (/dl/{token}, /ul/{token}), and cuts a
+// file a ChatGPT user attached to its host: its download URL is signed.
 func scrubPaths(text string) string {
+	text = attachedURLPattern.ReplaceAllString(text, "https://$1/...")
 	return tokenPathPattern.ReplaceAllStringFunc(text, LogPath)
 }
 
-var tokenPathPattern = regexp.MustCompile(`(/api/(public|workspace-invites)|/dl|/ul)/[^\s?"']+`)
+// ScrubText is text as a log line may keep it, scrubbed as Sentry's events
+// are (scrubPaths): an error that may name a link or a signed URL.
+func ScrubText(text string) string { return scrubPaths(text) }
+
+var (
+	tokenPathPattern = regexp.MustCompile(`(/api/(public|workspace-invites)|/dl|/ul)/[^\s?"']+`)
+	// attachedURLPattern is a URL on OpenAI's file host, where a ChatGPT
+	// attachment's signed download URL points (MCP's openai/fileParams).
+	attachedURLPattern = regexp.MustCompile(`(?i)https?://([a-z0-9.-]*\.oaiusercontent\.com)[^\s"']*`)
+)
 
 // ErrorEventHeader identifies a captured failure in internal service responses.
 const ErrorEventHeader = "X-Sentry-Event-Id"
