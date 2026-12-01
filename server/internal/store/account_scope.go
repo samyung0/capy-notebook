@@ -288,3 +288,27 @@ func (s *Store) AccountDocuments(ctx context.Context, userID string, place Accou
 	}
 	return out, rows.Err()
 }
+
+// Author is who uploaded a file or wrote a material.
+type Author struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ItemAuthor is a file's uploader or a material's writer (created_by), for
+// the MCP reads that mark what other people wrote (todo-mcp.md §8); zero
+// when that account is gone. It checks no access: the caller already read
+// the item through its route.
+func (s *Store) ItemAuthor(ctx context.Context, kind agenttools.ResourceKind, id string) (Author, error) {
+	table := "materials"
+	if kind == agenttools.KindSourceFile {
+		table = "files"
+	}
+	var a Author
+	err := s.pool.QueryRow(ctx, `SELECT u.id, u.name FROM `+table+` t JOIN users u ON u.id = t.created_by
+		WHERE t.id = $1`, id).Scan(&a.ID, &a.Name)
+	if isNoRows(err) {
+		return Author{}, nil
+	}
+	return a, err
+}

@@ -145,6 +145,10 @@ func (f *fakeStore) SettleCredits(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string) (store.Author, error) {
+	return store.Author{}, nil
+}
+
 func (f *fakeStore) RecordMCPReads(_ context.Context, _, _, tool string, reads []store.MCPRead) error {
 	for _, read := range reads {
 		f.reads = append(f.reads, loggedRead{tool, read})

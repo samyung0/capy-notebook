@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
@@ -45,6 +46,8 @@ type Store interface {
 	// (§7, D10).
 	BeginMCPSession(ctx context.Context, userID string) (string, error)
 	SettleCredits(ctx context.Context, sessionID string) error
+	// ItemAuthor names who wrote or uploaded an item fetch read (§8).
+	ItemAuthor(ctx context.Context, kind agenttools.ResourceKind, id string) (store.Author, error)
 }
 
 // Options builds the MCP handler.

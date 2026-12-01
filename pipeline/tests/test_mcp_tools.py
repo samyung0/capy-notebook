@@ -93,6 +93,20 @@ def _gateway(monkeypatch, gateway: Gateway) -> Gateway:
     return gateway
 
 
+ADA = {"id": "u_1", "name": "Ada"}
+BEN = {"id": "u_2", "name": "Ben"}
+
+
+@pytest.fixture(autouse=True)
+def authors(monkeypatch):
+    """Who wrote each item (§8): the caller, u_1, wrote m_1; u_2 the rest."""
+
+    async def item_authors(file_ids, material_ids):
+        return {rid: ADA if rid == "m_1" else BEN for rid in [*file_ids, *material_ids]}
+
+    monkeypatch.setattr(store, "item_authors", item_authors)
+
+
 # ------------------------------------------------------------------- checks
 
 
@@ -200,6 +214,8 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
                 "workspace_id": "ws_1",
                 "workspace_name": "Biology",
                 "can_edit": True,
+                "by_you": True,
+                "author": ADA,
             },
         },
         "images": [],
@@ -307,12 +323,15 @@ async def test_fetch_gives_a_quizs_questions_as_the_route_has_them_paged(monkeyp
     c = _mcp_call()
     first = await mcp._fetch({"id": "m_q"}, c)
     assert json.loads(first["text"]) == [_question("q1", None)]
+    # Another member wrote it: the client is told so (§8).
     assert first["metadata"] == {
         "format": "questions",
         "count": 3,
         "workspace_id": "ws_2",
         "workspace_name": "Shared",
         "can_edit": False,
+        "by_you": False,
+        "author": BEN,
     }
     rest = await mcp._fetch({"id": "m_q", "cursor": first["next_cursor"]}, _mcp_call())
     assert [q["id"] for q in json.loads(rest["text"])] == ["q2"]
@@ -487,6 +506,8 @@ def test_search_runs_on_the_session_go_opened_and_flags_unindexed_edits(
                     "section": "Intro",
                     "pages": [4, 5],
                     "cursor": "7",
+                    "by_you": False,
+                    "author": BEN,
                 },
                 {
                     "id": "m_1",
@@ -497,6 +518,8 @@ def test_search_runs_on_the_session_go_opened_and_flags_unindexed_edits(
                     **place,
                     "section": "Intro",
                     "has_unindexed_edits": True,
+                    "by_you": True,
+                    "author": ADA,
                 },
             ]
         },

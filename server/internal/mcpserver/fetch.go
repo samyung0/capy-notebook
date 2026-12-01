@@ -83,35 +83,55 @@ func (t *tools) fetchPlate(ctx context.Context, c *call, id, cursor string) (any
 	if err != nil {
 		return nil, err
 	}
+	metadata := map[string]any{
+		"format": "plate", "schema_version": m.Content.SchemaVersion, "nodes": len(m.Content.Value),
+		"workspace_id": m.WorkspaceID, "workspace_name": m.WorkspaceName,
+	}
+	if err := t.authored(ctx, c, agenttools.KindMaterial, m.ID, metadata); err != nil {
+		return nil, err
+	}
 	c.touch(m.WorkspaceID, m.ID)
 	return fetchOut{
 		ID: m.ID, Title: m.Title, URL: t.itemURL("materials", m.ID), Kind: string(m.Kind), Text: compact(nodes),
-		Metadata: map[string]any{
-			"format": "plate", "schema_version": m.Content.SchemaVersion, "nodes": len(m.Content.Value),
-			"workspace_id": m.WorkspaceID, "workspace_name": m.WorkspaceName,
-		},
-		NextCursor: next,
+		Metadata: metadata, NextCursor: next,
 	}, nil
+}
+
+// authored adds who wrote or uploaded an item, and whether that is the
+// caller, to a fetch's metadata, so the client can tell other people's text
+// from its user's (§8).
+func (t *tools) authored(ctx context.Context, c *call, kind agenttools.ResourceKind, id string, metadata map[string]any) error {
+	author, err := t.store.ItemAuthor(ctx, kind, id)
+	if err != nil {
+		return err
+	}
+	metadata["by_you"] = author.ID != "" && author.ID == c.userID
+	if author.ID != "" {
+		metadata["author"] = author
+	}
+	return nil
 }
 
 // thread is one comment thread as fetch shows it, with the block it is
 // anchored to as plain text.
 type thread struct {
-	ID        string    `json:"id"`
-	BlockID   string    `json:"block_id,omitempty"`
-	BlockText string    `json:"block_text,omitempty"`
-	Quote     string    `json:"quote,omitempty"`
-	Author    string    `json:"author"`
-	CreatedAt time.Time `json:"created_at"`
-	Comments  []comment `json:"comments"`
+	ID        string       `json:"id"`
+	BlockID   string       `json:"block_id,omitempty"`
+	BlockText string       `json:"block_text,omitempty"`
+	Quote     string       `json:"quote,omitempty"`
+	Author    store.Author `json:"author"`
+	ByYou     bool         `json:"by_you"`
+	CreatedAt time.Time    `json:"created_at"`
+	Comments  []comment    `json:"comments"`
 }
 
 type comment struct {
-	ID        string    `json:"id"`
-	Author    string    `json:"author"`
-	Text      string    `json:"text"`
-	Edited    bool      `json:"edited,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        string       `json:"id"`
+	Author    store.Author `json:"author"`
+	ByYou     bool         `json:"by_you"`
+	Text      string       `json:"text"`
+	Edited    bool         `json:"edited,omitempty"`
+	CreatedAt time.Time    `json:"created_at"`
 }
 
 func (t *tools) fetchComments(ctx context.Context, c *call, id, cursor string) (any, error) {
@@ -128,7 +148,8 @@ func (t *tools) fetchComments(ctx context.Context, c *call, id, cursor string) (
 	}
 	threads := make([]thread, 0, len(discussions))
 	for _, d := range discussions {
-		th := thread{ID: d.ID, Quote: d.AnchorQuote, Author: d.AuthorName, CreatedAt: d.CreatedAt, Comments: []comment{}}
+		th := thread{ID: d.ID, Quote: d.AnchorQuote, Author: store.Author{ID: d.CreatedBy, Name: d.AuthorName},
+			ByYou: d.CreatedBy == c.userID, CreatedAt: d.CreatedAt, Comments: []comment{}}
 		if d.BlockID != nil {
 			th.BlockID = *d.BlockID
 			if node := findNode(m.Content.Value, th.BlockID); node != nil {
@@ -138,7 +159,8 @@ func (t *tools) fetchComments(ctx context.Context, c *call, id, cursor string) (
 		for _, cm := range d.Comments {
 			if !cm.IsDeleted {
 				th.Comments = append(th.Comments, comment{
-					ID: cm.ID, Author: cm.AuthorName, Text: cm.Text, Edited: cm.IsEdited, CreatedAt: cm.CreatedAt,
+					ID: cm.ID, Author: store.Author{ID: cm.UserID, Name: cm.AuthorName}, ByYou: cm.UserID == c.userID,
+					Text: cm.Text, Edited: cm.IsEdited, CreatedAt: cm.CreatedAt,
 				})
 			}
 		}
@@ -148,13 +170,16 @@ func (t *tools) fetchComments(ctx context.Context, c *call, id, cursor string) (
 	if err != nil {
 		return nil, err
 	}
+	metadata := map[string]any{
+		"part": "comments", "threads": len(threads), "workspace_id": m.WorkspaceID, "workspace_name": m.WorkspaceName,
+	}
+	if err := t.authored(ctx, c, agenttools.KindMaterial, m.ID, metadata); err != nil {
+		return nil, err
+	}
 	c.touch(m.WorkspaceID, m.ID)
 	return fetchOut{
 		ID: m.ID, Title: m.Title, URL: t.itemURL("materials", m.ID), Kind: string(m.Kind), Text: compact(page),
-		Metadata: map[string]any{
-			"part": "comments", "threads": len(threads), "workspace_id": m.WorkspaceID, "workspace_name": m.WorkspaceName,
-		},
-		NextCursor: next,
+		Metadata: metadata, NextCursor: next,
 	}, nil
 }
 
@@ -171,13 +196,16 @@ func (t *tools) fetchAnnotations(ctx context.Context, c *call, id, cursor string
 	if err != nil {
 		return nil, err
 	}
+	metadata := map[string]any{
+		"part": "annotations", "marks": len(list.Marks), "shared": list.Shared, "workspace_id": file.WorkspaceID,
+	}
+	if err := t.authored(ctx, c, agenttools.KindSourceFile, file.ID, metadata); err != nil {
+		return nil, err
+	}
 	c.touch(file.WorkspaceID, file.ID)
 	return fetchOut{
 		ID: file.ID, Title: file.Name, URL: t.itemURL("files", file.ID), Kind: string(file.Kind), Text: compact(page),
-		Metadata: map[string]any{
-			"part": "annotations", "marks": len(list.Marks), "shared": list.Shared, "workspace_id": file.WorkspaceID,
-		},
-		NextCursor: next,
+		Metadata: metadata, NextCursor: next,
 	}, nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -342,13 +343,19 @@ func TestMCPFetchReadsThroughTheApp(t *testing.T) {
 		out.URL != "https://app.example.test/materials/"+f.note.ID {
 		t.Fatalf("owner comments = %s", text)
 	}
+	// §8: the editor wrote the comment and the owner the note; each says so.
+	if !strings.Contains(out.Text, `"author":{"id":"`+f.editor+`","name":"MCP"},"by_you":false`) ||
+		out.Metadata["by_you"] != true {
+		t.Fatalf("owner comments' authors = %s %v", out.Text, out.Metadata)
+	}
 	viewer := f.session(t, f.viewer)
 	if text, isErr := callMCPTool(t, viewer, "fetch", map[string]any{"id": f.note.ID, "part": "comments"}, nil); !isErr ||
 		text != "Only the note's owner and editors read its comments, as in the app." {
 		t.Fatalf("viewer comments = %s", text)
 	}
 	if text, isErr := callMCPTool(t, viewer, "fetch", map[string]any{"id": f.note.ID, "format": "plate"}, &out); isErr ||
-		out.Metadata["format"] != "plate" || !strings.Contains(out.Text, `"text":"body"`) {
+		out.Metadata["format"] != "plate" || !strings.Contains(out.Text, `"text":"body"`) ||
+		out.Metadata["by_you"] != false || !reflect.DeepEqual(out.Metadata["author"], map[string]any{"id": f.user, "name": "MCP"}) {
 		t.Fatalf("viewer plate = %s", text)
 	}
 	if text, isErr := callMCPTool(t, viewer, "fetch", map[string]any{"id": quiz.ID, "format": "plate"}, &out); isErr ||

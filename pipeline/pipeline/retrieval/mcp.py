@@ -212,6 +212,15 @@ def _compact(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def _authored(author: dict[str, str] | None, c: Call) -> dict[str, Any]:
+    """Who wrote or uploaded an item and whether that is the caller, so the
+    client can tell other people's text from its user's (§8)."""
+    out: dict[str, Any] = {"by_you": bool(author) and author["id"] == c.user_id}
+    if author:
+        out["author"] = author
+    return out
+
+
 def _place(row: dict[str, Any]) -> dict[str, Any]:
     """Where an item lives and whether the user may edit it."""
     return {
@@ -248,10 +257,10 @@ async def _search(args: dict[str, Any], c: Call) -> dict[str, Any]:
         file_ids=ids or None,
     )
     labelled = await tools.label_passages(c.context(), passages)
-    flagged = await store.unindexed_items(
-        [p.file_id for p in labelled if p.kind != "material"],
-        [p.file_id for p in labelled if p.kind == "material"],
-    )
+    files = [p.file_id for p in labelled if p.kind != "material"]
+    materials = [p.file_id for p in labelled if p.kind == "material"]
+    flagged = await store.unindexed_items(files, materials)
+    authors = await store.item_authors(files, materials)
     results = []
     for p in labelled:
         kind = "note" if p.kind == "material" else "file"
@@ -274,6 +283,7 @@ async def _search(args: dict[str, Any], c: Call) -> dict[str, Any]:
             hit["cursor"] = str(p.chunk_idx)
         if p.file_id in flagged:
             hit["has_unindexed_edits"] = True
+        hit |= _authored(authors.get(p.file_id), c)
         results.append({k: v for k, v in hit.items() if v != ""})
         c.touch(p.workspace_id)
     return {"results": results}
@@ -300,6 +310,11 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
         out = await _fetch_items(c, row, start)
     else:
         out = await _fetch_note(c, row, start)
+    authors = await store.item_authors(
+        [rid] if row["kind"] == "source_file" else [],
+        [rid] if row["kind"] == "material" else [],
+    )
+    out["metadata"] |= _authored(authors.get(rid), c)
     c.touch(row.get("workspaceId"), rid)
     return out
 
