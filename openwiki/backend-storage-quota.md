@@ -391,8 +391,7 @@ rather than to students; the bill gives the class's work the same payer, its
 maker.
 
 - **Payer.** `assignments.bill_to` is the maker from insert (`created_by`;
-  a draft's publisher once `PublishAssignment` publishes it, as the publisher
-  pays for its frozen copy), the class owner once the maker leaves or is
+  a draft's maker, whoever publishes it, Epo 2026-12-01), the class owner once the maker leaves or is
   removed (`RemoveWorkspaceMemberWithResult`), and nobody once that account is
   purged (`PurgeUser` clears it; the tombstone row stays, so the foreign keys'
   `ON DELETE SET NULL` never fires). Assignments made before 0202 have none
@@ -429,11 +428,14 @@ maker.
   billed to the user (and locks them in the reconcile); `storageBreakdown`
   counts billed files under Files and billed drawings under Canvas.
 - **Making new ones.** A maker whose storage is full (used ≥ limit,
-  `storageFullErr`) makes no Assignment or graded quiz (`checkNewAssignmentTx`)
-  and publishes no draft (`PublishAssignment`): 403 `storage_quota_exceeded`
-  with the maker's numbers. The client shows the storage toast before sending
-  (`useStorageBlock`, [study-progress.md](study-progress.md)). Edit, Close,
-  Reopen and Delete still work.
+  `storageFullErr`) makes no Assignment or graded quiz (`checkNewAssignmentTx`),
+  and their draft publishes for nobody (`PublishAssignment` checks the draft's
+  `bill_to`, not the publisher): 403 `storage_quota_exceeded`, with the
+  numbers only when the maker publishes. The client shows the storage toast
+  before sending for the viewer's own drafts (`useStorageBlock`,
+  `manage.billedToMe`, [study-progress.md](study-progress.md)); another
+  maker's refusal reads "Its maker's storage is full". Edit, Close, Reopen and
+  Delete still work.
 
 ### Canvases
 

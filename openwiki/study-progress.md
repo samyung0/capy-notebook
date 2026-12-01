@@ -1376,12 +1376,16 @@ serves the frozen copy.
 has no ⋮; its `tab=settings` is as wide as account Settings' forms (`max-w-5xl`).
 On top, one row of actions: Publish (an unmarked draft's, the dark button; a
 graded quiz's sits in the report header, Epo 2026-11-15), Republish, then Close
-or Reopen (none past the hard close, below). While the maker's storage is full
-(or frozen), Publish, and New's Assignment and Graded quiz on the Assignments
-page and a member profile's graded quiz button, open no form and send nothing:
-they show the storage toast an upload refused past the limit shows ("Your
-storage is full", its Details opening the storage dialog) afresh each time
-(`useStorageBlock` in `WorkspaceHealth.tsx`, Epo 2026-12-01). A graded quiz's quiz is edited on its Questions tab, so Settings has
+or Reopen (none past the hard close, below). While the viewer's storage is full
+(or frozen), New's Assignment and Graded quiz on the Assignments page, a member
+profile's graded quiz button, and Publish on a draft whose work they pay for
+(`manage.billedToMe`) open no form and send nothing: they show the storage
+toast an upload refused past the limit shows ("Your storage is full", its
+Details opening the storage dialog) afresh each time (`useStorageBlock` in
+`WorkspaceHealth.tsx`, Epo 2026-12-01). A draft bills its maker whoever
+publishes it ("whoever do the draft/maker, not publisher"), so publishing
+another maker's draft while that maker is full is refused by the server and
+toasts "Its maker's storage is full". A graded quiz's quiz is edited on its Questions tab, so Settings has
 no Edit assignment. Under it, on its own line, "Last published {date}" (never the
 quiz file's name, which members do not know), led by "Unpublished changes" in the
 warning colour while the quiz was saved after the last publish

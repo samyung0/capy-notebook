@@ -922,6 +922,8 @@ components:
         average:
           format: double
           type: number
+        billedToMe:
+          type: boolean
         done:
           format: int64
           type: integer
@@ -971,6 +973,7 @@ components:
         toRelease:
           type: boolean
       required:
+        - billedToMe
         - assignAll
         - assignees
         - marking

@@ -153,7 +153,11 @@ type AssignmentFile struct {
 
 // AssignmentManage is what its owner and teaching assistants read.
 type AssignmentManage struct {
-	QuizID *string `json:"quizId,omitempty"`
+	// BilledToMe: the reader pays for its submitted work (assignments.bill_to:
+	// its maker, the class owner once the maker left), so their full storage
+	// refuses publishing it (Epo 2026-12-01).
+	BilledToMe bool    `json:"billedToMe"`
+	QuizID     *string `json:"quizId,omitempty"`
 	// QuizTitle is its quiz's current title, for the edit form.
 	QuizTitle string `json:"quizTitle,omitempty"`
 	// QuizChanged: its quiz's content was saved after it was last published,
@@ -384,7 +388,7 @@ var assignmentCols = `a.id, a.workspace_id, a.kind, a.title, a.posted_at, COALES
 	a.due_at, a.closed_at, a.no_late, a.late_penalty_pct, a.draft, a.time_limit_min, a.attempts_allowed, a.question_count, a.total_marks::float8,
 	a.source_quiz_id, COALESCE(m.title,''), m.topic_id,
 	a.assign_all, a.marking, a.answers_shown, a.grades_shown, a.grades_released_at, a.shuffle, a.allow_uploads, a.upload_only,
-	COALESCE(NOT a.draft AND m.updated_at > a.posted_at, false), m.updated_at, a.points, a.paper_file, a.billed_at,
+	COALESCE(NOT a.draft AND m.updated_at > a.posted_at, false), m.updated_at, a.points, a.paper_file, a.billed_at, a.bill_to,
 	` + questionTopicsSQL
 
 // questionTopicIDsSQL is every topic id assignment a's questions name as
@@ -419,10 +423,11 @@ func (s *Store) readAssignments(ctx context.Context, userID string, staff bool, 
 		var topicID *string
 		var questionTopics []string
 		var billed *time.Time
+		var billTo *string
 		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.Kind, &a.Title, &a.PostedAt, &a.PostedBy,
 			&a.DueAt, &a.ClosedAt, &a.NoLate, &a.LatePenaltyPct, &a.Draft, &a.TimeLimitMin, &a.Attempts, &a.Questions, &a.Marks,
 			&manage.QuizID, &manage.QuizTitle, &topicID,
-			&manage.AssignAll, &manage.Marking, &manage.ShowAnswers, &manage.ShowGrades, &manage.GradesReleasedAt, &manage.Shuffle, &a.AllowUploads, &a.UploadOnly, &manage.QuizChanged, &manage.QuizUpdatedAt, &a.Points, &a.PaperFile, &billed, &questionTopics); err != nil {
+			&manage.AssignAll, &manage.Marking, &manage.ShowAnswers, &manage.ShowGrades, &manage.GradesReleasedAt, &manage.Shuffle, &a.AllowUploads, &a.UploadOnly, &manage.QuizChanged, &manage.QuizUpdatedAt, &a.Points, &a.PaperFile, &billed, &billTo, &questionTopics); err != nil {
 			return nil, err
 		}
 		a.ClosedAt = assignmentClosedAt(a.NoLate, a.DueAt, a.ClosedAt, now)
@@ -436,6 +441,7 @@ func (s *Store) readAssignments(ctx context.Context, userID string, staff bool, 
 		a.TopicIDs = append(a.TopicIDs, questionTopics...)
 		manage.Assignees = []string{}
 		if staff {
+			manage.BilledToMe = billTo != nil && *billTo == userID
 			a.Manage = &manage
 		}
 		list = append(list, a)
@@ -1676,7 +1682,8 @@ func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []
 		var draft, paperFile bool
 		var due *time.Time
 		var stored []byte
-		if err := tx.QueryRow(ctx, `SELECT kind, draft, due_at, paper_file, questions FROM assignments WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &draft, &due, &paperFile, &stored); err != nil {
+		var payer *string
+		if err := tx.QueryRow(ctx, `SELECT kind, draft, due_at, paper_file, questions, bill_to FROM assignments WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &draft, &due, &paperFile, &stored, &payer); err != nil {
 			if isNoRows(err) {
 				return ErrNotFound
 			}
@@ -1698,18 +1705,16 @@ func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []
 		if kind == AssignmentMarked && qs == nil {
 			return ErrAssignmentQuizGone
 		}
-		// Publishing gives out work billed to its maker: a full publisher
-		// publishes nothing (Epo 2026-12-01).
-		if err := s.storageFullErr(ctx, tx, actorID); err != nil {
-			return err
+		// Publishing gives out work billed to its maker, whoever publishes it
+		// (Epo 2026-12-01, "whoever do the draft/maker, not publisher"): a full
+		// maker's draft publishes for nobody.
+		if payer != nil {
+			if err := s.storageFullErr(ctx, tx, *payer); err != nil {
+				return err
+			}
 		}
 		// A class has room for so many open.
 		if err := assertAssignmentRoomTx(ctx, tx, wsID, false, true, now); err != nil {
-			return err
-		}
-		// Its publisher makes it, as they pay for its frozen copy: the bill is
-		// theirs (a draft has none yet).
-		if _, err := tx.Exec(ctx, `UPDATE assignments SET bill_to=$2 WHERE id=$1`, id, actorID); err != nil {
 			return err
 		}
 		return s.publishAssignmentTx(ctx, tx, id, wsID, actorID, kind, qs, now)

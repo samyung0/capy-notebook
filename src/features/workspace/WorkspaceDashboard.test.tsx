@@ -173,6 +173,7 @@ it("lists a class's To grade for its owner, Nothing to grade when empty", () => 
         assignAll: true,
         assigned: 6,
         assignees: [],
+        billedToMe: true,
         done: 5,
         graded: 0,
         marking: 'ai_approve',

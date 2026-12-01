@@ -204,7 +204,8 @@ func TestAssignmentBillsAtItsDueDateAndClosesForGood(t *testing.T) {
 }
 
 // TestFullStorageRefusesNewAssignments (Epo 2026-12-01): a maker whose storage
-// is full makes no Assignment or graded quiz and publishes no draft.
+// is full makes no Assignment or graded quiz, and their draft publishes for
+// nobody; it bills its maker whoever publishes it.
 func TestFullStorageRefusesNewAssignments(t *testing.T) {
 	f := newAssignmentFixture(t, "bill-full")
 	ctx := context.Background()
@@ -232,13 +233,28 @@ func TestFullStorageRefusesNewAssignments(t *testing.T) {
 	if _, err := f.s.PublishAssignment(ctx, f.editor, draft.ID, frozenFixture(t), now); !errors.As(err, &quota) {
 		t.Fatalf("publishing on full storage = %v", err)
 	}
-	// Whoever publishes a draft pays for its work, as for its frozen copy.
-	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now); err != nil {
+	// Its maker pays whoever publishes it (Epo 2026-12-01, "whoever do the
+	// draft/maker, not publisher"), so the owner can't publish it either.
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now); !errors.As(err, &quota) || quota.UserID != f.editor {
+		t.Fatalf("the owner publishing a full maker's draft = %v", err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE user_storage SET used_bytes=0 WHERE user_id=$1`, f.editor); err != nil {
+		t.Fatal(err)
+	}
+	published, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now)
+	if err != nil {
 		t.Fatal(err)
 	}
 	var payer string
-	if err := f.s.pool.QueryRow(ctx, `SELECT bill_to FROM assignments WHERE id=$1`, draft.ID).Scan(&payer); err != nil || payer != f.user {
+	if err := f.s.pool.QueryRow(ctx, `SELECT bill_to FROM assignments WHERE id=$1`, draft.ID).Scan(&payer); err != nil || payer != f.editor {
 		t.Fatalf("the published draft bills %q, err %v", payer, err)
+	}
+	if published.Manage == nil || published.Manage.BilledToMe {
+		t.Fatal("the publisher reads as its payer")
+	}
+	mine, err := f.s.GetAssignment(ctx, f.editor, draft.ID, now)
+	if err != nil || mine.Manage == nil || !mine.Manage.BilledToMe {
+		t.Fatalf("the maker does not read as its payer: %+v, err %v", mine.Manage, err)
 	}
 }
 

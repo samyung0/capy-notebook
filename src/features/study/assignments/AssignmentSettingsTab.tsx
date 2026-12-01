@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { isApiError } from '@/api/client';
+import { isApiError, isStorageQuotaError } from '@/api/client';
 import {
   useDeleteAssignment,
   usePublishAssignment,
@@ -22,6 +22,7 @@ import { Input, InputError, InputTitle } from '@/components/ui/Input';
 import { userToast } from '@/components/ui/userToast';
 import { useStorageBlock } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
+import { trackQuotaBlocked } from '@/lib/analytics';
 import { cn } from '@/lib/cn';
 import { deferStorageRefusal, errorCopy } from '@/lib/errors';
 import {
@@ -50,7 +51,9 @@ import { NoAnswersWarning } from './NoAnswersWarning';
 type Asking = 'republish' | 'close' | 'delete';
 
 /** Publish, dark, for a draft: a task's on its Settings, a graded quiz's in
- * its header. Full storage shows its toast instead (Epo 2026-12-01). */
+ * its header. Its maker pays for its submitted work, whoever publishes it
+ * (Epo 2026-12-01): the maker's own full storage shows its toast instead, and
+ * another maker's comes back from the server as a refusal naming the maker. */
 export function PublishButton({ assignment }: { assignment: Assignment }) {
   const { mutate: publish, isPending } = usePublishAssignment(
     assignment.workspaceId,
@@ -62,10 +65,20 @@ export function PublishButton({ assignment }: { assignment: Assignment }) {
       className="shrink-0"
       disabled={isPending}
       onClick={() => {
-        if (blocked()) return;
+        if (assignment.manage?.billedToMe && blocked()) return;
         publish(undefined, {
           onError: (error) => {
+            trackQuotaBlocked(error, 'publish');
             if (deferStorageRefusal(error)) return;
+            // Not the viewer's own storage: the maker's.
+            if (isStorageQuotaError(error)) {
+              userToast({
+                description: m.assignment_maker_storage_full_body(),
+                title: m.assignment_maker_storage_full_title(),
+                variant: 'error',
+              });
+              return;
+            }
             userToast({
               title: errorCopy(error, m.assignment_save_failed()),
               variant: 'error',

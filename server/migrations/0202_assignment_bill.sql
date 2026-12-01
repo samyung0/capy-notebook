@@ -5,8 +5,8 @@
 -- work submitted later is billed as it is submitted. Typed answers, staff's
 -- marked copies and work not yet submitted stay free.
 --
--- assignments.bill_to pays: its maker from insert (a draft's publisher once
--- published), the class owner once the maker leaves or is removed, nobody once
+-- assignments.bill_to pays: its maker from insert (a draft's maker, whoever
+-- publishes it), the class owner once the maker leaves or is removed, nobody once
 -- that account is purged (PurgeUser clears it; the foreign keys set null).
 -- assignments.billed_at is when the bill landed, stamped once by a hand close
 -- or by the sweep as it sees the due date pass, never cleared: reopening or a

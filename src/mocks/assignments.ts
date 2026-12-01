@@ -1996,6 +1996,8 @@ function toAssignment(row: Row, viewer: Viewer): Assignment {
                   ? graded.reduce((sum, share) => sum + share, 0) /
                     graded.length
                   : undefined,
+            // The mocked owner made every one, so pays for its work.
+            billedToMe: true,
             done: doneCount,
             // Submissions with every mark decided, past members' too.
             graded: [...attempts.values()].filter(
