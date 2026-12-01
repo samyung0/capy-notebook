@@ -98,14 +98,22 @@ const bioCalls: MCPWorkspaceCall[] = Array.from({ length: 70 }, (_, i) => {
   const [tool, itemId] = READS[i % READS.length];
   return {
     at: ago(minutes),
+    callId: `mcall_${i.toString(16).padStart(24, '0')}`,
     clientId: by.clientId,
     clientName: null,
     connectionId: by.connectionId,
+    id: String(70 - i),
     itemId,
+    itemKind: itemId ? 'file' : null,
+    itemName: null,
     kind: 'read',
+    operation: null,
+    outcome: 'succeeded',
     tool,
     userId: person.id,
     userName: person.name,
+    workspaceId: 'ws_bio',
+    workspaceName: 'Biology 101',
   };
 });
 

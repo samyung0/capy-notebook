@@ -140,6 +140,7 @@ import type {
   ListItemBankQuestionsParams,
   ListItemBanksParams,
   ListItemsParams,
+  ListMCPConnectionCallsParams,
   ListModelsParams,
   ListNotificationsParams,
   ListOwnedFilesParams,
@@ -8822,6 +8823,65 @@ export const listMCPConnections = async ( options?: RequestInit): Promise<listMC
 
 
 
+export type listMCPConnectionCallsResponse200 = {
+  data: MCPWorkspaceCallPage
+  status: 200
+}
+
+export type listMCPConnectionCallsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listMCPConnectionCallsResponseSuccess = (listMCPConnectionCallsResponse200) & {
+  headers: Headers;
+};
+export type listMCPConnectionCallsResponseError = (listMCPConnectionCallsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listMCPConnectionCallsResponse = (listMCPConnectionCallsResponseSuccess | listMCPConnectionCallsResponseError)
+
+export const getListMCPConnectionCallsUrl = (id: string,
+    params?: ListMCPConnectionCallsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/mcp-connections/${id}/calls?${stringifiedParams}` : `/api/mcp-connections/${id}/calls`
+}
+
+/**
+ * @summary The caller's own MCP calls through one of their connections, reads and writes, newest first, kept 30 days
+ */
+export const listMCPConnectionCalls = async (id: string,
+    params?: ListMCPConnectionCallsParams, options?: RequestInit): Promise<listMCPConnectionCallsResponse> => {
+
+  const res = await fetch(getListMCPConnectionCallsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listMCPConnectionCallsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listMCPConnectionCallsResponse
+}
+
+
+
 export type reconnectMCPConnectionResponse201 = {
   data: MCPConnection
   status: 201
@@ -14052,7 +14112,7 @@ export const getListWorkspaceMCPCallsUrl = (id: string,
 }
 
 /**
- * @summary The owner's log of every outside agent's MCP call in the workspace, newest first, kept 30 days
+ * @summary The owner's log of every outside agent's MCP call in the workspace, reads and writes, newest first, kept 30 days
  */
 export const listWorkspaceMCPCalls = async (id: string,
     params?: ListWorkspaceMCPCallsParams, options?: RequestInit): Promise<listWorkspaceMCPCallsResponse> => {

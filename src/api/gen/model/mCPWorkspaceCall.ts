@@ -4,10 +4,14 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { MCPWorkspaceCallItemKind } from './mCPWorkspaceCallItemKind.ts';
 import type { MCPWorkspaceCallKind } from './mCPWorkspaceCallKind.ts';
+import type { MCPWorkspaceCallOutcome } from './mCPWorkspaceCallOutcome.ts';
 
 export interface MCPWorkspaceCall {
   at: string;
+  /** The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link */
+  callId: string;
   /** The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR) */
   clientId: string;
   /**
@@ -16,14 +20,44 @@ export interface MCPWorkspaceCall {
      */
   clientName: string | null;
   connectionId: string;
+  /** The row's id, stable across pages */
+  id: string;
   /**
-     * The file or chat the call named; null for a listing
+     * The item the call named or made; null for a listing
      * @nullable
      */
   itemId: string | null;
-  /** read: a read an outside agent made; the write receipts join in phase 2 of todo-mcp.md */
+  /**
+     * The kind of item the call named or made; null for a listing
+     * @nullable
+     */
+  itemKind: MCPWorkspaceCallItemKind;
+  /**
+     * The item's current name as the reader may see it in the app; null when it is gone or out of the reader's reach (another member's chat, an item hidden from the reader, one moved where the reader cannot open it)
+     * @nullable
+     */
+  itemName: string | null;
+  /** read: a read, one row per workspace it touched; write: a change an outside agent made */
   kind: MCPWorkspaceCallKind;
+  /**
+     * A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload, retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name while the outcome is unknown. Null for a read
+     * @nullable
+     */
+  operation: string | null;
+  /** unknown: a write that failed in a way that may have changed something, or is still running */
+  outcome: MCPWorkspaceCallOutcome;
+  /** The MCP tool, such as fetch or save_topic */
   tool: string;
   userId: string;
   userName: string;
+  /**
+     * Null for a write outside workspaces, or one whose outcome is unknown
+     * @nullable
+     */
+  workspaceId: string | null;
+  /**
+     * The workspace's current name; null when the reader is no longer in it
+     * @nullable
+     */
+  workspaceName: string | null;
 }

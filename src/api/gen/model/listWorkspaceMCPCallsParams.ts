@@ -15,4 +15,14 @@ limit?: number;
  * Opaque cursor from the previous page
  */
 cursor?: string;
+/**
+ * Only this member's calls
+ * @maxLength 64
+ */
+userId?: string;
+/**
+ * Only calls through this app's connections (its OAuth client id)
+ * @maxLength 2048
+ */
+clientId?: string;
 };

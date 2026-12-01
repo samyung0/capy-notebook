@@ -6773,6 +6773,52 @@ export const ListMCPConnectionsResponse = zod.array(ListMCPConnectionsResponseIt
 
 
 /**
+ * @summary The caller's own MCP calls through one of their connections, reads and writes, newest first, kept 30 days
+ */
+export const listMCPConnectionCallsPathIdMax = 64;
+
+
+
+export const ListMCPConnectionCallsParams = zod.object({
+  "id": zod.string().max(listMCPConnectionCallsPathIdMax)
+})
+
+export const listMCPConnectionCallsQueryLimitDefault = 50;
+export const listMCPConnectionCallsQueryLimitMax = 100;
+
+
+
+export const ListMCPConnectionCallsQueryParams = zod.object({
+  "limit": zod.int().min(1).max(listMCPConnectionCallsQueryLimitMax).default(listMCPConnectionCallsQueryLimitDefault),
+  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
+})
+
+export const ListMCPConnectionCallsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "items": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
+  "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
+  "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
+  "connectionId": zod.string(),
+  "id": zod.string().describe('The row\'s id, stable across pages'),
+  "itemId": zod.string().nullable().describe('The item the call named or made; null for a listing'),
+  "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal(null)]).nullable().describe('The kind of item the call named or made; null for a listing'),
+  "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
+  "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload, retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name while the outcome is unknown. Null for a read'),
+  "outcome": zod.enum(['succeeded', 'unknown']).describe('unknown: a write that failed in a way that may have changed something, or is still running'),
+  "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),
+  "userId": zod.string(),
+  "userName": zod.string(),
+  "workspaceId": zod.string().nullable().describe('Null for a write outside workspaces, or one whose outcome is unknown'),
+  "workspaceName": zod.string().nullable().describe('The workspace\'s current name; null when the reader is no longer in it')
+})),
+  "nextCursor": zod.string().optional().describe('Absent on the last page')
+})
+
+
+/**
  * @summary Reconnect a revoked or lapsed connection as a new one
  */
 export const reconnectMCPConnectionPathIdMax = 64;
@@ -10959,7 +11005,7 @@ export const CreateMaterialResponse = zod.object({
 
 
 /**
- * @summary The owner's log of every outside agent's MCP call in the workspace, newest first, kept 30 days
+ * @summary The owner's log of every outside agent's MCP call in the workspace, reads and writes, newest first, kept 30 days
  */
 export const ListWorkspaceMCPCallsParams = zod.object({
   "id": zod.string()
@@ -10968,25 +11014,39 @@ export const ListWorkspaceMCPCallsParams = zod.object({
 export const listWorkspaceMCPCallsQueryLimitDefault = 50;
 export const listWorkspaceMCPCallsQueryLimitMax = 100;
 
+export const listWorkspaceMCPCallsQueryUserIdMax = 64;
+
+export const listWorkspaceMCPCallsQueryClientIdMax = 2048;
+
 
 
 export const ListWorkspaceMCPCallsQueryParams = zod.object({
   "limit": zod.int().min(1).max(listWorkspaceMCPCallsQueryLimitMax).default(listWorkspaceMCPCallsQueryLimitDefault),
-  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
+  "cursor": zod.string().optional().describe('Opaque cursor from the previous page'),
+  "userId": zod.string().max(listWorkspaceMCPCallsQueryUserIdMax).optional().describe('Only this member\'s calls'),
+  "clientId": zod.string().max(listWorkspaceMCPCallsQueryClientIdMax).optional().describe('Only calls through this app\'s connections (its OAuth client id)')
 })
 
 export const ListWorkspaceMCPCallsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "items": zod.array(zod.object({
   "at": zod.iso.datetime({"offset":true}),
+  "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
   "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
   "connectionId": zod.string(),
-  "itemId": zod.string().nullable().describe('The file or chat the call named; null for a listing'),
-  "kind": zod.enum(['read']).describe('read: a read an outside agent made; the write receipts join in phase 2 of todo-mcp.md'),
-  "tool": zod.string(),
+  "id": zod.string().describe('The row\'s id, stable across pages'),
+  "itemId": zod.string().nullable().describe('The item the call named or made; null for a listing'),
+  "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal(null)]).nullable().describe('The kind of item the call named or made; null for a listing'),
+  "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
+  "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload, retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name while the outcome is unknown. Null for a read'),
+  "outcome": zod.enum(['succeeded', 'unknown']).describe('unknown: a write that failed in a way that may have changed something, or is still running'),
+  "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),
   "userId": zod.string(),
-  "userName": zod.string()
+  "userName": zod.string(),
+  "workspaceId": zod.string().nullable().describe('Null for a write outside workspaces, or one whose outcome is unknown'),
+  "workspaceName": zod.string().nullable().describe('The workspace\'s current name; null when the reader is no longer in it')
 })),
   "nextCursor": zod.string().optional().describe('Absent on the last page')
 })

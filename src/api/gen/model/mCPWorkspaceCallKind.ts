@@ -6,11 +6,12 @@
  */
 
 /**
- * read: a read an outside agent made; the write receipts join in phase 2 of todo-mcp.md
+ * read: a read, one row per workspace it touched; write: a change an outside agent made
  */
 export type MCPWorkspaceCallKind = typeof MCPWorkspaceCallKind[keyof typeof MCPWorkspaceCallKind];
 
 
 export const MCPWorkspaceCallKind = {
   read: 'read',
+  write: 'write',
 } as const;
