@@ -6,7 +6,7 @@
  */
 
 /**
- * The kind of item the call named or made; null for a listing
+ * The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing
  * @nullable
  */
 export type MCPWorkspaceCallItemKind = typeof MCPWorkspaceCallItemKind[keyof typeof MCPWorkspaceCallItemKind] | null;
@@ -19,4 +19,5 @@ export const MCPWorkspaceCallItemKind = {
   topic: 'topic',
   workspace: 'workspace',
   asset: 'asset',
+  assignment: 'assignment',
 } as const;

@@ -1,5 +1,6 @@
 import { HttpResponse, http } from 'msw';
 import type { MCPConnection, MCPWorkspaceCall } from '@/api/types';
+import { assignmentTitle } from './assignments';
 import * as db from './db';
 import { mockPage } from './paging';
 
@@ -158,6 +159,38 @@ const seeds: Seed[] = [
     item: ['material', 'qz_1'],
     minutes: 14,
     tool: 'fetch',
+  },
+  // A class's assignment marked, its answers read first, and one still
+  // being published.
+  {
+    app: 'claude',
+    by: YOU,
+    item: ['assignment', 'as_inheritance'],
+    minutes: 16,
+    outcome: 'running',
+    tool: 'set_assignment_state',
+    write: 'set_assignment_state',
+  },
+  {
+    app: 'claude',
+    by: YOU,
+    item: ['assignment', 'as_genetics'],
+    minutes: 18,
+    tool: 'set_marks',
+    write: 'set_marks',
+  },
+  {
+    app: 'claude',
+    by: YOU,
+    item: ['assignment', 'as_genetics'],
+    minutes: 20,
+    tool: 'get_assignment',
+  },
+  {
+    app: 'claude',
+    by: YOU,
+    minutes: 21,
+    tool: 'list_assignments',
   },
   {
     app: 'claude',
@@ -402,6 +435,7 @@ function itemName([kind, id]: [ItemKind, string]): string | null {
     return db.workspaces.find((w) => w.id === id)?.name ?? null;
   if (kind === 'chat')
     return db.conversations.find((c) => c.id === id)?.title ?? null;
+  if (kind === 'assignment') return assignmentTitle(id);
   return null;
 }
 

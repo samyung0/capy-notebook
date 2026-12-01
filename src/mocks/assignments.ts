@@ -2428,6 +2428,12 @@ export function assignmentActivity(workspaceId: string): WorkspaceActivity[] {
     }));
 }
 
+/** An assignment's title, as Agent activity names it; null once gone. */
+export function assignmentTitle(id: string): string | null {
+  seed();
+  return rows.get(id)?.title ?? null;
+}
+
 /** GET /api/recent: a graded quiz's own quiz lists nowhere (migration 0174). */
 export function recentFor(url: string) {
   const page = db.listRecent(new URL(url));

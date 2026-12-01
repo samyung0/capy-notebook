@@ -68,6 +68,10 @@ const READS = [
   'view_pages',
   'inspect_office_document',
   'download_file',
+  'list_assignments',
+  'get_assignment',
+  'get_study',
+  'list_attempts',
 ];
 const OPERATIONS = [
   'create_workspace',
@@ -85,6 +89,17 @@ const OPERATIONS = [
   'copy_item',
   'create_material',
   'edit_document',
+  'create_assignment',
+  'update_assignment',
+  'publish_assignment',
+  'republish_assignment',
+  'close_assignment',
+  'reopen_assignment',
+  'release_grades',
+  'set_done',
+  'set_not_done',
+  'set_marks',
+  'set_grade',
 ];
 // A write's row before it settles: the tool's name as its operation (upload
 // for an upload link's upload), aimed at an item or at none (a create, or a
@@ -104,6 +119,9 @@ const UNSETTLED: [string, MCPWorkspaceCall['itemKind'][]][] = [
   ['upload', ['material', null]],
   ['retry_processing', ['file']],
   ['copy_item', ['file']],
+  ['save_assignment', ['assignment', null]],
+  ['set_assignment_state', ['assignment']],
+  ['set_marks', ['assignment', null]],
 ];
 
 it('gives every tool that records activity a phrase of its own', () => {
@@ -184,8 +202,21 @@ it('reads a chat list_chats names, and an upload link for a note', () => {
   ).toBe(m.mcp_activity_upload_link_for());
 });
 
+it("reads a member's answer and a result as the study reads name them", () => {
+  expect(callAction(call({ itemKind: 'material', tool: 'get_study' }))).toBe(
+    "Viewed a member's answer in"
+  );
+  expect(
+    callAction(call({ itemKind: 'material', tool: 'list_attempts' }))
+  ).toBe('Viewed a result of');
+  expect(callAction(call({ tool: 'list_attempts' }))).toBe('Viewed history');
+});
+
 it("places a call by its item's kind and workspace", () => {
   expect(callPlace(call({ itemKind: 'file' }))).toBe('File · Biology 101');
+  expect(callPlace(call({ itemKind: 'assignment' }))).toBe(
+    'Assignment · Biology 101'
+  );
   expect(callPlace(call({ itemKind: 'material', materialKind: 'note' }))).toBe(
     'Note · Biology 101'
   );

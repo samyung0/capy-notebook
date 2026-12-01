@@ -88,12 +88,23 @@ type ItemKind = NonNullable<MCPWorkspaceCall['itemKind']>;
 const READS: Record<string, () => string> = {
   download_file: m.mcp_activity_downloaded,
   fetch: m.mcp_activity_read,
+  get_assignment: m.mcp_activity_viewed,
+  get_study: m.mcp_activity_viewed_study,
   inspect_office_document: m.mcp_activity_inspected,
+  list_assignments: m.mcp_activity_listed_assignments,
+  list_attempts: m.mcp_activity_viewed_history,
   list_chats: m.mcp_activity_listed_chats,
   list_files: m.mcp_activity_listed_files,
   list_workspaces: m.mcp_activity_viewed_workspace,
   search: m.mcp_activity_searched,
   view_pages: m.mcp_activity_viewed_pages,
+};
+
+/** A study read that names a material: get_study a member's answer in it,
+ * list_attempts a result of it. */
+const STUDY_ITEM_READS: Record<string, () => string> = {
+  get_study: m.mcp_activity_viewed_member_answer,
+  list_attempts: m.mcp_activity_viewed_result,
 };
 
 /** "Viewed page 3 of", "Viewed pages 3–4 of", "Viewed pages 1, 3–4, and 7
@@ -118,20 +129,32 @@ function viewedPages(pages: number[]): string {
   });
 }
 
-/** A settled write, by the operation its row names (the Go writes', then the
- * pipeline's create_material and edit_document). */
+/** A settled write, by the operation its row names: the Go writes' (the
+ * class tools' among them), the pipeline's create_material and
+ * edit_document. */
 const WRITES: Record<string, () => string> = {
+  close_assignment: m.mcp_activity_closed,
   copy_bank_questions: m.mcp_activity_added_questions,
   copy_item: m.mcp_activity_copied,
+  create_assignment: m.mcp_activity_created,
   create_material: m.mcp_activity_created,
   create_topic: m.mcp_activity_created,
   create_upload_link: m.mcp_activity_upload_link,
   create_workspace: m.mcp_activity_created,
   delete_topic: m.mcp_activity_deleted,
   edit_document: m.mcp_activity_edited,
+  publish_assignment: m.mcp_activity_published,
+  release_grades: m.mcp_activity_released_grades,
+  reopen_assignment: m.mcp_activity_reopened,
+  republish_assignment: m.mcp_activity_republished,
   restore: m.mcp_activity_restored,
   retry_processing: m.mcp_activity_retried,
+  set_done: m.mcp_activity_marked_done,
+  set_grade: m.mcp_activity_graded,
+  set_marks: m.mcp_activity_marked_answers,
+  set_not_done: m.mcp_activity_marked_not_done,
   trash: m.mcp_activity_trashed,
+  update_assignment: m.mcp_activity_edited,
   update_item: m.mcp_activity_updated,
   update_topic: m.mcp_activity_edited,
   update_workspace: m.mcp_activity_edited,
@@ -162,6 +185,10 @@ const RUNNING: Record<string, Unsettled> = {
   },
   restore_item: { item: m.mcp_activity_running_restore },
   retry_processing: { item: m.mcp_activity_running_retry },
+  save_assignment: {
+    item: m.mcp_activity_running_save,
+    none: m.mcp_activity_running_create_assignment,
+  },
   save_flashcards: {
     item: m.mcp_activity_running_save_flashcards_in,
     none: m.mcp_activity_running_save_flashcards,
@@ -177,6 +204,11 @@ const RUNNING: Record<string, Unsettled> = {
   save_workspace: {
     item: m.mcp_activity_running_save,
     none: m.mcp_activity_running_create_workspace,
+  },
+  set_assignment_state: { item: m.mcp_activity_running_update },
+  set_marks: {
+    item: m.mcp_activity_running_mark_in,
+    none: m.mcp_activity_running_mark,
   },
   trash_item: { item: m.mcp_activity_running_trash },
   update_item: { item: m.mcp_activity_running_update },
@@ -205,6 +237,10 @@ const UNFINISHED: Record<string, Unsettled> = {
   },
   restore_item: { item: m.mcp_activity_tried_restore },
   retry_processing: { item: m.mcp_activity_tried_retry },
+  save_assignment: {
+    item: m.mcp_activity_tried_save,
+    none: m.mcp_activity_tried_create_assignment,
+  },
   save_flashcards: {
     item: m.mcp_activity_tried_save_flashcards_in,
     none: m.mcp_activity_tried_save_flashcards,
@@ -221,6 +257,11 @@ const UNFINISHED: Record<string, Unsettled> = {
     item: m.mcp_activity_tried_save,
     none: m.mcp_activity_tried_create_workspace,
   },
+  set_assignment_state: { item: m.mcp_activity_tried_update },
+  set_marks: {
+    item: m.mcp_activity_tried_mark_in,
+    none: m.mcp_activity_tried_mark,
+  },
   trash_item: { item: m.mcp_activity_tried_trash },
   update_item: { item: m.mcp_activity_tried_update },
   upload: {
@@ -235,6 +276,8 @@ export function callAction(call: Call): string {
   if (call.kind === 'read') {
     // list_chats with a chat read that chat.
     if (call.itemKind === 'chat') return READS.fetch();
+    if (call.itemKind === 'material' && STUDY_ITEM_READS[call.tool])
+      return STUDY_ITEM_READS[call.tool]();
     if (call.tool === 'view_pages' && call.pages?.length)
       return viewedPages(call.pages);
     return READS[call.tool]?.() ?? call.tool;
@@ -256,6 +299,7 @@ export function callAction(call: Call): string {
  * reach (another member's chat, an item hidden from them). */
 const GONE: Record<ItemKind, () => string> = {
   asset: m.mcp_activity_gone_asset,
+  assignment: m.mcp_activity_gone_assignment,
   chat: m.mcp_activity_gone_chat,
   file: m.mcp_activity_gone_file,
   material: m.mcp_activity_gone_material,
@@ -267,6 +311,7 @@ export const goneItem = (kind: ItemKind) => GONE[kind]();
 
 const KINDS: Record<ItemKind, () => string> = {
   asset: m.mcp_kind_media,
+  assignment: m.assignment_kind_assignment,
   chat: m.mcp_kind_chat,
   file: m.common_file,
   material: m.common_material,
