@@ -113,7 +113,7 @@ on the left, and full screen at the far right, the bar's one dark button
 the line covers the current slide, the film stops at each slide's end with
 Next ringed (a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's
-end starts again from the first, the right side has the slide count, back and Next before full screen, and the
+end starts again from the first, the right side has the slide count, back and Next before full screen (back stops on the previous slide's first frame, or a still slide's one frame with its sliders; off on the first slide), and the
 slides are listed beside the film when the player is 860 px or wider
 (hideable), else in a "2/4" menu. A film without sections shows its time
 instead. Space or k plays and pauses; the arrows step slides, or 5 s.
@@ -125,8 +125,9 @@ size smaller than the others, and Next is an arrow without its word (Epo
 engine's film colours and its Paper theme). A slide with nothing to narrate can be one frame (`self.add(…)`,
 then `self.wait(1 / config.frame_rate)`): it opens on that frame with its
 sliders, no fade in, since the page counts a slide within 0.1 s of its end as
-stopped there (`AT_END`, half the slide for one shorter than 0.2 s, so Next and
-play from a short slide's start still play it); the Live fractals mock is four
+stopped there (`AT_END`; a slide shorter than 0.2 s, a still, counts as
+at its end anywhere in it, and Next, back or its row show it stopped instead
+of playing it); the Live fractals mock is four
 such slides. A slide shorter than 0.2 s hides its progress line (invisible,
 keeping its room), since there is nothing to seek.
 

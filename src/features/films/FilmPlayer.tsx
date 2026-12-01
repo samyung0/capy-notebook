@@ -64,10 +64,14 @@ const nudge = (s: Slider, parts: number) =>
  * the slide's last frame, a frame before its end. */
 const AT_END = 0.1;
 
-/** Whether `t` is at the end of a stretch `start`–`end`: within AT_END, or
- * half of it for a stretch shorter than that (a one-frame slide). */
+/** A stretch of a frame or two (a slide that is a picture with sliders):
+ * nothing to play or seek. */
+const isStill = (start: number, end: number) => end - start < 2 * AT_END;
+
+/** Whether `t` is at the end of a stretch `start`–`end`: within AT_END; a
+ * still one anywhere in it. */
 const atEndOf = (t: number, start: number, end: number) =>
-  t >= end - Math.min(AT_END, (end - start) / 2);
+  t >= (isStill(start, end) ? start : end - AT_END);
 
 /**
  * A film with Capy's controls under it (option D of the film controls mock,
@@ -198,9 +202,18 @@ export function FilmPlayer({
     control.play(stopAt.current ?? undefined);
     refresh();
   };
+  // a slide played from its start; a still one shown, stopped on its frame
   const go = (k: number) => {
     const c = chapters[k];
-    if (c) play(c.start);
+    if (!c) return;
+    if (!isStill(c.start, c.end)) {
+      play(c.start);
+      return;
+    }
+    if (control.playing) control.pause();
+    stopAt.current = null;
+    control.time = c.end - 0.001;
+    refresh();
   };
   const toggle = () => {
     if (control.playing) {
@@ -209,8 +222,19 @@ export function FilmPlayer({
     } else if (waiting) go(i + 1);
     else play();
   };
-  const prev = () =>
-    go(!waiting && slide && time - slide.start < 1 && i > 0 ? i - 1 : i);
+  // the previous slide's first frame, stopped (Epo 2026-12-01)
+  const prev = () => {
+    const c = chapters[i - 1];
+    if (!c) return;
+    if (isStill(c.start, c.end)) {
+      go(i - 1);
+      return;
+    }
+    if (control.playing) control.pause();
+    stopAt.current = null;
+    control.time = c.start;
+    refresh();
+  };
   const fullScreen = () => {
     if (document.fullscreenElement === root.current) document.exitFullscreen();
     else root.current?.requestFullscreen?.().catch(() => undefined);
@@ -256,9 +280,8 @@ export function FilmPlayer({
       ? (time - slide.start) / Math.max(1e-6, slide.end - slide.start)
       : time / Math.max(1e-6, duration);
 
-  // a slide of a frame or two (a picture with sliders) has nothing to seek:
-  // its line is hidden, keeping its room
-  const still = steps && !!slide && slide.end - slide.start < 2 * AT_END;
+  // a still slide's progress line is hidden, keeping its room
+  const still = steps && !!slide && isStill(slide.start, slide.end);
 
   const more: MenuItem[] = [
     ...(captions.length > 0
@@ -511,7 +534,7 @@ export function FilmPlayer({
                 overlay && 'size-7 [&>svg]:size-4.25',
                 onFilm
               )}
-              disabled={i === 0 && time < 0.05}
+              disabled={i === 0}
               icon="navigationBack"
               label={m.film_previous_slide()}
               onClick={prev}
