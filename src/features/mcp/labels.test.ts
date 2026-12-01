@@ -48,8 +48,10 @@ const call = (row: Partial<MCPWorkspaceCall>) =>
   ({
     itemKind: null,
     kind: 'read',
+    materialKind: null,
     operation: null,
     outcome: 'succeeded',
+    pages: null,
     workspaceId: 'ws_1',
     workspaceName: 'Biology 101',
     ...row,
@@ -66,21 +68,6 @@ const READS = [
   'view_pages',
   'inspect_office_document',
   'download_file',
-];
-const WRITE_TOOLS = [
-  'save_workspace',
-  'save_topic',
-  'create_note',
-  'save_questions',
-  'save_flashcards',
-  'edit_document',
-  'update_item',
-  'trash_item',
-  'restore_item',
-  'copy_bank_questions',
-  'create_upload_link',
-  'retry_processing',
-  'copy_item',
 ];
 const OPERATIONS = [
   'create_workspace',
@@ -99,6 +86,25 @@ const OPERATIONS = [
   'create_material',
   'edit_document',
 ];
+// A write's row before it settles: the tool's name as its operation (upload
+// for an upload link's upload), aimed at an item or at none (a create, or a
+// pipeline write that has not answered).
+const UNSETTLED: [string, MCPWorkspaceCall['itemKind'][]][] = [
+  ['save_workspace', ['workspace', null]],
+  ['save_topic', ['topic', null]],
+  ['create_note', [null]],
+  ['save_questions', ['material', null]],
+  ['save_flashcards', ['material', null]],
+  ['edit_document', ['material', null]],
+  ['update_item', ['file']],
+  ['trash_item', ['file']],
+  ['restore_item', ['file']],
+  ['copy_bank_questions', ['material', null]],
+  ['create_upload_link', ['material', null]],
+  ['upload', ['material', null]],
+  ['retry_processing', ['file']],
+  ['copy_item', ['file']],
+];
 
 it('gives every tool that records activity a phrase of its own', () => {
   for (const tool of READS) expect(callAction(call({ tool }))).not.toBe(tool);
@@ -106,12 +112,60 @@ it('gives every tool that records activity a phrase of its own', () => {
     expect(
       callAction(call({ kind: 'write', operation, tool: 'any' }))
     ).not.toBe(operation);
-  for (const tool of WRITE_TOOLS)
-    expect(
-      callAction(
-        call({ kind: 'write', operation: tool, outcome: 'unknown', tool })
-      )
-    ).not.toBe(tool);
+  for (const [operation, kinds] of UNSETTLED)
+    for (const itemKind of kinds)
+      for (const outcome of ['running', 'unknown'] as const)
+        expect(
+          callAction(
+            call({ itemKind, kind: 'write', operation, outcome, tool: 'any' })
+          )
+        ).not.toBe(operation);
+});
+
+it('words a running write apart from one that may not have finished', () => {
+  const edit = (row: Partial<MCPWorkspaceCall>) =>
+    call({
+      kind: 'write',
+      operation: 'edit_document',
+      tool: 'edit_document',
+      ...row,
+    });
+  expect(callAction(edit({ itemKind: 'material', outcome: 'running' }))).toBe(
+    'Editing'
+  );
+  expect(callAction(edit({ itemKind: 'material', outcome: 'unknown' }))).toBe(
+    'Tried to edit'
+  );
+  expect(callAction(edit({ outcome: 'running' }))).toBe('Editing an item');
+  expect(callPlace(edit({ outcome: 'running' }))).toBe(
+    m.mcp_activity_running()
+  );
+  expect(callPlace(edit({ outcome: 'unknown' }))).toBe(
+    m.mcp_activity_unknown()
+  );
+});
+
+it("reads an upload link's upload as an upload", () => {
+  const upload = (outcome: MCPWorkspaceCall['outcome']) =>
+    callAction(
+      call({
+        kind: 'write',
+        operation: 'upload',
+        outcome,
+        tool: 'create_upload_link',
+      })
+    );
+  expect(upload('running')).toBe('Uploading a file');
+  expect(upload('unknown')).toBe('Tried to upload a file');
+  expect(upload('succeeded')).toBe(m.mcp_activity_uploaded());
+});
+
+it('names the pages a page view showed', () => {
+  const view = (pages: number[]) =>
+    callAction(call({ itemKind: 'file', pages, tool: 'view_pages' }));
+  expect(view([3])).toBe('Viewed page 3 of');
+  expect(view([3, 4])).toBe('Viewed pages 3–4 of');
+  expect(view([1, 3, 4, 7])).toBe('Viewed pages 1, 3–4, and 7 of');
 });
 
 it('reads a chat list_chats names, and an upload link for a note', () => {
@@ -132,13 +186,19 @@ it('reads a chat list_chats names, and an upload link for a note', () => {
 
 it("places a call by its item's kind and workspace", () => {
   expect(callPlace(call({ itemKind: 'file' }))).toBe('File · Biology 101');
+  expect(callPlace(call({ itemKind: 'material', materialKind: 'note' }))).toBe(
+    'Note · Biology 101'
+  );
+  expect(callPlace(call({ itemKind: 'material', materialKind: 'quiz' }))).toBe(
+    'Quiz · Biology 101'
+  );
+  expect(
+    callPlace(call({ itemKind: 'material', materialKind: 'flashcards' }))
+  ).toBe('Flashcards · Biology 101');
   expect(callPlace(call({ workspaceId: null, workspaceName: null }))).toBe(
     m.mcp_activity_no_workspace()
   );
   expect(callPlace(call({ workspaceName: null }))).toBe(
     m.mcp_activity_left_workspace()
-  );
-  expect(callPlace(call({ outcome: 'unknown', workspaceId: null }))).toBe(
-    m.mcp_activity_unknown()
   );
 });

@@ -1,10 +1,13 @@
 import type { MCPConnection, MCPWorkspaceCall } from '@/api/types';
-import { relativeTime } from '@/features/materials/MaterialListCard';
+import {
+  materialKindLabel,
+  relativeTime,
+} from '@/features/materials/MaterialListCard';
 import {
   dayMonth,
   timeLabel,
 } from '@/features/study/assignments/assignmentText';
-import { m } from '@/i18n';
+import { getLocale, m } from '@/i18n';
 
 /** A CIMD client id is its metadata document's https URL; a DCR id is the
  * opaque id Clerk issued. */
@@ -62,7 +65,7 @@ export function callTime(iso: string, now = new Date()): string {
   const days = daysAgo(iso, now);
   if (days <= 0) return m.mcp_activity_today({ time: timeLabel(iso) });
   if (days === 1) return m.mcp_activity_yesterday({ time: timeLabel(iso) });
-  return `${dayMonth(iso)}, ${timeLabel(iso)}`;
+  return m.mcp_activity_on_day({ day: dayMonth(iso), time: timeLabel(iso) });
 }
 
 /** "12 minutes ago", "Yesterday", "29 Nov": a connection's Recent activity
@@ -76,7 +79,7 @@ export function recentTime(iso: string, now = new Date()): string {
 
 type Call = Pick<
   MCPWorkspaceCall,
-  'itemKind' | 'kind' | 'operation' | 'outcome' | 'tool'
+  'itemKind' | 'kind' | 'operation' | 'outcome' | 'pages' | 'tool'
 >;
 type ItemKind = NonNullable<MCPWorkspaceCall['itemKind']>;
 
@@ -92,6 +95,28 @@ const READS: Record<string, () => string> = {
   search: m.mcp_activity_searched,
   view_pages: m.mcp_activity_viewed_pages,
 };
+
+/** "Viewed page 3 of", "Viewed pages 3–4 of", "Viewed pages 1, 3–4, and 7
+ * of": a page view's pages (ascending) as runs. */
+function viewedPages(pages: number[]): string {
+  if (pages.length === 1) return m.mcp_activity_viewed_page({ page: pages[0] });
+  const runs: string[] = [];
+  let first = pages[0];
+  pages.forEach((page, i) => {
+    if (pages[i + 1] === page + 1) return;
+    runs.push(
+      first === page
+        ? String(page)
+        : m.mcp_activity_page_range({ first, last: page })
+    );
+    first = pages[i + 1];
+  });
+  return m.mcp_activity_viewed_pages_list({
+    pages: new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(
+      runs
+    ),
+  });
+}
 
 /** A settled write, by the operation its row names (the Go writes', then the
  * pipeline's create_material and edit_document). */
@@ -113,35 +138,114 @@ const WRITES: Record<string, () => string> = {
   upload: m.mcp_activity_uploaded,
 };
 
-/** A write whose outcome is unknown (it failed in a way that may have changed
- * something, or still runs), by tool: its row names nothing it changed. */
-const UNFINISHED: Record<string, () => string> = {
-  copy_bank_questions: m.mcp_activity_tried_copy_bank_questions,
-  copy_item: m.mcp_activity_tried_copy_item,
-  create_note: m.mcp_activity_tried_create_note,
-  create_upload_link: m.mcp_activity_tried_create_upload_link,
-  edit_document: m.mcp_activity_tried_edit_document,
-  restore_item: m.mcp_activity_tried_restore_item,
-  retry_processing: m.mcp_activity_tried_retry_processing,
-  save_flashcards: m.mcp_activity_tried_save_flashcards,
-  save_questions: m.mcp_activity_tried_save_questions,
-  save_topic: m.mcp_activity_tried_save_topic,
-  save_workspace: m.mcp_activity_tried_save_workspace,
-  trash_item: m.mcp_activity_tried_trash_item,
-  update_item: m.mcp_activity_tried_update_item,
+/** A write not settled, by its operation (the tool's name until it settles;
+ * upload for an upload link's upload): `item` before the item the row aims
+ * at, `none` alone for a row that aims at none (a create, or a pipeline write
+ * that has not answered). */
+type Unsettled = { item?: () => string; none?: () => string };
+
+/** A write still running. */
+const RUNNING: Record<string, Unsettled> = {
+  copy_bank_questions: {
+    item: m.mcp_activity_running_add_questions,
+    none: m.mcp_activity_running_copy_questions,
+  },
+  copy_item: { item: m.mcp_activity_running_copy },
+  create_note: { none: m.mcp_activity_running_create_note },
+  create_upload_link: {
+    item: m.mcp_activity_running_upload_link_for,
+    none: m.mcp_activity_running_upload_link,
+  },
+  edit_document: {
+    item: m.mcp_activity_running_edit,
+    none: m.mcp_activity_running_edit_document,
+  },
+  restore_item: { item: m.mcp_activity_running_restore },
+  retry_processing: { item: m.mcp_activity_running_retry },
+  save_flashcards: {
+    item: m.mcp_activity_running_save_flashcards_in,
+    none: m.mcp_activity_running_save_flashcards,
+  },
+  save_questions: {
+    item: m.mcp_activity_running_save_questions_in,
+    none: m.mcp_activity_running_save_questions,
+  },
+  save_topic: {
+    item: m.mcp_activity_running_save,
+    none: m.mcp_activity_running_create_topic,
+  },
+  save_workspace: {
+    item: m.mcp_activity_running_save,
+    none: m.mcp_activity_running_create_workspace,
+  },
+  trash_item: { item: m.mcp_activity_running_trash },
+  update_item: { item: m.mcp_activity_running_update },
+  upload: {
+    item: m.mcp_activity_running_upload_for,
+    none: m.mcp_activity_running_upload,
+  },
+};
+
+/** A write whose outcome is unknown: it failed in a way that may have
+ * changed something. */
+const UNFINISHED: Record<string, Unsettled> = {
+  copy_bank_questions: {
+    item: m.mcp_activity_tried_add_questions,
+    none: m.mcp_activity_tried_copy_questions,
+  },
+  copy_item: { item: m.mcp_activity_tried_copy },
+  create_note: { none: m.mcp_activity_tried_create_note },
+  create_upload_link: {
+    item: m.mcp_activity_tried_upload_link_for,
+    none: m.mcp_activity_tried_upload_link,
+  },
+  edit_document: {
+    item: m.mcp_activity_tried_edit,
+    none: m.mcp_activity_tried_edit_document,
+  },
+  restore_item: { item: m.mcp_activity_tried_restore },
+  retry_processing: { item: m.mcp_activity_tried_retry },
+  save_flashcards: {
+    item: m.mcp_activity_tried_save_flashcards_in,
+    none: m.mcp_activity_tried_save_flashcards,
+  },
+  save_questions: {
+    item: m.mcp_activity_tried_save_questions_in,
+    none: m.mcp_activity_tried_save_questions,
+  },
+  save_topic: {
+    item: m.mcp_activity_tried_save,
+    none: m.mcp_activity_tried_create_topic,
+  },
+  save_workspace: {
+    item: m.mcp_activity_tried_save,
+    none: m.mcp_activity_tried_create_workspace,
+  },
+  trash_item: { item: m.mcp_activity_tried_trash },
+  update_item: { item: m.mcp_activity_tried_update },
+  upload: {
+    item: m.mcp_activity_tried_upload_for,
+    none: m.mcp_activity_tried_upload,
+  },
 };
 
 /** What a call did, before the item it names; a tool none of these know shows
  * by its own name. */
 export function callAction(call: Call): string {
-  if (call.kind === 'read')
+  if (call.kind === 'read') {
     // list_chats with a chat read that chat.
-    return (
-      (call.itemKind === 'chat' ? READS.fetch : READS[call.tool])?.() ??
-      call.tool
-    );
-  if (call.outcome === 'unknown') return UNFINISHED[call.tool]?.() ?? call.tool;
+    if (call.itemKind === 'chat') return READS.fetch();
+    if (call.tool === 'view_pages' && call.pages?.length)
+      return viewedPages(call.pages);
+    return READS[call.tool]?.() ?? call.tool;
+  }
   const operation = call.operation ?? call.tool;
+  if (call.outcome !== 'succeeded') {
+    const phrases = (call.outcome === 'running' ? RUNNING : UNFINISHED)[
+      operation
+    ];
+    return (call.itemKind ? phrases?.item : phrases?.none)?.() ?? operation;
+  }
   // A link for a note's or quiz's media names that note or quiz.
   if (operation === 'create_upload_link' && call.itemKind)
     return m.mcp_activity_upload_link_for();
@@ -170,17 +274,23 @@ const KINDS: Record<ItemKind, () => string> = {
   workspace: m.mcp_kind_workspace,
 };
 
-/** Recent activity's line under a call: the item's kind and its workspace,
- * or that a write may not have finished. */
+/** Recent activity's line under a call: the item's kind (a material's own,
+ * as the Files page names it) and its workspace, or that a write still runs
+ * or may not have finished. */
 export function callPlace(
   call: Pick<
     MCPWorkspaceCall,
-    'itemKind' | 'outcome' | 'workspaceId' | 'workspaceName'
+    'itemKind' | 'materialKind' | 'outcome' | 'workspaceId' | 'workspaceName'
   >
 ): string {
+  if (call.outcome === 'running') return m.mcp_activity_running();
   if (call.outcome === 'unknown') return m.mcp_activity_unknown();
   const place = call.workspaceId
     ? (call.workspaceName ?? m.mcp_activity_left_workspace())
     : m.mcp_activity_no_workspace();
-  return call.itemKind ? `${KINDS[call.itemKind]()} · ${place}` : place;
+  if (!call.itemKind) return place;
+  const kind = call.materialKind
+    ? materialKindLabel(call.materialKind)
+    : KINDS[call.itemKind]();
+  return m.mcp_activity_place({ kind, place });
 }

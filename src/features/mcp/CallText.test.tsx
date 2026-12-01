@@ -42,3 +42,21 @@ it('names an item by its current name', () => {
   expect(html).toContain(m.mcp_activity_created());
   expect(html).toContain('Cell structure');
 });
+
+it('names the item a write that may not have finished aimed at', () => {
+  const html = text(
+    <CallText
+      call={call({
+        itemId: 'ch_1',
+        itemKind: 'topic',
+        itemName: 'Cell structure',
+        kind: 'write',
+        operation: 'save_topic',
+        outcome: 'unknown',
+        tool: 'save_topic',
+      })}
+    />
+  );
+  expect(html).toContain(m.mcp_activity_tried_save());
+  expect(html).toContain('Cell structure');
+});

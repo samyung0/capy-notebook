@@ -3,13 +3,10 @@ import type { RefObject } from 'react';
 import type { MCPWorkspaceCall } from '@/api/types';
 import { callAction, goneItem } from './labels';
 
-/** Both activity lists sit in dialogs that scroll their body or their card;
- * against the viewport a list's end loads the next page once either reaches
- * it. */
+/** Both activity lists scroll by themselves, or on phones Agent activity's
+ * page does; against the viewport a list's end loads the next page once the
+ * scroller shows it. */
 export const VIEWPORT: RefObject<Element | null> = { current: null };
-
-const NAME = 'font-semibold text-fg';
-const LINK = 'font-semibold text-fg hover:underline';
 
 /** The item a call named by its current name: a link where the item has a
  * page of its own (a file; a note, quiz or set), else what it was once gone
@@ -24,21 +21,25 @@ function CallItem({
     return <span className="text-fg-secondary">{goneItem(itemKind)}</span>;
   if (itemKind === 'file')
     return (
-      <Link className={LINK} params={{ fileId: itemId }} to="/files/$fileId">
+      <Link
+        className="font-semibold text-fg hover:underline"
+        params={{ fileId: itemId }}
+        to="/files/$fileId"
+      >
         {itemName}
       </Link>
     );
   if (itemKind === 'material')
     return (
       <Link
-        className={LINK}
+        className="font-semibold text-fg hover:underline"
         params={{ materialId: itemId }}
         to="/materials/$materialId"
       >
         {itemName}
       </Link>
     );
-  return <span className={NAME}>{itemName}</span>;
+  return <span className="font-semibold text-fg">{itemName}</span>;
 }
 
 /** A call as its row reads: what it did, then the item it named. */
