@@ -588,12 +588,13 @@ A row (`MCPWorkspaceCall`) has `id`, `kind` (`read` or `write`), `at`,
 `itemName`.
 
 Workspace settings → Agent activity (`AgentActivityTab`, mock A), the owner's
-tab alone, lists the workspace's activity a page at a time with Member and App
-dropdowns, which still filter the loaded pages; part 2c moves them onto the
-route's `userId` and `clientId`, shows the writes and names, and adds the
-connection's Recent activity dialog. A row reads member, action and item:
-`fetch` is Read, `download_file` Downloaded and `view_pages` Viewed pages of;
-another tool shows its own name.
+tab alone, pages the workspace's activity; Member and App narrow it on the
+server (`userId`, `clientId`), their options taken from the loaded rows.
+Connected apps → a row's menu → Recent activity (`RecentActivityDialog`) pages
+`listMCPConnectionCalls`. A row reads member, action and item (`CallText`): the
+item's current name, a link for a file or material, or its kind once gone or
+out of reach. Reads are phrased by tool, settled writes by operation, unknown
+writes by tool ("Tried to …") (`labels.ts`).
 
 ## Telemetry
 
