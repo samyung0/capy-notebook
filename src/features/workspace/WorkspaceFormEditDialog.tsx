@@ -16,13 +16,12 @@ export function WorkspaceFormEditDialog({
       {...props}
       mode="edit"
       // None goes out as clearCover; the API refuses cover: null. The kind is
-      // the owner's alone.
-      onSubmit={({ cover, kind, ...values }) =>
+      // fixed at creation (Epo 2026-12-01), so it never goes out.
+      onSubmit={({ cover, kind: _kind, ...values }) =>
         onSubmit({
           ...values,
           tags: values.tags ?? [],
           ...(cover ? { cover } : { clearCover: true }),
-          ...(props.workspace.isOwner ? { kind } : {}),
         })
       }
     />

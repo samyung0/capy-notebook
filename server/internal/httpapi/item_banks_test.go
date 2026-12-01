@@ -15,11 +15,7 @@ import (
 // ids; a viewer of the quiz is answered not found.
 func TestCopyBankQuestionsToQuiz(t *testing.T) {
 	h := openShareAPI(t, pipeline.New("http://127.0.0.1:1", ""))
-	const ws = "/api/workspaces/ws_e2e_private"
-	if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "class"}); rec.Code != http.StatusOK {
-		t.Fatalf("set kind: status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	t.Cleanup(func() { doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "personal"}) })
+	classForTest(t)
 	question := map[string]any{
 		"id": "q1", "stem": []any{}, "layout": "paper", "labels": "letters",
 		"parts": []map[string]any{{

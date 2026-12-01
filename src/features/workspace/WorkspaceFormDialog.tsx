@@ -215,13 +215,9 @@ export function WorkspaceFormDialog({
           control={control}
           name="kind"
           render={({ field }) => (
+            // Fixed once the workspace exists (Epo 2026-12-01).
             <WorkspaceKindField
-              disabled={isSubmitting}
-              note={
-                mode === 'edit' && workspace.kind === 'class'
-                  ? m.workspace_kind_change_note()
-                  : undefined
-              }
+              disabled={isSubmitting || mode === 'edit'}
               onChange={field.onChange}
               value={field.value ?? 'personal'}
             />
