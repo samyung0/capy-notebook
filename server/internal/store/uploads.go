@@ -60,7 +60,8 @@ type NewUploadSession struct {
 	ExpiresAt    time.Time
 	BatchID      string
 	// AttemptID makes the upload a file of that running paper attempt, within the
-	// submission bounds and charged to no one (Epo 2026-11-25).
+	// submission bounds, reserving nothing and free until its submission is
+	// billed to the assignment's maker (Epo 2026-12-01).
 	AttemptID string
 	// HandInID makes the upload a file of the uploader's hand-in on that
 	// unmarked assignment, the same way.

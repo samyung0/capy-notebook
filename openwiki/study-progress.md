@@ -658,8 +658,9 @@ under the workspace's `study` key).
   name while the member's own storage is full (`StorageUsage.Full`; the list
   reads every member's in one query, `membersStorageFull`). Hover or tap says
   "Their storage is full. They can't upload files, except work they submit."
-  (Q722, submissions charged to no one since Epo 2026-11-25;
-  [backend-storage-quota.md](backend-storage-quota.md)).
+  (Q722, submissions never charge their member since Epo 2026-11-25, and go
+  on the maker's storage at the close since 2026-12-01;
+  [backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)).
   It shows to class staff, owner and editor members alike (Q720), on the
   member's row in Members, where the owner acts on it, and on the profile; not
   in Overview, Topics or an assignment's pages (Epo 2026-11-12). While any
@@ -1375,7 +1376,12 @@ serves the frozen copy.
 has no ⋮; its `tab=settings` is as wide as account Settings' forms (`max-w-5xl`).
 On top, one row of actions: Publish (an unmarked draft's, the dark button; a
 graded quiz's sits in the report header, Epo 2026-11-15), Republish, then Close
-or Reopen. A graded quiz's quiz is edited on its Questions tab, so Settings has
+or Reopen (none past the hard close, below). While the maker's storage is full
+(or frozen), Publish, and New's Assignment and Graded quiz on the Assignments
+page and a member profile's graded quiz button, open no form and send nothing:
+they show the storage toast an upload refused past the limit shows ("Your
+storage is full", its Details opening the storage dialog) afresh each time
+(`useStorageBlock` in `WorkspaceHealth.tsx`, Epo 2026-12-01). A graded quiz's quiz is edited on its Questions tab, so Settings has
 no Edit assignment. Under it, on its own line, "Last published {date}" (never the
 quiz file's name, which members do not know), led by "Unpublished changes" in the
 warning colour while the quiz was saved after the last publish
@@ -1554,6 +1560,19 @@ whose grade loses it when the tick or hand-in was late (migration 0176 widened
   attempt still running is submitted as saved, and nothing reads Late. Settings has
   no Reopen once it has closed itself (`closedItself`), though staff can still close
   it early.
+- **Hard close** (Epo 2026-12-01). 30 days after its bill (its due date, or a
+  hand close if earlier; [backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close))
+  an assignment closes for good (`assignmentHardClose`): `SweepAssignmentBills`
+  closes one still taking late work, at the bill plus 30 days, and
+  `SetAssignmentClosed` refuses Reopen (409 `assignment_closed_for_good`).
+  `Assignment.closedForGood` says so, and Settings then drops the Close/Reopen
+  button with nothing in its place (R1), as a No late submissions one that
+  closed itself shows. This bounds how long a maker's reopened assignment can
+  keep adding to their bill.
+- **Unsubmitted hand-in files** (Epo 2026-12-01). A member's hand-in files never
+  submitted are free and go 24 hours after the close (`handInLeftoverAge`,
+  the same sweep); until then the member may delete them from Files, and a
+  later Reopen finds them gone.
 - **Off, the default.** Late work is open until an owner or teaching assistant
   closes it (report's Settings, with a confirm since it shows the keys, and reversible); a
   note on Members says so. The late penalty (No penalty, −20%, −50%) comes off the
@@ -1768,8 +1787,9 @@ with whatever was uploaded, none included, which then counts as handed in.
   staff once submitted).
 - A submitted paper's files stay as handed in for good (Epo 2026-11-25: no
   Delete, as staff may grade any time after the due date) and
-  show only on the assignment's own page: charged to no one, they left the
-  Files page (Epo 2026-11-25). The member's results list them under Your
+  show only on the assignment's own page: never charged to their member, they
+  left the Files page (Epo 2026-11-25), and they go on the maker's storage
+  once the assignment is billed (Epo 2026-12-01). The member's results list them under Your
   work (`PaperWork` in `AttemptResults.tsx`), a quiz answered on paper as
   well as a graded quiz from a file, each opening in the submission dialog;
   staff read them in Grading. A graded quiz from a file skips the read, so its paper is
@@ -1797,8 +1817,9 @@ while one uploads (as a quiz's Submit does), and ticks the assignment
 (`assignment_done`), the meta line then saying Submitted on its date. Submit
 asks first ("Submit your work?", the file count, "You can't change it after
 this.") and is final (Epo 2026-11-25): there is no Undo, and Your work then has
-no Add files and no file menus. Hand-in files are charged to no one and take at
-most 10 files, 10 MB each and 30 MB in all, the same on every plan (a paper's
+no Add files and no file menus. Hand-in files never charge their member (the
+maker pays for handed-in ones once the assignment is billed, Epo 2026-12-01)
+and take at most 10 files, 10 MB each and 30 MB in all, the same on every plan (a paper's
 bounds), checked again after images compress. The report's chip reads
 "N of M submitted". **Grading** (`tab=grading`, `GradingTab.tsx`, mock A after
 Google Classroom's grading tool) is the one members tab of an Assignment taking

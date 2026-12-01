@@ -135,6 +135,10 @@ func (s *Store) inDrawingAttempt(ctx context.Context, userID, attemptID string, 
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// Workspace and assignment before the attempt, as a submit takes them.
+	if err := lockAttemptWorkspaceTx(ctx, tx, attemptID); err != nil {
+		return err
+	}
 	var r attemptRow
 	var d drawingAttempt
 	err = tx.QueryRow(ctx, `SELECT a.workspace_id, t.submitted_at, t.deadline_at, a.closed_at, a.no_late, a.due_at, a.questions, a.marking
@@ -233,8 +237,9 @@ func (s *Store) AssertStorageRoom(ctx context.Context, userID string, requested 
 
 // putDrawingTx upserts the part's drawing after the payer's gate passes for
 // what it adds over what the part held, and replaces the board's pictures with
-// the ones sent. pastLimit (an assignment's, charged to no one) checks the
-// account alone, not the storage limit.
+// the ones sent. pastLimit (an assignment's, free until its submission is
+// billed to the assignment's maker) checks the account alone, not the storage
+// limit.
 func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, partID string, board DrawingObject, image *DrawingObject, pictures []DrawingPicture, pastLimit bool) (Drawing, error) {
 	var held int64
 	err := tx.QueryRow(ctx, `SELECT board_bytes + image_bytes + picture_bytes FROM drawings
@@ -262,8 +267,9 @@ func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, 
 			return Drawing{}, err
 		}
 	}
-	// An assignment's drawing is charged to no one (Epo 2026-11-25,
-	// account_drawing_storage).
+	// An assignment's drawing is charged to no one until its attempt is
+	// submitted and the assignment billed, then to the assignment's maker (Epo
+	// 2026-12-01, migration 0202).
 	saved, err := scanDrawing(tx.QueryRow(ctx, `INSERT INTO drawings
 		(id, user_id, attempt_id, part_id, board_key, board_bytes, image_key, image_type, image_bytes, picture_bytes, assignment)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
@@ -594,8 +600,8 @@ type MarkedDrawings struct {
 
 // ListMarkedDrawings lists the practice drawings userID pays for whose parts
 // are marked (Epo 2026-11-06), so they can delete them. An assignment's drawing
-// is free and kept as handed in, shown on the assignment's page (Epo
-// 2026-11-25), so it is never listed here. f narrows the page by its quiz's
+// is kept as handed in, shown on the assignment's page (Epo 2026-11-25) and
+// billed to its maker (Epo 2026-12-01), so it is never listed here. f narrows the page by its quiz's
 // workspace; Count and TotalBytes stay every drawing's, as Delete all
 // deletes them all.
 func (s *Store) ListMarkedDrawings(ctx context.Context, userID string, f ListFilter, cursor string, limit int) (MarkedDrawings, error) {

@@ -126,6 +126,8 @@ func assignmentError(err error) error {
 		return huma.Error422UnprocessableEntity(input.Detail)
 	case errors.Is(err, store.ErrAssignmentClosed):
 		return conflictError("assignment_closed", err.Error())
+	case errors.Is(err, store.ErrAssignmentClosedForGood):
+		return conflictError("assignment_closed_for_good", err.Error())
 	case errors.Is(err, store.ErrAssignmentNoAttempts):
 		return conflictError("assignment_no_attempts", err.Error())
 	case errors.Is(err, store.ErrPaperHandedIn):

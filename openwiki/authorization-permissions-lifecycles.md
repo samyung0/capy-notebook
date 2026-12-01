@@ -1469,8 +1469,10 @@ the person attempting in practice and to no one in an assignment (Epo
   writes nothing to the bucket until `CheckAssignmentDrawing` passes: the
   caller's own running attempt, in a class they still belong to, the attempt's
   time not run out, a drawing part of its frozen copy, and the caller's account
-  state; storage never blocks it (Epo 2026-11-08) and it is charged to no one
-  (Epo 2026-11-25). A part answering in the canvas above takes
+  state; storage never blocks it (Epo 2026-11-08) and it never charges the
+  member (Epo 2026-11-25); once the attempt is submitted and the assignment
+  billed it goes on the maker's storage (Epo 2026-12-01,
+  [backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)). A part answering in the canvas above takes
   none unless it is the first part answering there, whose drawing answers
   them all (`drawingPartIn`, `questions.DrawingParts`; Epo 2026-11-23); a
   practice check sending one under another is refused the same way
@@ -2198,8 +2200,12 @@ Sources: [lifecycle states and gate methods](../server/internal/store/account_st
   note, and study screens, then show each as removed by its uploader.
 - Nobody adds bytes to another user's bill, except the embedded quiz or set
   row itself, charged to its note's payer; the images in it are the account's
-  that added them, pasted copies included. Charges never move: not on leaving,
-  removal, account deletion or an owner's transfer.
+  that added them, pasted copies included, and members' submitted work, which
+  goes on the maker of its Assignment or graded quiz once that is billed (Epo
+  2026-12-01). Charges never move: not on leaving, removal, account deletion or
+  an owner's transfer, except that bill, which moves to the class owner when
+  its maker leaves or is removed and to nobody when that account is deleted
+  ([backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)).
 - A frozen account edits nowhere, and nobody edits what a frozen account pays
   for. Nobody edits the content of an account at or over its limit either,
   though organizing it still works; the rest of the workspace stays editable.

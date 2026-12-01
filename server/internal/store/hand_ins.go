@@ -12,7 +12,9 @@ import (
 // their own standalone uploads linked by files.hand_in_assignment_id, and Hand
 // in ticks the assignment (assignment_done). Nothing reads them; staff open
 // them from the Members tab. Hand in is final and the files stay as handed in
-// for good (Epo 2026-11-25), charged to no one.
+// for good (Epo 2026-11-25), billed to the assignment's maker once it is
+// billed (Epo 2026-12-01, migration 0202); files never handed in are removed a
+// day after it closes (SweepAssignmentBills).
 
 // ErrHandInClosed: the member's hand-in takes no more changes (handed in, or
 // the assignment closed or taking no files).
@@ -21,8 +23,9 @@ var ErrHandInClosed = errors.New("this assignment no longer takes your files")
 // ErrHandInFinal: work handed in is not taken back (Epo 2026-11-25).
 var ErrHandInFinal = errors.New("work you submitted can't be taken back")
 
-// lockHandInTx takes the assignment's workspace first, as submitting does, and
-// returns it with whether the assignment takes files.
+// lockHandInTx takes the assignment's workspace first, then the assignment
+// shared, as submitting does (a hand-in bills itself once the assignment is
+// billed), and returns the workspace with whether the assignment takes files.
 func lockHandInTx(ctx context.Context, tx pgx.Tx, assignmentID string) (wsID string, uploads bool, err error) {
 	err = tx.QueryRow(ctx, `SELECT workspace_id, kind='unmarked' AND allow_uploads FROM assignments WHERE id=$1`, assignmentID).
 		Scan(&wsID, &uploads)
@@ -32,7 +35,10 @@ func lockHandInTx(ctx context.Context, tx pgx.Tx, assignmentID string) (wsID str
 	if err != nil {
 		return "", false, err
 	}
-	return wsID, uploads, lockWorkspaceKeyShareTx(ctx, tx, wsID)
+	if err := lockWorkspaceKeyShareTx(ctx, tx, wsID); err != nil {
+		return "", false, err
+	}
+	return wsID, uploads, shareAssignmentTx(ctx, tx, assignmentID)
 }
 
 // openHandInTx checks that userID's hand-in on the assignment takes changes:

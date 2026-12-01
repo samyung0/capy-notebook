@@ -520,6 +520,7 @@ export const GetAssignmentResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -658,6 +659,7 @@ export const UpdateAssignmentResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -772,6 +774,7 @@ export const SetAssignmentClosedResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -966,6 +969,7 @@ export const ChangeAssignmentPaperFileResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -1059,6 +1063,7 @@ export const PublishAssignmentResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -1152,6 +1157,7 @@ export const ReleaseAssignmentGradesResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -1322,6 +1328,7 @@ export const RepublishAssignmentResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -4287,6 +4294,7 @@ export const MakeFileGradedQuizResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -7972,6 +7980,7 @@ export const CopyQuizToGradedQuizResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -8814,6 +8823,7 @@ export const GetTodoResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -8921,6 +8931,7 @@ export const GetTodoDoneResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -9701,6 +9712,7 @@ export const ListAssignmentsResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({
@@ -9842,6 +9854,7 @@ export const CreateAssignmentResponse = zod.object({
   "attempts": zod.int(),
   "closed": zod.boolean(),
   "closedAt": zod.iso.datetime({"offset":true}).optional(),
+  "closedForGood": zod.boolean(),
   "draft": zod.boolean(),
   "dueAt": zod.iso.datetime({"offset":true}).optional(),
   "files": zod.array(zod.object({

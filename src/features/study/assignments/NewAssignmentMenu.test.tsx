@@ -28,6 +28,11 @@ vi.mock('@/components/ui/Menu', () => ({
     </>
   ),
 }));
+let full = false;
+const blocked = vi.fn(() => full);
+vi.mock('@/features/workspace/WorkspaceHealth', () => ({
+  useStorageBlock: () => blocked,
+}));
 vi.mock('./LazyNewAssignmentDialog', () => ({
   GradedQuizDialog: () => <div data-graded />,
   NewAssignmentDialog: () => <div data-form />,
@@ -56,5 +61,17 @@ it("offers a class's Assignment and Graded quiz", async () => {
   expect(host.querySelector('[data-form]')).not.toBeNull();
   await press(m.assignment_kind_marked());
   expect(host.querySelector('[data-graded]')).not.toBeNull();
+  act(() => root.unmount());
+});
+
+// Epo 2026-12-01: on full storage the storage toast shows instead of a form.
+it('opens no form while storage is full', async () => {
+  full = true;
+  blocked.mockClear();
+  const root = await show();
+  await press(m.assignment_kind_assignment());
+  await press(m.assignment_kind_marked());
+  expect(blocked).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('[data-form], [data-graded]')).toBeNull();
   act(() => root.unmount());
 });

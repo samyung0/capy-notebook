@@ -16,6 +16,7 @@ import { SkeletonList } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { formatPoints } from '@/features/quizzes/grade';
+import { useStorageBlock } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
@@ -81,6 +82,7 @@ export function MemberProfilePage({
     { errorBoundary: false }
   );
   const [assigning, setAssigning] = useState(false);
+  const blocked = useStorageBlock();
   const tab = show === 'topics' ? 'topics' : 'summary';
   const back = (
     <BackLink
@@ -182,7 +184,9 @@ export function MemberProfilePage({
             comes preset (Epo 2026-11-16). */}
         <PageButton
           className="shrink-0 self-start sm:self-auto"
-          onClick={() => setAssigning(true)}
+          onClick={() => {
+            if (!blocked()) setAssigning(true);
+          }}
           variant="outline"
         >
           {m.member_assign_quiz()}

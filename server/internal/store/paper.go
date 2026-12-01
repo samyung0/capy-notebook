@@ -18,7 +18,8 @@ import (
 // todo-file-submissions.md 5a). Its files are the member's own standalone
 // uploads through the normal upload, linked to the attempt by files.attempt_id.
 // Submitted, its files are read only for good (Epo 2026-11-25): staff may mark
-// at any time, so nothing of them changes, and they are charged to no one.
+// at any time, so nothing of them changes. They are free until the assignment
+// is billed, then its maker's (Epo 2026-12-01, migration 0202).
 
 // ErrPaperClosed: the attempt no longer takes files (submitted, timed out, or
 // not answered on paper).
@@ -65,7 +66,8 @@ func (s *Store) checkPaperUploadTx(ctx context.Context, tx pgx.Tx, attemptID, us
 }
 
 // AssertPaperUpload is an upload ticket's check of checkPaperUploadTx, with the
-// account's lifecycle and no storage quota: a submission is charged to no one.
+// account's lifecycle and no storage quota: a submission never charges the
+// member, and the maker's storage never blocks it (Epo 2026-12-01).
 func (s *Store) AssertPaperUpload(ctx context.Context, attemptID, userID string, size int64, now time.Time) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := s.admitAccountTx(ctx, tx, userID); err != nil {

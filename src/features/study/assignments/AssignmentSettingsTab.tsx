@@ -20,9 +20,10 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
 import { userToast } from '@/components/ui/userToast';
+import { useStorageBlock } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { errorCopy } from '@/lib/errors';
+import { deferStorageRefusal, errorCopy } from '@/lib/errors';
 import {
   AnswersSelect,
   type AssignmentFormValues,
@@ -49,25 +50,29 @@ import { NoAnswersWarning } from './NoAnswersWarning';
 type Asking = 'republish' | 'close' | 'delete';
 
 /** Publish, dark, for a draft: a task's on its Settings, a graded quiz's in
- * its header. */
+ * its header. Full storage shows its toast instead (Epo 2026-12-01). */
 export function PublishButton({ assignment }: { assignment: Assignment }) {
   const { mutate: publish, isPending } = usePublishAssignment(
     assignment.workspaceId,
     assignment.id
   );
+  const blocked = useStorageBlock();
   return (
     <Button
       className="shrink-0"
       disabled={isPending}
-      onClick={() =>
+      onClick={() => {
+        if (blocked()) return;
         publish(undefined, {
-          onError: (error) =>
+          onError: (error) => {
+            if (deferStorageRefusal(error)) return;
             userToast({
               title: errorCopy(error, m.assignment_save_failed()),
               variant: 'error',
-            }),
-        })
-      }
+            });
+          },
+        });
+      }}
     >
       {m.assignment_publish()}
     </Button>
@@ -88,7 +93,8 @@ export function AssignmentSettingsTab({
   className?: string;
 }) {
   const navigate = useNavigate();
-  const { workspaceId, id, draft, closedAt, manage } = assignment;
+  const { workspaceId, id, draft, closedAt, closedForGood, manage } =
+    assignment;
   const quizId = manage?.quizId;
   const [asking, setAsking] = useState<Asking | null>(null);
   const { mutate: republish, isPending: republishing } = useRepublishAssignment(
@@ -134,7 +140,8 @@ export function AssignmentSettingsTab({
               {m.assignment_republish()}
             </Button>
           )}
-          {!draft && !closedItself(assignment) && (
+          {/* None past its hard close, 30 days after its bill (Epo 2026-12-01). */}
+          {!draft && !closedItself(assignment) && !closedForGood && (
             <Button
               disabled={closing}
               iconLeft="lock"

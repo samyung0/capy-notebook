@@ -82,6 +82,31 @@ export const useStorageDialog = create<{
   setOpen: (open: boolean) => void;
 }>((set) => ({ open: false, setOpen: (open) => set({ open }) }));
 
+/** Writes refused for the viewer's own storage: each one re-shows the
+ * workspace's storage toast with a full timer (WorkspaceHealth). */
+const useStorageRefusals = create<{ count: number; refused: () => void }>(
+  (set) => ({
+    count: 0,
+    refused: () => set((state) => ({ count: state.count + 1 })),
+  })
+);
+
+/**
+ * Making an Assignment or a graded quiz, or publishing a draft, is refused
+ * while the viewer's storage is full or frozen (Epo 2026-12-01): the returned
+ * check shows the storage toast an upload refused past the limit shows and
+ * answers true then, so the caller opens no form and sends nothing.
+ */
+export function useStorageBlock(): () => boolean {
+  const status = useStorageStatus();
+  const refused = useStorageRefusals((state) => state.refused);
+  return () => {
+    if (!status || status.kind === 'near') return false;
+    refused();
+    return true;
+  };
+}
+
 /** The file status slot's offline icon; renders nothing while online. */
 export function OfflineStatus() {
   const online = useOnlineStatus();
@@ -261,9 +286,9 @@ export function WorkspaceHealth({ workspace }: { workspace: Workspace }) {
   const status = useStorageStatus();
   const online = useOnlineStatus();
   const { open, setOpen } = useStorageDialog();
-  const shown = useRef({ id: '', kinds: new Set<string>() });
+  const shown = useRef({ id: '', kinds: new Set<string>(), refusals: 0 });
   const qc = useQueryClient();
-  const [refusals, setRefusals] = useState(0);
+  const { count: refusals, refused } = useStorageRefusals();
 
   useEffect(
     () =>
@@ -280,14 +305,11 @@ export function WorkspaceHealth({ workspace }: { workspace: Workspace }) {
             ]);
             return storageStatus(qc.getQueryData(meQuery().queryKey)?.account);
           },
-          () => {
-            shown.current.kinds.clear();
-            setRefusals((count) => count + 1);
-          },
+          refused,
           showErrorToast
         )
       ),
-    [qc, workspace.id]
+    [qc, workspace.id, refused]
   );
 
   // Back online replaces a visible offline toast (toastOffline).
@@ -309,8 +331,12 @@ export function WorkspaceHealth({ workspace }: { workspace: Workspace }) {
   }, [online, workspace.id]);
 
   useEffect(() => {
-    if (shown.current.id !== workspace.id)
-      shown.current = { id: workspace.id, kinds: new Set() };
+    // A new workspace or a refusal shows the status afresh.
+    if (
+      shown.current.id !== workspace.id ||
+      shown.current.refusals !== refusals
+    )
+      shown.current = { id: workspace.id, kinds: new Set(), refusals };
     if (!status || shown.current.kinds.has(status.kind)) return;
     shown.current.kinds.add(status.kind);
     userToast({

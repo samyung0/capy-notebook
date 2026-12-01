@@ -160,6 +160,7 @@ it("lists a class's To grade for its owner, Nothing to grade when empty", () => 
       allowUploads: false,
       attempts: 1,
       closed: false,
+      closedForGood: false,
       draft: false,
       dueAt: '2026-11-29T08:00:00Z',
       files: [],

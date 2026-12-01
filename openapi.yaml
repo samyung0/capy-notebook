@@ -419,6 +419,8 @@ components:
         closedAt:
           format: date-time
           type: string
+        closedForGood:
+          type: boolean
         draft:
           type: boolean
         dueAt:
@@ -483,6 +485,7 @@ components:
         - postedAt
         - postedBy
         - closed
+        - closedForGood
         - draft
         - noLate
         - latePenaltyPct
