@@ -93,6 +93,12 @@ type Config struct {
 	// Assignment applies to making an assignment and publishing a draft, each
 	// an update to every member's To do.
 	Assignment Rule
+	// MCPRead, MCPWrite and MCPHeavy are the mcp class: each tools/call an
+	// outside agent makes takes one from its tool's bucket, per user, on top
+	// of the general allowance (todo-mcp.md §7, D11).
+	MCPRead  Rule
+	MCPWrite Rule
+	MCPHeavy Rule
 }
 
 // DefaultConfig is tuned for a single-seat free tier: generous enough that
@@ -122,6 +128,10 @@ func DefaultConfig() Config {
 		BankComment: Rule{Limit: 120, Window: time.Hour, Burst: 20},
 		// Epo 2026-11-10: staff post a few at a time; a script stops at 20.
 		Assignment: Rule{Limit: 60, Window: time.Hour, Burst: 20},
+		// Epo 2026-12-01, D11 and D23: the same for Free and Pro.
+		MCPRead:  Rule{Limit: 600, Window: time.Hour, Burst: 60},
+		MCPWrite: Rule{Limit: 300, Window: time.Hour, Burst: 30},
+		MCPHeavy: Rule{Limit: 60, Window: time.Hour, Burst: 10},
 	}
 }
 
@@ -237,6 +247,31 @@ func (l *Limiter) TakeUpload(ctx context.Context, userID string) (time.Duration,
 		return 0, nil
 	}
 	ok, retry, err := l.Allow(ctx, "upload:user:"+userID, l.cfg.Upload)
+	if err != nil || ok {
+		return 0, err
+	}
+	return max(retry, time.Millisecond), nil
+}
+
+// MCPClass is a tool's mcp bucket (todo-mcp.md §7).
+type MCPClass string
+
+const (
+	MCPRead  MCPClass = "read"
+	MCPWrite MCPClass = "write"
+	MCPHeavy MCPClass = "heavy"
+)
+
+// TakeMCP spends one call of userID's mcp class bucket for an outside agent's
+// tools/call: 0 when it admits, else how long until it would. Without a
+// limiter it admits; a Redis failure is returned, since the class refuses
+// while it cannot count, as the AI class does.
+func (l *Limiter) TakeMCP(ctx context.Context, userID string, class MCPClass) (time.Duration, error) {
+	if l == nil {
+		return 0, nil
+	}
+	rule := map[MCPClass]Rule{MCPRead: l.cfg.MCPRead, MCPWrite: l.cfg.MCPWrite, MCPHeavy: l.cfg.MCPHeavy}[class]
+	ok, retry, err := l.Allow(ctx, "mcp-"+string(class)+":user:"+userID, rule)
 	if err != nil || ok {
 		return 0, err
 	}
