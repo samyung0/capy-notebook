@@ -154,6 +154,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 	if cfg.SecretKey != "" && !cfg.Disabled {
 		clerkMW = clerkhttp.WithHeaderAuthorization(
 			clerkhttp.AuthorizedPartyMatches(cfg.AuthorizedParties...),
+			clerkhttp.CustomClaimsConstructor(func(context.Context) any { return &oauthMarkers{} }),
 		)
 	}
 
@@ -219,7 +220,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 
 			clerkMW(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				claims, ok := clerk.SessionClaimsFromContext(r.Context())
-				if !ok || claims == nil || claims.Subject == "" {
+				if !ok || claims == nil || claims.Subject == "" || !sessionToken(claims) {
 					writeUnauthorized(w)
 					return
 				}
@@ -231,6 +232,25 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 			})).ServeHTTP(w, r)
 		})
 	}
+}
+
+// oauthMarkers are claims an OAuth access token carries and a Clerk session
+// token never does. clerk-sdk-go checks no audience and accepts a token
+// without azp, so an MCP token Clerk signs would otherwise pass as a session
+// (todo-mcp.md §2). Any value, null included, counts as present.
+type oauthMarkers struct {
+	Audience json.RawMessage `json:"aud"`
+	Scope    json.RawMessage `json:"scope"`
+	Scopes   json.RawMessage `json:"scp"`
+	ClientID json.RawMessage `json:"client_id"`
+}
+
+// sessionToken admits only a session token: it names its session (sid) and
+// carries no OAuth marker.
+func sessionToken(claims *clerk.SessionClaims) bool {
+	markers, ok := claims.Custom.(*oauthMarkers)
+	return ok && claims.SessionID != "" && len(markers.Audience) == 0 && len(markers.Scope) == 0 &&
+		len(markers.Scopes) == 0 && len(markers.ClientID) == 0
 }
 
 type profileFetcher func(context.Context, string) (name, email, avatar string, err error)

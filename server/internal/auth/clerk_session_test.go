@@ -106,7 +106,7 @@ func (f *fakeClerk) token(t *testing.T, userID string) string {
 		IssuedAt:  jwt.NewNumericDate(now),
 		NotBefore: jwt.NewNumericDate(now.Add(-time.Minute)),
 		Expiry:    jwt.NewNumericDate(now.Add(time.Hour)),
-	}).Serialize()
+	}).Claims(map[string]any{"sid": "sess_" + userID}).Serialize()
 	if err != nil {
 		t.Fatal(err)
 	}

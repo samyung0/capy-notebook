@@ -75,7 +75,7 @@ func TestGatewayRefusesClerkTokensFromAnotherOrigin(t *testing.T) {
 			Subject: "user_gateway_azp", Issuer: "https://clerk.example.test",
 			IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now.Add(-time.Minute)),
 			Expiry: jwt.NewNumericDate(now.Add(time.Hour)),
-		}).Claims(map[string]any{"azp": origin}).Serialize()
+		}).Claims(map[string]any{"azp": origin, "sid": "sess_gateway_azp"}).Serialize()
 		if err != nil {
 			t.Fatal(err)
 		}
