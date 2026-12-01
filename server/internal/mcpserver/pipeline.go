@@ -1,0 +1,169 @@
+package mcpserver
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	"github.com/samyung0/capy-notebook/server/internal/obs"
+	"github.com/samyung0/capy-notebook/server/internal/pipeline"
+	"github.com/samyung0/capy-notebook/server/internal/store"
+)
+
+// The pipeline tools (todo-mcp.md §1, §5 rows 3–6) run in the retrieval
+// service: POST /tools/call with the pipeline secret, never the client's
+// token, naming the actor (the connection's user, no conversation), the
+// actor's account scope and the operations the token grants. The retrieval
+// service checks each item through the gateway's internal routes as account
+// chat does, so every read is what the user can open in the app (D9).
+
+// Pipeline is the retrieval service's client.
+type Pipeline interface {
+	PostRaw(ctx context.Context, path string, body any) (json.RawMessage, error)
+}
+
+// toolsCallAnswer is /tools/call's answer: the result, the images it shows
+// (view_pages, inspect_office_document's pictures) and the workspaces it read
+// for the read log.
+type toolsCallAnswer struct {
+	Result map[string]any `json:"result"`
+	Images []struct {
+		Data     string `json:"data"`
+		MIMEType string `json:"mimeType"`
+	} `json:"images"`
+	Reads []struct {
+		WorkspaceID string `json:"workspaceId"`
+		ItemID      string `json:"itemId"`
+	} `json:"reads"`
+}
+
+// operations are what an MCP call may do (agenttools operations): with
+// capy:read, read whatever its user can open, item by item. Writes come with
+// phase 2.
+func operations(scopes []string) []agenttools.Operation {
+	if slices.Contains(scopes, ScopeRead) {
+		return []agenttools.Operation{agenttools.OpSourceRead, agenttools.OpMaterialRead}
+	}
+	return []agenttools.Operation{}
+}
+
+// pipelineTool runs entry in the retrieval service.
+func (t *tools) pipelineTool(entry agenttools.MCPEntry) handler[map[string]any, any] {
+	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
+		return t.callPipeline(ctx, c, entry, args)
+	}
+}
+
+// callPipeline posts one call to /tools/call. A search first opens the
+// session its query embedding settles on, charged to the user as a chat's
+// is and refused at zero credits (§7, D10), and closes it after.
+func (t *tools) callPipeline(ctx context.Context, c *call, entry agenttools.MCPEntry, args map[string]any) (any, error) {
+	if t.pipe == nil {
+		return nil, errors.New("the retrieval service is not configured")
+	}
+	workspaces, err := t.store.AccountScope(ctx, c.userID)
+	if err != nil {
+		return nil, err
+	}
+	if workspaces == nil {
+		// A user in no workspace still has their files outside workspaces.
+		workspaces = []store.ScopeWorkspace{}
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	body := map[string]any{
+		"actor":           map[string]string{"userId": c.userID, "connectionId": c.connectionID, "callId": c.callID},
+		"scope":           map[string]any{"workspaces": workspaces},
+		"operations":      operations(c.scopes),
+		"tool":            entry.Name,
+		"args":            args,
+		"contractVersion": agenttools.ContractVersion,
+		"appUrl":          t.appURL,
+	}
+	if entry.UsesEmbedding {
+		session, err := t.store.BeginMCPSession(ctx, c.userID)
+		var exhausted *store.CreditsExhaustedError
+		if errors.As(err, &exhausted) {
+			return nil, refusal("The user's AI credits are used up, and a search spends them on its query. " +
+				"They can add credits in Capy, or wait for the next period.")
+		}
+		if err != nil {
+			return nil, err
+		}
+		defer t.settle(ctx, session)
+		body["spendSessionId"] = session
+	}
+	raw, err := t.pipe.PostRaw(ctx, "/tools/call", body)
+	if err != nil {
+		return nil, pipelineErr(err)
+	}
+	var answer toolsCallAnswer
+	if err := json.Unmarshal(raw, &answer); err != nil || answer.Result == nil {
+		return nil, fmt.Errorf("tools/call answered %d bytes with no result", len(raw))
+	}
+	for _, read := range answer.Reads {
+		c.touch(read.WorkspaceID, read.ItemID)
+	}
+	for _, image := range answer.Images {
+		data, err := base64.StdEncoding.DecodeString(image.Data)
+		if err != nil {
+			return nil, fmt.Errorf("tools/call image: %w", err)
+		}
+		c.content = append(c.content, &mcp.ImageContent{Data: data, MIMEType: image.MIMEType})
+	}
+	return answer.Result, nil
+}
+
+// settleTimeout bounds closing a search's session, after the call.
+const settleTimeout = 10 * time.Second
+
+// settle closes a search's session: its calls are recorded already, and a
+// failed close leaves it to expire, which under-charges rather than over.
+func (t *tools) settle(ctx context.Context, session string) {
+	settleCtx, cancel := obs.Detach(ctx, settleTimeout)
+	defer cancel()
+	if err := t.store.SettleCredits(settleCtx, session); err != nil {
+		obs.CaptureErr(settleCtx, err, map[string]string{"surface": store.SurfaceMCP, "stage": "credit_settle"})
+	}
+}
+
+// pipelineErr is a refused or failed /tools/call as the tool reports it: the
+// service's 4xx are refusals with its message (404 not found or not
+// allowed), a busy model is rate_limited with its wait, anything else fails
+// with the service's Sentry event.
+func pipelineErr(err error) error {
+	var pe *pipeline.Error
+	if !errors.As(err, &pe) {
+		return err
+	}
+	body := pe.Decode()
+	switch {
+	case body.Code == "provider_busy":
+		return &routeErr{status: http.StatusTooManyRequests, retry: time.Duration(max(body.RetryAfterSeconds, 1)) * time.Second,
+			message: body.Message}
+	case pe.Status == http.StatusNotFound:
+		return refusal("not found or not allowed")
+	case (pe.Status == http.StatusForbidden || pe.Status == http.StatusUnprocessableEntity) && body.Message != "":
+		return refusal(body.Message)
+	}
+	return err
+}
+
+// newCallID is a call's server-minted id (§4): JSON-RPC ids repeat across
+// stateless requests.
+func newCallID() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return "mcall_" + hex.EncodeToString(b)
+}

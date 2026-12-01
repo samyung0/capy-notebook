@@ -1,0 +1,223 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/store"
+)
+
+// fetchOut is fetch's result in ChatGPT's fetch shape (id, title, text, url,
+// metadata) with the item's kind and the cursor of the rest. The content
+// read in the retrieval service answers the same keys; text holds JSON where
+// the item is data.
+type fetchOut struct {
+	ID         string         `json:"id"`
+	Title      string         `json:"title"`
+	URL        string         `json:"url"`
+	Kind       string         `json:"kind"`
+	Text       string         `json:"text"`
+	Metadata   map[string]any `json:"metadata"`
+	NextCursor string         `json:"next_cursor,omitempty"`
+}
+
+// pageRoom is the JSON a fetch page holds in text, under the result budget
+// with room for the escaping and the rest of the result.
+const pageRoom = 30_000
+
+// fetch reads one item (§5 row 4): its content in the retrieval service, or
+// through the app's own routes its Plate JSON (format plate, GET
+// /api/materials/{id}), a note's comment threads (part comments, …/discussions,
+// which lists them to the note's owner and editors, D9) or the user's own
+// marks on a PDF (part annotations, GET /api/files/{id}/annotations).
+func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
+	content := t.pipelineTool(entry)
+	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
+		id, _ := args["id"].(string)
+		format, _ := args["format"].(string)
+		part, _ := args["part"].(string)
+		cursor, _ := args["cursor"].(string)
+		if format == "plate" && part != "" && part != "content" {
+			return nil, refusal("format plate goes with part content only")
+		}
+		switch {
+		case part == "comments":
+			return t.fetchComments(ctx, c, id, cursor)
+		case part == "annotations":
+			return t.fetchAnnotations(ctx, c, id, cursor)
+		case format == "plate":
+			return t.fetchPlate(ctx, c, id, cursor)
+		}
+		return content(ctx, c, args)
+	}
+}
+
+// itemURL is where the app opens an item: kind files or materials.
+func (t *tools) itemURL(kind, id string) string {
+	return strings.TrimRight(t.appURL, "/") + pathOf(kind, id)[len("/api"):]
+}
+
+// material reads GET /api/materials/{id}: the route projects a live room
+// first and strips a quiz's keys for everyone.
+func (t *tools) material(ctx context.Context, c *call, id string) (apimodel.Material, error) {
+	var m apimodel.Material
+	if err := t.get(ctx, c, pathOf("materials", id), nil, &m); err != nil {
+		return m, err
+	}
+	if m.Kind == "canvas" {
+		return m, refusal("Canvases cannot be read yet.")
+	}
+	return m, nil
+}
+
+func (t *tools) fetchPlate(ctx context.Context, c *call, id, cursor string) (any, error) {
+	m, err := t.material(ctx, c, id)
+	if err != nil {
+		return nil, err
+	}
+	nodes, next, err := pageRows(m.Content.Value, cursor, pageRoom)
+	if err != nil {
+		return nil, err
+	}
+	c.touch(m.WorkspaceID, m.ID)
+	return fetchOut{
+		ID: m.ID, Title: m.Title, URL: t.itemURL("materials", m.ID), Kind: string(m.Kind), Text: compact(nodes),
+		Metadata: map[string]any{
+			"format": "plate", "schema_version": m.Content.SchemaVersion, "nodes": len(m.Content.Value),
+			"workspace_id": m.WorkspaceID, "workspace_name": m.WorkspaceName,
+		},
+		NextCursor: next,
+	}, nil
+}
+
+// thread is one comment thread as fetch shows it, with the block it is
+// anchored to as plain text.
+type thread struct {
+	ID        string    `json:"id"`
+	BlockID   string    `json:"block_id,omitempty"`
+	BlockText string    `json:"block_text,omitempty"`
+	Quote     string    `json:"quote,omitempty"`
+	Author    string    `json:"author"`
+	CreatedAt time.Time `json:"created_at"`
+	Comments  []comment `json:"comments"`
+}
+
+type comment struct {
+	ID        string    `json:"id"`
+	Author    string    `json:"author"`
+	Text      string    `json:"text"`
+	Edited    bool      `json:"edited,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (t *tools) fetchComments(ctx context.Context, c *call, id, cursor string) (any, error) {
+	var discussions []store.Discussion
+	if err := t.get(ctx, c, pathOf("materials", id, "discussions"), nil, &discussions); err != nil {
+		if forbidden(err) {
+			return nil, refusal("Only the note's owner and editors read its comments, as in the app.")
+		}
+		return nil, err
+	}
+	m, err := t.material(ctx, c, id)
+	if err != nil {
+		return nil, err
+	}
+	threads := make([]thread, 0, len(discussions))
+	for _, d := range discussions {
+		th := thread{ID: d.ID, Quote: d.AnchorQuote, Author: d.AuthorName, CreatedAt: d.CreatedAt, Comments: []comment{}}
+		if d.BlockID != nil {
+			th.BlockID = *d.BlockID
+			if node := findNode(m.Content.Value, th.BlockID); node != nil {
+				th.BlockText = nodeText(node)
+			}
+		}
+		for _, cm := range d.Comments {
+			if !cm.IsDeleted {
+				th.Comments = append(th.Comments, comment{
+					ID: cm.ID, Author: cm.AuthorName, Text: cm.Text, Edited: cm.IsEdited, CreatedAt: cm.CreatedAt,
+				})
+			}
+		}
+		threads = append(threads, th)
+	}
+	page, next, err := pageRows(threads, cursor, pageRoom)
+	if err != nil {
+		return nil, err
+	}
+	c.touch(m.WorkspaceID, m.ID)
+	return fetchOut{
+		ID: m.ID, Title: m.Title, URL: t.itemURL("materials", m.ID), Kind: string(m.Kind), Text: compact(page),
+		Metadata: map[string]any{
+			"part": "comments", "threads": len(threads), "workspace_id": m.WorkspaceID, "workspace_name": m.WorkspaceName,
+		},
+		NextCursor: next,
+	}, nil
+}
+
+func (t *tools) fetchAnnotations(ctx context.Context, c *call, id, cursor string) (any, error) {
+	var file store.File
+	if err := t.get(ctx, c, pathOf("files", id), nil, &file); err != nil {
+		return nil, err
+	}
+	var list store.PDFAnnotationList
+	if err := t.get(ctx, c, pathOf("files", id, "annotations"), nil, &list); err != nil {
+		return nil, err
+	}
+	page, next, err := pageRows(list.Marks, cursor, pageRoom)
+	if err != nil {
+		return nil, err
+	}
+	c.touch(file.WorkspaceID, file.ID)
+	return fetchOut{
+		ID: file.ID, Title: file.Name, URL: t.itemURL("files", file.ID), Kind: string(file.Kind), Text: compact(page),
+		Metadata: map[string]any{
+			"part": "annotations", "marks": len(list.Marks), "shared": list.Shared, "workspace_id": file.WorkspaceID,
+		},
+		NextCursor: next,
+	}, nil
+}
+
+// findNode is the Plate node with this id, at any depth.
+func findNode(nodes []map[string]any, id string) map[string]any {
+	for _, node := range nodes {
+		if node["id"] == id {
+			return node
+		}
+		if found := findNode(children(node), id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func children(node map[string]any) []map[string]any {
+	raw, _ := node["children"].([]any)
+	out := make([]map[string]any, 0, len(raw))
+	for _, child := range raw {
+		if child, ok := child.(map[string]any); ok {
+			out = append(out, child)
+		}
+	}
+	return out
+}
+
+// nodeText is a Plate node's text leaves run together.
+func nodeText(node map[string]any) string {
+	if text, ok := node["text"].(string); ok {
+		return text
+	}
+	var b strings.Builder
+	for _, child := range children(node) {
+		b.WriteString(nodeText(child))
+	}
+	return b.String()
+}
+
+func compact(v any) string {
+	raw, _ := json.Marshal(v)
+	return string(raw)
+}

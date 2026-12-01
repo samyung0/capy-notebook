@@ -21,11 +21,15 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// tools are the Go tools: each runs the app's own routes as the caller.
+// tools are the Go tools, each running the app's own routes as the caller,
+// and the pipeline tools, which the retrieval service runs (pipeline.go).
 type tools struct {
 	app   http.Handler
 	store Store
 	links *linkSigner
+	pipe  Pipeline
+	// appURL is the app's origin, where an item's link opens it.
+	appURL string
 }
 
 // boundTool is a catalog tool with its handler, the scopes a call needs and
@@ -36,9 +40,9 @@ type boundTool struct {
 	add    func(*mcp.Server)
 }
 
-// handlers binds each Go tool's MCP name to its handler. A part 1b pipeline
-// tool (agenttools.MCPTool.Pipeline) goes to the retrieval service's
-// /tools/call instead and gets its binder there.
+// handlers binds each Go tool's MCP name to its handler, and fetch, whose
+// content read is the pipeline's but whose Plate JSON, comments and
+// annotations are the app's routes.
 func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server) {
 	return map[string]func(agenttools.MCPEntry) func(*mcp.Server){
 		"list_workspaces":    bind(t, t.listWorkspaces),
@@ -48,18 +52,27 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"list_chats":         bind(t, t.listChats),
 		"list_notifications": bind(t, t.listNotifications),
 		"get_account":        bind(t, t.getAccount),
+		"fetch": func(entry agenttools.MCPEntry) func(*mcp.Server) {
+			return bind(t, t.fetch(entry))(entry)
+		},
 	}
 }
 
 // catalog binds every MCP tool of the shared catalog (todo-mcp.md §1, D2) by
-// its MCP name. A read needs capy:read and anything else capy:write (D5); the
-// rate class is heavy, read or write (§7).
+// its MCP name: a Go tool to its handler, a pipeline tool to /tools/call
+// unless it has one. A read needs capy:read and anything else capy:write
+// (D5); the rate class is heavy, read or write (§7).
 func (t *tools) catalog() map[string]boundTool {
 	handlers := t.handlers()
 	out := map[string]boundTool{}
 	for _, entry := range agenttools.MCPTools() {
 		handler := handlers[entry.Name]
-		if entry.Pipeline || handler == nil {
+		if handler == nil && entry.Pipeline {
+			handler = func(entry agenttools.MCPEntry) func(*mcp.Server) {
+				return bind(t, t.pipelineTool(entry))(entry)
+			}
+		}
+		if handler == nil {
 			panic("mcpserver: no handler for MCP tool " + entry.Name)
 		}
 		tool := boundTool{scopes: []string{ScopeWrite}, class: ratelimit.MCPWrite, add: handler(entry)}
@@ -81,9 +94,14 @@ type call struct {
 	userID       string
 	connectionID string
 	clientID     string
-	tool         string
+	scopes       []string
+	// callID is minted per call (§4).
+	callID string
+	tool   string
 	// reads are the workspaces the call touched, for the read log (D21).
 	reads []store.MCPRead
+	// content is what the result shows after its JSON: images.
+	content []mcp.Content
 }
 
 // touch records that the call read workspaceID, naming itemID when it read
@@ -124,7 +142,7 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 		run := func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 			var zero Out
 			info := req.Extra.TokenInfo
-			c := &call{userID: info.UserID, tool: entry.Name}
+			c := &call{userID: info.UserID, scopes: info.Scopes, callID: newCallID(), tool: entry.Name}
 			c.connectionID, _ = info.Extra["connection_id"].(string)
 			c.clientID, _ = info.Extra["client_id"].(string)
 			start := time.Now()
@@ -144,6 +162,11 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			}
 			var limited *routeErr
 			switch {
+			case err == nil && len(c.content) > 0:
+				// The JSON first, as the SDK writes it alone, then the images.
+				raw, _ := json.Marshal(out)
+				report(ctx, c, start, outcomeSucceeded, nil)
+				return &mcp.CallToolResult{Content: append([]mcp.Content{&mcp.TextContent{Text: string(raw)}}, c.content...)}, out, nil
 			case err == nil:
 				report(ctx, c, start, outcomeSucceeded, nil)
 				return nil, out, nil

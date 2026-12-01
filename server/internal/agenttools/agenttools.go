@@ -977,7 +977,7 @@ func Definitions() []Definition {
 		}),
 		chatTool(Definition{
 			Name:      "search_files_content",
-			Scopes:    accountOnly,
+			Scopes:    []Scope{ScopeAccount, ScopeMCP},
 			Retention: RetainCitedPassages,
 			Description: "Search the content of the user's files, in their workspaces and outside " +
 				"them, for passages matching one focused query. Each passage names its file's " +
@@ -990,6 +990,7 @@ func Definitions() []Definition {
 			UsesEmbedding:      true,
 			Concurrency:        "search",
 			RequiredOperations: []Operation{OpSourceRead},
+			MCP:                mcpSearch(),
 		}),
 		chatTool(Definition{
 			Name:      "create_workspace",
@@ -1028,7 +1029,7 @@ func Definitions() []Definition {
 		}),
 		chatTool(Definition{
 			Name:      "read_document",
-			Scopes:    both,
+			Scopes:    []Scope{ScopeWorkspace, ScopeAccount, ScopeMCP},
 			Retention: RetainCitedPassages,
 			Description: "Read a source file or note in order from a chunk index: a passage's " +
 				"surrounding argument, or a short document end to end.",
@@ -1039,10 +1040,11 @@ func Definitions() []Definition {
 			}, "file_id"),
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpSourceRead},
+			MCP:                mcpFetch(),
 		}),
 		chatTool(Definition{
 			Name:      "capture_page",
-			Scopes:    both,
+			Scopes:    []Scope{ScopeWorkspace, ScopeAccount, ScopeMCP},
 			Retention: RetainNone,
 			Description: "Render a PDF page a shown passage cites, or a region of it, as an " +
 				"image you read directly. An uploaded image is page 1. Word, Excel and PowerPoint " +
@@ -1054,6 +1056,7 @@ func Definitions() []Definition {
 			}, "file_id", "page"),
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpSourceRead},
+			MCP:                mcpViewPages(),
 		}),
 		chatTool(Definition{
 			Name:      "search_library",
@@ -1390,7 +1393,7 @@ func Definitions() []Definition {
 		// of the request's prefix.
 		chatTool(Definition{
 			Name:      "inspect_office_document",
-			Scopes:    both,
+			Scopes:    []Scope{ScopeWorkspace, ScopeAccount, ScopeMCP},
 			Retention: RetainNone,
 			Description: filesText("Read a Word, Excel or PowerPoint file as editable targets, as the ",
 				"Read a Word, Excel or PowerPoint file, as the ") +
@@ -1422,6 +1425,7 @@ func Definitions() []Definition {
 			}, "file_id"),
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpSourceRead},
+			MCP:                mcpInspectOffice(),
 		}),
 		chatTool(Definition{
 			Name:      "edit_office_document",

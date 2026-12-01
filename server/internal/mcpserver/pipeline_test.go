@@ -1,0 +1,161 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	"github.com/samyung0/capy-notebook/server/internal/pipeline"
+	"github.com/samyung0/capy-notebook/server/internal/store"
+)
+
+// fakePipeline is the retrieval service: each /tools/call body it was sent,
+// answered with answer or err.
+type fakePipeline struct {
+	bodies []map[string]any
+	answer string
+	err    error
+}
+
+func (f *fakePipeline) PostRaw(_ context.Context, path string, body any) (json.RawMessage, error) {
+	if path != "/tools/call" {
+		return nil, &pipeline.Error{Path: path, Status: http.StatusNotFound}
+	}
+	raw, _ := json.Marshal(body)
+	var sent map[string]any
+	_ = json.Unmarshal(raw, &sent)
+	f.bodies = append(f.bodies, sent)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return json.RawMessage(f.answer), nil
+}
+
+func pipelineSession(t *testing.T, st *fakeStore, pipe *fakePipeline) *mcp.ClientSession {
+	t.Helper()
+	k := newTestKeys(t)
+	srv := httptest.NewServer(New(Options{
+		Config: testConfig, Store: st, App: testApp(), fetch: k.fetch, Pipeline: pipe, AppURL: "https://app.example",
+	}))
+	t.Cleanup(srv.Close)
+	return connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
+}
+
+func callTool(t *testing.T, session *mcp.ClientSession, name string, args map[string]any) *mcp.CallToolResult {
+	t.Helper()
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func resultText(res *mcp.CallToolResult) string {
+	return res.Content[0].(*mcp.TextContent).Text
+}
+
+// §1, §5 rows 3–6: a pipeline tool is one POST /tools/call naming the actor
+// (the token's user and connection, a fresh call id), the account scope, the
+// operations capy:read grants and the arguments; its reads land in the read
+// log and its images follow the JSON. A search runs on a session opened for
+// it and closed after (D10).
+func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	pipe := &fakePipeline{answer: `{"result":{"results":[{"id":"f_1","title":"Cells"}]},"images":[],` +
+		`"reads":[{"workspaceId":"ws_1","itemId":""}]}`}
+	session := pipelineSession(t, st, pipe)
+
+	res := callTool(t, session, "search", map[string]any{"query": "cells"})
+	if res.IsError || resultText(res) != `{"results":[{"id":"f_1","title":"Cells"}]}` {
+		t.Fatalf("search = %+v", res)
+	}
+	sent := pipe.bodies[0]
+	actor, _ := sent["actor"].(map[string]any)
+	callID, _ := actor["callId"].(string)
+	if actor["userId"] != "user_mcp" || actor["connectionId"] != "conn_1" || !strings.HasPrefix(callID, "mcall_") {
+		t.Fatalf("actor = %+v", actor)
+	}
+	want := map[string]any{
+		"actor":           actor,
+		"scope":           map[string]any{"workspaces": []any{map[string]any{"id": "ws_1", "name": "Biology", "canEdit": true}}},
+		"operations":      []any{"source.read", "material.read"},
+		"tool":            "search",
+		"args":            map[string]any{"query": "cells"},
+		"contractVersion": float64(agenttools.ContractVersion),
+		"appUrl":          "https://app.example",
+		"spendSessionId":  "cr_1",
+	}
+	if !reflect.DeepEqual(sent, want) {
+		t.Fatalf("sent %+v\nwant %+v", sent, want)
+	}
+	if !reflect.DeepEqual(st.sessions, []string{"cr_1"}) || !reflect.DeepEqual(st.settled, []string{"cr_1"}) {
+		t.Fatalf("sessions %v, settled %v", st.sessions, st.settled)
+	}
+	if want := []loggedRead{{"search", store.MCPRead{WorkspaceID: "ws_1"}}}; !reflect.DeepEqual(st.reads, want) {
+		t.Fatalf("read log %+v", st.reads)
+	}
+
+	// view_pages: the JSON, then each page as an image; no session.
+	jpeg := []byte("\xff\xd8jpeg")
+	pipe.answer = `{"result":{"id":"f_1","pages":[{"page":2}]},"images":[{"data":"` +
+		base64.StdEncoding.EncodeToString(jpeg) + `","mimeType":"image/jpeg"}],` +
+		`"reads":[{"workspaceId":"ws_1","itemId":"f_1"}]}`
+	res = callTool(t, session, "view_pages", map[string]any{"file_id": "f_1", "pages": []any{2}})
+	if res.IsError || len(res.Content) != 2 || resultText(res) != `{"id":"f_1","pages":[{"page":2}]}` {
+		t.Fatalf("view_pages = %+v", res)
+	}
+	image, ok := res.Content[1].(*mcp.ImageContent)
+	if !ok || string(image.Data) != string(jpeg) || image.MIMEType != "image/jpeg" || res.StructuredContent == nil {
+		t.Fatalf("view_pages content = %+v", res.Content)
+	}
+	if pipe.bodies[1]["spendSessionId"] != nil || len(st.sessions) != 1 {
+		t.Fatalf("view_pages opened a session: %+v", pipe.bodies[1])
+	}
+	if got := st.reads[len(st.reads)-1]; got != (loggedRead{"view_pages", store.MCPRead{WorkspaceID: "ws_1", ItemID: "f_1"}}) {
+		t.Fatalf("read log %+v", st.reads)
+	}
+}
+
+// The service's refusals reach the agent as refusals; a busy model is
+// rate_limited with its wait; a user out of credits is refused before the
+// service is called (D10).
+func TestPipelineRefusals(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	pipe := &fakePipeline{}
+	session := pipelineSession(t, st, pipe)
+	fetch := map[string]any{"id": "m_1"}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&pipeline.Error{Status: http.StatusNotFound, Body: []byte(`{"code":"unavailable_target","message":"not found or not allowed"}`)},
+			"not found or not allowed"},
+		{&pipeline.Error{Status: http.StatusUnprocessableEntity, Body: []byte(`{"code":"invalid_input","message":"The cursor is past the note's end."}`)},
+			"The cursor is past the note's end."},
+		{&pipeline.Error{Status: http.StatusServiceUnavailable, Body: []byte(`{"code":"provider_busy","message":"busy","retryAfterSeconds":7}`)},
+			`{"code":"rate_limited","retry_after_seconds":7}`},
+	} {
+		pipe.err = tc.err
+		res := callTool(t, session, "fetch", fetch)
+		if !res.IsError || resultText(res) != tc.want {
+			t.Errorf("%v: %+v, want %q", tc.err, res.Content, tc.want)
+		}
+	}
+	calls := len(pipe.bodies)
+	st.sessionErr = &store.CreditsExhaustedError{UserID: "user_mcp"}
+	res := callTool(t, session, "search", map[string]any{"query": "cells"})
+	if !res.IsError || !strings.Contains(resultText(res), "AI credits are used up") || len(pipe.bodies) != calls {
+		t.Fatalf("search at zero credits = %+v", res.Content)
+	}
+	if len(st.reads) != 0 {
+		t.Fatalf("a refused call logged reads: %+v", st.reads)
+	}
+}

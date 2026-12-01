@@ -29,7 +29,9 @@ type MCPTool struct {
 	// inspect_office_document, create_upload_link and retry_processing.
 	Heavy bool `json:"heavy,omitempty"`
 	// Pipeline: the call runs in the retrieval service through /tools/call;
-	// otherwise it is a Go tool in internal/mcpserver.
+	// otherwise it is a Go tool in internal/mcpserver. fetch is both: its
+	// content read is the pipeline's, its Plate JSON, comments and
+	// annotations are the app's routes.
 	Pipeline bool `json:"pipeline,omitempty"`
 }
 
@@ -47,6 +49,8 @@ type MCPEntry struct {
 	Idempotent  bool
 	Heavy       bool
 	Pipeline    bool
+	// UsesEmbedding: the call embeds its query, charged to the user (D10).
+	UsesEmbedding bool
 }
 
 // Catalog is every definition: the chat's (Definitions) and the MCP-only ones.
@@ -65,7 +69,7 @@ func MCPTools() []MCPEntry {
 		entry := MCPEntry{
 			Definition: def.Name, Name: def.Name, Title: m.Title, Description: def.Description,
 			InputSchema: def.InputSchema, ReadOnly: m.ReadOnly, Destructive: m.Destructive,
-			Idempotent: m.Idempotent, Heavy: m.Heavy, Pipeline: m.Pipeline,
+			Idempotent: m.Idempotent, Heavy: m.Heavy, Pipeline: m.Pipeline, UsesEmbedding: def.UsesEmbedding,
 		}
 		if m.Name != "" {
 			entry.Name = m.Name
@@ -157,6 +161,88 @@ func mcpListFiles() *MCPTool {
 		"cursor":  cursor("next_cursor from the previous page of the same list."),
 		"trashed": boolean("List the trash instead."),
 	})
+	return &m
+}
+
+func enum(desc string, values ...string) map[string]any {
+	return map[string]any{"type": "string", "enum": values, "description": desc}
+}
+
+// The pipeline tools (§5 rows 3–6) run in the retrieval service.
+
+func mcpSearch() *MCPTool {
+	m := readOnly("Search content")
+	m.Name, m.Pipeline = "search", true
+	m.Description = "Search the text of the user's files and notes, in every workspace they belong to " +
+		"and outside workspaces, for passages matching one focused query; meaning and exact words " +
+		"both count. Each result is a passage with its item's id, title and link, its workspace and " +
+		"topic, and its pages; has_unindexed_edits says the item changed since it was indexed, so " +
+		"the passage may be out of date and fetch reads the item as it is now. file_ids limits the " +
+		"search to those items. Quizzes and flashcard sets are not searched: list_files finds them " +
+		"by name. Each search spends a little of the user's AI credits."
+	m.InputSchema = obj(map[string]any{
+		"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 2000,
+			"description": "One focused question or phrase."},
+		"file_ids": idList("Only these files and notes (ids from list_files or earlier results), at "+
+			"most 100.", 1, 100),
+	}, "query")
+	return &m
+}
+
+func mcpFetch() *MCPTool {
+	m := readOnly("Read an item")
+	m.Name, m.Pipeline = "fetch", true
+	m.Description = "Read one item by id, a page at a time: next_cursor, when present, reads on. " +
+		"A file: its text as indexed, passage by passage with page numbers (view_pages shows a PDF's " +
+		"or image's pages as images; inspect_office_document reads Word, Excel and PowerPoint " +
+		"structure). A note, as it is now: its blocks as [id] (type) text, the ids an edit names, " +
+		"showing plain text, math as $tex$ and diagrams as Mermaid source; format plate returns its " +
+		"Plate JSON nodes instead. A quiz or flashcard set, as it is now: its questions or cards as " +
+		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
+		"edit it. part comments: a note's comment threads, each with the block it is anchored to, " +
+		"for the note's owner and editors only. part annotations: the user's own marks on a PDF. " +
+		"The content is in text, with JSON where the item is data."
+	m.InputSchema = obj(map[string]any{
+		"id": str("A file, note, quiz or flashcard set id, from list_files or search."),
+		"format": enum("How a note's content reads: blocks (the default) or plate (its Plate JSON). "+
+			"Content only.", "blocks", "plate"),
+		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
+			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
+		"cursor": cursor("next_cursor from the previous page of the same read."),
+	}, "id")
+	return &m
+}
+
+func mcpViewPages() *MCPTool {
+	m := readOnly("View pages")
+	m.Name, m.Pipeline, m.Heavy = "view_pages", true, true
+	m.Description = "Show up to 4 pages of a PDF, or an uploaded image as page 1, as images to read " +
+		"directly: figures, tables, formulas, handwriting, layout. Any page of a file the user can " +
+		"open. Word, Excel and PowerPoint files have no pages here: inspect_office_document reads " +
+		"them, pictures included."
+	m.InputSchema = obj(map[string]any{
+		"file_id": str("A PDF or image file id, from list_files or search."),
+		"pages": map[string]any{
+			"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
+			"items":       map[string]any{"type": "integer", "minimum": 1},
+			"description": "Page numbers, from 1; an image has page 1 only.",
+		},
+	}, "file_id", "pages")
+	return &m
+}
+
+// mcpInspectOffice keeps the chat's input schema.
+func mcpInspectOffice() *MCPTool {
+	m := readOnly("Inspect an Office file")
+	m.Pipeline, m.Heavy = true, true
+	m.Description = "Read a Word, Excel or PowerPoint file's structure. XLSX: without range, its " +
+		"sheets (id, name, used range); with sheet and range, each cell's input and shown value, at " +
+		"most 2,000 cells a read. DOCX: count paragraphs from start with their ids, styles, lists " +
+		"and table cells, then the headers', footers' and notes'. PPTX: without slide, count slides " +
+		"from start with their layouts and first shapes; with slide, that slide's shapes and " +
+		"paragraphs and its speaker notes. Reads also list pictures, charts, equations and drawn " +
+		"shapes; with ids copied from a read, pictures come back as images and charts with every " +
+		"point. A read over 16,000 tokens is refused: ask for a smaller range or count."
 	return &m
 }
 

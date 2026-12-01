@@ -22,6 +22,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
+	"github.com/samyung0/capy-notebook/server/internal/pipeline"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 	"github.com/samyung0/capy-notebook/server/internal/testdb"
@@ -44,6 +45,8 @@ type mcpGateway struct {
 	key   *rsa.PrivateKey
 	kid   string
 	user  string
+	// pipe is the retrieval service's client, which edit may set.
+	pipe *pipeline.Client
 }
 
 func newMCPGateway(t *testing.T) *mcpGateway {
@@ -123,7 +126,7 @@ func newMCPGatewayConfig(t *testing.T, edit func(*mcpGateway, *Config)) *mcpGate
 	if edit != nil {
 		edit(g, &cfg)
 	}
-	g.h = New(g.st, g.blobs, nil, rdb, "docling", cfg)
+	g.h = New(g.st, g.blobs, g.pipe, rdb, "docling", cfg)
 	return g
 }
 

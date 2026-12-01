@@ -359,8 +359,12 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	// but tracing, logging, recovery and Sentry (todo-mcp.md §1).
 	var mcpHandler http.Handler
 	if cfg.MCP.Enabled() {
+		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL}
+		if pipe != nil {
+			opts.Pipeline = pipe
+		}
 		mcpHandler = chi.Chain(obs.Middleware, obs.AccessLog, recoverer, obs.SentryMiddleware).
-			Handler(mcpserver.New(mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter}))
+			Handler(mcpserver.New(opts))
 	}
 	return mcpserver.Gate(cfg.MCP, mcpHandler, r)
 }

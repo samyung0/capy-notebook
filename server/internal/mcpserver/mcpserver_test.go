@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -91,11 +92,15 @@ func (k *testKeys) mcpToken(t *testing.T, edit map[string]any) string {
 
 // fakeStore is the account and connection state: accounts maps a user to its
 // lock code ("" for a live account); connErr is AdmitMCPConnection's and
-// MCPConnectionUser's answer; reads collects the read log.
+// MCPConnectionUser's answer; reads collects the read log; sessionErr is
+// BeginMCPSession's answer, and sessions the sessions begun and settled.
 type fakeStore struct {
-	accounts map[string]string
-	connErr  error
-	reads    []loggedRead
+	accounts   map[string]string
+	connErr    error
+	reads      []loggedRead
+	sessionErr error
+	sessions   []string
+	settled    []string
 }
 
 type loggedRead struct {
@@ -120,6 +125,24 @@ func (f *fakeStore) MCPConnectionUser(_ context.Context, connectionID string) (s
 		return "", store.ErrNotFound
 	}
 	return "user_mcp", f.connErr
+}
+
+func (f *fakeStore) AccountScope(context.Context, string) ([]store.ScopeWorkspace, error) {
+	return []store.ScopeWorkspace{{ID: "ws_1", Name: "Biology", CanEdit: true}}, nil
+}
+
+func (f *fakeStore) BeginMCPSession(context.Context, string) (string, error) {
+	if f.sessionErr != nil {
+		return "", f.sessionErr
+	}
+	id := fmt.Sprintf("cr_%d", len(f.sessions)+1)
+	f.sessions = append(f.sessions, id)
+	return id, nil
+}
+
+func (f *fakeStore) SettleCredits(_ context.Context, id string) error {
+	f.settled = append(f.settled, id)
+	return nil
 }
 
 func (f *fakeStore) RecordMCPReads(_ context.Context, _, _, tool string, reads []store.MCPRead) error {
@@ -530,7 +553,8 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 }
 
 // D2: each Go tool's input struct takes exactly the properties its catalog
-// schema names, so no argument the schema admits is dropped on decode.
+// schema names, so no argument the schema admits is dropped on decode. The
+// pipeline tools pass their arguments on whole.
 func TestToolInputsMatchTheirSchemas(t *testing.T) {
 	inputs := map[string]reflect.Type{
 		"list_workspaces":    reflect.TypeFor[listWorkspacesIn](),
@@ -541,7 +565,12 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"list_notifications": reflect.TypeFor[listNotificationsIn](),
 		"get_account":        reflect.TypeFor[getAccountIn](),
 	}
-	entries := agenttools.MCPTools()
+	var entries []agenttools.MCPEntry
+	for _, entry := range agenttools.MCPTools() {
+		if !entry.Pipeline {
+			entries = append(entries, entry)
+		}
+	}
 	if len(entries) != len(inputs) {
 		t.Fatalf("%d catalog tools, %d inputs here", len(entries), len(inputs))
 	}

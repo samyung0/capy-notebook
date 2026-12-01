@@ -36,6 +36,13 @@ type Store interface {
 	MCPConnectionUser(ctx context.Context, connectionID string) (string, error)
 	// RecordMCPReads writes the workspace read log (D21).
 	RecordMCPReads(ctx context.Context, userID, connectionID, tool string, reads []store.MCPRead) error
+	// AccountScope is the workspaces a pipeline tool reaches, as account
+	// chat's (§1).
+	AccountScope(ctx context.Context, userID string) ([]store.ScopeWorkspace, error)
+	// BeginMCPSession and SettleCredits open and close a search's session
+	// (§7, D10).
+	BeginMCPSession(ctx context.Context, userID string) (string, error)
+	SettleCredits(ctx context.Context, sessionID string) error
 }
 
 // Options builds the MCP handler.
@@ -44,6 +51,11 @@ type Options struct {
 	Store  Store
 	// App is the app router tools send their requests through.
 	App http.Handler
+	// Pipeline runs the pipeline tools; nil fails them, as chat fails
+	// without it.
+	Pipeline Pipeline
+	// AppURL is the app's origin (APP_URL), where an item's link opens it.
+	AppURL string
 	// Limiter charges each MCP message to the user's general allowance and
 	// each tool call to its mcp class; nil counts nothing.
 	Limiter *ratelimit.Limiter
@@ -73,7 +85,7 @@ func New(opts Options) http.Handler {
 	tokens := newVerifier(opts.Config, fetch)
 	tokens.now = now
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
-	t := &tools{app: opts.App, store: opts.Store, links: links}
+	t := &tools{app: opts.App, store: opts.Store, links: links, pipe: opts.Pipeline, appURL: opts.AppURL}
 	catalog := t.catalog()
 	// tools/list follows the granted scopes (§2): one server per scope set.
 	servers := map[[2]bool]*mcp.Server{}

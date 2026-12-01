@@ -22,6 +22,7 @@ func TestMCPCatalog(t *testing.T) {
 		}
 	}
 	mcpNames := map[string]bool{}
+	byName := map[string]MCPEntry{}
 	for _, tool := range MCPTools() {
 		if mcpNames[tool.Name] {
 			t.Errorf("duplicate MCP tool %q", tool.Name)
@@ -40,11 +41,22 @@ func TestMCPCatalog(t *testing.T) {
 			t.Errorf("%s: input schema is not an object", tool.Name)
 		}
 		assertClosed(t, tool.Name, tool.InputSchema)
+		byName[tool.Name] = tool
 	}
 	for _, name := range []string{"list_workspaces", "list_files", "download_file", "browse_bank",
-		"list_chats", "list_notifications", "get_account"} {
+		"list_chats", "list_notifications", "get_account", "search", "fetch", "view_pages",
+		"inspect_office_document"} {
 		if !mcpNames[name] {
 			t.Errorf("no MCP tool %s", name)
+		}
+	}
+	// §5 rows 3–6 run in the retrieval service; 5 and 6 are heavy (§7) and
+	// search alone embeds (D10).
+	for name, heavy := range map[string]bool{"search": false, "fetch": false, "view_pages": true,
+		"inspect_office_document": true} {
+		tool := byName[name]
+		if !tool.Pipeline || tool.Heavy != heavy || tool.UsesEmbedding != (name == "search") {
+			t.Errorf("%s = %+v", name, tool)
 		}
 	}
 }
@@ -75,5 +87,14 @@ func TestExportKeepsTheChatDefinitions(t *testing.T) {
 	mcp, _ := def["mcp"].(map[string]any)
 	if mcp["name"] != "list_files" || def["name"] != "list_sources" {
 		t.Fatalf("list_sources = %s", raw)
+	}
+	// The pipeline tools ride on their chat definitions, which the retrieval
+	// service finds by MCP name.
+	for chat, name := range map[string]string{"search_files_content": "search", "read_document": "fetch",
+		"capture_page": "view_pages", "inspect_office_document": ""} {
+		block := Lookup(chat).MCP
+		if block == nil || block.Name != name || !block.Pipeline {
+			t.Errorf("%s's MCP block = %+v", chat, block)
+		}
 	}
 }

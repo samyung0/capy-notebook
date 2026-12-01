@@ -123,6 +123,34 @@ func (f *mcpFixture) makeNote(t *testing.T, title string, topicID *string) store
 	return note
 }
 
+// frozenEditor adds an editor whose account is frozen: a lapsed Pro period
+// 20 days gone, over the Free limit.
+func (f *mcpFixture) frozenEditor(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	frozen := f.user + "_frozen"
+	f.addUser(t, frozen)
+	f.member(t, frozen, "editor")
+	limits, err := f.st.PlanLimits(store.PlanFree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO user_subscriptions
+			(stripe_subscription_id, user_id, status, plan_tier, current_period_end, stripe_event_created)
+		VALUES ('sub_'||$1, $1, 'canceled', 'pro', now() - interval '20 days', extract(epoch FROM now() - interval '20 days')::bigint);
+		`, frozen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO user_storage (user_id, used_bytes) VALUES ($1, $2)`,
+		frozen, limits.StorageBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := f.st.AccountAccess(ctx, frozen); err != nil || status.State != store.AccountOverQuotaFrozen {
+		t.Fatalf("frozen setup: %+v %v", status, err)
+	}
+	return frozen
+}
+
 // session connects an in-process go-sdk client as user, with capy:read.
 func (f *mcpFixture) session(t *testing.T, user string) *mcp.ClientSession {
 	t.Helper()
@@ -532,33 +560,14 @@ func TestMCPDownloadLinksResolveOnFetch(t *testing.T) {
 // §9's matrix for the Go tools: owners and editors list and download hidden
 // files, viewers neither list nor download them, strangers reach nothing, a
 // frozen account keeps reading, and a suspended one is refused at the door
-// and on its download links. (Quiz keys come with fetch in part 1b.)
+// and on its download links. The pipeline tools' matrix is in
+// mcp_pipeline_test.go.
 func TestMCPAuthorizationMatrix(t *testing.T) {
 	f := newMCPFixture(t, nil)
 	ctx := context.Background()
-	frozen, suspended := f.user+"_frozen", f.user+"_suspended"
-	f.addUser(t, frozen)
+	frozen, suspended := f.frozenEditor(t), f.user+"_suspended"
 	f.addUser(t, suspended)
-	f.member(t, frozen, "editor")
 	f.member(t, suspended, "viewer")
-	// Frozen: a lapsed Pro period 20 days gone, over the Free limit.
-	limits, err := f.st.PlanLimits(store.PlanFree)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO user_subscriptions
-			(stripe_subscription_id, user_id, status, plan_tier, current_period_end, stripe_event_created)
-		VALUES ('sub_'||$1, $1, 'canceled', 'pro', now() - interval '20 days', extract(epoch FROM now() - interval '20 days')::bigint);
-		`, frozen); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO user_storage (user_id, used_bytes) VALUES ($1, $2)`,
-		frozen, limits.StorageBytes+1); err != nil {
-		t.Fatal(err)
-	}
-	if status, err := f.st.AccountAccess(ctx, frozen); err != nil || status.State != store.AccountOverQuotaFrozen {
-		t.Fatalf("frozen setup: %+v %v", status, err)
-	}
 
 	all := sorted(f.shown.ID, f.hidden.ID, f.note.ID)
 	for _, tc := range []struct {
