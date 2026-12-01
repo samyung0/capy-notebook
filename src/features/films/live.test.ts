@@ -574,6 +574,51 @@ describe('live film objects', () => {
     expect((build.path([2])?.subpaths.length ?? 0) / 4).toBe(4);
     expect(build.path([2])).toBe(build.path([2.000_000_1]));
   });
+
+  it("walks an L-system's turtle: a subpath per run of steps, [ ] branching", () => {
+    const tree: LiveObject = {
+      angle: 90,
+      axiom: 'F',
+      depth: ['floor', 'a'],
+      heading: 0,
+      kind: 'lsystem',
+      map: [1, 0, 0, 0, 1, 0],
+      max_depth: 2,
+      object: 1,
+      rules: { F: 'F[+F]F' },
+      start: [0, 0],
+      step: 1,
+    };
+    // depth 1, "F[+F]F": along x, up from (1, 0) in the same run; ] goes
+    // back to (1, 0) and starts another
+    const one = path(tree, [1]);
+    expect([...one.subpaths]).toEqual([0, 2, 0, 0, 2, 3, 0, 0]);
+    expect(control(one, 1, 3)).toEqual([1, 1, 0]);
+    expect(control(one, 2, 0)).toEqual([1, 0, 0]);
+    // depth 2 draws 9 steps; a past max_depth stays at 2
+    expect(path(tree, [2]).points.length / 12).toBe(9);
+    expect(path(tree, [3]).points.length / 12).toBe(9);
+  });
+
+  it("plays an IFS's chaos game with mulberry32, as the exporter does", () => {
+    const ifs: LiveObject = {
+      kind: 'ifs',
+      map: [1, 0, 0, 0, 1, 0],
+      maps: [
+        [0.5, 0, 0, 0.5, 0, 0],
+        [0.5, 0, 0, 0.5, 'a', 0],
+      ],
+      object: 1,
+      points: 2,
+      seed: 1,
+      skip: 0,
+      weights: [1, 3],
+    };
+    const build = liveBuilder(ifs, [A]);
+    if (build.kind !== 'cloud') throw new Error('not a cloud');
+    // mulberry32(1) gives 0.627 (the second map), then 0.0027 (the first)
+    expect([...(build.cloud([0.5]) ?? [])]).toEqual([0.5, 0, 0, 0.25, 0, 0]);
+  });
 });
 
 function fieldOf(uv: [Tree, Tree]): LiveObject {

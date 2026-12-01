@@ -446,7 +446,12 @@ export class DrawnPlayer implements FilmControl {
       }
       if (build.kind === 'mesh')
         this.drawn(object, this.liveMesh(object, build.mesh(values)));
-      else this.livePath(object, build, values, style);
+      else if (build.kind === 'cloud') {
+        const cloud = build.cloud(values);
+        if (!cloud) continue;
+        this.player.livePoints(object.object, object.part ?? 0, cloud);
+        this.drawn(object, null);
+      } else this.livePath(object, build, values, style);
     }
     this.moving.clear();
     this.after();

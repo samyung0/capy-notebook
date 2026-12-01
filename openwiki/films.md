@@ -15,7 +15,7 @@ exporter is queued in `todo-queue.md`.
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
-| Engine | `public/vendor/manimgx/0.1.1-capy.6/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
+| Engine | `public/vendor/manimgx/0.1.1-capy.8/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/players` (on `capy/interactive`): 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `livePoints`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
 
 ## In notes and on the canvas
 
@@ -173,7 +173,8 @@ Its addendum (2026-11-30, additive: every v1 film reads the same) adds an
 implicit curve, a vector field, streamlines, a surface z = f(x, y) and a
 parametric surface; addendum 2 (2026-11-30, additive too; Epo: "do the
 general version") adds styles from the sliders, the number kind and a press
-that goes through what can't be held (below).
+that goes through what can't be held; addendum 3 (2026-12-01, additive) adds
+designs: an L-system and an IFS (below).
 
 - **`sliders`**, at most 8: `name` (`^[a-z][a-z0-9_]{0,15}$`, not `x`, `y`,
   `t`, `pi`, `e` or a function), `label` (at most 40 characters), `min` <
@@ -226,6 +227,22 @@ that goes through what can't be held (below).
   and 64 subpaths). Glyphs count apart from the 32 KiB, at most 64 KiB
   together. These caps await Epo's sign-off too; the exporter's FORMAT.md
   addendum 2 has every rule.
+- **Addendum 3, designs.** `kind: "lsystem"`: an `axiom` and up to 16
+  `rules` (a letter each; letters and the turtle's `+ - [ ] |`, at most 64,
+  brackets closed in order), `depth` in the sliders (floored, kept to
+  0–`max_depth`, at most 12), and `angle` (degrees), `step`, `heading` and
+  `start` [x, y] in the sliders and `d`, the depth drawn (no slider named
+  `d` there). F and G draw a step, f and g move one, + and − turn by the
+  angle, | turns round, [ and ] keep and take back the turtle's place and
+  heading. No depth up to `max_depth` may grow past 200,000 letters or
+  20,000 drawn steps: the server counts them with each letter's rule (the
+  counts' matrix, never expanding), so a design that explodes is refused
+  at upload. `kind: "ifs"`: 1–8 `maps` (six trees [a, b, c, d, e, f] in the
+  sliders: (x, y) → (ax + by + e, cx + dy + f)), a weight tree per map,
+  `points` (1–100,000), `skip` (0–1,000) and a `seed`: the chaos game from
+  (0, 0), each map picked with mulberry32's next number, so the page draws
+  the very points the exporter's `designs.IFS` made. These caps await Epo's
+  sign-off; the exporter's `FORMAT.md` (now in its repository) has every rule.
 - **Trees** are a number, a name (the kind's own variable, a slider, `pi`,
   `e`) or `[op, ...args]`: `+` and `*` take two or more, `-`, `/`, `^` two,
   `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
@@ -254,6 +271,19 @@ no value (not finite); an area closes each run along y = 0; a rectangle is
 four straight cubics. Null is no value (a point or `n` not finite), where
 the page keeps what it drew. A 2,000-sample graph builds in about 0.1 ms on
 the Mac (10,000 samples 0.5 ms), allocating only the two arrays it returns.
+
+Designs build on the page too (`lsystemBuilder`, `ifsBuilder`). An
+L-system's string is made once per depth and kept; each input walks it with
+the turtle, a straight cubic a step, a subpath each run of steps without a
+move or `]` between them, a step past FAR left out (`livePath`). An IFS's
+points go to the engine's `livePoints`, which writes a point cloud's
+vertices in place while their count stays and keeps the record's colour and
+point size. Measured on the Mac (Node, p50 / p95 of 200 builds): a tree of
+4,096 steps 0.26 / 0.74 ms, a Koch curve of 15,625 steps 0.81 / 1.02 ms,
+30,000 IFS points 0.25 / 0.28 ms, 100,000 1.24 / 1.33 ms. Dragging each
+slider of "Live designs" (input every 8 ms for 3 s, Chrome with WebGPU, at
+1,400 and 360 px wide) held 60 frames a second, a frame's gap at most
+16.8 ms but for one 33 ms frame.
 
 The addendum's kinds, as the format has them (the exporter's FORMAT.md
 addendum, shared by all three): an implicit curve is traced by the graph
@@ -350,7 +380,10 @@ it is live); and "Live styles.cmv" (Epo 2026-11-30), "Style trees" (a
 graph's colour along a gradient and its width, an area's opacity, a ring's
 width and fill, a dot's colour from three trees, and a number showing the
 area's signed size) and "Field colours" (a field coloured by its vectors'
-lengths as it turns). Their scenes are in `bench/manim/fixtures/live/`.
+lengths as it turns); and "Live designs.cmv" (addendum 3), "Branching tree"
+(an L-system's angle and depth), "Koch snowflake" (grown to depth 5, its
+angle bent) and "Barnsley fern" (an IFS of 30,000 points, its fronds bent).
+Their scenes are in `bench/manim/fixtures/live/`.
 
 ## The take writer
 

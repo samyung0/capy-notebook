@@ -380,6 +380,8 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 		}
 	case "number":
 		err = checkNumber(o, sliders)
+	case "lsystem", "ifs":
+		err = checkDesign(o, sliders, tree)
 	default:
 		return nil, fmt.Errorf("has a kind this player does not draw")
 	}
