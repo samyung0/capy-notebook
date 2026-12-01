@@ -25,6 +25,12 @@ describe('fractals', () => {
     );
   });
 
+  it('keeps a number past f32 to the largest f32, a literal WGSL takes', () => {
+    expect(wgslTree(['*', 'x', -1e39], sliders).lets).toBe(
+      'let k0: f32 = -3.4028234663852886e+38;'
+    );
+  });
+
   it("gives a julia's window then its c, and bakes its colours into the shader", () => {
     const julia = {
       box: [-3.2, 3.2, -1.8, 1.8],

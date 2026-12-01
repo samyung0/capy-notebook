@@ -108,8 +108,7 @@ Epo 2026-11-28 (option D of `artifacts/2026-11-27-film-controls-mocks.html`,
 like a course player such as iSpring's). `FilmPlayer` draws the same controls
 under a drawn film and a video film (`control.ts` makes both a
 `FilmControl`): a thin progress line with a knob, then play, speed and ⋮
-on the left, and full screen at the far right, the bar's one dark button
-(Epo 2026-12-01). A film with sections (two or more) plays as slides:
+on the left, and full screen at the far right (Epo 2026-12-01). A film with sections (two or more) plays as slides:
 the line covers the current slide, the film stops at each slide's end with
 Next ringed (a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's
@@ -328,7 +327,8 @@ Fractals are drawn by the page, not the engine (`fractal.ts`). Capy writes
 the kernel's WGSL itself from the checked fields (`fractalShader`; authors
 never ship shaders): the colours and constants are baked in, a field's
 tree becomes an f32 expression (`wgslTree`, its numbers `let`s so WGSL
-never refuses a constant that overflows), and the window and a Julia's c,
+never refuses a constant expression that overflows, each kept to f32's range
+since WGSL refuses a literal past it), and the window and a Julia's c,
 a Newton polynomial's coefficients or a field's sliders are evaluated each
 move (`fractalBuilder`) into a uniform buffer. `FractalLayer` puts an
 opaque WebGPU canvas over the box (its corners through `toCanvas`, again

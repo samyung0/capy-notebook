@@ -212,7 +212,8 @@ export function FilmPlayer({
     }
     if (control.playing) control.pause();
     stopAt.current = null;
-    control.time = c.end - 0.001;
+    // inside it even when it has no length (a section with no frames after)
+    control.time = Math.max(c.start, c.end - 0.001);
     refresh();
   };
   const toggle = () => {

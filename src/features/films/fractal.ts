@@ -49,9 +49,13 @@ const CONSTANT: Record<string, number> = { e: Math.E, pi: Math.PI };
 
 const FLOAT = /[.e]/;
 
-/** WGSL's spelling of a finite number (always a float literal). */
+/** The largest finite f32: WGSL refuses a literal past it. */
+const F32_MAX = 3.402_823_466_385_288_6e38;
+
+/** WGSL's spelling of a finite number (always a float literal), kept to
+ * f32's range: the kernel runs in f32, where that is the nearest value. */
 function literal(v: number) {
-  const s = String(v);
+  const s = String(Math.min(F32_MAX, Math.max(-F32_MAX, v)));
   return FLOAT.test(s) ? s : `${s}.0`;
 }
 
@@ -151,7 +155,9 @@ function kernelBody(object: Fractal, sliders: readonly Slider[]) {
   let y = p.y;
   ${lets}
   let v = ${expression};
-  if (!(abs(v) <= 3.4e38)) { return INSIDE; }
+  // not finite (all exponent bits set): read from the bits, which no
+  // compiler may assume away as it may a NaN comparison
+  if ((bitcast<u32>(v) & 0x7f800000u) == 0x7f800000u) { return INSIDE; }
   return linear((v - ${literal(lo)}) / ${literal(hi - lo)});`;
     }
   }
