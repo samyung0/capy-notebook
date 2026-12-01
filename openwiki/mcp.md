@@ -5,10 +5,11 @@ Claude Code, Cursor and similar clients, which then act as that user with that
 user's permissions. The plan, its decisions (D1–D26) and the phases are in
 `todo-mcp.md`, and the decisions are recorded in `human/mcp.md`; this page
 describes what is built. Status: phase 0 (the endpoint, authorization and
-connections) and phase 1 part 1a (the shared catalog, the seven Go read tools,
-download links, the `mcp` rate classes, the workspace read log and the call
-telemetry). Part 1b (the retrieval service's `/tools/call` and the pipeline
-tools) is next.
+connections) and phase 1: part 1a (the shared catalog, the seven Go read
+tools, download links, the `mcp` rate classes, the workspace read log and the
+call telemetry) and part 1b (the retrieval service's `/tools/call` and the
+four pipeline reads: `search`, `fetch`, `view_pages` and
+`inspect_office_document`). Phase 2 (writes) is next.
 
 The in-app chat agent is separate and unchanged: nothing here changes what it
 is sent (D17).
@@ -26,7 +27,9 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
                → account → connection → user:base → tool scope → mcp class → go-sdk (stateless)
     GET /dl/{token}: signature and expiry → connection → account → 302 to a fresh presigned URL
     GET /.well-known/oauth-protected-resource[/mcp]: RFC 9728 metadata
-  tool → in-process request through the app router as the user
+  Go tool → in-process request through the app router as the user
+  pipeline tool → POST /tools/call to the retrieval service (pipeline secret, no client token)
+                  → its reads through the gateway's internal account routes as the user
 ```
 
 - **Hosts.** `MCP_HOSTS` lists the MCP host names: `mcp.capynotebook.com` and
@@ -70,6 +73,10 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   route's rate class apply as for the app. A 404 or 403 reads "not found or
   not allowed" in the tool result; other refusals carry their status and the
   route's code and message.
+- **Pipeline tools run in the retrieval service.** `search`, `fetch`'s content
+  read, `view_pages` and `inspect_office_document` go to the retrieval
+  service's `POST /tools/call` (Pipeline tools, below) with the pipeline
+  secret; the client's token never leaves the gateway.
 
 ## Authorization
 
@@ -170,22 +177,29 @@ The MCP tools live in the same catalog as the chat agent's tools
   their own MCP description and schema. A tool with no chat counterpart is an
   MCP-only definition (`mcpOnlyDefinitions`, scope `mcp` alone).
 - `agenttools.MCPTools()` resolves every `mcp`-scoped definition into the
-  list `/mcp` serves. `mcpserver` binds each to its Go handler by MCP name
-  and refuses to start when a tool has no handler, so a catalog entry cannot
-  go unserved.
+  list `/mcp` serves. `mcpserver` binds each Go tool to its handler by MCP
+  name and each `pipeline` tool to `/tools/call` (unless it has a Go handler
+  too, as `fetch` does), and refuses to start when a tool has neither, so a
+  catalog entry cannot go unserved.
+- The four pipeline tools ride on chat definitions: `search_files_content`
+  is `search`, `read_document` is `fetch`, `capture_page` is `view_pages`
+  (heavy) and `inspect_office_document` keeps its name (heavy). Each has its
+  own MCP description; `search`, `fetch` and `view_pages` their own schema,
+  while `inspect_office_document` keeps the chat's.
 - `agent_tools.json` (what the retrieval service loads) carries the chat's
-  definitions, now with `mcp` in `scopes` and the `mcp` block on the two
+  definitions, now with `mcp` in `scopes` and the `mcp` block on the six
   shared tools, plus any MCP-only definition marked `pipeline`; Go-only
-  tools stay out. The chat agent filters by its own scopes and never reads
+  tools stay out. The retrieval service finds its tools by the block's
+  `pipeline` and MCP name (`retrieval/mcp.py`). The chat agent filters by its own scopes and never reads
   the block, so what it is sent is unchanged byte for byte (D17,
   `test_what_the_chat_agent_is_sent_is_unchanged`).
 - MCP descriptions are plain first drafts, to be tuned by blind tests (D15).
 
 ## Tools
 
-All seven are reads (`capy:read`, read class): read-only, not destructive,
-idempotent, `openWorldHint: false`. Each runs the app's own routes as the
-caller.
+All eleven are reads (`capy:read`): read-only, not destructive, idempotent,
+`openWorldHint: false`. The seven Go tools run the app's own routes as the
+caller (read class).
 
 | Tool | Routes | Result |
 |---|---|---|
@@ -196,6 +210,50 @@ caller.
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
 | `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
 | `get_account` | `GET /api/me`, `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end), this period's credits by surface, and the usage events, paged |
+
+**Pipeline tools** (§5 rows 3–6) run in the retrieval service
+(`pipeline/pipeline/retrieval/mcp.py`) except where `fetch` reads through the
+app:
+
+| Tool | Class | Reads | Result |
+|---|---|---|---|
+| `search` | read | account chat's hybrid search (`search_account`) over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads). Quizzes and sets are not indexed, so not searched |
+| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts), `kind`, and `next_cursor` while more remains. Canvases are refused |
+| `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size) | `pages` (number, width, height) as JSON, then each page as an image; an Office file is refused (no LibreOffice runs), as is a page past the file |
+| `inspect_office_document` | heavy | the inspect route's Office read (sheets and cells, paragraphs, slides, pictures and charts by id), rendered as the chat's read | `text`, `format`; a by-id read's viewable pictures follow as images |
+
+Each item is checked through the gateway's internal account routes
+(`/api/internal/documents/access`, `/inspect`) with the actor's user id, as
+account chat's reads are, so a read is what the user can open in the app
+(D9): a hidden item only in a workspace they edit. A file outside workspaces
+reads as its owner's and logs no read.
+
+**`/tools/call`.** Go posts `{actor: {userId, connectionId, callId},
+scope: {workspaces}, operations, tool, args, contractVersion, appUrl,
+spendSessionId?}`: the actor is the connection's user with no conversation,
+`callId` a fresh `mcall_` id per call (§4), `scope` the user's account scope
+(`store.AccountScope`), and `operations` `source.read` and `material.read`
+for a `capy:read` token. The service refuses a contract mismatch or an
+unknown operation (400), a tool that is not a pipeline tool on MCP (400), a
+tool whose `requiredOperations` the call lacks (403), arguments its MCP
+schema refuses (422) and a search without a session (400); it binds hidden
+reads to the workspaces the user edits and, for a search, the session
+(`accounting.bind`, no embedding pin). It answers `{result, images, reads}`:
+Go adds each read to the read log and each image after the JSON text. Its
+404 reads "not found or not allowed", its 403 and 422 messages are
+refusals, `provider_busy` is `rate_limited` with its wait, and anything
+else fails. These reads need no conversation, so phase 2's actor binding
+for conversation-bound internal routes is not used yet.
+
+**Search's credits** (§7, D10). Before posting a search, Go opens a session
+for it (`store.BeginMCPSession`: surface `mcp`, refused when the user's
+credits are used up, which the tool reports without calling the service;
+no embedding pin; it neither takes nor counts as one of the five concurrent
+chat leases) and settles it after. The query embedding settles on it as a
+chat's query embedding does: a `usage_events` row with `surface` `mcp` and
+its tokens, at zero credits, since settlement prices only LLM, voice-input
+and web-search calls (`SettleProviderCall`). So a search is refused at zero
+credits but spends none today.
 
 **Results** carry `structuredContent`, checked against an output schema the
 SDK infers from the tool's Go output type, and the same JSON as text. A
@@ -264,8 +322,7 @@ line. A failure is captured to Sentry with `surface=mcp` and the tool; a
 route's own 5xx keeps the event the app already captured for it. The plan
 names a PostHog event, but the backend has no PostHog SDK
 (`observability-metering.md` §4), so the line stands in until that is
-decided. `usage_events.surface` gains `mcp` for the MCP search's query
-embedding (part 1b).
+decided. `usage_events.surface` `mcp` is the MCP search's query embedding.
 
 ## Configuration
 
@@ -290,14 +347,25 @@ edge rule, Claude's egress) is in `deployment-runbook.md` §2.5.
 metadata, host gate, key read failures, `insufficient_scope`, `Config.Validate`,
 protocol through an in-process go-sdk client, input structs against their
 schemas, link signatures, the `/dl` route with fakes),
+`server/internal/mcpserver/pipeline_test.go` (`/tools/call` bodies, the
+search session, images after the JSON, refusal mapping, zero credits, with a
+fake service),
 `server/internal/httpapi/mcp_test.go` (the same through the full gateway with
 Postgres and Redis, connection routes, the anonymous bucket, one charge per
 message), `server/internal/httpapi/mcp_tools_test.go` (each tool through the
 real routes, the read log and its owner-only route, download links after
 access is lost, the authorization matrix, the rate classes),
+`server/internal/httpapi/mcp_pipeline_test.go` (tools 3–6 with a fake
+retrieval service reading through the real internal routes: the matrix for
+owner, editor, viewer, stranger, frozen and suspended, quiz keys, the heavy
+class, the read log and search sessions; `fetch`'s Plate JSON, comments and
+annotations through the app), `TestMCPSessionTakesNoLeaseAndSettlesAsMCP` in
+`server/internal/store/credits_test.go`,
 `server/internal/store/mcp_connections_test.go`,
 `server/internal/store/mcp_read_log_test.go`,
 `server/internal/auth/oauth_refusal_test.go` and
-`server/internal/ops/clerk_azp_test.go`. What the in-app chat agent is sent is
+`server/internal/ops/clerk_azp_test.go`, and `pipeline/tests/test_mcp_tools.py`
+(`/tools/call`'s checks and MCP actor, each pipeline tool's result, cursors,
+page limits). What the in-app chat agent is sent is
 pinned by `pipeline/tests/test_chat_profiles.py` (D17). Rows in
 `test-catalog.md`.

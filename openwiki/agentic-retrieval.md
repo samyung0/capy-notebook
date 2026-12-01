@@ -25,7 +25,7 @@ The Python services share one Postgres schema owned by Go migrations
 | --- | --- | --- |
 | Parse coordinator | `python -m pipeline.ingest.parse_worker` | Supervises eight isolated one-job coordinator processes. They validate and hash document sources, reuse an exact donor when possible, wait for the parser, then atomically enqueue an immutable artifact handoff |
 | Ingest worker | `python -m pipeline.ingest.worker` | Claims only post-parse and direct-route jobs, then reads a parse bundle's text-less page renders with the VLM, chunks (with heading retention and extraction confidence), captions standalone images, transcribes audio, embeds, and writes the file descriptor. Each replica runs one job at a time |
-| Retrieval service | `uvicorn pipeline.retrieve.service:app` | `/chat/stream`, `/generate`, `/plate-ai/*` over the same index |
+| Retrieval service | `uvicorn pipeline.retrieve.service:app` | `/chat/stream`, `/generate`, `/plate-ai/*` and the MCP pipeline tools' `/tools/call` over the same index |
 | Parser service | `uvicorn parser/app.py` | OpenDataLoader 2.5.7 (Java) with the refined native repairs (`parser/odl/`); seven parse children over one FIFO, depth 8; renders text-less pages as JPEGs for the ingest worker's VLM; normalizes Office through LibreOffice |
 | Host sampler | `python -m pipeline.ingest.host_sampler` | Persists compact whole-host and parser admission/resource samples without document identity |
 
@@ -6011,6 +6011,34 @@ for life so the provider prompt cache holds.
 - **Voice.** `/api/voice-transcriptions` takes the voice rate class; its
   vocabulary is the caller's newest files with no workspace or in a workspace
   they still reach.
+
+### MCP pipeline tools (`/tools/call`)
+
+Outside agents connected over MCP (`openwiki/mcp.md`) reach four reads that
+run here: `search`, `fetch`'s content read, `view_pages` and
+`inspect_office_document` (`pipeline/pipeline/retrieval/mcp.py`). The Go
+gateway posts each call to `POST /tools/call` with the pipeline secret, never
+the client's token, naming an MCP actor (the connection's user, a per-call
+id, no conversation), the user's account scope as account chat's turns carry
+it, the operations the token grants and the tool's arguments. The route
+checks the contract version, the operations, that the tool is a pipeline
+tool on MCP (found by the definition's `mcp` block), its `requiredOperations`
+and its MCP input schema, then binds hidden reads to the workspaces the user
+edits and, for a search, the spend session Go opened (no embedding pin).
+
+The handlers reuse account chat's pieces without changing them (D17):
+`search_account` and `label_passages` for search, `store.read_file_range`
+with `strip_carried` for a file's text, the documents access and inspect
+routes for every item check, a note's blocks and a quiz's or set's items,
+`capture.render_file` for pages and the chat's Office rendering
+(`_render_scoped`, `_office_object`, `picture_jpeg`). Each renders its own
+JSON result (ChatGPT's `search` and `fetch` shapes where they apply) within
+the 16,000-token budget, paging with a cursor: a passage number for a file,
+a block or item offset for a note, quiz or set. One query
+(`store.unindexed_items`) flags search hits whose item has saved edits the
+index lacks, in place of account chat's per-item change loads. The answer is
+`{result, images, reads}`; a refusal is `{code, message}` with 404, 403 or
+422, which Go reports to the agent.
 
 ## Generate workflow
 
