@@ -19,7 +19,7 @@ type browseBankOut struct {
 	AnsweredTopics *[]answeredTopic `json:"answered_topics,omitempty" jsonschema:"With no arguments: the topics the user has answered questions in, latest first"`
 	TopicQuestions *[]bankRow       `json:"topic_questions,omitempty" jsonschema:"With topic_id: its questions in order"`
 	Questions      *[]bankQuestion  `json:"questions,omitempty" jsonschema:"With question_ids: those questions"`
-	NextCursor     string           `json:"next_cursor,omitempty" jsonschema:"With topic_id: pass as cursor for the next questions"`
+	NextCursor     string           `json:"next_cursor,omitempty" jsonschema:"Pass as cursor, with the same arguments, for the rest"`
 }
 
 type bankExam struct {
@@ -73,16 +73,17 @@ type bankQuestion struct {
 }
 
 // browseBank reads the bank's routes (§5, D26): GET /api/bank/syllabus and
-// /api/bank/progress, a topic's GET /api/bank/topics/{id}/summary (with the
-// caller's results), or GET /api/bank/questions?ids. The bank sits in no
-// workspace, so nothing goes in a read log.
+// /api/bank/progress, paged by subject then answered topic, a topic's GET
+// /api/bank/topics/{id}/summary (with the caller's results), or GET
+// /api/bank/questions?ids. The bank sits in no workspace, so nothing goes in
+// a read log.
 func (t *tools) browseBank(ctx context.Context, c *call, in browseBankIn) (browseBankOut, error) {
 	var out browseBankOut
 	switch {
 	case in.TopicID != "" && len(in.QuestionIDs) > 0:
 		return out, refusal("give topic_id or question_ids, not both")
-	case in.Cursor != "" && in.TopicID == "":
-		return out, refusal("cursor goes with topic_id")
+	case in.Cursor != "" && len(in.QuestionIDs) > 0:
+		return out, refusal("cursor goes with topic_id or no arguments")
 	case len(in.QuestionIDs) > 0:
 		var batch struct {
 			Questions []bank.Detail `json:"questions"`
@@ -117,7 +118,7 @@ func (t *tools) browseBank(ctx context.Context, c *call, in browseBankIn) (brows
 			rows = append(rows, bankRow{ID: q.ID, Position: q.Position, Preview: q.Preview, Marks: q.Marks,
 				AnswerTypes: q.AnswerTypes, Score: q.Score})
 		}
-		page, next, err := pageRows(rows, in.Cursor, resultBudget-256)
+		page, next, err := pageRows(rows, in.Cursor, resultBudget-256, size)
 		out.TopicQuestions, out.NextCursor = &page, next
 		return out, err
 	}
@@ -131,23 +132,45 @@ func (t *tools) browseBank(ctx context.Context, c *call, in browseBankIn) (brows
 	if err := t.get(ctx, c, "/api/bank/progress", nil, &progress); err != nil {
 		return out, err
 	}
-	exams, answered := []bankExam{}, []answeredTopic{}
+	// One list of rows, each subject with its exam and then each answered
+	// topic, paged by one offset cursor and regrouped by exam.
+	var rows []syllabusRow
 	for _, e := range syllabus.Exams {
-		exam := bankExam{ID: e.ID, Label: e.Label, FullName: e.FullLabel, Subjects: []bankSubject{}}
+		exam := bankExam{ID: e.ID, Label: e.Label, FullName: e.FullLabel}
 		for _, s := range e.Subjects {
 			subject := bankSubject{ID: s.ID, Label: s.Label, Topics: []bankTopic{}}
 			for _, tp := range s.Topics {
 				subject.Topics = append(subject.Topics, bankTopic{ID: tp.ID, Label: tp.Label, QuestionCount: tp.Total})
 			}
-			exam.Subjects = append(exam.Subjects, subject)
+			rows = append(rows, syllabusRow{Exam: &exam, Subject: &subject})
 		}
-		exams = append(exams, exam)
 	}
 	for _, p := range progress.Topics {
-		answered = append(answered, answeredTopic{TopicID: p.TopicID, Topic: p.TopicLabel,
+		rows = append(rows, syllabusRow{Answered: &answeredTopic{TopicID: p.TopicID, Topic: p.TopicLabel,
 			Subject: p.SubjectLabel, Exam: p.ExamLabel, Total: p.Total, Answered: p.Answered, Correct: p.Correct,
-			LastAnsweredAt: p.LastAnsweredAt, NextQuestionID: p.NextQuestionID})
+			LastAnsweredAt: p.LastAnsweredAt, NextQuestionID: p.NextQuestionID}})
 	}
-	out.Exams, out.AnsweredTopics = &exams, &answered
-	return out, nil
+	page, next, err := pageRows(rows, in.Cursor, resultBudget-256, size)
+	exams, answered := []bankExam{}, []answeredTopic{}
+	for _, row := range page {
+		if row.Answered != nil {
+			answered = append(answered, *row.Answered)
+			continue
+		}
+		if len(exams) == 0 || exams[len(exams)-1].ID != row.Exam.ID {
+			exams = append(exams, bankExam{ID: row.Exam.ID, Label: row.Exam.Label, FullName: row.Exam.FullName, Subjects: []bankSubject{}})
+		}
+		last := &exams[len(exams)-1]
+		last.Subjects = append(last.Subjects, *row.Subject)
+	}
+	out.Exams, out.AnsweredTopics, out.NextCursor = &exams, &answered, next
+	return out, err
+}
+
+// syllabusRow is one row of browse_bank's no-argument page: a subject with
+// its exam, or a topic the user has answered in.
+type syllabusRow struct {
+	Exam     *bankExam      `json:"exam,omitempty"`
+	Subject  *bankSubject   `json:"subject,omitempty"`
+	Answered *answeredTopic `json:"answered,omitempty"`
 }

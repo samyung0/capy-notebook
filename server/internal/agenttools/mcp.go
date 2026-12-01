@@ -128,6 +128,7 @@ func mcpListWorkspaces() *MCPTool {
 		"its members, who are listed only to members, as in the app."
 	m.InputSchema = obj(map[string]any{
 		"workspace_id": str("A workspace id from an earlier call: return that workspace in full."),
+		"cursor":       cursor("Without workspace_id: next_cursor from an earlier call, for the workspaces after those."),
 		"members_cursor": cursor("With workspace_id: members_next_cursor from an earlier call, " +
 			"for the members after those."),
 	})
@@ -282,7 +283,8 @@ func mcpOnlyDefinitions() []Definition {
 			InputSchema: obj(map[string]any{
 				"topic_id":     str("A topic id from the syllabus."),
 				"question_ids": idList("Question ids from a topic's list, at most 20.", 1, 20),
-				"cursor":       cursor("With topic_id: next_cursor from the previous page."),
+				"cursor": cursor("next_cursor from the previous page, with the same topic_id or, for the " +
+					"syllabus, no other arguments."),
 			}),
 			MCP: &bank,
 		}),
@@ -314,8 +316,10 @@ func mcpOnlyDefinitions() []Definition {
 		mcpOnly(Definition{
 			Name: "get_account",
 			Description: "Read the user's account: name and email, plan, account state, storage " +
-				"used against the plan's limit, this period's AI credit use by area, and the usage " +
-				"events behind it, newest first. Changes to the account stay in the app.",
+				"used against the plan's limit, AI credits (this period's used against the plan's " +
+				"monthly credits, purchased credits, and when the period began), this period's use by " +
+				"area, and the usage events behind it, newest first. Changes to the account stay in " +
+				"the app.",
 			InputSchema: obj(map[string]any{
 				"cursor": cursor("next_cursor from the previous call: the next usage events."),
 			}),

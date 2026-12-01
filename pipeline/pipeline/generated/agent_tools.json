@@ -212,6 +212,11 @@
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
+            "cursor": {
+              "description": "Without workspace_id: next_cursor from an earlier call, for the workspaces after those.",
+              "minLength": 1,
+              "type": "string"
+            },
             "members_cursor": {
               "description": "With workspace_id: members_next_cursor from an earlier call, for the members after those.",
               "minLength": 1,

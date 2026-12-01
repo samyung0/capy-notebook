@@ -196,6 +196,32 @@ def _cost(text: str) -> int:
     )
 
 
+CUT = "\n[cut: this block is longer than one result]"
+
+
+def _cut(text: str, budget: int) -> str:
+    """The start of text alone over a page, marked cut, within budget as
+    _cost counts it: the rest of the read still comes back."""
+    n = len(text)
+    while n and _cost(text[:n] + CUT) > budget:
+        n = n * budget // _cost(text[:n] + CUT) * 9 // 10
+    return text[:n] + CUT
+
+
+def _fit_item(item: dict[str, Any], budget: int) -> dict[str, Any]:
+    """A quiz question or card whole, or when its JSON alone is over a page,
+    its id with the start of that JSON, marked cut."""
+    raw = _compact(item)
+    if _cost(raw) <= budget:
+        return item
+    stub: dict[str, Any] = {"id": item.get("id"), "cut": True, "json": raw}
+    n = len(raw)
+    while _cost(_compact(stub)) > budget:
+        n = n * budget // _cost(_compact(stub)) * 9 // 10
+        stub["json"] = raw[:n]
+    return stub
+
+
 def _cursor(value: Any) -> int:
     if value is None:
         return 0
@@ -414,6 +440,8 @@ async def _fetch_note(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
         text = _block(block)
         if lines and used + _cost(text) > TEXT_BUDGET:
             break
+        if _cost(text) > TEXT_BUDGET:
+            text = _cut(text, TEXT_BUDGET)
         lines.append(text)
         used += _cost(text)
     shown = start + len(lines)
@@ -464,6 +492,9 @@ async def _fetch_items(c: Call, row: dict[str, Any], start: int) -> dict[str, An
         cost = _cost(_compact(item))
         if page and used + cost > TEXT_BUDGET:
             break
+        if cost > TEXT_BUDGET - used:
+            item = _fit_item(item, TEXT_BUDGET - used)
+            cost = _cost(_compact(item))
         page.append(item)
         used += cost
     out: dict[str, Any] = {

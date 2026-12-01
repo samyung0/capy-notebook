@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
 type listNotificationsIn struct {
@@ -87,6 +88,11 @@ type account struct {
 	StorageLimitBytes  int64      `json:"storage_limit_bytes"`
 	StorageUsage       string     `json:"storage_usage" jsonschema:"ok, near_limit or full"`
 	GraceEndsAt        *time.Time `json:"grace_ends_at,omitempty" jsonschema:"When an account over its storage limit becomes frozen"`
+	// The AI credits, as GET /api/billing and the Billing page have them.
+	CreditsUsedMicros      int64     `json:"credits_used_micros" jsonschema:"This period's AI credits used, in millionths"`
+	CreditsLimitMicros     int64     `json:"credits_limit_micros" jsonschema:"The plan's monthly AI credits, in millionths"`
+	CreditsPurchasedMicros int64     `json:"credits_purchased_micros" jsonschema:"Purchased credits, spent after the monthly ones and never expiring, in millionths; negative while credits are owed"`
+	CreditsPeriodStart     time.Time `json:"credits_period_start" jsonschema:"When this credit period began; the monthly credits renew a month on"`
 }
 
 type usageArea struct {
@@ -107,12 +113,16 @@ type usageEvent struct {
 	CreditMicros int64     `json:"credit_micros"`
 }
 
-// getAccount reads GET /api/me, /api/usage and /api/usage/events (§5, D26).
-// Changes stay in the app (D7).
+// getAccount reads GET /api/me, /api/billing (its credits only), /api/usage
+// and /api/usage/events (§5, D26). Changes stay in the app (D7).
 func (t *tools) getAccount(ctx context.Context, c *call, in getAccountIn) (getAccountOut, error) {
 	out := getAccountOut{UsageByArea: []usageArea{}, UsageEvents: []usageEvent{}}
 	var me apimodel.User
 	if err := t.get(ctx, c, "/api/me", nil, &me); err != nil {
+		return out, err
+	}
+	var billing store.BillingInfo
+	if err := t.get(ctx, c, "/api/billing", nil, &billing); err != nil {
 		return out, err
 	}
 	var usage apimodel.UsageReport
@@ -133,6 +143,8 @@ func (t *tools) getAccount(ctx context.Context, c *call, in getAccountIn) (getAc
 		SubscriptionStatus: string(me.SubscriptionStatus), State: string(a.State),
 		StorageUsedBytes: a.StorageUsedBytes, StorageLimitBytes: a.StorageLimitBytes,
 		StorageUsage: string(a.StorageUsage), GraceEndsAt: a.GraceEndsAt,
+		CreditsUsedMicros: billing.CreditsUsedMicros, CreditsLimitMicros: billing.CreditsLimitMicros,
+		CreditsPurchasedMicros: billing.CreditsPurchasedMicros, CreditsPeriodStart: billing.CreditsPeriodStart,
 	}
 	for _, b := range usage.BySurface {
 		out.UsageByArea = append(out.UsageByArea, usageArea{Surface: b.Key, Events: b.Events, CreditMicros: b.CreditMicros})

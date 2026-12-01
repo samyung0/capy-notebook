@@ -10,11 +10,13 @@ import (
 
 type listWorkspacesIn struct {
 	WorkspaceID   string `json:"workspace_id,omitempty"`
+	Cursor        string `json:"cursor,omitempty"`
 	MembersCursor string `json:"members_cursor,omitempty"`
 }
 
 type listWorkspacesOut struct {
 	Workspaces        []workspace `json:"workspaces" jsonschema:"The user's workspaces; with workspace_id, only that one"`
+	NextCursor        string      `json:"next_cursor,omitempty" jsonschema:"Without workspace_id: pass as cursor for the workspaces after these"`
 	Topics            []topic     `json:"topics,omitempty" jsonschema:"With workspace_id: the workspace's topics in order"`
 	Dashboard         *dashboard  `json:"dashboard,omitempty" jsonschema:"With workspace_id: the workspace's Dashboard"`
 	Members           []member    `json:"members,omitempty" jsonschema:"With workspace_id, for a member: the workspace's members"`
@@ -63,10 +65,10 @@ type member struct {
 	JoinedAt time.Time `json:"joined_at"`
 }
 
-// listWorkspaces reads GET /api/workspaces, or for one workspace the
-// workspace, its topics, its Dashboard and its members (§5, D26). The members
-// route answers 403 to a reader who is not a member, who then gets no list,
-// as in the app.
+// listWorkspaces reads GET /api/workspaces, paged by an offset cursor, or for
+// one workspace the workspace, its topics, its Dashboard and its members (§5,
+// D26). The members route answers 403 to a reader who is not a member, who
+// then gets no list, as in the app.
 func (t *tools) listWorkspaces(ctx context.Context, c *call, in listWorkspacesIn) (listWorkspacesOut, error) {
 	out := listWorkspacesOut{Workspaces: []workspace{}}
 	if in.WorkspaceID == "" {
@@ -77,10 +79,16 @@ func (t *tools) listWorkspaces(ctx context.Context, c *call, in listWorkspacesIn
 		if err := t.get(ctx, c, "/api/workspaces", nil, &list); err != nil {
 			return out, err
 		}
+		rows := make([]workspace, 0, len(list))
 		for _, w := range list {
-			out.Workspaces = append(out.Workspaces, workspaceRow(w))
+			rows = append(rows, workspaceRow(w))
 		}
-		return out, nil
+		var err error
+		out.Workspaces, out.NextCursor, err = pageRows(rows, in.Cursor, resultBudget-256, size)
+		return out, err
+	}
+	if in.Cursor != "" {
+		return out, refusal("cursor pages the workspaces without workspace_id; members_cursor pages a workspace's members")
 	}
 	var one apimodel.Workspace
 	if err := t.get(ctx, c, pathOf("workspaces", in.WorkspaceID), nil, &one); err != nil {
@@ -121,7 +129,7 @@ func (t *tools) listWorkspaces(ctx context.Context, c *call, in listWorkspacesIn
 		rows = append(rows, member{UserID: m.UserID, Name: m.Name, Role: string(m.Role), JoinedAt: m.CreatedAt})
 	}
 	var err error
-	out.Members, out.MembersNextCursor, err = pageRows(rows, in.MembersCursor, resultBudget-size(out)-64)
+	out.Members, out.MembersNextCursor, err = pageRows(rows, in.MembersCursor, resultBudget-size(out)-64, size)
 	return out, err
 }
 

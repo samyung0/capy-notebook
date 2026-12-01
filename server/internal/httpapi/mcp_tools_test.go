@@ -426,14 +426,23 @@ func TestMCPToolsThroughTheGateway(t *testing.T) {
 	}
 	var account struct {
 		Account struct {
-			UserID string `json:"user_id"`
-			State  string `json:"state"`
+			UserID             string    `json:"user_id"`
+			State              string    `json:"state"`
+			CreditsLimitMicros int64     `json:"credits_limit_micros"`
+			CreditsPeriodStart time.Time `json:"credits_period_start"`
 		} `json:"account"`
 		UsageEvents []any `json:"usage_events"`
 	}
 	callMCPTool(t, s, "get_account", nil, &account)
-	if account.Account.UserID != f.user || account.Account.State != "active" || account.UsageEvents == nil {
-		t.Fatalf("get_account = %+v", account)
+	var me store.BillingInfo
+	if rec := f.serve("app.example.test", http.MethodGet, "/api/billing", f.sessionToken(t), nil); json.Unmarshal(rec.Body.Bytes(), &me) != nil {
+		t.Fatalf("/api/billing = %d %s", rec.Code, rec.Body)
+	}
+	// Review finding 4: the credits as Billing has them.
+	if account.Account.UserID != f.user || account.Account.State != "active" || account.UsageEvents == nil ||
+		account.Account.CreditsLimitMicros != me.CreditsLimitMicros || me.CreditsLimitMicros == 0 ||
+		!account.Account.CreditsPeriodStart.Equal(me.CreditsPeriodStart) {
+		t.Fatalf("get_account = %+v, Billing's credits %d from %v", account, me.CreditsLimitMicros, me.CreditsPeriodStart)
 	}
 
 	// D21: the owner's log holds each workspace read, the downloaded file and

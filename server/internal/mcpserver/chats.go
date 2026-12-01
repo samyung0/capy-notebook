@@ -75,7 +75,7 @@ func (t *tools) listChats(ctx context.Context, c *call, in listChatsIn) (listCha
 			}
 			rows = append(rows, msg)
 		}
-		page, next, err := pageRows(rows, in.Cursor, room)
+		page, next, err := pageRows(rows, in.Cursor, room, size)
 		out.Messages, out.NextCursor = &page, next
 		return out, err
 	}

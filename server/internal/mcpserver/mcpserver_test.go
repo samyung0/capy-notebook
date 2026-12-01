@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
+	"github.com/samyung0/capy-notebook/server/internal/bank"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -553,6 +555,134 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 	writeOnly := connect(t, srv.URL+"/mcp", k.mcpToken(t, map[string]any{"scope": "capy:write"}))
 	if listed, err := writeOnly.ListTools(ctx, nil); err != nil || len(listed.Tools) != 0 {
 		t.Fatalf("write-only tools = %+v, %v", listed, err)
+	}
+}
+
+// D6 and review finding 6: every read pages under the result budget, with
+// no refusal, where a route returns everything at once: 50 workspaces with
+// long descriptions, a syllabus of many subjects, and a note's Plate JSON
+// heavy with quotes whose one table node alone overflows a page, which comes
+// back cut. Each read's pages cover its rows once.
+func TestLargeReadsPageUnderTheBudget(t *testing.T) {
+	k := newTestKeys(t)
+	mux := http.NewServeMux()
+	write := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	long := strings.Repeat("长描述 ", 300)
+	var workspaces []any
+	for i := range 50 {
+		workspaces = append(workspaces, map[string]any{"id": fmt.Sprintf("ws_%d", i), "name": "Class", "description": long,
+			"kind": "class", "capabilities": map[string]bool{}, "tags": []any{}})
+	}
+	mux.HandleFunc("GET /api/workspaces", func(w http.ResponseWriter, _ *http.Request) { write(w, workspaces) })
+	var exams []bank.Exam
+	for e := range 3 {
+		exam := bank.Exam{ID: fmt.Sprintf("e%d", e), Label: "Exam", Subjects: []bank.Subject{}}
+		for s := range 20 {
+			subject := bank.Subject{ID: fmt.Sprintf("e%d-s%d", e, s), Label: "Subject"}
+			for tp := range 40 {
+				subject.Topics = append(subject.Topics, bank.BankTopic{ID: fmt.Sprintf("e%d-s%d-t%d", e, s, tp), Label: "A topic label"})
+			}
+			exam.Subjects = append(exam.Subjects, subject)
+		}
+		exams = append(exams, exam)
+	}
+	mux.HandleFunc("GET /api/bank/syllabus", func(w http.ResponseWriter, _ *http.Request) { write(w, bank.Syllabus{Exams: exams}) })
+	mux.HandleFunc("GET /api/bank/progress", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"topics": []bank.TopicProgress{{TopicID: "e0-s0-t0", TopicLabel: "A topic label"}}})
+	})
+	quoted := strings.Repeat(`"quoted" \path\ <b> `, 40)
+	var nodes []map[string]any
+	for i := range 120 {
+		nodes = append(nodes, map[string]any{"id": fmt.Sprintf("n%d", i), "type": "p", "children": []any{map[string]any{"text": quoted}}})
+	}
+	nodes[3] = map[string]any{"id": "table", "type": "table", "children": []any{map[string]any{"text": strings.Repeat(`"cell" `, 20_000)}}}
+	mux.HandleFunc("GET /api/materials/m_1", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"id": "m_1", "kind": "note", "title": "Code", "workspaceId": "ws_1",
+			"content": map[string]any{"schemaVersion": 1, "value": nodes}})
+	})
+	srv := httptest.NewServer(New(Options{Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}},
+		App: capyauth.Middleware(capyauth.Config{})(mux), fetch: k.fetch}))
+	t.Cleanup(srv.Close)
+	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
+
+	// readAll calls tool from no cursor to the last page, each page under the
+	// budget, and returns the pages' structured content.
+	readAll := func(tool string, args map[string]any, cursorArg string) []map[string]any {
+		t.Helper()
+		var pages []map[string]any
+		for cursor := ""; ; {
+			call := maps.Clone(args)
+			if cursor != "" {
+				call[cursorArg] = cursor
+			}
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: call})
+			if err != nil || res.IsError {
+				t.Fatalf("%s page %d = %+v, %v", tool, len(pages)+1, res, err)
+			}
+			if n := size(res.StructuredContent); n > resultBudget {
+				t.Fatalf("%s page %d is %d bytes", tool, len(pages)+1, n)
+			}
+			page := res.StructuredContent.(map[string]any)
+			pages = append(pages, page)
+			if cursor, _ = page["next_cursor"].(string); cursor == "" {
+				return pages
+			}
+		}
+	}
+
+	seen := 0
+	for _, page := range readAll("list_workspaces", map[string]any{}, "cursor") {
+		seen += len(page["workspaces"].([]any))
+	}
+	if seen != 50 {
+		t.Fatalf("list_workspaces pages hold %d workspaces, want 50", seen)
+	}
+	subjects, answered := 0, 0
+	pages := readAll("browse_bank", map[string]any{}, "cursor")
+	for _, page := range pages {
+		for _, exam := range page["exams"].([]any) {
+			subjects += len(exam.(map[string]any)["subjects"].([]any))
+		}
+		answered += len(page["answered_topics"].([]any))
+	}
+	if len(pages) < 2 || subjects != 60 || answered != 1 {
+		t.Fatalf("browse_bank: %d pages, %d subjects, %d answered", len(pages), subjects, answered)
+	}
+	var read []map[string]any
+	for _, page := range readAll("fetch", map[string]any{"id": "m_1", "format": "plate"}, "cursor") {
+		var part []map[string]any
+		if err := json.Unmarshal([]byte(page["text"].(string)), &part); err != nil {
+			t.Fatal(err)
+		}
+		read = append(read, part...)
+	}
+	if len(read) != 120 || read[3]["cut"] != true || !strings.HasPrefix(read[3]["text"].(string), `"cell" "cell"`) ||
+		!reflect.DeepEqual(read[4], nodes[4]) {
+		t.Fatalf("plate pages read %d nodes, the table as %v", len(read), read[3]["cut"])
+	}
+}
+
+// Review finding 6: a result over the budget is refused naming only an
+// argument the tool takes to ask for less.
+func TestFitsNamesOnlyArgumentsTheToolTakes(t *testing.T) {
+	over := strings.Repeat("x", resultBudget)
+	want := map[string]string{
+		"list_files":      "the result is over 16,000 tokens: ask for fewer with a smaller limit",
+		"browse_bank":     "the result is over 16,000 tokens: name fewer question_ids",
+		"list_workspaces": "the result is over 16,000 tokens",
+	}
+	for _, entry := range agenttools.MCPTools() {
+		if msg, ok := want[entry.Name]; ok {
+			if err := fits(over, entry.InputSchema); err == nil || err.Error() != msg {
+				t.Errorf("%s: %v, want %q", entry.Name, err, msg)
+			}
+		}
+	}
+	if err := fits("small", nil); err != nil {
+		t.Fatal(err)
 	}
 }
 

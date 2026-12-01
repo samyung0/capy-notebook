@@ -207,13 +207,13 @@ caller (read class).
 
 | Tool | Routes | Result |
 |---|---|---|
-| `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags); with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
+| `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags), paged by `cursor`; with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
 | `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
 | `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
-| `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics; a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
+| `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics, paged by subject then answered topic (`cursor`); a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
 | `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
-| `get_account` | `GET /api/me`, `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end), this period's credits by surface, and the usage events, paged |
+| `get_account` | `GET /api/me`, `/api/billing` (its credits only), `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end, and the credits as Billing has them: `credits_used_micros`, `credits_limit_micros`, `credits_purchased_micros`, `credits_period_start`), this period's credits by surface, and the usage events, paged |
 
 **Pipeline tools** (§5 rows 3–6) run in the retrieval service
 (`pipeline/pipeline/retrieval/mcp.py`) except where `fetch` reads through the
@@ -271,10 +271,23 @@ credits but spends none today.
 
 **Results** carry `structuredContent`, checked against an output schema the
 SDK infers from the tool's Go output type, and the same JSON as text. A
-result is held under 48,000 bytes of JSON, about 16,000 tokens (D6): lists
-page with `next_cursor`, either the route's own cursor or, where a route
-returns everything, an offset cursor the tool makes (`pageRows`); a result
-still over it is refused, asking for less. A refusal (bad arguments, or a
+result is held under 48,000 bytes of JSON, about 16,000 tokens (D6), text
+counted as escaped inside it (`textSize` in Go, `_cost` in the retrieval
+service, both under 36,000 bytes): lists page with `next_cursor`, either the
+route's own cursor or, where a route returns everything, an offset cursor
+the tool makes (`pageRows`; `list_workspaces` without `workspace_id`,
+`browse_bank`, members, a chat's messages, `fetch`'s Plate JSON, comments
+and annotations). An offset is a position in the list as it is now, so a
+list that changes between pages can skip or repeat a row (accepted for v1;
+messages, oldest first and only added to, hold their offsets). A row too
+large for a result alone is cut and marked rather than the read refused: a
+Plate node becomes its id, type and the start of its text with `cut: true`,
+a comment thread drops its block text and last comments with `cut: true`, a
+chat message keeps its start (`content_truncated`), a note block keeps its
+start with a `[cut: …]` line, and a quiz question or card becomes its id and
+the start of its JSON with `cut: true`. A result still over the budget is
+refused naming the argument that asks for less (`limit`, `question_ids`)
+where the tool takes one. A refusal (bad arguments, or a
 route's 4xx, where 404 and 403 read "not found or not allowed") and a
 failure (a 5xx, carrying the trace id) are `isError` results with text only,
 since the SDK sets no structured content on them.

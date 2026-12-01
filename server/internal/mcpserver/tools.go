@@ -148,7 +148,7 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			start := time.Now()
 			out, err := h(ctx, c, in)
 			if err == nil {
-				err = fits(out)
+				err = fits(out, entry.InputSchema)
 			}
 			if err == nil {
 				// Every read a result returns is in the owner's log first.
@@ -209,8 +209,8 @@ func rateLimited(retry time.Duration) *mcp.CallToolResult {
 }
 
 // resultBudget bounds a result's JSON: about 16,000 tokens at three bytes a
-// token (D6). Lists past it page with cursors; a result still over it is
-// refused, asking for less.
+// token (D6). Lists past it page with cursors and a row too large alone is
+// cut; a result still over it is refused, asking for less.
 const resultBudget = 48_000
 
 // refusal is a call the tool or a route refused: the caller can change the
@@ -228,15 +228,24 @@ func refused(err error) bool {
 	return errors.As(err, &r)
 }
 
-func fits(out any) error {
+// fits refuses a result over the budget, naming the argument that asks for
+// less where the tool takes one.
+func fits(out any, schema map[string]any) error {
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return err
 	}
-	if len(raw) > resultBudget {
-		return refusal("the result is over 16,000 tokens: ask for less, with a smaller limit or a narrower filter")
+	if len(raw) <= resultBudget {
+		return nil
 	}
-	return nil
+	properties, _ := schema["properties"].(map[string]any)
+	switch {
+	case properties["limit"] != nil:
+		return refusal("the result is over 16,000 tokens: ask for fewer with a smaller limit")
+	case properties["question_ids"] != nil:
+		return refusal("the result is over 16,000 tokens: name fewer question_ids")
+	}
+	return refusal("the result is over 16,000 tokens")
 }
 
 // size is the length of v's JSON.
@@ -245,11 +254,22 @@ func size(v any) int {
 	return len(raw)
 }
 
+// textSize is the length of v's JSON inside a result's text, a JSON string:
+// quotes and backslashes escaped again, and <, > and & as \u003c, as the
+// retrieval service's _cost counts them.
+func textSize(v any) int {
+	raw, _ := json.Marshal(v)
+	quoted, _ := json.Marshal(string(raw))
+	return len(quoted) - 2
+}
+
 // pageRows pages rows the route returns whole: from the offset cursor names,
-// the rows that fit in room bytes of JSON, and the cursor of the rest (empty
-// at the end). The first row is always taken; fits refuses a result it still
-// overflows.
-func pageRows[T any](rows []T, cursor string, room int) ([]T, string, error) {
+// the rows whose cost fits in room bytes, and the cursor of the rest (empty
+// at the end). The first row is always taken, so callers cut a row that
+// alone overflows (fitNode, fitThread, a chat message). The offsets are
+// positions in the list as it is now: a list that changes between pages can
+// skip or repeat a row (accepted for v1).
+func pageRows[T any](rows []T, cursor string, room int, cost func(any) int) ([]T, string, error) {
 	start := 0
 	if cursor != "" {
 		n, err := strconv.Atoi(cursor)
@@ -261,7 +281,7 @@ func pageRows[T any](rows []T, cursor string, room int) ([]T, string, error) {
 	out := []T{}
 	used := 0
 	for i := start; i < len(rows); i++ {
-		n := size(rows[i]) + 1
+		n := cost(rows[i]) + 1
 		if len(out) > 0 && used+n > room {
 			return out, strconv.Itoa(i), nil
 		}

@@ -365,6 +365,48 @@ async def test_fetch_gives_a_sets_cards(monkeypatch):
     assert out["kind"] == "flashcards" and out["metadata"]["format"] == "cards"
 
 
+async def test_fetch_cuts_a_block_or_question_alone_over_a_page(monkeypatch):
+    # Review finding 6: one block or question over a page comes back cut and
+    # marked, and the read goes on, rather than the whole read refused.
+    table = {"id": "b1", "type": "table", "text": '"cell" ' * 200}
+    question = _question("q1", '"key" ' * 200)
+    quiz = {
+        "title": "Quiz",
+        "blocks": [
+            {
+                "id": "quiz",
+                "type": "quiz",
+                "children": [
+                    {"id": "q1", "type": "quiz_question", "text": json.dumps(question)}
+                ],
+            }
+        ],
+        "nextStart": None,
+    }
+    note = {"title": "N", "blocks": [table], "total": 2, "nextStart": 1}
+    _gateway(
+        monkeypatch,
+        Gateway(
+            [
+                _row("material", "m_1", materialKind="note"),
+                _row("material", "m_q", materialKind="quiz"),
+            ],
+            {"m_1": note, "m_q": quiz},
+        ),
+    )
+    monkeypatch.setattr(mcp, "TEXT_BUDGET", 400)
+    out = await mcp._fetch({"id": "m_1"}, _mcp_call())
+    assert out["text"].startswith('[b1] (table) "cell" ') and out["text"].endswith(
+        mcp.CUT
+    )
+    assert mcp._cost(out["text"]) <= 400 and out["next_cursor"] == "1"
+    out = await mcp._fetch({"id": "m_q"}, _mcp_call())
+    [stub] = json.loads(out["text"])
+    assert stub["id"] == "q1" and stub["cut"] is True
+    assert mcp._compact(question).startswith(stub["json"])
+    assert mcp._cost(out["text"]) <= 400
+
+
 def _passage_row(idx: int, text: str, page: int) -> dict[str, Any]:
     return {
         "chunk_idx": idx,

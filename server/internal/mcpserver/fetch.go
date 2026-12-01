@@ -25,9 +25,10 @@ type fetchOut struct {
 	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
-// pageRoom is the JSON a fetch page holds in text, under the result budget
-// with room for the escaping and the rest of the result.
-const pageRoom = 30_000
+// pageRoom is what a fetch page's text holds, counted as escaped in the
+// result's JSON (textSize), under the result budget with room for the rest of
+// the result: the retrieval service's TEXT_BUDGET.
+const pageRoom = 36_000
 
 // fetch reads one item (§5 row 4): its content in the retrieval service, or
 // through the app's own routes its Plate JSON (format plate, GET
@@ -79,7 +80,11 @@ func (t *tools) fetchPlate(ctx context.Context, c *call, id, cursor string) (any
 	if err != nil {
 		return nil, err
 	}
-	nodes, next, err := pageRows(m.Content.Value, cursor, pageRoom)
+	fitted := make([]map[string]any, len(m.Content.Value))
+	for i, node := range m.Content.Value {
+		fitted[i] = fitNode(node)
+	}
+	nodes, next, err := pageRows(fitted, cursor, pageRoom, textSize)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +120,10 @@ func (t *tools) authored(ctx context.Context, c *call, kind agenttools.ResourceK
 // thread is one comment thread as fetch shows it, with the block it is
 // anchored to as plain text.
 type thread struct {
-	ID        string       `json:"id"`
+	ID string `json:"id"`
+	// Cut: the thread alone overflows a result, so its anchored block's text
+	// and its last comments were left out.
+	Cut       bool         `json:"cut,omitempty"`
 	BlockID   string       `json:"block_id,omitempty"`
 	BlockText string       `json:"block_text,omitempty"`
 	Quote     string       `json:"quote,omitempty"`
@@ -164,9 +172,9 @@ func (t *tools) fetchComments(ctx context.Context, c *call, id, cursor string) (
 				})
 			}
 		}
-		threads = append(threads, th)
+		threads = append(threads, fitThread(th))
 	}
-	page, next, err := pageRows(threads, cursor, pageRoom)
+	page, next, err := pageRows(threads, cursor, pageRoom, textSize)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +200,7 @@ func (t *tools) fetchAnnotations(ctx context.Context, c *call, id, cursor string
 	if err := t.get(ctx, c, pathOf("files", id, "annotations"), nil, &list); err != nil {
 		return nil, err
 	}
-	page, next, err := pageRows(list.Marks, cursor, pageRoom)
+	page, next, err := pageRows(list.Marks, cursor, pageRoom, textSize)
 	if err != nil {
 		return nil, err
 	}
@@ -207,6 +215,35 @@ func (t *tools) fetchAnnotations(ctx context.Context, c *call, id, cursor string
 		ID: file.ID, Title: file.Name, URL: t.itemURL("files", file.ID), Kind: string(file.Kind), Text: compact(page),
 		Metadata: metadata, NextCursor: next,
 	}, nil
+}
+
+// fitNode is node whole, or when it alone overflows a page (a large table),
+// its id and type with as much of its text as fits, marked cut: the rest of
+// the note still reads, and fetch's blocks read the node's text in full.
+func fitNode(node map[string]any) map[string]any {
+	if textSize(node) <= pageRoom {
+		return node
+	}
+	text := nodeText(node)
+	stub := map[string]any{"id": node["id"], "type": node["type"], "cut": true, "text": text}
+	for n := len(text); textSize(stub) > pageRoom; {
+		n = n * pageRoom / textSize(stub) * 9 / 10
+		stub["text"] = cut(text, n)
+	}
+	return stub
+}
+
+// fitThread is th whole, or when it alone overflows a page, without its
+// anchored block's text and with the comments that fit, marked cut.
+func fitThread(th thread) thread {
+	if textSize(th) <= pageRoom {
+		return th
+	}
+	th.Cut, th.BlockText = true, ""
+	for len(th.Comments) > 0 && textSize(th) > pageRoom {
+		th.Comments = th.Comments[:len(th.Comments)-1]
+	}
+	return th
 }
 
 // findNode is the Plate node with this id, at any depth.
