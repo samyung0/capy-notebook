@@ -178,10 +178,8 @@ func editorAssetTarget(materialID string) string   { return "assets:" + material
 // the user's share of it, is full (roomLocked). A file larger than the whole
 // budget is refused (413), and a class Redis cannot count refuses (503).
 func (q *uploadQueue) take(user, target string, claim uploadClaim) (uploadTurn, error) {
-	// It would never fit, and once it had waited it would block every
-	// ticket behind it.
-	if claim.size > uploadBudget {
-		return uploadTurn{}, huma.Error413RequestEntityTooLarge("the upload is larger than the gateway's upload budget")
+	if err := q.fits(claim); err != nil {
+		return uploadTurn{}, err
 	}
 	t := &uploadTicket{id: randID("utk"), user: user, target: target, claim: claim, asking: true}
 	// The ticket takes its place before it spends its class token, so a
@@ -221,6 +219,15 @@ func (q *uploadQueue) take(user, target string, claim uploadClaim) (uploadTurn, 
 		return uploadTurn{TicketID: t.id}, nil
 	}
 	return uploadTurn{TicketID: t.id, Position: q.positionLocked(t)}, nil
+}
+
+// fits refuses a file larger than the whole budget (413): it would never
+// fit, and once it had waited it would block every ticket behind it.
+func (q *uploadQueue) fits(claim uploadClaim) error {
+	if claim.size > uploadBudget {
+		return huma.Error413RequestEntityTooLarge("the upload is larger than the gateway's upload budget")
+	}
+	return nil
 }
 
 func (q *uploadQueue) askClass(user string) (time.Duration, error) {
