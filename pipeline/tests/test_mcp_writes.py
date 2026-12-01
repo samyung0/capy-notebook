@@ -353,6 +353,7 @@ def test_write_refusals_say_what_the_agent_can_change(http, monkeypatch):
 
 
 def test_a_write_no_try_answers_fails_after_the_same_call_is_retried(http, monkeypatch):
+    monkeypatch.setattr(mcp.asyncio, "sleep", _no_sleep)
     writes = Writes(
         (
             503,
@@ -362,17 +363,52 @@ def test_a_write_no_try_answers_fails_after_the_same_call_is_retried(http, monke
             },
         )
     )
-    _fakes(monkeypatch, Gateway([], {}), writes)
-    with pytest.raises(RuntimeError, match="may have landed"):
-        _post(
-            http,
-            "create_note",
-            {"workspace_id": "ws_1", "title": "Cells", "markdown": "x"},
-        )
+    _fakes(monkeypatch, Gateway([_row("m_n", "note")], {"m_n": NOTE}), writes)
+    status, body = _post(
+        http,
+        "create_note",
+        {"workspace_id": "ws_1", "title": "Cells", "markdown": "x"},
+    )
     # Each try is the same call, which Go answers from its receipt once one
-    # landed; the gateway leaves the activity row unknown.
+    # landed; the answer names where it was to write, so the gateway's
+    # unknown activity row reaches the workspace's owner (D21).
     assert len(writes.posts) == 3
     assert writes.posts[0] == writes.posts[1] == writes.posts[2]
+    assert (status, body["code"], body["wrote"]) == (
+        502,
+        "write_unknown",
+        {
+            "operation": "create_material",
+            "workspaceId": "ws_1",
+            "itemKind": "",
+            "itemId": "",
+        },
+    )
+    # An edit names its item, from the access row it read.
+    writes.posts.clear()
+    status, body = _post(
+        http,
+        "edit_document",
+        {
+            "id": "m_n",
+            "commands": [
+                {"type": "insert_markdown", "after_block_id": "end", "markdown": "x"}
+            ],
+        },
+    )
+    assert (status, body["wrote"]) == (
+        502,
+        {
+            "operation": "edit_document",
+            "workspaceId": "ws_1",
+            "itemKind": "material",
+            "itemId": "m_n",
+        },
+    )
+
+
+async def _no_sleep(_seconds: float) -> None:
+    return None
 
 
 # ----------------------------------------------------------- save_questions
@@ -788,8 +824,12 @@ def test_a_stale_block_edit_is_refused_with_the_block_as_it_is_now(http, monkeyp
 
 def test_removals_check_the_expected_text_against_a_read_now(http, monkeypatch):
     writes = Writes(_receipt("m_q", "quiz", "Osmosis", operation="edited"))
+    image = _question("q_i", "")
+    image["parts"][0]["blocks"] = [{"type": "image", "image": {"assetId": "ea_1"}}]
     quiz = _quiz(
-        _question("q_a", "Which way does   water move?"), _question("q_b", "Why?")
+        _question("q_a", "Which way does   water move?"),
+        _question("q_b", "Why?"),
+        image,
     )
     gateway = Gateway(
         [_row("m_q", "quiz"), _row("m_s", "flashcards")],
@@ -805,8 +845,15 @@ def test_removals_check_the_expected_text_against_a_read_now(http, monkeypatch):
     )
     assert status == 422
     assert body["message"] == (
-        "commands[0]: question q_a does not hold the expected text; its text now "
-        "reads:\nWhich way does water move?"
+        "commands[0]: question q_a holds no text block reading the expected text; "
+        "its text blocks now read:\nWhich way does water move?"
+    )
+    # A common word inside the text is not the whole block.
+    assert (
+        remove("m_q", type="remove_question", question_id="q_a", expected_text="water")[
+            0
+        ]
+        == 422
     )
     status, body = remove(
         "m_s", type="remove_card", card_id="c_1", expected_front="Diffusion"
@@ -828,8 +875,13 @@ def test_removals_check_the_expected_text_against_a_read_now(http, monkeypatch):
             "m_q",
             type="remove_question",
             question_id="q_a",
-            expected_text="does water\nmove",
+            expected_text="Which way does\nwater  move?",
         )[0]
+        == 200
+    )
+    # A question with no text block (an image stem) takes an empty one.
+    assert (
+        remove("m_q", type="remove_question", question_id="q_i", expected_text="")[0]
         == 200
     )
     assert (
@@ -839,6 +891,7 @@ def test_removals_check_the_expected_text_against_a_read_now(http, monkeypatch):
     # Go takes the removal by id alone: the check ran here, at edit time.
     assert [p[1]["commands"] for p in writes.posts] == [
         [{"type": "remove_question", "question_id": "q_a"}],
+        [{"type": "remove_question", "question_id": "q_i"}],
         [{"type": "remove_card", "card_id": "c_1"}],
     ]
 

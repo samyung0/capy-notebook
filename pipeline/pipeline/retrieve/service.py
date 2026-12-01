@@ -650,10 +650,12 @@ def _call_refused(status: int, code: str, message: str) -> JSONResponse:
 @app.post("/tools/call")
 async def tools_call(req: ToolsCallReq):
     """One MCP tool the gateway dispatches here (todo-mcp.md §1, §5 rows
-    3–6), with the internal secret and never the client's token. The tool
-    runs for the actor's account scope with the operations its token grants;
-    each item is checked with the gateway as account chat's are. The answer is
-    the result, the images it shows and the workspaces it read."""
+    3–6 and 11–14), with the internal secret and never the client's token.
+    The tool runs for the actor's account scope with the operations its token
+    grants; each item is checked with the gateway as account chat's are. The
+    answer is the result, the images it shows and the workspaces it read; a
+    write that failed after it was sent answers 502 write_unknown naming
+    where it was to write."""
     if req.contractVersion != contract.VERSION:
         return _call_refused(
             400,
@@ -705,6 +707,15 @@ async def tools_call(req: ToolsCallReq):
         return await mcp.run(req.tool, req.args, call)
     except mcp.Refused as exc:
         return _call_refused(exc.status, exc.code, str(exc))
+    except mcp.WriteUnknown as exc:
+        # The write may have landed: the gateway leaves its activity unknown,
+        # naming where it was to write, so the workspace's owner sees it
+        # (D21). The cause goes to Sentry.
+        return JSONResponse(
+            {"code": "write_unknown", "message": str(exc), "wrote": exc.aim},
+            status_code=502,
+            headers=obs.error_headers(exc.__cause__ or exc),
+        )
     finally:
         _reset_accounting(accounting_token)
         store.reset_hidden_readers(hidden_token)

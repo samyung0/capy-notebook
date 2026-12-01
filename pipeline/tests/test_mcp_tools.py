@@ -620,7 +620,10 @@ async def test_view_pages_shows_any_page_as_images(monkeypatch):
     assert rendered == [("ws_2", 3), ("ws_2", 1)]
     assert [base64.b64decode(i["data"]) for i in c.images] == [b"jpeg\x03", b"jpeg\x01"]
     assert {i["mimeType"] for i in c.images} == {"image/jpeg"}
-    assert c.reads == [{"workspaceId": "ws_2", "itemKind": "file", "itemId": "f_1"}]
+    # The read names the pages viewed, ascending, for the owner's activity.
+    assert c.reads == [
+        {"workspaceId": "ws_2", "itemKind": "file", "itemId": "f_1", "pages": [1, 3]}
+    ]
     with pytest.raises(mcp.Refused, match="page 4: page must be between 1 and 3"):
         await mcp._view_pages({"file_id": "f_1", "pages": [4]}, _mcp_call())
 

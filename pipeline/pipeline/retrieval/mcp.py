@@ -81,6 +81,16 @@ def not_found() -> Refused:
     return Refused(NOT_FOUND, status=404, code="unavailable_target")
 
 
+class WriteUnknown(Exception):
+    """A write that failed after it was sent, so it may have landed: the
+    gateway leaves its activity unknown, naming ``aim``, where it was to
+    write (D21)."""
+
+    def __init__(self, aim: dict[str, str]):
+        super().__init__("the write failed; it may have landed")
+        self.aim = aim
+
+
 @dataclass
 class Call:
     """One MCP call: its actor, scope and operations from the gateway, and
@@ -96,20 +106,29 @@ class Call:
     # The tool's MCP name, which an internal write names with the actor.
     tool: str = ""
     images: list[dict[str, str]] = field(default_factory=list)
-    reads: list[dict[str, str]] = field(default_factory=list)
+    reads: list[dict[str, Any]] = field(default_factory=list)
     wrote: dict[str, str] | None = None
+    # Where a write is about to write, set before it is sent: a failure from
+    # then on may have landed, and names it (WriteUnknown).
+    aim: dict[str, str] | None = None
 
     def touch(
-        self, workspace_id: str | None, item_kind: str = "", item_id: str = ""
+        self,
+        workspace_id: str | None,
+        item_kind: str = "",
+        item_id: str = "",
+        pages: list[int] | None = None,
     ) -> None:
         """The call read workspace_id, naming the item (item_kind file or
-        material) when it read one; an item outside workspaces is logged
-        nowhere."""
-        read = {
+        material) when it read one and the pages a page view showed; an item
+        outside workspaces is logged nowhere."""
+        read: dict[str, Any] = {
             "workspaceId": workspace_id or "",
             "itemKind": item_kind,
             "itemId": item_id,
         }
+        if pages:
+            read["pages"] = sorted(set(pages))
         if workspace_id and read not in self.reads:
             self.reads.append(read)
 
@@ -140,9 +159,17 @@ def validate(tool: str, args: dict[str, Any]) -> str | None:
 
 async def run(tool: str, args: dict[str, Any], c: Call) -> dict[str, Any]:
     """Run one admitted call: its result, images and reads, and for a write
-    what it changed; Refused when the agent can change the call."""
+    what it changed; Refused when the agent can change the call, WriteUnknown
+    when a write failed after it was sent."""
     c.tool = tool
-    result = await HANDLERS[tool](args, c)
+    try:
+        result = await HANDLERS[tool](args, c)
+    except Refused:
+        raise
+    except Exception as exc:
+        if c.aim is not None:
+            raise WriteUnknown(c.aim) from exc
+        raise
     answer = {"result": result, "images": c.images, "reads": c.reads}
     if c.wrote is not None:
         answer["wrote"] = c.wrote
@@ -579,7 +606,7 @@ async def _view_pages(args: dict[str, Any], c: Call) -> dict[str, Any]:
             {"data": base64.b64encode(jpeg).decode(), "mimeType": "image/jpeg"}
         )
         shown.append({"page": page, "width": width, "height": height})
-    c.touch(where, "file", rid)
+    c.touch(where, "file", rid, [p["page"] for p in shown])
     return {
         "id": rid,
         "title": source["name"],
@@ -818,11 +845,12 @@ def _now(details: Any) -> str:
 
 def _wrote(operation: str, workspace_id: str, item_id: str) -> dict[str, str]:
     """What the activity row names: create_material or edit_document (the
-    internal route that ran), its workspace and the material."""
+    internal route that ran), its workspace and the material (none for a
+    create that has not answered)."""
     return {
         "operation": operation,
         "workspaceId": workspace_id,
-        "itemKind": "material",
+        "itemKind": "material" if item_id else "",
         "itemId": item_id,
     }
 
@@ -892,13 +920,15 @@ async def _create_note(args: dict[str, Any], c: Call) -> dict[str, Any]:
     converts it with the editor's importer and creates its fenced quizzes and
     sets beside it."""
     place = _destination(args, "a note")
+    title = _title(args, "a note")
+    c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
     body = await _write(
         "/api/internal/materials",
         {
             **_actor(c),
             **place,
             "kind": "note",
-            "title": _title(args, "a note"),
+            "title": title,
             "content": args["markdown"],
             "sources": [],
         },
@@ -990,6 +1020,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         title = _title(args, "a quiz")
         await _quiz_assets(None, sent)
         written = [{**q, "id": new_id()} for q in sent]
+        c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
         body = await _write(
             "/api/internal/materials",
             {
@@ -1038,6 +1069,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         anchor = fresh
         shown.append({"id": fresh, "replaced": False})
     await _quiz_assets(quiz_id, sent)
+    c.aim = _wrote("edit_document", row.get("workspaceId") or "", quiz_id)
     body = await _write(
         "/api/internal/documents/edit",
         {
@@ -1069,13 +1101,15 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
     set_id = args.get("set_id")
     if not set_id:
         place = _destination(args, "a set")
+        title = _title(args, "a set")
+        c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
         body = await _write(
             "/api/internal/materials",
             {
                 **_actor(c),
                 **place,
                 "kind": "flashcards",
-                "title": _title(args, "a set"),
+                "title": title,
                 "cards": [{"front": k["front"], "back": k["back"]} for k in cards],
                 "sources": [],
             },
@@ -1121,6 +1155,7 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
         )
         anchor = fresh
         shown.append({"id": fresh, "replaced": False})
+    c.aim = _wrote("edit_document", row.get("workspaceId") or "", set_id)
     body = await _write(
         "/api/internal/documents/edit",
         {
@@ -1147,9 +1182,9 @@ def _words(text: str) -> str:
     return " ".join(text.split())
 
 
-def _question_text(question: dict[str, Any]) -> str:
-    """A question's text: its stem's, groups' and parts' text blocks, as
-    fetch shows them, whitespace collapsed."""
+def _question_texts(question: dict[str, Any]) -> list[str]:
+    """A question's text blocks (its stem's, groups' and parts'), as fetch
+    shows them, each with its whitespace collapsed."""
     lists = [question.get("stem")]
     lists += [
         g.get("blocks") for g in question.get("groups") or [] if isinstance(g, dict)
@@ -1157,15 +1192,13 @@ def _question_text(question: dict[str, Any]) -> str:
     lists += [
         p.get("blocks") for p in question.get("parts") or [] if isinstance(p, dict)
     ]
-    return _words(
-        " ".join(
-            str(b.get("text") or "")
-            for blocks in lists
-            if isinstance(blocks, list)
-            for b in blocks
-            if isinstance(b, dict) and b.get("type") == "text"
-        )
-    )
+    return [
+        _words(str(b.get("text") or ""))
+        for blocks in lists
+        if isinstance(blocks, list)
+        for b in blocks
+        if isinstance(b, dict) and b.get("type") == "text"
+    ]
 
 
 async def _note_texts(c: Call, rid: str) -> dict[str, str]:
@@ -1191,11 +1224,12 @@ async def _expected(
     c: Call, row: dict[str, Any], commands: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The commands as Go takes them, each expectation checked against what
-    fetch shows now (§4): a removed question must still hold its expected
-    text and a removed card its front, and a block's expected text that
-    differs from the block's only by the whitespace at its ends, which
-    fetch's line hides, expects the stored text, as the chat's shown views
-    do."""
+    fetch shows now (§4): a removed question must still hold a text block
+    reading its expected text (whitespace collapsed; "" for a question with
+    no text block) and a removed card its front exactly, and a block's
+    expected text that differs from the block's only by the whitespace at
+    its ends, which fetch's line hides, expects the stored text, as the
+    chat's shown views do."""
     rid, kind = row["id"], str(row.get("materialKind") or "")
     out: list[dict[str, Any]] = []
     items: dict[str, dict[str, Any]] | None = None
@@ -1218,14 +1252,18 @@ async def _expected(
                     f"commands[{i}]: card {command[key]}'s front now reads:\n"
                     + target["front"]
                 )
-            expected = _words(str(command.get("expected_text") or ""))
-            if key == "question_id" and (
-                not expected or expected not in _question_text(target)
-            ):
-                raise Refused(
-                    f"commands[{i}]: question {command[key]} does not hold the "
-                    f"expected text; its text now reads:\n{_question_text(target)}"
-                )
+            if key == "question_id":
+                # One whole text block, so a common word expects nothing; a
+                # question with no text block expects "".
+                expected = _words(str(command.get("expected_text") or ""))
+                texts = _question_texts(target)
+                matches = expected in texts if texts else expected == ""
+                if not matches:
+                    now = "\n".join(texts) if texts else '(no text block: expect "")'
+                    raise Refused(
+                        f"commands[{i}]: question {command[key]} holds no text block "
+                        f"reading the expected text; its text blocks now read:\n{now}"
+                    )
             continue
         if (
             command["type"] in ("replace_block", "remove_block")
@@ -1254,6 +1292,7 @@ async def _edit_document(args: dict[str, Any], c: Call) -> dict[str, Any]:
     if row.get("materialKind") == "canvas":
         raise Refused("Canvases cannot be edited yet.")
     commands = await _expected(c, row, [dict(x) for x in args["commands"]])
+    c.aim = _wrote("edit_document", row.get("workspaceId") or "", rid)
     body = await _write(
         "/api/internal/documents/edit",
         {**_actor(c), "target": {"kind": "material", "id": rid}, "commands": commands},
