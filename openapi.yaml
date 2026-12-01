@@ -4850,6 +4850,66 @@ components:
         - lastUsedAt
         - revokedAt
       type: object
+    MCPWorkspaceCall:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        clientId:
+          description: "The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
+          type: string
+        clientName:
+          description: The client's own name from its metadata; null until read
+          nullable: true
+          type: string
+        connectionId:
+          type: string
+        itemId:
+          description: The file or chat the call named; null for a listing
+          nullable: true
+          type: string
+        kind:
+          description: "read: a read an outside agent made; the write receipts join in phase 2 of todo-mcp.md"
+          enum:
+            - read
+          type: string
+        tool:
+          type: string
+        userId:
+          type: string
+        userName:
+          type: string
+      required:
+        - kind
+        - at
+        - userId
+        - userName
+        - connectionId
+        - clientId
+        - clientName
+        - tool
+        - itemId
+      type: object
+    MCPWorkspaceCallPage:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPWorkspaceCallPage.json
+          format: uri
+          readOnly: true
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/MCPWorkspaceCall"
+          type: array
+        nextCursor:
+          description: Absent on the last page
+          type: string
+      required:
+        - items
+      type: object
     MarkAssignmentWithAIOutputBody:
       additionalProperties: false
       properties:
@@ -17113,6 +17173,47 @@ paths:
       summary: Create a note material
       tags:
         - Materials
+  /api/workspaces/{id}/mcp-calls:
+    get:
+      operationId: listWorkspaceMCPCalls
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - description: Opaque cursor from the previous page
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque cursor from the previous page
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPWorkspaceCallPage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The owner's log of every outside agent's MCP call in the workspace, newest first, kept 30 days
+      tags:
+        - MCP connections
   /api/workspaces/{id}/members:
     get:
       operationId: listWorkspaceMembers

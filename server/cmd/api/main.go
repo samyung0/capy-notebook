@@ -476,6 +476,9 @@ func main() {
 			if err := st.PruneBankCommentNotices(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("prune bank comment notices: %v", err)
 			}
+			if err := st.PruneMCPReadLog(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("prune MCP read log: %v", err)
+			}
 		}
 		sweep()
 		ticker := time.NewTicker(time.Minute)

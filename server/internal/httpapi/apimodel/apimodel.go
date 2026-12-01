@@ -78,6 +78,8 @@ type User struct {
 type (
 	Topic              = store.Topic
 	MCPConnection      = store.MCPConnection
+	MCPWorkspaceCall   = store.MCPWorkspaceCall
+	MCPCallPage        = store.MCPWorkspaceCallPage
 	File               = store.File
 	FilePage           = store.FilePage
 	MaterialListItem   = store.MaterialListItem
