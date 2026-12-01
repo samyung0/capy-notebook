@@ -84,6 +84,12 @@ func (f *mcpFixture) member(t *testing.T, user, role string) {
 // memory bucket.
 func (f *mcpFixture) upload(t *testing.T, name string, hidden bool) store.File {
 	t.Helper()
+	return f.uploadAs(t, f.user, name, hidden)
+}
+
+// uploadAs is upload by another member, who then pays for the file.
+func (f *mcpFixture) uploadAs(t *testing.T, user, name string, hidden bool) store.File {
+	t.Helper()
 	ctx := context.Background()
 	body := []byte("%PDF-1.4 " + name)
 	path := "sources/" + f.ws.ID + "/" + name
@@ -92,14 +98,14 @@ func (f *mcpFixture) upload(t *testing.T, name string, hidden bool) store.File {
 	}
 	id := fmt.Sprintf("up_%d", time.Now().UnixNano())
 	if _, err := f.st.CreateUploadSession(ctx, store.NewUploadSession{
-		ID: id, WorkspaceID: f.ws.ID, CreatedBy: f.user, Hidden: hidden, ObjectPath: path, FinalPath: path,
+		ID: id, WorkspaceID: f.ws.ID, CreatedBy: user, Hidden: hidden, ObjectPath: path, FinalPath: path,
 		Name: name, Kind: sourceupload.KindFromName(name), ContentType: "application/pdf",
 		DeclaredSize: int64(len(body)), ParseMode: sourceupload.ParseModeNone, ExpiresAt: time.Now().Add(time.Hour),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(body)
-	file, err := f.st.FinalizeUploadSession(ctx, f.user, id, "etag-"+id, hex.EncodeToString(sum[:]), "")
+	file, err := f.st.FinalizeUploadSession(ctx, user, id, "etag-"+id, hex.EncodeToString(sum[:]), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,6 +561,54 @@ func TestMCPDownloadLinksResolveOnFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("revoked", editorLink, http.StatusForbidden, "connection_revoked")
+}
+
+// §5 row 7 (review finding 2): download_file admits anyone who can read the
+// file and its payer, minting from the same read the link's fetch runs. An
+// editor who uploaded a file and left the workspace still mints and fetches
+// it; a viewer who left, paying nothing, can do neither, a link minted before
+// leaving included.
+func TestMCPDownloadFollowsThePayer(t *testing.T) {
+	f := newMCPFixture(t, nil)
+	ctx := context.Background()
+	paid := f.uploadAs(t, f.editor, "editor.pdf", false)
+	mint := func(user string) (string, bool) {
+		t.Helper()
+		var out struct {
+			URL  string `json:"url"`
+			Name string `json:"name"`
+		}
+		text, isErr := callMCPTool(t, f.session(t, user), "download_file", map[string]any{"file_id": paid.ID}, &out)
+		if isErr {
+			return text, false
+		}
+		if out.Name != "editor.pdf" {
+			t.Fatalf("download_file as %s named %q", user, out.Name)
+		}
+		return out.URL, true
+	}
+	viewerLink, ok := mint(f.viewer)
+	if !ok {
+		t.Fatalf("viewer's download_file = %s", viewerLink)
+	}
+	for _, user := range []string{f.editor, f.viewer} {
+		if _, err := f.st.Pool().Exec(ctx, `DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, f.ws.ID, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link, ok := mint(f.editor)
+	if !ok {
+		t.Fatalf("payer's download_file after leaving = %s", link)
+	}
+	if rec := f.fetch(link); rec.Code != http.StatusFound {
+		t.Fatalf("payer's link = %d %s", rec.Code, rec.Body)
+	}
+	if text, ok := mint(f.viewer); ok || text != "not found or not allowed" {
+		t.Fatalf("former viewer's download_file = %s, %v", text, ok)
+	}
+	if rec := f.fetch(viewerLink); rec.Code != http.StatusNotFound || responseCode(rec) != "download_refused" {
+		t.Fatalf("former viewer's earlier link = %d %s", rec.Code, rec.Body)
+	}
 }
 
 // §9's matrix for the Go tools: owners and editors list and download hidden

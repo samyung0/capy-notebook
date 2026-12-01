@@ -807,6 +807,7 @@ func (s *Store) TrashedFile(ctx context.Context, actorID, id string) (File, File
 		return File{}, FileBlob{}, ErrNotFound
 	}
 	file.Trash = &t
+	blob.Name, blob.Kind, blob.SizeBytes, blob.WorkspaceID = file.Name, file.Kind, file.SizeBytes, file.WorkspaceID
 	return file, blob, err
 }
 

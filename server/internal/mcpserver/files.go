@@ -172,24 +172,21 @@ type downloadFileOut struct {
 	Curl      string    `json:"curl" jsonschema:"A shell command that saves the file under its name"`
 }
 
-// downloadFile makes a resolve-on-fetch link to a file's bytes (§5 Build
-// notes): GET /api/files/{id} for its name, kind and size and
-// GET /api/files/{id}/links for its SHA-256, both checking the user may read
-// it, then a signed /dl link that checks again on every fetch.
+// downloadFile makes a resolve-on-fetch link to a file's bytes (§5 row 7,
+// Build notes): GET /api/files/{id}/links, which admits the file's readers
+// and its payer (fileReadOrPayer) and names the bytes, then a signed /dl link
+// whose every fetch runs the same route again. So minting and fetching admit
+// the same people.
 func (t *tools) downloadFile(ctx context.Context, c *call, in downloadFileIn) (downloadFileOut, error) {
-	var file store.File
-	if err := t.get(ctx, c, pathOf("files", in.FileID), nil, &file); err != nil {
-		return downloadFileOut{}, err
-	}
 	var links apimodel.FileLinks
 	if err := t.get(ctx, c, pathOf("files", in.FileID, "links"), nil, &links); err != nil {
 		return downloadFileOut{}, err
 	}
-	link, expires := t.links.mint(file.ID, c.connectionID)
-	c.touch(file.WorkspaceID, file.ID)
-	name := strings.ReplaceAll(file.Name, "/", "_")
+	link, expires := t.links.mint(in.FileID, c.connectionID)
+	c.touch(links.WorkspaceID, in.FileID)
+	name := strings.ReplaceAll(links.Name, "/", "_")
 	return downloadFileOut{
-		URL: link, ExpiresAt: expires, Name: file.Name, Kind: string(file.Kind), SizeBytes: file.SizeBytes,
+		URL: link, ExpiresAt: expires, Name: links.Name, Kind: string(links.Kind), SizeBytes: links.SizeBytes,
 		SHA256: links.SourceSHA256, Curl: "curl -fL -o " + shellQuote(name) + " " + shellQuote(link),
 	}, nil
 }

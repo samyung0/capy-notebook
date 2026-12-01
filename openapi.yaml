@@ -3766,13 +3766,23 @@ components:
         expiresAt:
           format: date-time
           type: string
+        kind:
+          $ref: "#/components/schemas/FileKind"
+        name:
+          type: string
         previewUrl:
           type: string
+        sizeBytes:
+          format: int64
+          type: integer
         sourceSHA256:
           type: string
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
         url:
+          type: string
+        workspaceId:
+          description: Absent for a file outside workspaces
           type: string
       required:
         - url

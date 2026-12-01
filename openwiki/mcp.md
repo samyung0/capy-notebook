@@ -209,7 +209,7 @@ caller (read class).
 |---|---|---|
 | `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags); with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
 | `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
-| `download_file` | `GET /api/files/{id}` and `…/links` | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
+| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
 | `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics; a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
 | `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
@@ -281,10 +281,14 @@ signature (404), the expiry (410 `link_expired`), the connection
 `GET /api/files/{id}/links` as the connection's user, which checks read
 access as the app does, and answers 302 to the fresh presigned URL with
 `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. A route refusal
-keeps its status (`download_refused`). So revoking the connection, leaving
-the workspace or a file hidden from a viewer stops a link minted before. Each
-fetch is one request of the user's general allowance. The access log hashes
-the token segment (`obs.LogPath`).
+keeps its status (`download_refused`). The route admits the file's readers
+and its payer, who may download what they pay for after losing access (§5
+row 7, `fileReadOrPayer`, as the app's My files does), and `download_file`
+mints from the same route, so minting and fetching admit the same people.
+Revoking the connection stops a link minted before, and so do leaving the
+workspace and a file hidden from a viewer, for anyone but the file's payer.
+Each fetch is one request of the user's general allowance. The access log
+hashes the token segment (`obs.LogPath`).
 
 ## Rate classes
 

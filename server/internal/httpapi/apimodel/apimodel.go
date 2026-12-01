@@ -619,6 +619,13 @@ type FileLinks struct {
 	// SourceSHA256 is the SHA-256 recorded for the bytes (files.source_sha256),
 	// the key of this device's copy of them; absent when none was recorded.
 	SourceSHA256 string `json:"sourceSHA256,omitempty"`
+	// Name, Kind, SizeBytes and WorkspaceID name the bytes for a download,
+	// with the same read check as the links (a payer who lost access
+	// included): an MCP download link is minted from them.
+	Name        string         `json:"name,omitempty"`
+	Kind        store.FileKind `json:"kind,omitempty"`
+	SizeBytes   int64          `json:"sizeBytes,omitempty"`
+	WorkspaceID string         `json:"workspaceId,omitempty" doc:"Absent for a file outside workspaces"`
 }
 
 // Invoice is one Stripe invoice on the Subscription tab. Total is in the
