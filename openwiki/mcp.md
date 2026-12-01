@@ -11,6 +11,16 @@ call telemetry) and part 1b (the retrieval service's `/tools/call` and the
 four pipeline reads: `search`, `fetch`, `view_pages` and
 `inspect_office_document`). Phase 2 (writes) is next.
 
+Still open for phase 1 (`todo-mcp.md` Phases, row 1):
+
+- the Connected apps page (list, Revoke, Reconnect over the routes below) and
+  the owner's Agent activity tab over the read log: mocks picked, building
+  next;
+- the per-page parity Playwright runs (§9): each page of §5's What the user
+  sees read back by its tool;
+- the UAT journey (a scripted client reading a seeded file and downloading
+  it), which needs a UAT deploy and the Clerk setup of runbook §2.5.
+
 The in-app chat agent is separate and unchanged: nothing here changes what it
 is sent (D17).
 
@@ -404,8 +414,11 @@ annotations through the app), `TestMCPSessionTakesNoLeaseAndSettlesAsMCP` in
 `server/internal/store/mcp_connections_test.go`,
 `server/internal/store/mcp_read_log_test.go`,
 `server/internal/auth/oauth_refusal_test.go` and
-`server/internal/ops/clerk_azp_test.go`, and `pipeline/tests/test_mcp_tools.py`
-(`/tools/call`'s checks and MCP actor, each pipeline tool's result, cursors,
-page limits). What the in-app chat agent is sent is
+`server/internal/ops/clerk_azp_test.go`, `pipeline/tests/test_mcp_tools.py`
+(`/tools/call`'s checks and MCP actor, each pipeline tool's result, authors,
+cursors, cuts, page limits) and `pipeline/tests/test_mcp_store.py` (the
+authors and unindexed queries against Postgres). The phase 1 review's fixes
+(batches and the per-call charge, the payer's download, authors, budgets,
+failures, the link key) each have a test named in `test-catalog.md`. What the in-app chat agent is sent is
 pinned by `pipeline/tests/test_chat_profiles.py` (D17). Rows in
 `test-catalog.md`.

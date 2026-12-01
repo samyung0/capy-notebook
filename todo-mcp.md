@@ -314,7 +314,7 @@ and the client-support sources.
 | 28 | list_attempts | R | The caller's practice history: quiz and flashcard attempts and review sessions with score and status, filtered by workspace, kind and status. With an attempt or session id, its result with every answered item, keys as the app shows them | Go: `GET /api/learning/history`, `GET /api/attempts/{id}`, `GET /api/review/sessions/{id}/result` | the caller's own |
 | 29 | list_chats | R | The caller's chats in a workspace or on their account, as the app lists them; with `conversation_id`, its messages | Go: `GET /api/workspaces/{id}/conversations`, `GET /api/conversations`, `GET /api/conversations/{id}/messages` | the caller's own |
 | 30 | list_notifications | R | The inbox, newest first, with the unread count. Reading does not mark anything read | Go: `GET /api/notifications`, `GET /api/notifications/unread-count` | the caller's own |
-| 31 | get_account | R | Plan, storage used against the quota, credits and this period's usage, usage events. Changes stay in the app (D7) | Go: `GET /api/me`, `GET /api/usage`, `GET /api/usage/events` | the caller's own |
+| 31 | get_account | R | Plan, storage used against the quota, credits and this period's usage, usage events. Changes stay in the app (D7) | Go: `GET /api/me`, `GET /api/billing` (its credits), `GET /api/usage`, `GET /api/usage/events` | the caller's own |
 
 Eight run in the pipeline (3–6, 11–14) and twenty-three are Go tools through the
 router. Only an upload or a retry starts LibreOffice (at ingest, as from the
@@ -531,16 +531,21 @@ operator.
   as the AI class is.
 - A limited call returns an `isError` result `{code: "rate_limited",
   retry_after_seconds}`; no server-side retry.
-- Search embeddings settle inside a chat turn's provider session today (40
-  micros each); reranks already settle at zero credits
-  (`human/observability-metering.md:43`). An MCP search charges its embedding
-  to the user as chat does and is refused at zero credits (D10), with a
-  `usage_events.surface` value `mcp`.
+- Search embeddings settle inside a chat turn's provider session today, and
+  settlement prices only LLM, voice-input and web-search calls
+  (`SettleProviderCall`), so a chat's query embedding settles at 0 credits;
+  reranks settle at zero credits too (`human/observability-metering.md:43`).
+  An MCP search runs the same mechanism (D10): a session with
+  `usage_events.surface` `mcp`, no provider-session lease, refused at zero
+  credits, its embedding settled as chat's is, at 0 credits today. Pricing
+  embeddings, for chat and MCP together, is a separate decision for Epo.
 - No tool calls Capy's AI to reason (§5). Models run only where the client
   cannot stand in: query embeddings and reranks for search, and file
   processing after an upload, which bills as an upload from the app does.
-- PostHog `mcp_tool_call` (tool, client, latency, outcome), Sentry on failures,
-  trace ids on every call.
+- Telemetry: one structured `mcp_tool_call` log line per call (tool, client,
+  latency, outcome; a failure's line carries its error), Sentry on failures,
+  trace ids on every call. No PostHog event: `openwiki/observability-metering.md`
+  §4 rules out a server-side PostHog copy beside `usage_events` and the logs.
 
 ### 8. Safety
 
@@ -711,8 +716,9 @@ operator.
   editor); members' answers and marks go to a class's owner and editors; a
   member reads their own. Submitting through an agent is not included for now.
 - **D10. Search embeddings charged as chat's are** (Epo 2026-12-01: "charged,
-  same mechanism"): 40 micros to the user, no provider-session lease, refused
-  at zero credits.
+  same mechanism"): settled on a session with surface `mcp` as a chat's
+  query embedding is, no provider-session lease, refused at zero credits.
+  Settlement prices embeddings at 0 credits today, for chat too (§7).
 - **D11b. No cap on connections** (Epo 2026-12-01). A connection is one app
   the user allowed and has not revoked or left unused for 30 days (D22).
 - **D12. No search_web** (Epo 2026-12-01).
