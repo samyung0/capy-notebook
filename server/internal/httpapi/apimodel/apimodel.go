@@ -77,6 +77,7 @@ type User struct {
 
 type (
 	Topic              = store.Topic
+	MCPConnection      = store.MCPConnection
 	File               = store.File
 	FilePage           = store.FilePage
 	MaterialListItem   = store.MaterialListItem

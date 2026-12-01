@@ -4791,6 +4791,65 @@ components:
       required:
         - locale
       type: object
+    MCPConnection:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPConnection.json
+          format: uri
+          readOnly: true
+          type: string
+        clientId:
+          description: "The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
+          type: string
+        clientLogoUrl:
+          description: The client's own logo from its metadata; null until read
+          nullable: true
+          type: string
+        clientName:
+          description: The client's own name from its metadata; null until read
+          nullable: true
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          type: string
+        lastUsedAt:
+          format: date-time
+          type: string
+        registration:
+          enum:
+            - cimd
+            - dcr
+          type: string
+        revokedAt:
+          format: date-time
+          nullable: true
+          type: string
+        scopes:
+          items:
+            type: string
+          type: array
+        state:
+          enum:
+            - live
+            - revoked
+            - lapsed
+          type: string
+      required:
+        - id
+        - clientId
+        - clientName
+        - clientLogoUrl
+        - registration
+        - scopes
+        - state
+        - createdAt
+        - lastUsedAt
+        - revokedAt
+      type: object
     MarkAssignmentWithAIOutputBody:
       additionalProperties: false
       properties:
@@ -14427,6 +14486,79 @@ paths:
       summary: Update standalone material sharing
       tags:
         - Materials
+  /api/mcp-connections:
+    get:
+      operationId: listMCPConnections
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/MCPConnection"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the outside agents connected to the caller's account, history included
+      tags:
+        - MCP connections
+  /api/mcp-connections/{id}/reconnect:
+    post:
+      operationId: reconnectMCPConnection
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPConnection"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Reconnect a revoked or lapsed connection as a new one
+      tags:
+        - MCP connections
+  /api/mcp-connections/{id}/revoke:
+    post:
+      operationId: revokeMCPConnection
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPConnection"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Revoke a connection: the app's next MCP call is refused"
+      tags:
+        - MCP connections
   /api/me:
     get:
       operationId: getMe
