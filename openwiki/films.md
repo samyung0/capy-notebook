@@ -117,7 +117,7 @@ end starts again from the first, the right side has the slide count, back and Ne
 slides are listed beside the film when the player is 860 px or wider
 (hideable), else in a "2/4" menu. A film without sections shows its time
 instead. Space or k plays and pauses; the arrows step slides, or 5 s.
-Clicking the film plays or pauses. Below 520 px the bar tightens. Bar buttons
+Clicking the film plays or pauses (the arrow cursor over empty film, the grab hand over what can be taken or turned). Below 520 px the bar tightens. Bar buttons
 are borderless with a hover fill (Epo's sign-off against the bordered-button
 rule, for the film bar only); full screen sits at the far right, its icon a
 size smaller than the others, and Next is an arrow without its word (Epo

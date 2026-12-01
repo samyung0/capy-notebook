@@ -711,7 +711,9 @@ export function FilmPlayer({
                       type="range"
                       value={values[k] ?? s.value}
                     />
-                    <span className="text-right font-semibold">
+                    {/* even figures so the value holds still as it changes
+                        (tabular-nums allowed here, Epo 2026-12-01) */}
+                    <span className="text-right font-semibold tabular-nums">
                       {(values[k] ?? s.value).toFixed(s.digits)}
                     </span>
                     {row === 0 ? (

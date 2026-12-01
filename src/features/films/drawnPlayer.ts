@@ -970,8 +970,9 @@ export class DrawnPlayer implements FilmControl {
           this.hover = hover;
           this.onChange();
         }
+        // the arrow over empty film, as a video player's (Epo 2026-12-01)
         canvas.style.cursor =
-          hover !== undefined || this.is3d ? 'grab' : 'pointer';
+          hover !== undefined || this.is3d ? 'grab' : 'default';
         return;
       }
       if (drag.kind === 'click') return; // a 2D film's empty space
@@ -1106,7 +1107,7 @@ export class DrawnPlayer implements FilmControl {
         if (drag.kind === 'spin' && !still) flick(drag.id);
       }
       canvas.style.cursor =
-        this.hover !== undefined || this.is3d ? 'grab' : 'pointer';
+        this.hover !== undefined || this.is3d ? 'grab' : 'default';
       this.onChange();
     };
     on('pointerup', (e) => end(e, false));
