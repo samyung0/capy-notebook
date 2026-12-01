@@ -1037,8 +1037,11 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				normalized = map[string]any{"type": "replace_card", "cardId": c.CardID, "front": c.Front, "back": c.Back,
 					"expectedFront": c.ExpectedFront, "expectedBack": c.ExpectedBack}
 			case "add_card":
+				// An MCP save_flashcards names the card's id, derived from its call
+				// so its cards chain in order and its result names them; the chat
+				// names none and the id is minted.
 				normalized = map[string]any{"type": "insert_child", "parentType": "flashcards", "afterNodeId": c.AfterCardID,
-					"node": materialdoc.CardNode(materialdoc.Card{Front: deref(c.Front), Back: deref(c.Back)})}
+					"node": materialdoc.CardNode(materialdoc.Card{ID: c.CardID, Front: deref(c.Front), Back: deref(c.Back)})}
 			default:
 				normalized = map[string]any{"type": "remove_child", "parentType": "flashcards", "nodeId": c.CardID}
 			}
