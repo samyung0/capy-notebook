@@ -1723,7 +1723,12 @@ a deploy; do it once per environment, UAT first, in this order.
    `/dl/*`, `/ul/*` and `/.well-known/*`; `/healthz` answers on every host.
    The gateway must keep running in its container (not host networking): the
    MCP SDK refuses a non-loopback `Host` on a connection that arrives on a
-   loopback address.
+   loopback address. One gateway process serves the MCP hosts: an upload
+   link's claim lives in that process's memory (`openwiki/mcp.md`, Upload
+   links), so a restart forgets the links of the last 15 minutes (their PUT
+   answers 404 asking the agent for a new link), and a second gateway replica
+   behind the tunnel would answer 404 to the links the other minted. Moving to
+   replicas needs the claims in a shared store first.
 5. **Edge rules.** `capy_block_internal_paths` in `deploy/cloudflare/rules.json`
    lists both MCP hosts; apply the file and run `--check` (§2). The MCP hosts
    are not in `capy_backend_hosts_bypass_cache`: none of their responses has a
