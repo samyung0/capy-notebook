@@ -1703,13 +1703,18 @@ a deploy; do it once per environment, UAT first, in this order.
    (production `https://mcp.capynotebook.com/mcp`), exactly as users will
    type it, with no trailing slash. Clerk then puts it in each token's `aud`;
    the gateway compares it byte for byte with `MCP_RESOURCE_URL`.
-3. **Environment.** Set the three `app` variables in the GitHub environment
+3. **Environment.** Generate the download links' key first: add the `app`
+   secret `MCP_LINK_SECRET` (`openssl rand -hex 32`, one value per
+   environment, held by the gateway alone and never given to the site Worker)
+   to `deploy/.env.<env>` and push it (`pnpm env:push`, secret-rotation.md).
+   Then set the three `app` variables in the GitHub environment
    (`deploy/.env.uat.example` and `.env.prod.example` hold the values):
    `MCP_HOSTS` (the MCP host name), `MCP_RESOURCE_URL` (the URL from step 2)
    and `MCP_CLERK_ISSUER` (the instance's Frontend API origin,
    `https://clerk.uat.capynotebook.com` or `https://clerk.capynotebook.com`).
-   All three or none; the gateway refuses to start with some, and needs
-   `CLERK_SECRET_KEY`, through which it reads the instance's signing keys.
+   All three or none; with them the gateway refuses to start without a
+   `MCP_LINK_SECRET` of at least 32 characters, and needs `CLERK_SECRET_KEY`,
+   through which it reads the instance's signing keys.
 4. **DNS and tunnel.** Add a public hostname `mcp-uat` (`mcp`) on the
    environment's tunnel with service `http://127.0.0.1:8080`, like the API
    host (§1.1 Tunnel ingress); Cloudflare creates the proxied CNAME. Set no

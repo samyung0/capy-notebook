@@ -308,11 +308,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// The MCP endpoint for outside agents (openwiki/mcp.md): all three or none.
+	// The MCP endpoint for outside agents (openwiki/mcp.md): all three or
+	// none, and with them the download links' own secret.
 	mcpConfig := mcpserver.Config{
 		Hosts:       envList("MCP_HOSTS"),
 		ResourceURL: env("MCP_RESOURCE_URL", ""),
 		Issuer:      env("MCP_CLERK_ISSUER", ""),
+		LinkSecret:  []byte(os.Getenv("MCP_LINK_SECRET")),
 	}
 	if err := mcpConfig.Validate(); err != nil {
 		log.Fatal(err)
@@ -355,7 +357,6 @@ func main() {
 		log.Fatal("SHARE_LINK_SECRET must be at least 32 characters and match the site Worker's")
 	}
 	st.ConfigureShareLinks(shareLinkSecret)
-	mcpConfig.LinkSecret = []byte(shareLinkSecret)
 
 	blobStore, err := openBlobStore(appEnv)
 	if err != nil {

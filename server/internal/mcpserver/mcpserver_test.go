@@ -419,7 +419,8 @@ func TestToolCallWithoutItsScope(t *testing.T) {
 }
 
 // The deployment check: all three settings or none, the resource URL an
-// absolute URL on one of the hosts with path /mcp, and an https issuer origin.
+// absolute URL on one of the hosts with path /mcp, an https issuer origin,
+// and with them a link secret of at least 32 characters (review finding 7).
 func TestConfigValidate(t *testing.T) {
 	if err := (Config{}).Validate(); err != nil {
 		t.Fatalf("none: %v", err)
@@ -439,6 +440,8 @@ func TestConfigValidate(t *testing.T) {
 		"relative resource":     func(c *Config) { c.ResourceURL = "/mcp" },
 		"http issuer":           func(c *Config) { c.Issuer = "http://clerk.capynotebook.com" },
 		"issuer with a path":    func(c *Config) { c.Issuer = "https://clerk.capynotebook.com/oauth" },
+		"no link secret":        func(c *Config) { c.LinkSecret = nil },
+		"short link secret":     func(c *Config) { c.LinkSecret = []byte("too-short") },
 	} {
 		c := testConfig
 		c.Hosts = slices.Clone(testConfig.Hosts)

@@ -298,9 +298,9 @@ can name an internal host or a SQL state, stays in the log line and Sentry.
 ## Download links
 
 `download_file` returns `https://<MCP host>/dl/{file}.{connection}.{expiry}.{mac}`:
-an HMAC-SHA256 under `SHARE_LINK_SECRET` (the share links' secret, prefix
-`mcp-dl:v1:`) over the file id, the connection id and a Unix expiry an hour
-out. No table holds the links. Each `GET` (or `HEAD`) checks, in order: the
+an HMAC-SHA256 under `MCP_LINK_SECRET` (prefix `mcp-dl:v1:`), a key only the
+gateway holds, so a leak of a secret the site Worker shares cannot mint
+links, over the file id, the connection id and a Unix expiry an hour out. No table holds the links. Each `GET` (or `HEAD`) checks, in order: the
 signature (404), the expiry (410 `link_expired`), the connection
 (`store.MCPConnectionUser`: unknown 404, revoked or lapsed 403), the account
 (suspended, deleted or deletion-pending 403), then serves
@@ -314,7 +314,8 @@ mints from the same route, so minting and fetching admit the same people.
 Revoking the connection stops a link minted before, and so do leaving the
 workspace and a file hidden from a viewer, for anyone but the file's payer.
 Each fetch is one request of the user's general allowance. The access log
-hashes the token segment (`obs.LogPath`).
+and Sentry (messages, exceptions and spans as well as the URL) hash the token
+segment (`obs.LogPath`, `tokenPathPattern`).
 
 ## Rate classes
 
@@ -371,13 +372,12 @@ embedding.
 | `MCP_HOSTS` | `mcp-uat.capynotebook.com` | Comma-separated host names (lower case, no port) that serve only MCP |
 | `MCP_RESOURCE_URL` | `https://mcp-uat.capynotebook.com/mcp` | The URL users give their client; the metadata's `resource` and every token's `aud`. Must be on one of `MCP_HOSTS` with path `/mcp` |
 | `MCP_CLERK_ISSUER` | `https://clerk.uat.capynotebook.com` | The Clerk Frontend API origin; the metadata's authorization server and every token's `iss` |
+| `MCP_LINK_SECRET` | (secret, `openssl rand -hex 32`) | Signs the download links; held by the gateway alone. Rotating it ends the links of the last hour (`secret-rotation.md` §E) |
 
-Download links are signed with `SHARE_LINK_SECRET`, which the gateway already
-requires; no new variable.
-
-All three or none (none serves no MCP host); the gateway refuses to start
-otherwise, and with MCP on it needs `CLERK_SECRET_KEY`. They are `app`
-variables in `deploy/env-manifest.json`. Manual setup (Clerk, DNS, tunnel,
+The first three all or none (none serves no MCP host); the gateway refuses
+to start otherwise, and with MCP on it needs `CLERK_SECRET_KEY` and a
+`MCP_LINK_SECRET` of at least 32 characters. They are `app`
+keys in `deploy/env-manifest.json` (`MCP_LINK_SECRET` a secret). Manual setup (Clerk, DNS, tunnel,
 edge rule, Claude's egress) is in `deployment-runbook.md` §2.5.
 
 ## Tests

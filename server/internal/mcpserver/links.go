@@ -19,8 +19,8 @@ import (
 const linkLifetime = time.Hour
 
 // linkSigner makes and checks download links: /dl/{file}.{connection}.{expiry}.{mac},
-// the MAC an HMAC-SHA256 over the three, as share links are signed and with
-// their secret, under its own prefix. No table holds them.
+// the MAC an HMAC-SHA256 over the three under MCP_LINK_SECRET, which only
+// the gateway holds. No table holds them.
 type linkSigner struct {
 	secret []byte
 	origin string

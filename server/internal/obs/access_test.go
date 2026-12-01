@@ -37,9 +37,11 @@ func TestLogPathHashesTokenSegments(t *testing.T) {
 		Message:     "GET /api/public/quizzes/" + token + ": HTTP 500",
 		Transaction: "GET /api/workspace-invites/" + token + "/accept",
 		Request:     &sentry.Request{URL: "https://api.example.test/api/public/notes/" + token + "?x=1", QueryString: "token=secret"},
-		Exception:   []sentry.Exception{{Value: "POST /api/public/quizzes/" + token + "/grade: HTTP 502"}},
+		Exception: []sentry.Exception{{Value: "POST /api/public/quizzes/" + token + "/grade: HTTP 502"},
+			{Value: `Get "https://mcp.example.test/dl/` + token + `": EOF`}},
 	})
-	for _, text := range []string{event.Message, event.Transaction, event.Request.URL, event.Request.QueryString, event.Exception[0].Value} {
+	for _, text := range []string{event.Message, event.Transaction, event.Request.URL, event.Request.QueryString,
+		event.Exception[0].Value, event.Exception[1].Value} {
 		if strings.Contains(text, token) || strings.Contains(text, "secret") {
 			t.Fatalf("scrubbed event still holds a token: %q", text)
 		}

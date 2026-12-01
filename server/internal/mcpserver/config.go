@@ -21,7 +21,8 @@ const (
 )
 
 // Config is the MCP endpoint's deployment settings (MCP_HOSTS,
-// MCP_RESOURCE_URL, MCP_CLERK_ISSUER). The zero value serves no MCP host.
+// MCP_RESOURCE_URL, MCP_CLERK_ISSUER, MCP_LINK_SECRET). The zero value serves
+// no MCP host.
 type Config struct {
 	// Hosts are the host names (no port) that serve only the MCP paths, such
 	// as mcp.capynotebook.com; every other host answers 404 to those paths.
@@ -33,8 +34,8 @@ type Config struct {
 	// Issuer is the Clerk instance's Frontend API origin, the authorization
 	// server the metadata names and every token's iss.
 	Issuer string
-	// LinkSecret signs download links (/dl/{token}): SHARE_LINK_SECRET, as
-	// share links are signed, under its own prefix (todo-mcp.md §5).
+	// LinkSecret signs download links (/dl/{token}): MCP_LINK_SECRET, a key
+	// only the gateway holds, so no other service's leak can mint them.
 	LinkSecret []byte
 }
 
@@ -42,13 +43,17 @@ type Config struct {
 func (c Config) Enabled() bool { return len(c.Hosts) > 0 }
 
 // Validate checks a deployment's settings: all three or none, an absolute
-// resource URL on one of the hosts, and an https issuer origin.
+// resource URL on one of the hosts, an https issuer origin, and with them a
+// link secret of at least 32 characters.
 func (c Config) Validate() error {
 	if !c.Enabled() && c.ResourceURL == "" && c.Issuer == "" {
 		return nil
 	}
 	if !c.Enabled() || c.ResourceURL == "" || c.Issuer == "" {
 		return errors.New("MCP_HOSTS, MCP_RESOURCE_URL and MCP_CLERK_ISSUER must be set together")
+	}
+	if len(c.LinkSecret) < 32 {
+		return errors.New("MCP_LINK_SECRET must be at least 32 characters when MCP_HOSTS is set (openssl rand -hex 32)")
 	}
 	for _, host := range c.Hosts {
 		if host == "" || host != strings.ToLower(host) || strings.ContainsAny(host, ":/") {

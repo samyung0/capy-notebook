@@ -604,6 +604,10 @@
       "kind": "variable",
       "targets": ["app"]
     },
+    "MCP_LINK_SECRET": {
+      "kind": "secret",
+      "targets": ["app"]
+    },
     "MCP_RESOURCE_URL": {
       "kind": "variable",
       "targets": ["app"]
