@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,7 +139,11 @@ func newTestHandler(k *testKeys, st Store) http.Handler {
 }
 
 func postMCP(h http.Handler, token string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	return postMCPBody(h, token, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+}
+
+func postMCPBody(h http.Handler, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	if token != "" {
@@ -236,8 +242,9 @@ func TestProtectedResourceMetadata(t *testing.T) {
 	}
 }
 
-// D4: an MCP host serves only the MCP paths, and the app hosts answer 404 to
-// them.
+// D4: an MCP host serves only the MCP paths (and the healthcheck), and the app
+// hosts answer 404 to them. Only Host routes: X-Forwarded-Host is ignored, and
+// the decoded path is checked, so /%6Dcp is /mcp.
 func TestGateSeparatesTheHosts(t *testing.T) {
 	appHits := 0
 	app := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -245,15 +252,18 @@ func TestGateSeparatesTheHosts(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	gate := Gate(testConfig, newTestHandler(newTestKeys(t), &fakeStore{}), app)
-	serve := func(host, path string) int {
+	serve := func(host, path, forwarded string) int {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Host = host
+		if forwarded != "" {
+			req.Header.Set("X-Forwarded-Host", forwarded)
+		}
 		rec := httptest.NewRecorder()
 		gate.ServeHTTP(rec, req)
 		return rec.Code
 	}
-	for _, path := range []string{"/mcp", "/mcp/x", "/dl/token", "/ul/token", "/.well-known/oauth-protected-resource"} {
-		if got := serve("app.capynotebook.com", path); got != http.StatusNotFound {
+	for _, path := range []string{"/mcp", "/mcp/", "/mcp/x", "/%6Dcp", "/dl/token", "/ul/token", "/.well-known/oauth-protected-resource"} {
+		if got := serve("app.capynotebook.com", path, "mcp.capynotebook.com"); got != http.StatusNotFound {
 			t.Errorf("app host %s: %d, want 404", path, got)
 		}
 	}
@@ -261,17 +271,115 @@ func TestGateSeparatesTheHosts(t *testing.T) {
 		t.Fatalf("the app served %d MCP paths", appHits)
 	}
 	for _, host := range []string{"mcp.capynotebook.com", "MCP.capynotebook.com:443"} {
-		for _, path := range []string{"/api/me", "/healthz", "/webhooks/clerk"} {
-			if got := serve(host, path); got != http.StatusNotFound {
+		for _, path := range []string{"/api/me", "/webhooks/clerk", "/mcp/", "/MCP"} {
+			if got := serve(host, path, "app.capynotebook.com"); got != http.StatusNotFound {
 				t.Errorf("MCP host %s %s: %d, want 404", host, path, got)
 			}
 		}
-		if got := serve(host, "/.well-known/oauth-protected-resource"); got != http.StatusOK {
+		if got := serve(host, "/.well-known/oauth-protected-resource", ""); got != http.StatusOK {
 			t.Errorf("MCP host %s metadata: %d", host, got)
 		}
 	}
-	if got := serve("app.capynotebook.com", "/api/me"); got != http.StatusNoContent || appHits != 1 {
+	if appHits != 0 {
+		t.Fatalf("the app served %d requests to an MCP host", appHits)
+	}
+	if got := serve("app.capynotebook.com", "/api/me", "mcp.capynotebook.com"); got != http.StatusNoContent || appHits != 1 {
 		t.Fatalf("app host /api/me: %d, app hits %d", got, appHits)
+	}
+	// The container healthcheck reaches the app on an MCP host too.
+	if got := serve("127.0.0.1:8080", "/healthz", ""); got != http.StatusNoContent || appHits != 2 {
+		t.Fatalf("MCP host /healthz: %d, app hits %d", got, appHits)
+	}
+}
+
+// Review finding 3: a failed key read keeps the keys held and waits a minute
+// before the next read; with no key held at all the answer is 503, not an
+// invalid token.
+func TestKeyReadFailuresBackOff(t *testing.T) {
+	k := newTestKeys(t)
+	reads, failing, now := 0, true, time.Now()
+	fetch := func(ctx context.Context) ([]*clerk.JSONWebKey, error) {
+		reads++
+		if failing {
+			return nil, errors.New("clerk unavailable")
+		}
+		return k.fetch(ctx)
+	}
+	h := New(Options{
+		Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}}, App: testApp(),
+		fetch: fetch, now: func() time.Time { return now },
+	})
+	token := k.mcpToken(t, nil)
+	expect := func(step string, status, wantReads int) {
+		t.Helper()
+		rec := postMCP(h, token)
+		if rec.Code != status || reads != wantReads {
+			t.Fatalf("%s: status %d after %d reads, want %d after %d (%s)", step, rec.Code, reads, status, wantReads, rec.Body)
+		}
+		if status == http.StatusServiceUnavailable && rec.Header().Get("Retry-After") == "" {
+			t.Fatalf("%s: 503 without Retry-After", step)
+		}
+	}
+	expect("no key held", http.StatusServiceUnavailable, 1)
+	expect("no key held, within the minute", http.StatusServiceUnavailable, 1)
+	failing, now = false, now.Add(keysMissInterval)
+	expect("a minute on", http.StatusOK, 2)
+	failing, now = true, now.Add(keysMaxAge)
+	expect("refresh fails", http.StatusOK, 3)
+	expect("after the failed refresh", http.StatusOK, 3)
+	if rec := postMCP(h, (&testKeys{key: k.key, kid: "ins_rotated"}).mcpToken(t, nil)); rec.Code != http.StatusUnauthorized || reads != 3 {
+		t.Fatalf("unknown key within the minute: status %d after %d reads, want 401 after 3", rec.Code, reads)
+	}
+}
+
+// §2 and review finding 4: a token without the scope a known tool needs gets
+// 403 insufficient_scope naming it, so the client can step up; tools/list
+// leaves the tool out, and an unknown tool is the SDK's error.
+func TestToolCallWithoutItsScope(t *testing.T) {
+	k := newTestKeys(t)
+	h := newTestHandler(k, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
+	writeOnly := k.mcpToken(t, map[string]any{"scope": "capy:write"})
+	call := func(name string) *httptest.ResponseRecorder {
+		return postMCPBody(h, writeOnly, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":{}}}`)
+	}
+	rec := call("list_workspaces")
+	want := `Bearer error="insufficient_scope", scope="capy:read", ` + testMetadata
+	if rec.Code != http.StatusForbidden || rec.Header().Get("WWW-Authenticate") != want {
+		t.Fatalf("list_workspaces with capy:write: %d %q %s", rec.Code, rec.Header().Get("WWW-Authenticate"), rec.Body)
+	}
+	if rec := call("no_such_tool"); rec.Code != http.StatusOK {
+		t.Fatalf("unknown tool: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The deployment check: all three settings or none, the resource URL an
+// absolute URL on one of the hosts with path /mcp, and an https issuer origin.
+func TestConfigValidate(t *testing.T) {
+	if err := (Config{}).Validate(); err != nil {
+		t.Fatalf("none: %v", err)
+	}
+	if err := testConfig.Validate(); err != nil {
+		t.Fatalf("all three: %v", err)
+	}
+	for name, edit := range map[string]func(*Config){
+		"hosts only":            func(c *Config) { c.ResourceURL, c.Issuer = "", "" },
+		"no issuer":             func(c *Config) { c.Issuer = "" },
+		"no resource":           func(c *Config) { c.ResourceURL = "" },
+		"upper-case host":       func(c *Config) { c.Hosts = []string{"MCP.capynotebook.com"} },
+		"host with a port":      func(c *Config) { c.Hosts = []string{"mcp.capynotebook.com:443"} },
+		"resource off the host": func(c *Config) { c.ResourceURL = "https://app.capynotebook.com/mcp" },
+		"resource path":         func(c *Config) { c.ResourceURL = "https://mcp.capynotebook.com/" },
+		"resource query":        func(c *Config) { c.ResourceURL = "https://mcp.capynotebook.com/mcp?x=1" },
+		"relative resource":     func(c *Config) { c.ResourceURL = "/mcp" },
+		"http issuer":           func(c *Config) { c.Issuer = "http://clerk.capynotebook.com" },
+		"issuer with a path":    func(c *Config) { c.Issuer = "https://clerk.capynotebook.com/oauth" },
+	} {
+		c := testConfig
+		c.Hosts = slices.Clone(testConfig.Hosts)
+		edit(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: accepted %+v", name, c)
+		}
 	}
 }
 
@@ -311,8 +419,13 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 		t.Fatalf("protocol %q, want 2026-07-28", got)
 	}
 	listed, err := session.ListTools(ctx, nil)
-	if err != nil || len(listed.Tools) != 1 {
+	if err != nil || len(listed.Tools) != len(toolScopes) {
 		t.Fatalf("tools = %+v, %v", listed, err)
+	}
+	for _, tool := range listed.Tools {
+		if toolScopes[tool.Name] == nil {
+			t.Errorf("%s names no scope in toolScopes", tool.Name)
+		}
 	}
 	tool := listed.Tools[0]
 	f := false

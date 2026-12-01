@@ -16,9 +16,10 @@ The Go gateway serves MCP from `server/internal/mcpserver`, wired in
 
 ```
 client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
-  mcpserver.Gate: MCP host → MCP handler; other hosts → app router (MCP paths 404)
+  mcpserver.Gate: MCP host → MCP handler (/healthz → app router); other hosts → app router (MCP paths 404)
   MCP handler (own chain: trace, access log, recovery, Sentry):
-    POST /mcp: Origin check → bearer token → account → connection → go-sdk (stateless)
+    POST /mcp: Origin check → signing keys held → bearer token → user:base → account
+               → connection → tool scope → go-sdk (stateless)
     GET /.well-known/oauth-protected-resource[/mcp]: RFC 9728 metadata
   tool → in-process request through the app router as the user
 ```
@@ -27,23 +28,33 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   `mcp-uat.capynotebook.com` (D4). A request whose `Host` is one of them
   reaches only the MCP handler, which serves `/mcp` and the metadata and
   answers 404 to every other path (`/dl/*` and `/ul/*` arrive in phases 1
-  and 2). Every other host answers 404 to `/mcp`, `/mcp/*`, `/dl/*`, `/ul/*`
-  and `/.well-known/*`. The gate reads `Host` because the gateway otherwise
+  and 2), except `/healthz`, which the app answers on every host. Every other
+  host answers 404 to `/mcp`, `/mcp/*`, `/dl/*`, `/ul/*` and `/.well-known/*`
+  (the decoded path, so `/%6Dcp` too). Only `Host` routes; `X-Forwarded-Host`
+  is ignored. The gate reads `Host` because the gateway otherwise
   routes by path, so the tunnel ingress for an MCP host must pass the client's
   `Host` (no `httpHostHeader`). The edge rule `capy_block_internal_paths`
   blocks `/api/internal/` and `/internal/` on the MCP hosts too.
 - **Own chain.** `/mcp` never passes the session middleware or the global
   limiter, so an unauthenticated MCP call never lands in the anonymous
-  per-address bucket that every Claude.ai user would share. The `mcp` rate
-  buckets (D11) come in phase 1; until then a tool's in-process request counts
-  once in the user's general allowance and its route's own class.
+  per-address bucket that every Claude.ai user would share. After the token
+  check each MCP message (any method, `initialize` and `tools/list`
+  included) takes one request from the user's general allowance, `user:base`,
+  which the app shares (300 a minute, §7; `ratelimit.Limiter.TakeBase`).
+  Over it the answer is HTTP 429 `rate_limited` with `Retry-After`; while
+  Redis cannot count, the message passes, as the app's base bucket does. A
+  tool's in-process requests carry `ratelimit.WithBaseTaken`, so they take
+  only their route's class buckets and one call is charged once. The `mcp`
+  class buckets (D11) and their `isError` refusals come in phase 1.
 - **Transport.** The official Go SDK (`github.com/modelcontextprotocol/go-sdk`
   v1.9.0) in stateless Streamable HTTP, which negotiates spec 2026-07-28 with
   clients that speak it and older revisions with the rest. `GET` and `DELETE`
   answer 405. `net/http`'s `CrossOriginProtection` refuses a browser `POST`
   from another origin with 403. The SDK also refuses a non-loopback `Host`
-  on a loopback connection, so local development uses `127.0.0.1` as its MCP
-  host (`deploy/.env.example`).
+  on a loopback connection (kept on: `DisableLocalhostProtection` stays
+  unset), so local development uses `127.0.0.1` as its MCP host
+  (`deploy/.env.example`) and the app keeps `localhost`; the Docker
+  healthcheck on `127.0.0.1` still reaches `/healthz`.
 - **Tools run as requests.** A Go tool builds a request (`GET
   /api/workspaces`, for example) and serves it through the app router with
   the user in a context value (`auth.WithDispatchedUser`), which the session
@@ -72,20 +83,32 @@ consent or refresh code.
 4. Each call is checked in Go with no call to Clerk (`verifier.go`): an RS256
    JWT with header `typ` `at+jwt` (RFC 9068, as Clerk's own SDK requires),
    signed by a key of the instance's JWKS (read through the Backend API with
-   `CLERK_SECRET_KEY`, cached an hour, read again for an unknown key id at
-   most once a minute), `iss` equal to `MCP_CLERK_ISSUER`, unexpired (30 s
+   `CLERK_SECRET_KEY`), `iss` equal to `MCP_CLERK_ISSUER`, unexpired (30 s
    leeway), `aud` holding `MCP_RESOURCE_URL` exactly, a `sub`, a `client_id`,
    and `capy:read` or `capy:write` in `scope` (space-separated) or `scp`
    (array). Anything else is 401 `invalid_token`. A session token fails on
    `typ` and `aud`, and a UAT token fails production's `aud` and `iss`.
 5. `tools/list` follows the granted scopes: `list_workspaces` needs
-   `capy:read`.
+   `capy:read` (`toolScopes` in `tools.go` names each tool's scopes). A
+   `tools/call` of a known tool the token lacks scope for answers 403 with
+   `WWW-Authenticate: Bearer error="insufficient_scope", scope="<every scope
+   it needs>", resource_metadata="…"` (§2), so the client can ask its user
+   for more; an unknown tool is the SDK's JSON-RPC error.
 
-**The app API refuses MCP tokens.** clerk-sdk-go checks no audience and lets
-a token without `azp` through, so the session middleware
-(`auth.Middleware`) admits only session-shaped tokens: a `sid`, and no `aud`,
+**Signing keys** (`verifier.go`). The key set is read again when it is over
+an hour old or lacks the token's key id, at most once a minute whether the
+last read worked or not; concurrent requests share one read, outside the
+mutex. A failed read keeps serving the keys already held. While no key is held
+at all (Clerk unreachable since boot), a request with a token answers 503
+`token_keys_unavailable` with `Retry-After`, never 401.
+
+**The app API and the Ops API refuse MCP tokens.** clerk-sdk-go checks no
+audience and lets a token without `azp` through, so the session middleware
+(`auth.Middleware`) and the Ops API's Clerk check (`ops.clerkVerifier`) admit
+only session-shaped tokens (`auth.SessionToken`): a `sid`, and no `aud`,
 `scope`, `scp` or `client_id` claim (any value, null included). An MCP token
-at `/api/*` is 401 on an app host and 404 on an MCP host.
+at `/api/*` is 401 on an app host and 404 on an MCP host, and 401 on the Ops
+API.
 
 **Accounts.** The chain admits an existing, unlocked Capy account only
 (`store.MCPAccountAllowed`, D2): a Clerk user who never opened the app gets
@@ -97,13 +120,15 @@ deletion-pending account gets 403 with the app's lock code.
 `mcp_connections` (migration 0202) holds one row per app a user let act as
 them: user, OAuth client id, the client's name and logo (empty until read from
 its metadata, a later phase), registration (`cimd` when the client id is an
-https URL, else `dcr`), the scopes at creation, `created_at`, `last_used_at`
-and `revoked_at`.
+https URL, else `dcr`), the scopes of its latest call, `created_at`,
+`last_used_at` and `revoked_at`.
 
-- **Per request** (`store.AdmitMCPConnection`): the newest row for the user
-  and client decides. Revoked → 403 `connection_revoked`; `last_used_at`
-  older than 30 days → 403 `connection_lapsed` (D22); otherwise
-  `last_used_at` moves to now, in one statement. The row is the gate because
+- **Per request** (`store.AdmitMCPConnection`, one statement): the newest row
+  for the user and client decides. Revoked → 403 `connection_revoked`;
+  `last_used_at` older than 30 days → 403 `connection_lapsed` (D22);
+  otherwise `last_used_at` moves to now when it is over a minute old, and
+  `scopes` becomes the token's when they differ, so a grant widened by
+  re-consent shows as granted. The row is the gate because
   Clerk cannot recall a JWT and its refresh tokens never expire, so after a
   revoke the client may keep refreshing tokens the chain refuses.
 - **Creation (fallback).** Whether Capy can run its own code on Clerk's
@@ -117,8 +142,10 @@ and `revoked_at`.
   lists rows newest first with `state` `live`, `revoked` or `lapsed`
   (history included); `POST /api/mcp-connections/{id}/revoke` revokes
   (idempotent); `POST /api/mcp-connections/{id}/reconnect` makes a new row with
-  the same client and scopes when the given row is the client's newest and is
-  revoked or lapsed, else 409 `connection_not_reconnectable`. Settings →
+  the same client when the given row is the client's newest and is revoked or
+  lapsed, else 409 `connection_not_reconnectable`; it starts with the old
+  scopes and takes the token's on its next call. Another account's id
+  answers 404 on both. Settings →
   Connected apps comes later from mocks.
 - Account purge deletes the rows.
 
@@ -149,8 +176,12 @@ edge rule, Claude's egress) is in `deployment-runbook.md` §2.5.
 ## Tests
 
 `server/internal/mcpserver/mcpserver_test.go` (token negatives, admission,
-metadata, host gate, protocol through an in-process go-sdk client),
+metadata, host gate, key read failures, `insufficient_scope`, `Config.Validate`,
+protocol through an in-process go-sdk client),
 `server/internal/httpapi/mcp_test.go` (the same through the full gateway with
-Postgres and Redis, connection routes, the anonymous bucket),
-`server/internal/store/mcp_connections_test.go` and
-`server/internal/auth/oauth_refusal_test.go`. Rows in `test-catalog.md`.
+Postgres and Redis, connection routes, the anonymous bucket, one charge per
+message), `server/internal/store/mcp_connections_test.go`,
+`server/internal/auth/oauth_refusal_test.go` and
+`server/internal/ops/clerk_azp_test.go`. What the in-app chat agent is sent is
+pinned by `pipeline/tests/test_chat_profiles.py` (D17). Rows in
+`test-catalog.md`.

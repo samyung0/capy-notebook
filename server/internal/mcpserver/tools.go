@@ -15,6 +15,7 @@ import (
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
+	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 )
 
 // tools are the Go tools: each runs the app's own routes as the caller.
@@ -24,6 +25,14 @@ type tools struct {
 
 func boolPtr(v bool) *bool { return &v }
 
+// toolScopes names every scope a call of each tool needs (§2): tools/list
+// shows a tool only to a token holding them all, and a call without them
+// answers 403 insufficient_scope (requireToolScope). Every tool is listed.
+var toolScopes = map[string][]string{
+	"list_workspaces": {ScopeRead},
+}
+
+// addRead adds the tools that need capy:read alone.
 func (t *tools) addRead(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:  "list_workspaces",
@@ -116,9 +125,11 @@ func workspaceRow(w apimodel.Workspace) workspace {
 
 // get runs GET path through the app router as userID and decodes the JSON
 // answer into out. The route's validation, body caps, per-operation
-// middlewares, account gates and rate classes apply as for the app (§1).
+// middlewares, account gates and rate classes apply as for the app (§1); the
+// general allowance does not, since the MCP message already took it (§7).
 func (t *tools) get(ctx context.Context, userID, path string, out any) error {
-	req, err := http.NewRequestWithContext(capyauth.WithDispatchedUser(ctx, userID), http.MethodGet, path, nil)
+	ctx = ratelimit.WithBaseTaken(capyauth.WithDispatchedUser(ctx, userID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return err
 	}

@@ -1715,9 +1715,10 @@ a deploy; do it once per environment, UAT first, in this order.
    host (§1.1 Tunnel ingress); Cloudflare creates the proxied CNAME. Set no
    `httpHostHeader`: the gateway sends a request to the MCP handler only when
    its `Host` is an MCP host, and every other host answers 404 to `/mcp`,
-   `/dl/*`, `/ul/*` and `/.well-known/*`. The gateway must keep running in its
-   container (not host networking): the MCP SDK refuses a non-loopback `Host`
-   on a connection that arrives on a loopback address.
+   `/dl/*`, `/ul/*` and `/.well-known/*`; `/healthz` answers on every host.
+   The gateway must keep running in its container (not host networking): the
+   MCP SDK refuses a non-loopback `Host` on a connection that arrives on a
+   loopback address.
 5. **Edge rules.** `capy_block_internal_paths` in `deploy/cloudflare/rules.json`
    lists both MCP hosts; apply the file and run `--check` (§2). The MCP hosts
    are not in `capy_backend_hosts_bypass_cache`: none of their responses has a

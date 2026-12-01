@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,6 +45,12 @@ type mcpGateway struct {
 }
 
 func newMCPGateway(t *testing.T) *mcpGateway {
+	t.Helper()
+	return newMCPGatewayWith(t, ratelimit.Rule{Limit: 1000, Window: time.Minute})
+}
+
+// newMCPGatewayWith takes the general allowance per user (Authenticated).
+func newMCPGatewayWith(t *testing.T, authenticated ratelimit.Rule) *mcpGateway {
 	t.Helper()
 	redisURL := os.Getenv("CAPY_GO_TEST_REDIS_URL")
 	if redisURL == "" {
@@ -88,26 +95,31 @@ func newMCPGateway(t *testing.T) *mcpGateway {
 	if err := g.st.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// A provisioned account whose profile was just read: its session tokens
-	// need no Clerk profile call.
-	if _, err := g.st.Pool().Exec(ctx, `INSERT INTO users (id, name, email, starter_workspace_provisioned_at)
-		VALUES ($1, 'MCP', $2, now())`, g.user, g.user+"@example.test"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _, _ = g.st.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, g.user) })
+	g.addUser(t, g.user)
 	g.h = New(g.st, blob.NewMemory(), nil, rdb, "docling", Config{
 		ClerkSecretKey:      "sk_test_fake",
 		AuthorizedParties:   []string{"https://app.example.test"},
 		CollaborationSecret: testCollaborationSecret,
 		RateLimit: ratelimit.Config{
 			Anonymous:     ratelimit.Rule{Limit: 1, Window: time.Hour},
-			Authenticated: ratelimit.Rule{Limit: 1000, Window: time.Minute},
+			Authenticated: authenticated,
 		},
 		MCP: mcpserver.Config{
 			Hosts: []string{mcpTestHost, "127.0.0.1"}, ResourceURL: mcpTestResource, Issuer: mcpTestIssuer,
 		},
 	})
 	return g
+}
+
+// addUser provisions an account whose profile was just read: its session
+// tokens need no Clerk profile call.
+func (g *mcpGateway) addUser(t *testing.T, id string) {
+	t.Helper()
+	if _, err := g.st.Pool().Exec(context.Background(), `INSERT INTO users (id, name, email, starter_workspace_provisioned_at)
+		VALUES ($1, 'MCP', $2, now())`, id, id+"@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = g.st.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, id) })
 }
 
 func (g *mcpGateway) sign(t *testing.T, typ string, claims map[string]any) string {
@@ -134,14 +146,23 @@ func (g *mcpGateway) mcpToken(t *testing.T, user string) string {
 }
 
 func (g *mcpGateway) sessionToken(t *testing.T) string {
-	return g.sign(t, "JWT", map[string]any{"sub": g.user, "sid": "sess_mcp", "azp": "https://app.example.test"})
+	return g.sessionTokenFor(t, g.user)
 }
 
+func (g *mcpGateway) sessionTokenFor(t *testing.T, user string) string {
+	return g.sign(t, "JWT", map[string]any{"sub": user, "sid": "sess_mcp", "azp": "https://app.example.test"})
+}
+
+// serve sends an empty body, or tools/list to /mcp.
 func (g *mcpGateway) serve(host, method, path, token string, header map[string]string) *httptest.ResponseRecorder {
 	body := ""
 	if path == "/mcp" {
 		body = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
 	}
+	return g.send(host, method, path, token, body, header)
+}
+
+func (g *mcpGateway) send(host, method, path, token, body string, header map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Host = host
 	req.Header.Set("Content-Type", "application/json")
@@ -184,14 +205,25 @@ func TestMCPTokensAndHostsThroughTheGateway(t *testing.T) {
 	if rec := g.serve("app.example.test", http.MethodGet, "/api/me", g.sessionToken(t), nil); rec.Code != http.StatusOK {
 		t.Fatalf("session token at /api/me on the app host: %d %s", rec.Code, rec.Body)
 	}
-	for _, path := range []string{"/mcp", "/.well-known/oauth-protected-resource"} {
-		if rec := g.serve("app.example.test", http.MethodPost, path, mcpToken, nil); rec.Code != http.StatusNotFound {
+	// The gate reads the decoded path, so /%6Dcp is /mcp; /MCP is no MCP path
+	// and no app route. Each from its own address: the anonymous bucket holds
+	// one request.
+	for i, path := range []string{"/mcp", "/mcp/", "/%6Dcp", "/MCP", "/.well-known/oauth-protected-resource"} {
+		from := map[string]string{"CF-Connecting-IP": fmt.Sprintf("198.51.100.%d", 10+i)}
+		if rec := g.serve("app.example.test", http.MethodPost, path, mcpToken, from); rec.Code != http.StatusNotFound {
 			t.Errorf("app host %s: %d, want 404", path, rec.Code)
 		}
 	}
-	for _, path := range []string{"/api/workspaces", "/healthz", "/webhooks/clerk"} {
+	for _, path := range []string{"/api/workspaces", "/webhooks/clerk", "/mcp/", "/MCP"} {
 		if rec := g.serve(mcpTestHost, http.MethodGet, path, mcpToken, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("MCP host %s: %d, want 404", path, rec.Code)
+		}
+	}
+	// The container healthcheck answers on every host (locally the MCP host
+	// is 127.0.0.1, which the Docker healthcheck calls).
+	for _, host := range []string{mcpTestHost, "127.0.0.1:8080"} {
+		if rec := g.serve(host, http.MethodGet, "/healthz", "", nil); rec.Code != http.StatusOK {
+			t.Errorf("%s /healthz: %d, want 200", host, rec.Code)
 		}
 	}
 	if rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", mcpToken, nil); rec.Code != http.StatusOK {
@@ -244,6 +276,15 @@ func TestMCPConnectionsThroughTheGateway(t *testing.T) {
 		list[0].ClientID != mcpTestClient || list[0].State != "live" {
 		t.Fatalf("connections = %d %s", rec.Code, rec.Body)
 	}
+	// Another account cannot revoke or reconnect it.
+	other := g.user + "_other"
+	g.addUser(t, other)
+	for _, action := range []string{"revoke", "reconnect"} {
+		rec := g.serve("app.example.test", http.MethodPost, "/api/mcp-connections/"+list[0].ID+"/"+action, g.sessionTokenFor(t, other), nil)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("another account's %s: %d %s, want 404", action, rec.Code, rec.Body)
+		}
+	}
 	if rec := g.serve("app.example.test", http.MethodPost, "/api/mcp-connections/"+list[0].ID+"/revoke", signedIn, nil); rec.Code != http.StatusOK {
 		t.Fatalf("revoke: %d %s", rec.Code, rec.Body)
 	}
@@ -291,6 +332,35 @@ func TestUnauthenticatedMCPSkipsTheAnonymousBucket(t *testing.T) {
 	}
 	if rec := g.serve("app.example.test", http.MethodGet, "/api/public/quizzes/none", "", from); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("second anonymous read: %d, want 429 (the bucket holds one)", rec.Code)
+	}
+}
+
+// §7 and review finding 2: each authenticated MCP message counts once in the
+// user's general allowance, which the app shares; a tool's requests through
+// the app router (two for list_workspaces with workspace_id) do not count
+// again.
+func TestAuthenticatedMCPCountsOnceInTheGeneralAllowance(t *testing.T) {
+	g := newMCPGatewayWith(t, ratelimit.Rule{Limit: 2, Window: time.Hour})
+	ws, err := g.st.CreateWorkspace(context.Background(), g.user, store.WorkspaceCreate{Name: "Counted once", Tags: []store.TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := g.mcpToken(t, g.user)
+	call := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_workspaces","arguments":{"workspace_id":%q}}}`, ws.ID)
+	rec := g.send(mcpTestHost, http.MethodPost, "/mcp", token, call, nil)
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, "Counted once") ||
+		strings.Contains(body, `"isError":true`) {
+		t.Fatalf("list_workspaces (one of two): %d %s", rec.Code, body)
+	}
+	if rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("tools/list (two of two): %d %s", rec.Code, rec.Body)
+	}
+	rec = g.serve(mcpTestHost, http.MethodPost, "/mcp", token, nil)
+	if rec.Code != http.StatusTooManyRequests || responseCode(rec) != "rate_limited" || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("third message: %d %s, want 429 rate_limited", rec.Code, rec.Body)
+	}
+	if rec := g.serve("app.example.test", http.MethodGet, "/api/me", g.sessionToken(t), nil); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("the app after the MCP messages: %d, want 429 (one allowance)", rec.Code)
 	}
 }
 

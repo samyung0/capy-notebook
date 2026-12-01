@@ -360,7 +360,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	var mcpHandler http.Handler
 	if cfg.MCP.Enabled() {
 		mcpHandler = chi.Chain(obs.Middleware, obs.AccessLog, recoverer, obs.SentryMiddleware).
-			Handler(mcpserver.New(mcpserver.Options{Config: cfg.MCP, Store: s, App: r}))
+			Handler(mcpserver.New(mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter}))
 	}
 	return mcpserver.Gate(cfg.MCP, mcpHandler, r)
 }

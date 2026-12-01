@@ -1,18 +1,25 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
+	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -32,8 +39,12 @@ type Options struct {
 	Store  Store
 	// App is the app router tools send their requests through.
 	App http.Handler
-	// fetch replaces Clerk's key read in tests.
+	// Limiter charges each MCP message to the user's general allowance; nil
+	// counts nothing.
+	Limiter *ratelimit.Limiter
+	// fetch replaces Clerk's key read in tests, and now the key cache's clock.
 	fetch fetchKeys
+	now   func() time.Time
 }
 
 // New serves an MCP host: POST /mcp and the protected resource metadata, and
@@ -46,6 +57,9 @@ func New(opts Options) http.Handler {
 		fetch = clerkKeys
 	}
 	tokens := newVerifier(opts.Config, fetch)
+	if opts.now != nil {
+		tokens.now = opts.now
+	}
 	tools := &tools{app: opts.App}
 	read, bare := newServer(), newServer()
 	tools.addRead(read)
@@ -58,12 +72,12 @@ func New(opts Options) http.Handler {
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(
+	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(tokens.available(
 		mcpauth.RequireBearerToken(tokens.Verify, &mcpauth.RequireBearerTokenOptions{
 			ResourceMetadataURL: opts.Config.metadataURL(),
 			ClockSkew:           clockSkew,
-		})(admit(opts.Store, streamable)),
-	))
+		})(admit(opts.Store, opts.Limiter, requireToolScope(opts.Config.metadataURL(), streamable))),
+	)))
 	metadata := mcpauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               opts.Config.ResourceURL,
 		AuthorizationServers:   []string{opts.Config.Issuer},
@@ -80,14 +94,21 @@ func newServer() *mcp.Server {
 	return mcp.NewServer(&mcp.Implementation{Name: "capy-notebook", Title: "Capy Notebook", Version: "0.1.0"}, nil)
 }
 
-// admit lets a verified token through only for an existing, unlocked account
-// (D2: nothing is provisioned here) and a live connection (§3), and names the
-// connection on the token for the tools.
-func admit(st Store, next http.Handler) http.Handler {
+// admit charges a verified token's message once to the user's general
+// allowance (user:base, shared with the app, §7), then lets it through only
+// for an existing, unlocked account (D2: nothing is provisioned here) and a
+// live connection (§3), and names the connection on the token for the tools.
+func admit(st Store, limiter *ratelimit.Limiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := mcpauth.TokenInfoFromContext(r.Context())
 		clientID, _ := info.Extra["client_id"].(string)
 		ctx := capyauth.WithUserID(r.Context(), info.UserID)
+		if retry := limiter.TakeBase(ctx, info.UserID); retry > 0 {
+			seconds := max(int(math.Ceil(retry.Seconds())), 1)
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+			writeJSON(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
+			return
+		}
 		allowed, code, err := st.MCPAccountAllowed(ctx, info.UserID)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, "account_state_unavailable", "account state unavailable")
@@ -120,18 +141,60 @@ func admit(st Store, next http.Handler) http.Handler {
 	})
 }
 
+// requireToolScope answers a tools/call of a known tool the token lacks scope
+// for with 403 insufficient_scope naming every scope the tool needs (§2,
+// RFC 6750 §3.1), so the client can ask its user for them; tools/list already
+// leaves such tools out. Anything else, an unknown tool included, goes on to
+// the SDK with its body intact.
+func requireToolScope(metadataURL string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, mcp.DefaultMaxRequestBodyBytes))
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), r.Body), r.Body}
+		var msg struct {
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		if err == nil && json.Unmarshal(body, &msg) == nil && msg.Method == "tools/call" {
+			need := toolScopes[msg.Params.Name]
+			granted := mcpauth.TokenInfoFromContext(r.Context()).Scopes
+			if slices.ContainsFunc(need, func(scope string) bool { return !slices.Contains(granted, scope) }) {
+				w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer error="insufficient_scope", scope=%q, resource_metadata=%q`,
+					strings.Join(need, " "), metadataURL))
+				writeJSON(w, http.StatusForbidden, "insufficient_scope",
+					msg.Params.Name+" needs "+strings.Join(need, " ")+", which this app was not granted.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func writeJSON(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "message": message})
 }
 
-// Gate routes by Host: an MCP host reaches mcp alone, and every other host
-// reaches app, where the MCP paths answer 404 (D4; the gateway otherwise
-// routes by path, so a separate host would separate nothing).
+// healthPath is the container healthcheck, answered by the app on every host:
+// locally the MCP host is 127.0.0.1, the address the Docker healthcheck calls.
+const healthPath = "/healthz"
+
+// Gate routes by Host: an MCP host reaches mcp alone (and the healthcheck),
+// and every other host reaches app, where the MCP paths answer 404 (D4; the
+// gateway otherwise routes by path, so a separate host would separate
+// nothing).
 func Gate(cfg Config, mcpHandler, app http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if cfg.isHost(r.Host) {
+		if cfg.isHost(r.Host) && r.URL.Path != healthPath {
 			mcpHandler.ServeHTTP(w, r)
 			return
 		}
