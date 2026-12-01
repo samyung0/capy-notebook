@@ -1,0 +1,314 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	clerk "github.com/clerk/clerk-sdk-go/v2"
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/redis/go-redis/v9"
+
+	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
+	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
+	"github.com/samyung0/capy-notebook/server/internal/store"
+	"github.com/samyung0/capy-notebook/server/internal/testdb"
+)
+
+const (
+	mcpTestHost     = "mcp.example.test"
+	mcpTestResource = "https://mcp.example.test/mcp"
+	mcpTestIssuer   = "https://clerk.example.test"
+	mcpTestClient   = "https://client.example.test/metadata.json"
+)
+
+// mcpGateway is the full gateway with an MCP host, a fake Clerk JWKS and a
+// limiter whose anonymous bucket holds one request.
+type mcpGateway struct {
+	h    http.Handler
+	st   *store.Store
+	key  *rsa.PrivateKey
+	kid  string
+	user string
+}
+
+func newMCPGateway(t *testing.T) *mcpGateway {
+	t.Helper()
+	redisURL := os.Getenv("CAPY_GO_TEST_REDIS_URL")
+	if redisURL == "" {
+		t.Skip("no disposable Redis; run `pnpm test:go` from the repository root")
+	}
+	opt, err := redis.ParseURL(redisURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rdb := redis.NewClient(opt)
+	t.Cleanup(func() { _ = rdb.Close() })
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suffix := make([]byte, 5)
+	_, _ = rand.Read(suffix)
+	g := &mcpGateway{key: key, kid: "kid_mcp_" + hex.EncodeToString(suffix), user: "user_mcp_" + hex.EncodeToString(suffix)}
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/jwks" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []jose.JSONWebKey{{
+			Key: &key.PublicKey, KeyID: g.kid, Algorithm: string(jose.RS256), Use: "sig",
+		}}})
+	}))
+	t.Cleanup(jwks.Close)
+	previous := clerk.GetBackend()
+	clerk.SetBackend(clerk.NewBackend(&clerk.BackendConfig{
+		HTTPClient: jwks.Client(), URL: clerk.String(jwks.URL + "/v1"), Key: clerk.String("sk_test_fake"),
+	}))
+	t.Cleanup(func() { clerk.SetBackend(previous) })
+
+	ctx := context.Background()
+	g.st, err = store.New(ctx, testdb.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.st.Close)
+	if err := g.st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A provisioned account whose profile was just read: its session tokens
+	// need no Clerk profile call.
+	if _, err := g.st.Pool().Exec(ctx, `INSERT INTO users (id, name, email, starter_workspace_provisioned_at)
+		VALUES ($1, 'MCP', $2, now())`, g.user, g.user+"@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = g.st.Pool().Exec(context.Background(), `DELETE FROM users WHERE id=$1`, g.user) })
+	g.h = New(g.st, blob.NewMemory(), nil, rdb, "docling", Config{
+		ClerkSecretKey:      "sk_test_fake",
+		AuthorizedParties:   []string{"https://app.example.test"},
+		CollaborationSecret: testCollaborationSecret,
+		RateLimit: ratelimit.Config{
+			Anonymous:     ratelimit.Rule{Limit: 1, Window: time.Hour},
+			Authenticated: ratelimit.Rule{Limit: 1000, Window: time.Minute},
+		},
+		MCP: mcpserver.Config{
+			Hosts: []string{mcpTestHost, "127.0.0.1"}, ResourceURL: mcpTestResource, Issuer: mcpTestIssuer,
+		},
+	})
+	return g
+}
+
+func (g *mcpGateway) sign(t *testing.T, typ string, claims map[string]any) string {
+	t.Helper()
+	signer, err := jose.NewSigner(jose.SigningKey{
+		Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: g.key, KeyID: g.kid},
+	}, (&jose.SignerOptions{}).WithType(jose.ContentType(typ)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	claims["iss"], claims["iat"], claims["nbf"], claims["exp"] = mcpTestIssuer, now.Unix(), now.Add(-time.Minute).Unix(), now.Add(time.Hour).Unix()
+	raw, err := jwt.Signed(signer).Claims(claims).Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func (g *mcpGateway) mcpToken(t *testing.T, user string) string {
+	return g.sign(t, "at+jwt", map[string]any{
+		"sub": user, "aud": mcpTestResource, "client_id": mcpTestClient, "scope": "capy:read", "jti": "oat_1",
+	})
+}
+
+func (g *mcpGateway) sessionToken(t *testing.T) string {
+	return g.sign(t, "JWT", map[string]any{"sub": g.user, "sid": "sess_mcp", "azp": "https://app.example.test"})
+}
+
+func (g *mcpGateway) serve(host, method, path, token string, header map[string]string) *httptest.ResponseRecorder {
+	body := ""
+	if path == "/mcp" {
+		body = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	}
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = host
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for name, value := range header {
+		req.Header.Set(name, value)
+	}
+	rec := httptest.NewRecorder()
+	g.h.ServeHTTP(rec, req)
+	return rec
+}
+
+func responseCode(rec *httptest.ResponseRecorder) string {
+	var body map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	code, _ := body["code"].(string)
+	return code
+}
+
+// Security regressions (todo-mcp.md §2 and §9) through the full gateway: the
+// hosts are separate both ways, a session token is refused at /mcp, an MCP
+// token is refused at /api/* on both hosts, and a Clerk user with no Capy
+// account gets nothing provisioned.
+func TestMCPTokensAndHostsThroughTheGateway(t *testing.T) {
+	g := newMCPGateway(t)
+	mcpToken := g.mcpToken(t, g.user)
+
+	if rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", g.sessionToken(t), nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("session token at /mcp: %d", rec.Code)
+	}
+	if rec := g.serve(mcpTestHost, http.MethodGet, "/api/me", mcpToken, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("MCP token at /api/me on the MCP host: %d", rec.Code)
+	}
+	if rec := g.serve("app.example.test", http.MethodGet, "/api/me", mcpToken, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("MCP token at /api/me on the app host: %d", rec.Code)
+	}
+	if rec := g.serve("app.example.test", http.MethodGet, "/api/me", g.sessionToken(t), nil); rec.Code != http.StatusOK {
+		t.Fatalf("session token at /api/me on the app host: %d %s", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"/mcp", "/.well-known/oauth-protected-resource"} {
+		if rec := g.serve("app.example.test", http.MethodPost, path, mcpToken, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("app host %s: %d, want 404", path, rec.Code)
+		}
+	}
+	for _, path := range []string{"/api/workspaces", "/healthz", "/webhooks/clerk"} {
+		if rec := g.serve(mcpTestHost, http.MethodGet, path, mcpToken, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("MCP host %s: %d, want 404", path, rec.Code)
+		}
+	}
+	if rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", mcpToken, nil); rec.Code != http.StatusOK {
+		t.Fatalf("MCP token at /mcp: %d %s", rec.Code, rec.Body)
+	}
+
+	stranger := g.user + "_stranger"
+	rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", g.mcpToken(t, stranger), nil)
+	if rec.Code != http.StatusForbidden || responseCode(rec) != "account_not_found" {
+		t.Fatalf("no Capy account: %d %s", rec.Code, rec.Body)
+	}
+	if provisioned, err := g.st.UserProvisioned(context.Background(), stranger); err != nil || provisioned {
+		t.Fatalf("a Clerk user with no account was provisioned: %v %v", provisioned, err)
+	}
+}
+
+// §3 and §9: the first call makes the connection, the user lists and revokes
+// it through the app API, the next call is refused, reconnecting admits again,
+// and 30 idle days refuse it as lapsed. list_workspaces reads the app's own
+// route as the user.
+func TestMCPConnectionsThroughTheGateway(t *testing.T) {
+	g := newMCPGateway(t)
+	ctx := context.Background()
+	if _, err := g.st.CreateWorkspace(ctx, g.user, store.WorkspaceCreate{Name: "MCP gateway", Tags: []store.TagRef{}}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(g.h)
+	t.Cleanup(srv.Close)
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: srv.URL + "/mcp", DisableStandaloneSSE: true,
+		HTTPClient: &http.Client{Transport: bearerTransport(g.mcpToken(t, g.user))},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_workspaces"})
+	if err != nil || res.IsError {
+		t.Fatalf("list_workspaces = %+v, %v", res, err)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, `"name":"MCP gateway"`) {
+		t.Fatalf("list_workspaces text = %s", text)
+	}
+
+	signedIn := g.sessionToken(t)
+	rec := g.serve("app.example.test", http.MethodGet, "/api/mcp-connections", signedIn, nil)
+	var list []store.MCPConnection
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list) != 1 ||
+		list[0].ClientID != mcpTestClient || list[0].State != "live" {
+		t.Fatalf("connections = %d %s", rec.Code, rec.Body)
+	}
+	if rec := g.serve("app.example.test", http.MethodPost, "/api/mcp-connections/"+list[0].ID+"/revoke", signedIn, nil); rec.Code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", rec.Code, rec.Body)
+	}
+	call := func() *httptest.ResponseRecorder {
+		return g.serve(mcpTestHost, http.MethodPost, "/mcp", g.mcpToken(t, g.user), nil)
+	}
+	if rec := call(); rec.Code != http.StatusForbidden || responseCode(rec) != "connection_revoked" {
+		t.Fatalf("after revoke: %d %s", rec.Code, rec.Body)
+	}
+	rec = g.serve("app.example.test", http.MethodPost, "/api/mcp-connections/"+list[0].ID+"/reconnect", signedIn, nil)
+	var reopened store.MCPConnection
+	if err := json.Unmarshal(rec.Body.Bytes(), &reopened); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("reconnect: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(); rec.Code != http.StatusOK {
+		t.Fatalf("after reconnect: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := g.st.Pool().Exec(ctx, `UPDATE mcp_connections SET last_used_at = now() - interval '31 days' WHERE id=$1`,
+		reopened.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(); rec.Code != http.StatusForbidden || responseCode(rec) != "connection_lapsed" {
+		t.Fatalf("after 31 idle days: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// §7 and Fable review blocker 3: /mcp sits outside the global limiter, so
+// unauthenticated MCP calls never spend the anonymous per-address bucket that
+// every Claude.ai user would share.
+func TestUnauthenticatedMCPSkipsTheAnonymousBucket(t *testing.T) {
+	g := newMCPGateway(t)
+	const address = "203.0.113.77"
+	rdb := redisFromEnv(t)
+	bucket := "ip:base:ip:" + address
+	rdb.Del(context.Background(), bucket)
+	t.Cleanup(func() { rdb.Del(context.Background(), bucket) })
+	from := map[string]string{"CF-Connecting-IP": address}
+	for range 3 {
+		if rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", "", from); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated /mcp: %d", rec.Code)
+		}
+	}
+	if rec := g.serve("app.example.test", http.MethodGet, "/api/public/quizzes/none", "", from); rec.Code == http.StatusTooManyRequests {
+		t.Fatal("the MCP calls spent the anonymous bucket")
+	}
+	if rec := g.serve("app.example.test", http.MethodGet, "/api/public/quizzes/none", "", from); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second anonymous read: %d, want 429 (the bucket holds one)", rec.Code)
+	}
+}
+
+func redisFromEnv(t *testing.T) *redis.Client {
+	t.Helper()
+	opt, err := redis.ParseURL(os.Getenv("CAPY_GO_TEST_REDIS_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rdb := redis.NewClient(opt)
+	t.Cleanup(func() { _ = rdb.Close() })
+	return rdb
+}
+
+type bearerTransport string
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(r)
+}

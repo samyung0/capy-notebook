@@ -171,6 +171,13 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 				return
 			}
 
+			// An in-process request from the MCP chain, which already checked
+			// the token, the account and the connection.
+			if userID := dispatchedUser(r.Context()); userID != "" {
+				next.ServeHTTP(w, r.WithContext(WithUserID(r.Context(), userID)))
+				return
+			}
+
 			publicRead := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 				isPublic(r.URL.Path, cfg.PublicReadPrefix)
 			wantsCredentials := hasBearer(r) || hasE2EHeaders(r)
