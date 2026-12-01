@@ -113,12 +113,13 @@ schedule. Rotating them on a schedule needs two-key support first.
 
 ### E. The gateway's own (rotate any time)
 
-`MCP_LINK_SECRET` signs the MCP download links (`/dl/*`, `openwiki/mcp.md`),
-which the gateway alone mints and checks and which last an hour. Rotate it
-at once: generate a new value (`openssl rand -hex 32`), push and Deploy UAT
-(or Promote production). Links minted in the hour before stop working, and
-an agent asks `download_file` for a new one. Yearly, and whenever someone
-with access leaves.
+`MCP_LINK_SECRET` signs the MCP download links (`/dl/*`, which last an hour)
+and upload links (`/ul/*`, which last 15 minutes and live in the gateway's
+memory, so any deploy ends them), which the gateway alone mints and checks
+(`openwiki/mcp.md`). Rotate it at once: generate a new value (`openssl rand
+-hex 32`), push and Deploy UAT (or Promote production). Links minted before
+stop working, and an agent asks `download_file` or `create_upload_link` for
+a new one. Yearly, and whenever someone with access leaves.
 
 ## Rotate everything now when
 
