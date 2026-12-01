@@ -40,6 +40,7 @@ from ..retrieval import (
     grading,
     library,
     limits,
+    mcp,
     models,
     paper,
     pending,
@@ -613,6 +614,100 @@ async def library_figure(req: LibraryFigureReq):
     if shown is None:
         return JSONResponse({"code": "not_found"}, status_code=404)
     return shown
+
+
+# ------------------------------------------------------------------ MCP tools
+
+
+class ToolsCallActor(BaseModel):
+    """An MCP actor: a connection's user, with no conversation."""
+
+    userId: str = Field(min_length=1)
+    connectionId: str = Field(min_length=1)
+    callId: str = Field(min_length=1)
+
+
+class ToolsCallScope(BaseModel):
+    workspaces: list[ChatScopeWorkspace]
+
+
+class ToolsCallReq(BaseModel):
+    actor: ToolsCallActor
+    scope: ToolsCallScope
+    operations: list[str]
+    tool: str
+    args: dict[str, Any]
+    contractVersion: int
+    appUrl: str = Field(min_length=1)
+    # A search's session, which its query embedding settles on (D10).
+    spendSessionId: str = ""
+
+
+def _call_refused(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"code": code, "message": message}, status_code=status)
+
+
+@app.post("/tools/call")
+async def tools_call(req: ToolsCallReq):
+    """One MCP tool the gateway dispatches here (todo-mcp.md §1, §5 rows
+    3–6), with the internal secret and never the client's token. The tool
+    runs for the actor's account scope with the operations its token grants;
+    each item is checked with the gateway as account chat's are. The answer is
+    the result, the images it shows and the workspaces it read."""
+    if req.contractVersion != contract.VERSION:
+        return _call_refused(
+            400,
+            "contract_mismatch",
+            "The gateway and this service disagree on the tool contract.",
+        )
+    unknown = sorted(set(req.operations) - contract.OPERATIONS)
+    if unknown:
+        return _call_refused(
+            400,
+            "contract_mismatch",
+            f"Unknown resource operations: {', '.join(unknown)}.",
+        )
+    definition = mcp.TOOLS.get(req.tool)
+    if definition is None:
+        return _call_refused(400, "unknown_tool", f"No MCP tool {req.tool} runs here.")
+    missing = set(definition["requiredOperations"]) - set(req.operations)
+    if missing:
+        return _call_refused(
+            403, "permission_denied", f"This connection may not call {req.tool}."
+        )
+    if (problem := mcp.validate(req.tool, req.args)) is not None:
+        return _call_refused(422, "invalid_input", problem)
+    if definition["usesEmbedding"] and not req.spendSessionId:
+        return _call_refused(400, "invalid_input", f"{req.tool} needs a spend session.")
+    call = mcp.Call(
+        user_id=req.actor.userId,
+        connection_id=req.actor.connectionId,
+        call_id=req.actor.callId,
+        scope=AccountScope(
+            req.actor.userId,
+            tuple(
+                ScopeWorkspace(w.id, w.name, w.canEdit) for w in req.scope.workspaces
+            ),
+        ),
+        operations=frozenset(req.operations),
+        app_url=req.appUrl,
+    )
+    # Hidden from members: read only in the workspaces the user edits.
+    hidden_token = store.bind_hidden_readers(
+        [w.id for w in req.scope.workspaces if w.canEdit]
+    )
+    accounting_token = None
+    try:
+        if req.spendSessionId:
+            accounting_token = accounting.bind(req.spendSessionId)
+            # The session holds no embedding pin, as an account chat's.
+            accounting.unpin_embeddings()
+        return await mcp.run(req.tool, req.args, call)
+    except mcp.Refused as exc:
+        return _call_refused(exc.status, exc.code, str(exc))
+    finally:
+        _reset_accounting(accounting_token)
+        store.reset_hidden_readers(hidden_token)
 
 
 # ------------------------------------------------------------------- generate

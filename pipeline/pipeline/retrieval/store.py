@@ -1779,6 +1779,31 @@ async def item_places(
         return {row["id"]: dict(row) for row in await cur.fetchall()}
 
 
+async def unindexed_items(file_ids: list[str], material_ids: list[str]) -> set[str]:
+    """The files and notes among these whose saved edits the index does not
+    hold yet, in one query: an MCP search flags their hits rather than load
+    each one's changes (todo-mcp.md §5 row 3)."""
+    if not file_ids and not material_ids:
+        return set()
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT d.file_id AS id FROM source_documents d
+            WHERE d.file_id = ANY(%s)
+              AND (d.checkpoint > d.indexed_checkpoint OR d.net_tokens > 0
+                   OR d.pending_effects <> '[]'::jsonb)
+            UNION ALL
+            SELECT m.id FROM materials m
+            WHERE m.id = ANY(%s)
+              AND (m.index_dirty_at IS NOT NULL OR m.index_job_id IS NOT NULL
+                   OR m.index_error IS NOT NULL)
+            """,
+            (list(file_ids), list(material_ids)),
+        )
+        return {row["id"] for row in await cur.fetchall()}
+
+
 async def account_history_passages(
     user_id: str, workspace_ids: list[str], chunk_ids: list[str]
 ) -> list[dict[str, Any]]:
