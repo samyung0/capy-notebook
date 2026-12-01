@@ -306,7 +306,7 @@ and the client-support sources.
 | 20 | retry_processing | W | Process a failed file again from its stored bytes, as the app's Retry does | Go: `POST /api/files/{id}/retry-processing` | the file's owner, who pays as for automatic reprocessing · heavy |
 | 21 | copy_item | W | Copy a file or material into a workspace the user edits, or outside workspaces, with a name and topic. A file's copy shares the original's index, so nothing is processed again (`bench/clone`) | Go: `POST /api/files/{id}/clone`, `POST /api/materials/{id}/clone` | owner and editor members; never a class's viewers (`openwiki/authorization-permissions-lifecycles.md` clone rows) |
 | 22 | list_assignments | R | With no `workspace_id`, the caller's To do across their classes (`done: true` for its Done tab). With one, that class's assignments, with the app's filters: `pending` (what waits on staff: answers to mark, grades to release), `closed`, `done`, `topic_id`, `kind` (`marked` graded quizzes or `unmarked` assignments), sort, cursor | Go: `GET /api/todo`, `GET /api/todo/done`, `GET /api/workspaces/{id}/assignments` | any class member; staff see all, a member their own |
-| 23 | get_assignment | R | One assignment's settings. Staff also get the report: questions with mark schemes, each member's state, the answers waiting. With `attempt_id`, one member's answers next to each question, its mark scheme and the marks so far, with pictures, drawings and uploaded pages as images, for the client to mark. A member gets their own attempt and results as the app shows them | Go: `GET /api/assignments/{id}`, `GET /api/assignments/{id}/report`, `GET /api/assignment-attempts/{id}` | class staff; a member for their own |
+| 23 | get_assignment | R | One assignment's settings. Staff also get the report: questions with mark schemes, each member's state, the answers waiting. With `attempt_id`, one member's answers next to each question, its mark scheme and the marks so far, with pictures, drawings and uploaded pages as images, for the client to mark. A member gets their own attempt and results as the app shows them | Go: `GET /api/assignments/{id}`, `GET /api/assignments/{id}/report`, `GET /api/assignment-attempts/{id}` | class staff; a member for their own · heavy with `pages` |
 | 24 | save_assignment | W | Create or change an assignment: `kind` `unmarked` (a task on members' To do) or `marked` (a graded quiz); title, due date, who it goes to, attempts, lateness, time limit, points or total marks, marking mode, when answers and grades show, files, `draft`. A graded quiz starts from a practice quiz (`quiz_id`, copied as it is now) or a workspace file as its question paper (`paper_file_id`, answered by upload, marked by hand); its own questions then change through save_questions | Go: `POST /api/workspaces/{id}/assignments`, `POST /api/quizzes/{id}/graded-copy`, `POST /api/files/{id}/graded-quiz`, `PUT /api/assignments/{id}`, `PUT /api/assignments/{id}/paper-file` | class staff (owner and editor members) |
 | 25 | set_assignment_state | W | Staff: `publish` a draft, `republish` an open graded quiz with its quiz's questions as they are now, `close` it to late submissions or `reopen` it, `release_grades`. A member: `done` or `not_done` on an unmarked assignment | Go: `POST /api/assignments/{id}/publish`, `…/republish`, `PUT …/closed`, `POST …/release-grades`, `PUT …/done` | class staff; a member only `done` and `not_done` |
 | 26 | set_marks | W | One question's marks per part and its comment on a member's attempt, or a member's grade on an assignment graded on points. Saved as a teacher's save, with no second approval; the description tells the agent to get its user's approval first | Go: `POST /api/assignment-attempts/{id}/marks`, `PUT /api/assignments/{id}/grades/{userId}` | class staff |
@@ -319,7 +319,8 @@ and the client-support sources.
 Eight run in the pipeline (3–6, 11–14) and twenty-three are Go tools through the
 router. Only an upload or a retry starts LibreOffice (at ingest, as from the
 app); the heavy class holds view_pages, inspect_office_document,
-create_upload_link and retry_processing. Viewers never get quiz keys or hidden items
+create_upload_link, retry_processing and get_assignment with `pages` (it
+renders paper pages as view_pages does). Viewers never get quiz keys or hidden items
 (`human/authorization-permissions-lifecycles.md:10`).
 
 **Assignments (22–26).** To do has no items of its own: it lists what each
@@ -524,8 +525,9 @@ operator.
   shared with the app (`user:base`, 300 a minute), and against an `mcp` class
   per user on top, as the app's class buckets sit on top of the general one:
   reads 600/h burst 60, writes 300/h burst 30, heavy (view_pages,
-  inspect_office_document, create_upload_link, retry_processing) 60/h burst 10 (D11,
-  decided). Tier-3 calls also take their route's existing
+  inspect_office_document, create_upload_link, retry_processing, and
+  get_assignment with `pages`, which renders pages as view_pages does) 60/h
+  burst 10 (D11, decided). Tier-3 calls also take their route's existing
   class (uploads, assignments) but not the general allowance a second time.
   Same for Free and Pro (D23, decided). Refused with 503 when Redis is down,
   as the AI class is.

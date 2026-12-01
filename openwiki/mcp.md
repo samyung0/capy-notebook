@@ -203,7 +203,8 @@ The MCP tools live in the same catalog as the chat agent's tools
 - A chat definition offered on MCP names the scope `mcp` and carries an `mcp`
   block (`MCPTool`): its MCP name, description and input schema where the
   chat's do not fit, its title and hints, `heavy` for the heavy rate class
-  and `pipeline` for a tool the retrieval service runs. `list_sources` is
+  (`heavyWith` for a call giving that argument) and `pipeline` for a tool the
+  retrieval service runs. `list_sources` is
   `list_files` on MCP and `list_workspaces` keeps its name; both carry
   their own MCP description and schema. A tool with no chat counterpart is an
   MCP-only definition (`mcpOnlyDefinitions`, scope `mcp` alone).
@@ -356,8 +357,8 @@ through an agent is not offered (D9).
 
 | Tool | Class | Routes | Result |
 |---|---|---|---|
-| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut) |
-| `get_assignment` | read | `GET /api/assignments/{id}`, and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`), `images` naming each image after the JSON, `next_cursor`; or `pages` |
+| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
+| `get_assignment` | read; heavy with `pages` | `GET /api/assignments/{id}`, and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`, `cut`), `images` naming each image after the JSON, `images_unreadable`, `next_cursor`; or `pages` (`text_cut`) |
 | `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`unmarked`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`marked`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
 | `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: `PUT …/done` | `assignment_id`, `state`, the `assignment` after a staff change |
 | `set_marks` | write | one question's part marks and comment: `POST /api/assignment-attempts/{id}/marks`; a member's points grade: `PUT /api/assignments/{id}/grades/{userId}` (`points: null` clears it) | the question's `parts` (`awarded`, `marks`, `waiting`), `comment`, the attempt's `correct`, `mark`, `total`, `waiting_answers`; or `points` |
@@ -372,13 +373,18 @@ through an agent is not offered (D9).
   question and part ids are new: read them back with `get_assignment`.
 - **Changing** reads the assignment as staff see it, fills the edit form from
   it (`formOf`, as the app's dialog does) and overlays what the call gives;
-  `null` clears `due_at`, `time_limit_min`, `points` or `total_marks`.
+  `null` clears `due_at`, `time_limit_min`, `points` or `total_marks`. The
+  result is each route's own answer, decoded fresh, so a cleared field reads
+  cleared.
   `workspace_id`, `kind`, `quiz_id` and `draft` are set only at create. A
   paper file changed before settings the route then refuses says so.
 - **set_marks** is a teacher's save with no second approval (D25): its
   description tells the agent to show the user the marks and get their
   approval first. A call without `comment` keeps the question's comment as
-  it reads now, as the app's box does. A member sees the marks once grades
+  it reads now, as the app's box does; a given comment is trimmed, as the
+  box sends it. A call with neither `parts` nor `comment` is refused, since
+  saving signs the comment and would only re-sign it (the app's Save stays
+  off until something changed). A member sees the marks once grades
   show (release_grades, or the assignment's `show_grades`).
 - **Activity.** Reads log the workspace (a listing) or the assignment
   (`item_kind` `assignment`, migration 0204; an attempt read names its
@@ -389,27 +395,36 @@ through an agent is not offered (D9).
   settle `create_assignment`, `update_assignment`, `publish_assignment`,
   `republish_assignment`, `close_assignment`, `reopen_assignment`,
   `release_grades`, `set_done`, `set_not_done`, `set_marks` or `set_grade`.
-  An assignment's name in the lists is its title where the reader may open
-  it in the app (`mcpItemNameSQL`: the class's owner and editors, or a member
-  it went to once published).
+  An assignment's name and kind in the lists are its title and kind where
+  the reader may open it in the app (`mcpAssignmentSeenSQL`: in a class of
+  the reader's scope, its owner's account live, for its owner and editors,
+  or a member it went to once published).
 
 **Attempt images** (§5 row 23, `images.go`). An attempt's questions page so
 the JSON fits the budget and at most four images follow it (as
-`view_pages`'s four); a question with more shows four, `images_cut`. In order
-per question:
+`view_pages`'s four); a question with more shows four, `images_cut`. A
+question too long for a result on its own (a long essay over three parts,
+with feedback) is cut as D6 cuts a row too large alone: its longest strings
+(answers, feedback, comments, the question's text) are shortened until it
+fits, ids and strings under 256 bytes kept whole, and it is marked `cut`
+(`fitQuestion`). In order per question, so a cut keeps the member's work:
 
-- its figures, the assignment's own stored images (stem, groups' and parts'
-  image blocks and drawn canvases: an editor asset of that assignment, ready
-  and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is
-  sent it (`assetthumb.Fit`); a bank figure's URL stays in the JSON;
 - each drawn answer whose marking image Capy still keeps (`AttemptDrawings`'
   `image_key`, the browser-rendered PNG/JPEG kept until AI marking lands),
   read from the bucket (`Options.Blob`). A drawing with no kept image (marked
-  already, or saved under manual marking) says `image: false`: drawings are
-  stored as BlockSuite Yjs boards and only the browser renders them, so a
-  server render needs a new renderer (a headless browser, the board preview
-  bundled into collab's V8 with an SVG rasterizer, or a Go port) and is not
-  built.
+  already, or saved under manual marking) takes no image slot and says
+  `image: false`: drawings are stored as BlockSuite Yjs boards and only the
+  browser renders them, so a server render needs a new renderer (a headless
+  browser, the board preview bundled into collab's V8 with an SVG
+  rasterizer, or a Go port) and is not built;
+- its figures, the assignment's own stored images (stem, groups' and parts'
+  image blocks and drawn canvases: an editor asset of that assignment, ready
+  and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is
+  sent it (`assetthumb.Fit`); a bank figure's URL stays in the JSON.
+
+An image whose object cannot be read (gone from the bucket, over its cap, not
+decodable) is left out and named in `images_unreadable`, logged as a warning,
+and the read goes on; a drawing left out so says `image: false`.
 
 **A paper's pages.** An attempt answered on paper names its files
 (`paperFiles`) and, once read, each part's pages. `pages` (1–4, numbered
@@ -418,7 +433,10 @@ retrieval service's `/paper/pages` (`paper.show`), which assembles the
 paper as AI marking does (`paper.assemble`) and renders each page at the
 grader's edge: a PDF's page or an image as an image after the JSON, a text or
 Office file as its text; a page past the paper is refused
-(`page_out_of_range`). An attempt answered in the app refuses `pages`.
+(`page_out_of_range`). A text page too long for the result is cut, longest
+first, and marked `text_cut`; asked for alone it keeps the most. An attempt
+answered in the app refuses `pages`. A call with `pages` takes the heavy
+class, as `view_pages` does (§7, Rate classes).
 
 ## Writes
 
@@ -639,7 +657,10 @@ the tool run, whatever the body's other keys say. The scope check (§2's 403)
 sits in the same middleware; both HTTP answers replace the SDK's response
 (`httpAnswer`). The classes: read 600 an hour (burst 60), write 300 an hour
 (burst 30), heavy 60 an hour (burst 10). A read-only tool is a read, any
-other a write, and the catalog's `heavy` makes it heavy. A call over its
+other a write, and the catalog's `heavy` makes it heavy; its `heavyWith`
+makes a call heavy when it gives that argument (in any case, as the
+handler's decoding reads it; `boundTool.classOf`): `get_assignment` with
+`pages` renders paper pages as `view_pages` does. A call over its
 class, or over the general allowance, gets an `isError` result whose text is
 `{"code":"rate_limited","retry_after_seconds":N}`; a call the general
 allowance refused takes nothing from its class. While Redis cannot count the
@@ -721,8 +742,9 @@ A row (`MCPWorkspaceCall`) has `id`, `kind` (`read` or `write`), `at`,
 `succeeded` or `unknown`; a read is `succeeded`), `workspaceId`,
 `workspaceName`, `itemKind`, `itemId`, `itemName`, `materialKind` (`note`,
 `quiz`, `flashcards`, `mindmap`, `diagram` or `canvas` for a material
-within the reader's reach as `itemName` is, else null) and `pages`
-(`view_pages`'s, else null).
+within the reader's reach as `itemName` is, else null), `assignmentKind`
+(`marked`, a graded quiz, or `unmarked` for an assignment within that
+reach, else null) and `pages` (`view_pages`'s, else null).
 
 Workspace settings → Agent activity (`AgentActivityTab`, mock A), the owner's
 tab alone, pages the workspace's activity; Member and App narrow it on the
@@ -731,17 +753,17 @@ Connected apps → a row's menu → Recent activity (`RecentActivityDialog`,
 mounted while open) pages `listMCPConnectionCalls` by the app's newest
 connection. Both lists scroll by themselves, so the 30-day line under them
 shows without loading every page. A row reads member, action and item
-(`CallText`): the item's current name, a link for a file or material, or its
-kind once gone or out of reach. Reads are phrased by tool (a page view with
+(`CallText`): the item's current name, a link for a file, a material or an
+assignment (its class's Assignments page with it open, `?assignment=`), or
+its kind once gone or out of reach. Reads are phrased by tool (a page view with
 its pages, "Viewed pages 3–4 of"), settled writes by operation, and writes not
 settled by operation (the tool's name, or `upload`) with or without the item
 they aim at: running ones in progress ("Editing …"), unknown ones as tried
 ("Tried to edit …") (`labels.ts`). A study read naming a material reads
 "Viewed a member's answer in" (`get_study`) or "Viewed a result of"
-(`list_attempts`); an assignment shows by name without a link, as a topic
-does, since its pages sit under its class. Recent activity's line under a row names
-the item's kind (a material's own kind) and workspace, or "In progress" /
-"May not have finished".
+(`list_attempts`). Recent activity's line under a row names the item's kind
+(a material's own kind; a graded quiz or an assignment, as the Assignments
+page labels them) and workspace, or "In progress" / "May not have finished".
 
 ## Telemetry
 
