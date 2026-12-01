@@ -26,6 +26,10 @@ const (
 	MaxIFSPoints     = 100_000
 	MaxIFSSkip       = 1000
 
+	// ifsIteration is one chaos-game iteration's share of the per-move
+	// budget (liveWork), in tree nodes (pending Epo's sign-off).
+	ifsIteration = 4
+
 	// saturated is where counts stop growing: past every cap, exact in a
 	// float64.
 	saturated = 1e15
@@ -128,6 +132,15 @@ func lsystemGrowth(axiom string, rules map[string]string, depth int) (float64, f
 	return longest, most
 }
 
+// stringRules is a checked L-system's rules as strings.
+func stringRules(v any) map[string]string {
+	rules := map[string]string{}
+	for k, body := range v.(map[string]any) {
+		rules[k] = body.(string)
+	}
+	return rules
+}
+
 // checkDesign refuses an L-system or IFS that breaks addendum 3; tree checks
 // a field's tree over names.
 func checkDesign(o map[string]any, sliders []string, tree func(string, []string) error) error {
@@ -174,7 +187,6 @@ func checkDesign(o map[string]any, sliders []string, tree func(string, []string)
 	if !ok || len(raw) > MaxRules {
 		return fmt.Errorf("has rules that are not up to %d letters' rules", MaxRules)
 	}
-	rules := map[string]string{}
 	for k, body := range raw {
 		if len(k) != 1 || !letter(rune(k[0])) || k == "+" || k == "-" || k == "[" || k == "]" || k == "|" {
 			return fmt.Errorf("has a rule for %q, not one letter", k)
@@ -182,12 +194,11 @@ func checkDesign(o map[string]any, sliders []string, tree func(string, []string)
 		if !word(body, 0) {
 			return fmt.Errorf("has a rule for %s that is not up to %d letters with its brackets closed", k, MaxSymbols)
 		}
-		rules[k] = body.(string)
 	}
 	if !isInteger(o["max_depth"], 0, MaxDepthDrawn) {
 		return fmt.Errorf("has a max_depth outside 0–%d", MaxDepthDrawn)
 	}
-	longest, steps := lsystemGrowth(o["axiom"].(string), rules, int(o["max_depth"].(float64)))
+	longest, steps := lsystemGrowth(o["axiom"].(string), stringRules(raw), int(o["max_depth"].(float64)))
 	if longest > MaxLSystemLength || steps > MaxLSystemSteps {
 		return fmt.Errorf("grows past %d letters or %d steps by its max_depth", MaxLSystemLength, MaxLSystemSteps)
 	}

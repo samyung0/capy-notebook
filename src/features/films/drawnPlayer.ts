@@ -119,7 +119,6 @@ function onLine(line: readonly (readonly number[])[], p: Xy) {
 const NO_FLOATS = new Float32Array(0);
 const NO_INDEXES = new Uint32Array(0);
 
-/** Adds the names `tree` reads to `into`. */
 /** Whether its viewer may hold a tagged object (move, turn, scale it or step
  * its values), not only see it drawn again from a slider. */
 const holdable = (o: FilmObject) =>
@@ -459,7 +458,7 @@ export class DrawnPlayer implements FilmControl {
   }
 
   /** Draws a 2D kind's part from its path, coloured per element when its
-   * style reads an element's variables. Whether it drew. */
+   * style reads an element's variables. */
   private livePath(
     object: LiveObject,
     build: Extract<LiveBuild, { kind: 'path' }>,
@@ -467,7 +466,7 @@ export class DrawnPlayer implements FilmControl {
     style: StyleBuild | null
   ) {
     const path = build.path(values);
-    if (!path) return false;
+    if (!path) return;
     const part = object.part ?? 0;
     this.player.livePath(object.object, part, path.points, path.subpaths);
     const elements = path.elements ?? null;
@@ -476,7 +475,6 @@ export class DrawnPlayer implements FilmControl {
       this.player.liveColors(object.object, part, fill, stroke);
     }
     this.drawn(object, elements);
-    return true;
   }
 
   /** Notes `object` drawn again; the first time, its `hide` parts hidden. */

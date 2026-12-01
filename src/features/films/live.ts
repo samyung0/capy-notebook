@@ -259,6 +259,16 @@ export const MAX_FROM = 4;
 export const MAX_GLYPH_CUBICS = 256;
 export const MAX_GLYPH_SUBPATHS = 64;
 export const MAX_GLYPH_BYTES = 64 << 10;
+/** One slider move's worst case over every live object, in tree nodes
+ * evaluated (`liveWork`; pending Epo's sign-off): about 15 ms of the page's
+ * time on an M1. */
+export const MAX_WORK = 4_000_000;
+/** An implicit curve's evaluations per fine cell at worst: its corner, four
+ * halvings on each of two crossed edges and a saddle's middle. */
+const IMPLICIT_EVALUATIONS = 10;
+/** One chaos-game iteration's share of `MAX_WORK`, in tree nodes (pending
+ * Epo's sign-off). */
+const IFS_ITERATION = 4;
 const MAX_TEXT = 24;
 /** A glyph's box and points, and a number's gap, in scene units. */
 const MAX_GLYPH_SIZE = 10;
@@ -347,9 +357,11 @@ const UNRESERVED = new Map([
 ]);
 /** A styled kind's element variables (a style tree reading one is per
  * element); `i` and `n` a slider may not take where its object has a style. */
+const RIEMANN = ['i', 'n', 'x', 'y'] as const;
+const FIELD = ['i', 'n', 'x', 'y', 'r'] as const;
 const ELEMENTS = new Map<string, readonly string[]>([
-  ['riemann', ['i', 'n', 'x', 'y']],
-  ['field', ['i', 'n', 'x', 'y', 'r']],
+  ['riemann', RIEMANN],
+  ['field', FIELD],
 ]);
 const MIXES = new Set(['oklab', 'srgb']);
 const OUTPUTS = new Map<string, readonly LiveOutput[]>([
@@ -888,6 +900,9 @@ export function checkLive(
     if (parts.has(key)) return `two live objects draw ${key}`;
     parts.add(key);
   }
+  const work = (live as Fields[]).reduce((sum, o) => sum + liveWork(o), 0);
+  if (work > MAX_WORK)
+    return `live objects evaluate more than ${MAX_WORK} tree nodes a move`;
   // a number's outputs: another live object's, of a kind that has them
   for (const [i, o] of (live as LiveObject[]).entries()) {
     if (o.kind !== 'number') continue;
@@ -902,6 +917,87 @@ export function checkLive(
         return `live object ${i} reads ${name} from no live object with output ${ref.output}`;
     }
   }
+}
+
+const nodes = (tree: unknown): number =>
+  Array.isArray(tree)
+    ? tree.slice(1).reduce((n: number, t) => n + nodes(t), 1)
+    : 1;
+const sumNodes = (trees: unknown) =>
+  (trees as unknown[]).reduce((n: number, t) => n + nodes(t), 0);
+
+/** A checked live object's worst case for one slider move: each tree's
+ * nodes times how often its builder evaluates it; a style's trees once per
+ * element (a Riemann sum's rectangles, a field's arrows). */
+function liveWork(o: Fields): number {
+  const cells = (grid: unknown) => (grid as Grid)[0] * (grid as Grid)[1];
+  const corners = (grid: unknown) =>
+    ((grid as Grid)[0] + 1) * ((grid as Grid)[1] + 1);
+  let elements = 1;
+  let work = 0;
+  switch (o.kind) {
+    case 'point':
+      work = sumNodes(o.at);
+      break;
+    case 'graph':
+    case 'area':
+      work = (o.samples as number) * nodes(o.y);
+      break;
+    case 'curve':
+      work = (o.samples as number) * sumNodes(o.xy);
+      break;
+    case 'riemann':
+      elements = MAX_RECTANGLES;
+      work = nodes(o.n) + elements * nodes(o.y);
+      break;
+    case 'implicit':
+      work = IMPLICIT_EVALUATIONS * cells(o.grid) * nodes(o.f);
+      break;
+    case 'field':
+      elements = cells(o.arrows);
+      work = elements * (sumNodes(o.uv) + nodes(o.length));
+      break;
+    case 'stream':
+      work = cells(o.lines) * (o.steps as number) * sumNodes(o.uv);
+      break;
+    case 'surface':
+      work = corners(o.grid) * nodes(o.z);
+      break;
+    case 'surface_uv':
+      work = corners(o.grid) * sumNodes(o.xyz);
+      break;
+    case 'number':
+      work = nodes(o.value);
+      break;
+    case 'lsystem': {
+      // its trees once, then each letter of its longest string and each step drawn
+      const [longest, steps] = lsystemGrowth(
+        o.axiom as string,
+        o.rules as Record<string, string>,
+        o.max_depth as number
+      );
+      work =
+        nodes(o.depth) +
+        nodes(o.angle) +
+        nodes(o.step) +
+        nodes(o.heading) +
+        sumNodes(o.start) +
+        longest +
+        steps;
+      break;
+    }
+    case 'ifs':
+      // its trees once, then each iteration of the chaos game
+      work =
+        sumNodes((o.maps as unknown[][]).flat()) +
+        sumNodes(o.weights) +
+        IFS_ITERATION * ((o.skip as number) + (o.points as number));
+      break;
+    default:
+  }
+  if (isFields(o.style))
+    work += elements * sumNodes(styleTrees(o.style as LiveStyle));
+  return work;
 }
 
 type Evaluate = (slots: Float64Array) => number;
@@ -1160,15 +1256,18 @@ export function liveBuilder(
       const [y0, y1] = object.y;
       const [nx, ny] = object.arrows;
       const { tip, width } = object;
-      // 7 corners (x, y) an arrow, and its element's x, y and r
+      // 7 corners (x, y) an arrow, and its element's i, x, y and r
       const corners = new Float64Array(14 * nx * ny);
-      const vars = new Float64Array(3 * nx * ny);
+      const vars = new Float64Array(4 * nx * ny);
       return {
         kind: 'path',
         path: (values) => {
           const s = set(values);
           const r = sized.set(values);
           let count = 0;
+          // arrows with a length, numbered as the scene numbers them (i, n)
+          // though one past FAR isn't drawn
+          let index = 0;
           for (let i = 0; i < nx; i++)
             for (let j = 0; j < ny; j++) {
               const x = startAt(x0, x1, i, nx);
@@ -1183,6 +1282,7 @@ export function liveBuilder(
               const L = length(r);
               const drawn = r[0] > 0 && Number.isFinite(r[0] + L) && L > 0;
               if (!drawn) continue;
+              index++;
               // along the arrow (dx, dy) and across it (-dy, dx)
               const dx = wx / r[0];
               const dy = wy / r[0];
@@ -1211,7 +1311,7 @@ export function liveBuilder(
               for (let c = o; c < o + 14; c++)
                 near &&= Math.abs(corners[c]) <= FAR;
               if (!near) continue;
-              vars.set([x, y, r[0]], 3 * count);
+              vars.set([index - 1, x, y, r[0]], 4 * count);
               count++;
             }
           const points = new Float64Array(7 * 12 * count);
@@ -1233,7 +1333,10 @@ export function liveBuilder(
           }
           const values_ = new Float64Array(5 * count);
           for (let k = 0; k < count; k++)
-            values_.set([k, count, ...vars.subarray(3 * k, 3 * k + 3)], 5 * k);
+            values_.set(
+              [vars[4 * k], index, ...vars.subarray(4 * k + 1, 4 * k + 4)],
+              5 * k
+            );
           const elements = { count, names: FIELD, values: values_ };
           return { elements, points, subpaths };
         },
@@ -1469,9 +1572,6 @@ function ifsBuilder(object: Ifs, sliders: readonly Slider[]): LiveBuild {
   };
 }
 
-const RIEMANN = ELEMENTS.get('riemann') ?? [];
-const FIELD = ELEMENTS.get('field') ?? [];
-
 /** Another live object's output for the sliders' values, as a number reads
  * it: an area's signed size (trapezoids over its samples, each pair of
  * finite ones), a Riemann sum's (each rectangle's width times its finite
@@ -1675,12 +1775,6 @@ export function liveReads(
   object: LiveObject,
   live: readonly LiveObject[]
 ): Set<string> {
-  const names = new Set<string>();
-  const walk = (tree: Tree) => {
-    if (typeof tree === 'string') names.add(tree);
-    else if (Array.isArray(tree))
-      for (const t of tree.slice(1)) walk(t as Tree);
-  };
   const trees = (o: LiveObject): Tree[] => {
     switch (o.kind) {
       case 'point':
@@ -1720,7 +1814,18 @@ export function liveReads(
         return [o.y];
     }
   };
-  for (const tree of trees(object)) walk(tree);
+  return treeNames(trees(object));
+}
+
+/** The names `trees` read. */
+function treeNames(trees: readonly Tree[]): Set<string> {
+  const names = new Set<string>();
+  const walk = (tree: Tree) => {
+    if (typeof tree === 'string') names.add(tree);
+    else if (Array.isArray(tree))
+      for (const t of tree.slice(1)) walk(t as Tree);
+  };
+  for (const tree of trees) walk(tree);
   return names;
 }
 
@@ -1739,14 +1844,7 @@ function styleTrees(style: LiveStyle): Tree[] {
 
 /** The names a style reads. */
 export function styleReads(style: LiveStyle): Set<string> {
-  const names = new Set<string>();
-  const walk = (tree: Tree) => {
-    if (typeof tree === 'string') names.add(tree);
-    else if (Array.isArray(tree))
-      for (const t of tree.slice(1)) walk(t as Tree);
-  };
-  for (const tree of styleTrees(style)) walk(tree);
-  return names;
+  return treeNames(styleTrees(style));
 }
 
 // ManimGX's OKLab (drawing/paint.py: sRGB → linear → LMS → cube root → Lab)
@@ -1835,13 +1933,7 @@ export function styleBuilder(
   const own = ELEMENTS.get(kind) ?? [];
   const { set, slot } = slots(sliders, ...own);
   const element = (trees: Tree[]) => {
-    const names = new Set<string>();
-    const walk = (tree: Tree) => {
-      if (typeof tree === 'string') names.add(tree);
-      else if (Array.isArray(tree))
-        for (const t of tree.slice(1)) walk(t as Tree);
-    };
-    for (const t of trees) walk(t);
+    const names = treeNames(trees);
     return own.some((v) => names.has(v));
   };
   type Rgb = (s: Float64Array) => number[];

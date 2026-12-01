@@ -129,8 +129,9 @@ export interface EnginePlayer {
   livePoints(id: number, part: number, points: Float32Array): number;
   /** Restyles part `part` of object `id`: `values` fill RGBA, stroke RGBA
    * and stroke width in scene units (nine), each NaN its record's own; a
-   * paint given any value is one colour. Empty: its own style again. The
-   * Paper theme turns these colours. Until `reset()`. */
+   * paint given a colour is one colour, one given an opacity alone keeps its
+   * colours (a gradient too) at that opacity. Empty: its own style again.
+   * The Paper theme turns these colours. Until `reset()`. */
   liveStyle(id: number, part: number, values: Float32Array): void;
   /** The tagged objects drawn in the frame shown. */
   objects(): FilmObject[];

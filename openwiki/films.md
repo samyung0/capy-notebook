@@ -212,7 +212,9 @@ designs: an L-system and an IFS (below).
   2–16 evenly spaced stops, t in 0–1, mixed in `oklab` as ManimGX's
   `color_gradient` mixes or in `srgb` as its fields colour by length),
   `fill_opacity`, `stroke_opacity` (0–1) and `stroke_width` (ManimGX's,
-  hundredths of a scene unit); a key it lacks stays the record's. A Riemann
+  hundredths of a scene unit); a key it lacks stays the record's. A colour
+  makes a paint one colour (its gradient or per-vertex colours let go); an
+  opacity alone keeps them, at that opacity. A Riemann
   sum's style may read each rectangle's `i`, `n`, `x` and `y`, a field's each
   arrow's `i`, `n`, `x`, `y` and `r` (a slider may not be named `i` or `n`
   there); a key reading one is per element, the width never is. `kind:
@@ -250,6 +252,17 @@ designs: an L-system and an IFS (below).
   `sign` and `atan2`, one or two arguments as each takes (not the rows'
   `root`, `cot`, `sec`, `csc`). At most 512 nodes (every array, number and
   name) and 32 deep (a lone leaf is 1 deep), and `sliders` and `live` together at most 32 KiB as compact JSON.
+  One slider move may evaluate at most 4,000,000 tree nodes over every live
+  object, counted at worst before any is drawn (`liveWork`, the server's and
+  exporter's alike): each tree's nodes times how often its kind evaluates it
+  (a graph's or curve's samples, a Riemann sum's 1000 rectangles, an implicit
+  curve's fine cells times 10 for their corners, edge halvings and saddles, a
+  field's arrows, streamlines times steps, a surface's grid corners, once
+  otherwise; an L-system's trees once plus its longest string's letters and
+  most drawn steps, an IFS's trees once plus 4 a chaos-game iteration), a
+  style's trees once per element. About 15 ms of the page's time
+  on an M1; a hostile film once froze a tab for 10 s a move without it
+  (review 2026-12-01). Pending Epo's sign-off.
   Fields a kind doesn't read are let be.
 
 The header's `objects` (`[{id, label, move, rotate, scale, …}]`, as the
