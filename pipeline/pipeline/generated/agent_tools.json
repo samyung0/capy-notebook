@@ -925,7 +925,7 @@
       "retention": "full",
       "mcp": {
         "name": "create_note",
-        "description": "Create a note from markdown, in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold ```chart fences comparing labelled categories, JSON {\"type\": \"chart\", \"kind\": \"bar\"|\"hbar\"|\"line\"|\"area\"|\"pie\"|\"stacked\", \"title\", \"labels\": [...], \"series\": [{\"name\", \"values\": one number per label}]} with any unit in the title; ```plot fences for numbers against numbers: curves of a quantity along a numeric axis (a membrane potential over time, a titration curve) or a scatter of points, JSON {\"type\": \"plot\", \"kind\"?: \"line\"|\"scatter\" (default line), \"title\", \"xTitle\", \"yTitle\" (axis names with units), \"series\": 1 to 4 [{\"name\", \"points\": [[x, y], ...] in x order for a line, 2 to 60 (1 or more for a scatter)}], \"lines\"?: [{\"axis\": \"x\"|\"y\", \"value\", \"label\"?}] dashed reference lines, \"marks\"?: [{\"x\", \"y\", \"label\"}] labelled points}; ```quiz fences (a YAML or JSON `questions:` list, each question in the stored format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), each becoming a quiz or flashcard set embedded in the note. An image with a URL becomes a link. Returns the note's id and the ids of its top-level blocks, which edit_document and fetch name.",
+        "description": "Create a note from markdown, in a workspace the user edits (filed in topic_id when given) or outside workspaces with workspace_id \"none\". Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold ```chart fences comparing labelled categories, JSON {\"type\": \"chart\", \"kind\": \"bar\"|\"hbar\"|\"line\"|\"area\"|\"pie\"|\"stacked\", \"title\", \"labels\": [...], \"series\": [{\"name\", \"values\": one number per label}]} with any unit in the title; ```plot fences for numbers against numbers: curves of a quantity along a numeric axis (a membrane potential over time, a titration curve) or a scatter of points, JSON {\"type\": \"plot\", \"kind\"?: \"line\"|\"scatter\" (default line), \"title\", \"xTitle\", \"yTitle\" (axis names with units), \"series\": 1 to 4 [{\"name\", \"points\": [[x, y], ...] in x order for a line, 2 to 60 (1 or more for a scatter)}], \"lines\"?: [{\"axis\": \"x\"|\"y\", \"value\", \"label\"?}] dashed reference lines, \"marks\"?: [{\"x\", \"y\", \"label\"}] labelled points}; ```quiz fences (a YAML or JSON `questions:` list, each question in the stored format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), each becoming a quiz or flashcard set embedded in the note. An image with a URL becomes a link. Returns the note's id and the ids of its top-level blocks, which edit_document and fetch name (block_ids_cut: true when they are too many for one result; fetch lists them all).",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -1685,7 +1685,7 @@
       ],
       "retention": "full",
       "mcp": {
-        "description": "Edit a note, quiz or flashcard set the user edits, as it is now. Each command names its target by the id fetch shows and the text it expects there, and one stale expectation refuses the whole call, saying what the target holds now. A note takes replace_text, replace_block, insert_markdown and remove_block; a mind map or diagram replace_block on its one block; a quiz remove_question; a flashcard set remove_card. save_questions and save_flashcards add and replace questions and cards. Edits save at once and people editing see them land. There is no undo: reverse an edit with the opposite one. Returns the ids of the blocks the markdown became.",
+        "description": "Edit a note, quiz or flashcard set the user edits, as it is now. Each command names its target by the id fetch shows and the text it expects there, and one stale expectation refuses the whole call, saying what the target holds now. A note takes replace_text, replace_block, insert_markdown and remove_block; a mind map or diagram replace_block on its one block; a quiz remove_question; a flashcard set remove_card. save_questions and save_flashcards add and replace questions and cards. Edits save at once and people editing see them land. There is no undo: reverse an edit with the opposite one. Returns the ids of the blocks the markdown became (block_ids_cut: true when they are too many for one result).",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -1813,7 +1813,7 @@
                     "description": "A quiz: remove one question.",
                     "properties": {
                       "expected_text": {
-                        "description": "Text the question holds as fetch shows it, copied from its text blocks.",
+                        "description": "The whole text of one of the question's text blocks as fetch shows it (spacing may differ); \"\" for a question with no text block.",
                         "maxLength": 200000,
                         "type": "string"
                       },

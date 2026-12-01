@@ -144,14 +144,16 @@ func mcpWriteDefinitions() []Definition {
 			Description: "Upload a file into Capy. Give workspace_id (a workspace the user edits, with " +
 				`topic_id to file it in a topic, or "none" for the user's files outside workspaces) for a ` +
 				"file Capy then processes for search, or material_id for an image or audio clip of a note " +
-				"or quiz. The checks the app makes run first: where it goes, its type and size, the " +
-				"user's storage and credits. Returns a link good for 15 minutes and one upload, and a " +
-				"curl command that sends the file with PUT: name, size_bytes and content_type must match " +
-				"the bytes sent. The PUT answers with the new file's or asset's id; a file's processing " +
-				"then shows in list_files as its status. A busy upload line answers the PUT 503 with " +
-				"Retry-After; send it again. In ChatGPT, attach the file as file instead: Capy fetches it " +
-				"and uploads it in this call, and returns its id. Processing is billed as an upload from " +
-				"the app is.",
+				"or quiz. An audio file cannot be uploaded as a file (the app needs its length, which it " +
+				"reads in the browser); a note's or quiz's audio clip can. The checks the app makes run " +
+				"first: where it goes, its type and size, the user's storage and credits. Returns a link " +
+				"good for 15 minutes and one upload, and a curl command that sends the file with PUT: " +
+				"name, size_bytes and content_type must match the bytes sent. The PUT answers with the new " +
+				"file's or asset's id; a file's processing then shows in list_files as its status. A busy " +
+				"upload line answers the PUT 503 with Retry-After; send it again. A link Capy no longer " +
+				"holds (it forgets them when it restarts) answers 404: ask for a new one. In ChatGPT, " +
+				"attach the file as file instead: Capy fetches it and uploads it in this call, and returns " +
+				"its id. Processing is billed as an upload from the app is.",
 			InputSchema: obj(map[string]any{
 				"workspace_id": str(`A workspace id from list_workspaces, or "none": upload a file there.`),
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),

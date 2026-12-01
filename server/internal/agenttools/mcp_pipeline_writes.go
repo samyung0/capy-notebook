@@ -42,7 +42,8 @@ func mcpCreateNote() *MCPTool {
 	m.Name = "create_note"
 	m.Description = "Create a note from markdown, in a workspace the user edits (filed in topic_id when " +
 		`given) or outside workspaces with workspace_id "none". ` + noteMarkdown + " Returns the note's id " +
-		"and the ids of its top-level blocks, which edit_document and fetch name."
+		"and the ids of its top-level blocks, which edit_document and fetch name (block_ids_cut: true when " +
+		"they are too many for one result; fetch lists them all)."
 	m.InputSchema = obj(map[string]any{
 		"workspace_id": str(`A workspace id from list_workspaces, where the user edits, or "none" for the ` +
 			"user's own notes outside workspaces."),
@@ -92,8 +93,9 @@ func mcpEditCommands() map[string]any {
 			"expected_text": expected("The block's whole text as fetch shows it."),
 		}, "block_id", "expected_text"),
 		variant("remove_question", "A quiz: remove one question.", map[string]any{
-			"question_id":   str("A question's id from fetch."),
-			"expected_text": expected("Text the question holds as fetch shows it, copied from its text blocks."),
+			"question_id": str("A question's id from fetch."),
+			"expected_text": expected("The whole text of one of the question's text blocks as fetch shows it " +
+				`(spacing may differ); "" for a question with no text block.`),
 		}, "question_id", "expected_text"),
 		variant("remove_card", "A flashcard set: remove one card.", map[string]any{
 			"card_id":        str("A card's id from fetch."),
@@ -111,7 +113,7 @@ func mcpEditDocument() *MCPTool {
 		"one block; a quiz remove_question; a flashcard set remove_card. save_questions and " +
 		"save_flashcards add and replace questions and cards. Edits save at once and people editing " +
 		"see them land. There is no undo: reverse an edit with the opposite one. Returns the ids of " +
-		"the blocks the markdown became."
+		"the blocks the markdown became (block_ids_cut: true when they are too many for one result)."
 	m.InputSchema = obj(map[string]any{
 		"id": str("The note's, quiz's or set's id, from list_files or search."),
 		"commands": map[string]any{
