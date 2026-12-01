@@ -27,6 +27,8 @@ const (
 	MCPItemWorkspace = "workspace"
 	// An image or audio clip uploaded into a note or quiz.
 	MCPItemAsset = "asset"
+	// An assignment, which also names a member's attempt at it.
+	MCPItemAssignment = "assignment"
 )
 
 // MCPItem is the one item a call named or made; the zero value is none.
@@ -191,7 +193,7 @@ type MCPWorkspaceCall struct {
 	WorkspaceID  *string   `json:"workspaceId" doc:"Null for a write outside workspaces, or a running pipeline write (its workspace is known once it answers)"`
 	// WorkspaceName is the workspace's current name to the reader.
 	WorkspaceName *string `json:"workspaceName" doc:"The workspace's current name; null when the reader is no longer in it"`
-	ItemKind      *string `json:"itemKind" enum:"file,material,chat,topic,workspace,asset" doc:"The kind of item the call named or made; null for a listing"`
+	ItemKind      *string `json:"itemKind" enum:"file,material,chat,topic,workspace,asset,assignment" doc:"The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing"`
 	ItemID        *string `json:"itemId" doc:"The item the call named or made; null for a listing"`
 	ItemName      *string `json:"itemName" doc:"The item's current name as the reader may see it in the app; null when it is gone or out of the reader's reach (another member's chat, an item hidden from the reader, one moved where the reader cannot open it)"`
 	// MaterialKind follows itemName's reach, so a hidden item's kind stays
@@ -221,7 +223,8 @@ type MCPCallFilter struct {
 // mat, the row's material as the reader may see it): a file or material in a
 // workspace of theirs, hidden ones only where they edit, or their own outside
 // workspaces (trash included, which they may restore); their own chat; a
-// topic or workspace of theirs; an asset of a material they may see.
+// topic or workspace of theirs; an asset of a material they may see; an
+// assignment of a class they own or edit, or one given to them.
 func mcpItemNameSQL(reader string) string {
 	return `CASE a.item_kind
 		WHEN 'file' THEN (SELECT f.name FROM files f LEFT JOIN scope s ON s.id=f.workspace_id
@@ -234,6 +237,11 @@ func mcpItemNameSQL(reader string) string {
 		WHEN 'chat' THEN (SELECT cv.title FROM conversations cv WHERE cv.id=a.item_id AND cv.user_id=` + reader + `)
 		WHEN 'topic' THEN (SELECT t.name FROM topics t JOIN scope s ON s.id=t.workspace_id WHERE t.id=a.item_id)
 		WHEN 'workspace' THEN (SELECT s.name FROM scope s WHERE s.id=a.item_id)
+		WHEN 'assignment' THEN (SELECT asg.title FROM assignments asg JOIN workspaces w ON w.id=asg.workspace_id
+			LEFT JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=` + reader + `
+			WHERE asg.id=a.item_id AND w.kind='class' AND (w.user_id=` + reader + ` OR wm.role='editor'
+				OR (wm.role IS NOT NULL AND NOT asg.draft AND (asg.assign_all
+					OR EXISTS (SELECT 1 FROM assignment_assignees aa WHERE aa.assignment_id=asg.id AND aa.user_id=` + reader + `)))))
 	END`
 }
 
@@ -408,20 +416,35 @@ type MCPPlace struct {
 	TopicID     string
 }
 
-// MCPItemPlace reads where a file or material is now, trashed or not, for an
-// MCP write's activity row and update_item's ordering. It admits nothing: the
-// routes the write runs check the user's rights. An unknown item is
-// ErrNotFound.
+// MCPItemPlace reads where a file, material or assignment is now, trashed or
+// not, for an MCP write's activity row and update_item's ordering. It admits
+// nothing: the routes the write runs check the user's rights. An unknown item
+// is ErrNotFound.
 func (s *Store) MCPItemPlace(ctx context.Context, item MCPItem) (MCPPlace, error) {
-	table := map[string]string{MCPItemFile: "files", MCPItemMaterial: "materials"}[item.Kind]
-	if table == "" {
+	query := map[string]string{
+		MCPItemFile:       `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, '') FROM files WHERE id=$1`,
+		MCPItemMaterial:   `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, '') FROM materials WHERE id=$1`,
+		MCPItemAssignment: `SELECT workspace_id, '' FROM assignments WHERE id=$1`,
+	}[item.Kind]
+	if query == "" {
 		return MCPPlace{}, ErrNotFound
 	}
 	var place MCPPlace
-	err := s.pool.QueryRow(ctx, `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, '') FROM `+table+` WHERE id=$1`,
-		item.ID).Scan(&place.WorkspaceID, &place.TopicID)
+	err := s.pool.QueryRow(ctx, query, item.ID).Scan(&place.WorkspaceID, &place.TopicID)
 	if isNoRows(err) {
 		return MCPPlace{}, ErrNotFound
 	}
 	return place, err
+}
+
+// MCPAttemptAssignment names the assignment of an assignment attempt, for an
+// MCP call's activity row: a member's attempt is logged by its assignment.
+// It admits nothing; an unknown attempt is ErrNotFound.
+func (s *Store) MCPAttemptAssignment(ctx context.Context, attemptID string) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `SELECT assignment_id FROM attempts WHERE id=$1 AND assignment_id IS NOT NULL`, attemptID).Scan(&id)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	return id, err
 }
