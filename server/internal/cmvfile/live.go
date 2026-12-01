@@ -37,7 +37,7 @@ const (
 	MaxLiveBytes = 32 << 10
 
 	// MaxWork bounds one slider move's worst case over every live object, in
-	// tree nodes evaluated (liveWork; pending Epo's sign-off).
+	// tree nodes evaluated (liveWork; Epo 2026-12-01).
 	MaxWork = 4000000
 	// An implicit curve's evaluations per fine cell at worst: its corner, four
 	// halvings on each of two crossed edges and a saddle's middle.

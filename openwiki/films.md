@@ -262,7 +262,8 @@ designs: an L-system and an IFS (below).
   most drawn steps, an IFS's trees once plus 4 a chaos-game iteration), a
   style's trees once per element. About 15 ms of the page's time
   on an M1; a hostile film once froze a tab for 10 s a move without it
-  (review 2026-12-01). Pending Epo's sign-off.
+  (review 2026-12-01). Signed off by Epo 2026-12-01; the designs' and
+  fractals' own costs in it are pending with their addenda.
   Fields a kind doesn't read are let be.
 
 The header's `objects` (`[{id, label, move, rotate, scale, …}]`, as the

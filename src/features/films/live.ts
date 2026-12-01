@@ -260,7 +260,7 @@ export const MAX_GLYPH_CUBICS = 256;
 export const MAX_GLYPH_SUBPATHS = 64;
 export const MAX_GLYPH_BYTES = 64 << 10;
 /** One slider move's worst case over every live object, in tree nodes
- * evaluated (`liveWork`; pending Epo's sign-off): about 15 ms of the page's
+ * evaluated (`liveWork`; Epo 2026-12-01): about 15 ms of the page's
  * time on an M1. */
 export const MAX_WORK = 4_000_000;
 /** An implicit curve's evaluations per fine cell at worst: its corner, four
