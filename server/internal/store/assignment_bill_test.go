@@ -149,7 +149,8 @@ func TestAssignmentBillsAtItsDueDateAndClosesForGood(t *testing.T) {
 	if billed, _, _ := sweep(now.Add(30 * time.Minute)); billed != 0 || used(f.user) != owner {
 		t.Fatal("billed before its due date")
 	}
-	if billed, _, _ := sweep(due.Add(time.Minute)); billed != 1 || used(f.user) != owner+2048 {
+	billedAt := due.Add(time.Minute)
+	if billed, _, _ := sweep(billedAt); billed != 1 || used(f.user) != owner+2048 {
 		t.Fatalf("after its due date the maker's meter = %d, want %d", used(f.user), owner+2048)
 	}
 	handIn(f.other, due.Add(2*time.Minute))
@@ -158,6 +159,10 @@ func TestAssignmentBillsAtItsDueDateAndClosesForGood(t *testing.T) {
 	}
 	if used(late) != 0 || used(f.viewer) != 0 {
 		t.Fatal("a member was charged for a hand-in")
+	}
+	// Billed but still taking late work: nothing is removed.
+	if _, _, removed := sweep(due.Add(25 * time.Hour)); removed != 0 {
+		t.Fatal("removed a file from an open assignment")
 	}
 
 	closedAt := due.Add(time.Hour)
@@ -182,7 +187,7 @@ func TestAssignmentBillsAtItsDueDateAndClosesForGood(t *testing.T) {
 	if _, err := f.s.SetAssignmentClosed(ctx, f.user, created.ID, false, reopened); err != nil {
 		t.Fatal(err)
 	}
-	hard := due.Add(assignmentHardClose)
+	hard := billedAt.Add(assignmentHardClose)
 	if _, closed, _ := sweep(hard.Add(-time.Minute)); closed != 0 {
 		t.Fatal("closed for good before 30 days")
 	}
@@ -226,5 +231,104 @@ func TestFullStorageRefusesNewAssignments(t *testing.T) {
 	}
 	if _, err := f.s.PublishAssignment(ctx, f.editor, draft.ID, frozenFixture(t), now); !errors.As(err, &quota) {
 		t.Fatalf("publishing on full storage = %v", err)
+	}
+	// Whoever publishes a draft pays for its work, as for its frozen copy.
+	if _, err := f.s.PublishAssignment(ctx, f.user, draft.ID, frozenFixture(t), now); err != nil {
+		t.Fatal(err)
+	}
+	var payer string
+	if err := f.s.pool.QueryRow(ctx, `SELECT bill_to FROM assignments WHERE id=$1`, draft.ID).Scan(&payer); err != nil || payer != f.user {
+		t.Fatalf("the published draft bills %q, err %v", payer, err)
+	}
+}
+
+// billedCanvas makes a graded quiz by maker that viewer answered on a canvas of
+// size bytes, submitted and closed by hand, so billed to maker.
+func billedCanvas(t *testing.T, f assignmentFixture, maker string, size int64, now time.Time) (assignmentID, runID string) {
+	t.Helper()
+	ctx := context.Background()
+	form := f.formBy(t, maker, now.Add(time.Hour))
+	form.Questions = drawingFrozen(t)
+	created, err := f.s.makeAssignment(ctx, maker, f.ws.ID, form, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.s.StartAssignment(ctx, f.viewer, created.ID, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := DrawingObject{Key: "drawings/" + run.ID + "/board.ydoc", Bytes: size, Type: "application/octet-stream"}
+	if _, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "p4", board, nil, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	return created.ID, run.ID
+}
+
+// TestPurgedMakerPaysNothing: purging the maker's account takes the bill off
+// it; the class keeps the work, charged to nobody.
+func TestPurgedMakerPaysNothing(t *testing.T) {
+	f := newAssignmentFixture(t, "bill-purge")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	id, run := billedCanvas(t, f, f.editor, 900, now)
+	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run, map[string]any{}, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SetAssignmentClosed(ctx, f.editor, id, true, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if billedBytes(t, f, f.editor) != 900 {
+		t.Fatal("not billed to the maker")
+	}
+	if _, err := f.s.RequestAccountDeletion(ctx, f.editor, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PurgeUser(ctx, f.editor); err != nil {
+		t.Fatal(err)
+	}
+	var payer *string
+	var drawings int
+	if err := f.s.pool.QueryRow(ctx, `SELECT a.bill_to, (SELECT count(*) FROM drawings WHERE attempt_id=$2)
+		FROM assignments a WHERE a.id=$1`, id, run).Scan(&payer, &drawings); err != nil {
+		t.Fatal(err)
+	}
+	if payer != nil || drawings != 1 || billedBytes(t, f, f.editor) != 0 {
+		t.Fatalf("after the purge: payer %v, drawings %d, billed %d", payer, drawings, billedBytes(t, f, f.editor))
+	}
+}
+
+// TestLateSubmitWaitsOnNoMakersCounter: a submission billed to the maker as
+// it lands passes while another transaction holds the maker's counter row (a
+// reconcile, a purge, a big delete), which then may reach the assignment the
+// submit holds without a deadlock.
+func TestLateSubmitWaitsOnNoMakersCounter(t *testing.T) {
+	f := newAssignmentFixture(t, "bill-nowait")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	id, run := billedCanvas(t, f, f.editor, 600, now)
+	if _, err := f.s.SetAssignmentClosed(ctx, f.editor, id, true, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SetAssignmentClosed(ctx, f.editor, id, false, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := f.s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback(ctx)
+	if _, err := holder.Exec(ctx, `UPDATE user_storage SET updated_at=now() WHERE user_id=$1`, f.editor); err != nil {
+		t.Fatal(err)
+	}
+	submitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, err := f.s.SubmitAssignmentAttempt(submitCtx, f.viewer, run, map[string]any{}, now.Add(3*time.Minute)); err != nil {
+		t.Fatalf("a late submit waited on the maker's counter: %v", err)
+	}
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if billedBytes(t, f, f.editor) != 600 {
+		t.Fatal("the late submission was not billed")
 	}
 }

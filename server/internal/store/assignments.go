@@ -1707,6 +1707,11 @@ func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []
 		if err := assertAssignmentRoomTx(ctx, tx, wsID, false, true, now); err != nil {
 			return err
 		}
+		// Its publisher makes it, as they pay for its frozen copy: the bill is
+		// theirs (a draft has none yet).
+		if _, err := tx.Exec(ctx, `UPDATE assignments SET bill_to=$2 WHERE id=$1`, id, actorID); err != nil {
+			return err
+		}
 		return s.publishAssignmentTx(ctx, tx, id, wsID, actorID, kind, qs, now)
 	})
 	if err != nil {
@@ -3948,12 +3953,13 @@ func (s *Store) SweepAssignments(ctx context.Context, limit int, now time.Time) 
 }
 
 // SweepAssignmentBills bills what members submitted (Epo 2026-12-01): each
-// published assignment whose due date passed or that was closed is billed,
-// dated by the earlier of the two, its submitted work going on its maker's
-// storage (migration 0202); each one past its hard close (assignmentHardClose
-// after the bill) closes for good, late work stopping; and the hand-in files a
-// member never submitted go once their assignment has been closed a day
-// (handInLeftoverAge). One row that fails is logged and passed over.
+// published assignment whose due date passed or that was closed is billed now,
+// its submitted work going on its maker's storage (migration 0202); each one
+// past its hard close (assignmentHardClose after the bill) closes for good,
+// late work stopping; and the hand-in files a member never submitted go once
+// their assignment has been closed a day (handInLeftoverAge), counted from its
+// bill at the earliest, so a due date set in the past still leaves members a
+// day. One row that fails is logged and passed over.
 func (s *Store) SweepAssignmentBills(ctx context.Context, limit int, now time.Time) (billed, closed, removed int, err error) {
 	ids := func(query string, args ...any) ([]string, error) {
 		rows, err := s.pool.Query(ctx, query, args...)
@@ -3969,8 +3975,8 @@ func (s *Store) SweepAssignmentBills(ctx context.Context, limit int, now time.Ti
 		return 0, 0, 0, err
 	}
 	for _, id := range due {
-		tag, err := s.pool.Exec(ctx, `UPDATE assignments SET billed_at=LEAST(CASE WHEN due_at <= $2 THEN due_at END, closed_at)
-			WHERE id=$1 AND billed_at IS NULL AND NOT draft`, id, now)
+		tag, err := s.pool.Exec(ctx, `UPDATE assignments SET billed_at=$2
+			WHERE id=$1 AND billed_at IS NULL AND NOT draft AND (due_at <= $2 OR closed_at IS NOT NULL)`, id, now)
 		if err != nil {
 			obs.Log(ctx).Warn("assignment not billed", "assignment_id", id, "error", err)
 			continue
@@ -3992,11 +3998,14 @@ func (s *Store) SweepAssignmentBills(ctx context.Context, limit int, now time.Ti
 		closed += int(tag.RowsAffected())
 	}
 	// Closed a day ago, within the hard close's span before that: a reopened
-	// one has no close, and older ones were swept already.
+	// one has no close, and older ones were swept already. Every closed one is
+	// billed, by its close or by the sweep that saw it; GREATEST skips a null,
+	// so an open one is kept out first.
 	cutoff := now.Add(-handInLeftoverAge)
 	tag, err := s.pool.Exec(ctx, `DELETE FROM files WHERE id IN (
 		SELECT f.id FROM assignments h JOIN files f ON f.hand_in_assignment_id=h.id
-		WHERE LEAST(h.closed_at, CASE WHEN h.no_late THEN h.due_at END) BETWEEN $2 AND $1
+		WHERE LEAST(h.closed_at, CASE WHEN h.no_late THEN h.due_at END) IS NOT NULL
+			AND GREATEST(LEAST(h.closed_at, CASE WHEN h.no_late THEN h.due_at END), h.billed_at) BETWEEN $2 AND $1
 			AND NOT EXISTS (SELECT 1 FROM assignment_done d WHERE d.assignment_id=h.id AND d.user_id=f.user_id)
 		LIMIT $3)`, cutoff, cutoff.Add(-assignmentHardClose), limit)
 	if err != nil {

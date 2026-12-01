@@ -5,10 +5,11 @@
 -- work submitted later is billed as it is submitted. Typed answers, staff's
 -- marked copies and work not yet submitted stay free.
 --
--- assignments.bill_to pays: its maker from insert, the class owner once the
--- maker leaves or is removed, nobody once that account is deleted (the foreign
--- keys set null). assignments.billed_at is when the bill landed, stamped once
--- by a hand close or the sweep at the due date, never cleared: reopening or a
+-- assignments.bill_to pays: its maker from insert (a draft's publisher once
+-- published), the class owner once the maker leaves or is removed, nobody once
+-- that account is purged (PurgeUser clears it; the foreign keys set null).
+-- assignments.billed_at is when the bill landed, stamped once by a hand close
+-- or by the sweep as it sees the due date pass, never cleared: reopening or a
 -- later due date keeps it. Each billed row names its payer in billed_to, so
 -- every cascade gives back exactly what it charged, through the deltas.
 ALTER TABLE assignments
@@ -25,6 +26,30 @@ CREATE INDEX files_billed_to_idx ON files(billed_to) WHERE billed_to IS NOT NULL
 ALTER TABLE drawings ADD COLUMN billed_to text REFERENCES users(id) ON DELETE SET NULL,
   ADD CONSTRAINT drawings_billed_assignment CHECK (billed_to IS NULL OR assignment);
 CREATE INDEX drawings_billed_to_idx ON drawings(billed_to) WHERE billed_to IS NOT NULL;
+
+-- A delta for an account whose counter row exists no longer passes through
+-- ensure_user_storage_row: its INSERT ... ON CONFLICT waits on any open update
+-- of that row, and bills write the maker's deltas while members hold the
+-- assignment shared (a purge or a reconcile holding the maker's counter then
+-- reaches the assignment: a deadlock). A plain read waits on nothing.
+CREATE OR REPLACE FUNCTION append_user_storage_delta(p_user_id text, p_delta bigint)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF p_delta = 0 THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM users WHERE id = p_user_id) THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM user_storage WHERE user_id = p_user_id) THEN
+    PERFORM ensure_user_storage_row(p_user_id);
+  END IF;
+  INSERT INTO user_storage_deltas (user_id, delta_bytes)
+  VALUES (p_user_id, p_delta);
+END;
+$$;
 
 -- A file outside any submission is its uploader's (files.user_id, adjusted in
 -- place as before); a submission's is its billed_to's once billed, through the

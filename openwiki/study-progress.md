@@ -1571,8 +1571,10 @@ whose grade loses it when the tick or hand-in was late (migration 0176 widened
   keep adding to their bill.
 - **Unsubmitted hand-in files** (Epo 2026-12-01). A member's hand-in files never
   submitted are free and go 24 hours after the close (`handInLeftoverAge`,
-  the same sweep); until then the member may delete them from Files, and a
-  later Reopen finds them gone.
+  the same sweep), counted from the bill at the earliest, so a due date set in
+  the past still leaves a day; until then the member may delete them from
+  Files, and a later Reopen finds them gone. An assignment billed at its due
+  date but still taking late work keeps them.
 - **Off, the default.** Late work is open until an owner or teaching assistant
   closes it (report's Settings, with a confirm since it shows the keys, and reversible); a
   note on Members says so. The late penalty (No penalty, −20%, −50%) comes off the

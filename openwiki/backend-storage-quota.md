@@ -390,15 +390,18 @@ submitted stay free. Moodle and Canvas charge a course's files to the course
 rather than to students; the bill gives the class's work the same payer, its
 maker.
 
-- **Payer.** `assignments.bill_to` is the maker from insert (`created_by`),
-  the class owner once the maker leaves or is removed
-  (`RemoveWorkspaceMemberWithResult`), and nobody once that account is deleted
-  (`ON DELETE SET NULL`). Assignments made before 0202 have none and bill
-  nobody (no backfill).
-- **When.** `assignments.billed_at` is stamped once, by `SetAssignmentClosed`
-  on a hand close (`COALESCE(billed_at, closed_at)`) or by
-  `SweepAssignmentBills` (the assignment worker's sweep) at the due date, and
-  never cleared: Reopen or a later due date keeps the bill, and work submitted
+- **Payer.** `assignments.bill_to` is the maker from insert (`created_by`;
+  a draft's publisher once `PublishAssignment` publishes it, as the publisher
+  pays for its frozen copy), the class owner once the maker leaves or is
+  removed (`RemoveWorkspaceMemberWithResult`), and nobody once that account is
+  purged (`PurgeUser` clears it; the tombstone row stays, so the foreign keys'
+  `ON DELETE SET NULL` never fires). Assignments made before 0202 have none
+  and bill nobody (no backfill).
+- **When.** `assignments.billed_at` is when the bill landed, stamped once, by
+  `SetAssignmentClosed` on a hand close (`COALESCE(billed_at, closed_at)`) or
+  by `SweepAssignmentBills` (the assignment worker's minute sweep) as it sees
+  the due date pass (so a due date set in the past bills at that sweep, not
+  back then), and never cleared: Reopen or a later due date keeps the bill, and work submitted
   after it is billed as it comes. An Assignment with no due date bills only at
   a hand close; revisit this if makers keep such ones open to dodge the bill
   (Epo 2026-12-01).
@@ -412,8 +415,12 @@ maker.
   the assignment `FOR SHARE`, waiting out a bill in flight; the writers
   (`lockAttemptWorkspaceTx`, `lockHandInTx`) take that share lock before the
   attempt, as staff hold the assignment before its attempts. Billed bytes move
-  through `append_user_storage_delta`, which takes no counter lock, so a bill's
-  cascade keeps no lock order.
+  through `append_user_storage_delta`, which 0202 made wait on nothing: it
+  calls `ensure_user_storage_row` only when the counter row is missing, since
+  that `INSERT … ON CONFLICT` waits on any open update of the row, and a purge
+  or reconcile holding the maker's counter while it reaches the assignment
+  would deadlock with a member's late submit
+  (`TestLateSubmitWaitsOnNoMakersCounter`).
 - **Members are never blocked.** The bill lands whatever the maker's storage
   reads, and late or reopened work is accepted and billed past the limit. The
   maker's storage then refuses the maker's own writes as any full account's
