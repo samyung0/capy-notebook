@@ -125,6 +125,7 @@ import type {
   MaterialPage,
   MaterialRef,
   MaterialUpdateResult,
+  MCPCallFilters,
   MCPConnection,
   MCPWorkspaceCallPage,
   MemberAnswer,
@@ -1292,8 +1293,13 @@ export const useWorkspaceStats = (id: string, options?: QueryUiOptions) =>
   useQuery({ ...workspaceStatsQuery(id), meta: queryMeta(options) });
 
 /** Workspace settings → Agent activity: every outside agent's MCP call in the
- * workspace, newest first, kept 30 days; the owner's alone. */
-export const useWorkspaceMCPCalls = (wsId: string, options?: QueryUiOptions) =>
+ * workspace, newest first, kept 30 days; the owner's alone. `filters` narrow
+ * it on the server to one member or one app. */
+export const useWorkspaceMCPCalls = (
+  wsId: string,
+  filters: MCPCallFilters,
+  options?: QueryUiOptions
+) =>
   useInfiniteQuery({
     enabled: wsId !== '',
     getNextPageParam: (page: MCPWorkspaceCallPage) =>
@@ -1302,9 +1308,29 @@ export const useWorkspaceMCPCalls = (wsId: string, options?: QueryUiOptions) =>
     meta: queryMeta(options),
     queryFn: ({ pageParam }) =>
       api.get<MCPWorkspaceCallPage>(
-        `/workspaces/${wsId}/mcp-calls${listSearch({}, pageParam)}`
+        `/workspaces/${wsId}/mcp-calls${listSearch(filters, pageParam)}`
       ),
-    queryKey: qk.workspaceMCPCalls(wsId),
+    queryKey: qk.workspaceMCPCalls(wsId, filters),
+    select: (data) => data.pages.flatMap((page) => page.items),
+  });
+
+/** Settings → Connected apps → Recent activity: the caller's own calls
+ * through one connection, in every workspace and outside them, newest first,
+ * kept 30 days. */
+export const useMCPConnectionCalls = (
+  connectionId: string,
+  options?: QueryUiOptions
+) =>
+  useInfiniteQuery({
+    getNextPageParam: (page: MCPWorkspaceCallPage) =>
+      page.nextCursor || undefined,
+    initialPageParam: '',
+    meta: queryMeta(options),
+    queryFn: ({ pageParam }) =>
+      api.get<MCPWorkspaceCallPage>(
+        `/mcp-connections/${encodeURIComponent(connectionId)}/calls${listSearch({}, pageParam)}`
+      ),
+    queryKey: qk.mcpConnectionCalls(connectionId),
     select: (data) => data.pages.flatMap((page) => page.items),
   });
 

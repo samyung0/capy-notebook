@@ -1,4 +1,4 @@
-import { type RefObject, useState } from 'react';
+import { useState } from 'react';
 import { useMe, useWorkspaceMCPCalls } from '@/api/hooks';
 import type { MCPWorkspaceCall } from '@/api/types';
 import { InlineErrorState } from '@/components/app/ErrorState';
@@ -15,19 +15,15 @@ import {
 } from '@/components/ui/Select';
 import { m } from '@/i18n';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
-import { appLabel, callAction, callTime } from './labels';
+import { CallText, VIEWPORT } from './CallText';
+import { appLabel, callTime } from './labels';
 
 const ALL = 'all';
-
-/** The dialog scrolls its body from sm and its whole card on phones; against
- * the viewport the list's end loads the next page once either reaches it. */
-const VIEWPORT: RefObject<Element | null> = { current: null };
 
 type Option = { label: string; value: string };
 
 /** Members (you first) and apps in the order the loaded calls name them: the
- * log has no filters of its own, so the lists filter what has loaded and
- * ListEnd keeps loading while the end is in view. */
+ * whole log's pages as loaded, then the narrowed list's. */
 function filterOptions(calls: MCPWorkspaceCall[], meId: string | undefined) {
   const members = new Map<string, string>();
   const apps = new Map<string, string>();
@@ -79,9 +75,20 @@ function Filter({
 
 /** Workspace settings → Agent activity (Epo 2026-12-01, mock A), for the
  * owner: every outside agent's call in the workspace, newest first, kept 30
- * days. Phones move the time under the row, after the app. */
+ * days. Member and App narrow the list on the server. Phones move the time
+ * under the row, after the app. */
 export function AgentActivityTab({ workspaceId }: { workspaceId: string }) {
   const { data: me } = useMe();
+  const [member, setMember] = useState(ALL);
+  const [app, setApp] = useState(ALL);
+  const filtered = member !== ALL || app !== ALL;
+  // The whole log names the members and apps to pick from; while one is
+  // picked it stays loaded as it was.
+  const { data: all } = useWorkspaceMCPCalls(
+    workspaceId,
+    {},
+    { errorBoundary: false }
+  );
   const {
     data: calls,
     error,
@@ -91,25 +98,17 @@ export function AgentActivityTab({ workspaceId }: { workspaceId: string }) {
     isFetchingNextPage,
     isFetchNextPageError,
     refetch,
-  } = useWorkspaceMCPCalls(workspaceId, { errorBoundary: false });
-  const [member, setMember] = useState(ALL);
-  const [app, setApp] = useState(ALL);
-  if (!calls)
-    return isError ? (
-      <InlineErrorState
-        className="py-6"
-        errorId={unexpectedErrorId(error)}
-        message={describeError(error).title}
-        onRetry={() => void refetch()}
-      />
-    ) : (
-      <SkeletonList count={6} rowHeight={52} />
-    );
-  const options = filterOptions(calls, me?.id);
-  const shown = calls.filter(
-    (call) =>
-      (member === ALL || call.userId === member) &&
-      (app === ALL || call.clientId === app)
+  } = useWorkspaceMCPCalls(
+    workspaceId,
+    {
+      clientId: app === ALL ? undefined : app,
+      userId: member === ALL ? undefined : member,
+    },
+    { errorBoundary: false }
+  );
+  const options = filterOptions(
+    [...(all ?? []), ...(filtered ? (calls ?? []) : [])],
+    me?.id
   );
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -127,74 +126,74 @@ export function AgentActivityTab({ workspaceId }: { workspaceId: string }) {
           value={app}
         />
       </div>
-      <div>
-        {shown.length === 0 ? (
-          <p className="py-8 text-center text-fg-muted">
-            {calls.length === 0
-              ? m.common_nothing_yet()
-              : m.common_no_matches()}
-          </p>
-        ) : (
-          <ul className="flex flex-col border-divider border-t">
-            {shown.map((call, index) => {
-              const appName = appLabel(call);
-              const when = callTime(call.at);
-              return (
-                <li
-                  className="flex items-start gap-2.5 border-divider border-b py-2.5 sm:items-center sm:gap-3"
-                  // The log is append-only and its rows carry no id.
-                  key={index}
-                >
-                  <Avatar
-                    aria-hidden
-                    className="size-7 text-[11px] sm:size-8 sm:text-xs"
-                    name={call.userName}
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <p className="sm:truncate">
-                      <span className="font-semibold">
-                        {call.userId === me?.id
-                          ? m.assignment_you()
-                          : call.userName}
-                      </span>{' '}
-                      <span className="text-fg-secondary">
-                        {callAction(call.tool)}
-                      </span>
-                      {call.itemId && (
-                        <>
-                          {' '}
-                          <span className="font-semibold">{call.itemId}</span>
-                        </>
-                      )}
-                    </p>
-                    <div className="t-meta flex items-center gap-1.5 text-fg-muted">
-                      <Avatar
-                        aria-hidden
-                        className="size-4 rounded-sm bg-overlay-hover font-extrabold text-[10px] text-fg"
-                        name={appName.slice(0, 1)}
-                      />
-                      <span className="min-w-0">
-                        {appName}
-                        <span className="sm:hidden"> · {when}</span>
-                      </span>
+      {calls ? (
+        <div>
+          {calls.length === 0 ? (
+            <p className="py-8 text-center text-fg-muted">
+              {filtered ? m.common_no_matches() : m.common_nothing_yet()}
+            </p>
+          ) : (
+            <ul className="flex flex-col border-divider border-t">
+              {calls.map((call) => {
+                const appName = appLabel(call);
+                const when = callTime(call.at);
+                return (
+                  <li
+                    className="flex items-start gap-2.5 border-divider border-b py-2.5 sm:items-center sm:gap-3"
+                    key={call.id}
+                  >
+                    <Avatar
+                      aria-hidden
+                      className="size-7 text-[11px] sm:size-8 sm:text-xs"
+                      name={call.userName}
+                    />
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <p className="sm:truncate">
+                        <span className="font-semibold">
+                          {call.userId === me?.id
+                            ? m.assignment_you()
+                            : call.userName}
+                        </span>{' '}
+                        <CallText call={call} />
+                      </p>
+                      <div className="t-meta flex items-center gap-1.5 text-fg-muted">
+                        <Avatar
+                          aria-hidden
+                          className="size-4 rounded-sm bg-overlay-hover font-extrabold text-[10px] text-fg"
+                          name={appName.slice(0, 1)}
+                        />
+                        <span className="min-w-0">
+                          {appName}
+                          <span className="sm:hidden"> · {when}</span>
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                  <span className="t-meta hidden shrink-0 text-fg-muted sm:block">
-                    {when}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <ListEnd
-          fetchNextPage={fetchNextPage}
-          hasNextPage={hasNextPage}
-          isFetchingNextPage={isFetchingNextPage}
-          isFetchNextPageError={isFetchNextPageError}
-          root={VIEWPORT}
+                    <span className="t-meta hidden shrink-0 text-fg-muted sm:block">
+                      {when}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <ListEnd
+            fetchNextPage={fetchNextPage}
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            isFetchNextPageError={isFetchNextPageError}
+            root={VIEWPORT}
+          />
+        </div>
+      ) : isError ? (
+        <InlineErrorState
+          className="py-6"
+          errorId={unexpectedErrorId(error)}
+          message={describeError(error).title}
+          onRetry={() => void refetch()}
         />
-      </div>
+      ) : (
+        <SkeletonList count={6} rowHeight={52} />
+      )}
       <p className="t-meta text-fg-muted">{m.mcp_activity_kept()}</p>
     </div>
   );

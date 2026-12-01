@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMCPConnectionAction, useMCPConnections } from '@/api/hooks';
 import type { MCPConnection } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
@@ -6,6 +7,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SkeletonList } from '@/components/ui/feedback';
+import { Menu } from '@/components/ui/Menu';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
 import {
@@ -15,6 +17,7 @@ import {
   lastUsedText,
   latestPerApp,
 } from './labels';
+import { RecentActivityDialog } from './RecentActivityDialog';
 
 const STATES: Record<
   MCPConnection['state'],
@@ -43,13 +46,17 @@ function StateBadge({
 /** Settings → Connected apps (Epo 2026-12-01, mock A): each outside agent
  * connected to the account, by its newest connection. Revoke while live and
  * Reconnect once revoked or lapsed, with no confirmation: Reconnect undoes a
- * Revoke. Phones move the state chip to the line under the name. */
+ * Revoke. The row's menu opens its Recent activity. Phones move the state
+ * chip to the line under the name. */
 export function ConnectedAppsTab() {
   const { data, error, isError, refetch } = useMCPConnections({
     errorBoundary: false,
   });
   const { isPending, mutate, variables } = useMCPConnectionAction();
   const apps = data && latestPerApp(data);
+  // The dialog keeps its app while it closes.
+  const [activityApp, setActivityApp] = useState<MCPConnection>();
+  const [activityOpen, setActivityOpen] = useState(false);
   return (
     <>
       <TabHeader title={m.settings_tab_connected_apps()} />
@@ -98,20 +105,45 @@ export function ConnectedAppsTab() {
                     </span>
                   }
                 >
-                  <Button
-                    className="px-4 sm:px-5"
-                    disabled={isPending && variables?.id === app.id}
-                    onClick={() =>
-                      mutate({
-                        action: live ? 'revoke' : 'reconnect',
-                        id: app.id,
-                      })
-                    }
-                    rounded="large"
-                    variant={live ? 'danger-outline' : 'outline'}
-                  >
-                    {live ? m.mcp_revoke() : m.mcp_reconnect()}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      className="px-4 sm:px-5"
+                      disabled={isPending && variables?.id === app.id}
+                      onClick={() =>
+                        mutate({
+                          action: live ? 'revoke' : 'reconnect',
+                          id: app.id,
+                        })
+                      }
+                      rounded="large"
+                      variant={live ? 'danger-outline' : 'outline'}
+                    >
+                      {live ? m.mcp_revoke() : m.mcp_reconnect()}
+                    </Button>
+                    <Menu
+                      className="w-52"
+                      items={[
+                        {
+                          icon: 'clock',
+                          label: m.mcp_recent_activity(),
+                          onClick: () => {
+                            setActivityApp(app);
+                            setActivityOpen(true);
+                          },
+                        },
+                      ]}
+                      trigger={
+                        // Revoke's outline, height and radius, square.
+                        <Button
+                          aria-label={m.a11y_more_actions()}
+                          className="w-(--control-h) px-0"
+                          iconLeft="moreVertical"
+                          rounded="large"
+                          variant="outline"
+                        />
+                      }
+                    />
+                  </div>
                 </SettingRow>
               );
             })}
@@ -127,6 +159,13 @@ export function ConnectedAppsTab() {
         />
       ) : (
         <SkeletonList count={3} rowHeight={40} />
+      )}
+      {activityApp && (
+        <RecentActivityDialog
+          app={activityApp}
+          onClose={() => setActivityOpen(false)}
+          open={activityOpen}
+        />
       )}
     </>
   );

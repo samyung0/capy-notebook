@@ -1,4 +1,4 @@
-import type { MCPConnection } from '@/api/types';
+import type { MCPConnection, MCPWorkspaceCall } from '@/api/types';
 import { relativeTime } from '@/features/materials/MaterialListCard';
 import {
   dayMonth,
@@ -65,12 +65,122 @@ export function callTime(iso: string, now = new Date()): string {
   return `${dayMonth(iso)}, ${timeLabel(iso)}`;
 }
 
-/** The verbs the Agent activity mock gives its read tools; any other tool
- * shows by its own name. */
-const CALL_ACTIONS: Record<string, () => string> = {
+/** "12 minutes ago", "Yesterday", "29 Nov": a connection's Recent activity
+ * (mock ConnectedActivity). */
+export function recentTime(iso: string, now = new Date()): string {
+  const days = daysAgo(iso, now);
+  if (days <= 0) return relativeTime(iso);
+  if (days === 1) return m.mcp_recent_yesterday();
+  return dayMonth(iso);
+}
+
+type Call = Pick<
+  MCPWorkspaceCall,
+  'itemKind' | 'kind' | 'operation' | 'outcome' | 'tool'
+>;
+type ItemKind = NonNullable<MCPWorkspaceCall['itemKind']>;
+
+/** Every tool that records a read, by tool (bank and account reads sit in no
+ * workspace and record none). */
+const READS: Record<string, () => string> = {
   download_file: m.mcp_activity_downloaded,
   fetch: m.mcp_activity_read,
+  inspect_office_document: m.mcp_activity_inspected,
+  list_chats: m.mcp_activity_listed_chats,
+  list_files: m.mcp_activity_listed_files,
+  list_workspaces: m.mcp_activity_viewed_workspace,
+  search: m.mcp_activity_searched,
   view_pages: m.mcp_activity_viewed_pages,
 };
 
-export const callAction = (tool: string) => CALL_ACTIONS[tool]?.() ?? tool;
+/** A settled write, by the operation its row names (the Go writes', then the
+ * pipeline's create_material and edit_document). */
+const WRITES: Record<string, () => string> = {
+  copy_bank_questions: m.mcp_activity_added_questions,
+  copy_item: m.mcp_activity_copied,
+  create_material: m.mcp_activity_created,
+  create_topic: m.mcp_activity_created,
+  create_upload_link: m.mcp_activity_upload_link,
+  create_workspace: m.mcp_activity_created,
+  delete_topic: m.mcp_activity_deleted,
+  edit_document: m.mcp_activity_edited,
+  restore: m.mcp_activity_restored,
+  retry_processing: m.mcp_activity_retried,
+  trash: m.mcp_activity_trashed,
+  update_item: m.mcp_activity_updated,
+  update_topic: m.mcp_activity_edited,
+  update_workspace: m.mcp_activity_edited,
+  upload: m.mcp_activity_uploaded,
+};
+
+/** A write whose outcome is unknown (it failed in a way that may have changed
+ * something, or still runs), by tool: its row names nothing it changed. */
+const UNFINISHED: Record<string, () => string> = {
+  copy_bank_questions: m.mcp_activity_tried_copy_bank_questions,
+  copy_item: m.mcp_activity_tried_copy_item,
+  create_note: m.mcp_activity_tried_create_note,
+  create_upload_link: m.mcp_activity_tried_create_upload_link,
+  edit_document: m.mcp_activity_tried_edit_document,
+  restore_item: m.mcp_activity_tried_restore_item,
+  retry_processing: m.mcp_activity_tried_retry_processing,
+  save_flashcards: m.mcp_activity_tried_save_flashcards,
+  save_questions: m.mcp_activity_tried_save_questions,
+  save_topic: m.mcp_activity_tried_save_topic,
+  save_workspace: m.mcp_activity_tried_save_workspace,
+  trash_item: m.mcp_activity_tried_trash_item,
+  update_item: m.mcp_activity_tried_update_item,
+};
+
+/** What a call did, before the item it names; a tool none of these know shows
+ * by its own name. */
+export function callAction(call: Call): string {
+  if (call.kind === 'read')
+    // list_chats with a chat read that chat.
+    return (
+      (call.itemKind === 'chat' ? READS.fetch : READS[call.tool])?.() ??
+      call.tool
+    );
+  if (call.outcome === 'unknown') return UNFINISHED[call.tool]?.() ?? call.tool;
+  const operation = call.operation ?? call.tool;
+  // A link for a note's or quiz's media names that note or quiz.
+  if (operation === 'create_upload_link' && call.itemKind)
+    return m.mcp_activity_upload_link_for();
+  return WRITES[operation]?.() ?? operation;
+}
+
+/** The item in place of its name once it is gone or out of the reader's
+ * reach (another member's chat, an item hidden from them). */
+const GONE: Record<ItemKind, () => string> = {
+  asset: m.mcp_activity_gone_asset,
+  chat: m.mcp_activity_gone_chat,
+  file: m.mcp_activity_gone_file,
+  material: m.mcp_activity_gone_material,
+  topic: m.mcp_activity_gone_topic,
+  workspace: m.mcp_activity_gone_workspace,
+};
+
+export const goneItem = (kind: ItemKind) => GONE[kind]();
+
+const KINDS: Record<ItemKind, () => string> = {
+  asset: m.mcp_kind_media,
+  chat: m.mcp_kind_chat,
+  file: m.common_file,
+  material: m.common_material,
+  topic: m.mcp_kind_topic,
+  workspace: m.mcp_kind_workspace,
+};
+
+/** Recent activity's line under a call: the item's kind and its workspace,
+ * or that a write may not have finished. */
+export function callPlace(
+  call: Pick<
+    MCPWorkspaceCall,
+    'itemKind' | 'outcome' | 'workspaceId' | 'workspaceName'
+  >
+): string {
+  if (call.outcome === 'unknown') return m.mcp_activity_unknown();
+  const place = call.workspaceId
+    ? (call.workspaceName ?? m.mcp_activity_left_workspace())
+    : m.mcp_activity_no_workspace();
+  return call.itemKind ? `${KINDS[call.itemKind]()} · ${place}` : place;
+}
