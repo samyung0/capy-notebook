@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/samyung0/capy-notebook/server/internal/obs"
 )
 
 // Rule is a token bucket: Limit requests per Window, with Burst tokens
@@ -203,6 +205,26 @@ func (l *Limiter) Allow(ctx context.Context, key string, rule Rule) (bool, time.
 		return true, 0, nil
 	}
 	return false, time.Duration(res[1]) * time.Millisecond, nil
+}
+
+// TakeBase spends one request of userID's general allowance (user:base,
+// Authenticated) for a call the middleware never sees: an MCP message, whose
+// chain sits outside it (todo-mcp.md §7). It returns 0 when it admits, else
+// how long until it would. Without a limiter, or while Redis cannot count, it
+// admits, as the middleware's base bucket does.
+func (l *Limiter) TakeBase(ctx context.Context, userID string) time.Duration {
+	if l == nil {
+		return 0
+	}
+	ok, retry, err := l.Allow(ctx, "user:base:user:"+userID, l.cfg.Authenticated)
+	if err != nil {
+		obs.Log(ctx).Warn("rate limiter unavailable", "bucket", "user:base", "error", err)
+		return 0
+	}
+	if ok {
+		return 0
+	}
+	return max(retry, time.Millisecond)
 }
 
 // TakeUpload spends one request of userID's upload budget for a gateway

@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The per-request connection check (todo-mcp.md §3, phase 0 fallback): the
@@ -89,5 +91,72 @@ func TestMCPAccountAllowedNeedsAnAccount(t *testing.T) {
 	}
 	if ok, code, err := s.MCPAccountAllowed(ctx, user+"_never"); ok || code != "account_not_found" || err != nil {
 		t.Fatalf("unknown identity: %v %q %v", ok, code, err)
+	}
+}
+
+// Review findings 2 and 5 (phase 0): an admitted call moves last_used_at only
+// once it is over a minute old, and sets the row's scopes to the token's, so a
+// grant widened by re-consent shows as granted and a reconnected row takes
+// its scopes from its next call.
+func TestMCPConnectionTouchAndScopes(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	user := newBlobTestUser(t, s, "u_mcp_touch")
+	const client = "client_dcr_touch"
+	read, both := []string{"capy:read"}, []string{"capy:read", "capy:write"}
+	id, err := s.AdmitMCPConnection(ctx, user, client, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := func() (scopes []string, idle time.Duration) {
+		t.Helper()
+		var seconds float64
+		if err := s.pool.QueryRow(ctx, `SELECT scopes, extract(epoch FROM now() - last_used_at)
+			FROM mcp_connections WHERE id=(`+newestMCPConnection+`)`, user, client).Scan(&scopes, &seconds); err != nil {
+			t.Fatal(err)
+		}
+		return scopes, time.Duration(seconds * float64(time.Second))
+	}
+	idleFor := func(d time.Duration) {
+		t.Helper()
+		if _, err := s.pool.Exec(ctx, `UPDATE mcp_connections SET last_used_at = now() - make_interval(secs => $2)
+			WHERE id=$1`, id, d.Seconds()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	idleFor(30 * time.Second)
+	if _, err := s.AdmitMCPConnection(ctx, user, client, read); err != nil {
+		t.Fatal(err)
+	}
+	if _, idle := state(); idle < 25*time.Second {
+		t.Fatalf("a call 30 s after the last moved last_used_at (idle %v)", idle)
+	}
+	if _, err := s.AdmitMCPConnection(ctx, user, client, both); err != nil {
+		t.Fatal(err)
+	}
+	if scopes, _ := state(); !slices.Equal(scopes, both) {
+		t.Fatalf("scopes after a wider grant = %v", scopes)
+	}
+	idleFor(2 * time.Minute)
+	if _, err := s.AdmitMCPConnection(ctx, user, client, both); err != nil {
+		t.Fatal(err)
+	}
+	if _, idle := state(); idle > 10*time.Second {
+		t.Fatalf("a call 2 min after the last left last_used_at (idle %v)", idle)
+	}
+
+	if _, err := s.RevokeMCPConnection(ctx, user, id); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := s.ReconnectMCPConnection(ctx, user, id)
+	if err != nil || !slices.Equal(reopened.Scopes, both) {
+		t.Fatalf("reconnect = %+v, %v", reopened, err)
+	}
+	if _, err := s.AdmitMCPConnection(ctx, user, client, read); err != nil {
+		t.Fatal(err)
+	}
+	if scopes, _ := state(); !slices.Equal(scopes, read) {
+		t.Fatalf("reconnected row's scopes after its next call = %v", scopes)
 	}
 }

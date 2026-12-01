@@ -79,25 +79,43 @@ func (s *Store) MCPAccountAllowed(ctx context.Context, userID string) (bool, str
 	return true, "", nil
 }
 
+// mcpTouchInterval is how stale last_used_at may get before a call moves it,
+// so a busy connection writes its row about once a minute, not per message.
+const mcpTouchInterval = "1 minute"
+
 // AdmitMCPConnection is the per-request connection check: the newest row for
-// the user and client must be neither revoked nor lapsed, and its
-// last_used_at moves to now. With no row yet, the first authorized call makes
-// one (the plan's fallback while Clerk's consent Allow cannot run Capy code).
-// It returns the connection id.
+// the user and client must be neither revoked nor lapsed. An admitted call
+// moves last_used_at to now when it is over a minute old and sets the row's
+// scopes to the token's when they differ, so a re-consented grant shows as
+// granted and a reconnected row takes its scopes from its next call. With no
+// row yet, the first authorized call makes one (the plan's fallback while
+// Clerk's consent Allow cannot run Capy code). It returns the connection id.
 func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string, scopes []string) (string, error) {
 	var id string
-	err := s.pool.QueryRow(ctx, `UPDATE mcp_connections SET last_used_at=now()
-		WHERE id=(`+newestMCPConnection+`)
-		  AND revoked_at IS NULL AND last_used_at >= now() - make_interval(days => $3)
-		RETURNING id`, userID, clientID, MCPConnectionLapseDays).Scan(&id)
-	if !isNoRows(err) {
+	var revoked, lapsed bool
+	err := s.pool.QueryRow(ctx, `WITH newest AS (
+			SELECT id, revoked_at, last_used_at, scopes FROM mcp_connections WHERE user_id=$1 AND client_id=$2
+			ORDER BY created_at DESC, id DESC LIMIT 1
+		), touched AS (
+			UPDATE mcp_connections c SET last_used_at=now(), scopes=$4
+			FROM newest n
+			WHERE c.id=n.id AND n.revoked_at IS NULL AND n.last_used_at >= now() - make_interval(days => $3)
+			  AND (n.last_used_at < now() - interval '`+mcpTouchInterval+`' OR n.scopes IS DISTINCT FROM $4)
+		)
+		SELECT id, revoked_at IS NOT NULL, last_used_at < now() - make_interval(days => $3) FROM newest`,
+		userID, clientID, MCPConnectionLapseDays, scopes).Scan(&id, &revoked, &lapsed)
+	switch {
+	case err == nil && revoked:
+		return "", ErrMCPConnectionRevoked
+	case err == nil && lapsed:
+		return "", ErrMCPConnectionLapsed
+	case !isNoRows(err):
 		return id, err
 	}
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockMCPClient(ctx, tx, userID, clientID); err != nil {
 			return err
 		}
-		var revoked, lapsed bool
 		err := tx.QueryRow(ctx, `SELECT id, revoked_at IS NOT NULL, last_used_at < now() - make_interval(days => $3)
 			FROM mcp_connections WHERE id=(`+newestMCPConnection+`)`,
 			userID, clientID, MCPConnectionLapseDays).Scan(&id, &revoked, &lapsed)
@@ -113,8 +131,7 @@ func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string,
 			return ErrMCPConnectionLapsed
 		}
 		// A concurrent first call made it between the two reads.
-		_, err = tx.Exec(ctx, `UPDATE mcp_connections SET last_used_at=now() WHERE id=$1`, id)
-		return err
+		return nil
 	})
 	return id, err
 }
@@ -174,7 +191,8 @@ func (s *Store) RevokeMCPConnection(ctx context.Context, userID, id string) (MCP
 }
 
 // ReconnectMCPConnection reopens a revoked or lapsed connection as a new row
-// with the same client and scopes; the old row stays as history.
+// with the same client; the old row stays as history. The new row starts with
+// the old scopes, and its next call sets them to its token's.
 func (s *Store) ReconnectMCPConnection(ctx context.Context, userID, id string) (MCPConnection, error) {
 	var out MCPConnection
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
