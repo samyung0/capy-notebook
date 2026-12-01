@@ -17,6 +17,7 @@ type itemsListInput struct {
 	Kind        string `query:"kind" doc:"Comma-separated kinds: file kinds, note, quiz, flashcards; image and audio also match embedded images and audio"`
 	WorkspaceID string `query:"workspaceId" doc:"Comma-separated workspace ids; a submission sits in its assignment's workspace"`
 	Location    string `query:"location" doc:"Comma-separated locations: workspace, standalone"`
+	TopicID     string `query:"topicId" doc:"Keeps the files, notes, quizzes and flashcard sets filed in this topic"`
 	Query       string `query:"q" maxLength:"120" doc:"Keeps rows whose shown name holds this text, any case"`
 	Scope       string `query:"scope" enum:"owned,all" default:"owned" doc:"owned: what the caller pays for, wherever it sits (My files); all: those plus every file and block of its own workspaces and those it is a member of (All files)"`
 	Sort        string `query:"sort" enum:"added,name,size,kind,workspace" default:"added"`
@@ -59,7 +60,7 @@ func (a *api) listItems(ctx context.Context, in *itemsListInput) (*itemPageOutpu
 	}
 	page, err := a.s.ListItems(ctx, userID(ctx), store.ItemListFilter{
 		Kinds: csv(in.Kind), WorkspaceIDs: csv(in.WorkspaceID), Locations: csv(in.Location),
-		Query: strings.TrimSpace(in.Query), All: in.Scope == "all",
+		Query: strings.TrimSpace(in.Query), TopicID: in.TopicID, All: in.Scope == "all",
 		Sort: in.Sort, Ascending: in.Dir == "asc", Limit: in.Limit, Cursor: in.Cursor,
 	})
 	if err != nil {

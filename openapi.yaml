@@ -13675,6 +13675,13 @@ paths:
           schema:
             description: "Comma-separated locations: workspace, standalone"
             type: string
+        - description: Keeps the files, notes, quizzes and flashcard sets filed in this topic
+          explode: false
+          in: query
+          name: topicId
+          schema:
+            description: Keeps the files, notes, quizzes and flashcard sets filed in this topic
+            type: string
         - description: Keeps rows whose shown name holds this text, any case
           explode: false
           in: query
