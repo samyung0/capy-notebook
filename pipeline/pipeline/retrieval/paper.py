@@ -161,6 +161,21 @@ async def _render(pages: list[Page], edge: int) -> None:
     await asyncio.gather(*(one(page) for page in pages))
 
 
+async def show(files: list[dict[str, str]], numbers: list[int]) -> list[Page]:
+    """Pages ``numbers`` of a paper, numbered across its files from 1 as the
+    read numbers them, each drawn as grading draws it (GRADE_EDGE): an outside
+    agent's view of a member's paper (todo-mcp.md §5 row 23). A number past
+    the paper's end is refused."""
+    pages = await assemble(files)
+    if any(n > len(pages) for n in numbers):
+        raise extraction.ExtractionRefused(
+            "page_out_of_range", f"The paper has {len(pages)} pages."
+        )
+    shown = [pages[n - 1] for n in numbers]
+    await _render(shown, GRADE_EDGE)
+    return shown
+
+
 def _page_content(pages: list[Page], edge: int) -> list[dict[str, Any]]:
     content: list[dict[str, Any]] = []
     for page in pages:

@@ -1039,6 +1039,39 @@ async def mark_paper(req: PaperReq) -> dict[str, Any]:
         limits.reset_call_slots(slots_token)
 
 
+class PaperPagesReq(BaseModel):
+    # In the paper's order.
+    files: list[PaperFile] = Field(min_length=1)
+    pages: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=4)
+
+
+@app.post("/paper/pages")
+async def paper_pages(req: PaperPagesReq) -> dict[str, Any]:
+    """Up to four pages of a member's uploaded paper, as /paper renders them,
+    for an outside agent marking it (todo-mcp.md §5 row 23). Go admitted the
+    read through the attempt's route and names its files; no model is
+    called. A PDF page or an image comes back as a data URL, a text or Office
+    file as its text; a file that can't be read, or a page past the end, is
+    a 422 whose message the agent sees."""
+    try:
+        pages = await paper.show([f.model_dump() for f in req.files], req.pages)
+    except (extraction.ExtractionRefused, paper.TooManyPages) as exc:
+        code = getattr(exc, "code", "too_many_pages")
+        raise HTTPException(422, detail={"code": code, "message": str(exc)}) from exc
+    return {
+        "pages": [
+            {
+                "page": page.number,
+                "file_id": page.file_id,
+                "file_page": page.file_page,
+                **({"text": page.text} if page.text is not None else {}),
+                **({"image": page.images[paper.GRADE_EDGE]} if page.images else {}),
+            }
+            for page in pages
+        ]
+    }
+
+
 class ExtractReq(LLMPin):
     workspaceId: str = Field(min_length=1)
     # The run's row in Go's store, which holds the starter's answer after the map.
