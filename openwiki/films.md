@@ -174,7 +174,8 @@ implicit curve, a vector field, streamlines, a surface z = f(x, y) and a
 parametric surface; addendum 2 (2026-11-30, additive too; Epo: "do the
 general version") adds styles from the sliders, the number kind and a press
 that goes through what can't be held; addendum 3 (2026-12-01, additive) adds
-designs: an L-system and an IFS (below).
+designs: an L-system and an IFS; addendum 4 (2026-12-01, additive) adds
+fractals drawn by the page on the GPU (below).
 
 - **`sliders`**, at most 8: `name` (`^[a-z][a-z0-9_]{0,15}$`, not `x`, `y`,
   `t`, `pi`, `e` or a function), `label` (at most 40 characters), `min` <
@@ -245,6 +246,19 @@ designs: an L-system and an IFS (below).
   (0, 0), each map picked with mulberry32's next number, so the page draws
   the very points the exporter's `designs.IFS` made. These caps await Epo's
   sign-off; the exporter's `FORMAT.md` (now in its repository) has every rule.
+- **Addendum 4, fractals.** `kind: "fractal"` has no `map` and no `style`:
+  a `kernel` (`mandelbrot`, `julia`, `newton` or `field`), a `box` [x0, x1,
+  y0, y1] in scene units (its image's), a `window` of four trees in the
+  sliders (the plane at the box's left, right, bottom and top edges; each
+  pixel's middle is its point), 2–16 sRGB `colors` and an `inside` colour.
+  Mandelbrot and Julia: `iterations` (1–2,000), `power` 2–8 and `cycle` (the
+  iterations a sweep through the colours takes), escaping at |z|² > 256
+  and coloured cyclically by the smooth count; Julia has `c`, two trees.
+  Newton: 3–9 `coefficients` [re, im] trees (degree 2–8), coloured by the
+  angle of the root reached, `inside` where it doesn't converge. Field: `f`
+  in x, y and the sliders over a `range`, coloured linearly. Trees that
+  aren't finite are no value. These caps await Epo's sign-off; the
+  exporter's `FORMAT.md` addendum 4 has every rule.
 - **Trees** are a number, a name (the kind's own variable, a slider, `pi`,
   `e`) or `[op, ...args]`: `+` and `*` take two or more, `-`, `/`, `^` two,
   `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
@@ -298,6 +312,26 @@ point size. Measured on the Mac (Node, p50 / p95 of 200 builds): a tree of
 slider of "Live designs" (input every 8 ms for 3 s, Chrome with WebGPU, at
 1,400 and 360 px wide) held 60 frames a second, a frame's gap at most
 16.8 ms but for one 33 ms frame.
+
+Fractals are drawn by the page, not the engine (`fractal.ts`). Capy writes
+the kernel's WGSL itself from the checked fields (`fractalShader`; authors
+never ship shaders): the colours and constants are baked in, a field's
+tree becomes an f32 expression (`wgslTree`, its numbers `let`s so WGSL
+never refuses a constant that overflows), and the window and a Julia's c,
+a Newton polynomial's coefficients or a field's sliders are evaluated each
+move (`fractalBuilder`) into a uniform buffer. `FractalLayer` puts an
+opaque WebGPU canvas over the box (its corners through `toCanvas`, again
+once a resized frame is drawn), in the film canvas's pixels (never more
+than the film's own), with its own GPU device made on its first draw.
+While a slider moves an iterating kernel takes at most 100 iterations,
+then its full count 150 ms after the last move. It covers whatever the film
+draws over the box (a limit of drawing beside the engine; the report's
+step 9 would put a "shader image" in the engine's draw order). On a 3D
+view, a frame without the object, or with no WebGPU or a lost device, the
+film's own frame shows; playing or seeking lets it go. Dragging each slider
+of "Live fractals" at 1,400 and 360 px held 60 frames a second, no gap over
+16.8 ms; the page's picture matched the exporter's numpy picture (the film's
+own frame at the film's values, and a zoom of 64 checked against numpy).
 
 The addendum's kinds, as the format has them (the exporter's FORMAT.md
 addendum, shared by all three): an implicit curve is traced by the graph
@@ -396,8 +430,11 @@ width and fill, a dot's colour from three trees, and a number showing the
 area's signed size) and "Field colours" (a field coloured by its vectors'
 lengths as it turns); and "Live designs.cmv" (addendum 3), "Branching tree"
 (an L-system's angle and depth), "Koch snowflake" (grown to depth 5, its
-angle bent) and "Barnsley fern" (an IFS of 30,000 points, its fronds bent).
-Their scenes are in `bench/manim/fixtures/live/`.
+angle bent) and "Barnsley fern" (an IFS of 30,000 points, its fronds bent);
+and "Live fractals.cmv" (addendum 4), "Julia set" (c's two parts), "Mandelbrot
+zoom" (up to 4,096 times into the seahorse valley), "Newton basins" (z³ +
+(p + qi)z − 1) and "Colour field" (sin(kx)cos(ky) + x/4). Their scenes are in
+`bench/manim/fixtures/live/`.
 
 ## The take writer
 

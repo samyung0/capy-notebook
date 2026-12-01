@@ -265,6 +265,8 @@ func liveWork(o map[string]any) float64 {
 			work += sumNodes(m)
 		}
 		work += sumNodes(o["weights"]) + ifsIteration*(o["skip"].(float64)+o["points"].(float64))
+	case "fractal":
+		work = fractalNodes(o)
 	}
 	if style, ok := o["style"].(map[string]any); ok {
 		work += elements * styleNodes(style)
@@ -342,7 +344,7 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 		return nil, fmt.Errorf("is not an object")
 	}
 	surface := o["kind"] == "surface" || o["kind"] == "surface_uv"
-	mapped := o["kind"] != "style" && o["kind"] != "number"
+	mapped := o["kind"] != "style" && o["kind"] != "number" && o["kind"] != "fractal"
 	if mapped && !isMap(o["map"], surface) {
 		if surface {
 			return nil, fmt.Errorf("has no 3D map of twelve finite numbers")
@@ -490,6 +492,8 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 		err = checkNumber(o, sliders)
 	case "lsystem", "ifs":
 		err = checkDesign(o, sliders, tree)
+	case "fractal":
+		err = checkFractal(o, sliders, tree)
 	default:
 		return nil, fmt.Errorf("has a kind this player does not draw")
 	}

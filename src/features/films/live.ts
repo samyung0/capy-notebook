@@ -179,6 +179,7 @@ export type LiveObject = {
       skip: number;
       weights: Tree[];
     }
+  | FractalFields
   | {
       /** The scene point the number's box keeps at `edge` (ManimGX's
        * `edge_to_fix`: each of x, y −1 low, 0 middle, 1 high). */
@@ -196,6 +197,36 @@ export type LiveObject = {
       value: Tree;
     }
 );
+
+/** A picture computed per pixel from a preset kernel (addendum 4), drawn
+ * by the page over `box` (fractal.ts). */
+type FractalFields = {
+  /** [x0, x1, y0, y1], scene units. */
+  box: [number, number, number, number];
+  colors: [number, number, number][];
+  inside: [number, number, number];
+  kind: 'fractal';
+  /** The plane at the box's left, right, bottom and top edges. */
+  window: [Tree, Tree, Tree, Tree];
+} & (
+  | {
+      c: [Tree, Tree];
+      cycle: number;
+      iterations: number;
+      kernel: 'julia';
+      power: number;
+    }
+  | { cycle: number; iterations: number; kernel: 'mandelbrot'; power: number }
+  | {
+      /** [re, im] each, from the highest power down. */
+      coefficients: [Tree, Tree][];
+      iterations: number;
+      kernel: 'newton';
+    }
+  | { f: Tree; kernel: 'field'; range: Range }
+);
+
+export type Fractal = Extract<LiveObject, { kind: 'fractal' }>;
 
 /** What the engine's `liveMesh` takes: f32 x, y, z and normal per vertex, its
  * uvs, and the triangles (the same array as last time while the cells drawn
@@ -286,6 +317,14 @@ export const MAX_LSYSTEM_STEPS = 20_000;
 export const MAX_MAPS = 8;
 export const MAX_IFS_POINTS = 100_000;
 export const MAX_IFS_SKIP = 1000;
+// Addendum 4 (pending Epo's sign-off): an iterating kernel's iterations,
+// the colours a fractal mixes, a Newton polynomial's coefficients (degree
+// 2–8) and an escape kernel's power.
+export const MAX_ITERATIONS = 2000;
+export const MAX_COLORS = 16;
+export const MAX_COEFFICIENTS = 9;
+export const MAX_POWER = 8;
+const KERNELS = new Set(['mandelbrot', 'julia', 'newton', 'field']);
 /** Counts past every cap stop growing here (exact in a double). */
 const SATURATED = 1e15;
 const LETTERS = /^[A-Za-z+\-[\]|]*$/;
@@ -441,7 +480,8 @@ function checkSlider(s: unknown, slides: number) {
 function checkObject(o: unknown, sliders: readonly string[]) {
   if (!isFields(o)) return 'is not an object';
   const surface = o.kind === 'surface' || o.kind === 'surface_uv';
-  const mapped = o.kind !== 'style' && o.kind !== 'number';
+  const mapped =
+    o.kind !== 'style' && o.kind !== 'number' && o.kind !== 'fractal';
   if (
     mapped &&
     (!Array.isArray(o.map) ||
@@ -664,6 +704,8 @@ function checkKind(o: Fields, sliders: readonly string[]) {
     case 'lsystem':
     case 'ifs':
       return checkDesign(o, sliders);
+    case 'fractal':
+      return checkFractal(o, sliders);
     case 'number': {
       const { from } = o;
       const names = [...sliders];
@@ -844,6 +886,65 @@ function checkDesign(o: Fields, sliders: readonly string[]) {
   return trees(o.start, 2, 'a start', own);
 }
 
+const isColor = (v: unknown) =>
+  Array.isArray(v) &&
+  v.length === 3 &&
+  v.every((x) => isNumber(x) && x >= 0 && x <= 1);
+
+/** Why a fractal breaks addendum 4, if it does. */
+function checkFractal(o: Fields, sliders: readonly string[]) {
+  const trees = (v: unknown, n: number, what: string) => {
+    if (!Array.isArray(v) || v.length !== n)
+      return `has ${what} that is not ${n} trees`;
+    for (const t of v) {
+      const error = checkTree(t, sliders);
+      if (error) return `${what}: ${error}`;
+    }
+  };
+  const { box, colors, kernel } = o;
+  if (typeof kernel !== 'string' || !KERNELS.has(kernel))
+    return 'has a kernel that is not mandelbrot, julia, newton or field';
+  if ('style' in o) return "has a style (a fractal's colours are its own)";
+  if (
+    !Array.isArray(box) ||
+    box.length !== 4 ||
+    !isRange(box.slice(0, 2)) ||
+    !isRange(box.slice(2))
+  )
+    return 'has no box [x0, x1, y0, y1]';
+  if (box.some((x: number) => Math.abs(x) > FAR))
+    return `has a box past ${FAR} scene units`;
+  const window = trees(o.window, 4, 'a window');
+  if (window) return window;
+  if (!Array.isArray(colors) || colors.length < 2 || colors.length > MAX_COLORS)
+    return `has colors that are not 2–${MAX_COLORS}`;
+  if (!colors.every(isColor))
+    return 'has a colour that is not [r, g, b] in 0–1';
+  if (!isColor(o.inside)) return 'has an inside that is not [r, g, b] in 0–1';
+  if (kernel === 'field') {
+    if (!isRange(o.range)) return 'has no range [lo, hi]';
+    const error = checkTree(o.f, ['x', 'y', ...sliders]);
+    return error && `"f": ${error}`;
+  }
+  if (!isInteger(o.iterations, 1, MAX_ITERATIONS))
+    return `has iterations outside 1–${MAX_ITERATIONS}`;
+  if (kernel === 'newton') {
+    const cs = o.coefficients;
+    if (!Array.isArray(cs) || cs.length < 3 || cs.length > MAX_COEFFICIENTS)
+      return `has coefficients that are not 3–${MAX_COEFFICIENTS}`;
+    for (const c of cs) {
+      const error = trees(c, 2, 'a coefficient');
+      if (error) return error;
+    }
+    return;
+  }
+  if (!isInteger(o.power, 2, MAX_POWER))
+    return `has a power outside 2–${MAX_POWER}`;
+  if (!isNumber(o.cycle) || o.cycle <= 0 || o.cycle > MAX_ITERATIONS)
+    return `has a cycle that is not above 0 and at most ${MAX_ITERATIONS}`;
+  if (kernel === 'julia') return trees(o.c, 2, 'a c');
+}
+
 /** Why a film's `sliders` and `live` break the format, if they do.
  * `objects` are the ids of the film's tagged objects (the header's
  * `objects`), `slides` how many slides it has. */
@@ -993,6 +1094,10 @@ function liveWork(o: Fields): number {
         sumNodes(o.weights) +
         IFS_ITERATION * ((o.skip as number) + (o.points as number));
       break;
+    case 'fractal':
+      // its trees once a move (a field's f once per pixel, on the GPU)
+      work = sumNodes(fractalTrees(o as Fractal));
+      break;
     default:
   }
   if (isFields(o.style))
@@ -1053,6 +1158,13 @@ export type LiveBuild =
       cloud: (values: ArrayLike<number>) => Float32Array | null;
       kind: 'cloud';
     }
+  | {
+      /** A fractal's numbers (fractal.ts sends them to its shader): its
+       * window, then a julia's c, a newton's coefficients or, for a field,
+       * every slider's value; null where one isn't finite. */
+      fractal: (values: ArrayLike<number>) => Float32Array | null;
+      kind: 'fractal';
+    }
   | { kind: 'mesh'; mesh: (values: ArrayLike<number>) => LiveMesh }
   | { kind: 'style' };
 
@@ -1086,6 +1198,7 @@ export function liveBuilder(
   if (object.kind === 'number') return numberBuilder(object, sliders, live);
   if (object.kind === 'lsystem') return lsystemBuilder(object, sliders);
   if (object.kind === 'ifs') return ifsBuilder(object, sliders);
+  if (object.kind === 'fractal') return fractalBuilder(object, sliders);
   const [ax, bx, cx, ay, by, cy] = object.map;
   switch (object.kind) {
     case 'point': {
@@ -1382,6 +1495,34 @@ export function liveBuilder(
       };
     }
   }
+}
+
+/** A fractal's numbers for the sliders' values: its window and its
+ * kernel's trees evaluated (a field's tree runs on the GPU: its sliders'
+ * values go instead). */
+function fractalBuilder(
+  object: Fractal,
+  sliders: readonly Slider[]
+): LiveBuild {
+  const { set, slot } = slots(sliders);
+  const trees =
+    object.kernel === 'field' ? object.window : fractalTrees(object);
+  const evaluate = trees.map((t) => compile(t, slot));
+  const field = object.kernel === 'field';
+  const out = new Float32Array(evaluate.length + (field ? sliders.length : 0));
+  return {
+    fractal: (values) => {
+      const s = set(values);
+      for (const [i, f] of evaluate.entries()) {
+        const v = f(s);
+        if (!Number.isFinite(v)) return null;
+        out[i] = v;
+      }
+      if (field) out.set(Array.from(values), evaluate.length);
+      return out;
+    },
+    kind: 'fractal',
+  };
 }
 
 type LSystem = Extract<LiveObject, { kind: 'lsystem' }>;
@@ -1799,6 +1940,8 @@ export function liveReads(
         return [o.depth, o.angle, o.step, o.heading, ...o.start];
       case 'ifs':
         return [...o.maps.flat(), ...o.weights];
+      case 'fractal':
+        return fractalTrees(o);
       case 'number':
         return [
           o.value,
@@ -1815,6 +1958,19 @@ export function liveReads(
     }
   };
   return treeNames(trees(object));
+}
+
+/** A fractal's trees: its window and its kernel's own. */
+function fractalTrees(o: Fractal): Tree[] {
+  const own =
+    o.kernel === 'julia'
+      ? o.c
+      : o.kernel === 'newton'
+        ? o.coefficients.flat()
+        : o.kernel === 'field'
+          ? [o.f]
+          : [];
+  return [...o.window, ...own];
 }
 
 /** The names `trees` read. */

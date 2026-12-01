@@ -97,6 +97,7 @@ import descentFilmUrl from './fixtures/films/descent_3d.cmv?url';
 import eulerFilmUrl from './fixtures/films/euler_identity.cmv?url';
 import grabFilmUrl from './fixtures/films/grab_triangle.cmv?url';
 import liveDesignsFilmUrl from './fixtures/films/live_designs.cmv?url';
+import liveFractalsFilmUrl from './fixtures/films/live_fractals.cmv?url';
 import liveKindsFilmUrl from './fixtures/films/live_kinds.cmv?url';
 import liveNoSlidesFilmUrl from './fixtures/films/live_no_slides.cmv?url';
 import liveRungsFilmUrl from './fixtures/films/live_rungs.cmv?url';
@@ -1103,7 +1104,8 @@ standaloneSeeds.forEach((seed, index) => {
 // gradient, widths, opacities, a number showing an area) and a field
 // coloured by its vectors' lengths (Epo 2026-11-30); "designs" an L-system
 // tree and Koch snowflake to reshape and grow and an IFS fern to bend
-// (addendum 3).
+// (addendum 3); "fractals" a Julia set, a Mandelbrot zoom, Newton's
+// basins and a colour field the page draws again on the GPU (addendum 4).
 (
   [
     ['f_bio_film_menger', 'Menger slice.cmv', mengerFilmUrl, 2_644_204],
@@ -1149,6 +1151,12 @@ standaloneSeeds.forEach((seed, index) => {
       'Live designs.cmv',
       liveDesignsFilmUrl,
       135_136,
+    ],
+    [
+      'f_bio_film_live_fractals',
+      'Live fractals.cmv',
+      liveFractalsFilmUrl,
+      811_863,
     ],
     [
       'f_bio_film_shapes_video',

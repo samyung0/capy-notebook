@@ -31,7 +31,8 @@ gitignored `.results/`.
 `live_rungs.py` (`LiveRungs`: an implicit curve, a vector field, streamlines; `LiveSurfaces`: a
 surface coloured by height, a parametric surface) and `live_styles.py` (`LiveStyles`: style
 trees and a number showing an area; a field coloured by length) and `live_designs.py`
-(`LiveDesigns`: an L-system tree and Koch snowflake, an IFS fern). Export one with
+(`LiveDesigns`: an L-system tree and Koch snowflake, an IFS fern) and `live_fractals.py`
+(`LiveFractals`: a Julia set, a Mandelbrot zoom, Newton's basins, a colour field). Export one with
 `cmv-manimgx export fixtures/live/live_kinds.py LiveKinds --form drawn -o live_kinds.cmv`.
 
 The pages need `bench/manim` served on port 8765
