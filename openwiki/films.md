@@ -12,6 +12,7 @@ exporter is queued in `todo-queue.md`.
 | Piece | Where | Does |
 | --- | --- | --- |
 | Exporter | `cmv-manimgx` in https://github.com/samyung0/cmv-manim (`manimgx/`, Python 3.13, MIT) | Runs a scene with ManimGX 0.1.1, writes both forms and keeps the smaller; `cmv-manimgx validate` runs the server's check. Published on its own (Epo 2026-11-27); a ManimGL exporter will join it. |
+| Preview | `cmv-manimgx preview` and `inspect` in cmv-manim, on a build of this player (`bench/manim/scripts/preview`) | A local page playing a film, or a scene exported again on each save, in Capy's own player; `inspect` writes storyboard PNGs of the frames it shows (headless Chrome). Capy stays the source; cmv-manim ships the build under its MIT license (Epo 2026-12-01). `FilmView`'s `onPlayer` is the build's only hook. |
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
@@ -108,7 +109,7 @@ Epo 2026-11-28 (option D of `artifacts/2026-11-27-film-controls-mocks.html`,
 like a course player such as iSpring's). `FilmPlayer` draws the same controls
 under a drawn film and a video film (`control.ts` makes both a
 `FilmControl`): a thin progress line with a knob, then play, speed and ⋮
-on the left, and full screen at the far right (Epo 2026-12-01). A film with sections (two or more) plays as slides:
+on the left, and full screen at the far right (Epo 2026-12-01). Full screen centres the film on black down to the bar (no gaps above or below), pads the bar's buttons off the screen's edges and starts with the slides list hidden (its button shows it). A film with sections (two or more) plays as slides:
 the line covers the current slide, the film stops at each slide's end with
 Next ringed (a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's

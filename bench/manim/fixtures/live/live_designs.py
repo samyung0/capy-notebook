@@ -12,7 +12,6 @@ from manimgx import (
     YELLOW,
     Create,
     FadeIn,
-    FadeOut,
     Scene,
     Text,
     ValueTracker,
@@ -73,7 +72,8 @@ class LiveDesigns(Scene):
 
         # 2. a Koch snowflake: grown to depth 5, its corners' angle bent
         self.next_section("Koch snowflake")
-        self.play(FadeOut(title), FadeOut(tree))
+        # a slide cuts to the next, never fades (Epo 2026-12-01)
+        self.remove(title, tree)
         title = titled(self, "A Koch snowflake")
         k = ValueTracker(2)
         w = ValueTracker(60)
@@ -96,7 +96,7 @@ class LiveDesigns(Scene):
 
         # 3. Barnsley's fern by the chaos game, its fronds bent by the main map's shear
         self.next_section("Barnsley fern")
-        self.play(FadeOut(title), FadeOut(flake))
+        self.remove(title, flake)
         title = titled(self, "An IFS fern")
         b = ValueTracker(0.04)
         slider(b, -0.1, 0.1, label="bend", name="b", digits=2)

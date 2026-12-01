@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { Skeleton } from '@/components/ui/feedback';
 import { FileError, FileLoading } from '@/features/files/FileStates';
 import { CannotShow } from '@/features/materials/CannotShow';
@@ -35,6 +42,7 @@ export default function FilmView({
   fresh = false,
   name,
   onClose,
+  onPlayer,
   onRetry,
   url,
 }: {
@@ -45,6 +53,9 @@ export default function FilmView({
   fresh?: boolean;
   name: string;
   onClose?: () => void;
+  /** Given a drawn film's player once it is up, and null as it goes: the
+   * films preview's inspect hook (bench/manim/scripts/preview). */
+  onPlayer?: (player: DrawnPlayer | null) => void;
   onRetry: () => void;
   url: string;
 }) {
@@ -71,6 +82,9 @@ export default function FilmView({
   // the drawn player's poses and hover changed: FilmPlayer draws again
   const [, changed] = useReducer((n: number) => n + 1, 0);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const playerChanged = useEffectEvent((up: DrawnPlayer | null) =>
+    onPlayer?.(up)
+  );
 
   useEffect(() => {
     const worker = new Worker(new URL('./film.worker.ts', import.meta.url), {
@@ -157,6 +171,7 @@ export default function FilmView({
         for (const bytes of takes.current) player.current.feed(bytes);
         if (wantPlay.current) toggle.current?.();
         wantPlay.current = false;
+        playerChanged(player.current);
         changed();
       },
       () => {
@@ -166,6 +181,7 @@ export default function FilmView({
     return () => {
       cancelled = true;
       if (player.current) {
+        playerChanged(null);
         paper.current = player.current.theme;
         resume.set(url, player.current.destroy());
       }

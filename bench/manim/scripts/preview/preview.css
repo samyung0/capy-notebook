@@ -1,0 +1,4 @@
+/* The app's styles, and the utilities this page uses itself (the app's
+   stylesheet scans src/ only). */
+@import "../../../../src/styles/tailwind.css";
+@source "./main.tsx";

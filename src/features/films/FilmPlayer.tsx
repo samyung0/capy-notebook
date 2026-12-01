@@ -120,6 +120,8 @@ export function FilmPlayer({
   const [space, setSpace] = useState<[number, number] | null>(null);
   const [full, setFull] = useState(false);
   const [listHidden, setListHidden] = useState(false);
+  // full screen starts with the slides list hidden (Epo 2026-12-01)
+  const [fullList, setFullList] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
   // the sliders' panel, open or folded; untouched, open unless the film is
   // narrow (a phone), where it would cover most of the film
@@ -147,7 +149,10 @@ export function FilmPlayer({
   }, []);
 
   useEffect(() => {
-    const change = () => setFull(document.fullscreenElement === root.current);
+    const change = () => {
+      setFull(document.fullscreenElement === root.current);
+      setFullList(false);
+    };
     document.addEventListener('fullscreenchange', change);
     window.addEventListener('resize', refresh);
     return () => {
@@ -267,7 +272,9 @@ export function FilmPlayer({
   const overlay = fit === 'overlay' && !full;
   const canWide =
     steps && fit !== 'width' && fit !== 'overlay' && availW >= WIDE;
-  const wide = canWide && !listHidden;
+  const wide = canWide && (full ? fullList : !listHidden);
+  const showList = (shown: boolean) =>
+    full ? setFullList(shown) : setListHidden(!shown);
   let filmW = availW - (wide ? SIDE : 0);
   if (overlay) filmW = Math.min(filmW, availH * aspect);
   else if (fit !== 'width' || full)
@@ -418,7 +425,9 @@ export function FilmPlayer({
       <div
         className={cn(
           'flex min-w-0 items-center gap-0.5 pt-2',
-          overlay && 'pt-0'
+          overlay && 'pt-0',
+          // off the screen's edges
+          full && 'px-3'
         )}
       >
         <IconButton
@@ -514,7 +523,7 @@ export function FilmPlayer({
                 }
               />
             )}
-            {canWide && listHidden && (
+            {canWide && !wide && (
               <IconButton
                 className={cn(
                   'size-9 p-0 [&>svg]:size-5.5',
@@ -524,7 +533,7 @@ export function FilmPlayer({
                 )}
                 icon="list"
                 label={m.film_show_slides()}
-                onClick={() => setListHidden(false)}
+                onClick={() => showList(true)}
                 variant="ghost-hover"
               />
             )}
@@ -617,227 +626,244 @@ export function FilmPlayer({
 
   return (
     <div
-      className={cn(
-        'flex min-w-0 text-fg',
-        full && 'h-full w-full items-center justify-center bg-surface'
-      )}
+      className={cn('flex min-w-0 text-fg', full && 'h-full w-full bg-surface')}
       ref={root}
       style={space || full ? undefined : { width: '100%' }}
     >
       <div
-        className="flex min-w-0 flex-col"
-        style={space || full ? { width: filmW } : { width: '100%' }}
+        className={cn('flex min-w-0 flex-col', full && 'min-h-0 flex-1')}
+        style={full ? undefined : space ? { width: filmW } : { width: '100%' }}
       >
+        {/* full screen: the film centred on black down to the bar, no gaps */}
         <div
-          aria-label={name}
-          className="relative overflow-hidden bg-black outline-none"
-          onKeyDown={(event) => {
-            // its buttons (Reset, X/Y/Z) take their own keys
-            if (event.target !== event.currentTarget) return;
-            const key = event.key;
-            // Tab picks a tagged object of a stopped drawn film, past the
-            // last it leaves the film; the one picked takes the keys
-            const held =
-              drawn && !playing
-                ? key === 'Tab'
-                  ? drawn.select(event.shiftKey ? -1 : 1)
-                  : drawn.key(key, event.shiftKey)
-                : false;
-            if (held) {
+          className={cn(
+            full && 'flex min-h-0 flex-1 items-center justify-center bg-black'
+          )}
+          // its own size, for the film's width below: whatever sits under it
+          style={full ? { containerType: 'size' } : undefined}
+        >
+          <div
+            aria-label={name}
+            className="relative overflow-hidden bg-black outline-none"
+            onKeyDown={(event) => {
+              // its buttons (Reset, X/Y/Z) take their own keys
+              if (event.target !== event.currentTarget) return;
+              const key = event.key;
+              // Tab picks a tagged object of a stopped drawn film, past the
+              // last it leaves the film; the one picked takes the keys
+              const held =
+                drawn && !playing
+                  ? key === 'Tab'
+                    ? drawn.select(event.shiftKey ? -1 : 1)
+                    : drawn.key(key, event.shiftKey)
+                  : false;
+              if (held) {
+                event.preventDefault();
+                refresh();
+                return;
+              }
+              if (key === 'Tab') return;
+              if (key === ' ' || key === 'k') toggle();
+              else if (key === 'ArrowRight' && steps) go(Math.min(last, i + 1));
+              else if (key === 'ArrowRight')
+                control.time = Math.min(duration, time + 5);
+              else if (key === 'ArrowLeft' && steps) prev();
+              else if (key === 'ArrowLeft')
+                control.time = Math.max(0, time - 5);
+              else return;
               event.preventDefault();
               refresh();
-              return;
+            }}
+            ref={onClose ? focusOnOpen : undefined}
+            role="application"
+            style={
+              full
+                ? {
+                    aspectRatio: aspect,
+                    width: `min(100cqw, calc(100cqh * ${aspect}))`,
+                  }
+                : { aspectRatio: aspect }
             }
-            if (key === 'Tab') return;
-            if (key === ' ' || key === 'k') toggle();
-            else if (key === 'ArrowRight' && steps) go(Math.min(last, i + 1));
-            else if (key === 'ArrowRight')
-              control.time = Math.min(duration, time + 5);
-            else if (key === 'ArrowLeft' && steps) prev();
-            else if (key === 'ArrowLeft') control.time = Math.max(0, time - 5);
-            else return;
-            event.preventDefault();
-            refresh();
-          }}
-          ref={onClose ? focusOnOpen : undefined}
-          role="application"
-          style={{ aspectRatio: aspect }}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: the film takes its keys (space, arrows) once focused
-          tabIndex={0}
-        >
-          {children}
-          {cue &&
-            shown.map(({ box, id }) => (
-              <span
-                className="pointer-events-none absolute rounded-full border border-action-accent motion-safe:animate-[film-halo_3s_ease-in-out_infinite]"
-                key={id}
-                style={{
-                  height: box[3] - box[1] + 16,
-                  left: box[0] - 8,
-                  top: box[1] - 8,
-                  width: box[2] - box[0] + 16,
-                }}
-              />
-            ))}
-          {shown
-            .filter((o) => o.id === drawn?.selected)
-            .map(({ box, id }) => (
-              <span
-                className="pointer-events-none absolute rounded-md ring-2 ring-action-accent"
-                key={id}
-                style={{
-                  height: box[3] - box[1] + 12,
-                  left: box[0] - 6,
-                  top: box[1] - 6,
-                  width: box[2] - box[0] + 12,
-                }}
-              />
-            ))}
-          <span aria-live="polite" className="sr-only">
-            {shown.find((o) => o.id === drawn?.selected)?.label}
-          </span>
-          {sliders.length > 0 &&
-            ((slidersOpen ?? !narrow) ? (
-              <div
-                className={cn(
-                  'absolute bottom-3 left-3 grid max-h-[calc(100%-1.5rem)] w-[min(320px,48%)] grid-cols-[auto_minmax(4rem,1fr)_auto_auto] items-center gap-x-2.5 overflow-y-auto rounded-md bg-black/78 py-1 pr-1 pl-3 text-white',
-                  narrow && 'bottom-2 left-2 w-[62%] gap-x-2 pl-2.5',
-                  overlay && 'bottom-15 max-h-[calc(100%-4.5rem)]'
-                )}
-              >
-                {sliders.map(({ k, s }, row) => (
-                  <label className="contents" key={s.name}>
-                    <span
-                      className={cn(
-                        'max-w-24 truncate font-semibold',
-                        narrow && 'max-w-14'
-                      )}
-                    >
-                      {s.label}
-                    </span>
-                    <input
-                      className="h-7 min-w-0 cursor-pointer accent-action-accent"
-                      max={s.max}
-                      min={s.min}
-                      onChange={(event) => {
-                        drawn?.slide(k, settle(s, Number(event.target.value)));
-                        refresh();
-                      }}
-                      onKeyDown={(event) => {
-                        const at = values[k] ?? s.value;
-                        const next = SLIDER_KEYS[event.key]?.(s, at);
-                        if (next === undefined) return;
-                        event.preventDefault();
-                        drawn?.slide(k, settle(s, next));
-                        refresh();
-                      }}
-                      step="any"
-                      type="range"
-                      value={values[k] ?? s.value}
-                    />
-                    {/* even figures so the value holds still as it changes
-                        (tabular-nums allowed here, Epo 2026-12-01) */}
-                    <span className="text-right font-semibold tabular-nums">
-                      {(values[k] ?? s.value).toFixed(s.digits)}
-                    </span>
-                    {row === 0 ? (
-                      <IconButton
-                        className="size-7 p-0 text-white hover:bg-white/16"
-                        icon="chevronDown"
-                        label={m.film_hide_sliders()}
-                        onClick={() => setSlidersOpen(false)}
-                        variant="ghost"
-                      />
-                    ) : (
-                      <span />
-                    )}
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <Button
-                className={cn(
-                  'absolute bottom-3 left-3 h-7.5 bg-black/78 px-2.5 text-[0.8rem] text-white hover:bg-black/88',
-                  narrow && 'bottom-2 left-2',
-                  overlay && 'bottom-15'
-                )}
-                iconRight="chevronUp"
-                onClick={() => setSlidersOpen(true)}
-                size="sm"
-                variant="ghost"
-              >
-                {m.film_show_sliders()}
-              </Button>
-            ))}
-          {caption && (
-            <span
-              className={cn(
-                'pointer-events-none absolute bottom-3.5 left-1/2 max-w-[86%] -translate-x-1/2 rounded-sm bg-black/72 px-2.5 py-1.25 text-center font-semibold text-[0.95rem] text-white leading-snug',
-                narrow && 'bottom-2 text-[0.8rem]',
-                overlay && 'bottom-15',
-                // the sliders' panel holds the bottom: captions go on top
-                sliders.length > 0 && 'top-3 bottom-auto'
-              )}
-            >
-              {caption.title}
-            </span>
-          )}
-          <div
-            className={cn(
-              'absolute top-2.5 right-2.5 flex gap-1.5',
-              onClose && 'top-1.5 right-1.5'
-            )}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the film takes its keys (space, arrows) once focused
+            tabIndex={0}
           >
-            {turner &&
-              (['X', 'Y', 'Z'] as const).map((axis, k) => (
-                <Button
-                  aria-label={m.film_turn_axis({ axis })}
-                  className={cn(
-                    'h-7.5 px-2.5 text-[0.8rem]',
-                    drawn?.theme
-                      ? 'bg-black/8 text-fg hover:bg-black/14'
-                      : 'bg-white/16 text-white hover:bg-white/24'
-                  )}
-                  key={axis}
-                  onClick={() => {
-                    drawn?.quarter(turner.id, k as 0 | 1 | 2);
-                    refresh();
+            {children}
+            {cue &&
+              shown.map(({ box, id }) => (
+                <span
+                  className="pointer-events-none absolute rounded-full border border-action-accent motion-safe:animate-[film-halo_3s_ease-in-out_infinite]"
+                  key={id}
+                  style={{
+                    height: box[3] - box[1] + 16,
+                    left: box[0] - 8,
+                    top: box[1] - 8,
+                    width: box[2] - box[0] + 16,
                   }}
+                />
+              ))}
+            {shown
+              .filter((o) => o.id === drawn?.selected)
+              .map(({ box, id }) => (
+                <span
+                  className="pointer-events-none absolute rounded-md ring-2 ring-action-accent"
+                  key={id}
+                  style={{
+                    height: box[3] - box[1] + 12,
+                    left: box[0] - 6,
+                    top: box[1] - 6,
+                    width: box[2] - box[0] + 12,
+                  }}
+                />
+              ))}
+            <span aria-live="polite" className="sr-only">
+              {shown.find((o) => o.id === drawn?.selected)?.label}
+            </span>
+            {sliders.length > 0 &&
+              ((slidersOpen ?? !narrow) ? (
+                <div
+                  className={cn(
+                    'absolute bottom-3 left-3 grid max-h-[calc(100%-1.5rem)] w-[min(320px,48%)] grid-cols-[auto_minmax(4rem,1fr)_auto_auto] items-center gap-x-2.5 overflow-y-auto rounded-md bg-black/78 py-1 pr-1 pl-3 text-white',
+                    narrow && 'bottom-2 left-2 w-[62%] gap-x-2 pl-2.5',
+                    overlay && 'bottom-15 max-h-[calc(100%-4.5rem)]'
+                  )}
+                >
+                  {sliders.map(({ k, s }, row) => (
+                    <label className="contents" key={s.name}>
+                      <span
+                        className={cn(
+                          'max-w-24 truncate font-semibold',
+                          narrow && 'max-w-14'
+                        )}
+                      >
+                        {s.label}
+                      </span>
+                      <input
+                        className="h-7 min-w-0 cursor-pointer accent-action-accent"
+                        max={s.max}
+                        min={s.min}
+                        onChange={(event) => {
+                          drawn?.slide(
+                            k,
+                            settle(s, Number(event.target.value))
+                          );
+                          refresh();
+                        }}
+                        onKeyDown={(event) => {
+                          const at = values[k] ?? s.value;
+                          const next = SLIDER_KEYS[event.key]?.(s, at);
+                          if (next === undefined) return;
+                          event.preventDefault();
+                          drawn?.slide(k, settle(s, next));
+                          refresh();
+                        }}
+                        step="any"
+                        type="range"
+                        value={values[k] ?? s.value}
+                      />
+                      {/* even figures so the value holds still as it changes
+                        (tabular-nums allowed here, Epo 2026-12-01) */}
+                      <span className="text-right font-semibold tabular-nums">
+                        {(values[k] ?? s.value).toFixed(s.digits)}
+                      </span>
+                      {row === 0 ? (
+                        <IconButton
+                          className="size-7 p-0 text-white hover:bg-white/16"
+                          icon="chevronDown"
+                          label={m.film_hide_sliders()}
+                          onClick={() => setSlidersOpen(false)}
+                          variant="ghost"
+                        />
+                      ) : (
+                        <span />
+                      )}
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <Button
+                  className={cn(
+                    'absolute bottom-3 left-3 h-7.5 bg-black/78 px-2.5 text-[0.8rem] text-white hover:bg-black/88',
+                    narrow && 'bottom-2 left-2',
+                    overlay && 'bottom-15'
+                  )}
+                  iconRight="chevronUp"
+                  onClick={() => setSlidersOpen(true)}
                   size="sm"
                   variant="ghost"
                 >
-                  {axis}
+                  {m.film_show_sliders()}
                 </Button>
               ))}
-            {drawn?.moved && (
-              <Button
-                className="h-7.5 px-2.5 text-[0.8rem]"
-                iconLeft="refresh"
-                onClick={() => {
-                  drawn.reset();
-                  refresh();
-                }}
-                size="sm"
-                variant="surface"
+            {caption && (
+              <span
+                className={cn(
+                  'pointer-events-none absolute bottom-3.5 left-1/2 max-w-[86%] -translate-x-1/2 rounded-sm bg-black/72 px-2.5 py-1.25 text-center font-semibold text-[0.95rem] text-white leading-snug',
+                  narrow && 'bottom-2 text-[0.8rem]',
+                  overlay && 'bottom-15',
+                  // the sliders' panel holds the bottom: captions go on top
+                  sliders.length > 0 && 'top-3 bottom-auto'
+                )}
               >
-                {m.film_reset()}
-              </Button>
+                {caption.title}
+              </span>
             )}
-            {onClose && (
-              <IconButton
-                className="size-6.5 bg-black/55 p-0 text-white hover:bg-black/70 [&>svg]:size-4"
-                icon="x"
-                label={m.film_close()}
-                onClick={onClose}
-                variant="ghost"
-              />
+            <div
+              className={cn(
+                'absolute top-2.5 right-2.5 flex gap-1.5',
+                onClose && 'top-1.5 right-1.5'
+              )}
+            >
+              {turner &&
+                (['X', 'Y', 'Z'] as const).map((axis, k) => (
+                  <Button
+                    aria-label={m.film_turn_axis({ axis })}
+                    className={cn(
+                      'h-7.5 px-2.5 text-[0.8rem]',
+                      drawn?.theme
+                        ? 'bg-black/8 text-fg hover:bg-black/14'
+                        : 'bg-white/16 text-white hover:bg-white/24'
+                    )}
+                    key={axis}
+                    onClick={() => {
+                      drawn?.quarter(turner.id, k as 0 | 1 | 2);
+                      refresh();
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    {axis}
+                  </Button>
+                ))}
+              {drawn?.moved && (
+                <Button
+                  className="h-7.5 px-2.5 text-[0.8rem]"
+                  iconLeft="refresh"
+                  onClick={() => {
+                    drawn.reset();
+                    refresh();
+                  }}
+                  size="sm"
+                  variant="surface"
+                >
+                  {m.film_reset()}
+                </Button>
+              )}
+              {onClose && (
+                <IconButton
+                  className="size-6.5 bg-black/55 p-0 text-white hover:bg-black/70 [&>svg]:size-4"
+                  icon="x"
+                  label={m.film_close()}
+                  onClick={onClose}
+                  variant="ghost"
+                />
+              )}
+            </div>
+            {overlay && (
+              <div className="absolute inset-x-0 bottom-0 bg-linear-to-b from-transparent to-black/72 px-1.5 pt-4.5 pb-1 text-white">
+                {controls}
+              </div>
             )}
           </div>
-          {overlay && (
-            <div className="absolute inset-x-0 bottom-0 bg-linear-to-b from-transparent to-black/72 px-1.5 pt-4.5 pb-1 text-white">
-              {controls}
-            </div>
-          )}
         </div>
         {!overlay && controls}
       </div>
@@ -852,7 +878,7 @@ export function FilmPlayer({
               )}
               icon="panelRight"
               label={m.film_hide_slides()}
-              onClick={() => setListHidden(true)}
+              onClick={() => showList(false)}
               variant="ghost-hover"
             />
           </div>

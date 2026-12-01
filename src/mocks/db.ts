@@ -1125,7 +1125,7 @@ standaloneSeeds.forEach((seed, index) => {
       'f_bio_film_live_kinds',
       'Live sliders, every kind.cmv',
       liveKindsFilmUrl,
-      71_995,
+      68_096,
     ],
     [
       'f_bio_film_live_no_slides',
@@ -1137,20 +1137,20 @@ standaloneSeeds.forEach((seed, index) => {
       'f_bio_film_live_rungs',
       'Live curves and fields.cmv',
       liveRungsFilmUrl,
-      45_477,
+      43_910,
     ],
     [
       'f_bio_film_live_surfaces',
       'Live surfaces.cmv',
       liveSurfacesFilmUrl,
-      29_206,
+      28_221,
     ],
-    ['f_bio_film_live_styles', 'Live styles.cmv', liveStylesFilmUrl, 37_438],
+    ['f_bio_film_live_styles', 'Live styles.cmv', liveStylesFilmUrl, 36_709],
     [
       'f_bio_film_live_designs',
       'Live designs.cmv',
       liveDesignsFilmUrl,
-      135_136,
+      134_014,
     ],
     [
       'f_bio_film_live_fractals',
