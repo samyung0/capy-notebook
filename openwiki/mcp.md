@@ -13,9 +13,9 @@ four pipeline reads: `search`, `fetch`, `view_pages` and
 Agent activity tab. Phase 2 (writes): part 2a is built, the Go side (the
 actor binding of the internal write routes and call ids, the nine Go write
 tools, upload links and ChatGPT's attached files, the activity of reads and
-writes with its two lists); part 2b (the pipeline writes `create_note`,
-`edit_document`, `save_questions`, `save_flashcards`) and part 2c (the
-activity UI) are next.
+writes with its two lists), and part 2b, the pipeline writes `create_note`,
+`save_questions`, `save_flashcards` and `edit_document` (Pipeline writes,
+below); part 2c (the activity UI) is next.
 
 Still open for phase 1 (`todo-mcp.md` Phases, row 1):
 
@@ -92,9 +92,9 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   not allowed" in the tool result; other refusals carry their status and the
   route's code and message.
 - **Pipeline tools run in the retrieval service.** `search`, `fetch`'s content
-  read, `view_pages` and `inspect_office_document` go to the retrieval
-  service's `POST /tools/call` (Pipeline tools, below) with the pipeline
-  secret; the client's token never leaves the gateway.
+  read, `view_pages`, `inspect_office_document` and the four pipeline writes
+  go to the retrieval service's `POST /tools/call` (Pipeline tools, below)
+  with the pipeline secret; the client's token never leaves the gateway.
 
 ## Authorization
 
@@ -205,15 +205,20 @@ The MCP tools live in the same catalog as the chat agent's tools
   name and each `pipeline` tool to `/tools/call` (unless it has a Go handler
   too, as `fetch` does), and refuses to start when a tool has neither, so a
   catalog entry cannot go unserved.
-- The four pipeline tools ride on chat definitions: `search_files_content`
+- The pipeline reads ride on chat definitions: `search_files_content`
   is `search`, `read_document` is `fetch`, `capture_page` is `view_pages`
   (heavy) and `inspect_office_document` keeps its name (heavy). Each has its
   own MCP description; `search`, `fetch` and `view_pages` their own schema,
-  while `inspect_office_document` keeps the chat's.
+  while `inspect_office_document` keeps the chat's. Of the pipeline writes,
+  `create_material` is `create_note` and `edit_document` keeps its name, each
+  with its own MCP description and schema (`mcp_pipeline_writes.go`);
+  `save_questions` and `save_flashcards` are MCP-only definitions marked
+  `pipeline`.
 - `agent_tools.json` (what the retrieval service loads) carries the chat's
-  definitions, now with `mcp` in `scopes` and the `mcp` block on the six
-  shared tools, plus any MCP-only definition marked `pipeline`; Go-only
-  tools stay out. The retrieval service finds its tools by the block's
+  definitions, now with `mcp` in `scopes` and the `mcp` block on the eight
+  shared tools, then the MCP-only definitions marked `pipeline`
+  (`save_questions`, `save_flashcards`, which no chat profile offers: their
+  only scope is `mcp`); Go-only tools stay out. The retrieval service finds its tools by the block's
   `pipeline` and MCP name (`retrieval/mcp.py`). The chat agent filters by its own scopes and never reads
   the block, so what it is sent is unchanged byte for byte (D17,
   `test_what_the_chat_agent_is_sent_is_unchanged`).
@@ -221,9 +226,9 @@ The MCP tools live in the same catalog as the chat agent's tools
 
 ## Tools
 
-Eleven reads (`capy:read`: read-only, not destructive, idempotent) and nine
-Go writes so far (`capy:write`, Writes below); every tool has
-`openWorldHint: false`. The seven Go reads run the app's own routes as the
+Eleven reads (`capy:read`: read-only, not destructive, idempotent), nine Go
+writes and four pipeline writes so far (`capy:write`, Writes and Pipeline
+writes below); every tool has `openWorldHint: false`. The seven Go reads run the app's own routes as the
 caller (read class).
 
 | Tool | Routes | Result |
@@ -268,7 +273,8 @@ scope: {workspaces}, operations, tool, args, contractVersion, appUrl,
 spendSessionId?}`: the actor is the connection's user with no conversation,
 `callId` a fresh `mcall_` id per call (§4), `scope` the user's account scope
 (`store.AccountScope`), and `operations` `source.read` and `material.read`
-for a `capy:read` token. The service refuses a contract mismatch or an
+for a `capy:read` token, and `material.create` and `document.edit` for a
+`capy:write` one (`mcpserver.operations`). The service refuses a contract mismatch or an
 unknown operation (400), a tool that is not a pipeline tool on MCP (400), a
 tool whose `requiredOperations` the call lacks (403), arguments its MCP
 schema refuses (422) and a search without a session (400); it binds hidden
@@ -277,11 +283,10 @@ reads to the workspaces the user edits and, for a search, the session
 Go adds each read to the activity and each image after the JSON text. Its
 404 reads "not found or not allowed", its 403 and 422 messages are
 refusals, `provider_busy` is `rate_limited` with its wait, and anything
-else fails. A write the service runs (part 2b) adds `wrote: {operation,
-workspaceId, itemKind, itemId}` to that answer, which settles the call's
-activity row (Activity, below); its internal writes name the MCP actor
-(Actor binding, below). `operations` still grants reads only: part 2b adds
-the write operations for a `capy:write` token.
+else fails. A write the service runs adds `wrote: {operation, workspaceId,
+itemKind, itemId}` to that answer, which settles the call's activity row
+(Activity, below); its internal writes name the MCP actor (Actor binding,
+below).
 
 **Search's credits** (§7, D10). Before posting a search, Go opens a session
 for it (`store.BeginMCPSession`: surface `mcp`, refused when the user's
@@ -368,6 +373,71 @@ the same functions a chat turn's use (`store.ChatOperationID`,
 The routes' role and account checks run as for chat. The retrieval service
 forwards the `actor` `/tools/call` gave it: `{connectionId: actor.connectionId,
 callId: actor.callId, tool}`.
+
+## Pipeline writes
+
+The four writes of §5 rows 11–14 run in the retrieval service
+(`retrieval/mcp.py`) on the internal create and edit routes the chat's writes
+use, with `scope: "account"` and the MCP actor `{connectionId, callId,
+tool}` in place of a chat turn's (Actor binding, above). The routes decide
+who may write as the app does (D9): creating needs an editor of the
+workspace (`accountDestination`; outside workspaces anyone), editing an
+editor of the item (`accountTarget`), and their account gates apply. Each
+needs `capy:write` and takes the `mcp` write class; `edit_document` is
+destructive (it removes), the others not; none is idempotent. There is no
+Undo (D14): an undo payload a receipt carries is dropped.
+
+| Tool | Writes | Result |
+|---|---|---|
+| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, an image URL a link; a library `figure:` is refused, D13) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
+| `save_questions` | without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id` and `replaced`, in the order sent |
+| `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
+| `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
+
+- **Creates.** `workspace_id` is a workspace or `"none"` (outside
+  workspaces, where `topic_id` is refused), and a create needs a non-blank
+  `title`: Go's default titles are not used. A call naming an existing quiz
+  or set takes no `workspace_id`, `title` or `topic_id`.
+- **Created ids** derive from the call id. The material's id, receipt and
+  fenced items are Go's (`ChatMaterialID("", callId)`, Actor binding). New
+  questions are `q_` and new cards `c_` with ten hex digits of
+  `sha256("\n<callId>\n<n>")` (the chat's `questions.question_id` with no
+  message), so the internal retry of the same call sends the same ids and Go
+  answers it from its receipt; a question's own id that is not the quiz's is
+  replaced by a new one. `add_card` keeps the `card_id` it is sent (the chat
+  sends none and gets a minted one), so new cards land in order and the result
+  names them. A new set's cards are minted by Go: `fetch` lists them.
+- **Questions** are sent in the stored format `fetch` returns, up to 150 a
+  call (`QuizParts`, a whole quiz), each checked by Go's validator. Every
+  editor asset a question names (images, drawn canvases' boards and pictures,
+  drawn sample answers: Go's `questions.AssetIDs`) must be a ready, untrashed
+  asset of the target quiz (`store.material_asset_ids`), so a new quiz takes
+  none: its images are uploaded with `create_upload_link` and `material_id`
+  and added in a second call.
+- **Expectations** are recomputed at edit time (§4): a removed question must
+  hold the expected text (whitespace collapsed) in its text blocks, and a
+  removed card its expected front exactly, as the inspect route reads them
+  now; the route then takes the removal by id. A block's `expected_text` that
+  differs from the block's stored text only by the whitespace at its ends,
+  which `fetch`'s line hides, expects the stored text (the chat's shown views,
+  for every block, since `fetch` shows each block's text as stored). Rust
+  compares every other expectation exactly; a stale one refuses the whole
+  call with the target as it reads now (`Block b1 (p) now reads: …`, or the
+  note's blocks for an id that is gone).
+- **Refusals and failures.** A route's 404 and 403 read "not found or not
+  allowed", except the connection's and account's own 403s
+  (`connection_revoked`, `connection_lapsed`, account locks), which pass with
+  their message; other 4xx are refusals with the route's message (status 422
+  to the gateway). A transient answer (timeout, 429, 5xx) retries the same
+  call up to three times; when no try answers, the call fails and its
+  activity row stays `unknown`, since the write may have landed. Nothing
+  retries a refusal. Receipts carry the call id and no conversation, so the
+  chat's receipt read (`/api/internal/agent-operations`) does not recover
+  them.
+- **Activity.** `wrote` names the internal route that ran, `create_material`
+  (a new note, quiz or set) or `edit_document` (any change to an existing
+  one), the item's workspace (from its access row, or where it was created)
+  and the material.
 
 ## Download links
 
@@ -563,8 +633,8 @@ schemas, link signatures, the `/dl` route with fakes),
 `server/internal/mcpserver/uploads_test.go` (upload link tokens, an attached
 file uploaded in the call against a fake app, an expired PUT),
 `server/internal/mcpserver/pipeline_test.go` (`/tools/call` bodies, the
-search session, images after the JSON, refusal mapping, zero credits, with a
-fake service),
+search session, images after the JSON, refusal mapping, zero credits, a
+pipeline write's operations and activity, with a fake service),
 `server/internal/httpapi/mcp_test.go` (the same through the full gateway with
 Postgres and Redis, connection routes, the anonymous bucket, one charge per
 message), `server/internal/httpapi/mcp_tools_test.go` (each tool through the
@@ -574,6 +644,8 @@ access is lost, the authorization matrix, the rate classes),
 routes and its activity row, the writes' authorization matrix, upload links
 and their negatives, the two activity lists, the internal routes' actor
 binding),
+`server/internal/httpapi/mcp_pipeline_writes_test.go` (the pipeline writes'
+account-scope creates with the MCP actor through the real route),
 `server/internal/httpapi/mcp_pipeline_test.go` (tools 3–6 with a fake
 retrieval service reading through the real internal routes: the matrix for
 owner, editor, viewer, stranger, frozen and suspended, quiz keys, the heavy
@@ -584,9 +656,12 @@ annotations through the app), `TestMCPSessionTakesNoLeaseAndSettlesAsMCP` in
 `server/internal/store/mcp_activity_test.go`,
 `server/internal/auth/oauth_refusal_test.go` and
 `server/internal/ops/clerk_azp_test.go`, `pipeline/tests/test_mcp_tools.py`
-(`/tools/call`'s checks and MCP actor, each pipeline tool's result, authors,
-cursors, cuts, page limits) and `pipeline/tests/test_mcp_store.py` (the
-authors and unindexed queries against Postgres). The phase 1 review's fixes
+(`/tools/call`'s checks and MCP actor, each pipeline read's result, authors,
+cursors, cuts, page limits), `pipeline/tests/test_mcp_writes.py` (each
+pipeline write end to end through `/tools/call` with faked routes: scope,
+payloads, ids from the call id, expectations, refusals) and
+`pipeline/tests/test_mcp_store.py` (the authors, unindexed and quiz-asset
+queries against Postgres). The phase 1 review's fixes
 (batches and the per-call charge, the payer's download, authors, budgets,
 failures, the link key) each have a test named in `test-catalog.md`. What the in-app chat agent is sent is
 pinned by `pipeline/tests/test_chat_profiles.py` (D17). Rows in
