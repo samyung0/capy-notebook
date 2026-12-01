@@ -364,6 +364,33 @@ func TestAuthenticatedMCPCountsOnceInTheGeneralAllowance(t *testing.T) {
 	}
 }
 
+// Review recheck: a revoked client's refused calls spend none of the user's
+// general allowance, so the app keeps working while Clerk keeps refreshing the
+// revoked client's tokens.
+func TestRefusedMCPCallsSpendNoAllowance(t *testing.T) {
+	g := newMCPGatewayWith(t, ratelimit.Rule{Limit: 2, Window: time.Hour})
+	token := g.mcpToken(t, g.user)
+	if rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("first message: %d %s", rec.Code, rec.Body)
+	}
+	ctx := context.Background()
+	list, err := g.st.ListMCPConnections(ctx, g.user)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("connections = %v, %v", list, err)
+	}
+	if _, err := g.st.RevokeMCPConnection(ctx, g.user, list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if rec := g.serve(mcpTestHost, http.MethodPost, "/mcp", token, nil); responseCode(rec) != "connection_revoked" {
+			t.Fatalf("after revoke: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if rec := g.serve("app.example.test", http.MethodGet, "/api/me", g.sessionToken(t), nil); rec.Code != http.StatusOK {
+		t.Fatalf("the app after refused MCP calls: %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
 func redisFromEnv(t *testing.T) *redis.Client {
 	t.Helper()
 	opt, err := redis.ParseURL(os.Getenv("CAPY_GO_TEST_REDIS_URL"))

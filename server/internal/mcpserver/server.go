@@ -94,21 +94,18 @@ func newServer() *mcp.Server {
 	return mcp.NewServer(&mcp.Implementation{Name: "capy-notebook", Title: "Capy Notebook", Version: "0.1.0"}, nil)
 }
 
-// admit charges a verified token's message once to the user's general
-// allowance (user:base, shared with the app, §7), then lets it through only
-// for an existing, unlocked account (D2: nothing is provisioned here) and a
-// live connection (§3), and names the connection on the token for the tools.
+// admit lets a verified token's message through only for an existing,
+// unlocked account (D2: nothing is provisioned here) and a live connection
+// (§3), then charges it once to the user's general allowance (user:base,
+// shared with the app, §7) and names the connection on the token for the
+// tools. The charge comes after the connection check: Clerk keeps refreshing
+// a revoked client's tokens, and its refused calls must not spend the
+// allowance the user's own app requests need.
 func admit(st Store, limiter *ratelimit.Limiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := mcpauth.TokenInfoFromContext(r.Context())
 		clientID, _ := info.Extra["client_id"].(string)
 		ctx := capyauth.WithUserID(r.Context(), info.UserID)
-		if retry := limiter.TakeBase(ctx, info.UserID); retry > 0 {
-			seconds := max(int(math.Ceil(retry.Seconds())), 1)
-			w.Header().Set("Retry-After", strconv.Itoa(seconds))
-			writeJSON(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
-			return
-		}
 		allowed, code, err := st.MCPAccountAllowed(ctx, info.UserID)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, "account_state_unavailable", "account state unavailable")
@@ -134,6 +131,12 @@ func admit(st Store, limiter *ratelimit.Limiter, next http.Handler) http.Handler
 			return
 		case err != nil:
 			writeJSON(w, http.StatusServiceUnavailable, "connection_state_unavailable", "connection state unavailable")
+			return
+		}
+		if retry := limiter.TakeBase(ctx, info.UserID); retry > 0 {
+			seconds := max(int(math.Ceil(retry.Seconds())), 1)
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+			writeJSON(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 			return
 		}
 		info.Extra["connection_id"] = connectionID
