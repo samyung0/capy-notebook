@@ -18,7 +18,11 @@ writes with its two lists), and part 2b, the pipeline writes `create_note`,
 below), and part 2c (the activity UI), with the phase 2 review's backend
 fixes (running and aimed write rows, the actor's running-row check, trimmed
 write results, upload links spent by file bytes, the activity's filters,
-material kinds, pages and per-app lists).
+material kinds, pages and per-app lists). Phase 3 (classes and study, §5
+rows 22–28): the five class tools and the two study reads (Classes and
+study, below), with their activity phrases; a drawn answer shows as an image
+only while Capy keeps its marking image, since no server render of a drawing
+exists (Attempt images, below).
 
 Still open for phase 1 (`todo-mcp.md` Phases, row 1):
 
@@ -229,10 +233,11 @@ The MCP tools live in the same catalog as the chat agent's tools
 
 ## Tools
 
-Eleven reads (`capy:read`: read-only, not destructive, idempotent), nine Go
-writes and four pipeline writes so far (`capy:write`, Writes and Pipeline
-writes below); every tool has `openWorldHint: false`. The seven Go reads run the app's own routes as the
-caller (read class).
+Fifteen reads (`capy:read`: read-only, not destructive, idempotent), twelve
+Go writes and four pipeline writes so far (`capy:write`, Writes, Pipeline
+writes and Classes and study below); every tool has `openWorldHint: false`.
+The seven Go reads below and the four of Classes and study run the app's own
+routes as the caller (read class).
 
 | Tool | Routes | Result |
 |---|---|---|
@@ -333,6 +338,87 @@ A signed URL of OpenAI's file host never reaches either: a failed fetch of
 an attached file names only the host, and the log line and Sentry rewrite
 any `*.oaiusercontent.com` URL to `https://<host>/...` (`obs.ScrubText`,
 `scrubPaths`).
+
+## Classes and study
+
+Seven Go tools (§5 rows 22–28, D25, D8, `mcpserver/classes.go`,
+`study.go`, catalog in `agenttools/mcp_classes.go`) run the app's own
+assignment, To do, study and history routes as the caller, so the routes'
+kind and role checks decide (D9): an assignment route answers not found in a
+personal workspace and to a member it was not given to; a class's owner and
+editor members make, publish, mark and read reports; a member reads and ticks
+only their own; the study members routes answer staff alone, so a learner's
+`member_id` reads "not found or not allowed". The routes also take their own
+Assignment rate class on top of the tool's `mcp` class (§7). Results pass
+the app's camelCase JSON through as the pages read it, without presigned
+links (an assignment's file cards drop `thumbnailUrl`). Submitting answers
+through an agent is not offered (D9).
+
+| Tool | Class | Routes | Result |
+|---|---|---|---|
+| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut) |
+| `get_assignment` | read | `GET /api/assignments/{id}`, and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`), `images` naming each image after the JSON, `next_cursor`; or `pages` |
+| `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`unmarked`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`marked`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
+| `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: `PUT …/done` | `assignment_id`, `state`, the `assignment` after a staff change |
+| `set_marks` | write | one question's part marks and comment: `POST /api/assignment-attempts/{id}/marks`; a member's points grade: `PUT /api/assignments/{id}/grades/{userId}` (`points: null` clears it) | the question's `parts` (`awarded`, `marks`, `waiting`), `comment`, the attempt's `correct`, `mark`, `total`, `waiting_answers`; or `points` |
+| `get_study` | read | without `workspace_id`, `GET /api/learning/overview` and `…/continue`; with it, `GET /api/workspaces/{id}/practice` with the learner's `…/study/topics` or, for a class's staff, `…/study/members`; `topic_id` or `list` `…/study/questions`; `member_id` `…/study/members/{id}` (with `topic_id` or `list`, its `/questions`; with `material_id` and `question_id`, its `/answers/{materialId}/{questionId}`) | the page's JSON with `view` (`overview`, `learner`, `staff`, `questions`, `member`, `member_questions`, `member_answer`), its lists paged together, `next_cursor` |
+| `list_attempts` | read | `GET /api/learning/history` (`workspace_id`, `kind`, `status`, `sort`, `order`, `limit`); `attempt_id` `GET /api/attempts/{id}`; `session_id` `GET /api/review/sessions/{id}/result` | `attempts` (`view: history`) with an offset cursor; an attempt's result (`attempt_result`, each question with its answers next to it, `questions` and `cards` paged) or a session's (`review_result`, `items` paged) |
+
+- **Creating** sends the whole form the call gives, as the app's dialog
+  does: `kind`, `title`, `attempts`, `marking`, `show_answers`, `show_grades`
+  and `assign_all` or `assignees` are required, and a boolean left out is
+  off (`no_late`, `shuffle`, `draft` …, the form's zero values; no other
+  default is assumed). A graded quiz copies its quiz as it is now, so its
+  question and part ids are new: read them back with `get_assignment`.
+- **Changing** reads the assignment as staff see it, fills the edit form from
+  it (`formOf`, as the app's dialog does) and overlays what the call gives;
+  `null` clears `due_at`, `time_limit_min`, `points` or `total_marks`.
+  `workspace_id`, `kind`, `quiz_id` and `draft` are set only at create. A
+  paper file changed before settings the route then refuses says so.
+- **set_marks** is a teacher's save with no second approval (D25): its
+  description tells the agent to show the user the marks and get their
+  approval first. A call without `comment` keeps the question's comment as
+  it reads now, as the app's box does. A member sees the marks once grades
+  show (release_grades, or the assignment's `show_grades`).
+- **Activity.** Reads log the workspace (a listing) or the assignment
+  (`item_kind` `assignment`, migration 0204; an attempt read names its
+  assignment); `get_study`'s member answer and `list_attempts`' attempt
+  result name the material; a list across classes logs each class it
+  shows. Writes begin aimed at the assignment (`set_marks` at its attempt's,
+  `store.MCPAttemptAssignment`), or a create at the class it goes in, and
+  settle `create_assignment`, `update_assignment`, `publish_assignment`,
+  `republish_assignment`, `close_assignment`, `reopen_assignment`,
+  `release_grades`, `set_done`, `set_not_done`, `set_marks` or `set_grade`.
+  An assignment's name in the lists is its title where the reader may open
+  it in the app (`mcpItemNameSQL`: the class's owner and editors, or a member
+  it went to once published).
+
+**Attempt images** (§5 row 23, `images.go`). An attempt's questions page so
+the JSON fits the budget and at most four images follow it (as
+`view_pages`'s four); a question with more shows four, `images_cut`. In order
+per question:
+
+- its figures, the assignment's own stored images (stem, groups' and parts'
+  image blocks and drawn canvases: an editor asset of that assignment, ready
+  and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is
+  sent it (`assetthumb.Fit`); a bank figure's URL stays in the JSON;
+- each drawn answer whose marking image Capy still keeps (`AttemptDrawings`'
+  `image_key`, the browser-rendered PNG/JPEG kept until AI marking lands),
+  read from the bucket (`Options.Blob`). A drawing with no kept image (marked
+  already, or saved under manual marking) says `image: false`: drawings are
+  stored as BlockSuite Yjs boards and only the browser renders them, so a
+  server render needs a new renderer (a headless browser, the board preview
+  bundled into collab's V8 with an SVG rasterizer, or a Go port) and is not
+  built.
+
+**A paper's pages.** An attempt answered on paper names its files
+(`paperFiles`) and, once read, each part's pages. `pages` (1–4, numbered
+across the files in order) posts `{files: [{fileId, name}], pages}` to the
+retrieval service's `/paper/pages` (`paper.show`), which assembles the
+paper as AI marking does (`paper.assemble`) and renders each page at the
+grader's edge: a PDF's page or an image as an image after the JSON, a text or
+Office file as its text; a page past the paper is refused
+(`page_out_of_range`). An attempt answered in the app refuses `pages`.
 
 ## Writes
 
@@ -567,7 +653,7 @@ reads and writes in one table:
 
 - **A read** is one row per workspace the call touched (`call.touch`):
   user, connection, call id, tool, the item it named (`item_kind` file,
-  material or chat, and `item_id`; none for a listing), `view_pages`'s pages
+  material, chat or assignment, and `item_id`; none for a listing), `view_pages`'s pages
   (`pages`, sorted, a read's alone) and the time. The rows are written
   before the result goes back; a workspace deleted since takes none. The bank
   and account-level reads sit in no workspace and log nothing.
@@ -584,7 +670,7 @@ reads and writes in one table:
   longer than any id (200 characters) is dropped, not stored. Once a route it ran succeeded the handler names what
   changed (`call.wrote`: an operation such as `create_topic`, `trash` or
   `upload`, the workspace, and the item it named or made, `item_kind` file,
-  material, topic, workspace or asset) and the row settles `succeeded`
+  material, topic, workspace, asset or assignment) and the row settles `succeeded`
   (`SettleMCPWrite`), even when a later step failed; a call refused before
   changing anything drops its row (`DropMCPWrite`); a failure that may have
   changed something leaves it `unknown` with its aim
@@ -650,7 +736,10 @@ kind once gone or out of reach. Reads are phrased by tool (a page view with
 its pages, "Viewed pages 3–4 of"), settled writes by operation, and writes not
 settled by operation (the tool's name, or `upload`) with or without the item
 they aim at: running ones in progress ("Editing …"), unknown ones as tried
-("Tried to edit …") (`labels.ts`). Recent activity's line under a row names
+("Tried to edit …") (`labels.ts`). A study read naming a material reads
+"Viewed a member's answer in" (`get_study`) or "Viewed a result of"
+(`list_attempts`); an assignment shows by name without a link, as a topic
+does, since its pages sit under its class. Recent activity's line under a row names
 the item's kind (a material's own kind) and workspace, or "In progress" /
 "May not have finished".
 
@@ -693,6 +782,14 @@ schemas, link signatures, the `/dl` route with fakes),
 file uploaded in the call against a fake app, an expired PUT, a link spent
 only by file bytes, the turn wait's 503, a failed attached fetch logging no
 URL),
+`server/internal/mcpserver/images_test.go` (an attempt's figure and kept
+drawing after the JSON, a drawing with no image, a paper's pages through a
+fake `/paper/pages`, pages refused for an in-app attempt),
+`server/internal/httpapi/mcp_classes_test.go` (the class and study tools
+through the real routes: create, publish, change, mark, release and close
+with their activity rows and the member's view; the role matrix for owner,
+editor, viewer, member and stranger; a learner's own study and history,
+refused another's, staff's members),
 `server/internal/mcpserver/pipeline_test.go` (`/tools/call` bodies, the
 search session, images after the JSON, refusal mapping, zero credits, a
 pipeline write's operations and activity, unknown writes with their aim,
@@ -723,7 +820,9 @@ annotations through the app), `TestMCPSessionTakesNoLeaseAndSettlesAsMCP` in
 `server/internal/auth/oauth_refusal_test.go` and
 `server/internal/ops/clerk_azp_test.go`, `pipeline/tests/test_mcp_tools.py`
 (`/tools/call`'s checks and MCP actor, each pipeline read's result, authors,
-cursors, cuts, page limits), `pipeline/tests/test_mcp_writes.py` (each
+cursors, cuts, page limits), `pipeline/tests/test_paper.py`'s
+`test_the_pages_route_shows_a_papers_pages` (`/paper/pages`),
+`pipeline/tests/test_mcp_writes.py` (each
 pipeline write end to end through `/tools/call` with faked routes: scope,
 payloads, ids from the call id, expectations, refusals) and
 `pipeline/tests/test_mcp_store.py` (the authors, unindexed and quiz-asset
