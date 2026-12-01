@@ -103,6 +103,8 @@ type fakeStore struct {
 	sessionErr error
 	sessions   []string
 	settled    []string
+	// readsErr is RecordMCPReads' answer.
+	readsErr error
 }
 
 type loggedRead struct {
@@ -152,6 +154,9 @@ func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string)
 }
 
 func (f *fakeStore) RecordMCPReads(_ context.Context, _, _, tool string, reads []store.MCPRead) error {
+	if f.readsErr != nil {
+		return f.readsErr
+	}
 	for _, read := range reads {
 		f.reads = append(f.reads, loggedRead{tool, read})
 	}

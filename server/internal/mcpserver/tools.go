@@ -173,8 +173,10 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 				report(ctx, c, start, outcomeRefused, nil)
 				return nil, zero, err
 			}
+			// The detail (a database error, an internal host) stays in the
+			// log line and Sentry; the client gets the trace id to quote.
 			report(ctx, c, start, outcomeFailed, err)
-			return nil, zero, fmt.Errorf("%w (trace %s)", err, obs.TraceID(ctx))
+			return nil, zero, fmt.Errorf("%s failed; Capy's logs hold the detail (trace %s)", c.tool, obs.TraceID(ctx))
 		}
 		return func(s *mcp.Server) { mcp.AddTool(s, tool, run) }
 	}
@@ -190,14 +192,17 @@ const (
 
 // report is a call's telemetry (§7, openwiki/observability-metering.md): one
 // structured mcp_tool_call line with the tool, the client, the latency and
-// the outcome, carrying the trace id like every log line, and a Sentry event
-// for a failure; a route's own 5xx keeps the event the app already captured.
+// the outcome, carrying the trace id like every log line, and for a failure
+// its error and a Sentry event; a route's own 5xx keeps the event the app
+// already captured.
 func report(ctx context.Context, c *call, start time.Time, outcome string, err error) {
-	obs.Log(ctx).Info("mcp_tool_call", "tool", c.tool, "client", c.clientID,
-		"latency_ms", time.Since(start).Milliseconds(), "outcome", outcome)
-	if err != nil {
-		obs.CaptureErr(ctx, err, map[string]string{"surface": store.SurfaceMCP, "tool": c.tool})
+	attrs := []any{"tool", c.tool, "client", c.clientID, "latency_ms", time.Since(start).Milliseconds(), "outcome", outcome}
+	if err == nil {
+		obs.Log(ctx).Info("mcp_tool_call", attrs...)
+		return
 	}
+	obs.Log(ctx).Error("mcp_tool_call", append(attrs, "error", err)...)
+	obs.CaptureErr(ctx, err, map[string]string{"surface": store.SurfaceMCP, "tool": c.tool})
 }
 
 // rateLimited is a limited call's result (§7): an isError result whose text is

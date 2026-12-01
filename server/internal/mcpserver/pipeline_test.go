@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -121,6 +122,26 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	}
 	if got := st.reads[len(st.reads)-1]; got != (loggedRead{"view_pages", store.MCPRead{WorkspaceID: "ws_1", ItemID: "f_1"}}) {
 		t.Fatalf("read log %+v", st.reads)
+	}
+}
+
+// Review finding 8: a failed call tells the client only that it failed, with
+// the trace id; a transport error naming the internal host and a database
+// error from the read log stay in the logs and Sentry.
+func TestFailuresKeepTheirDetailInside(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	pipe := &fakePipeline{err: errors.New(`Post "http://retrieval:8001/tools/call": dial tcp 172.18.0.5:8001: connect: connection refused`)}
+	session := pipelineSession(t, st, pipe)
+	res := callTool(t, session, "fetch", map[string]any{"id": "m_1"})
+	if text := resultText(res); !res.IsError || !strings.HasPrefix(text, "fetch failed; Capy's logs hold the detail (trace ") ||
+		strings.Contains(text, "retrieval") {
+		t.Fatalf("transport failure = %q", text)
+	}
+	st.readsErr = errors.New(`ERROR: relation "mcp_read_log" does not exist (SQLSTATE 42P01)`)
+	res = callTool(t, session, "list_workspaces", nil)
+	if text := resultText(res); !res.IsError || !strings.HasPrefix(text, "list_workspaces failed; Capy's logs hold the detail") ||
+		strings.Contains(text, "SQLSTATE") {
+		t.Fatalf("read log failure = %q", text)
 	}
 }
 

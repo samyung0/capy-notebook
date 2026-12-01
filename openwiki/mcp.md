@@ -289,8 +289,11 @@ the start of its JSON with `cut: true`. A result still over the budget is
 refused naming the argument that asks for less (`limit`, `question_ids`)
 where the tool takes one. A refusal (bad arguments, or a
 route's 4xx, where 404 and 403 read "not found or not allowed") and a
-failure (a 5xx, carrying the trace id) are `isError` results with text only,
-since the SDK sets no structured content on them.
+failure are `isError` results with text only, since the SDK sets no
+structured content on them. A failure (a route's 5xx, a database error, the
+retrieval service unreachable, the read log not written) reads only
+`<tool> failed; Capy's logs hold the detail (trace <id>)`: its detail, which
+can name an internal host or a SQL state, stays in the log line and Sentry.
 
 ## Download links
 
@@ -353,11 +356,13 @@ item. Phase 2's write receipts join the same list as `kind` `write`
 Every call logs one structured line, `mcp_tool_call`, with the tool, the
 client id, `latency_ms` and the outcome (`succeeded`, `refused`,
 `rate_limited` or `failed`), carrying the trace id and user like every log
-line. A failure is captured to Sentry with `surface=mcp` and the tool; a
-route's own 5xx keeps the event the app already captured for it. The plan
-names a PostHog event, but the backend has no PostHog SDK
-(`observability-metering.md` §4), so the line stands in until that is
-decided. `usage_events.surface` `mcp` is the MCP search's query embedding.
+line; a failure's line is at error level with its error. A failure is
+captured to Sentry with `surface=mcp` and the tool; a route's own 5xx keeps
+the event the app already captured for it. There is no PostHog event:
+`observability-metering.md` §4 keeps product analytics in the browser and
+rules out a server-side copy, so the log line and Sentry are the telemetry
+(todo-mcp.md §7). `usage_events.surface` `mcp` is the MCP search's query
+embedding.
 
 ## Configuration
 
