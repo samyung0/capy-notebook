@@ -13,6 +13,9 @@ test('editors edit a set together and a viewer reads it as it changes', async ({
   seed,
   viewerPage,
 }) => {
+  // The set saves only after the server's 30 s projection idle, which leaves
+  // the default minute too tight (49–58 s in CI, 2026-11-29 and 11-30).
+  test.setTimeout(120_000);
   const workspaceId = seed.privateWorkspace.id;
   const created = await ownerApi.post('/api/flashcards', {
     data: { name: `E2E Live Set ${randomUUID()}`, workspaceId },
