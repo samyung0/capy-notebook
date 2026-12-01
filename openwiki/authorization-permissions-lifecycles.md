@@ -1991,12 +1991,13 @@ origin (`OPS_ORIGIN`), and refuses to start with Clerk on outside development
 without it. Clerk's new-device check stays off, so sign-in has no device-trust
 step.
 
-The session path also refuses any token that is not session-shaped: one
-without `sid`, or carrying `aud`, `scope`, `scp` or `client_id`
-(todo-mcp.md §2), since clerk-sdk-go checks no audience and Clerk signs its
-OAuth access tokens for outside agents with the same instance key. Those
-tokens are taken only at `/mcp` on the MCP hosts (`openwiki/mcp.md`), which
-admits existing accounts only and provisions nothing.
+The session path, and the Ops API's Clerk check with it, also refuses any
+token that is not session-shaped: one without `sid`, or carrying `aud`,
+`scope`, `scp` or `client_id` (todo-mcp.md §2; `auth.SessionToken`), since
+clerk-sdk-go checks no audience and Clerk signs its OAuth access tokens for
+outside agents with the same instance key. Those tokens are taken only at
+`/mcp` on the MCP hosts (`openwiki/mcp.md`), which admits existing accounts
+only and provisions nothing.
 
 Every Clerk-authenticated request reads the account once
 (`ClerkSession` in `store/account_state.go`): the lifecycle verdict, whether

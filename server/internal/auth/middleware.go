@@ -154,7 +154,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 	if cfg.SecretKey != "" && !cfg.Disabled {
 		clerkMW = clerkhttp.WithHeaderAuthorization(
 			clerkhttp.AuthorizedPartyMatches(cfg.AuthorizedParties...),
-			clerkhttp.CustomClaimsConstructor(func(context.Context) any { return &oauthMarkers{} }),
+			clerkhttp.CustomClaimsConstructor(SessionMarkers),
 		)
 	}
 
@@ -227,7 +227,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 
 			clerkMW(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				claims, ok := clerk.SessionClaimsFromContext(r.Context())
-				if !ok || claims == nil || claims.Subject == "" || !sessionToken(claims) {
+				if !ok || claims == nil || claims.Subject == "" || !SessionToken(claims) {
 					writeUnauthorized(w)
 					return
 				}
@@ -252,9 +252,15 @@ type oauthMarkers struct {
 	ClientID json.RawMessage `json:"client_id"`
 }
 
-// sessionToken admits only a session token: it names its session (sid) and
-// carries no OAuth marker.
-func sessionToken(claims *clerk.SessionClaims) bool {
+// SessionMarkers is the custom claims constructor every Clerk session check
+// passes to clerk-sdk-go (the gateway's and the Ops API's), so SessionToken
+// can see the OAuth markers.
+func SessionMarkers(context.Context) any { return &oauthMarkers{} }
+
+// SessionToken admits only a session token: it names its session (sid) and
+// carries no OAuth marker. The claims must come from a check that passed
+// SessionMarkers. A token without azp stays accepted (Epo 2026-10-21).
+func SessionToken(claims *clerk.SessionClaims) bool {
 	markers, ok := claims.Custom.(*oauthMarkers)
 	return ok && claims.SessionID != "" && len(markers.Audience) == 0 && len(markers.Scope) == 0 &&
 		len(markers.Scopes) == 0 && len(markers.ClientID) == 0

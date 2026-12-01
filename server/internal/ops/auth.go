@@ -9,6 +9,7 @@ import (
 	clerk "github.com/clerk/clerk-sdk-go/v2"
 	clerkjwt "github.com/clerk/clerk-sdk-go/v2/jwt"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -29,6 +30,8 @@ type OperatorDirectory interface {
 // clerkVerifier accepts a session token minted by the Ops page itself: its
 // azp is origin, or absent (Backend API), as the gateway allows (Epo
 // 2026-10-21). An empty origin, allowed only in development, checks no azp.
+// The token must be session-shaped, as on the gateway: an OAuth access token
+// the same Clerk instance signs for an MCP client is refused (todo-mcp.md §2).
 type clerkVerifier struct{ origin string }
 
 func NewClerkVerifier(secretKey, origin string) (ClerkVerifier, error) {
@@ -42,7 +45,8 @@ func NewClerkVerifier(secretKey, origin string) (ClerkVerifier, error) {
 
 func (v clerkVerifier) Verify(ctx context.Context, token string) (string, error) {
 	claims, err := clerkjwt.Verify(ctx, &clerkjwt.VerifyParams{
-		Token: token,
+		Token:                   token,
+		CustomClaimsConstructor: auth.SessionMarkers,
 		AuthorizedPartyHandler: func(azp string) bool {
 			return azp == "" || v.origin == "" || azp == v.origin
 		},
@@ -52,6 +56,9 @@ func (v clerkVerifier) Verify(ctx context.Context, token string) (string, error)
 	}
 	if claims == nil || claims.Subject == "" {
 		return "", errors.New("Clerk token has no subject")
+	}
+	if !auth.SessionToken(claims) {
+		return "", errors.New("Clerk token is not a session token")
 	}
 	return claims.Subject, nil
 }
