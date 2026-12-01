@@ -637,13 +637,19 @@ within the reader's reach as `itemName` is, else null) and `pages`
 
 Workspace settings → Agent activity (`AgentActivityTab`, mock A), the owner's
 tab alone, pages the workspace's activity; Member and App narrow it on the
-server (`userId`, `clientId`), their options taken from the loaded rows (the
-filters route is new; the UI does not read it yet).
-Connected apps → a row's menu → Recent activity (`RecentActivityDialog`) pages
-`listMCPConnectionCalls`. A row reads member, action and item (`CallText`): the
-item's current name, a link for a file or material, or its kind once gone or
-out of reach. Reads are phrased by tool, settled writes by operation, unknown
-writes by tool ("Tried to …") (`labels.ts`).
+server (`userId`, `clientId`), their options from the filters route.
+Connected apps → a row's menu → Recent activity (`RecentActivityDialog`,
+mounted while open) pages `listMCPConnectionCalls` by the app's newest
+connection. Both lists scroll by themselves, so the 30-day line under them
+shows without loading every page. A row reads member, action and item
+(`CallText`): the item's current name, a link for a file or material, or its
+kind once gone or out of reach. Reads are phrased by tool (a page view with
+its pages, "Viewed pages 3–4 of"), settled writes by operation, and writes not
+settled by operation (the tool's name, or `upload`) with or without the item
+they aim at: running ones in progress ("Editing …"), unknown ones as tried
+("Tried to edit …") (`labels.ts`). Recent activity's line under a row names
+the item's kind (a material's own kind) and workspace, or "In progress" /
+"May not have finished".
 
 ## Telemetry
 
