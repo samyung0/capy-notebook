@@ -22,6 +22,7 @@ import {
 import { FormAlert } from '@/components/ui/FormAlert';
 import { Skeleton } from '@/components/ui/feedback';
 import { NumberPopIn } from '@/components/ui/NumberPopIn';
+import { AgentActivityTab } from '@/features/mcp/AgentActivityTab';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
@@ -55,17 +56,22 @@ export function WorkspaceSettingsDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  // The workspace's own tabs are for owner and editor members; Others shows
-  // when it holds a row. Danger holds Delete for the owner and Leave for any
-  // other member (Epo 2026-10-28), never both. Anyone with none of them has
-  // no Workspace settings (hasWorkspaceSettings).
+  // The workspace's own tabs are for owner and editor members, Agent activity
+  // for the owner alone (D21); Others shows when it holds a row. Danger holds
+  // Delete for the owner and Leave for any other member (Epo 2026-10-28),
+  // never both. Anyone with none of them has no Workspace settings
+  // (hasWorkspaceSettings).
   const manage = canManageWorkspaceSettings(workspace);
   const others = workspace.canClone;
   const owner = workspace.capabilities.canManageMembers;
   const member = !!workspace.role && workspace.role !== 'owner';
   const danger = owner || member;
-  const allowed = (value: SettingsTab) =>
-    value === 'others' ? others : value === 'danger' ? danger : manage;
+  const own: Partial<Record<SettingsTab, boolean>> = {
+    'agent-activity': owner,
+    danger,
+    others,
+  };
+  const allowed = (value: SettingsTab) => own[value] ?? manage;
   const first: SettingsTab = manage ? 'general' : others ? 'others' : 'danger';
   const [ownTab, setOwnTab] = useState<SettingsView>(initialTab ?? 'menu');
   const requested = controlledTab ?? ownTab;
@@ -166,6 +172,16 @@ export function WorkspaceSettingsDialog({
           },
         ]
       : []),
+    ...(owner
+      ? [
+          {
+            icon: 'clock' as const,
+            label: m.workspace_tab_agent_activity(),
+            terms: [m.members_col_member(), m.mcp_activity_app()],
+            value: 'agent-activity' as const,
+          },
+        ]
+      : []),
     ...(others
       ? [
           {
@@ -237,6 +253,9 @@ export function WorkspaceSettingsDialog({
             </div>
           )
         ))}
+      {tab === 'agent-activity' && (
+        <AgentActivityTab workspaceId={workspace.id} />
+      )}
       {tab === 'indexing' && (
         <IndexingTab error={statsError} stats={stats} workspace={workspace} />
       )}
