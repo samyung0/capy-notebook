@@ -108,7 +108,7 @@ schedule. Rotating them on a schedule needs two-key support first.
 
 | Key                        | What breaks                                                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `SHARE_LINK_SECRET`        | Every share link already sent (the URL carries an HMAC under it).                                                         |
+| `SHARE_LINK_SECRET`        | Every share link already sent (the URL carries an HMAC under it), and the MCP download links of the last hour (`openwiki/mcp.md`). |
 | `EMAIL_UNSUBSCRIBE_SECRET` | Unsubscribe links in emails already sent.                                                                                 |
 
 ## Rotate everything now when

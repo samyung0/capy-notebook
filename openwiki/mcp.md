@@ -4,8 +4,11 @@ Capy serves a remote MCP endpoint so a user can connect Claude, ChatGPT,
 Claude Code, Cursor and similar clients, which then act as that user with that
 user's permissions. The plan, its decisions (D1–D26) and the phases are in
 `todo-mcp.md`, and the decisions are recorded in `human/mcp.md`; this page
-describes what is built. Status: phase 0 (the
-endpoint, authorization, connections and one tool, `list_workspaces`).
+describes what is built. Status: phase 0 (the endpoint, authorization and
+connections) and phase 1 part 1a (the shared catalog, the seven Go read tools,
+download links, the `mcp` rate classes, the workspace read log and the call
+telemetry). Part 1b (the retrieval service's `/tools/call` and the pipeline
+tools) is next.
 
 The in-app chat agent is separate and unchanged: nothing here changes what it
 is sent (D17).
@@ -19,17 +22,18 @@ The Go gateway serves MCP from `server/internal/mcpserver`, wired in
 client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   mcpserver.Gate: MCP host → MCP handler (/healthz → app router); other hosts → app router (MCP paths 404)
   MCP handler (own chain: trace, access log, recovery, Sentry):
-    POST /mcp: Origin check → signing keys held → bearer token → user:base → account
-               → connection → tool scope → go-sdk (stateless)
+    POST /mcp: Origin check → signing keys held → bearer token → method and tool read
+               → account → connection → user:base → tool scope → mcp class → go-sdk (stateless)
+    GET /dl/{token}: signature and expiry → connection → account → 302 to a fresh presigned URL
     GET /.well-known/oauth-protected-resource[/mcp]: RFC 9728 metadata
   tool → in-process request through the app router as the user
 ```
 
 - **Hosts.** `MCP_HOSTS` lists the MCP host names: `mcp.capynotebook.com` and
   `mcp-uat.capynotebook.com` (D4). A request whose `Host` is one of them
-  reaches only the MCP handler, which serves `/mcp` and the metadata and
-  answers 404 to every other path (`/dl/*` and `/ul/*` arrive in phases 1
-  and 2), except `/healthz`, which the app answers on every host. Every other
+  reaches only the MCP handler, which serves `/mcp`, the download links
+  (`/dl/*`) and the metadata and answers 404 to every other path (`/ul/*`
+  arrives in phase 2), except `/healthz`, which the app answers on every host. Every other
   host answers 404 to `/mcp`, `/mcp/*`, `/dl/*`, `/ul/*` and `/.well-known/*`
   (the decoded path, so `/%6Dcp` too). Only `Host` routes; `X-Forwarded-Host`
   is ignored. The gate reads `Host` because the gateway otherwise
@@ -41,12 +45,14 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   per-address bucket that every Claude.ai user would share. After the token
   check each MCP message (any method, `initialize` and `tools/list`
   included) takes one request from the user's general allowance, `user:base`,
-  which the app shares (300 a minute, §7; `ratelimit.Limiter.TakeBase`).
-  Over it the answer is HTTP 429 `rate_limited` with `Retry-After`; while
-  Redis cannot count, the message passes, as the app's base bucket does. A
-  tool's in-process requests carry `ratelimit.WithBaseTaken`, so they take
-  only their route's class buckets and one call is charged once. The `mcp`
-  class buckets (D11) and their `isError` refusals come in phase 1.
+  which the app shares (300 a minute, §7; `ratelimit.Limiter.TakeBase`),
+  after the account and connection checks, so a revoked client's refused
+  calls spend none of it. Over it a `tools/call` gets a `rate_limited` tool
+  result (Rate classes, below) and any other message HTTP 429 `rate_limited`
+  with `Retry-After`; while Redis cannot count, the message passes, as the
+  app's base bucket does. A tool's in-process requests carry
+  `ratelimit.WithBaseTaken`, so they take only their route's class buckets
+  and one call is charged once.
 - **Transport.** The official Go SDK (`github.com/modelcontextprotocol/go-sdk`
   v1.9.0) in stateless Streamable HTTP, which negotiates spec 2026-07-28 with
   clients that speak it and older revisions with the rest. `GET` and `DELETE`
@@ -89,9 +95,10 @@ consent or refresh code.
    and `capy:read` or `capy:write` in `scope` (space-separated) or `scp`
    (array). Anything else is 401 `invalid_token`. A session token fails on
    `typ` and `aud`, and a UAT token fails production's `aud` and `iss`.
-5. `tools/list` follows the granted scopes: `list_workspaces` needs
-   `capy:read` (`toolScopes` in `tools.go` names each tool's scopes). A
-   `tools/call` of a known tool the token lacks scope for answers 403 with
+5. `tools/list` follows the granted scopes: a read-only tool needs
+   `capy:read` and any other `capy:write` (D5; `tools.catalog` derives them
+   from the catalog's annotations, and one go-sdk server per scope set holds
+   the tools that set may list). A `tools/call` of a known tool the token lacks scope for answers 403 with
    `WWW-Authenticate: Bearer error="insufficient_scope", scope="<every scope
    it needs>", resource_metadata="…"` (§2), so the client can ask its user
    for more; an unknown tool is the SDK's JSON-RPC error.
@@ -150,16 +157,115 @@ https URL, else `dcr`), the scopes of its latest call, `created_at`,
   Connected apps comes later from mocks.
 - Account purge deletes the rows.
 
+## Catalog
+
+The MCP tools live in the same catalog as the chat agent's tools
+(`server/internal/agenttools`, D2, D15), contract version 50.
+
+- A chat definition offered on MCP names the scope `mcp` and carries an `mcp`
+  block (`MCPTool`): its MCP name, description and input schema where the
+  chat's do not fit, its title and hints, `heavy` for the heavy rate class
+  and `pipeline` for a tool the retrieval service runs. `list_sources` is
+  `list_files` on MCP and `list_workspaces` keeps its name; both carry
+  their own MCP description and schema. A tool with no chat counterpart is an
+  MCP-only definition (`mcpOnlyDefinitions`, scope `mcp` alone).
+- `agenttools.MCPTools()` resolves every `mcp`-scoped definition into the
+  list `/mcp` serves. `mcpserver` binds each to its Go handler by MCP name
+  and refuses to start when a tool has no handler, so a catalog entry cannot
+  go unserved.
+- `agent_tools.json` (what the retrieval service loads) carries the chat's
+  definitions, now with `mcp` in `scopes` and the `mcp` block on the two
+  shared tools, plus any MCP-only definition marked `pipeline`; Go-only
+  tools stay out. The chat agent filters by its own scopes and never reads
+  the block, so what it is sent is unchanged byte for byte (D17,
+  `test_what_the_chat_agent_is_sent_is_unchanged`).
+- MCP descriptions are plain first drafts, to be tuned by blind tests (D15).
+
 ## Tools
 
-| Tool | Scope | Reads | Result |
-|---|---|---|---|
-| `list_workspaces` | `capy:read` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}` and `…/topics` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags) and, with `workspace_id`, `topics` |
+All seven are reads (`capy:read`, read class): read-only, not destructive,
+idempotent, `openWorldHint: false`. Each runs the app's own routes as the
+caller.
 
-Results carry `structuredContent` and the same JSON as text. Annotations are
-set explicitly on every tool (`title`, `readOnlyHint`, `destructiveHint`,
-`idempotentHint`, `openWorldHint: false`), since the spec's defaults are
-destructive and open-world.
+| Tool | Routes | Result |
+|---|---|---|
+| `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags); with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
+| `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
+| `download_file` | `GET /api/files/{id}` and `…/links` | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
+| `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics; a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
+| `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
+| `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
+| `get_account` | `GET /api/me`, `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end), this period's credits by surface, and the usage events, paged |
+
+**Results** carry `structuredContent`, checked against an output schema the
+SDK infers from the tool's Go output type, and the same JSON as text. A
+result is held under 48,000 bytes of JSON, about 16,000 tokens (D6): lists
+page with `next_cursor`, either the route's own cursor or, where a route
+returns everything, an offset cursor the tool makes (`pageRows`); a result
+still over it is refused, asking for less. A refusal (bad arguments, or a
+route's 4xx, where 404 and 403 read "not found or not allowed") and a
+failure (a 5xx, carrying the trace id) are `isError` results with text only,
+since the SDK sets no structured content on them.
+
+## Download links
+
+`download_file` returns `https://<MCP host>/dl/{file}.{connection}.{expiry}.{mac}`:
+an HMAC-SHA256 under `SHARE_LINK_SECRET` (the share links' secret, prefix
+`mcp-dl:v1:`) over the file id, the connection id and a Unix expiry an hour
+out. No table holds the links. Each `GET` (or `HEAD`) checks, in order: the
+signature (404), the expiry (410 `link_expired`), the connection
+(`store.MCPConnectionUser`: unknown 404, revoked or lapsed 403), the account
+(suspended, deleted or deletion-pending 403), then serves
+`GET /api/files/{id}/links` as the connection's user, which checks read
+access as the app does, and answers 302 to the fresh presigned URL with
+`Cache-Control: no-store` and `Referrer-Policy: no-referrer`. A route refusal
+keeps its status (`download_refused`). So revoking the connection, leaving
+the workspace or a file hidden from a viewer stops a link minted before. Each
+fetch is one request of the user's general allowance. The access log hashes
+the token segment (`obs.LogPath`).
+
+## Rate classes
+
+On top of the general allowance each `tools/call` takes its tool's `mcp`
+class bucket per user (§7, D11; `ratelimit.Limiter.TakeMCP`, keys
+`mcp-<class>:user:<id>`): read 600 an hour (burst 60), write 300 an hour
+(burst 30), heavy 60 an hour (burst 10). A read-only tool is a read, any
+other a write, and the catalog's `heavy` makes it heavy. A call over its
+class, or over the general allowance, gets an `isError` result whose text is
+`{"code":"rate_limited","retry_after_seconds":N}`; a call the general
+allowance refused takes nothing from its class. While Redis cannot count the
+class, the call is refused with HTTP 503 `rate_limit_unavailable` and
+`Retry-After`. Nothing retries on the server.
+
+## Read log
+
+`mcp_read_log` (migration 0203, D21) holds one row per workspace a call read:
+workspace, user, connection, tool, the item it named (the downloaded file,
+the opened chat; empty for a listing) and the time. A tool records what its
+result returns (`call.touch`) and the rows are written before the result
+goes back; a workspace deleted since takes no row. The bank and account-level
+reads sit in no workspace and log nothing. Rows go after 30 days
+(`store.PruneMCPReadLog`, in the gateway's minute sweep), and with their
+workspace, user or connection.
+
+`GET /api/workspaces/{id}/mcp-calls` (`listWorkspaceMCPCalls`) pages the log
+newest first (limit 1–100, default 50, keyset cursor) for the workspace's
+owner alone; anyone else gets 404. Each row has `kind` `read`, the time, the
+user and name, the connection and its client id and name, the tool and the
+item. Phase 2's write receipts join the same list as `kind` `write`
+(`store.ListMCPWorkspaceCalls` names the seam). No page shows it yet.
+
+## Telemetry
+
+Every call logs one structured line, `mcp_tool_call`, with the tool, the
+client id, `latency_ms` and the outcome (`succeeded`, `refused`,
+`rate_limited` or `failed`), carrying the trace id and user like every log
+line. A failure is captured to Sentry with `surface=mcp` and the tool; a
+route's own 5xx keeps the event the app already captured for it. The plan
+names a PostHog event, but the backend has no PostHog SDK
+(`observability-metering.md` §4), so the line stands in until that is
+decided. `usage_events.surface` gains `mcp` for the MCP search's query
+embedding (part 1b).
 
 ## Configuration
 
@@ -169,6 +275,9 @@ destructive and open-world.
 | `MCP_RESOURCE_URL` | `https://mcp-uat.capynotebook.com/mcp` | The URL users give their client; the metadata's `resource` and every token's `aud`. Must be on one of `MCP_HOSTS` with path `/mcp` |
 | `MCP_CLERK_ISSUER` | `https://clerk.uat.capynotebook.com` | The Clerk Frontend API origin; the metadata's authorization server and every token's `iss` |
 
+Download links are signed with `SHARE_LINK_SECRET`, which the gateway already
+requires; no new variable.
+
 All three or none (none serves no MCP host); the gateway refuses to start
 otherwise, and with MCP on it needs `CLERK_SECRET_KEY`. They are `app`
 variables in `deploy/env-manifest.json`. Manual setup (Clerk, DNS, tunnel,
@@ -176,12 +285,18 @@ edge rule, Claude's egress) is in `deployment-runbook.md` §2.5.
 
 ## Tests
 
+`server/internal/agenttools/mcp_test.go` (the catalog),
 `server/internal/mcpserver/mcpserver_test.go` (token negatives, admission,
 metadata, host gate, key read failures, `insufficient_scope`, `Config.Validate`,
-protocol through an in-process go-sdk client),
+protocol through an in-process go-sdk client, input structs against their
+schemas, link signatures, the `/dl` route with fakes),
 `server/internal/httpapi/mcp_test.go` (the same through the full gateway with
 Postgres and Redis, connection routes, the anonymous bucket, one charge per
-message), `server/internal/store/mcp_connections_test.go`,
+message), `server/internal/httpapi/mcp_tools_test.go` (each tool through the
+real routes, the read log and its owner-only route, download links after
+access is lost, the authorization matrix, the rate classes),
+`server/internal/store/mcp_connections_test.go`,
+`server/internal/store/mcp_read_log_test.go`,
 `server/internal/auth/oauth_refusal_test.go` and
 `server/internal/ops/clerk_azp_test.go`. What the in-app chat agent is sent is
 pinned by `pipeline/tests/test_chat_profiles.py` (D17). Rows in
