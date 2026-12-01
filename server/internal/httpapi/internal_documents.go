@@ -533,13 +533,16 @@ func (a *api) failDocument(w http.ResponseWriter, err error) {
 }
 
 type internalDocumentsEditReq struct {
-	WorkspaceID        string                 `json:"workspaceId"`
-	UserID             string                 `json:"userId"`
-	Scope              string                 `json:"scope"`
-	AssistantMessageID string                 `json:"assistantMessageId"`
-	ToolCallID         string                 `json:"toolCallId"`
-	Target             agenttools.ResourceRef `json:"target"`
-	Commands           []json.RawMessage      `json:"commands"`
+	WorkspaceID        string `json:"workspaceId"`
+	UserID             string `json:"userId"`
+	Scope              string `json:"scope"`
+	AssistantMessageID string `json:"assistantMessageId"`
+	ToolCallID         string `json:"toolCallId"`
+	// MCP names an MCP call in place of the chat turn's two ids
+	// (internal_actor.go).
+	MCP      *mcpCaller             `json:"mcp"`
+	Target   agenttools.ResourceRef `json:"target"`
+	Commands []json.RawMessage      `json:"commands"`
 	// Provenance is what this edit was written from, resolved by the retrieval
 	// service from the excerpt ids the model named. It is appended to the
 	// material's stored record; absent for a workspace edit.
@@ -622,19 +625,18 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 		!account && !a.internalDocumentsActor(w, r, req.UserID, req.WorkspaceID, true) {
 		return
 	}
-	if req.AssistantMessageID == "" || req.ToolCallID == "" || len(req.Commands) == 0 {
+	if !writeActorGiven(req.AssistantMessageID, req.ToolCallID, req.MCP) || len(req.Commands) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_input", "message": "assistantMessageId, toolCallId and commands are required"})
 		return
 	}
 	ctx := r.Context()
-	convUser, convWS, convID, err := a.s.AssistantMessageContext(ctx, req.AssistantMessageID)
-	if err != nil || convUser != req.UserID || convWS != req.WorkspaceID {
-		// An account call's conversation is the actor's account one (""), as
-		// its request names no workspace.
-		a.fail(w, store.ErrNotFound)
+	// An account call's conversation is the actor's account one (""), as its
+	// request names no workspace.
+	actor, ok := a.bindWriteActor(w, r, req.UserID, req.WorkspaceID, req.AssistantMessageID, req.ToolCallID, req.MCP)
+	if !ok {
 		return
 	}
-	opID := store.ChatOperationID(req.AssistantMessageID, req.ToolCallID)
+	opID := actor.operationID()
 	unlock, err := a.operations.lock(ctx, opID)
 	if err != nil {
 		a.fail(w, err)
@@ -708,7 +710,7 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 			return
 		}
 		var drafts []store.EmbeddedDraft
-		figures := newAgentFigures(req.AssistantMessageID, req.ToolCallID, req.Figures)
+		figures := newAgentFigures(actor.messageID, actor.callID, req.Figures)
 		commands := req.Commands
 		if mt.Kind == "quiz" {
 			if commands, err = figures.resolveQuizCommands(commands); err != nil {
@@ -718,7 +720,7 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 		}
 		written, markdownCommands := 0, 0
 		normalized, err = normalizeMaterialCommands(string(mt.Kind), commands, func(i int, markdown string) ([]any, error) {
-			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, req, i, markdown, figures)
+			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, actor, i, markdown, figures)
 			drafts = append(drafts, fences...)
 			written += len(blocks)
 			markdownCommands++
@@ -830,7 +832,7 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 	// Uncancelled: an attempt the retrieval service gave up on still finishes
 	// under the operation's lock, so its retry replays the receipt.
 	receipt, err := a.s.EditDocument(context.WithoutCancel(ctx), req.UserID, store.DocumentTarget{Kind: req.Target.Kind, ID: req.Target.ID}, normalized, provenance, store.DocumentOperation{
-		ID: opID, RequestHash: hash, ToolVersion: 1, ConversationID: convID, MessageID: req.AssistantMessageID, CallID: req.ToolCallID,
+		ID: opID, RequestHash: hash, ToolVersion: 1, ConversationID: actor.conversationID, MessageID: actor.messageID, CallID: actor.callID,
 	})
 	// Only the authority's refusal is final; a lost answer may have committed.
 	var editRefusal *store.EditRefusal
@@ -876,14 +878,14 @@ func (a *api) checkFooterLicence(ctx context.Context, mt store.Material, merged,
 // with ids derived from the tool call and command, so a retried edit finds
 // their rows instead of creating them again; the caller creates the rows
 // before the reference blocks are inserted, the order the editor uses.
-func (a *api) noteBlocksFromMarkdown(ctx context.Context, req internalDocumentsEditReq, command int, markdown string, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
+func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, command int, markdown string, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
 	converted, err := a.s.ConvertAgentMarkdown(ctx, markdown)
 	if err != nil {
 		return nil, nil, err
 	}
 	ids := make([]string, len(converted.Embedded))
 	for i := range ids {
-		ids[i] = store.ChatMaterialID(req.AssistantMessageID, fmt.Sprintf("%s/%d/embedded/%d", req.ToolCallID, command, i))
+		ids[i] = store.ChatMaterialID(actor.messageID, fmt.Sprintf("%s/%d/embedded/%d", actor.callID, command, i))
 	}
 	content, err := materialdoc.ResolvePendingRefs(string(converted.Document), ids)
 	if err != nil {
