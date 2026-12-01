@@ -5,6 +5,7 @@ import { filesQuery } from '@/api/hooks';
 import { isMissing } from '@/api/queryClient';
 import type { SourceFile } from '@/api/types';
 import { userToast } from '@/components/ui/userToast';
+import { INGEST_POLL_MS, watchIngest } from '@/features/workspace/ingestPoll';
 import {
   type SourceTransfer,
   useSourceTransfers,
@@ -121,7 +122,12 @@ export function useQuizWaitStates(): QuizWaitState[] {
   const lists = useQueries({
     queries: workspaces.map((workspaceId) => ({
       ...filesQuery(workspaceId),
-      refetchInterval: 4000,
+      // A stored list may not hold the files yet; after this read, their ends
+      // come from the stream and the ingest poll. A failed read says nothing
+      // about them, so it is read again at the poll's pace.
+      refetchInterval: ({ state }: { state: { error: Error | null } }) =>
+        state.error && !isMissing(state.error) ? INGEST_POLL_MS : false,
+      refetchOnMount: 'always' as const,
       // The panel sits over every page: a list it can't read mustn't take it down.
       throwOnError: false,
     })),
@@ -164,6 +170,28 @@ export function useQuizWaitStates(): QuizWaitState[] {
       wait,
     };
   });
+  // Files still reading are asked after with every other ingesting file, even
+  // after a reload lost their upload rows.
+  const reading = states
+    .flatMap(({ wait }) =>
+      [...wait.paper, ...wait.answers].flatMap((row) => {
+        const fileId =
+          row.fileId ?? transfers.find((item) => item.key === row.key)?.fileId;
+        const list = lists[workspaces.indexOf(wait.workspaceId)];
+        return fileId &&
+          waitingFileState({ fileId }, undefined, list?.data) === 'reading'
+          ? [fileId]
+          : [];
+      })
+    )
+    .join(',');
+  useEffect(() => {
+    if (!reading) return;
+    const unwatches = reading.split(',').map((id) => watchIngest(id));
+    return () => {
+      for (const unwatch of unwatches) unwatch();
+    };
+  }, [reading]);
   // An id learned now outlives the page, whose upload rows a reload loses.
   useEffect(() => {
     let changed = false;

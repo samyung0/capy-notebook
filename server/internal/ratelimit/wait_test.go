@@ -72,7 +72,7 @@ func TestChatSendWaitsForAShortLimit(t *testing.T) {
 	rdb := testRedis(t, "user:base:user:u_wait_chat", "ai:user:u_wait_chat", "ai-burst:user:u_wait_chat")
 	clock := newFakeClock()
 	cfg := waitConfig(clock, 8*time.Second)
-	cfg.Authenticated = Rule{Limit: 300, Window: time.Minute}
+	cfg.Authenticated = Rule{Limit: 180, Window: time.Minute}
 	var waited bool
 	handler := chatHandler(New(rdb, cfg), "u_wait_chat", &waited)
 	const path = "/api/workspaces/ws_1/chat/stream"
@@ -94,7 +94,7 @@ func TestChatSendOverTheWaitIsRefusedAtOnce(t *testing.T) {
 	rdb := testRedis(t, "user:base:user:u_wait_long", "ai:user:u_wait_long", "ai-burst:user:u_wait_long")
 	clock := newFakeClock()
 	cfg := waitConfig(clock, 20*time.Second)
-	cfg.Authenticated = Rule{Limit: 300, Window: time.Minute}
+	cfg.Authenticated = Rule{Limit: 180, Window: time.Minute}
 	var waited bool
 	handler := chatHandler(New(rdb, cfg), "u_wait_long", &waited)
 	const path = "/api/workspaces/ws_1/chat/stream"
@@ -161,7 +161,7 @@ func TestOtherLimitedRoutesAreRefusedAtOnce(t *testing.T) {
 	if rec := serve(handler, http.MethodGet, "/api/workspaces", nil); rec.Code != http.StatusTooManyRequests || clock.Slept() != 0 {
 		t.Fatalf("base route: status %d slept %v, want 429 at once", rec.Code, clock.Slept())
 	}
-	cfg.Authenticated = Rule{Limit: 300, Window: time.Minute}
+	cfg.Authenticated = Rule{Limit: 180, Window: time.Minute}
 	handler = passthrough(New(rdb, cfg), "u_wait_none")
 	serve(handler, http.MethodPost, "/api/workspaces/ws_1/generate", nil)
 	if rec := serve(handler, http.MethodPost, "/api/workspaces/ws_1/generate", nil); rec.Code != http.StatusTooManyRequests || clock.Slept() != 0 {

@@ -97,6 +97,7 @@ export const updateEventBodyTitleMax = 60;
 export const exploreWorkspacesResponseItemsItemCoverLineMax = 40;
 export const exploreWorkspacesResponseItemsItemCoverSeedMax = 16;
 export const exploreWorkspacesResponseItemsItemTagsItemValueMax = 35;
+export const listOwnedFilesQueryIdMax = 100;
 export const listOwnedFilesQueryQMax = 120;
 export const listOwnedFilesQueryLimitDefault = 40;
 export const listOwnedFilesQueryLimitMax = 100;

@@ -1,4 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { holdListRefetches } from '@/api/queryClient';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
 
@@ -105,16 +107,20 @@ export function useFileSelection<T>(
     }
   }
 
+  const qc = useQueryClient();
   const run = useCallback(
     async (targets: T[], mutate: (item: T) => Promise<unknown>) => {
       if (locked.current || targets.length === 0) return;
       markBusy(true);
       try {
-        for (const item of targets) {
-          await mutate(item);
-          const done = latest.current.keyOf(item);
-          setKeys((current) => current.filter((key) => key !== done));
-        }
+        // One request per item; the lists are read once, after the run.
+        await holdListRefetches(qc, async () => {
+          for (const item of targets) {
+            await mutate(item);
+            const done = latest.current.keyOf(item);
+            setKeys((current) => current.filter((key) => key !== done));
+          }
+        });
       } catch {
         // Global mutation errors explain the failure. Keep unfinished items
         // selected for a user-initiated retry; never retry a batch.
@@ -122,7 +128,7 @@ export function useFileSelection<T>(
         markBusy(false);
       }
     },
-    [markBusy]
+    [markBusy, qc]
   );
 
   const active = selected.length > 0;

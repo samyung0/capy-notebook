@@ -610,7 +610,12 @@ An uploading image is a skeleton (`MediaPlaceholderElement`), from the first
 render of a dropped or pasted file and while a pasted URL is read, and the
 image takes its place when the asset id returns; a media node is the same
 skeleton while its asset resolves (`MediaAssetView`), so nothing flashes in
-between (Epo, 2026-10-10). An upload superseded by a newer one of the same
+between (Epo, 2026-10-10). Slate mounts every block, so a node resolves its
+link only as its block nears the note's scroll area (`useNearScreen` with that
+area as its root, as embeds join their rooms; a link the tab holds shows at
+once), and views of one asset asking
+together share one `resolve` request (`resolvedAssetLinks.ts`, Epo
+2026-12-01: a note with 150 images sent 150 at open). An upload superseded by a newer one of the same
 block (its effect run again) leaves the block's state to that one. A refused
 upload leaves the empty placeholder (pick again, or delete it) with the
 storage notice or the error under it; an audio placeholder keeps the name,

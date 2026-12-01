@@ -13,7 +13,9 @@ import {
 } from 'react';
 import { Skeleton } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
+import { useNearScreen } from '@/features/collaboration/useNearScreen';
 import { onChildrenReady } from '@/features/notes/childrenReady';
+import { useEditorScrollArea } from '@/features/notes/editorScrollArea';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { mediaWidth } from './document';
@@ -98,7 +100,9 @@ const assetReady = (asset: Awaited<ReturnType<typeof assetLink>>) =>
     url: asset.url,
   }) as const;
 
-export function useResolvedAsset(assetId: string | undefined) {
+/** The asset's link. `wanted` false holds the resolve back (a held link still
+ * shows): a note mounts every block, so its images ask as they near the screen. */
+export function useResolvedAsset(assetId: string | undefined, wanted = true) {
   const [state, setState] = useState<AssetState>(() => {
     const held = assetId && heldAssetLink(assetId);
     return held ? assetReady(held) : { status: 'loading' };
@@ -124,6 +128,7 @@ export function useResolvedAsset(assetId: string | undefined) {
     const again = generation > 0;
     const held = again ? undefined : heldAssetLink(assetId);
     setState(held ? assetReady(held) : { status: 'loading' });
+    if (!(held || wanted)) return;
     const askedOffline = !navigator.onLine;
     void assetLink(assetId, controller.signal, again)
       .then((asset) => setState(assetReady(asset)))
@@ -138,7 +143,7 @@ export function useResolvedAsset(assetId: string | undefined) {
         }
       });
     return () => controller.abort();
-  }, [assetId, generation, override, removed]);
+  }, [assetId, generation, override, removed, wanted]);
 
   const reload = useCallback(() => setGeneration((value) => value + 1), []);
   // An image its link can't load asks once for another, then shows as failed, and
@@ -238,7 +243,15 @@ export function MediaAssetView({
   ownerId?: string;
   toolbar?: ReactNode;
 }) {
-  const [asset, reload, onImageError] = useResolvedAsset(element.assetId);
+  // Resolved as it nears the screen, as embeds join their rooms; in a note,
+  // as it nears the note's own scroll area.
+  const box = useRef<HTMLElement>(null);
+  const scrollArea = useEditorScrollArea();
+  const { entered, near } = useNearScreen(box, { root: scrollArea });
+  const [asset, reload, onImageError] = useResolvedAsset(
+    element.assetId,
+    near || entered > 0
+  );
   const { assetId } = element;
   useEffect(() => {
     if (!(ownerId && assetId)) return;
@@ -270,7 +283,7 @@ export function MediaAssetView({
     reload();
   };
   return (
-    <figure className="group relative m-0" contentEditable={false}>
+    <figure className="group relative m-0" contentEditable={false} ref={box}>
       {(asset.status === 'loading' || waiting) && (
         <Skeleton className="h-24 w-full rounded-card" />
       )}

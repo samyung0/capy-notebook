@@ -1,5 +1,7 @@
 import {
+  type InvalidateQueryFilters,
   MutationCache,
+  matchQuery,
   type Query,
   QueryCache,
   QueryClient,
@@ -99,6 +101,50 @@ function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < 2;
 }
 
+/** Bulk runs going: see holdListRefetches. */
+let bulkRuns = 0;
+/** What a bulk run's items invalidated, read once at its end. */
+let held: InvalidateQueryFilters[] = [];
+
+/** Invalidates what a write a bulk run may repeat (a selection's delete or
+ * restore) changed: refetched now where shown, or during a run only marked
+ * stale and read once at its end. */
+export function invalidateItems(
+  qc: QueryClient,
+  filters: InvalidateQueryFilters
+) {
+  if (bulkRuns === 0)
+    return qc.invalidateQueries({ ...filters, refetchType: 'active' });
+  held.push(filters);
+  return qc.invalidateQueries({ ...filters, refetchType: 'none' });
+}
+
+/** Runs a selection's items one after another (useFileSelection.run) with
+ * their lists' refetches held: each item's mutation only marks what it changed
+ * stale, and what is shown is read once at the end (or at the first failure),
+ * not per item (Epo 2026-12-01). The end reads what the items invalidated,
+ * though a stream patch has since written the list. */
+export async function holdListRefetches(
+  qc: QueryClient,
+  run: () => Promise<void>
+) {
+  bulkRuns += 1;
+  try {
+    await run();
+  } finally {
+    bulkRuns -= 1;
+    const filters = held;
+    if (bulkRuns === 0 && filters.length > 0) {
+      held = [];
+      void qc.invalidateQueries({
+        predicate: (query) =>
+          filters.some((filter) => matchQuery(filter, query)),
+        refetchType: 'active',
+      });
+    }
+  }
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -133,7 +179,7 @@ export const queryClient = new QueryClient({
     // write may rename, move, trash or create one, so every success marks it
     // stale. It refetches only where it shows (the dashboard).
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: qk.recent });
+      void invalidateItems(queryClient, { queryKey: qk.recent });
     },
   }),
   queryCache: new QueryCache({
