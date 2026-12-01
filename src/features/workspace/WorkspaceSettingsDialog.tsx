@@ -378,11 +378,13 @@ export function WorkspaceSettingsDialog({
         )}
         {(!phone || !nav || picked) && (
           // To the card's edges from sm: its scrollbar and the General footer's
-          // padding are the dialog's own.
+          // padding are the dialog's own. Agent activity's list scrolls by
+          // itself, so on phones too the tab keeps to the page's height.
           <div
             className={cn(
               'min-w-0 flex-1 pt-2 sm:-mr-5.5 sm:-mb-6.5 sm:overflow-y-auto sm:pt-0.5 sm:pr-5.5 sm:pb-6.5',
-              nav && 'sm:pl-4'
+              nav && 'sm:pl-4',
+              tab === 'agent-activity' && 'min-h-0'
             )}
           >
             {content}

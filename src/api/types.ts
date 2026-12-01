@@ -133,6 +133,9 @@ export type {
   MarkedDrawings,
   MaterialRef,
   MaterialUpdateResult,
+  // Agent activity's Member and App options; MCPCallFilters below is the
+  // narrowing they pick.
+  MCPCallFilters as MCPCallFilterOptions,
   MCPConnection,
   MCPWorkspaceCall,
   MCPWorkspaceCallPage,

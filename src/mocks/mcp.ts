@@ -66,6 +66,9 @@ const PRIYA: Person = { id: 'u_mock_priya', name: 'Priya Nair' };
 const AIKO: Person = { id: 'u_mock_aiko', name: 'Aiko Tanaka' };
 const MORGAN: Person = { id: 'u_mock_collaborator', name: 'Morgan Lee' };
 const BEN: Person = { id: 'u_mock_tom', name: 'Ben Lee' };
+// Only in history past the first page, so the Member filter needs the
+// filters route to offer him.
+const LEO: Person = { id: 'u_mock_leo', name: 'Leo Martin' };
 
 /** An app by its client id and the key its connections' ids carry: yours are
  * the rows above, a member's are their own. */
@@ -87,19 +90,60 @@ type Seed = {
   minutes: number;
   by: Person;
   app: App;
+  /** Your connection when not the app's newest. */
+  connection?: string;
   tool: string;
-  /** A write's operation: the tool's name while its outcome is unknown. */
+  /** A write's operation: the tool's name until it settles (upload for an
+   * upload link's upload). */
   write?: string;
-  unknown?: boolean;
-  /** Null outside workspaces. */
+  outcome?: 'running' | 'unknown';
+  /** Null outside workspaces, and for a running pipeline write. */
   workspaceId?: string | null;
   item?: [ItemKind, string];
+  /** view_pages's; [3, 4] unless given. */
+  pages?: number[];
 };
 
-/** Reads and writes in Biology 101 and around it, newest first: every kind of
- * row the lists show, with a gone file, topic and material and another
- * member's chat, then reads enough for second pages. */
+/** Reads and writes in Biology 101 and around it: every kind of row the
+ * lists show, with running and unknown writes, a gone file, topic and
+ * material and another member's chat, then reads enough for second pages. */
 const seeds: Seed[] = [
+  // An upload link's upload still running, and a pipeline write that has not
+  // answered (no aim yet).
+  {
+    app: 'claude',
+    by: YOU,
+    minutes: 1,
+    outcome: 'running',
+    tool: 'create_upload_link',
+    write: 'upload',
+  },
+  {
+    app: 'claude',
+    by: YOU,
+    minutes: 2,
+    outcome: 'running',
+    tool: 'save_questions',
+    workspaceId: null,
+    write: 'save_questions',
+  },
+  {
+    app: 'claude',
+    by: PRIYA,
+    item: ['topic', 'ch_1'],
+    minutes: 3,
+    outcome: 'running',
+    tool: 'save_topic',
+    write: 'save_topic',
+  },
+  {
+    app: 'claude',
+    by: YOU,
+    item: ['material', 'mat_note_bio_transport'],
+    minutes: 6,
+    tool: 'edit_document',
+    write: 'edit_document',
+  },
   {
     app: 'claude',
     by: PRIYA,
@@ -140,11 +184,19 @@ const seeds: Seed[] = [
   {
     app: 'claude',
     by: YOU,
+    item: ['material', 'qz_1'],
     minutes: 50,
+    outcome: 'unknown',
     tool: 'save_questions',
-    unknown: true,
-    workspaceId: null,
     write: 'save_questions',
+  },
+  {
+    app: 'claude',
+    by: YOU,
+    item: ['material', 'qz_1'],
+    minutes: 52,
+    tool: 'save_questions',
+    write: 'create_material',
   },
   {
     app: 'claude',
@@ -160,6 +212,14 @@ const seeds: Seed[] = [
     by: YOU,
     item: ['file', 'f_4'],
     minutes: 95,
+    tool: 'create_upload_link',
+    write: 'upload',
+  },
+  {
+    app: 'claude',
+    by: YOU,
+    minutes: 95.5,
+    outcome: 'unknown',
     tool: 'create_upload_link',
     write: 'upload',
   },
@@ -285,6 +345,7 @@ const seeds: Seed[] = [
   },
   // Reads every 2 hours from 16 hours back to 9 days, every other one yours
   // and mostly through Claude, so its Recent activity loads a second page.
+  // Page views show one page, a run, or pages with gaps.
   ...Array.from({ length: 100 }, (_, i): Seed => {
     const member = [PRIYA, AIKO, MORGAN, BEN][(i >> 1) % 4];
     return {
@@ -293,9 +354,30 @@ const seeds: Seed[] = [
       by: i % 2 ? member : YOU,
       item: ['file', `f_${(i % 5) + 1}`],
       minutes: 16 * 60 + i * 120,
+      pages: [[7], [3, 4], [1, 3, 4, 7]][i % 3],
       tool: READS[i % READS.length],
     };
   }),
+  {
+    app: 'cursor',
+    by: LEO,
+    item: ['file', 'f_2'],
+    minutes: 12 * DAY,
+    tool: 'fetch',
+  },
+  // Your ChatGPT's reads through its first connection, revoked 19 days ago:
+  // Recent activity lists them with the newest connection's.
+  ...Array.from(
+    { length: 3 },
+    (_, i): Seed => ({
+      app: 'chatgpt',
+      by: YOU,
+      connection: 'mcpc_chatgpt_old',
+      item: ['file', `f_${i + 1}`],
+      minutes: 20 * DAY + i * 60,
+      tool: 'fetch',
+    })
+  ),
   // Your ChatGPT's reads before its revoke 8 days ago.
   ...Array.from(
     { length: 6 },
@@ -330,38 +412,40 @@ function materialKind([kind, id]: [ItemKind, string]) {
   return db.materials.find((m) => m.id === id)?.kind ?? null;
 }
 
-/** The rows as the server lists them, names read now. */
+/** The rows as the server lists them, newest first, names read now. */
 const calls = (): MCPWorkspaceCall[] =>
-  seeds.map((seed, i) => {
-    const workspaceId = seed.unknown
-      ? null
-      : seed.workspaceId === undefined
-        ? 'ws_bio'
-        : seed.workspaceId;
-    return {
-      at: ago(seed.minutes),
-      callId: `mcall_${i.toString(16).padStart(24, '0')}`,
-      clientId: APPS[seed.app],
-      clientName: null,
-      connectionId:
-        seed.by === YOU ? `mcpc_${seed.app}` : `mcpc_${seed.app}_${seed.by.id}`,
-      id: String(seeds.length - i),
-      itemId: seed.item?.[1] ?? null,
-      itemKind: seed.item?.[0] ?? null,
-      itemName: seed.item ? itemName(seed.item) : null,
-      kind: seed.write ? 'write' : 'read',
-      materialKind: seed.item ? materialKind(seed.item) : null,
-      operation: seed.write ?? null,
-      outcome: seed.unknown ? 'unknown' : 'succeeded',
-      pages: seed.tool === 'view_pages' ? [3, 4] : null,
-      tool: seed.tool,
-      userId: seed.by.id,
-      userName: seed.by.name,
-      workspaceId,
-      workspaceName:
-        db.workspaces.find((w) => w.id === workspaceId)?.name ?? null,
-    };
-  });
+  [...seeds]
+    .sort((a, b) => a.minutes - b.minutes)
+    .map((seed, i) => {
+      const workspaceId =
+        seed.workspaceId === undefined ? 'ws_bio' : seed.workspaceId;
+      return {
+        at: ago(seed.minutes),
+        callId: `mcall_${i.toString(16).padStart(24, '0')}`,
+        clientId: APPS[seed.app],
+        clientName: null,
+        connectionId:
+          seed.connection ??
+          (seed.by === YOU
+            ? `mcpc_${seed.app}`
+            : `mcpc_${seed.app}_${seed.by.id}`),
+        id: String(seeds.length - i),
+        itemId: seed.item?.[1] ?? null,
+        itemKind: seed.item?.[0] ?? null,
+        itemName: seed.item ? itemName(seed.item) : null,
+        kind: seed.write ? 'write' : 'read',
+        materialKind: seed.item ? materialKind(seed.item) : null,
+        operation: seed.write ?? null,
+        outcome: seed.outcome ?? 'succeeded',
+        pages: seed.tool === 'view_pages' ? (seed.pages ?? [3, 4]) : null,
+        tool: seed.tool,
+        userId: seed.by.id,
+        userName: seed.by.name,
+        workspaceId,
+        workspaceName:
+          db.workspaces.find((w) => w.id === workspaceId)?.name ?? null,
+      };
+    });
 
 export const mcpHandlers = [
   http.get('/api/mcp-connections', () =>
@@ -418,14 +502,36 @@ export const mcpHandlers = [
       )
     );
   }),
-  // Your own calls through one of your connections; another's is 404.
+  // The owner's alone: everyone and every app with a call in the workspace
+  // in the last 30 days, members by name and apps by client id.
+  http.get('/api/workspaces/:id/mcp-calls/filters', ({ params }) => {
+    const ws = db.workspaces.find((w) => w.id === params.id);
+    if (ws?.role !== 'owner') return new HttpResponse(null, { status: 404 });
+    const rows = calls().filter(
+      (call) =>
+        call.workspaceId === ws.id &&
+        Date.now() - Date.parse(call.at) <= 30 * DAY * MINUTE
+    );
+    const members = new Map(rows.map((call) => [call.userId, call.userName]));
+    const apps = new Map(rows.map((call) => [call.clientId, call.clientName]));
+    return HttpResponse.json({
+      apps: [...apps]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([clientId, clientName]) => ({ clientId, clientName })),
+      members: [...members]
+        .sort(([, a], [, b]) => a.localeCompare(b))
+        .map(([userId, userName]) => ({ userId, userName })),
+    });
+  }),
+  // Your own calls through the app of one of your connections, across every
+  // connection of yours to it; another's is 404.
   http.get('/api/mcp-connections/:id/calls', ({ params, request }) => {
-    if (!connections.some((c) => c.id === params.id))
-      return new HttpResponse(null, { status: 404 });
+    const row = connections.find((c) => c.id === params.id);
+    if (!row) return new HttpResponse(null, { status: 404 });
     return HttpResponse.json(
       mockPage(
         calls().filter(
-          (call) => call.connectionId === params.id && call.userId === YOU.id
+          (call) => call.clientId === row.clientId && call.userId === YOU.id
         ),
         request
       )

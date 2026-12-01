@@ -471,6 +471,8 @@ export const qk = {
   workspaceDashboard: (wsId: string) =>
     ['workspace', wsId, 'files', 'dashboard'] as const,
   workspaceInvites: (id: string) => ['workspace', id, 'invites'] as const,
+  workspaceMCPCallFilters: (id: string) =>
+    ['workspace', id, 'mcp-call-filters'] as const,
   /** Workspace settings → Agent activity, the owner's log of MCP calls. */
   workspaceMCPCalls: (id: string, filters?: unknown) =>
     ['workspace', id, 'mcp-calls', filters ?? null] as const,

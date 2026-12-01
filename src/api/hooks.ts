@@ -125,6 +125,7 @@ import type {
   MaterialPage,
   MaterialRef,
   MaterialUpdateResult,
+  MCPCallFilterOptions,
   MCPCallFilters,
   MCPConnection,
   MCPWorkspaceCallPage,
@@ -1314,9 +1315,23 @@ export const useWorkspaceMCPCalls = (
     select: (data) => data.pages.flatMap((page) => page.items),
   });
 
+/** Agent activity's Member and App options: everyone and every app with a
+ * call in the workspace in the last 30 days; the owner's alone. */
+export const useWorkspaceMCPCallFilters = (
+  wsId: string,
+  options?: QueryUiOptions
+) =>
+  useQuery({
+    meta: queryMeta(options),
+    queryFn: () =>
+      api.get<MCPCallFilterOptions>(`/workspaces/${wsId}/mcp-calls/filters`),
+    queryKey: qk.workspaceMCPCallFilters(wsId),
+  });
+
 /** Settings → Connected apps → Recent activity: the caller's own calls
- * through one connection, in every workspace and outside them, newest first,
- * kept 30 days. */
+ * through the app of one of their connections, across every connection of
+ * theirs to it (a reconnect keeps the history), in every workspace and
+ * outside them, newest first, kept 30 days. */
 export const useMCPConnectionCalls = (
   connectionId: string,
   options?: QueryUiOptions

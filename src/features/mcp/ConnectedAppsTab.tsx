@@ -54,9 +54,8 @@ export function ConnectedAppsTab() {
   });
   const { isPending, mutate, variables } = useMCPConnectionAction();
   const apps = data && latestPerApp(data);
-  // The dialog keeps its app while it closes.
+  // Recent activity's app while its dialog is open.
   const [activityApp, setActivityApp] = useState<MCPConnection>();
-  const [activityOpen, setActivityOpen] = useState(false);
   return (
     <>
       <TabHeader title={m.settings_tab_connected_apps()} />
@@ -126,10 +125,7 @@ export function ConnectedAppsTab() {
                         {
                           icon: 'clock',
                           label: m.mcp_recent_activity(),
-                          onClick: () => {
-                            setActivityApp(app);
-                            setActivityOpen(true);
-                          },
+                          onClick: () => setActivityApp(app),
                         },
                       ]}
                       trigger={
@@ -163,8 +159,7 @@ export function ConnectedAppsTab() {
       {activityApp && (
         <RecentActivityDialog
           app={activityApp}
-          onClose={() => setActivityOpen(false)}
-          open={activityOpen}
+          onClose={() => setActivityApp(undefined)}
         />
       )}
     </>

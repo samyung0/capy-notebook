@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { useMe, useWorkspaceMCPCalls } from '@/api/hooks';
-import type { MCPWorkspaceCall } from '@/api/types';
+import {
+  useMe,
+  useWorkspaceMCPCallFilters,
+  useWorkspaceMCPCalls,
+} from '@/api/hooks';
+import type { MCPCallFilterOptions } from '@/api/types';
 import { InlineErrorState } from '@/components/app/ErrorState';
 import { ListEnd } from '@/components/app/ListEnd';
 import { Avatar } from '@/components/ui/Avatar';
@@ -22,24 +26,29 @@ const ALL = 'all';
 
 type Option = { label: string; value: string };
 
-/** Members (you first) and apps in the order the loaded calls name them: the
- * whole log's pages as loaded, then the narrowed list's. */
-function filterOptions(calls: MCPWorkspaceCall[], meId: string | undefined) {
-  const members = new Map<string, string>();
-  const apps = new Map<string, string>();
-  if (meId && calls.some((call) => call.userId === meId))
-    members.set(meId, m.assignment_you());
-  for (const call of calls) {
-    if (!members.has(call.userId)) members.set(call.userId, call.userName);
-    if (!apps.has(call.clientId)) apps.set(call.clientId, appLabel(call));
-  }
-  const options = (rows: Map<string, string>, all: string): Option[] => [
-    { label: all, value: ALL },
-    ...[...rows].map(([value, label]) => ({ label, value })),
-  ];
+/** Members (you first, then by name) and apps from the filters route: every
+ * one with a call in the last 30 days, loaded or not. */
+function filterOptions(
+  filters: MCPCallFilterOptions | undefined,
+  meId: string | undefined
+) {
+  const members = filters?.members ?? [];
+  const you = members.find(({ userId }) => userId === meId);
   return {
-    apps: options(apps, m.mcp_activity_all_apps()),
-    members: options(members, m.members_all()),
+    apps: [
+      { label: m.mcp_activity_all_apps(), value: ALL },
+      ...(filters?.apps ?? []).map((app) => ({
+        label: appLabel(app),
+        value: app.clientId,
+      })),
+    ],
+    members: [
+      { label: m.members_all(), value: ALL },
+      ...(you ? [{ label: m.assignment_you(), value: you.userId }] : []),
+      ...members
+        .filter((member) => member !== you)
+        .map(({ userId, userName }) => ({ label: userName, value: userId })),
+    ],
   };
 }
 
@@ -75,20 +84,17 @@ function Filter({
 
 /** Workspace settings → Agent activity (Epo 2026-12-01, mock A), for the
  * owner: every outside agent's call in the workspace, newest first, kept 30
- * days. Member and App narrow the list on the server. Phones move the time
- * under the row, after the app. */
+ * days. Member and App narrow the list on the server. The list scrolls by
+ * itself under the filters, so the line about the 30 days shows however many
+ * pages it loads. Phones move the time under the row, after the app. */
 export function AgentActivityTab({ workspaceId }: { workspaceId: string }) {
   const { data: me } = useMe();
   const [member, setMember] = useState(ALL);
   const [app, setApp] = useState(ALL);
   const filtered = member !== ALL || app !== ALL;
-  // The whole log names the members and apps to pick from; while one is
-  // picked it stays loaded as it was.
-  const { data: all } = useWorkspaceMCPCalls(
-    workspaceId,
-    {},
-    { errorBoundary: false }
-  );
+  const { data: filters } = useWorkspaceMCPCallFilters(workspaceId, {
+    errorBoundary: false,
+  });
   const {
     data: calls,
     error,
@@ -106,12 +112,9 @@ export function AgentActivityTab({ workspaceId }: { workspaceId: string }) {
     },
     { errorBoundary: false }
   );
-  const options = filterOptions(
-    [...(all ?? []), ...(filtered ? (calls ?? []) : [])],
-    me?.id
-  );
+  const options = filterOptions(filters, me?.id);
   return (
-    <div className="flex flex-col gap-4 sm:gap-5">
+    <div className="flex max-h-full flex-col gap-4 sm:gap-5">
       <div className="flex gap-3">
         <Filter
           label={m.members_col_member()}
@@ -127,7 +130,8 @@ export function AgentActivityTab({ workspaceId }: { workspaceId: string }) {
         />
       </div>
       {calls ? (
-        <div>
+        // Its scrollbar at the card's edge, where the pane's was.
+        <div className="-mr-4 min-h-0 overflow-y-auto pr-4 sm:-mr-5.5 sm:pr-5.5">
           {calls.length === 0 ? (
             <p className="py-8 text-center text-fg-muted">
               {filtered ? m.common_no_matches() : m.common_nothing_yet()}
