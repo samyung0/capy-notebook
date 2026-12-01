@@ -46,8 +46,9 @@ type Store interface {
 	// (§7, D10).
 	BeginMCPSession(ctx context.Context, userID string) (string, error)
 	SettleCredits(ctx context.Context, sessionID string) error
-	// ItemAuthor names who wrote or uploaded an item fetch read (§8).
-	ItemAuthor(ctx context.Context, kind agenttools.ResourceKind, id string) (store.Author, error)
+	// ItemAuthor names who wrote or uploaded an item fetch read (§8), to
+	// the author and the workspace's owner and members only.
+	ItemAuthor(ctx context.Context, kind agenttools.ResourceKind, id, callerID string) (store.Author, error)
 }
 
 // Options builds the MCP handler.

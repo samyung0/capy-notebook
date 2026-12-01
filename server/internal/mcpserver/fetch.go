@@ -106,7 +106,7 @@ func (t *tools) fetchPlate(ctx context.Context, c *call, id, cursor string) (any
 // caller, to a fetch's metadata, so the client can tell other people's text
 // from its user's (§8).
 func (t *tools) authored(ctx context.Context, c *call, kind agenttools.ResourceKind, id string, metadata map[string]any) error {
-	author, err := t.store.ItemAuthor(ctx, kind, id)
+	author, err := t.store.ItemAuthor(ctx, kind, id, c.userID)
 	if err != nil {
 		return err
 	}

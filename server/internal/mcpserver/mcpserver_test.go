@@ -149,7 +149,7 @@ func (f *fakeStore) SettleCredits(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string) (store.Author, error) {
+func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string, string) (store.Author, error) {
 	return store.Author{}, nil
 }
 
