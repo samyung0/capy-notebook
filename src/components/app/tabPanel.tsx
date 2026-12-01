@@ -82,16 +82,31 @@ export function DangerZone({ children }: { children: ReactNode }) {
 
 /** Title on the left, control on the right. Phones put the hint on its own line
  * under both; wider screens keep it under the title. A control too wide to share
- * the line (a full-width picker) wraps under the title. */
+ * the line (a full-width picker) wraps under the title. `icon` leads the title
+ * (a connected app's logo); a title may truncate itself. */
 export function SettingRow({
   title,
   hint,
+  icon,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   hint?: ReactNode;
+  icon?: ReactNode;
   children: ReactNode;
 }) {
+  const text = (
+    <div className="contents sm:flex sm:min-w-24 sm:flex-1 sm:basis-0 sm:flex-col sm:gap-1">
+      <InputTitle className="min-w-24 flex-1 basis-0 *:min-w-0 sm:flex-none sm:basis-auto">
+        {title}
+      </InputTitle>
+      {hint && (
+        <p className="t-meta order-last basis-full text-fg-muted sm:order-none sm:basis-auto">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
   return (
     <div
       className={cn(
@@ -99,16 +114,14 @@ export function SettingRow({
         hint ? 'gap-y-1' : 'gap-y-3'
       )}
     >
-      <div className="contents sm:flex sm:min-w-24 sm:flex-1 sm:basis-0 sm:flex-col sm:gap-1">
-        <InputTitle className="min-w-24 flex-1 basis-0 sm:flex-none sm:basis-auto">
-          {title}
-        </InputTitle>
-        {hint && (
-          <p className="t-meta order-last basis-full text-fg-muted sm:order-none sm:basis-auto">
-            {hint}
-          </p>
-        )}
-      </div>
+      {icon ? (
+        <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3">
+          {icon}
+          {text}
+        </div>
+      ) : (
+        text
+      )}
       {children}
     </div>
   );
