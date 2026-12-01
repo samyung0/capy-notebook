@@ -270,7 +270,9 @@ fractals drawn by the page on the GPU (below).
   object, counted at worst before any is drawn (`liveWork`, the server's and
   exporter's alike): each tree's nodes times how often its kind evaluates it
   (a graph's or curve's samples, a Riemann sum's 1000 rectangles, an implicit
-  curve's fine cells times 10 for their corners, edge halvings and saddles, a
+  curve's fine cells times 5: a cell's worst is 10, its corner, edge halvings and
+  saddle, but the coarse pass leaves most cells untouched, the busiest curve
+  measured taking 4.7 and a circle 0.36 (Epo 2026-12-01, ×5); a
   field's arrows, streamlines times steps, a surface's grid corners, once
   otherwise; an L-system's trees once plus its longest string's letters and
   most drawn steps, an IFS's trees once plus 4 a chaos-game iteration), a

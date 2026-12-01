@@ -294,9 +294,11 @@ export const MAX_GLYPH_BYTES = 64 << 10;
  * evaluated (`liveWork`; Epo 2026-12-01): about 15 ms of the page's
  * time on an M1. */
 export const MAX_WORK = 4_000_000;
-/** An implicit curve's evaluations per fine cell at worst: its corner, four
- * halvings on each of two crossed edges and a saddle's middle. */
-const IMPLICIT_EVALUATIONS = 10;
+/** An implicit curve's evaluations per fine cell counted (Epo 2026-12-01,
+ * ×5): its worst is 10 (its corner, four halvings on each of two crossed
+ * edges and a saddle's middle), but the coarse pass leaves most cells
+ * untouched; the busiest curve measured took 4.7 (a circle 0.36). */
+const IMPLICIT_EVALUATIONS = 5;
 /** One chaos-game iteration's share of `MAX_WORK`, in tree nodes (pending
  * Epo's sign-off). */
 const IFS_ITERATION = 4;

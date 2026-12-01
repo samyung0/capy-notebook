@@ -39,9 +39,11 @@ const (
 	// MaxWork bounds one slider move's worst case over every live object, in
 	// tree nodes evaluated (liveWork; Epo 2026-12-01).
 	MaxWork = 4000000
-	// An implicit curve's evaluations per fine cell at worst: its corner, four
-	// halvings on each of two crossed edges and a saddle's middle.
-	implicitEvaluations = 10
+	// An implicit curve's evaluations per fine cell counted (Epo 2026-12-01,
+	// x5): its worst is 10 (its corner, four halvings on each of two crossed
+	// edges and a saddle's middle), but the coarse pass leaves most cells
+	// untouched; the busiest curve measured took 4.7 (a circle 0.36).
+	implicitEvaluations = 5
 	// The Riemann rectangles Capy draws at most, whatever n comes to.
 	maxRectangles = 1000
 
