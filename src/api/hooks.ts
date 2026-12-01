@@ -125,6 +125,8 @@ import type {
   MaterialPage,
   MaterialRef,
   MaterialUpdateResult,
+  MCPConnection,
+  MCPWorkspaceCallPage,
   MemberAnswer,
   MemberProfile,
   MembersProgress,
@@ -1288,6 +1290,51 @@ export const workspaceStatsQuery = (id: string) =>
   });
 export const useWorkspaceStats = (id: string, options?: QueryUiOptions) =>
   useQuery({ ...workspaceStatsQuery(id), meta: queryMeta(options) });
+
+/** Workspace settings → Agent activity: every outside agent's MCP call in the
+ * workspace, newest first, kept 30 days; the owner's alone. */
+export const useWorkspaceMCPCalls = (wsId: string, options?: QueryUiOptions) =>
+  useInfiniteQuery({
+    enabled: wsId !== '',
+    getNextPageParam: (page: MCPWorkspaceCallPage) =>
+      page.nextCursor || undefined,
+    initialPageParam: '',
+    meta: queryMeta(options),
+    queryFn: ({ pageParam }) =>
+      api.get<MCPWorkspaceCallPage>(
+        `/workspaces/${wsId}/mcp-calls${listSearch({}, pageParam)}`
+      ),
+    queryKey: qk.workspaceMCPCalls(wsId),
+    select: (data) => data.pages.flatMap((page) => page.items),
+  });
+
+/** Settings → Connected apps: the outside agents connected to the account,
+ * newest first, revoked and lapsed ones included. */
+export const useMCPConnections = (options?: QueryUiOptions) =>
+  useQuery({
+    meta: queryMeta(options),
+    queryFn: () => api.get<MCPConnection[]>('/mcp-connections'),
+    queryKey: qk.mcpConnections,
+  });
+
+/** Revoke refuses the app's next call; Reconnect starts a new connection for
+ * a revoked or lapsed app. Either way the list refetches. */
+export function useMCPConnectionAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      action,
+      id,
+    }: {
+      action: 'revoke' | 'reconnect';
+      id: string;
+    }) =>
+      api.post<MCPConnection>(
+        `/mcp-connections/${encodeURIComponent(id)}/${action}`
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.mcpConnections }),
+  });
+}
 
 export function useCreateWorkspace() {
   const qc = useQueryClient();

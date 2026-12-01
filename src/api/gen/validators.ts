@@ -382,10 +382,14 @@ export const GetPaperFileLinksParams = zod.object({
 export const GetPaperFileLinksResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "kind": zod.enum(['pdf', 'doc', 'md', 'image', 'txt', 'sheet', 'slides', 'audio', 'json', 'film', 'unknown']).optional(),
+  "name": zod.string().optional(),
   "previewUrl": zod.string().optional(),
+  "sizeBytes": zod.int().optional(),
   "sourceSHA256": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
-  "url": zod.string()
+  "url": zod.string(),
+  "workspaceId": zod.string().optional().describe('Absent for a file outside workspaces')
 })
 
 
@@ -921,10 +925,14 @@ export const GetHandInFileLinksParams = zod.object({
 export const GetHandInFileLinksResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "kind": zod.enum(['pdf', 'doc', 'md', 'image', 'txt', 'sheet', 'slides', 'audio', 'json', 'film', 'unknown']).optional(),
+  "name": zod.string().optional(),
   "previewUrl": zod.string().optional(),
+  "sizeBytes": zod.int().optional(),
   "sourceSHA256": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
-  "url": zod.string()
+  "url": zod.string(),
+  "workspaceId": zod.string().optional().describe('Absent for a file outside workspaces')
 })
 
 
@@ -4394,10 +4402,14 @@ export const GetFileLinksParams = zod.object({
 export const GetFileLinksResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "expiresAt": zod.iso.datetime({"offset":true}),
+  "kind": zod.enum(['pdf', 'doc', 'md', 'image', 'txt', 'sheet', 'slides', 'audio', 'json', 'film', 'unknown']).optional(),
+  "name": zod.string().optional(),
   "previewUrl": zod.string().optional(),
+  "sizeBytes": zod.int().optional(),
   "sourceSHA256": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
-  "url": zod.string()
+  "url": zod.string(),
+  "workspaceId": zod.string().optional().describe('Absent for a file outside workspaces')
 })
 
 
@@ -5290,6 +5302,7 @@ export const ListItemsQueryParams = zod.object({
   "kind": zod.string().optional().describe('Comma-separated kinds: file kinds, note, quiz, flashcards; image and audio also match embedded images and audio'),
   "workspaceId": zod.string().optional().describe('Comma-separated workspace ids; a submission sits in its assignment\'s workspace'),
   "location": zod.string().optional().describe('Comma-separated locations: workspace, standalone'),
+  "topicId": zod.string().optional().describe('Keeps the files, notes, quizzes and flashcard sets filed in this topic'),
   "q": zod.string().max(listItemsQueryQMax).optional().describe('Keeps rows whose shown name holds this text, any case'),
   "scope": zod.enum(['owned', 'all']).default(listItemsQueryScopeDefault).describe('owned: what the caller pays for, wherever it sits (My files); all: those plus every file and block of its own workspaces and those it is a member of (All files)'),
   "sort": zod.enum(['added', 'name', 'size', 'kind', 'workspace']).default(listItemsQuerySortDefault),
@@ -6737,6 +6750,77 @@ export const UpdateMaterialSharingResponse = zod.object({
   "updatedAt": zod.iso.datetime({"offset":true}),
   "workspaceId": zod.string(),
   "workspaceName": zod.string()
+})
+
+
+/**
+ * @summary List the outside agents connected to the caller's account, history included
+ */
+export const ListMCPConnectionsResponseItem = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
+  "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
+  "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "id": zod.string(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}),
+  "registration": zod.enum(['cimd', 'dcr']),
+  "revokedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "scopes": zod.array(zod.string()),
+  "state": zod.enum(['live', 'revoked', 'lapsed'])
+})
+export const ListMCPConnectionsResponse = zod.array(ListMCPConnectionsResponseItem)
+
+
+/**
+ * @summary Reconnect a revoked or lapsed connection as a new one
+ */
+export const reconnectMCPConnectionPathIdMax = 64;
+
+
+
+export const ReconnectMCPConnectionParams = zod.object({
+  "id": zod.string().max(reconnectMCPConnectionPathIdMax)
+})
+
+export const ReconnectMCPConnectionResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
+  "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
+  "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "id": zod.string(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}),
+  "registration": zod.enum(['cimd', 'dcr']),
+  "revokedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "scopes": zod.array(zod.string()),
+  "state": zod.enum(['live', 'revoked', 'lapsed'])
+})
+
+
+/**
+ * @summary Revoke a connection: the app's next MCP call is refused
+ */
+export const revokeMCPConnectionPathIdMax = 64;
+
+
+
+export const RevokeMCPConnectionParams = zod.object({
+  "id": zod.string().max(revokeMCPConnectionPathIdMax)
+})
+
+export const RevokeMCPConnectionResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
+  "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
+  "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "id": zod.string(),
+  "lastUsedAt": zod.iso.datetime({"offset":true}),
+  "registration": zod.enum(['cimd', 'dcr']),
+  "revokedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "scopes": zod.array(zod.string()),
+  "state": zod.enum(['live', 'revoked', 'lapsed'])
 })
 
 
@@ -10871,6 +10955,40 @@ export const CreateMaterialResponse = zod.object({
   "updatedAt": zod.iso.datetime({"offset":true}),
   "workspaceId": zod.string(),
   "workspaceName": zod.string()
+})
+
+
+/**
+ * @summary The owner's log of every outside agent's MCP call in the workspace, newest first, kept 30 days
+ */
+export const ListWorkspaceMCPCallsParams = zod.object({
+  "id": zod.string()
+})
+
+export const listWorkspaceMCPCallsQueryLimitDefault = 50;
+export const listWorkspaceMCPCallsQueryLimitMax = 100;
+
+
+
+export const ListWorkspaceMCPCallsQueryParams = zod.object({
+  "limit": zod.int().min(1).max(listWorkspaceMCPCallsQueryLimitMax).default(listWorkspaceMCPCallsQueryLimitDefault),
+  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
+})
+
+export const ListWorkspaceMCPCallsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "items": zod.array(zod.object({
+  "at": zod.iso.datetime({"offset":true}),
+  "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
+  "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
+  "connectionId": zod.string(),
+  "itemId": zod.string().nullable().describe('The file or chat the call named; null for a listing'),
+  "kind": zod.enum(['read']).describe('read: a read an outside agent made; the write receipts join in phase 2 of todo-mcp.md'),
+  "tool": zod.string(),
+  "userId": zod.string(),
+  "userName": zod.string()
+})),
+  "nextCursor": zod.string().optional().describe('Absent on the last page')
 })
 
 

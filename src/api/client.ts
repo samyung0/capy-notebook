@@ -413,6 +413,8 @@ export const qk = {
   material: (id: string) => ['material', id] as const,
   materialDiscussions: (id: string) => ['material', id, 'discussions'] as const,
   materials: (wsId: string) => ['workspace', wsId, 'materials'] as const,
+  /** Settings → Connected apps: the outside agents connected to the account. */
+  mcpConnections: ['mcp-connections'] as const,
   me: ['me'] as const,
   memberProfile: (wsId: string, memberId: string) =>
     ['workspace', wsId, 'study', 'members', memberId] as const,
@@ -467,6 +469,8 @@ export const qk = {
   workspaceDashboard: (wsId: string) =>
     ['workspace', wsId, 'files', 'dashboard'] as const,
   workspaceInvites: (id: string) => ['workspace', id, 'invites'] as const,
+  /** Workspace settings → Agent activity, the owner's log of MCP calls. */
+  workspaceMCPCalls: (id: string) => ['workspace', id, 'mcp-calls'] as const,
   workspaceMembers: (id: string) => ['workspace', id, 'members'] as const,
   workspaceReview: (wsId: string, params?: unknown) =>
     ['workspace', wsId, 'review', params ?? null] as const,
