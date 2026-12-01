@@ -22,6 +22,7 @@ func TestLogPathHashesTokenSegments(t *testing.T) {
 		"/api/public/workspaces/" + token + "/summary",
 		"/api/workspace-invites/" + token + "/accept",
 		"/dl/" + token,
+		"/ul/" + token,
 	} {
 		got := LogPath(path)
 		if strings.Contains(got, token) || !strings.Contains(got, "/h_") || LogPath(path) != got {
@@ -38,10 +39,11 @@ func TestLogPathHashesTokenSegments(t *testing.T) {
 		Transaction: "GET /api/workspace-invites/" + token + "/accept",
 		Request:     &sentry.Request{URL: "https://api.example.test/api/public/notes/" + token + "?x=1", QueryString: "token=secret"},
 		Exception: []sentry.Exception{{Value: "POST /api/public/quizzes/" + token + "/grade: HTTP 502"},
-			{Value: `Get "https://mcp.example.test/dl/` + token + `": EOF`}},
+			{Value: `Get "https://mcp.example.test/dl/` + token + `": EOF`},
+			{Value: `Put "https://mcp.example.test/ul/` + token + `": EOF`}},
 	})
 	for _, text := range []string{event.Message, event.Transaction, event.Request.URL, event.Request.QueryString,
-		event.Exception[0].Value, event.Exception[1].Value} {
+		event.Exception[0].Value, event.Exception[1].Value, event.Exception[2].Value} {
 		if strings.Contains(text, token) || strings.Contains(text, "secret") {
 			t.Fatalf("scrubbed event still holds a token: %q", text)
 		}

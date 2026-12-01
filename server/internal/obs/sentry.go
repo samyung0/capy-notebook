@@ -128,12 +128,12 @@ func scrubEvent(event *sentry.Event) *sentry.Event {
 
 // scrubPaths hashes the token segment of any request path inside text, such
 // as the "GET /api/public/notes/{token}: HTTP 500" a failed response reports
-// or an MCP download link (/dl/{token}).
+// or an MCP download or upload link (/dl/{token}, /ul/{token}).
 func scrubPaths(text string) string {
 	return tokenPathPattern.ReplaceAllStringFunc(text, LogPath)
 }
 
-var tokenPathPattern = regexp.MustCompile(`(/api/(public|workspace-invites)|/dl)/[^\s?"']+`)
+var tokenPathPattern = regexp.MustCompile(`(/api/(public|workspace-invites)|/dl|/ul)/[^\s?"']+`)
 
 // ErrorEventHeader identifies a captured failure in internal service responses.
 const ErrorEventHeader = "X-Sentry-Event-Id"
