@@ -98,7 +98,10 @@ import eulerFilmUrl from './fixtures/films/euler_identity.cmv?url';
 import grabFilmUrl from './fixtures/films/grab_triangle.cmv?url';
 import liveKindsFilmUrl from './fixtures/films/live_kinds.cmv?url';
 import liveNoSlidesFilmUrl from './fixtures/films/live_no_slides.cmv?url';
+import liveRungsFilmUrl from './fixtures/films/live_rungs.cmv?url';
 import liveSineFilmUrl from './fixtures/films/live_sine.cmv?url';
+import liveStylesFilmUrl from './fixtures/films/live_styles.cmv?url';
+import liveSurfacesFilmUrl from './fixtures/films/live_surfaces.cmv?url';
 import mengerFilmUrl from './fixtures/films/menger.cmv?url';
 import shapesFilmUrl from './fixtures/films/shapes_to_play_with.cmv?url';
 import shapesVideoFilmUrl from './fixtures/films/shapes_video.cmv?url';
@@ -1090,9 +1093,14 @@ standaloneSeeds.forEach((seed, index) => {
 // Circle ones): four exported from ManimGX's examples to try (Epo 2026-11-28):
 // drawn 3D, drawn 2D, and a video film; "Slide a" has a slider its live objects follow,
 // "every kind" a slide per kind and per known limit (two sliders, an
-// asymptote, a 200-rectangle gradient Riemann sum, the film's own number, an
-// area over a draggable dot, whole-number curves), "no slides" a slider on a
-// film without slides (Epo 2026-11-29).
+// asymptote, a 200-rectangle Riemann sum keeping its gradient, the film's
+// own number following its slider, a dot under a live area to grab,
+// whole-number curves), "no slides" a slider on a film without slides (Epo
+// 2026-11-29); "curves and fields" and "surfaces" a slide per kind of rungs
+// 4 and 5 (implicit curve, vector field, streamlines; a surface by height, a
+// parametric surface); "styles" several style trees on one slide (a
+// gradient, widths, opacities, a number showing an area) and a field
+// coloured by its vectors' lengths (Epo 2026-11-30).
 (
   [
     ['f_bio_film_menger', 'Menger slice.cmv', mengerFilmUrl, 2_644_204],
@@ -1112,7 +1120,7 @@ standaloneSeeds.forEach((seed, index) => {
       'f_bio_film_live_kinds',
       'Live sliders, every kind.cmv',
       liveKindsFilmUrl,
-      56_643,
+      71_995,
     ],
     [
       'f_bio_film_live_no_slides',
@@ -1120,6 +1128,19 @@ standaloneSeeds.forEach((seed, index) => {
       liveNoSlidesFilmUrl,
       7943,
     ],
+    [
+      'f_bio_film_live_rungs',
+      'Live curves and fields.cmv',
+      liveRungsFilmUrl,
+      45_477,
+    ],
+    [
+      'f_bio_film_live_surfaces',
+      'Live surfaces.cmv',
+      liveSurfacesFilmUrl,
+      29_206,
+    ],
+    ['f_bio_film_live_styles', 'Live styles.cmv', liveStylesFilmUrl, 37_438],
     [
       'f_bio_film_shapes_video',
       'Shapes to play with (video).cmv',

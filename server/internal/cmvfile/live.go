@@ -22,8 +22,28 @@ const (
 	MaxDepth   = 32  // a lone leaf is 1 deep
 	MaxSamples = 10000
 	MaxHide    = 1000
-	// MaxLiveBytes bounds "sliders" and "live" together, as compact JSON.
+	// Rungs 4 and 5 (pending Epo's sign-off): an implicit curve's fine cells,
+	// a field's arrows, streamlines and their steps, a surface's cells.
+	MaxImplicitCells = 200
+	MaxImplicitGrid  = 20000
+	MaxArrows        = 30
+	MaxLines         = 60
+	MaxSteps         = 200
+	MaxSurfaceCells  = 100
+	// MaxArrowSize bounds a field's tip and shaft width, in scene units.
+	MaxArrowSize = 10
+	// MaxLiveBytes bounds "sliders" and "live" together, as compact JSON
+	// (a number's glyphs apart: MaxGlyphBytes).
 	MaxLiveBytes = 32 << 10
+
+	// MaxWork bounds one slider move's worst case over every live object, in
+	// tree nodes evaluated (liveWork; pending Epo's sign-off).
+	MaxWork = 4000000
+	// An implicit curve's evaluations per fine cell at worst: its corner, four
+	// halvings on each of two crossed edges and a saddle's middle.
+	implicitEvaluations = 10
+	// The Riemann rectangles Capy draws at most, whatever n comes to.
+	maxRectangles = 1000
 
 	maxLabel  = 40
 	maxDigits = 6
@@ -102,10 +122,34 @@ func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, sl
 	if len(ls) > MaxLive {
 		return invalid("more than %d live objects", MaxLive)
 	}
+	// a number's glyphs count apart
+	bare := make([]any, len(ls))
+	glyphBytes := 0
+	for i, o := range ls {
+		bare[i] = o
+		fields, ok := o.(map[string]any)
+		if glyphs, given := fields["glyphs"]; ok && given {
+			n, err := jsonBytes(glyphs)
+			if err != nil {
+				return invalid("a number's glyphs are not JSON")
+			}
+			glyphBytes += n
+			rest := map[string]any{}
+			for k, v := range fields {
+				if k != "glyphs" {
+					rest[k] = v
+				}
+			}
+			bare[i] = rest
+		}
+	}
 	n1, err1 := jsonBytes(ss)
-	n2, err2 := jsonBytes(ls)
+	n2, err2 := jsonBytes(bare)
 	if err1 != nil || err2 != nil || n1+n2 > MaxLiveBytes {
 		return invalid("sliders and live take more than %d bytes", MaxLiveBytes)
+	}
+	if glyphBytes > MaxGlyphBytes {
+		return invalid("numbers' glyphs take more than %d bytes", MaxGlyphBytes)
 	}
 	var names []string
 	for i, s := range ss {
@@ -145,7 +189,96 @@ func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, sl
 		}
 		parts[key] = true
 	}
-	return nil
+	work := 0.0
+	for _, o := range ls {
+		work += liveWork(o.(map[string]any))
+	}
+	if work > MaxWork {
+		return invalid("live objects evaluate more than %d tree nodes a move", MaxWork)
+	}
+	return checkOutputs(ls)
+}
+
+func nodes(tree any) float64 {
+	node, ok := tree.([]any)
+	if !ok {
+		return 1
+	}
+	n := 1.0
+	for _, t := range node[1:] {
+		n += nodes(t)
+	}
+	return n
+}
+
+func sumNodes(trees any) float64 {
+	n := 0.0
+	for _, t := range trees.([]any) {
+		n += nodes(t)
+	}
+	return n
+}
+
+// liveWork is a checked live object's worst case for one slider move: each
+// tree's nodes times how often its builder evaluates it; a style's trees once
+// per element (a Riemann sum's rectangles, a field's arrows).
+func liveWork(o map[string]any) float64 {
+	cells := func(v any) float64 {
+		g := v.([]any)
+		return g[0].(float64) * g[1].(float64)
+	}
+	corners := func(v any) float64 {
+		g := v.([]any)
+		return (g[0].(float64) + 1) * (g[1].(float64) + 1)
+	}
+	elements, work := 1.0, 0.0
+	switch o["kind"] {
+	case "point":
+		work = sumNodes(o["at"])
+	case "graph", "area":
+		work = o["samples"].(float64) * nodes(o["y"])
+	case "curve":
+		work = o["samples"].(float64) * sumNodes(o["xy"])
+	case "riemann":
+		elements = maxRectangles
+		work = nodes(o["n"]) + elements*nodes(o["y"])
+	case "implicit":
+		work = implicitEvaluations * cells(o["grid"]) * nodes(o["f"])
+	case "field":
+		elements = cells(o["arrows"])
+		work = elements * (sumNodes(o["uv"]) + nodes(o["length"]))
+	case "stream":
+		work = cells(o["lines"]) * o["steps"].(float64) * sumNodes(o["uv"])
+	case "surface":
+		work = corners(o["grid"]) * nodes(o["z"])
+	case "surface_uv":
+		work = corners(o["grid"]) * sumNodes(o["xyz"])
+	case "number":
+		work = nodes(o["value"])
+	}
+	if style, ok := o["style"].(map[string]any); ok {
+		work += elements * styleNodes(style)
+	}
+	return work
+}
+
+// styleNodes counts every tree of a checked style.
+func styleNodes(style map[string]any) float64 {
+	n := 0.0
+	for _, key := range []string{"fill", "stroke"} {
+		switch c := style[key].(type) {
+		case []any:
+			n += sumNodes(c)
+		case map[string]any:
+			n += nodes(c["t"])
+		}
+	}
+	for _, key := range []string{"fill_opacity", "stroke_opacity", "stroke_width"} {
+		if t, ok := style[key]; ok {
+			n += nodes(t)
+		}
+	}
+	return n
 }
 
 // hides is whether v is up to MaxHide unique record indexes other than part.
@@ -198,31 +331,54 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("is not an object")
 	}
-	m, ok := o["map"].([]any)
-	if !ok || len(m) != 6 {
+	surface := o["kind"] == "surface" || o["kind"] == "surface_uv"
+	mapped := o["kind"] != "style" && o["kind"] != "number"
+	if mapped && !isMap(o["map"], surface) {
+		if surface {
+			return nil, fmt.Errorf("has no 3D map of twelve finite numbers")
+		}
 		return nil, fmt.Errorf("has no 2D map of six finite numbers")
 	}
-	for _, x := range m {
-		if _, ok := x.(float64); !ok {
-			return nil, fmt.Errorf("has no 2D map of six finite numbers")
+	// a kind's own variables come first; a slider may not take one's name
+	var shadowed string
+	own := func(names ...string) []string {
+		for _, s := range sliders {
+			for _, n := range names {
+				if s == n {
+					shadowed = n
+				}
+			}
 		}
+		return append(names, sliders...)
 	}
-	own := func(name string) []string { return append([]string{name}, sliders...) }
 	tree := func(field string, names []string) error {
 		if err := checkTree(o[field], names); err != nil {
 			return fmt.Errorf("%q: %w", field, err)
 		}
 		return nil
 	}
-	pair := func(field string, names []string) error {
+	trees := func(field string, n int, names []string) error {
 		p, ok := o[field].([]any)
-		if !ok || len(p) != 2 {
+		if !ok || len(p) != n {
+			if n == 3 {
+				return fmt.Errorf("has no %q of three trees", field)
+			}
 			return fmt.Errorf("has no %q pair of trees", field)
 		}
 		for _, t := range p {
 			if err := checkTree(t, names); err != nil {
 				return fmt.Errorf("%q: %w", field, err)
 			}
+		}
+		return nil
+	}
+	pair := func(field string, names []string) error { return trees(field, 2, names) }
+	box := func(a, b string) error {
+		if !isRange(o[a]) {
+			return fmt.Errorf("has no %s range", a)
+		}
+		if !isRange(o[b]) {
+			return fmt.Errorf("has no %s range", b)
 		}
 		return nil
 	}
@@ -260,10 +416,113 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 		if err = tree("n", sliders); err == nil {
 			err = tree("y", own("x"))
 		}
+	case "implicit":
+		if err = box("x", "y"); err == nil {
+			nx, ny, ok := grid(o["grid"], 2, MaxImplicitCells)
+			if !ok || nx*ny > MaxImplicitGrid {
+				return nil, fmt.Errorf("has a grid that is not 2–%d cells each way, %d in all", MaxImplicitCells, MaxImplicitGrid)
+			}
+			err = tree("f", own("x", "y"))
+		}
+	case "field":
+		if err = box("x", "y"); err == nil {
+			if _, _, ok := grid(o["arrows"], 1, MaxArrows); !ok {
+				return nil, fmt.Errorf("has arrows that are not 1–%d each way", MaxArrows)
+			}
+			if !size(o["tip"]) || !size(o["width"]) {
+				return nil, fmt.Errorf("has a tip or width that is not above 0 and at most %d", MaxArrowSize)
+			}
+			if err = pair("uv", own("x", "y")); err == nil {
+				err = tree("length", own("r"))
+			}
+		}
+	case "stream":
+		if err = box("x", "y"); err == nil {
+			nx, ny, ok := grid(o["lines"], 1, MaxLines)
+			if !ok || nx*ny > MaxLines {
+				return nil, fmt.Errorf("has lines that are not %d in all", MaxLines)
+			}
+			if dt, ok := o["dt"].(float64); !ok || dt <= 0 {
+				return nil, fmt.Errorf("has a dt that is not above 0")
+			}
+			if !isInteger(o["steps"], 1, MaxSteps) {
+				return nil, fmt.Errorf("has steps outside 1–%d", MaxSteps)
+			}
+			b, ok := o["box"].([]any)
+			if !ok || len(b) != 4 || !isRange(b[:2]) || !isRange(b[2:]) {
+				return nil, fmt.Errorf("has no box [x0, x1, y0, y1]")
+			}
+			err = pair("uv", own("x", "y"))
+		}
+	case "surface", "surface_uv":
+		a, b, field, n := "x", "y", "z", 1
+		if o["kind"] == "surface_uv" {
+			a, b, field, n = "u", "v", "xyz", 3
+		}
+		if err = box(a, b); err == nil {
+			if _, _, ok := grid(o["grid"], 1, MaxSurfaceCells); !ok {
+				return nil, fmt.Errorf("has a grid that is not 1–%d cells each way", MaxSurfaceCells)
+			}
+			if c, given := o["colormap"]; given && !isRange(c) {
+				return nil, fmt.Errorf("has a colormap that is not a range")
+			}
+			if n == 1 {
+				err = tree(field, own(a, b))
+			} else {
+				err = trees(field, n, own(a, b))
+			}
+		}
+	case "style":
+		if _, given := o["style"]; !given {
+			return nil, fmt.Errorf("has no style")
+		}
+	case "number":
+		err = checkNumber(o, sliders)
 	default:
 		return nil, fmt.Errorf("has a kind this player does not draw")
 	}
+	style, styled := o["style"]
+	if err == nil && (styled || o["kind"] == "style") {
+		if e := checkStyle(style, o, sliders); e != nil {
+			err = fmt.Errorf("\"style\": %w", e)
+		}
+		if _, ok := elements[o["kind"].(string)]; ok && styled {
+			own("i", "n")
+		}
+	}
+	if err == nil && shadowed != "" {
+		err = fmt.Errorf("has a slider named %s, its own variable", shadowed)
+	}
 	return o, err
+}
+
+// isMap is whether v is the 2D map's six finite numbers, or the 3D map's twelve.
+func isMap(v any, threeD bool) bool {
+	m, ok := v.([]any)
+	if !ok || (len(m) != 6 && !threeD) || (len(m) != 12 && threeD) {
+		return false
+	}
+	for _, x := range m {
+		if _, ok := x.(float64); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// grid is v as [nx, ny], each a whole number in [low, high].
+func grid(v any, low, high float64) (float64, float64, bool) {
+	g, ok := v.([]any)
+	if !ok || len(g) != 2 || !isInteger(g[0], low, high) || !isInteger(g[1], low, high) {
+		return 0, 0, false
+	}
+	return g[0].(float64), g[1].(float64), true
+}
+
+// size is whether v is a length above 0 and at most MaxArrowSize.
+func size(v any) bool {
+	f, ok := v.(float64)
+	return ok && f > 0 && f <= MaxArrowSize
 }
 
 // checkTree refuses a tree that isn't a number, a name in names (or a
