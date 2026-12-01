@@ -193,8 +193,8 @@ test('a DOCX upload stores its large picture compressed and its WMF equation rem
     timeout: 60_000,
   });
   await expect(page.getByText(m.error_file_body())).toHaveCount(0);
-  // The file's own text, not a blank document: an upload has no saved edits,
-  // so the view read carries no state and the base opens as is.
+  // The file's own text, not a blank document: a view opens the file's own
+  // bytes.
   await expect(
     frame.locator('.layout-run-text').filter({ hasText: '書' }).first()
   ).toBeAttached();

@@ -12,7 +12,6 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/models"
-	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 	"github.com/samyung0/capy-notebook/server/internal/testdb"
 )
@@ -95,8 +94,8 @@ func TestPDFPreviewUsesTheOriginalSourceBlob(t *testing.T) {
 		t.Fatal(err)
 	}
 	source, preview, err := st.FileBlobPaths(ctx, file.ID)
-	if err != nil || source != "sources/paper.pdf" || preview != "sources/paper.pdf" {
-		t.Fatalf("PDF blob paths = %q, %q err=%v", source, preview, err)
+	if err != nil || source.Path != "sources/paper.pdf" || preview != "sources/paper.pdf" {
+		t.Fatalf("PDF blob paths = %q, %q err=%v", source.Path, preview, err)
 	}
 	if _, err := st.Pool().Exec(ctx, `UPDATE files SET blob_path=NULL WHERE id=$1`, file.ID); err != nil {
 		t.Fatal(err)
@@ -125,9 +124,11 @@ func openAccessTestStoreForPreview(t *testing.T) *store.Store {
 	return st
 }
 
-// While files are view-only (Q853 A) the view half runs alone: a file with
-// edits saved before the switch opens in View with them.
-func TestSourceSessionViewTrimsStateToUnpublishedEdits(t *testing.T) {
+// An Office editor takes its document from the room's sync: the editor read
+// carries no state, leaves the effects server-side and says what the room may
+// still admit.
+func TestSourceSessionEditorCarriesItsGrowthBudget(t *testing.T) {
+	testdb.SkipWhileFilesViewOnly(t)
 	ctx := context.Background()
 	st := openAccessTestStoreForPreview(t)
 	memory := blob.NewMemory()
@@ -137,7 +138,7 @@ func TestSourceSessionViewTrimsStateToUnpublishedEdits(t *testing.T) {
 		E2ESecret:    "e2e-test-secret",
 		E2EUserIDs:   []string{"u_owner"},
 	})
-	workspace, err := st.CreateWorkspace(ctx, "u_owner", store.WorkspaceCreate{Name: "View trim", Tags: []store.TagRef{}})
+	workspace, err := st.CreateWorkspace(ctx, "u_owner", store.WorkspaceCreate{Name: "Growth budget", Tags: []store.TagRef{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,52 +150,17 @@ func TestSourceSessionViewTrimsStateToUnpublishedEdits(t *testing.T) {
 	if _, _, err := memory.Put("sources/book.xlsx", bytes.NewReader([]byte("PK-source"))); err != nil {
 		t.Fatal(err)
 	}
-	// Never edited: the view answers from the file row alone and creates nothing.
-	current := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session?view=true", "u_owner", nil)
-	if current.Code != http.StatusOK ||
-		!bytes.Contains(current.Body.Bytes(), []byte(`"state":null`)) ||
-		!bytes.Contains(current.Body.Bytes(), []byte(`"sourceURL":"memory://sources/book.xlsx"`)) {
-		t.Fatalf("current view session = %d body=%s", current.Code, current.Body.String())
-	}
-	var rows int
-	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM source_documents WHERE file_id=$1`, file.ID).Scan(&rows); err != nil || rows != 0 {
-		t.Fatalf("view created %d source_documents rows err=%v", rows, err)
-	}
-	// The editor read creates the row (while files are view-only, one opened
-	// before the switch did); a saved checkpoint ahead of the index then
-	// rides along.
-	if !sourceupload.FilesEditable {
-		if _, err := st.SourceSession(ctx, "u_owner", file.ID); err != nil {
-			t.Fatal(err)
-		}
-	} else if editor := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session", "u_owner", nil); editor.Code != http.StatusOK {
+	// The editor read creates the row.
+	if editor := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session", "u_owner", nil); editor.Code != http.StatusOK {
 		t.Fatalf("editor session = %d body=%s", editor.Code, editor.Body.String())
-	}
-	if published := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session?view=true", "u_owner", nil); published.Code != http.StatusOK ||
-		!bytes.Contains(published.Body.Bytes(), []byte(`"state":null`)) {
-		t.Fatalf("published row view session = %d body=%s", published.Code, published.Body.String())
 	}
 	seed := strings.Repeat("a", 64)
 	if _, err := st.Pool().Exec(ctx, `UPDATE source_documents SET checkpoint=checkpoint+1,state='\x01',state_seed_sha256=$2 WHERE file_id=$1`, file.ID, seed); err != nil {
 		t.Fatal(err)
 	}
-	// The saved change rides along with the seed it was taken over.
-	edited := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session?view=true", "u_owner", nil)
-	if edited.Code != http.StatusOK ||
-		!bytes.Contains(edited.Body.Bytes(), []byte(`"state":"AQ=="`)) ||
-		!bytes.Contains(edited.Body.Bytes(), []byte(`"stateSeedSHA256":"`+seed+`"`)) ||
-		bytes.Contains(edited.Body.Bytes(), []byte(`pendingEffects`)) ||
-		bytes.Contains(edited.Body.Bytes(), []byte(`growthBudgetBytes`)) {
-		t.Fatalf("edited view session = %d body=%s", edited.Code, edited.Body.String())
-	}
-	if !sourceupload.FilesEditable {
-		return
-	}
-	// An Office editor takes its document from the room's sync: the editor
-	// read carries no state, and leaves the effects server-side. It carries
-	// what the room may still admit: the export cap (30 MiB in the test
-	// catalog) less the 100 byte base, the 1 MiB margin, admission's 64 KiB
-	// reserve and the 1 byte saved change.
+	// The room may still admit the export cap (30 MiB in the test catalog)
+	// less the 100 byte base, the 1 MiB margin, admission's 64 KiB reserve and
+	// the 1 byte saved change.
 	full := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session", "u_owner", nil)
 	if full.Code != http.StatusOK ||
 		!bytes.Contains(full.Body.Bytes(), []byte(`"state":null`)) ||
@@ -249,10 +215,6 @@ func TestTextSourceOverTheTextCapHasNoGrowthBudget(t *testing.T) {
 		!bytes.Contains(editor.Body.Bytes(), []byte(`"growthBudgetBytes":458752`)) {
 		t.Fatalf("1.5 MiB text editor session = %d body=%s", editor.Code, editor.Body.String())
 	}
-	if view := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session?view=true", "u_owner", nil); view.Code != http.StatusOK ||
-		bytes.Contains(view.Body.Bytes(), []byte(`atSizeLimit`)) {
-		t.Fatalf("1.5 MiB text view session = %d body=%s", view.Code, view.Body.String())
-	}
 	// Past the 2 MiB text cap, under every plan's per-file cap.
 	if _, err = st.Pool().Exec(ctx, `UPDATE files SET size_bytes=$2 WHERE id=$1`, file.ID, int64(2<<20+1)); err != nil {
 		t.Fatal(err)
@@ -262,11 +224,6 @@ func TestTextSourceOverTheTextCapHasNoGrowthBudget(t *testing.T) {
 		!bytes.Contains(editor.Body.Bytes(), []byte(`"format":"text"`)) ||
 		!bytes.Contains(editor.Body.Bytes(), []byte(`"growthBudgetBytes":0`)) {
 		t.Fatalf("text editor session = %d body=%s", editor.Code, editor.Body.String())
-	}
-	// The view read says so before any Edit attempt (review r3 E1).
-	if view := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session?view=true", "u_owner", nil); view.Code != http.StatusOK ||
-		!bytes.Contains(view.Body.Bytes(), []byte(`"atSizeLimit":true`)) {
-		t.Fatalf("text view session = %d body=%s", view.Code, view.Body.String())
 	}
 }
 
@@ -348,37 +305,31 @@ func TestSourceSessionEditorCarriesTheOwnersImageCap(t *testing.T) {
 	if _, _, err := memory.Put("sources/plan.docx", bytes.NewReader([]byte("PK-source"))); err != nil {
 		t.Fatal(err)
 	}
-	session := func(query string) string {
-		res := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session"+query, editor, nil)
+	session := func() string {
+		res := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/source-session", editor, nil)
 		if res.Code != http.StatusOK {
-			t.Fatalf("source session%s = %d body=%s", query, res.Code, res.Body.String())
+			t.Fatalf("source session = %d body=%s", res.Code, res.Body.String())
 		}
 		return res.Body.String()
 	}
-	if body := session(""); !strings.Contains(body, `"imageMaxBytes":2097152`) {
+	if body := session(); !strings.Contains(body, `"imageMaxBytes":2097152`) {
 		t.Fatalf("editor of a Free owner's file: %s", body)
-	}
-	if body := session("?view=true"); strings.Contains(body, "imageMaxBytes") {
-		t.Fatalf("view read carries the image cap: %s", body)
 	}
 	if _, err := st.Pool().Exec(ctx, `UPDATE users SET plan_tier='pro' WHERE id=$1`, owner); err != nil {
 		t.Fatal(err)
 	}
 	// 2 MiB on every plan (Epo 2026-10-24).
-	if body := session(""); !strings.Contains(body, `"imageMaxBytes":2097152`) {
+	if body := session(); !strings.Contains(body, `"imageMaxBytes":2097152`) {
 		t.Fatalf("editor of a Pro owner's file: %s", body)
 	}
-	if body := session(""); strings.Contains(body, "thumbnailStale") {
+	if body := session(); strings.Contains(body, "thumbnailStale") {
 		t.Fatalf("a file without saved changes reads stale: %s", body)
 	}
 	if _, err := st.Pool().Exec(ctx, `UPDATE source_documents SET state_seed_sha256=repeat('a',64), log_rows=1 WHERE file_id=$1`, file.ID); err != nil {
 		t.Fatal(err)
 	}
-	if body := session(""); !strings.Contains(body, `"thumbnailStale":true`) {
+	if body := session(); !strings.Contains(body, `"thumbnailStale":true`) {
 		t.Fatalf("a saved change over ingest's card: %s", body)
-	}
-	if body := session("?view=true"); strings.Contains(body, "thumbnailStale") {
-		t.Fatalf("view read carries the stale card: %s", body)
 	}
 }
 
@@ -448,7 +399,7 @@ func TestDocxSourceTokenOffersAWorkerClientID(t *testing.T) {
 }
 
 // A member removed from a workspace still downloads what it pays for (Epo
-// 2026-10-27, D3): its file's read link and view session admit it.
+// 2026-10-27, D3): its file's read link admits it.
 func TestRemovedPayerReadsItsFileForDownload(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.New(ctx, testdb.URL(t))
@@ -488,9 +439,7 @@ func TestRemovedPayerReadsItsFileForDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, path := range []string{"/api/files/" + file.ID + "/links", "/api/files/" + file.ID + "/source-session?view=true"} {
-		if rec := doReq(t, handler, http.MethodGet, path, "u_other", nil); rec.Code != http.StatusOK {
-			t.Fatalf("payer %s = %d body=%s", path, rec.Code, rec.Body.String())
-		}
+	if rec := doReq(t, handler, http.MethodGet, "/api/files/"+file.ID+"/links", "u_other", nil); rec.Code != http.StatusOK {
+		t.Fatalf("payer links = %d body=%s", rec.Code, rec.Body.String())
 	}
 }

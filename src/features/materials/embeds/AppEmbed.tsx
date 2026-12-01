@@ -198,7 +198,11 @@ export function AppEmbedEdit({
         <QuizGate materialId={materialId} ownerId={ownerId}>
           {(quiz) => (
             <>
-              <EmbedQuizEditor onEmpty={onEmpty} quizId={materialId} />
+              <EmbedQuizEditor
+                onEmpty={onEmpty}
+                quizId={materialId}
+                writer={quiz.canEditContent}
+              />
               <SourcesLine className="mt-3" provenance={quiz.provenance} />
             </>
           )}
@@ -380,9 +384,13 @@ function LiveQuizStudy({
 function EmbedQuizEditor({
   quizId,
   onEmpty,
+  writer,
 }: {
   quizId: string;
   onEmpty?: () => void;
+  /** The quiz's read says this person may edit it: its keys token is asked
+   * beside the content's, as on the quiz page (Epo 2026-11-30). */
+  writer: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { near, entered } = useNearScreen(box);
@@ -393,6 +401,7 @@ function EmbedQuizEditor({
     enabled: near || held,
     inside,
     wake: entered,
+    writer,
   });
   useEffect(() => {
     setHeld(rooms.status === 'syncing' || rooms.status === 'offline');

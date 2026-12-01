@@ -199,9 +199,6 @@ func TestUploadedSourceSHANamesTheFirstSessionAndBindsTheFirstSave(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view, err := s.ViewSourceSession(ctx, file.ID); err != nil || view.BaseSourceSHA256 != recorded {
-		t.Fatalf("view session names %q (err %v), want the recorded SHA", view.BaseSourceSHA256, err)
-	}
 	doc := sourceTestSeed(t, s, owner, file.ID)
 	if doc.BaseSourceSHA256 != recorded {
 		t.Fatalf("editing session names %q, want the recorded SHA", doc.BaseSourceSHA256)
@@ -1121,10 +1118,11 @@ func TestDeferredPublicationWithoutLaterEditsRebuildsToTheExport(t *testing.T) {
 	testdb.SkipWhileFilesViewOnly(t)
 	s := openAccessTestStore(t)
 	ctx := context.Background()
-	fileID, checkpoint, export := sourceTestDeferredPublication(t, s, newBlobTestUser(t, s, "deferred_clean_owner"))
-	view, err := s.ViewSourceSession(ctx, fileID)
-	if err != nil || sourceTestDocument(SourceSession{BrowserSourceSession: view}) != "captured-state" || view.Checkpoint != view.IndexedCheckpoint {
-		t.Fatalf("view while the rebuild is pending: %+v %v", view, err)
+	owner := newBlobTestUser(t, s, "deferred_clean_owner")
+	fileID, checkpoint, export := sourceTestDeferredPublication(t, s, owner)
+	session, err := s.SourceSession(ctx, owner, fileID)
+	if err != nil || sourceTestDocument(session) != "captured-state" || session.Checkpoint != session.IndexedCheckpoint {
+		t.Fatalf("session while the rebuild is pending: %+v %v", session, err)
 	}
 	if err = s.RebuildSource(ctx, fileID, SourceRebuild{Epoch: 1, ExpectedCheckpoint: checkpoint, PublishedSourceSHA256: export, State: []byte("x"), StateSeedSHA256: sourceTestStateSeed, PendingEffects: json.RawMessage(`[]`)}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a rebased state with no later edits: %v", err)
@@ -1132,9 +1130,9 @@ func TestDeferredPublicationWithoutLaterEditsRebuildsToTheExport(t *testing.T) {
 	if err = s.RebuildSource(ctx, fileID, SourceRebuild{Epoch: 1, ExpectedCheckpoint: checkpoint, PublishedSourceSHA256: export, PendingEffects: json.RawMessage(`[]`)}); err != nil {
 		t.Fatal(err)
 	}
-	view, err = s.ViewSourceSession(ctx, fileID)
-	if err != nil || sourceTestDocument(SourceSession{BrowserSourceSession: view}) != "" || view.Epoch != 2 || view.BaseSourceSHA256 != export {
-		t.Fatalf("view after the rebuild: %+v %v", view, err)
+	session, err = s.SourceSession(ctx, owner, fileID)
+	if err != nil || sourceTestDocument(session) != "" || session.Epoch != 2 || session.BaseSourceSHA256 != export {
+		t.Fatalf("session after the rebuild: %+v %v", session, err)
 	}
 }
 

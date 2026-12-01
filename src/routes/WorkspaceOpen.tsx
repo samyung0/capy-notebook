@@ -57,6 +57,7 @@ import {
   ResizablePanelGroup,
 } from '@/components/ui/Resizable';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
+import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
 import { followMoves } from '@/features/files/fileMoved';
 import { officeFormatOf } from '@/features/files/fileUtils';
 import {
@@ -637,7 +638,8 @@ function WorkspaceOpen() {
 
   /** A rail section under the pointer or focus starts what its press opens
    * (Q907): a workspace page's route preloads its code and reads; a view of
-   * this page prefetches its reads, and the canvas its code. */
+   * this page prefetches its reads, and the canvas its code and its board's
+   * (Epo 2026-11-30). */
   function preloadSection(next: WorkspaceSection) {
     if (folds(next)) return;
     const target = sectionTarget(next);
@@ -651,6 +653,7 @@ function WorkspaceOpen() {
     } else if (next === 'dashboard') prefetchDashboard(qc, workspaceId);
     else if (next === 'canvas') {
       void loadCanvas();
+      prefetchBoard();
       qc.prefetchInfiniteQuery(canvasesQuery(workspaceId));
     } else if (next === 'agent')
       qc.prefetchInfiniteQuery(conversationsQuery(workspaceId));

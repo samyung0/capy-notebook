@@ -64,7 +64,7 @@ it, through `ErrorState`'s `errorId`:
 - a page or pane whose read failed, with Retry: the dashboard's recent
   workspaces, the billing usage and invoice tabs, the workspace statistics tab,
   the question bank, a review session, a quiz result, a file's download links
-  or an Office file's view session (`FileError`'s `errorId`) and a note's
+  (an Office file's view included, `FileError`'s `errorId`) and a note's
   collaboration token;
 - form errors (`FormAlert`'s `errorId`);
 - a failed row in the workspace settings Indexing tab (file or note
@@ -568,9 +568,8 @@ lapsed-plan refusal or a demotion (`room-read-only` on the writer's next update,
 or a read token or `collaboration-read-only` refusal on rejoining) drops the
 note or source editor to view mode under a grey strip
 reading "This file is read-only now" and discards its unsaved edits (a source
-also clears its local drafts without ever reporting Saved, and shows its
-latest saved state through the viewer's session); what was saved before
-stays. A demotion's notice usually comes first: it reads the workspace and its
+also clears its local drafts without ever reporting Saved, and shows the
+file's own bytes from its link); what was saved before stays. A demotion's notice usually comes first: it reads the workspace and its
 open items again (view-only) before the rooms close, and an open note, quiz,
 set or diagram editor drops to view on that read under the same strip, once a
 live answer on the page had said this person may edit (a trashed read, every
@@ -840,8 +839,8 @@ type into an open note or text source (the source journey saves one edit
 first), switch the account to frozen or full and then send the collaboration
 service's `room-read-only` message, whose refused edit never reaches the mock
 room; the editor drops to view and discards the typed edit. Mock text saves do
-not publish: view mode reads them from `source-session?view=true`
-(`savedSourceState` in `src/mocks/collaboration.ts`).
+not publish: the journeys read them from the mock room (`savedSourceState` in
+`src/mocks/collaboration.ts`), while view mode shows the file's link.
 
 Offline and reconnecting buttons only preview application status. Real network
 loss requires Playwright browser offline emulation; the collaboration mock
@@ -1198,9 +1197,9 @@ reader cannot draw keeps the icon too.
 File previews use `FileError` for Office, CSV/TSV, text/Markdown/JSON, image,
 audio and PDF failures. Manual retry refreshes signed links and restarts only
 the preview, even when the URL is unchanged. CSV/text retries retain their
-`SourceTextView` session. An Office view reads no download link: its
-source session (and bytes) failing shows its `FileError` with the error id.
-Office retry is view-only and reloads the source session, bytes and iframe.
+`SourceTextView` session. An Office view reads its link through its open
+(`sourceOpen.ts`): the link or its bytes failing shows its `FileError` with the
+error id. Office retry is view-only and reloads the link, bytes and iframe.
 The Office iframe reports errors to the host,
 which owns error presentation; recoverable errors keep editors mounted. A
 refusal is a `notice` message instead, and the editor shows nothing of its

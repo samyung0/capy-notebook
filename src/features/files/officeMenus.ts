@@ -29,8 +29,8 @@ export type OfficeMenuEntry =
        */
       pick?: 'image';
       /**
-       * Running it puts the runtime in full screen: Capy hands the click's
-       * full-screen permission to the frame with the command.
+       * Running it starts a PPTX show: Capy takes full screen for the frame
+       * (and any film over a slide) from the click.
        */
       fullscreen?: boolean;
       /**
@@ -125,9 +125,12 @@ export interface OfficeBanner {
  * - print: pages from `render` {kind: 'print'}, printed from the app's
  *   document.
  * - png: an image from `render` {kind: 'png'}, saved as "<name>.png".
+ * - film: Insert › Manim film (PPTX edit mode), Capy's film picker; the
+ *   still it captures goes back as `insert-picture`.
  */
 export const OFFICE_HOST_COMMANDS = {
   download: 'capy.download',
+  film: 'capy.film',
   png: 'capy.png',
   print: 'capy.print',
   save: 'capy.save',

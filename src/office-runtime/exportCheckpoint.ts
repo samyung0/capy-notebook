@@ -4,13 +4,13 @@ type WorkerResponse =
   | { bytes: ArrayBuffer; id: number; type: 'exported' }
   | { id: number; message: string; type: 'error' };
 
-/** Base plus saved checkpoint, exported in a worker that is gone afterwards so
- * the editor engines are absent during ordinary reading. */
+/** Base plus a complete Yrs state (a deleted file's drafts), exported in a
+ * worker that is gone afterwards so the editor engines are absent during
+ * ordinary reading. */
 export function exportCheckpoint(
   format: OfficeFormat,
   base: ArrayBuffer,
-  checkpoint: ArrayBuffer,
-  seedSHA256?: string
+  checkpoint: ArrayBuffer
 ): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(
@@ -28,9 +28,6 @@ export function exportCheckpoint(
       worker.terminate();
       reject(new Error(event.message));
     };
-    worker.postMessage({ base, checkpoint, format, id, seedSHA256 }, [
-      base,
-      checkpoint,
-    ]);
+    worker.postMessage({ base, checkpoint, format, id }, [base, checkpoint]);
   });
 }

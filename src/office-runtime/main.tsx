@@ -41,7 +41,6 @@ import { THEMES } from '@/theme/theme';
 import { reportInput } from './activity';
 import { useBottomInset } from './bottomInset';
 import { dropDocxViewerWorker } from './docxViewerWorker';
-import { exportCheckpoint } from './exportCheckpoint';
 import { ImageBudgetError, imageRoom } from './imageBudget';
 import type {
   OfficeExporter,
@@ -66,6 +65,7 @@ import {
   pausedMenus,
   runsWhilePaused,
 } from './runtimeMenus';
+import { slideFilmReporter } from './slideFilms';
 import { idle } from './thumbnail';
 import '../../vendor/betteroffice/packages/docx-react/dist/styles.css';
 // After docx-react's styles: its variables are overridden with Capy's.
@@ -154,10 +154,47 @@ function OfficeRuntime() {
         type: 'open-presenter',
       });
   }, []);
+  const presentingRef = useRef(false);
   const reportPresenting = useCallback((presenting: boolean) => {
+    presentingRef.current = presenting;
     if (revisionRef.current !== null)
       post({ presenting, revision: revisionRef.current, type: 'presenting' });
   }, []);
+  // A film picture's click: Capy plays the film over it until the view moves.
+  const [reportLinkedPicture] = useState(() =>
+    slideFilmReporter(
+      ({ rect, url }) => {
+        if (revisionRef.current !== null)
+          post({
+            rect,
+            revision: revisionRef.current,
+            type: 'linked-picture',
+            url,
+          });
+      },
+      () => {
+        if (revisionRef.current !== null)
+          post({ revision: revisionRef.current, type: 'linked-picture-close' });
+      },
+      () => presentingRef.current
+    )
+  );
+  // A show's full screen is Capy's, taking the frame and a slide's film.
+  const [hostFullscreen, setHostFullscreen] = useState(false);
+  const presentationFullscreen = useMemo(
+    () => ({
+      active: hostFullscreen,
+      request: () => {
+        if (revisionRef.current !== null)
+          post({ revision: revisionRef.current, type: 'request-fullscreen' });
+      },
+    }),
+    [hostFullscreen]
+  );
+  // Insert › Manim film's still, from Capy's picker, for the editor to place.
+  const insertPictureRef = useRef<
+    ((bytes: Uint8Array, name: string, link: string) => void) | null
+  >(null);
   // The host keeps the zoom for the next frame (View↔Edit, a reload).
   const zoomSentRef = useRef<OfficeZoom | undefined>(undefined);
   const reportZoom = useCallback((zoom: OfficeZoom) => {
@@ -563,6 +600,18 @@ function OfficeRuntime() {
         cursorsRef.current?.receive(message.peers);
         return;
       }
+      if (message.type === 'fullscreen') {
+        setHostFullscreen(message.active);
+        return;
+      }
+      if (message.type === 'insert-picture') {
+        insertPictureRef.current?.(
+          new Uint8Array(message.bytes),
+          message.name,
+          message.link
+        );
+        return;
+      }
       if (message.type === 'load') {
         const nextMode =
           message.mode === 'edit' && message.canEdit ? 'edit' : 'view';
@@ -583,17 +632,8 @@ function OfficeRuntime() {
         setReadOnly(pausedRef.current);
         setMode(nextMode);
         setCitation(message.citation ?? null);
-        const bytes =
-          nextMode === 'view' && message.checkpoint
-            ? await exportCheckpoint(
-                message.format,
-                message.bytes,
-                message.checkpoint,
-                message.checkpointSeedSHA256
-              )
-            : new Uint8Array(message.bytes);
         setFile({
-          bytes,
+          bytes: new Uint8Array(message.bytes),
           clientId: message.collaboration?.clientId,
           epoch: message.collaboration?.epoch,
           fileName: message.fileName,
@@ -875,7 +915,7 @@ function OfficeRuntime() {
     [runtimeRevision]
   );
 
-  // View mode downloads what it shows: the saved state it opened.
+  // View mode downloads what it shows: the file's own bytes it opened.
   useEffect(() => {
     if (mode !== 'view' || !file) return;
     const bytes = file.bytes;
@@ -1022,6 +1062,7 @@ function OfficeRuntime() {
                 compact={compact}
                 fileName={file.fileName}
                 initialZoom={file.zoom}
+                insertPictureRef={insertPictureRef}
                 locale={locale}
                 narrow={narrow}
                 onAnalysis={reportAnalysis}
@@ -1029,6 +1070,7 @@ function OfficeRuntime() {
                 onError={reportError}
                 onExporter={reportExporter}
                 onFlusher={reportFlusher}
+                onLinkedPicture={reportLinkedPicture}
                 onMenus={reportMenus}
                 onNotice={reportNotice}
                 onPendingChange={reportHostPending}
@@ -1039,6 +1081,7 @@ function OfficeRuntime() {
                 onThumbnailer={reportThumbnailer}
                 onZoomChange={reportZoom}
                 prepareImage={prepareImage}
+                presentationFullscreen={presentationFullscreen}
                 readOnly={readOnly}
                 ribbon={ribbonHost}
               />
@@ -1083,11 +1126,13 @@ function OfficeRuntime() {
             onAnalysis={reportAnalysis}
             onAskPresenter={askPresenter}
             onError={reportError}
+            onLinkedPicture={reportLinkedPicture}
             onMenus={reportMenus}
             onPositioner={reportPositioner}
             onPresentingChange={reportPresenting}
             onRenderer={reportRenderer}
             onZoomChange={reportZoom}
+            presentationFullscreen={presentationFullscreen}
           />
         )}
       </Suspense>

@@ -10,7 +10,7 @@ import {
   type OfficeRibbon,
 } from './officeMenus';
 
-export const OFFICE_PROTOCOL_VERSION = 15 as const;
+export const OFFICE_PROTOCOL_VERSION = 16 as const;
 
 /** Capy's UI locales; the runtime draws its chrome and menus in the same one. */
 export type OfficeLocale = 'en' | 'zh';
@@ -162,13 +162,6 @@ export type OfficeHostMessage =
        * session was read; an inserted image past what is left is refused.
        */
       growthBudgetBytes?: number;
-      /** View mode only: saved Yrs state to export over `bytes` before opening. */
-      checkpoint?: ArrayBuffer;
-      /**
-       * With a checkpoint: it is the change over seed(`bytes`) whose SHA-256
-       * this is; without, the checkpoint is a complete state.
-       */
-      checkpointSeedSHA256?: string;
       citation?: OfficeCitation | null;
       /** The zoom the file was last shown at; the format's default without. */
       zoom?: OfficeZoom;
@@ -277,6 +270,22 @@ export type OfficeHostMessage =
       type: 'set-position';
       id: string;
       position: OfficePosition;
+    }
+  /** Whether Capy holds the show's full screen (it takes it for the frame
+   * and the film over a slide together). */
+  | {
+      version: typeof OFFICE_PROTOCOL_VERSION;
+      type: 'fullscreen';
+      active: boolean;
+    }
+  /** Insert › Manim film: the still Capy captured, linked to the film. */
+  | {
+      version: typeof OFFICE_PROTOCOL_VERSION;
+      type: 'insert-picture';
+      bytes: ArrayBuffer;
+      link: string;
+      name: string;
+      mime: 'image/jpeg';
     };
 
 /**
@@ -516,7 +525,39 @@ export type OfficeRuntimeMessage =
       id: string;
       position: OfficePosition | null;
       revision: number;
+    }
+  /** A click on a slide picture linked to one of Capy's film addresses: its
+   * box in the frame, CSS pixels. Capy checks the link and the file. */
+  | {
+      version: typeof OFFICE_PROTOCOL_VERSION;
+      type: 'linked-picture';
+      rect: OfficeRect;
+      revision: number;
+      url: string;
+    }
+  /** The view under a playing slide film moved (a click, scroll, zoom, key
+   * or resize in the frame): Capy closes the film. */
+  | {
+      version: typeof OFFICE_PROTOCOL_VERSION;
+      type: 'linked-picture-close';
+      revision: number;
+    }
+  /** The show's Full screen button: Capy takes full screen from its click. */
+  | {
+      version: typeof OFFICE_PROTOCOL_VERSION;
+      type: 'request-fullscreen';
+      revision: number;
     };
+
+export interface OfficeRect {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+/** The longest picture link the host reads. */
+export const MAX_PICTURE_LINK = 2048;
 
 type WithoutVersion<T> = T extends unknown ? Omit<T, 'version'> : never;
 export type OfficeRuntimePayload = WithoutVersion<OfficeRuntimeMessage>;
@@ -572,6 +613,16 @@ export function isOfficeHostMessage(
     return (
       typeof candidate.id === 'string' && isOfficePosition(candidate.position)
     );
+  if (candidate.type === 'fullscreen')
+    return typeof candidate.active === 'boolean';
+  if (candidate.type === 'insert-picture')
+    return (
+      candidate.bytes instanceof ArrayBuffer &&
+      typeof candidate.name === 'string' &&
+      candidate.mime === 'image/jpeg' &&
+      typeof candidate.link === 'string' &&
+      candidate.link.length <= MAX_PICTURE_LINK
+    );
   return (
     candidate.version === OFFICE_PROTOCOL_VERSION &&
     ((candidate.type === 'load' &&
@@ -590,10 +641,6 @@ export function isOfficeHostMessage(
       (candidate as { bytes?: unknown }).bytes instanceof ArrayBuffer &&
       typeof (candidate as { revision?: unknown }).revision === 'number' &&
       isRevision((candidate as { revision: number }).revision) &&
-      ['undefined', 'string'].includes(
-        typeof (candidate as { checkpointSeedSHA256?: unknown })
-          .checkpointSeedSHA256
-      ) &&
       (candidate.mode === 'view' ||
         (isCollaboration(
           candidate.collaboration,
@@ -662,6 +709,17 @@ export function isOfficeRuntimeMessage(
     if (raw.type === 'presenting') return typeof raw.presenting === 'boolean';
     if (raw.type === 'bottom-inset') return isFiniteNumber(raw.inset);
     if (raw.type === 'open-presenter') return typeof raw.id === 'string';
+    if (raw.type === 'linked-picture')
+      return (
+        typeof raw.url === 'string' &&
+        raw.url.length <= MAX_PICTURE_LINK &&
+        isOfficeRect(raw.rect)
+      );
+    if (
+      raw.type === 'linked-picture-close' ||
+      raw.type === 'request-fullscreen'
+    )
+      return true;
     if (raw.type === 'position')
       return (
         typeof raw.id === 'string' &&
@@ -702,6 +760,19 @@ export function isOfficeRuntimeMessage(
         (candidate as { bytes?: unknown }).bytes instanceof ArrayBuffer) ||
       (candidate.type === 'error' &&
         typeof (candidate as { message?: unknown }).message === 'string'))
+  );
+}
+
+function isOfficeRect(value: unknown): value is OfficeRect {
+  if (!value || typeof value !== 'object') return false;
+  const rect = value as Record<string, unknown>;
+  return (
+    Number.isFinite(rect.x) &&
+    Number.isFinite(rect.y) &&
+    isFiniteNumber(rect.width) &&
+    isFiniteNumber(rect.height) &&
+    rect.width > 0 &&
+    rect.height > 0
   );
 }
 

@@ -133,6 +133,12 @@ export function editorMenus(
         toggle('insert.textBox', t('toolbar.textBoxTool')),
         // The ribbon opens the picker, and runs the item with its file.
         command('insert.image', m.files_office_pptx_image(), { pick: 'image' }),
+        // Capy's film picker; the still comes back as a linked picture.
+        item(OFFICE_HOST_COMMANDS.film, m.files_office_pptx_film(), {
+          disabled: !state.enabled['insert.image'] || undefined,
+          edits: true,
+          icon: 'film',
+        }),
         submenu(
           'shape',
           t('toolbar.shapeTool'),

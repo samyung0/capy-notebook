@@ -455,12 +455,12 @@ unchanged.
   hidden or not; a hidden one's topic, page-1 thumbnail and opening text wait
   for their Start (`fillAssignmentFiles`). Once a member has started it (any
   attempt, running or submitted, while they are still a member) they read that
-  one file as a viewer: its row, its links, its view session (`FileReadRole`,
-  which `fileRead` and `fileReadOrPayer` use) and their own PDF marks
-  (`annotationLock`), never before Start, as the frozen copy of a quiz is
-  given only at Start. Never its room: the edit session, the collaboration
-  token and the room's join check (`sourceActorsAllowed`) keep the hidden rule,
-  so they see what was last saved, not staff's typing. Everything else keeps
+  one file as a viewer: its row, its links (`FileReadRole`, which `fileRead`
+  and `fileReadOrPayer` use) and their own PDF marks (`annotationLock`), never
+  before Start, as the frozen copy of a quiz is given only at Start. Never its
+  room: the edit session, the collaboration token and the room's join check
+  (`sourceActorsAllowed`) keep the hidden rule, so they see the file's bytes,
+  not staff's typing. Everything else keeps
   the hidden rule too (`FileEffectiveRole`): chat, the agent's tools, Recent,
   search and the lists, and the file stays hidden in Files. Staff hide the paper themselves to keep
   it unread before the quiz; nothing changes the flag for them.
@@ -930,24 +930,18 @@ topicName?}` (`MoveFiles` in `store/file_move.go`).
 Download (Epo 2026-10-27/28, `src/features/files/downloadItem.ts`). Every
 item menu that has Clone to… (the Files page's file and block rows, the
 workspace file tree, the open item's header) offers Download after it, to
-anyone who can read the item. A file downloads its latest saved state under
-its own name: an Office or text file reads view mode's source session (its
-own read, never the one an open started; Q818 A) and merges the saved edits
-it carries over its base in the browser (text from its saved state, Office
-through view mode's export worker, `exportCheckpoint`;
-measured in `bench/editor/reports/2026-10-28-office-browser-export.md`). The
-session carries them while they are ahead of the published file and while a
-publication waits to become the editing base, when every saved edit is still
-stored against the old base (review r1); with none, its base is the published
-file. Any other file is its stored bytes from its read link. A note downloads as Markdown or Word
+anyone who can read the item. A file downloads its stored bytes under its own
+name, as its view shows them, from its read link (Epo 2026-11-30: no saved
+edits are merged in); an Office or text file reads its own link (never the one
+an open started; Q818 A) and this device's copy of the bytes when it has one
+(`readSourceBytes`). A note downloads as Markdown or Word
 from its stored document with the editor's export (`exportNoteValue`), no
 editor open; quizzes and flashcard sets offer none. Each download shows as a
 Preparing row in the transfer panel until it saves, or says it failed. A
 file's payer who lost access to its workspace still gets Clone to…, Download
-and Delete on its Files page row (Epo 2026-10-27, D3): the read link and the
-view source session admit the payer (`fileReadOrPayer`), so its download is
-the latest saved state, others' edits included, and `CloneFile` admits it as
-a source; opening or restoring it in place stays refused. A lost-access
+and Delete on its Files page row (Epo 2026-10-27, D3): the read link admits the
+payer (`fileReadOrPayer`), so it downloads the file's bytes, and `CloneFile`
+admits it as a source; opening or restoring it in place stays refused. A lost-access
 note offers neither yet: reading it for export would reach it in place.
 
 Sources: [read link headers](../server/internal/blob/s3.go#L165),
@@ -1853,7 +1847,7 @@ E2E identities.
 suspended owner's workspaces and their content answer the same non-disclosing
 `404` to members, other signed-in users and anonymous link or public viewers on
 every content path: the workspace itself and the lists (workspace list,
-search, member-scope Files, Explore), files (source sessions, view sessions,
+search, member-scope Files, Explore), files (source sessions, links,
 downloads, previews, thumbnails), notes and materials (reads, collaboration
 tokens and live rooms), editor assets, comments, chat, study pages and clone
 sources, and a copy into that owner's workspace. The answer comes before
@@ -2426,8 +2420,8 @@ workspace's owner (Epo 2026-11-12, `trashReaderSQL`). This is the one
 exception to the `trashed_at IS NULL` rule above: when the live read finds
 nothing, these reads fall back to the trash reader rule and answer with a
 `trash` field (episode, purge date, `canRestore`): `GET /api/files/{id}`,
-`GET /api/files/{id}/links`, `GET /api/files/{id}/source-session?view=true`
-(the saved state, which may be ahead of the bytes), `GET /api/materials/{id}`
+`GET /api/files/{id}/links` (its bytes, which every file view shows),
+`GET /api/materials/{id}`
 (no role, so every capability is off; a quiz without its keys; edits a room
 still holds are projected first) and the editor-asset resolve for the
 material's own images and audio, and `GET /api/files/{id}/annotations` for
@@ -2920,7 +2914,9 @@ every session it serves reads (`access: read`), and `/api/me` says
 `filesEditable: false`, which the browser follows. Chat's file edits are in
 [agentic-retrieval](agentic-retrieval.md#tools). Uploads, View, Download, PDF
 marks (staff marked copies included, Q862 A), renames, moves, trash and
-clones are unchanged, and materials stay editable. The starter workspace gets
+clones are unchanged, and materials stay editable. View and Download show the
+file's own bytes from its link (`GET /api/files/{id}/links`), with no source
+session read and no saved edits merged in (Epo 2026-11-30). The starter workspace gets
 no blank Word file (Q860 A, `starter.go`). Jobs and maintenance publications
 of edits saved before the switch still finish; the switch takes no deploy
 step (Q859 B), so other edits saved before it stay unprocessed and a file

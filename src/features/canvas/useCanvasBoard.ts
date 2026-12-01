@@ -11,9 +11,9 @@ import {
   type SaveBannerState,
 } from '@/components/banners/SaveBanner';
 import { assetImages } from '@/features/blocksuite/boardAsset';
-import {
-  type BoardView,
-  type DrawingBoardOptions,
+import type {
+  BoardView,
+  DrawingBoardOptions,
   mountDrawingBoard,
 } from '@/features/blocksuite/drawingBoard';
 import {
@@ -48,6 +48,11 @@ import { editsCanvas, sendsPresence } from './canvasRights';
 import { keepViewOf, keptView } from './canvasViews';
 
 export type CanvasBoard = ReturnType<typeof mountDrawingBoard>;
+
+/** The board's code (BlockSuite, about 2.8 MB), loaded where the board
+ * mounts, so the page, its reads and its room start without waiting for it
+ * (Epo 2026-11-30); the app fetches it ahead once idle and on a Canvas link's hover (`canvasPrefetch.ts`). */
+const loadBoard = () => import('@/features/blocksuite/drawingBoard');
 
 /** A canvas room's cap on its board's state (Epo 2026-11-18). */
 const BOARD = { max: BOARD_CATALOG.limits.CANVAS_BOARD_MAX };
@@ -154,6 +159,12 @@ export function useCanvasBoard(
   container: React.RefObject<HTMLDivElement | null>,
   id: string,
   options: {
+    /** The page still looks for this canvas in its list (a link's, started
+     * before the list answered): its token and drafts are asked, the socket
+     * opens and its code loads, but its room starts and its board mounts only
+     * once it is found, a failed read showing as opening meanwhile; one it
+     * does not find goes, as before. */
+    checking?: boolean;
     /** The canvas is being deleted: its room's refusal is no news. */
     gone?: () => boolean;
     /** The board as it mounts, and null as it goes. */
@@ -180,6 +191,11 @@ export function useCanvasBoard(
   // be read-only, whether it is in the Trash, its image assets.
   const [canvas, setCanvas] = useState<CanvasBody | null>(null);
   const [failed, setFailed] = useState<CanvasBoardState['failed']>(null);
+  // The board could not show (its code did not load, it threw, or the
+  // document holds none): kept through a read of the canvas, which clears
+  // `failed`, until the board mounts again.
+  const [boardFailed, setBoardFailed] =
+    useState<CanvasBoardState['failed']>(null);
   // Asked for while the device was offline: asked again (`attempt`) once it is
   // back, as the room joins again by itself. Read again too when the room
   // turned read-only, for why.
@@ -249,40 +265,40 @@ export function useCanvasBoard(
   }, [away]);
   const trash = canvas?.trash;
 
-  // The device's copy, read once before the room starts from it.
+  // The device's copy, read once before the room starts from it; its token
+  // and drafts are asked meanwhile.
   const seed = useRoomSeed(id, actorId);
-  const { room, snapshot } = useItemRoom(
-    id,
-    'canvas',
-    !!actorId && seed !== undefined && !trash,
-    {
-      actorId,
-      awareness: true,
-      board: BOARD,
-      keep: seed
-        ? {
-            canEditContent: seed.row.canEditContent,
-            kind: seed.row.kind,
-            owner: seed.row.owner,
-            standalone: seed.row.standalone,
-            title: seed.row.title,
-          }
-        : undefined,
-      // A room replaced under an open plane or chart (moved, refused): what
-      // the editor writes as it closes goes into the document while it still
-      // stands. The fresh room's board opens the editor again from the URL.
-      // A note's size waiting on a pause in typing too (local change 75), for
-      // a room that goes while the board stays (replaced, no longer enabled):
-      // the board's unmount comes after the room's teardown. Leaving the page,
-      // each note saved it as React took the board's DOM away.
-      onLeave: () => {
-        leaving.current = true;
-        shown.current?.closeEditor();
-        shown.current?.closeNoteSizes(locked.current ? 'drop' : 'save');
-      },
-      seed,
-    }
-  );
+  const { room, snapshot } = useItemRoom(id, 'canvas', !!actorId && !trash, {
+    actorId,
+    awareness: true,
+    board: BOARD,
+    keep: seed
+      ? {
+          canEditContent: seed.row.canEditContent,
+          kind: seed.row.kind,
+          owner: seed.row.owner,
+          standalone: seed.row.standalone,
+          title: seed.row.title,
+        }
+      : undefined,
+    // A room replaced under an open plane or chart (moved, refused): what
+    // the editor writes as it closes goes into the document while it still
+    // stands. The fresh room's board opens the editor again from the URL.
+    // A note's size waiting on a pause in typing too (local change 75), for
+    // a room that goes while the board stays (replaced, no longer enabled):
+    // the board's unmount comes after the room's teardown. Leaving the page,
+    // each note saved it as React took the board's DOM away.
+    onLeave: () => {
+      leaving.current = true;
+      shown.current?.closeEditor();
+      shown.current?.closeNoteSizes(locked.current ? 'drop' : 'save');
+    },
+    // Not while the page still looks for the canvas (a link's `c`): its
+    // token and drafts are asked, and the room starts once it is found, so
+    // one the page does not hold joins nothing and is refused nothing.
+    ready: seed !== undefined && !options.checking,
+    seed,
+  });
   // A member keeps a copy of what the room confirmed, under the canvas's
   // name (C1, Epo 2026-11-04).
   const keep = useMemo((): CopyLabel | undefined => {
@@ -411,13 +427,22 @@ export function useCanvasBoard(
   // the view this device kept while it shows something (Epo 2026-11-19, Q32
   // and Q35), else it fits.
   const view = useRef<BoardView | null>(null);
+  // Its code downloads from the open's start, beside the room's join.
+  useEffect(() => {
+    loadBoard().catch(() => undefined);
+  }, []);
+  // While the page still looks for the canvas the board mounts nothing (from
+  // the device's copy either): one it doesn't find never shows (the account's
+  // page with a workspace's).
+  const held = !!options.checking;
   useEffect(() => {
     const host = container.current;
-    if (!(host && doc && ready)) return;
+    if (!(host && doc && ready) || held) return;
+    setBoardFailed(null);
     if (!holdsBoard(doc)) {
       // Edits to copy that hold no board show their strip alone.
       if (!copyOnly)
-        setFailed({
+        setBoardFailed({
           errorId: null,
           message: m.workspace_canvas_open_failed(),
         });
@@ -425,48 +450,69 @@ export function useCanvasBoard(
     }
     let disposed = false;
     leaving.current = false;
-    let board: CanvasBoard;
-    try {
-      board = mountDrawingBoard(host, {
-        board: 'workspace',
-        // A reader stores nothing: another canvas's image stays as it is.
-        images: tools ? images : { load: images.load },
-        kept: keptView(id),
-        locked: locked.current,
-        onEditor: (cardId) => {
-          const before = editor.current;
-          editor.current = cardId;
-          const { link } = latest.current;
-          // Its document going closes it too: that is no step back.
-          if (disposed || leaving.current || !link) return;
-          if (cardId) link.open(cardId);
-          // Done: the URL still names it. Closed by the URL: it no longer does.
-          else if (before && link.opened === before) link.close();
-        },
-        openPlane: latest.current.openPlane,
-        readOnly: !tools,
-        room: { doc },
-        title: () => title.current,
-        view: view.current ?? undefined,
-        workspace: latest.current.workspace,
-      });
-    } catch (error) {
-      // The board's own failure: reported, as an editor's crash is.
-      captureException(error, { tags: { component: 'canvas-board' } });
-      setFailed({
-        errorId: null,
-        message: errorCopy(error, m.workspace_canvas_open_failed()),
-      });
-      return;
-    }
-    const drawing = board;
-    shown.current = drawing;
-    setMounted(drawing);
-    latest.current.onBoard?.(drawing);
-    if (import.meta.env.DEV) Object.assign(window, { __board: drawing });
-    const unkeep = keepViewOf(id, drawing);
+    let shownBoard: CanvasBoard | null = null;
+    let unkeep = () => {};
+    // Until its code lands the page shows its opening state, the room
+    // joining meanwhile.
+    loadBoard().then(
+      ({ mountDrawingBoard }) => {
+        if (disposed) return;
+        let board: CanvasBoard;
+        try {
+          board = mountDrawingBoard(host, {
+            board: 'workspace',
+            // A reader stores nothing: another canvas's image stays as it is.
+            images: tools ? images : { load: images.load },
+            kept: keptView(id),
+            locked: locked.current,
+            onEditor: (cardId) => {
+              const before = editor.current;
+              editor.current = cardId;
+              const { link } = latest.current;
+              // Its document going closes it too: that is no step back.
+              if (disposed || leaving.current || !link) return;
+              if (cardId) link.open(cardId);
+              // Done: the URL still names it. Closed by the URL: it no longer does.
+              else if (before && link.opened === before) link.close();
+            },
+            openPlane: latest.current.openPlane,
+            readOnly: !tools,
+            room: { doc },
+            title: () => title.current,
+            view: view.current ?? undefined,
+            workspace: latest.current.workspace,
+          });
+        } catch (error) {
+          // The board's own failure: reported, as an editor's crash is.
+          captureException(error, { tags: { component: 'canvas-board' } });
+          setBoardFailed({
+            errorId: null,
+            message: errorCopy(error, m.workspace_canvas_open_failed()),
+          });
+          return;
+        }
+        shownBoard = board;
+        shown.current = board;
+        setMounted(board);
+        latest.current.onBoard?.(board);
+        if (import.meta.env.DEV) Object.assign(window, { __board: board });
+        unkeep = keepViewOf(id, board);
+      },
+      (error: unknown) => {
+        if (disposed) return;
+        // Its code did not load (offline with nothing cached, a deploy that
+        // renamed it): said as the canvas's failure to open.
+        captureException(error, { tags: { component: 'canvas-board' } });
+        setBoardFailed({
+          errorId: unexpectedErrorId(error),
+          message: errorCopy(error, m.workspace_canvas_open_failed()),
+        });
+      }
+    );
     return () => {
       disposed = true;
+      const drawing = shownBoard;
+      if (!drawing) return;
       view.current = drawing.view() ?? view.current;
       unkeep();
       latest.current.onBoard?.(null);
@@ -481,7 +527,7 @@ export function useCanvasBoard(
       shown.current = null;
       setMounted(null);
     };
-  }, [container, doc, images, tools, copyOnly, ready]);
+  }, [container, doc, images, tools, copyOnly, ready, held]);
   // The board stops and starts taking edits where it stands.
   useEffect(() => mounted?.setLocked(readOnly), [mounted, readOnly]);
   // The picker's row, a sibling of the board on its page, stops short of the
@@ -673,6 +719,7 @@ export function useCanvasBoard(
     !trash &&
     !mounted &&
     (!!canvas || !!failed) &&
+    !options.checking &&
     !options.gone?.();
   useAccessLostNotice(false, id, {
     refused: kicked && isAccessRefused(readRefusal) && !options.gone?.(),
@@ -685,7 +732,8 @@ export function useCanvasBoard(
     !mounted &&
     !trash &&
     (away || (snapshot.status === 'offline' && !snapshot.synced));
-  const failedShown = mounted ? null : failed;
+  const failedShown =
+    mounted || options.checking ? null : (failed ?? boardFailed);
   return {
     failed: failedShown,
     // Edits to copy that hold no board show their strip alone.

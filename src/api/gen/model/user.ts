@@ -23,6 +23,8 @@ export interface User {
   chatSendKey: UserChatSendKey;
   chatSteps: UserChatSteps;
   classLabel?: string;
+  /** The collaboration service's WebSocket URL, the one every collaboration token names */
+  collaborationUrl: string;
   customization?: Customization;
   email: string;
   /** Files (Office, text, CSV) can be edited and made blank; false while every file is view-only (Q853 A) */

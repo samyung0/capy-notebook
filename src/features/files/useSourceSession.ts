@@ -345,7 +345,7 @@ export function useSourceSession(
     setBufferDirty(pending);
   }, []);
   const [handoff, setHandoff] = useState(false);
-  // A newer version was published while this saved view stayed open, or the
+  // A newer version was published while this editor stayed open, or the
   // maintenance pause closed it (paused: the banner says so). Paused with no
   // document means the pause refused the session before it opened.
   const [replaced, setReplaced] = useState(false);
@@ -567,8 +567,7 @@ export function useSourceSession(
         bestEffort(() => readDrafts(draftKey)),
       ]);
       if (cancelled) return;
-      const { base, session } = open;
-      const credentials = open.credentials!;
+      const { base, credentials, session } = open;
       if (
         session.epoch !== credentials.epoch ||
         session.room !== credentials.room

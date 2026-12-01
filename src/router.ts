@@ -43,6 +43,7 @@ import {
 } from '@/components/app/AppErrorBoundary';
 import { AuthShellRoute, RootRoute } from '@/components/app/RouteComponents';
 import { parseThemeSearch } from '@/components/app/themeDrawerSearch';
+import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
 import { prefetchOffice } from '@/features/files/prefetchOffice';
 import {
   parseDocumentModeSearch,
@@ -398,6 +399,11 @@ const appRoutes = [
   createRoute({
     component: lazyPage(() => import('@/routes/Canvas')),
     getParentRoute: () => authShellRoute,
+    // The board's files beside the page's code, on the sidebar link's hover
+    // too (Epo 2026-11-30): the page loads the board apart (useCanvasBoard).
+    loader: () => {
+      prefetchBoard();
+    },
     path: '/canvas',
     validateSearch: (
       search: Record<string, unknown>

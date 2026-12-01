@@ -249,8 +249,8 @@ function FileViewerContent({
   );
   const frozen = useAccountFrozen();
   const { data: me, isPending: mePending } = useMe({ errorBoundary: false });
-  // An Office file opens from its source session (sourceOpen.ts), never from
-  // the published file's link.
+  // An Office file's view reads its link through the open its route started
+  // (sourceOpen.ts), not here.
   const office = file?.hasBytes ? officeFormatOf(file) : null;
   // The row only says bytes exist; B2 needs a presigned link the
   // bearer-authenticated API hands out per file.

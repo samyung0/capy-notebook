@@ -147,6 +147,7 @@ import type { NoteEditorStatus } from './editorMode';
 import { EditorScrollAreaContext } from './editorScrollArea';
 import { EmbedUndoHost } from './embedUndo';
 import { FloatingToolbar } from './FloatingToolbar';
+import { firstRoomToken } from './firstRoomToken';
 import { type BoundCopy, mergeAtBind } from './merge/applyBlocks';
 import {
   deleteOnceStored,
@@ -1719,17 +1720,23 @@ export function NoteEditorCore({
         else if (refusal !== 'deleted') reportUnavailable.current?.();
       }
     };
-    // Each rejoin's token; a refusal is kept for onAuthenticationFailed.
+    // Each join's token; a refusal is kept for onAuthenticationFailed. The
+    // first takes the one the page asked for with the note's read.
     const roomToken = async (previousToken?: string) => {
       let token: MaterialCollaborationToken;
-      try {
-        token = await getMaterialCollaborationToken(material.id, {
-          previousToken,
-        });
-      } catch (error) {
-        tokenError.current = error;
-        throw error;
-      }
+      const first = previousToken
+        ? null
+        : firstRoomToken(material.id, collaborationToken);
+      if (first) token = first;
+      else
+        try {
+          token = await getMaterialCollaborationToken(material.id, {
+            previousToken,
+          });
+        } catch (error) {
+          tokenError.current = error;
+          throw error;
+        }
       // The room moved (a discard) while this tab was away: the new room in
       // the cache remounts the editor onto it.
       if (token.room !== collaborationToken.room) {

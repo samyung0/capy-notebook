@@ -32,6 +32,18 @@ const demoteMember = (page: Page, workspaceId: string, notice = true) =>
     [workspaceId, notice] as const
   );
 
+/** Holds `id`'s room tokens (only `document`'s, with it), across page loads,
+ * or lets them go (null). */
+const holdTokens = (page: Page, id: string | null, document?: 'keys') =>
+  page.evaluate(
+    async ([held, which]) => {
+      const path = '/src/mocks/collaboration.ts';
+      const { holdNoteTokens } = await import(path);
+      holdNoteTokens(held, undefined, which);
+    },
+    [id, document] as const
+  );
+
 const editable = (page: Page) =>
   page.locator('[data-slate-editor="true"][contenteditable="true"]');
 
@@ -409,27 +421,38 @@ for (const [name, url, workspaceId, closed] of [
 // quiz's keys, asking their first token as the demotion lands, are refused as
 // read-only (403 `collaboration-read-only`). The quiz reads on under the
 // read-only strip, not as refused; and once the quiz's read after it answered
-// (view-only), the page's view keeps the strip.
+// (view-only), the page's view keeps the strip. An editor's keys token is
+// asked beside the content's (Epo 2026-11-30), so the mock holds it until the
+// demotion has landed.
 test('a quiz opened as its editor is demoted reads under the read-only strip', async ({
   page,
 }) => {
   test.setTimeout(120_000);
+  await page.goto('/workspaces/ws_bio');
+  await holdTokens(page, 'qz_bio_near', 'keys');
+  const token = '/qz_bio_near/collaboration-token';
   const keysAsked = page.waitForRequest(
     (request) =>
-      request.url().includes('/qz_bio_near/collaboration-token') &&
-      !!request.postData()?.includes('"keys"'),
+      request.url().includes(token) && !!request.postData()?.includes('"keys"'),
+    { timeout: 60_000 }
+  );
+  const contentAnswered = page.waitForResponse(
+    (response) =>
+      response.url().includes(token) &&
+      !response.request().postData()?.includes('"keys"'),
     { timeout: 60_000 }
   );
   await page.goto(QUIZ);
-  await keysAsked;
-  // Its token held (MSW's latency), the keys join nothing yet; the content
-  // room closes once it has joined.
+  await Promise.all([keysAsked, contentAnswered]);
+  // The content room joins as an editor's and closes for the demotion; the
+  // keys, their token held, join nothing yet.
   await expect
     .poll(() => demoteMember(page, 'ws_bio', false), { intervals: [50] })
     .toBe(1);
   const read = ['material', 'qz_bio_near'] as const;
   const before = await readSettled(page, read);
   expect(before).toBeGreaterThan(0);
+  await holdTokens(page, null);
   const strip = page.getByText(m.editor_read_only_strip());
   await expect(strip).toBeVisible({ timeout: 15_000 });
   await expect

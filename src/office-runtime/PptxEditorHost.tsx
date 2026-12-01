@@ -44,6 +44,7 @@ import type {
   OfficeRenderer,
   OfficeThumbnailer,
 } from './runtimeMenus';
+import { type LinkedPicture, playFilmAction } from './slideFilms';
 import {
   readNotesSize,
   readViewToggle,
@@ -88,8 +89,10 @@ export function PptxEditorHost({
   compact,
   onExporter,
   onFlusher,
+  onLinkedPicture,
   fileName,
   initialZoom,
+  insertPictureRef,
   locale,
   narrow,
   onAnalysis,
@@ -105,6 +108,7 @@ export function PptxEditorHost({
   onThumbnailer,
   onZoomChange,
   prepareImage,
+  presentationFullscreen,
   readOnly,
   ribbon,
 }: {
@@ -117,9 +121,15 @@ export function PptxEditorHost({
   compact: boolean;
   onExporter: (exporter: OfficeExporter | null) => void;
   onFlusher: (flusher: OfficeFlusher | null) => void;
+  /** A film picture to play: Ctrl/Cmd-click, Play film, or a click in the show. */
+  onLinkedPicture: (picture: LinkedPicture) => void;
   fileName: string;
   /** The level the file was last shown at; fit to the window without. */
   initialZoom?: OfficeZoom;
+  /** Set to place Insert › Manim film's still, linked to its film. */
+  insertPictureRef: React.RefObject<
+    ((bytes: Uint8Array, name: string, link: string) => void) | null
+  >;
   locale: OfficeLocale;
   /** Below lg: the slide strip goes under the slide. */
   narrow: boolean;
@@ -140,6 +150,8 @@ export function PptxEditorHost({
   onZoomChange: (zoom: OfficeZoom) => void;
   /** Shrinks an inserted image to the payer's plan cap. */
   prepareImage: (file: File) => Promise<File>;
+  /** The show's full screen, Capy's. */
+  presentationFullscreen: { active: boolean; request: () => void };
   /** Recovery: selection and copy only. */
   readOnly: boolean;
   ribbon: OfficeRibbonHost;
@@ -234,6 +246,18 @@ export function PptxEditorHost({
     });
   }, [commandState, locale, onMenus, presenter]);
   useEffect(() => () => onMenus(null), [onMenus]);
+  // A film's still from Capy, placed linked to the film; the editor shrinks
+  // it as a picked image (prepareImage) and reports its own failures.
+  useEffect(() => {
+    insertPictureRef.current = (bytes, name, link) => {
+      void apiRef.current
+        ?.insertImage(bytes, name, 'image/jpeg', { link })
+        .catch(() => {});
+    };
+    return () => {
+      insertPictureRef.current = null;
+    };
+  }, [insertPictureRef]);
   // Capy prints the slides and saves the PNG: the sandboxed frame can do neither.
   useEffect(() => {
     onRenderer(async (kind) => {
@@ -359,6 +383,7 @@ export function PptxEditorHost({
         i18n={pptxStrings(locale)}
         icons={pptxIcons}
         initialZoom={initialZoom}
+        linkedPictureAction={playFilmAction}
         notesWindow={presenter.notes}
         onCommandState={setCommandState}
         // Typing into an equation is refused: a notice, not a failure.
@@ -372,6 +397,7 @@ export function PptxEditorHost({
           onAnalysis(analyzeOpenPresentation({ snapshot: () => snapshot }));
           setPainted(true);
         }}
+        onLinkedPicture={onLinkedPicture}
         onPendingChange={onPendingChange}
         onPresenterNotesSizeChange={(size) => {
           writeNotesSize(size);
@@ -389,6 +415,7 @@ export function PptxEditorHost({
           writeViewToggle('speakerNotes', visible)
         }
         prepareImage={prepareImage}
+        presentationFullscreen={presentationFullscreen}
         readOnly={readOnly}
         ribbon={renderRibbon}
         // Present is a header action and Capy has no PPTX agent proposals.

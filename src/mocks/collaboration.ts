@@ -442,10 +442,9 @@ export function sourceRoomState(room: Room): string {
   return bytesToBase64(Y.encodeStateAsUpdate(room.document));
 }
 
-/** A source's last saved state, as the server's lock-free viewer read
- * (`source-session?view=true`) returns it: the latest epoch's checkpoint once
- * a save landed, null while the published bytes are current. Saving does not
- * publish: the file's link keeps its bytes. */
+/** A source's last saved state: the latest epoch's checkpoint once a save
+ * landed, null before. Saving does not publish: the file's link keeps its
+ * bytes. */
 export function savedSourceState(fileId: string): string | null {
   let latest: { checkpoint: Checkpoint; epoch: number } | null = null;
   for (const [name, checkpoint] of checkpoints) {
@@ -740,15 +739,19 @@ export function setCollaborationSlowed(value: boolean) {
 
 // A note whose collaboration-token requests hang until let go, or answer after
 // `delayMs` (the join's 30 s, Epo 2026-10-23); kept across page loads, so a first
-// open starts held.
+// open starts held. With `document`, only that document's tokens (a quiz's keys).
 const TOKENS_HELD = 'capy.mock.collaboration.tokensHeld';
 const TOKENS_LET_GO = 'capy:mock-collaboration-tokens-let-go';
 
-export function holdNoteTokens(materialId: string | null, delayMs?: number) {
+export function holdNoteTokens(
+  materialId: string | null,
+  delayMs?: number,
+  document?: 'keys'
+) {
   if (materialId)
     sessionStorage.setItem(
       TOKENS_HELD,
-      JSON.stringify({ delayMs: delayMs ?? null, materialId })
+      JSON.stringify({ delayMs: delayMs ?? null, document, materialId })
     );
   else {
     sessionStorage.removeItem(TOKENS_HELD);
@@ -757,13 +760,15 @@ export function holdNoteTokens(materialId: string | null, delayMs?: number) {
 }
 
 /** Waits as long as a note's token request is held: at once when it isn't. */
-export async function noteTokenHold(materialId: string) {
+export async function noteTokenHold(materialId: string, document?: string) {
   if (!browser) return;
   const held = JSON.parse(sessionStorage.getItem(TOKENS_HELD) ?? 'null') as {
     delayMs: number | null;
+    document?: string;
     materialId: string;
   } | null;
   if (held?.materialId !== materialId) return;
+  if (held.document && held.document !== document) return;
   await new Promise<void>((resolve) => {
     if (held.delayMs === null)
       window.addEventListener(TOKENS_LET_GO, () => resolve(), { once: true });

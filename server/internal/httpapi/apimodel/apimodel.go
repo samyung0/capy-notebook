@@ -64,6 +64,9 @@ type User struct {
 	// FilesEditable is sourceupload.FilesEditable: the one place the browser
 	// learns whether any file opens in Edit or can be made blank.
 	FilesEditable bool `json:"filesEditable" doc:"Files (Office, text, CSV) can be edited and made blank; false while every file is view-only (Q853 A)"`
+	// CollaborationURL is the URL every collaboration token names, so a page's
+	// first room opens its socket while its token is still being asked.
+	CollaborationURL string `json:"collaborationUrl" doc:"The collaboration service's WebSocket URL, the one every collaboration token names"`
 }
 
 /* ------------------------------------------------------------------ responses
@@ -610,6 +613,9 @@ type FileLinks struct {
 	// so its content (annotations included) is view-only; "self" when that
 	// is the viewer.
 	StorageFull store.StorageFullBy `json:"storageFull,omitempty"`
+	// SourceSHA256 is the SHA-256 recorded for the bytes (files.source_sha256),
+	// the key of this device's copy of them; absent when none was recorded.
+	SourceSHA256 string `json:"sourceSHA256,omitempty"`
 }
 
 // Invoice is one Stripe invoice on the Subscription tab. Total is in the

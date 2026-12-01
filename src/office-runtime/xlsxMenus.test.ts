@@ -49,8 +49,9 @@ it("offers every editor command once, and Capy's save, download, PNG and print",
   expect(ids.filter((id) => !id.startsWith('capy.')).sort()).toEqual(
     [...XLSX_COMMANDS].sort()
   );
+  // Manim film is PPTX's alone
   for (const id of Object.values(OFFICE_HOST_COMMANDS))
-    expect(ids).toContain(id);
+    if (id !== OFFICE_HOST_COMMANDS.film) expect(ids).toContain(id);
 });
 
 it('takes whether each item edits from xlsx-react, freezing panes included', () => {

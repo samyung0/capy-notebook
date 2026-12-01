@@ -1852,8 +1852,6 @@ components:
             - write
             - read
           type: string
-        atSizeLimit:
-          type: boolean
         baseRevision:
           format: int64
           type: integer
@@ -3769,6 +3767,8 @@ components:
           format: date-time
           type: string
         previewUrl:
+          type: string
+        sourceSHA256:
           type: string
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
@@ -8130,8 +8130,6 @@ components:
             - write
             - read
           type: string
-        atSizeLimit:
-          type: boolean
         baseRevision:
           format: int64
           type: integer
@@ -9676,6 +9674,9 @@ components:
           type: string
         classLabel:
           type: string
+        collaborationUrl:
+          description: The collaboration service's WebSocket URL, the one every collaboration token names
+          type: string
         customization:
           $ref: "#/components/schemas/Customization"
         email:
@@ -9703,6 +9704,7 @@ components:
       required:
         - account
         - filesEditable
+        - collaborationUrl
         - id
         - name
         - email
@@ -13070,13 +13072,6 @@ paths:
           required: true
           schema:
             type: string
-        - description: "Viewer read: read access only, omits state unless checkpoint is ahead of indexedCheckpoint or a publication waits for its rebuild"
-          explode: false
-          in: query
-          name: view
-          schema:
-            description: "Viewer read: read access only, omits state unless checkpoint is ahead of indexedCheckpoint or a publication waits for its rebuild"
-            type: boolean
       responses:
         "200":
           content:

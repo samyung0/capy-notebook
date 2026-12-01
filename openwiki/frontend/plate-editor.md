@@ -64,7 +64,8 @@ gone, so old links open as any link does; the question bank keeps its own Edit
 button. Office and text files keep theirs, while `/api/me` says
 `filesEditable` (Q853 A: false while files are view-only, when every file opens
 in View with no Edit, no edit session and no room token, and the draft sweep
-asks for no file's room): they remember their last View/Edit in
+asks for no file's room; a file's View shows its own bytes from its link,
+reading no source session, Epo 2026-11-30): they remember their last View/Edit in
 localStorage, keyed by item kind and ID, take `mode=view|edit` from the URL, and
 the header toggle shows the mode it switches to; a successful toggle replaces
 that query parameter and a failed transition keeps the editor and URL as they were.
@@ -2051,7 +2052,8 @@ frames. The server logs each timeout at warn and counts it
 **Socket and channel caps** (Epo 2026-10-19). A socket that has joined no
 room after 10 s, with none authenticating, is closed (1008, "no room
 joined"); a client joins as soon as it opens one, and a warmed socket's
-hold is 8 s. A JOIN's token is checked when it arrives (CPU only): a bad one
+hold is 8 s at most (it ends as a room attaches, or as the open that warmed
+it ends; [opening an item](#opening-an-item)). A JOIN's token is checked when it arrives (CPU only): a bad one
 is refused before any lookup, so it never holds the deadline open, and the
 user's timeout is checked next, before a source room's eviction lease (Redis)
 and the database. A client address holds at most
@@ -3070,6 +3072,12 @@ design, option d), and the nudge's release file on 2026-10-17.
   `MIN_SOURCE` to 49, so source tabs from before it (protocol 48) reload;
   `MIN_MATERIAL` stays 46 and `OFFICE_PROTOCOL_VERSION` stays 15. Its deploy
   request names "client protocol 48 -> 49, source 48 -> 49".
+  The films on slides pin (BetterOffice `capy/pptx-picture-links`: picture
+  click links, deck schema 7.0, a seed change, so it ships in a maintenance
+  window; Epo 2026-11-30) raised `CLIENT_PROTOCOL` to 50 and `MIN_SOURCE` to
+  50 and `OFFICE_PROTOCOL_VERSION` to 16 (`linked-picture`, Capy's show full
+  screen, `insert-picture`); `MIN_MATERIAL` stays 46. Its deploy request
+  names "client protocol 49 -> 50, source 49 -> 50".
 
 #### When to bump
 
@@ -3160,10 +3168,11 @@ sweep's send from a page without the editor open deletes exactly the rows it
 sent, once the service answers (see
 [Sending drafts](#sending-drafts-without-the-editor-open)).
 
-On reconnect the provider's normal sync sends the unsent updates. After
-JOINED the server sends its step 1, the client sends its own, and the room
-handles a channel's messages in order, so the step 2 carrying them lands
-before any request sent at `synced`. That holds only from `synced`: a
+On reconnect the provider's normal sync sends the unsent updates. The
+client's step 1 goes right behind its JOIN (one round trip, [opening an
+item](#opening-an-item)), the server sends its own after JOINED, the client's
+step 2 answers it, and the room handles a channel's messages in order, so the
+step 2 carrying them lands before any request sent at `synced`. That holds only from `synced`: a
 request sent once the socket authenticated can be stored ahead of the step 2,
 and its receipt would claim edits the server never saved. Notes and sources
 therefore send checkpoint requests only while the room is synced
@@ -3450,6 +3459,53 @@ An item room has no saved-copy path: it stays read-only until it joined, and at
 its 30 s goes offline under its banner, still showing what it painted. Only a note,
 or an open whose kind the list does not know, loads the static renderer ahead
 (`loadPreview`, about 1.2 MB minified that no other kind draws).
+
+**The open's order** (Epo 2026-11-30). On UAT a first canvas open took 6.4 s,
+each step waiting for the one before; the server's part of it was a few
+milliseconds. Now:
+
+- **At once:** the room's token, an editor's stored drafts and the device copy's
+  read. While the page reads the copy, `useItemRoom` (enabled, not yet `ready`)
+  asks for the token and the drafts (`beginItemRoom`), and the room takes them as
+  it starts, its 30 s counted from that token request. A token request that failed
+  (offline, a server error), or one older than a token is reused for (3 minutes,
+  `MATERIAL_TOKEN_STALE_MS`), is not replayed: the room asks again as it starts,
+  its 30 s counted from then. A canvas, a quiz, a set and a diagram open this
+  way; an embed in a note asks nothing ahead (its note's seat may hold its room
+  already).
+- **The socket** opens beside them: at the tab's socket once a room has used one
+  this page load (`CollabSocket.tabUrl`), else at the URL `/api/me` names
+  (`collaborationUrl`, the one every token names; `/api/me` is cached across
+  loads), so a page's first room connects while its token is asked (Epo
+  2026-11-30); the token's answer then holds its own URL (a token naming none
+  opens nothing). The hold (`warmSocket`, `CollabSocket.warm`; none under MSW) starts
+  with the page's early requests, ends as the provider attaches, when no JOIN
+  follows (recovery, a refused token) or when the open ends, and after 8 s at
+  most. A note's page holds it from its token request (`MaterialContentBody`)
+  while the editor's chunk loads.
+- **The JOIN** goes once the token is in and the drafts are decided: the token's
+  room says which stored rows are current, and stored steps the room never
+  accepted hold it (`beforeJoin`, Q327).
+- **One round trip:** step 1 and presence go right behind the JOIN, before
+  JOINED. The server queues a channel's messages while it checks the JOIN
+  (`Channel::Authenticating` in `socket.rs`) and handles them in order after
+  JOINED, so the step 2 comes back with the room's own step 1. JOINED sends
+  nothing more, unless presence changed meanwhile. A step 1 or presence over 16
+  KiB waits for JOINED (`PRE_JOIN_MAX_FRAME`: the server closes a socket that
+  sends a larger frame before any of its rooms joined), as does everything during
+  a timeout (the JOIN is answered by the notice). A JOIN held behind eight pending
+  ones (`MAX_PENDING_JOINS`) holds its frames with it, and frames dropped on their
+  way behind a JOIN that went (a timeout, a dropped group: `takeUnsent`) go at
+  JOINED instead.
+- **A quiz's keys:** when the page's read says the person may edit the quiz
+  (`capabilities.canEditContent`, `QuizEditor`'s `writer`), the keys' token is
+  asked beside the content's. The keys room still starts on the content room's
+  answer, which decides whether the keys are wanted; a read answer drops the token
+  unused. Without that signal the keys wait for the answer as before.
+- **A note's first JOIN** takes the token the page asked for with its read (Q618,
+  `firstRoomToken` in `roomConnection.ts`) instead of asking again: once per token,
+  and only while it is fresh by its query's 3-minute stale time. Every later join,
+  and a remount, asks afresh (Q236).
 
 **Hidden tabs** (D11). The server model is unchanged. A tab hidden for 5 minutes
 with nothing unsent in any note or item room, and no Office or text room on its
@@ -7352,7 +7408,32 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     canvases, a workspace's while they are a member of it, and another member's
     once it is shared with that workspace. A frozen account opens what it has
     read-only (its room token carries `read`) and is offered neither New canvas,
-    Rename nor the sharing switch. The page and the Canvas tab share `useCanvasPicker` (the canvas shown,
+    Rename nor the sharing switch. **Its open** (Epo 2026-11-30): the board's code
+    loads apart (`loadBoard` in `useCanvasBoard`, the `drawingBoard` chunk of about
+    2.8 MB, 0.75 MB over the wire), so the room joins and syncs while it downloads
+    and the board mounts on the room's document once it lands, the opening state
+    showing meanwhile. A failed load shows the board's open error, which a later read
+    of the canvas leaves in place; its Retry can't recover it without a reload, as
+    with Preview's code (the browser keeps a failed import for the page). A `c` in
+    the URL asks for its room's token and drafts, opens the socket and loads the
+    board's code at once, while the list (then its next pages, then the Trash) is
+    checked for it (`checking`). Its room starts and its board mounts once the check
+    finds it, so one the check doesn't find (a workspace's canvas named on the
+    account's page, one gone or in the Trash) never joins, restores or sends drafts,
+    and goes with the same states as before; a failed read waits for the check too. Once the signed-in shell is idle after load, the app fetches the canvas's
+    files into the browser's cache (`prefetchCanvas`: a `<link rel="prefetch">`
+    each, at the lowest priority, evaluating nothing), the board's (its chunk, the
+    chunks it imports and their CSS) and the canvas pages' own (the account's
+    Canvas page and the workspace canvas view, less the board's), each less what
+    the app's page loads, which `vite-canvas-files.ts` lists in the built
+    `index.html` as `#canvas-files` (`board`, `pages`; Epo 2026-11-30). A Canvas
+    link under the pointer or focus (the sidebar's, whose route loader runs on
+    its preload, and the workspace rail's) fetches the board's files the same way
+    (`prefetchBoard`), its own preload loading its page's code. The
+    links name each file by its full URL: Vite's preload helper skips a file a link
+    names by its path, and a board opened before the prefetch finished still
+    preloads its files at full priority. A browser that doesn't prefetch (Safari)
+    gets no links, and there are none under MSW or in the benches' builds. The page and the Canvas tab share `useCanvasPicker` (the canvas shown,
     the first one made, New, Rename, the sharing switch and Delete). The panel at the top left
     (`CanvasSwitcher`) is the editor's popover (`ToolbarPopoverContent` and its 30px
     rows, as Plate's All blocks, Epo 2026-11-12) and

@@ -403,9 +403,11 @@ test('Office viewer keeps its iframe when the workspace layout changes', async (
   page,
 }) => {
   test.setTimeout(120_000);
-  let sessions = 0;
+  // A view reads the file's link once; a remount would read it again.
+  let links = 0;
   page.on('request', (request) => {
-    if (request.url().includes('/source-session')) sessions++;
+    if (new URL(request.url()).pathname === '/api/files/bio-office-docx/links')
+      links++;
   });
   await page.setViewportSize({ height: 800, width: 1280 });
   await page.goto('/workspaces/ws_bio?file=bio-office-docx');
@@ -417,7 +419,8 @@ test('Office viewer keeps its iframe when the workspace layout changes', async (
   await iframe.evaluate((element) => {
     element.dataset.layoutProbe = 'kept';
   });
-  const opened = sessions;
+  const opened = links;
+  expect(opened).toBeGreaterThan(0);
 
   // One column below lg, two columns at lg: both switch the surrounding layout.
   // Below lg an open Office file keeps chat to its round button; at lg the
@@ -432,7 +435,7 @@ test('Office viewer keeps its iframe when the workspace layout changes', async (
     ).toBeVisible();
     await expect(iframe).toHaveAttribute('data-layout-probe', 'kept');
   }
-  expect(sessions).toBe(opened);
+  expect(links).toBe(opened);
 });
 
 test('XLSX keyboard selection scrolls into view and takes typing', async ({
@@ -2659,8 +2662,13 @@ test('PPTX Present fills the screen, and Presenter view drives the show from a s
     timeout: 60_000,
   });
   const show = frame.getByRole('dialog', { name: 'Slide presentation' });
+  // Capy's box around the frame (and any slide film) holds full screen.
   const fullscreen = () =>
-    page.evaluate(() => document.fullscreenElement?.tagName ?? null);
+    page.evaluate(() =>
+      document.fullscreenElement?.querySelector('iframe[src*="office-runtime"]')
+        ? 'STAGE'
+        : (document.fullscreenElement?.tagName ?? null)
+    );
   // Each notes window loads the runtime's page before it hands itself over
   // to the show, which takes seconds on CI's dev server.
   const presenterView = async () => {
@@ -2679,7 +2687,7 @@ test('PPTX Present fills the screen, and Presenter view drives the show from a s
   // Present: the slides in full screen in this tab, no second window.
   await page.getByRole('button', { exact: true, name: 'Present' }).click();
   await expect(show).toBeVisible();
-  await expect.poll(fullscreen).toBe('IFRAME');
+  await expect.poll(fullscreen).toBe('STAGE');
   await show.press('Escape');
   await expect(show).toHaveCount(0);
   await expect.poll(fullscreen).toBeNull();

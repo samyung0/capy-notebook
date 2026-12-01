@@ -10,7 +10,11 @@ import {
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import type { OfficeMenu, OfficeMenuEntry } from '@/features/files/officeMenus';
+import {
+  OFFICE_HOST_COMMANDS,
+  type OfficeMenu,
+  type OfficeMenuEntry,
+} from '@/features/files/officeMenus';
 import {
   type DocxMenuModel,
   HostMenus,
@@ -240,5 +244,7 @@ it('PPTX: every menu command is in a tab', () => {
         'upperRoman',
       ]),
     })
-  ).toEqual(['edit.undo', 'edit.redo']);
+    // Insert › Manim film is Capy's own picker, which the frame's ribbon
+    // can't open.
+  ).toEqual(['edit.undo', 'edit.redo', OFFICE_HOST_COMMANDS.film]);
 });

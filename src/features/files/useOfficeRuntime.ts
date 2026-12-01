@@ -2,12 +2,13 @@ import { captureException } from '@sentry/react';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { authHeaders } from '@/api/auth';
-import type { SourceFile, SourceSession } from '@/api/types';
+import type { SourceFile } from '@/api/types';
 import { OfficeInsetContext } from '@/components/ui/floatingBarContext';
 import { userToast } from '@/components/ui/userToast';
 import { isHeld, useCollaborationHeld } from '@/features/collaboration/held';
 import { frameInput } from '@/features/collaboration/idle';
 import { RoomProvider } from '@/features/collaboration/roomProvider';
+import { filmLinkFileId } from '@/features/films/filmLink';
 import { getLocale, m } from '@/i18n';
 import { errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { imageLimit } from '@/lib/fitImage';
@@ -37,6 +38,7 @@ import {
   type OfficeMode,
   type OfficeNotice,
   type OfficePosition,
+  type OfficeRect,
   type OfficeRenderedPage,
   type OfficeZoom,
 } from './officeProtocol';
@@ -47,7 +49,7 @@ import {
 } from './officeRuntimeConfig';
 import { printPages } from './printPages';
 import { holdSource, takeSourceOpen } from './sourceOpen';
-import { applyOwnUpdate, savedSourceUpdate } from './sourceState';
+import { applyOwnUpdate } from './sourceState';
 import {
   canEncodeWebp,
   createThumbnailCapture,
@@ -204,11 +206,7 @@ export function useOfficeRuntime({
   const [frameGeneration, setFrameGeneration] = useState(0);
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameBoot, setFrameBoot] = useState(0);
-  const [viewBytes, setViewBytes] = useState<{
-    bytes: ArrayBuffer;
-    checkpoint?: ArrayBuffer;
-    checkpointSeedSHA256?: string;
-  } | null>(null);
+  const [viewBytes, setViewBytes] = useState<ArrayBuffer | null>(null);
   const [analysis, setAnalysis] = useState<OfficeAnalysis | null>(null);
   const [error, setError] = useState<string | null>(config.error);
   // A failed view read's trace id, which the error panel shows.
@@ -229,11 +227,20 @@ export function useOfficeRuntime({
   );
   // A PPTX show is on: the frame covers the page.
   const [presenting, setPresenting] = useState(false);
+  // The frame and a slide's film: what a show's full screen takes.
+  const stageRef = useRef<HTMLDivElement>(null);
+  // A slide picture's film playing over it (todo-pptx-films.md).
+  const [slideFilm, setSlideFilm] = useState<{
+    fileId: string;
+    rect: OfficeRect;
+  } | null>(null);
+  // Insert › Manim film's picker is open.
+  const [filmPicker, setFilmPicker] = useState(false);
   const [replicaReady, setReplicaReady] = useState(false);
   const [leaving, setLeaving] = useState(false);
   // The room turned read-only (a storage or frozen refusal): the session
-  // discarded its unsaved edits, and the frame reloads the saved view. The
-  // join ends once the frame reports its replica ready.
+  // discarded its unsaved edits, and the frame reloads in view mode with the
+  // file's own bytes. The join ends once the frame reports its replica ready.
   const source = useSourceSession(
     file.id,
     joined,
@@ -249,23 +256,24 @@ export function useOfficeRuntime({
     },
     replicaReady
   );
-  // The maintenance pause refused editing before the room opened: show the
-  // saved view instead. The frame was never loaded for editing, so view mode
-  // loads into the same frame.
+  // The maintenance pause refused editing before the room opened: drop to
+  // view instead. The frame was never loaded for editing, so view mode loads
+  // into the same frame.
   const pausedAtOpen = source.paused && !source.doc;
   useEffect(() => {
     if (mode !== 'edit' || !pausedAtOpen) return;
     setJoined(false);
     setMode('view');
   }, [mode, pausedAtOpen, setMode]);
-  // The view read says the file is at its size limit before any Edit
-  // attempt; an edit open stopped there drops to view.
-  const [viewAtSizeLimit, setViewAtSizeLimit] = useState(false);
-  const sizeLimited =
-    useSizeLimitView(source.atSizeLimit, mode === 'edit', () => {
+  // An edit open stopped at the file's size limit drops to view.
+  const sizeLimited = useSizeLimitView(
+    source.atSizeLimit,
+    mode === 'edit',
+    () => {
       setJoined(false);
       setMode('view');
-    }) || viewAtSizeLimit;
+    }
+  );
   const sourceRef = useRef(source);
   sourceRef.current = source;
   const modeRef = useRef(mode);
@@ -490,12 +498,8 @@ export function useOfficeRuntime({
   // The route started this file's open (sourceOpen.ts) unless a view shows it.
   useEffect(() => holdSource(file.id), [file.id]);
 
-  // View mode reads the session's base plus its saved edits, so a viewer sees
-  // what was last saved rather than what was last published. The session
-  // carries saved edits while they are ahead of the published file, or while
-  // a publication waits to become the editing base (checkpoints equal, every
-  // edit still stored against the old base); the runtime exports them over
-  // the base before opening the viewer, else the base opens as is.
+  // View mode opens the file's own bytes, read through its link as a PDF
+  // view reads them (Epo 2026-11-30).
   useEffect(() => {
     if (mode !== 'view' || viewBytes || config.error) return;
     const controller = new AbortController();
@@ -503,7 +507,7 @@ export function useOfficeRuntime({
     if (own) {
       void own(controller.signal)
         .then((bytes) => {
-          if (!controller.signal.aborted) setViewBytes({ bytes });
+          if (!controller.signal.aborted) setViewBytes(bytes);
         })
         .catch((value: unknown) => {
           if (controller.signal.aborted) return;
@@ -513,12 +517,9 @@ export function useOfficeRuntime({
       return () => controller.abort();
     }
     void takeSourceOpen(file.id, 'view', controller.signal)
-      .then(async ({ base, session }) => {
-        if (!controller.signal.aborted)
-          setViewAtSizeLimit(!!session.atSizeLimit);
+      .then(async ({ base }) => {
         const bytes = (await base).buffer;
-        if (!controller.signal.aborted)
-          setViewBytes({ bytes, ...viewCheckpoint(session) });
+        if (!controller.signal.aborted) setViewBytes(bytes);
       })
       .catch((value: unknown) => {
         if (controller.signal.aborted) return;
@@ -540,11 +541,7 @@ export function useOfficeRuntime({
       return;
     if (mode === 'view' && !viewBytes) return;
     const bytes =
-      mode === 'edit'
-        ? source.bytes!.slice().buffer
-        : viewBytes!.bytes.slice(0);
-    const checkpoint =
-      mode === 'view' ? viewBytes!.checkpoint?.slice(0) : undefined;
+      mode === 'edit' ? source.bytes!.slice().buffer : viewBytes!.slice(0);
     // Copy-only recovery joins no room and never writes, so a DOCX layout
     // worker there takes a local id instead of the room's (Q427).
     const workerClientId =
@@ -589,7 +586,6 @@ export function useOfficeRuntime({
     frameDoc.current = mode === 'edit' ? source.doc! : null;
     officeMark('load-posted', {
       bytes: bytes.byteLength,
-      checkpointBytes: checkpoint?.byteLength ?? 0,
       initialUpdateBytes: collaboration?.initialUpdate.byteLength ?? 0,
       mode,
     });
@@ -597,9 +593,6 @@ export function useOfficeRuntime({
       {
         bytes,
         canEdit,
-        checkpoint,
-        checkpointSeedSHA256:
-          mode === 'view' ? viewBytes!.checkpointSeedSHA256 : undefined,
         citation: citationRef.current,
         collaboration,
         fileName: file.name,
@@ -623,7 +616,7 @@ export function useOfficeRuntime({
         version: OFFICE_PROTOCOL_VERSION,
         zoom: zoomRef.current,
       },
-      [bytes, collaboration?.initialUpdate, checkpoint].filter(
+      [bytes, collaboration?.initialUpdate].filter(
         (item): item is ArrayBuffer => !!item
       )
     );
@@ -770,6 +763,12 @@ export function useOfficeRuntime({
         setMenus(null);
         bannerSent.current = '';
         setPresenting(false);
+        setSlideFilm(null);
+        // a still picked for the frame that left would land nowhere
+        setFilmPicker(false);
+        // A show's full screen doesn't outlive the frame that ran it.
+        if (holdsFullscreen(stageRef.current))
+          void document.exitFullscreen().catch(() => undefined);
         initializedFrame.current = -1;
         setFrameLoaded(true);
         setFrameBoot((value) => value + 1);
@@ -791,6 +790,28 @@ export function useOfficeRuntime({
       }
       if (message.type === 'presenting') {
         setPresenting(message.presenting);
+        setSlideFilm(null);
+        // A show the frame started (a key there): its activation reaches
+        // Capy's window. One from Present already asked in its click.
+        if (message.presenting) enterFullscreen(stageRef.current);
+        else if (holdsFullscreen(stageRef.current))
+          void document.exitFullscreen().catch(() => undefined);
+        return;
+      }
+      if (message.type === 'request-fullscreen') {
+        enterFullscreen(stageRef.current);
+        return;
+      }
+      if (message.type === 'linked-picture') {
+        const fileId = filmLinkFileId(message.url, window.location.origin);
+        const frame = iframeRef.current;
+        // The frame parses hostile files: its box is kept inside the frame.
+        const rect = frame && clampRect(message.rect, frame);
+        setSlideFilm(fileId && rect ? { fileId, rect } : null);
+        return;
+      }
+      if (message.type === 'linked-picture-close') {
+        setSlideFilm(null);
         return;
       }
       if (message.type === 'bottom-inset') {
@@ -1064,27 +1085,14 @@ export function useOfficeRuntime({
     (id: string, value?: string) => {
       const needs = officeCommandNeeds(menusRef.current, id);
       if (needs.popup === 'presenter') return openPresenter(id);
-      if (needs.fullscreen) {
-        // Chromium lets the frame go full screen from this click; elsewhere
-        // (or without the click's activation) the show starts windowed.
-        const message: OfficeHostMessage = {
-          id,
-          type: 'menu-command',
-          value,
-          version: OFFICE_PROTOCOL_VERSION,
-        };
-        const target = iframeRef.current?.contentWindow;
-        try {
-          target?.postMessage(message, {
-            delegate: 'fullscreen',
-            targetOrigin: config.origin,
-          } as WindowPostMessageOptions);
-        } catch {
-          post(message);
-        }
+      // Capy takes the show's full screen from this click; a refusal leaves
+      // the show windowed over the page.
+      if (needs.fullscreen) enterFullscreen(stageRef.current);
+      const command = officeHostCommand(id);
+      if (command === 'film') {
+        setFilmPicker(true);
         return;
       }
-      const command = officeHostCommand(id);
       const run = async () => {
         if (command === 'save') {
           // Disabled in the paused menus; a stale click does nothing.
@@ -1166,8 +1174,7 @@ export function useOfficeRuntime({
         setLeaving(true);
         try {
           await checkpoint();
-          const bytes = await request('export');
-          setViewBytes({ bytes });
+          setViewBytes(await request('export'));
         } catch (value) {
           if (!sessionReported(value))
             setError(errorCopy(value, m.source_edit_save_failed()));
@@ -1240,6 +1247,36 @@ export function useOfficeRuntime({
     return () => swapRef.current?.onPosition(null);
   }, [post]);
 
+  // The show's full screen is Capy's: the frame hears whether it holds it,
+  // and ends the show when it is left.
+  useEffect(() => {
+    const change = () =>
+      post({
+        // a slide film's own full screen, inside the stage, keeps the show on
+        active: holdsFullscreen(stageRef.current),
+        type: 'fullscreen',
+        version: OFFICE_PROTOCOL_VERSION,
+      });
+    document.addEventListener('fullscreenchange', change);
+    return () => document.removeEventListener('fullscreenchange', change);
+  }, [post]);
+
+  const insertFilmPicture = useCallback(
+    (bytes: ArrayBuffer, name: string, link: string) =>
+      post(
+        {
+          bytes,
+          link,
+          mime: 'image/jpeg',
+          name,
+          type: 'insert-picture',
+          version: OFFICE_PROTOCOL_VERSION,
+        },
+        [bytes]
+      ),
+    [post]
+  );
+
   // Each frame's URL names the format and the mode it opened in, fixed for
   // its lifetime: a changed src reloads the frame, and the pause's drop to
   // View keeps the frame opened for Edit.
@@ -1270,12 +1307,14 @@ export function useOfficeRuntime({
     downloadDraft,
     error: error ?? source.error,
     errorId: error ? errorId : null,
+    filmPicker,
     handoff: source.handoff,
     iframeAllow: config.allow,
     iframeKey: `${file.id}:${frameGeneration}`,
     iframeRef,
     iframeSandbox: config.sandbox,
     iframeUrl: frameUrl.current.url,
+    insertFilmPicture,
     menus,
     mode,
     paused: source.paused,
@@ -1291,11 +1330,15 @@ export function useOfficeRuntime({
     retryView,
     runMenuCommand,
     saving: leaving || source.status === 'saving',
+    setFilmPicker,
     setFrameLoaded,
     setRuntimeMode,
+    setSlideFilm,
     showFrameBanner,
     sizeLimited,
+    slideFilm,
     slowed: mode === 'edit' && source.slowed,
+    stageRef,
     // The header says Reconnecting until the new view takes over.
     // Building: Reconnecting until it takes the screen, as the swap's header
     // reads (Epo 2026-10-22); offline and an error show as a first join's.
@@ -1306,6 +1349,27 @@ export function useOfficeRuntime({
     storageFull: source.session?.storageFull,
     unavailable: outdated ? ('outdated' as const) : source.unavailable,
   };
+}
+
+/** The stage, or a slide film inside it, holds full screen. */
+function holdsFullscreen(stage: HTMLElement | null) {
+  const element = document.fullscreenElement;
+  return !!(stage && element && stage.contains(element));
+}
+
+/** A box from the frame, cut to the frame's own; null when nothing is left. */
+function clampRect(rect: OfficeRect, frame: HTMLElement): OfficeRect | null {
+  const x = Math.max(0, rect.x);
+  const y = Math.max(0, rect.y);
+  const width = Math.min(frame.clientWidth, rect.x + rect.width) - x;
+  const height = Math.min(frame.clientHeight, rect.y + rect.height) - y;
+  return width > 0 && height > 0 ? { height, width, x, y } : null;
+}
+
+/** Full screen for the stage, unless it (or anything) already has it. */
+function enterFullscreen(stage: HTMLElement | null) {
+  if (!stage || document.fullscreenElement) return;
+  stage.requestFullscreen?.().catch(() => undefined);
 }
 
 interface Rendered {
@@ -1451,22 +1515,6 @@ export function frameCanEdit({
   sending: boolean;
 }) {
   return editable && current && !(sending && format !== 'xlsx');
-}
-
-/**
- * What view mode exports over the session's base: its saved edits whenever it
- * carries any, whatever the checkpoints say, as a change over seed(base)
- * named by that seed's hash; nothing when it carries none.
- */
-export function viewCheckpoint(
-  session: Pick<SourceSession, 'state' | 'stateRows' | 'stateSeedSHA256'>
-) {
-  const saved = savedSourceUpdate(session);
-  if (!saved) return {};
-  return {
-    checkpoint: saved.slice().buffer,
-    checkpointSeedSHA256: session.stateSeedSHA256 ?? undefined,
-  };
 }
 
 /**
