@@ -169,7 +169,12 @@ import (
 // (Epo 2026-11-04).
 // v49: an open question's hints are gone on every layer (Epo 2026-11-15):
 // add_questions items no longer take hints.
-const ContractVersion = 49
+// v50: the catalog also lists what outside agents call through /mcp
+// (todo-mcp.md §1, D2, D15): a definition offered there names ScopeMCP and
+// carries an mcp block (its MCP name, description, input schema and
+// annotations where the chat's do not fit), and MCP-only tools sit beside the
+// chat's (mcp.go). Nothing the chat agent is sent changes (D17).
+const ContractVersion = 50
 
 // Scope is the kind of chat a tool is offered in: a workspace's, or the
 // account's across the user's own files (Epo 2026-10-27). A conversation keeps
@@ -179,6 +184,9 @@ type Scope string
 const (
 	ScopeWorkspace Scope = "workspace"
 	ScopeAccount   Scope = "account"
+	// ScopeMCP offers the tool to outside agents through /mcp (todo-mcp.md
+	// §1); its MCP block says how (mcp.go).
+	ScopeMCP Scope = "mcp"
 )
 
 // Slot names the product feature that may expose a tool loop. Only chat does.
@@ -257,6 +265,9 @@ type Definition struct {
 	// Retention applies between user messages; until a turn's answer is
 	// finished every result stays whole (Epo 2026-10-21).
 	Retention ResultRetention `json:"retention" enum:"full,cited_passages,used_excerpts,none"`
+	// MCP is the tool as /mcp offers it, set exactly when Scopes holds
+	// ScopeMCP (D15).
+	MCP *MCPTool `json:"mcp,omitempty"`
 }
 
 type ResultRetention string
@@ -417,7 +428,7 @@ func Export() Contract {
 		EffectOperations: []EffectOperation{
 			EffectCreated, EffectEdited, EffectEditUndone, EffectTrashed, EffectRestored,
 		},
-		Tools: Definitions(),
+		Tools: exported(),
 		Formats: map[string]string{
 			"note": noteMarkdownDescription,
 		},
@@ -932,23 +943,25 @@ func Definitions() []Definition {
 		// lists one workspace or the files with no workspace (Q523).
 		chatTool(Definition{
 			Name:      "list_sources",
-			Scopes:    both,
+			Scopes:    []Scope{ScopeWorkspace, ScopeAccount, ScopeMCP},
 			Retention: RetainFull,
 			Description: "List the workspace's source files and study materials by topic, " +
 				"with ids, kinds, editability and passage counts.",
 			InputSchema:        obj(map[string]any{}),
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpSourceRead, OpMaterialRead},
+			MCP:                mcpListFiles(),
 		}),
 		chatTool(Definition{
 			Name:      "list_workspaces",
-			Scopes:    accountOnly,
+			Scopes:    []Scope{ScopeAccount, ScopeMCP},
 			Retention: RetainFull,
 			Description: "List the user's workspaces as they stand now, with ids and whether the " +
 				"user can edit in each. The chat's first message lists them as they were then.",
 			InputSchema:        obj(map[string]any{}),
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpSourceRead},
+			MCP:                mcpListWorkspaces(),
 		}),
 		chatTool(Definition{
 			Name:      "search_files_summary",

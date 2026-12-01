@@ -1,0 +1,233 @@
+package agenttools
+
+import "slices"
+
+// The tools outside agents call through /mcp (todo-mcp.md §1 and §5, D2, D15)
+// are in this catalog too. A chat definition offered there names ScopeMCP and
+// carries an MCP block; its own name, description and schema stay what the
+// chat agent is sent, byte for byte (D17), and the block replaces them on MCP
+// where they do not fit. A tool with no chat counterpart is an MCP-only
+// definition (mcpOnlyDefinitions). MCP descriptions are plain first drafts,
+// tuned later by blind tests (D15).
+
+// MCPTool is a definition's MCP side.
+type MCPTool struct {
+	// Name is the MCP name; empty keeps the definition's.
+	Name string `json:"name,omitempty"`
+	// Description and InputSchema replace the definition's on MCP; empty keeps
+	// them.
+	Description string         `json:"description,omitempty"`
+	InputSchema map[string]any `json:"inputSchema,omitempty"`
+	// Title and the hints are the tool's annotations, set on every MCP tool
+	// because the spec's defaults are destructive and open-world (§8);
+	// openWorldHint is always false.
+	Title       string `json:"title"`
+	ReadOnly    bool   `json:"readOnly"`
+	Destructive bool   `json:"destructive"`
+	Idempotent  bool   `json:"idempotent"`
+	// Heavy puts the tool in the mcp heavy rate class (§7, D11): view_pages,
+	// inspect_office_document, create_upload_link and retry_processing.
+	Heavy bool `json:"heavy,omitempty"`
+	// Pipeline: the call runs in the retrieval service through /tools/call;
+	// otherwise it is a Go tool in internal/mcpserver.
+	Pipeline bool `json:"pipeline,omitempty"`
+}
+
+// MCPEntry is one tool as /mcp lists it, its MCP block resolved against its
+// definition.
+type MCPEntry struct {
+	// Definition names the catalog definition it comes from.
+	Definition  string
+	Name        string
+	Title       string
+	Description string
+	InputSchema map[string]any
+	ReadOnly    bool
+	Destructive bool
+	Idempotent  bool
+	Heavy       bool
+	Pipeline    bool
+}
+
+// Catalog is every definition: the chat's (Definitions) and the MCP-only ones.
+func Catalog() []Definition {
+	return append(Definitions(), mcpOnlyDefinitions()...)
+}
+
+// MCPTools lists the tools /mcp offers, in catalog order.
+func MCPTools() []MCPEntry {
+	var out []MCPEntry
+	for _, def := range Catalog() {
+		if !slices.Contains(def.Scopes, ScopeMCP) {
+			continue
+		}
+		m := def.MCP
+		entry := MCPEntry{
+			Definition: def.Name, Name: def.Name, Title: m.Title, Description: def.Description,
+			InputSchema: def.InputSchema, ReadOnly: m.ReadOnly, Destructive: m.Destructive,
+			Idempotent: m.Idempotent, Heavy: m.Heavy, Pipeline: m.Pipeline,
+		}
+		if m.Name != "" {
+			entry.Name = m.Name
+		}
+		if m.Description != "" {
+			entry.Description = m.Description
+		}
+		if m.InputSchema != nil {
+			entry.InputSchema = m.InputSchema
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// exported are the definitions the retrieval service loads: the chat's, and
+// the MCP tools it runs through /tools/call. Go tools stay out of its file.
+func exported() []Definition {
+	defs := Definitions()
+	for _, def := range mcpOnlyDefinitions() {
+		if def.MCP.Pipeline {
+			defs = append(defs, def)
+		}
+	}
+	return defs
+}
+
+// readOnly is the MCP block of a read: read-only, not destructive, idempotent.
+func readOnly(title string) MCPTool {
+	return MCPTool{Title: title, ReadOnly: true, Idempotent: true}
+}
+
+func mcpOnly(def Definition) Definition {
+	def.Scopes = []Scope{ScopeMCP}
+	def.Version = 1
+	return def
+}
+
+func intRange(desc string, min, max int) map[string]any {
+	return map[string]any{"type": "integer", "minimum": min, "maximum": max, "description": desc}
+}
+
+func boolean(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
+
+func cursor(desc string) map[string]any {
+	return str(desc)
+}
+
+func mcpListWorkspaces() *MCPTool {
+	m := readOnly("List workspaces")
+	m.Description = "List the user's workspaces: each one's kind (class or personal), the user's role " +
+		"and rights in it, and its topic and file counts. With workspace_id, return that workspace " +
+		"alone with its topics in order, its Dashboard (owner, member count, latest activity) and " +
+		"its members, who are listed only to members, as in the app."
+	m.InputSchema = obj(map[string]any{
+		"workspace_id": str("A workspace id from an earlier call: return that workspace in full."),
+		"members_cursor": cursor("With workspace_id: members_next_cursor from an earlier call, " +
+			"for the members after those."),
+	})
+	return &m
+}
+
+func mcpListFiles() *MCPTool {
+	m := readOnly("List files")
+	m.Name = "list_files"
+	m.Description = "List the user's files, notes, quizzes and flashcard sets as one paged list, " +
+		"newest first: everything they can open, or only what is in one workspace, one topic or " +
+		"outside workspaces. File rows say whether processing finished (status) and whether the " +
+		"file can be searched (indexed). Items hidden from members appear only to a workspace's " +
+		"owner and editors. With trashed, list the trash instead: what the user pays for, or with " +
+		"workspace_id the trash of a workspace they own; trashed takes workspace_id, kind, limit " +
+		"and cursor only."
+	m.InputSchema = obj(map[string]any{
+		"workspace_id": str(`A workspace id from list_workspaces, or "none" for items outside every ` +
+			"workspace. Omit it for all of them."),
+		"topic_id": str("A topic id from list_workspaces: only the items in that topic."),
+		"kind": idList("Only these kinds: file kinds such as pdf, docx, pptx, xlsx, md, png, mp3, "+
+			"or note, quiz, flashcards; image and audio also match images and audio clips placed "+
+			"in notes and quizzes.", 1, 20),
+		"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 120,
+			"description": "Only items whose name holds this text, in any case."},
+		"scope": map[string]any{"type": "string", "enum": []string{"all", "owned"}, "default": "all",
+			"description": "all: everything the user can open; owned: only what the user pays for."},
+		"sort":    map[string]any{"type": "string", "enum": []string{"added", "name", "size", "kind", "workspace"}},
+		"order":   map[string]any{"type": "string", "enum": []string{"asc", "desc"}},
+		"limit":   intRange("Rows per page: 40 when omitted, 50 with trashed.", 1, 100),
+		"cursor":  cursor("next_cursor from the previous page of the same list."),
+		"trashed": boolean("List the trash instead."),
+	})
+	return &m
+}
+
+// mcpOnlyDefinitions are the MCP tools with no chat counterpart.
+func mcpOnlyDefinitions() []Definition {
+	download := readOnly("Download a file")
+	bank := readOnly("Browse the question bank")
+	chats := readOnly("List chats")
+	notifications := readOnly("List notifications")
+	account := readOnly("Read the account")
+	return []Definition{
+		mcpOnly(Definition{
+			Name: "download_file",
+			Description: "Make a link to download a file's original bytes, good for an hour. Each " +
+				"fetch of the link checks again that this app still has access and that the user can " +
+				"still open the file, then redirects to the bytes. Returns the link, the file's name, " +
+				"kind, size and SHA-256, and a curl command that saves it. Only uploaded files have " +
+				"bytes: read notes, quizzes and flashcard sets with fetch. Clients that cannot fetch a " +
+				"URL (Claude.ai individual plans, ChatGPT) read files with fetch, view_pages or " +
+				"inspect_office_document instead.",
+			InputSchema: obj(map[string]any{"file_id": str("A file id from list_files.")}, "file_id"),
+			MCP:         &download,
+		}),
+		mcpOnly(Definition{
+			Name: "browse_bank",
+			Description: "Browse Capy's bank of exam questions. With no arguments: the syllabus " +
+				"(exams, their subjects and topics, with question counts) and the topics the user has " +
+				"answered questions in, with how many they got right. With topic_id: that topic's " +
+				"questions in order, each with the user's latest score. With question_ids: those " +
+				"questions in full, without answers.",
+			InputSchema: obj(map[string]any{
+				"topic_id":     str("A topic id from the syllabus."),
+				"question_ids": idList("Question ids from a topic's list, at most 20.", 1, 20),
+				"cursor":       cursor("With topic_id: next_cursor from the previous page."),
+			}),
+			MCP: &bank,
+		}),
+		mcpOnly(Definition{
+			Name: "list_chats",
+			Description: "List the user's own chats with Capy's assistant, latest activity first " +
+				"(pinned chats lead): their account chats, or with workspace_id that workspace's. " +
+				"archived lists the archived chats instead. With conversation_id, return that " +
+				"chat's messages, oldest first.",
+			InputSchema: obj(map[string]any{
+				"workspace_id":    str("A workspace id from list_workspaces."),
+				"conversation_id": str("A chat id from an earlier list: return its messages."),
+				"archived":        boolean("List the archived chats."),
+				"limit":           intRange("Chats per page, 50 when omitted.", 1, 100),
+				"cursor":          cursor("next_cursor from the previous page."),
+			}),
+			MCP: &chats,
+		}),
+		mcpOnly(Definition{
+			Name: "list_notifications",
+			Description: "List the user's notifications, newest first, with the unread count. " +
+				"Listing marks nothing as read.",
+			InputSchema: obj(map[string]any{
+				"limit":  intRange("Notifications per page, 50 when omitted.", 1, 100),
+				"cursor": cursor("next_cursor from the previous page."),
+			}),
+			MCP: &notifications,
+		}),
+		mcpOnly(Definition{
+			Name: "get_account",
+			Description: "Read the user's account: name and email, plan, account state, storage " +
+				"used against the plan's limit, this period's AI credit use by area, and the usage " +
+				"events behind it, newest first. Changes to the account stay in the app.",
+			InputSchema: obj(map[string]any{
+				"cursor": cursor("next_cursor from the previous call: the next usage events."),
+			}),
+			MCP: &account,
+		}),
+	}
+}

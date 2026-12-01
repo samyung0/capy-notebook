@@ -1,5 +1,5 @@
 {
-  "version": 49,
+  "version": 50,
   "operations": [
     "source.read",
     "material.read",
@@ -94,13 +94,95 @@
       ],
       "scopes": [
         "workspace",
-        "account"
+        "account",
+        "mcp"
       ],
       "requiredOperations": [
         "source.read",
         "material.read"
       ],
-      "retention": "full"
+      "retention": "full",
+      "mcp": {
+        "name": "list_files",
+        "description": "List the user's files, notes, quizzes and flashcard sets as one paged list, newest first: everything they can open, or only what is in one workspace, one topic or outside workspaces. File rows say whether processing finished (status) and whether the file can be searched (indexed). Items hidden from members appear only to a workspace's owner and editors. With trashed, list the trash instead: what the user pays for, or with workspace_id the trash of a workspace they own; trashed takes workspace_id, kind, limit and cursor only.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "cursor": {
+              "description": "next_cursor from the previous page of the same list.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "description": "Only these kinds: file kinds such as pdf, docx, pptx, xlsx, md, png, mp3, or note, quiz, flashcards; image and audio also match images and audio clips placed in notes and quizzes.",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            "limit": {
+              "description": "Rows per page: 40 when omitted, 50 with trashed.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "order": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            },
+            "query": {
+              "description": "Only items whose name holds this text, in any case.",
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "scope": {
+              "default": "all",
+              "description": "all: everything the user can open; owned: only what the user pays for.",
+              "enum": [
+                "all",
+                "owned"
+              ],
+              "type": "string"
+            },
+            "sort": {
+              "enum": [
+                "added",
+                "name",
+                "size",
+                "kind",
+                "workspace"
+              ],
+              "type": "string"
+            },
+            "topic_id": {
+              "description": "A topic id from list_workspaces: only the items in that topic.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "trashed": {
+              "description": "List the trash instead.",
+              "type": "boolean"
+            },
+            "workspace_id": {
+              "description": "A workspace id from list_workspaces, or \"none\" for items outside every workspace. Omit it for all of them.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "title": "List files",
+        "readOnly": true,
+        "destructive": false,
+        "idempotent": true
+      }
     },
     {
       "name": "list_workspaces",
@@ -118,12 +200,36 @@
         "chat"
       ],
       "scopes": [
-        "account"
+        "account",
+        "mcp"
       ],
       "requiredOperations": [
         "source.read"
       ],
-      "retention": "full"
+      "retention": "full",
+      "mcp": {
+        "description": "List the user's workspaces: each one's kind (class or personal), the user's role and rights in it, and its topic and file counts. With workspace_id, return that workspace alone with its topics in order, its Dashboard (owner, member count, latest activity) and its members, who are listed only to members, as in the app.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "members_cursor": {
+              "description": "With workspace_id: members_next_cursor from an earlier call, for the members after those.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "workspace_id": {
+              "description": "A workspace id from an earlier call: return that workspace in full.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "title": "List workspaces",
+        "readOnly": true,
+        "destructive": false,
+        "idempotent": true
+      }
     },
     {
       "name": "search_files_summary",

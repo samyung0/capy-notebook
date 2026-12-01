@@ -192,8 +192,10 @@ func TestEveryOfficeCommandHasALimit(t *testing.T) {
 func TestToolScopes(t *testing.T) {
 	want := map[string][]Scope{
 		"search_workspace":     {ScopeWorkspace},
-		"search_files_summary": {ScopeAccount}, "create_workspace": {ScopeAccount}, "list_workspaces": {ScopeAccount}, "search_files_content": {ScopeAccount},
+		"search_files_summary": {ScopeAccount}, "create_workspace": {ScopeAccount}, "search_files_content": {ScopeAccount},
 		"trash_file": {ScopeWorkspace}, "list_trashed_files": {ScopeWorkspace}, "restore_file": {ScopeWorkspace},
+		// Also offered to outside agents, as list_files and list_workspaces.
+		"list_sources": {ScopeWorkspace, ScopeAccount, ScopeMCP}, "list_workspaces": {ScopeAccount, ScopeMCP},
 	}
 	for _, def := range Definitions() {
 		scopes, ok := want[def.Name]
