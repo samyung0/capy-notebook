@@ -32,8 +32,6 @@ type WorkspacePatch struct {
 	Name        *string   `json:"name"`
 	IconID      *string   `json:"iconId"`
 	Tags        *[]TagRef `json:"tags"`
-	// Kind is the owner's alone.
-	Kind *WorkspaceKind `json:"kind"`
 	// Cover replaces the card's cover; ClearCover removes it.
 	Cover      *cover.Cover `json:"cover"`
 	ClearCover bool         `json:"clearCover"`
@@ -701,10 +699,10 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 	if err != nil {
 		return Workspace{}, err
 	}
-	// Auto process (human frontend error-handling, 2026-10-21) and the kind
-	// (Epo 2026-11-04) are the owner's alone; editors keep every other setting
-	// here.
-	if (p.AutoProcess != nil || p.Kind != nil) && userID != ownerID {
+	// Auto process (human frontend error-handling, 2026-10-21) is the owner's
+	// alone; editors keep every other setting here. The kind is fixed at
+	// creation (Epo 2026-12-01).
+	if p.AutoProcess != nil && userID != ownerID {
 		return Workspace{}, ErrForbidden
 	}
 	if err := s.assertEditableTx(ctx, tx, ownerID, userID); err != nil {
@@ -714,9 +712,8 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 	ct, err := tx.Exec(ctx, `UPDATE workspaces SET
 		name=COALESCE($2,name), description=COALESCE($3,description),
 		auto_process=COALESCE($4,auto_process), icon_id=COALESCE($5,icon_id),
-		cover=CASE WHEN $7 THEN NULL ELSE COALESCE($6::jsonb,cover) END,
-		kind=COALESCE($8,kind) WHERE id=$1`,
-		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover, p.ClearCover, p.Kind)
+		cover=CASE WHEN $7 THEN NULL ELSE COALESCE($6::jsonb,cover) END WHERE id=$1`,
+		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover, p.ClearCover)
 	if err != nil {
 		return Workspace{}, err
 	}

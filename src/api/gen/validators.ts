@@ -9613,7 +9613,6 @@ export const UpdateWorkspaceBody = zod.object({
 }).optional().describe('Replaces the card\'s cover art'),
   "description": zod.string().max(updateWorkspaceBodyDescriptionMax).optional().describe('Optional workspace description; empty clears it'),
   "iconId": zod.string().min(1).regex(updateWorkspaceBodyIconIdRegExp).optional(),
-  "kind": zod.enum(['class', 'personal']).optional().describe('The owner\'s alone; nothing is deleted when it changes'),
   "name": zod.string().min(1).max(updateWorkspaceBodyNameMax).optional(),
   "tags": zod.array(zod.object({
   "id": zod.string().optional(),

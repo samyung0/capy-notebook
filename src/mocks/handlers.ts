@@ -1785,12 +1785,14 @@ export const handlers = [
       tags?: TagInput[];
       clearCover?: boolean;
     };
-    // Auto process and the kind are the owner's alone; the gateway answers
-    // others 404.
-    if (body.autoProcess !== undefined || body.kind !== undefined) {
+    // The kind is fixed at creation (Epo 2026-12-01): the gateway refuses it.
+    if (body.kind !== undefined) {
+      return new HttpResponse(null, { status: 422 });
+    }
+    // Auto process is the owner's alone; the gateway answers others 404.
+    if (body.autoProcess !== undefined) {
       if (!ws.isOwner) return new HttpResponse(null, { status: 404 });
-      ws.autoProcess = body.autoProcess ?? ws.autoProcess;
-      ws.kind = body.kind ?? ws.kind;
+      ws.autoProcess = body.autoProcess;
     }
     if (body.tags !== undefined) ws.tags = resolveTags('workspace', body.tags);
     if (body.name !== undefined) ws.name = body.name;

@@ -18,7 +18,10 @@ type MaterialFactory = {
 };
 
 type WorkspaceFactory = {
-  create: (input: { name: string }) => Promise<Workspace>;
+  create: (input: {
+    kind?: 'class' | 'personal';
+    name: string;
+  }) => Promise<Workspace>;
 };
 
 type ActorFixtures = {
@@ -186,9 +189,9 @@ export const test = base.extend<ActorFixtures>({
   workspaceFactory: async ({ ownerApi }, use) => {
     const workspaceIds: string[] = [];
     await use({
-      create: async ({ name }) => {
+      create: async ({ kind, name }) => {
         const response = await ownerApi.post('/api/workspaces', {
-          data: { name },
+          data: { kind, name },
         });
         if (response.status() !== 201) {
           throw new Error(

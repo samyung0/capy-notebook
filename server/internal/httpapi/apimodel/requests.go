@@ -84,7 +84,6 @@ type UpdateWorkspaceReq struct {
 	Tags        *[]TagInput           `json:"tags,omitempty" maxItems:"5" doc:"Tags; at most 5"`
 	Cover       *cover.Cover          `json:"cover,omitempty" doc:"Replaces the card's cover art"`
 	ClearCover  *bool                 `json:"clearCover,omitempty" doc:"true removes the cover; refused together with cover"`
-	Kind        *store.WorkspaceKind  `json:"kind,omitempty" doc:"The owner's alone; nothing is deleted when it changes"`
 }
 
 // UpdateWorkspaceSharingReq updates visibility and nonmember permissions.

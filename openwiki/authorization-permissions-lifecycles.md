@@ -47,7 +47,7 @@ validation instead of being remapped.
 | Leave the workspace (remove its own member row)                                             | No    | Yes           | No                 | Yes           | No                 | No           |
 | Member roster (`userId`, `name`, `avatarUrl`, `role`; never email)                          | Yes   | Yes           | No                 | Yes           | No                 | No           |
 | Mention directory (`userId`, `name`, `avatarUrl`)                                           | Yes   | Yes           | Yes                | No            | No                 | No           |
-| Change the workspace's kind, class or personal (below)                                      | Yes   | No            | No                 | No            | No                 | No           |
+| Choose the workspace's kind, class or personal, when making it; it is fixed after (below)    | Yes   | No            | No                 | No            | No                 | No           |
 | Clone the workspace (a class: [viewers don't](#class-clones))                               | Yes   | Yes           | Yes                | Yes           | No                 | No           |
 | Clone one of its files or materials (into a workspace the cloner edits, or standalone; a class: [viewers don't](#class-clones)) | Yes   | Yes           | Yes                | Yes           | No                 | No           |
 | Clone a standalone link/public quiz, flashcards, or material                                | Yes   | —             | —                  | —             | Yes                | No           |
@@ -84,7 +84,7 @@ table read the same in both.
 | An editor member is called | Teaching assistant, in the UI only (the invite's role switch, member rows' role dropdowns and text, the role-changed notification, the transfer confirmation, clone refusals); API, role value and anything sent to a model say editor | Editor |
 | A viewer member is called | Member, in the UI only (the invite's role switch, member rows' role dropdowns and text, the role-changed notification); API, role value and anything sent to a model say viewer | View in the role controls, Viewer in the notification |
 | Clone | Owner, editor members and link or public editors alone, never a viewer member. An owner's or editor member's stays class; a link or public editor's is personal | Any member or editor; stays personal |
-| Change it | The owner, in Workspace settings → General. Nothing is deleted: assignments and reports are hidden until it changes back | The same |
+| Change it | Never: set when the workspace is made and fixed after (Epo 2026-12-01). Workspace settings → General shows the owner the switch disabled, and `PATCH /api/workspaces/{id}` takes no kind (422). Make a new workspace to use one differently | The same |
 
 #### Class clones
 
@@ -128,10 +128,10 @@ alone, made by its owner and editors; nobody sets work for themself (Epo
 | A running attempt | Only their own | Only their own | No | Their own | No |
 | Study → Members and a member's profile: every viewer member's marks, topic labels, practice counts and full storage | Yes | Yes | No | No | No |
 
-Everything else answers 404. A personal workspace hides a class's assignments
-without deleting them, takes no new one (`POST /api/workspaces/{id}/assignments`
-answers 404 there and to a class's viewer members) and lists none; in a personal
-workspace every other assignment route answers 404; Members' store refuses a class's own viewer
+Everything else answers 404. A personal workspace has no assignments: it takes
+no new one (`POST /api/workspaces/{id}/assignments` answers 404 there and to a
+class's viewer members) and lists none; in a personal workspace every other
+assignment route answers 404; Members' store refuses a class's own viewer
 members with `ErrForbidden` (`membersStaff`), which the API answers as 404 like
 the rest (`TestMembersRoutesAuthorize`). Members shows staff a member's practice
 as counts only, never answers; its Frequently wrong lists prompts from the class's

@@ -2648,7 +2648,6 @@
   "workspace_kind_class": "Class",
   "workspace_kind_personal_line": "Practice and grade tracking for yourself.",
   "workspace_kind_class_line": "Give out assignments. Only members get grade tracking.",
-  "workspace_kind_change_note": "Going to Personal hides assignments and reports; they come back if you change it back.",
   "workspace_empty_title": "No files yet",
   "dashboard_activity": "Activity",
   "dashboard_activity_uploaded": "{name} uploaded {title}",

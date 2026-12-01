@@ -123,11 +123,7 @@ func openPaperAPI(t *testing.T) (http.Handler, *store.Store, *paperStub) {
 // question that they may answer on paper, marked as marking says.
 func paperAssignment(t *testing.T, h http.Handler, marking string, timeLimit int) string {
 	t.Helper()
-	const ws = "/api/workspaces/ws_e2e_private"
-	if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "class"}); rec.Code != http.StatusOK {
-		t.Fatalf("set kind: status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	t.Cleanup(func() { doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "personal"}) })
+	classForTest(t)
 	form := gradedQuizForm("On paper", marking)
 	form["allowUploads"] = true
 	if timeLimit > 0 {
