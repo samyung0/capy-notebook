@@ -30,7 +30,7 @@ type mcpCallsOutput struct {
 }
 
 // The caller's outside agents (todo-mcp.md §3): list, revoke, and reconnect a
-// revoked or lapsed one. Settings → Connected apps comes later from mocks.
+// revoked or lapsed one, for Settings → Connected apps.
 func (a *api) registerMCPConnections(api huma.API) {
 	const tag = "MCP connections"
 	reg(api, http.MethodGet, "/api/mcp-connections", "listMCPConnections", tag,
@@ -45,7 +45,7 @@ func (a *api) registerMCPConnections(api huma.API) {
 }
 
 // listWorkspaceMCPCalls is the read log of D21 for the workspace's owner
-// alone; anyone else gets 404. Workspace settings shows it once mocked.
+// alone, workspace settings' Agent activity; anyone else gets 404.
 func (a *api) listWorkspaceMCPCalls(ctx context.Context, in *mcpCallsInput) (*mcpCallsOutput, error) {
 	if err := a.s.AssertWorkspaceOwner(ctx, userID(ctx), in.ID); err != nil {
 		return nil, hErr(err)

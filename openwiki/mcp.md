@@ -9,13 +9,11 @@ connections) and phase 1: part 1a (the shared catalog, the seven Go read
 tools, download links, the `mcp` rate classes, the workspace read log and the
 call telemetry) and part 1b (the retrieval service's `/tools/call` and the
 four pipeline reads: `search`, `fetch`, `view_pages` and
-`inspect_office_document`). Phase 2 (writes) is next.
+`inspect_office_document`), with Settings → Connected apps and the owner's
+Agent activity tab. Phase 2 (writes) is next.
 
 Still open for phase 1 (`todo-mcp.md` Phases, row 1):
 
-- the Connected apps page (list, Revoke, Reconnect over the routes below) and
-  the owner's Agent activity tab over the read log: mocks picked, building
-  next;
 - the per-page parity Playwright runs (§9): each page of §5's What the user
   sees read back by its tool;
 - the UAT journey (a scripted client reading a seeded file and downloading
@@ -174,8 +172,14 @@ https URL, else `dcr`), the scopes of its latest call, `created_at`,
   the same client when the given row is the client's newest and is revoked or
   lapsed, else 409 `connection_not_reconnectable`; it starts with the old
   scopes and takes the token's on its next call. Another account's id
-  answers 404 on both. Settings →
-  Connected apps comes later from mocks.
+  answers 404 on both.
+- **Settings → Connected apps** (`ConnectedAppsTab`, mock A): one row per
+  app, its newest connection (an older one cannot be reconnected), with the
+  app's logo or initial, its name, a Live, Revoked or Lapsed chip, its host,
+  Read or Read and write from the scopes, and when it was last used; Revoke
+  while live and Reconnect otherwise, neither confirmed, since Reconnect
+  undoes a Revoke. Until client metadata is read the name is a CIMD URL's
+  host or the DCR id (`features/mcp/labels.ts`).
 - Account purge deletes the rows.
 
 ## Catalog
@@ -360,7 +364,15 @@ newest first (limit 1–100, default 50, keyset cursor) for the workspace's
 owner alone; anyone else gets 404. Each row has `kind` `read`, the time, the
 user and name, the connection and its client id and name, the tool and the
 item. Phase 2's write receipts join the same list as `kind` `write`
-(`store.ListMCPWorkspaceCalls` names the seam). No page shows it yet.
+(`store.ListMCPWorkspaceCalls` names the seam).
+
+Workspace settings → Agent activity (`AgentActivityTab`, mock A), the owner's
+tab alone, lists the log a page at a time with Member and App dropdowns. The
+route has no filters, so the dropdowns name the members and apps of the
+loaded pages and filter those, `ListEnd` loading on while the end is in view.
+A row reads member, action and item: `fetch` is Read, `download_file`
+Downloaded and `view_pages` Viewed pages of; another tool shows its own name,
+and the item its id, since the log holds no item name or page numbers.
 
 ## Telemetry
 
