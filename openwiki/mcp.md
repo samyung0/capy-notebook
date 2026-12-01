@@ -3,7 +3,8 @@
 Capy serves a remote MCP endpoint so a user can connect Claude, ChatGPT,
 Claude Code, Cursor and similar clients, which then act as that user with that
 user's permissions. The plan, its decisions (D1–D26) and the phases are in
-`todo-mcp.md`; this page describes what is built. Status: phase 0 (the
+`todo-mcp.md`, and the decisions are recorded in `human/mcp.md`; this page
+describes what is built. Status: phase 0 (the
 endpoint, authorization, connections and one tool, `list_workspaces`).
 
 The in-app chat agent is separate and unchanged: nothing here changes what it
