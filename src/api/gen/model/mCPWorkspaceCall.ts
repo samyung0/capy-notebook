@@ -59,7 +59,7 @@ export interface MCPWorkspaceCall {
   /** A write's: running while the call runs, succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded */
   outcome: MCPWorkspaceCallOutcome;
   /**
-     * The pages a page view (view_pages) showed, ascending; null for every other row
+     * The pages a page view showed (view_pages, or get_assignment with pages), ascending; null for every other row
      * @nullable
      */
   pages: number[] | null;

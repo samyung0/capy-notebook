@@ -184,6 +184,11 @@ it('names the pages a page view showed', () => {
   expect(view([3])).toBe('Viewed page 3 of');
   expect(view([3, 4])).toBe('Viewed pages 3–4 of');
   expect(view([1, 3, 4, 7])).toBe('Viewed pages 1, 3–4, and 7 of');
+  expect(
+    callAction(
+      call({ itemKind: 'assignment', pages: [2], tool: 'get_assignment' })
+    )
+  ).toBe('Viewed page 2 of');
 });
 
 it('reads a chat list_chats names, and an upload link for a note', () => {

@@ -674,8 +674,8 @@ reads and writes in one table:
 
 - **A read** is one row per workspace the call touched (`call.touch`):
   user, connection, call id, tool, the item it named (`item_kind` file,
-  material, chat or assignment, and `item_id`; none for a listing), `view_pages`'s pages
-  (`pages`, sorted, a read's alone) and the time. The rows are written
+  material, chat or assignment, and `item_id`; none for a listing), a page
+  view's pages (`view_pages`, or get_assignment's paper `pages`; sorted, a read's alone) and the time. The rows are written
   before the result goes back; a workspace deleted since takes none. The bank
   and account-level reads sit in no workspace and log nothing.
 - **A write** is one row per tool call, begun before the handler runs
@@ -744,7 +744,8 @@ A row (`MCPWorkspaceCall`) has `id`, `kind` (`read` or `write`), `at`,
 `quiz`, `flashcards`, `mindmap`, `diagram` or `canvas` for a material
 within the reader's reach as `itemName` is, else null), `assignmentKind`
 (`marked`, a graded quiz, or `unmarked` for an assignment within that
-reach, else null) and `pages` (`view_pages`'s, else null).
+reach, else null) and `pages` (a page view's: `view_pages`, or get_assignment
+with `pages`; else null).
 
 Workspace settings → Agent activity (`AgentActivityTab`, mock A), the owner's
 tab alone, pages the workspace's activity; Member and App narrow it on the

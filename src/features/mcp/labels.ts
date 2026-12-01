@@ -279,8 +279,8 @@ export function callAction(call: Call): string {
     if (call.itemKind === 'chat') return READS.fetch();
     if (call.itemKind === 'material' && STUDY_ITEM_READS[call.tool])
       return STUDY_ITEM_READS[call.tool]();
-    if (call.tool === 'view_pages' && call.pages?.length)
-      return viewedPages(call.pages);
+    // view_pages, or get_assignment reading a paper's pages.
+    if (call.pages?.length) return viewedPages(call.pages);
     return READS[call.tool]?.() ?? call.tool;
   }
   const operation = call.operation ?? call.tool;

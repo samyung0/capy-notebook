@@ -201,7 +201,7 @@ type MCPWorkspaceCall struct {
 	MaterialKind *string `json:"materialKind" enum:"mindmap,diagram,quiz,flashcards,note,canvas" doc:"A material's kind when itemName is given; null for other items"`
 	// AssignmentKind follows itemName's reach as MaterialKind does.
 	AssignmentKind *string `json:"assignmentKind" enum:"marked,unmarked" doc:"An assignment's kind when itemName is given (marked: a graded quiz); null for other items"`
-	Pages          []int32 `json:"pages" doc:"The pages a page view (view_pages) showed, ascending; null for every other row"`
+	Pages          []int32 `json:"pages" doc:"The pages a page view showed (view_pages, or get_assignment with pages), ascending; null for every other row"`
 }
 
 type MCPWorkspaceCallPage struct {

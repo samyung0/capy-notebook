@@ -346,7 +346,8 @@ func (t *tools) getAttempt(ctx context.Context, c *call, in getAssignmentIn) (ge
 	}
 	ws, _ := attempt["workspaceId"].(string)
 	assignmentID, _ := attempt["assignmentId"].(string)
-	c.touch(ws, assignmentItem(assignmentID))
+	// A paper's page view names its pages, as view_pages's does.
+	c.touch(ws, assignmentItem(assignmentID), in.Pages...)
 	if len(in.Pages) > 0 {
 		return t.paperPages(ctx, c, attempt, in.Pages)
 	}
