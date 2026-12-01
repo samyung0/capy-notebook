@@ -58,7 +58,8 @@ class LiveKinds(Scene):
 
         # 2. an asymptote that moves: the line breaks, never drawn across
         self.next_section("Asymptote")
-        self.play(*(FadeOut_(m) for m in (axes, graph, area, dot, title)))
+        # a slide cuts to the next, never fades (Epo 2026-12-01)
+        self.remove(axes, graph, area, dot, title)
         title = titled(self, "y = 1 / (x - c)")
         axes = Axes(x_range=[-4, 4, 1], y_range=[-3, 3, 1], x_length=10, y_length=5.6).shift(0.4 * DOWN)
         c = ValueTracker(0.5)
@@ -80,7 +81,7 @@ class LiveKinds(Scene):
         # 3. a Riemann sum of up to 200 rectangles in a gradient, kept as n moves (the exporter
         # records the film's two colours; Capy mixes each rectangle's as color_gradient does)
         self.next_section("Riemann gradient, kept")
-        self.play(*(FadeOut_(m) for m in (axes, curve, title)))
+        self.remove(axes, curve, title)
         title = titled(self, "Riemann sum, its gradient kept")
         axes = Axes(x_range=[-0.5, 3.5, 1], y_range=[-0.5, 2.5, 1], x_length=10, y_length=5.6).shift(0.4 * DOWN)
         m = ValueTracker(8)
@@ -99,7 +100,7 @@ class LiveKinds(Scene):
 
         # 4. the film's own number follows the slider (its digits laid out again in its font)
         self.next_section("The number follows")
-        self.play(*(FadeOut_(o) for o in (axes, f, bars, title)))
+        self.remove(axes, f, bars, title)
         title = titled(self, "y = b x²")
         axes = Axes(x_range=[-3, 3, 1], y_range=[-1, 5, 1], x_length=9, y_length=5.6).shift(0.4 * DOWN + LEFT)
         b = ValueTracker(0.5)
@@ -114,7 +115,7 @@ class LiveKinds(Scene):
 
         # 5. a filled live area drawn over a dot you can drag: the press goes through the area
         self.next_section("The dot under the area")
-        self.play(*(FadeOut_(o) for o in (axes, parabola, name, number, title)))
+        self.remove(axes, parabola, name, number, title)
         title = titled(self, "Drag the dot (under the area)")
         axes = Axes(x_range=[-4, 4, 1], y_range=[-2, 3, 1], x_length=10, y_length=5.2).shift(0.5 * DOWN)
         h = ValueTracker(1.5)
@@ -133,7 +134,7 @@ class LiveKinds(Scene):
 
         # 6. curves on two whole-number sliders (digits 0)
         self.next_section("Curves")
-        self.play(*(FadeOut_(o) for o in (axes, bump, under, free, outside, title)))
+        self.remove(axes, bump, under, free, outside, title)
         title = titled(self, "x = sin(pt), y = sin(qt)")
         axes = Axes(x_range=[-1.5, 1.5, 1], y_range=[-1.5, 1.5, 1], x_length=5.6, y_length=5.6).shift(0.4 * DOWN)
         pp = ValueTracker(3)
@@ -149,11 +150,6 @@ class LiveKinds(Scene):
         self.play(Create(axes), Create(figure))
         self.wait(0.5)
 
-
-def FadeOut_(mob):
-    from manimgx import FadeOut
-
-    return FadeOut(mob)
 
 
 class LiveNoSlides(Scene):

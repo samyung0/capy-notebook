@@ -18,7 +18,6 @@ from manimgx import (
     DecimalNumber,
     Dot,
     FadeIn,
-    FadeOut,
     ManimColor,
     Scene,
     Text,
@@ -76,7 +75,8 @@ class LiveStyles(Scene):
 
         # 2. a field coloured by its vectors' lengths (ManimGX's default), kept as it moves
         self.next_section("Field colours")
-        self.play(*(FadeOut(m) for m in (title, axes, wave, shade, ring, tint, area_name, total)))
+        # a slide cuts to the next, never fades (Epo 2026-12-01)
+        self.remove(title, axes, wave, shade, ring, tint, area_name, total)
         title = titled(self, "Coloured by length")
         w = ValueTracker(1.0)
         slider(w, 0, 2, label="w")
