@@ -36,6 +36,15 @@ const (
 	// (a number's glyphs apart: MaxGlyphBytes).
 	MaxLiveBytes = 32 << 10
 
+	// MaxWork bounds one slider move's worst case over every live object, in
+	// tree nodes evaluated (liveWork; pending Epo's sign-off).
+	MaxWork = 4000000
+	// An implicit curve's evaluations per fine cell at worst: its corner, four
+	// halvings on each of two crossed edges and a saddle's middle.
+	implicitEvaluations = 10
+	// The Riemann rectangles Capy draws at most, whatever n comes to.
+	maxRectangles = 1000
+
 	maxLabel  = 40
 	maxDigits = 6
 	maxPart   = 1<<32 - 1
@@ -180,7 +189,96 @@ func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, sl
 		}
 		parts[key] = true
 	}
+	work := 0.0
+	for _, o := range ls {
+		work += liveWork(o.(map[string]any))
+	}
+	if work > MaxWork {
+		return invalid("live objects evaluate more than %d tree nodes a move", MaxWork)
+	}
 	return checkOutputs(ls)
+}
+
+func nodes(tree any) float64 {
+	node, ok := tree.([]any)
+	if !ok {
+		return 1
+	}
+	n := 1.0
+	for _, t := range node[1:] {
+		n += nodes(t)
+	}
+	return n
+}
+
+func sumNodes(trees any) float64 {
+	n := 0.0
+	for _, t := range trees.([]any) {
+		n += nodes(t)
+	}
+	return n
+}
+
+// liveWork is a checked live object's worst case for one slider move: each
+// tree's nodes times how often its builder evaluates it; a style's trees once
+// per element (a Riemann sum's rectangles, a field's arrows).
+func liveWork(o map[string]any) float64 {
+	cells := func(v any) float64 {
+		g := v.([]any)
+		return g[0].(float64) * g[1].(float64)
+	}
+	corners := func(v any) float64 {
+		g := v.([]any)
+		return (g[0].(float64) + 1) * (g[1].(float64) + 1)
+	}
+	elements, work := 1.0, 0.0
+	switch o["kind"] {
+	case "point":
+		work = sumNodes(o["at"])
+	case "graph", "area":
+		work = o["samples"].(float64) * nodes(o["y"])
+	case "curve":
+		work = o["samples"].(float64) * sumNodes(o["xy"])
+	case "riemann":
+		elements = maxRectangles
+		work = nodes(o["n"]) + elements*nodes(o["y"])
+	case "implicit":
+		work = implicitEvaluations * cells(o["grid"]) * nodes(o["f"])
+	case "field":
+		elements = cells(o["arrows"])
+		work = elements * (sumNodes(o["uv"]) + nodes(o["length"]))
+	case "stream":
+		work = cells(o["lines"]) * o["steps"].(float64) * sumNodes(o["uv"])
+	case "surface":
+		work = corners(o["grid"]) * nodes(o["z"])
+	case "surface_uv":
+		work = corners(o["grid"]) * sumNodes(o["xyz"])
+	case "number":
+		work = nodes(o["value"])
+	}
+	if style, ok := o["style"].(map[string]any); ok {
+		work += elements * styleNodes(style)
+	}
+	return work
+}
+
+// styleNodes counts every tree of a checked style.
+func styleNodes(style map[string]any) float64 {
+	n := 0.0
+	for _, key := range []string{"fill", "stroke"} {
+		switch c := style[key].(type) {
+		case []any:
+			n += sumNodes(c)
+		case map[string]any:
+			n += nodes(c["t"])
+		}
+	}
+	for _, key := range []string{"fill_opacity", "stroke_opacity", "stroke_width"} {
+		if t, ok := style[key]; ok {
+			n += nodes(t)
+		}
+	}
+	return n
 }
 
 // hides is whether v is up to MaxHide unique record indexes other than part.

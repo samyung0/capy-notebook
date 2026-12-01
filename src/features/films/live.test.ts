@@ -400,6 +400,26 @@ describe('live film objects', () => {
     expect([...(field.elements?.values ?? [])]).toEqual([
       0, 2, -1, 0, 3, 1, 2, 1, 0, 3,
     ]);
+    // an arrow past FAR isn't drawn but keeps its number, as the scene's does
+    const far = path(
+      {
+        arrows: [3, 1],
+        kind: 'field',
+        length: ['^', 'r', 5],
+        map: [1, 0, 0, 0, 1, 0],
+        object: 1,
+        tip: 0.35,
+        uv: ['x', 0],
+        width: 0.06,
+        x: [1, 3],
+        y: [0, 1],
+      },
+      [1]
+    );
+    expect(far.elements?.count).toBe(2);
+    expect(
+      [...(far.elements?.values ?? [])].filter((_, k) => k % 5 < 2)
+    ).toEqual([0, 3, 1, 3]);
   });
 
   it('mixes a gradient as ManimGX does: OKLab for color_gradient, sRGB for fields', () => {

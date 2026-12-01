@@ -1140,7 +1140,7 @@ standaloneSeeds.forEach((seed, index) => {
       liveSurfacesFilmUrl,
       29_206,
     ],
-    ['f_bio_film_live_styles', 'Live styles.cmv', liveStylesFilmUrl, 37_328],
+    ['f_bio_film_live_styles', 'Live styles.cmv', liveStylesFilmUrl, 37_438],
     [
       'f_bio_film_shapes_video',
       'Shapes to play with (video).cmv',

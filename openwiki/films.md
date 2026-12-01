@@ -15,7 +15,7 @@ exporter is queued in `todo-queue.md`.
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
-| Engine | `public/vendor/manimgx/0.1.1-capy.6/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
+| Engine | `public/vendor/manimgx/0.1.1-capy.7/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
 
 ## In notes and on the canvas
 
@@ -211,7 +211,9 @@ that goes through what can't be held (below).
   2–16 evenly spaced stops, t in 0–1, mixed in `oklab` as ManimGX's
   `color_gradient` mixes or in `srgb` as its fields colour by length),
   `fill_opacity`, `stroke_opacity` (0–1) and `stroke_width` (ManimGX's,
-  hundredths of a scene unit); a key it lacks stays the record's. A Riemann
+  hundredths of a scene unit); a key it lacks stays the record's. A colour
+  makes a paint one colour (its gradient or per-vertex colours let go); an
+  opacity alone keeps them, at that opacity. A Riemann
   sum's style may read each rectangle's `i`, `n`, `x` and `y`, a field's each
   arrow's `i`, `n`, `x`, `y` and `r` (a slider may not be named `i` or `n`
   there); a key reading one is per element, the width never is. `kind:
@@ -233,6 +235,15 @@ that goes through what can't be held (below).
   `sign` and `atan2`, one or two arguments as each takes (not the rows'
   `root`, `cot`, `sec`, `csc`). At most 512 nodes (every array, number and
   name) and 32 deep (a lone leaf is 1 deep), and `sliders` and `live` together at most 32 KiB as compact JSON.
+  One slider move may evaluate at most 4,000,000 tree nodes over every live
+  object, counted at worst before any is drawn (`liveWork`, the server's and
+  exporter's alike): each tree's nodes times how often its kind evaluates it
+  (a graph's or curve's samples, a Riemann sum's 1000 rectangles, an implicit
+  curve's fine cells times 10 for their corners, edge halvings and saddles, a
+  field's arrows, streamlines times steps, a surface's grid corners, once
+  otherwise), a style's trees once per element. About 15 ms of the page's time
+  on an M1; a hostile film once froze a tab for 10 s a move without it
+  (review 2026-12-01). Pending Epo's sign-off.
   Fields a kind doesn't read are let be.
 
 The header's `objects` (`[{id, label, move, rotate, scale, …}]`, as the

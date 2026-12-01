@@ -124,8 +124,9 @@ export interface EnginePlayer {
   ): number;
   /** Restyles part `part` of object `id`: `values` fill RGBA, stroke RGBA
    * and stroke width in scene units (nine), each NaN its record's own; a
-   * paint given any value is one colour. Empty: its own style again. The
-   * Paper theme turns these colours. Until `reset()`. */
+   * paint given a colour is one colour, one given an opacity alone keeps its
+   * colours (a gradient too) at that opacity. Empty: its own style again.
+   * The Paper theme turns these colours. Until `reset()`. */
   liveStyle(id: number, part: number, values: Float32Array): void;
   /** The tagged objects drawn in the frame shown. */
   objects(): FilmObject[];
@@ -178,7 +179,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.6';
+export const MANIMGX_VERSION = '0.1.1-capy.7';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {

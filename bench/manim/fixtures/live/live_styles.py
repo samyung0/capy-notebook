@@ -55,7 +55,7 @@ class LiveStyles(Scene):
                 stroke_width=2 + 6 * s.get_value(),
             )
         )
-        shade = always_redraw(lambda: axes.get_area(wave, x_range=(0, 3), color=TEAL, opacity=0.15 + 0.6 * s.get_value()))
+        shade = always_redraw(lambda: axes.get_area(wave, x_range=(0, 3), color=(TEAL, YELLOW), opacity=0.15 + 0.6 * s.get_value()))
         ring = always_redraw(
             lambda: Circle(radius=0.7, color=YELLOW, stroke_width=2 + 10 * s.get_value(), fill_opacity=s.get_value()).move_to(
                 3.6 * RIGHT + 0.6 * UP
