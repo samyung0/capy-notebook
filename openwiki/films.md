@@ -124,7 +124,9 @@ smaller than the others, and Next is an arrow without its word (Epo 2026-11-30,
 2026-12-01). A slide with nothing to narrate can be one frame (`self.add(…)`,
 then `self.wait(1 / config.frame_rate)`): it opens on that frame with its
 sliders, no fade in, since the page counts a slide within 0.1 s of its end as
-stopped there (`AT_END`); the Live fractals mock is four such slides.
+stopped there (`AT_END`, half the slide for one shorter than 0.2 s, so Next and
+play from a short slide's start still play it); the Live fractals mock is four
+such slides.
 
 Slides and captions come from the header, for both forms. Captions are off
 until ⋮ › Captions turns them on; the page draws them over the film. A drawn

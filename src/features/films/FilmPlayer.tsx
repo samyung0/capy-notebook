@@ -64,6 +64,11 @@ const nudge = (s: Slider, parts: number) =>
  * the slide's last frame, a frame before its end. */
 const AT_END = 0.1;
 
+/** Whether `t` is at the end of a stretch `start`–`end`: within AT_END, or
+ * half of it for a stretch shorter than that (a one-frame slide). */
+const atEndOf = (t: number, start: number, end: number) =>
+  t >= end - Math.min(AT_END, (end - start) / 2);
+
 /**
  * A film with Capy's controls under it (option D of the film controls mock,
  * Epo 2026-11-28): a thin progress line with a knob, play, speed and ⋮ on
@@ -175,13 +180,18 @@ export function FilmPlayer({
   const slide = chapters[i];
   const last = chapters.length - 1;
   const waiting =
-    steps && !playing && i < last && !!slide && time >= slide.end - AT_END;
+    steps &&
+    !playing &&
+    i < last &&
+    !!slide &&
+    atEndOf(time, slide.start, slide.end);
 
   const play = (from?: number) => {
     if (from !== undefined) control.time = from;
     // at the end of the film (or of its last slide), from the start again
-    const end = steps ? (chapters[last]?.end ?? duration) : duration;
-    if (control.time >= end - AT_END) control.time = chapters[0]?.start ?? 0;
+    const final = steps ? chapters[last] : undefined;
+    if (atEndOf(control.time, final?.start ?? 0, final?.end ?? duration))
+      control.time = chapters[0]?.start ?? 0;
     stopAt.current = steps
       ? (chapters[slideAt(chapters, control.time)]?.end ?? null)
       : null;
@@ -245,7 +255,6 @@ export function FilmPlayer({
     steps && slide
       ? (time - slide.start) / Math.max(1e-6, slide.end - slide.start)
       : time / Math.max(1e-6, duration);
-  const progress = `${Math.min(1, Math.max(0, x)) * 100}%`;
 
   const more: MenuItem[] = [
     ...(captions.length > 0
@@ -299,7 +308,11 @@ export function FilmPlayer({
   // the frame the live objects were made for
   const atEnd =
     !playing &&
-    (steps && slide ? time >= slide.end - AT_END : time >= duration - AT_END);
+    (steps && slide
+      ? atEndOf(time, slide.start, slide.end)
+      : atEndOf(time, 0, duration));
+  // full at a slide's end, where a drawn film holds a frame before it
+  const progress = `${atEnd ? 100 : Math.min(1, Math.max(0, x)) * 100}%`;
   const values = drawn?.sliderValues ?? [];
   const sliders = atEnd
     ? (drawn?.sliders ?? []).flatMap((s, k) =>
