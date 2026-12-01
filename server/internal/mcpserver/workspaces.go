@@ -106,7 +106,7 @@ func (t *tools) listWorkspaces(ctx context.Context, c *call, in listWorkspacesIn
 	if err := t.get(ctx, c, pathOf("workspaces", in.WorkspaceID, "members"), nil, &members); err != nil && !forbidden(err) {
 		return out, err
 	}
-	c.touch(one.ID, "")
+	c.touch(one.ID, store.MCPItem{})
 	out.Workspaces = append(out.Workspaces, workspaceRow(one))
 	for _, tp := range topics {
 		out.Topics = append(out.Topics, topic{ID: tp.ID, Name: tp.Name, Description: tp.Description})

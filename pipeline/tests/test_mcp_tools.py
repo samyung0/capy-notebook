@@ -219,7 +219,7 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
             },
         },
         "images": [],
-        "reads": [{"workspaceId": "ws_1", "itemId": "m_1"}],
+        "reads": [{"workspaceId": "ws_1", "itemKind": "material", "itemId": "m_1"}],
     }
     # The actor is the connection's user, read through the account routes,
     # reading hidden items only where they edit.
@@ -566,7 +566,7 @@ def test_search_runs_on_the_session_go_opened_and_flags_unindexed_edits(
             ]
         },
         "images": [],
-        "reads": [{"workspaceId": "ws_1", "itemId": ""}],
+        "reads": [{"workspaceId": "ws_1", "itemKind": "", "itemId": ""}],
     }
 
 
@@ -614,7 +614,7 @@ async def test_view_pages_shows_any_page_as_images(monkeypatch):
     assert rendered == [("ws_2", 3), ("ws_2", 1)]
     assert [base64.b64decode(i["data"]) for i in c.images] == [b"jpeg\x03", b"jpeg\x01"]
     assert {i["mimeType"] for i in c.images} == {"image/jpeg"}
-    assert c.reads == [{"workspaceId": "ws_2", "itemId": "f_1"}]
+    assert c.reads == [{"workspaceId": "ws_2", "itemKind": "file", "itemId": "f_1"}]
     with pytest.raises(mcp.Refused, match="page 4: page must be between 1 and 3"):
         await mcp._view_pages({"file_id": "f_1", "pages": [4]}, _mcp_call())
 
@@ -653,7 +653,7 @@ async def test_inspect_office_document_reads_a_workbook(monkeypatch):
     assert "[s1] Data A1:B2" in out["text"]
     assert gateway.posts[-1][1]["office"] == {"sheet": "s1"}
     assert gateway.posts[-1][1]["target"] == {"kind": "source_file", "id": "f_x"}
-    assert c.reads == [{"workspaceId": "ws_1", "itemId": "f_x"}]
+    assert c.reads == [{"workspaceId": "ws_1", "itemKind": "file", "itemId": "f_x"}]
 
 
 async def test_inspect_office_document_shows_pictures_by_id(monkeypatch):

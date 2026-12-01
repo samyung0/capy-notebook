@@ -134,7 +134,7 @@ func (d *downloads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // URL.
 func (d *downloads) presign(ctx context.Context, userID, fileID string) (string, error) {
 	var links apimodel.FileLinks
-	if err := d.tools.serve(ctx, userID, pathOf("files", fileID, "links"), nil, &links); err != nil {
+	if err := d.tools.serve(ctx, userID, http.MethodGet, pathOf("files", fileID, "links"), nil, nil, &links); err != nil {
 		return "", err
 	}
 	return links.URL, nil

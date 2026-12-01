@@ -52,6 +52,17 @@ func ChatMaterialID(assistantMessageID, toolCallID string) string {
 	return "mat_" + hex.EncodeToString(sum[:])[:16]
 }
 
+// RequestOperationID is the receipt id of a request a user named with their
+// own idempotency key (a browser click's, or an MCP call id): scoped to the
+// user, so one user's key never collides with or replays another's. An
+// empty key means no receipt.
+func RequestOperationID(userID, requestID string) string {
+	if requestID == "" {
+		return ""
+	}
+	return "req_" + userID + ":" + requestID
+}
+
 // RequestHash normalizes a request payload (sorted keys, compact JSON) so a
 // replay can be compared without trusting field order.
 func RequestHash(payload any) (string, error) {

@@ -93,10 +93,17 @@ class Call:
     images: list[dict[str, str]] = field(default_factory=list)
     reads: list[dict[str, str]] = field(default_factory=list)
 
-    def touch(self, workspace_id: str | None, item_id: str = "") -> None:
-        """The call read workspace_id, naming item_id when it read one item;
-        an item outside workspaces is logged nowhere."""
-        read = {"workspaceId": workspace_id or "", "itemId": item_id}
+    def touch(
+        self, workspace_id: str | None, item_kind: str = "", item_id: str = ""
+    ) -> None:
+        """The call read workspace_id, naming the item (item_kind file or
+        material) when it read one; an item outside workspaces is logged
+        nowhere."""
+        read = {
+            "workspaceId": workspace_id or "",
+            "itemKind": item_kind,
+            "itemId": item_id,
+        }
         if workspace_id and read not in self.reads:
             self.reads.append(read)
 
@@ -341,7 +348,11 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
         [rid] if row["kind"] == "material" else [],
     )
     out["metadata"] |= _authored(authors.get(rid), c)
-    c.touch(row.get("workspaceId"), rid)
+    c.touch(
+        row.get("workspaceId"),
+        "file" if row["kind"] == "source_file" else "material",
+        rid,
+    )
     return out
 
 
@@ -552,7 +563,7 @@ async def _view_pages(args: dict[str, Any], c: Call) -> dict[str, Any]:
             {"data": base64.b64encode(jpeg).decode(), "mimeType": "image/jpeg"}
         )
         shown.append({"page": page, "width": width, "height": height})
-    c.touch(where, rid)
+    c.touch(where, "file", rid)
     return {
         "id": rid,
         "title": source["name"],
@@ -596,7 +607,7 @@ async def _inspect_office(args: dict[str, Any], c: Call) -> dict[str, Any]:
         raise Refused(
             "This read is over 16,000 tokens: ask for a smaller range, or a smaller count."
         )
-    c.touch(row.get("workspaceId"), rid)
+    c.touch(row.get("workspaceId"), "file", rid)
     return {
         "id": rid,
         "title": body.get("title") or source["name"],

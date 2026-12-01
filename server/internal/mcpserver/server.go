@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +39,19 @@ type Store interface {
 	// MCPConnectionUser is a download link's connection check.
 	MCPConnectionUser(ctx context.Context, connectionID string) (string, error)
 	// RecordMCPReads writes the workspace read log (D21).
-	RecordMCPReads(ctx context.Context, userID, connectionID, tool string, reads []store.MCPRead) error
+	RecordMCPReads(ctx context.Context, call store.MCPCallRef, reads []store.MCPRead) error
+	// BeginMCPWrite, SettleMCPWrite and DropMCPWrite record a write tool's
+	// activity row: begun before it runs, settled with what it changed, or
+	// dropped when it was refused before changing anything (D18, D21).
+	BeginMCPWrite(ctx context.Context, call store.MCPCallRef) (int64, error)
+	SettleMCPWrite(ctx context.Context, id int64, w store.MCPWrite) error
+	DropMCPWrite(ctx context.Context, id int64) error
+	// MCPItemPlace is where an item is now, for a write's activity row and
+	// update_item's ordering; it admits nothing, a route does.
+	MCPItemPlace(ctx context.Context, item store.MCPItem) (store.MCPPlace, error)
+	// GetAgentOperation reads the receipt a trash or restore route wrote
+	// under the call's id.
+	GetAgentOperation(ctx context.Context, id string) (*store.AgentOperation, error)
 	// AccountScope is the workspaces a pipeline tool reaches, as account
 	// chat's (§1).
 	AccountScope(ctx context.Context, userID string) ([]store.ScopeWorkspace, error)
@@ -66,13 +79,16 @@ type Options struct {
 	// each tool call to its mcp class; nil counts nothing.
 	Limiter *ratelimit.Limiter
 	// fetch replaces Clerk's key read in tests, and now the clock of the key
-	// cache and the download links.
-	fetch fetchKeys
-	now   func() time.Time
+	// cache and the download and upload links; attachedHost and
+	// attachedClient replace OpenAI's file host for an attached file.
+	fetch          fetchKeys
+	now            func() time.Time
+	attachedHost   func(*url.URL) bool
+	attachedClient *http.Client
 }
 
-// New serves an MCP host: POST /mcp, GET /dl/{token} and the protected
-// resource metadata, and 404 for every other path. The chain is its own: the
+// New serves an MCP host: POST /mcp, GET /dl/{token}, PUT /ul/{token} and
+// the protected resource metadata, and 404 for every other path. The chain is its own: the
 // Origin check, the token check, one message per POST, the account and
 // connection checks and the general allowance, then in the SDK each call's
 // scope and mcp class (perCall); never the session middleware or the global
@@ -92,7 +108,12 @@ func New(opts Options) http.Handler {
 	tokens := newVerifier(opts.Config, fetch)
 	tokens.now = now
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
-	t := &tools{app: opts.App, store: opts.Store, links: links, pipe: opts.Pipeline, appURL: opts.AppURL}
+	ul := &uploadLinks{links: map[string]*uploadLink{}, secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
+	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, appURL: opts.AppURL,
+		attachedHost: openAIFileHost, attachedClient: attachedClient}
+	if opts.attachedHost != nil {
+		t.attachedHost, t.attachedClient = opts.attachedHost, opts.attachedClient
+	}
 	catalog := t.catalog()
 	// tools/list follows the granted scopes (§2): one server per scope set.
 	servers := map[[2]bool]*mcp.Server{}
@@ -121,6 +142,7 @@ func New(opts Options) http.Handler {
 		})(oneMessage(admit(opts.Store, opts.Limiter, answering(streamable)))),
 	)))
 	mux.Handle("/dl/", &downloads{links: links, store: opts.Store, tools: t})
+	mux.Handle("/ul/", &uploadRoute{links: ul, store: opts.Store, tools: t})
 	metadata := mcpauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
 		Resource:               opts.Config.ResourceURL,
 		AuthorizationServers:   []string{opts.Config.Issuer},
@@ -427,7 +449,7 @@ func Gate(cfg Config, mcpHandler, app http.Handler) http.Handler {
 }
 
 // isMCPPath is a path only the MCP hosts serve: /mcp, the download and
-// upload links (/dl/*, and /ul/* in phase 2) and /.well-known/*.
+// upload links (/dl/*, /ul/*) and /.well-known/*.
 func isMCPPath(path string) bool {
 	return path == "/mcp" || strings.HasPrefix(path, "/mcp/") ||
 		strings.HasPrefix(path, "/dl/") || strings.HasPrefix(path, "/ul/") ||

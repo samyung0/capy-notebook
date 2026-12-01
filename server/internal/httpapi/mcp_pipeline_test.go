@@ -16,6 +16,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/pipeline"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
@@ -106,7 +107,11 @@ func (r *fakeRetrieval) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		answer["images"] = []map[string]string{{"data": base64.StdEncoding.EncodeToString([]byte("jpeg")), "mimeType": "image/jpeg"}}
 	}
 	answer["result"] = result
-	answer["reads"] = []map[string]string{{"workspaceId": row.WorkspaceID, "itemId": id}}
+	itemKind := store.MCPItemMaterial
+	if row.Kind == agenttools.KindSourceFile {
+		itemKind = store.MCPItemFile
+	}
+	answer["reads"] = []map[string]string{{"workspaceId": row.WorkspaceID, "itemKind": itemKind, "itemId": id}}
 	writeJSON(w, http.StatusOK, answer)
 }
 
@@ -223,8 +228,8 @@ func TestMCPPipelineToolsAuthorizationMatrix(t *testing.T) {
 
 	// D21: the owner's log holds each read the service reported.
 	var logged int
-	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_read_log
-		WHERE workspace_id=$1 AND user_id=$2 AND tool='view_pages' AND item_id=$3`, f.ws.ID, f.editor, f.hidden.ID).Scan(&logged); err != nil || logged != 1 {
+	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity
+		WHERE kind='read' AND workspace_id=$1 AND user_id=$2 AND tool='view_pages' AND item_kind='file' AND item_id=$3`, f.ws.ID, f.editor, f.hidden.ID).Scan(&logged); err != nil || logged != 1 {
 		t.Fatalf("editor's view_pages reads logged = %d %v", logged, err)
 	}
 	// D10: each search ran on its own session, an MCP one, closed after.
@@ -375,8 +380,8 @@ func TestMCPFetchReadsThroughTheApp(t *testing.T) {
 		}
 	}
 	var logged int
-	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_read_log
-		WHERE workspace_id=$1 AND user_id=$2 AND tool='fetch' AND item_id=$3`, f.ws.ID, f.user, f.note.ID).Scan(&logged); err != nil || logged != 1 {
+	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity
+		WHERE kind='read' AND workspace_id=$1 AND user_id=$2 AND tool='fetch' AND item_kind='material' AND item_id=$3`, f.ws.ID, f.user, f.note.ID).Scan(&logged); err != nil || logged != 1 {
 		t.Fatalf("owner's comment read logged = %d %v", logged, err)
 	}
 }

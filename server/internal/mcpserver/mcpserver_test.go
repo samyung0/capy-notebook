@@ -105,6 +105,14 @@ type fakeStore struct {
 	settled    []string
 	// readsErr is RecordMCPReads' answer.
 	readsErr error
+	// writes are the write rows begun, by id, with what settled them.
+	writes []loggedWrite
+}
+
+type loggedWrite struct {
+	call    store.MCPCallRef
+	settled *store.MCPWrite
+	dropped bool
 }
 
 type loggedRead struct {
@@ -153,14 +161,37 @@ func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string,
 	return store.Author{}, nil
 }
 
-func (f *fakeStore) RecordMCPReads(_ context.Context, _, _, tool string, reads []store.MCPRead) error {
+func (f *fakeStore) RecordMCPReads(_ context.Context, call store.MCPCallRef, reads []store.MCPRead) error {
 	if f.readsErr != nil {
 		return f.readsErr
 	}
 	for _, read := range reads {
-		f.reads = append(f.reads, loggedRead{tool, read})
+		f.reads = append(f.reads, loggedRead{call.Tool, read})
 	}
 	return nil
+}
+
+func (f *fakeStore) BeginMCPWrite(_ context.Context, call store.MCPCallRef) (int64, error) {
+	f.writes = append(f.writes, loggedWrite{call: call})
+	return int64(len(f.writes)), nil
+}
+
+func (f *fakeStore) SettleMCPWrite(_ context.Context, id int64, w store.MCPWrite) error {
+	f.writes[id-1].settled = &w
+	return nil
+}
+
+func (f *fakeStore) DropMCPWrite(_ context.Context, id int64) error {
+	f.writes[id-1].dropped = true
+	return nil
+}
+
+func (f *fakeStore) MCPItemPlace(context.Context, store.MCPItem) (store.MCPPlace, error) {
+	return store.MCPPlace{WorkspaceID: "ws_1"}, nil
+}
+
+func (f *fakeStore) GetAgentOperation(context.Context, string) (*store.AgentOperation, error) {
+	return nil, store.ErrNotFound
 }
 
 // testApp is the app router as far as list_workspaces reads it, behind the
@@ -492,24 +523,31 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
+	var names, writes []string
 	for _, entry := range agenttools.MCPTools() {
-		if entry.ReadOnly {
-			names = append(names, entry.Name)
+		names = append(names, entry.Name)
+		if !entry.ReadOnly {
+			writes = append(writes, entry.Name)
 		}
 	}
 	var got []string
 	var tool *mcp.Tool
 	for _, listedTool := range listed.Tools {
 		got = append(got, listedTool.Name)
-		if listedTool.Name == "list_workspaces" {
+		switch listedTool.Name {
+		case "list_workspaces":
 			tool = listedTool
+		case "create_upload_link":
+			// ChatGPT's attached-file intake (D19).
+			if !reflect.DeepEqual(listedTool.Meta, mcp.Meta{"openai/fileParams": []any{"file"}}) {
+				t.Fatalf("create_upload_link _meta = %+v", listedTool.Meta)
+			}
 		}
 	}
 	slices.Sort(names)
 	slices.Sort(got)
 	if !slices.Equal(got, names) {
-		t.Fatalf("tools %v, want the catalog's reads %v", got, names)
+		t.Fatalf("tools %v, want the catalog's %v", got, names)
 	}
 	f := false
 	wantAnnotations := &mcp.ToolAnnotations{Title: "List workspaces", ReadOnlyHint: true,
@@ -561,8 +599,18 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 
 	// tools/list follows the granted scopes.
 	writeOnly := connect(t, srv.URL+"/mcp", k.mcpToken(t, map[string]any{"scope": "capy:write"}))
-	if listed, err := writeOnly.ListTools(ctx, nil); err != nil || len(listed.Tools) != 0 {
-		t.Fatalf("write-only tools = %+v, %v", listed, err)
+	listed, err = writeOnly.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	for _, listedTool := range listed.Tools {
+		got = append(got, listedTool.Name)
+	}
+	slices.Sort(writes)
+	slices.Sort(got)
+	if !slices.Equal(got, writes) {
+		t.Fatalf("write-only tools %v, want %v", got, writes)
 	}
 }
 
@@ -699,13 +747,22 @@ func TestFitsNamesOnlyArgumentsTheToolTakes(t *testing.T) {
 // pipeline tools pass their arguments on whole.
 func TestToolInputsMatchTheirSchemas(t *testing.T) {
 	inputs := map[string]reflect.Type{
-		"list_workspaces":    reflect.TypeFor[listWorkspacesIn](),
-		"list_files":         reflect.TypeFor[listFilesIn](),
-		"download_file":      reflect.TypeFor[downloadFileIn](),
-		"browse_bank":        reflect.TypeFor[browseBankIn](),
-		"list_chats":         reflect.TypeFor[listChatsIn](),
-		"list_notifications": reflect.TypeFor[listNotificationsIn](),
-		"get_account":        reflect.TypeFor[getAccountIn](),
+		"list_workspaces":     reflect.TypeFor[listWorkspacesIn](),
+		"list_files":          reflect.TypeFor[listFilesIn](),
+		"download_file":       reflect.TypeFor[downloadFileIn](),
+		"browse_bank":         reflect.TypeFor[browseBankIn](),
+		"list_chats":          reflect.TypeFor[listChatsIn](),
+		"list_notifications":  reflect.TypeFor[listNotificationsIn](),
+		"get_account":         reflect.TypeFor[getAccountIn](),
+		"save_workspace":      reflect.TypeFor[saveWorkspaceIn](),
+		"save_topic":          reflect.TypeFor[saveTopicIn](),
+		"update_item":         reflect.TypeFor[updateItemIn](),
+		"trash_item":          reflect.TypeFor[itemIn](),
+		"restore_item":        reflect.TypeFor[restoreItemIn](),
+		"copy_bank_questions": reflect.TypeFor[copyBankIn](),
+		"create_upload_link":  reflect.TypeFor[uploadIn](),
+		"retry_processing":    reflect.TypeFor[retryIn](),
+		"copy_item":           reflect.TypeFor[copyItemIn](),
 	}
 	var entries []agenttools.MCPEntry
 	for _, entry := range agenttools.MCPTools() {

@@ -33,6 +33,9 @@ type MCPTool struct {
 	// content read is the pipeline's, its Plate JSON, comments and
 	// annotations are the app's routes.
 	Pipeline bool `json:"pipeline,omitempty"`
+	// FileParams names the top-level arguments ChatGPT fills with a file the
+	// user attached (`_meta["openai/fileParams"]`, §5 Build notes).
+	FileParams []string `json:"fileParams,omitempty"`
 }
 
 // MCPEntry is one tool as /mcp lists it, its MCP block resolved against its
@@ -49,6 +52,7 @@ type MCPEntry struct {
 	Idempotent  bool
 	Heavy       bool
 	Pipeline    bool
+	FileParams  []string
 	// UsesEmbedding: the call embeds its query, charged to the user (D10).
 	UsesEmbedding bool
 }
@@ -69,7 +73,8 @@ func MCPTools() []MCPEntry {
 		entry := MCPEntry{
 			Definition: def.Name, Name: def.Name, Title: m.Title, Description: def.Description,
 			InputSchema: def.InputSchema, ReadOnly: m.ReadOnly, Destructive: m.Destructive,
-			Idempotent: m.Idempotent, Heavy: m.Heavy, Pipeline: m.Pipeline, UsesEmbedding: def.UsesEmbedding,
+			Idempotent: m.Idempotent, Heavy: m.Heavy, Pipeline: m.Pipeline, FileParams: m.FileParams,
+			UsesEmbedding: def.UsesEmbedding,
 		}
 		if m.Name != "" {
 			entry.Name = m.Name
@@ -260,7 +265,7 @@ func mcpOnlyDefinitions() []Definition {
 	chats := readOnly("List chats")
 	notifications := readOnly("List notifications")
 	account := readOnly("Read the account")
-	return []Definition{
+	return append([]Definition{
 		mcpOnly(Definition{
 			Name: "download_file",
 			Description: "Make a link to download a file's original bytes, good for an hour. Each " +
@@ -325,5 +330,5 @@ func mcpOnlyDefinitions() []Definition {
 			}),
 			MCP: &account,
 		}),
-	}
+	}, mcpWriteDefinitions()...)
 }

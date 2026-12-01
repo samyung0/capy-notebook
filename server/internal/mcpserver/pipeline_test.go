@@ -108,7 +108,7 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	jpeg := []byte("\xff\xd8jpeg")
 	pipe.answer = `{"result":{"id":"f_1","pages":[{"page":2}]},"images":[{"data":"` +
 		base64.StdEncoding.EncodeToString(jpeg) + `","mimeType":"image/jpeg"}],` +
-		`"reads":[{"workspaceId":"ws_1","itemId":"f_1"}]}`
+		`"reads":[{"workspaceId":"ws_1","itemKind":"file","itemId":"f_1"}]}`
 	res = callTool(t, session, "view_pages", map[string]any{"file_id": "f_1", "pages": []any{2}})
 	if res.IsError || len(res.Content) != 2 || resultText(res) != `{"id":"f_1","pages":[{"page":2}]}` {
 		t.Fatalf("view_pages = %+v", res)
@@ -120,7 +120,7 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 	if pipe.bodies[1]["spendSessionId"] != nil || len(st.sessions) != 1 {
 		t.Fatalf("view_pages opened a session: %+v", pipe.bodies[1])
 	}
-	if got := st.reads[len(st.reads)-1]; got != (loggedRead{"view_pages", store.MCPRead{WorkspaceID: "ws_1", ItemID: "f_1"}}) {
+	if got := st.reads[len(st.reads)-1]; got != (loggedRead{"view_pages", store.MCPRead{WorkspaceID: "ws_1", Item: store.MCPItem{Kind: store.MCPItemFile, ID: "f_1"}}}) {
 		t.Fatalf("read log %+v", st.reads)
 	}
 }
@@ -137,7 +137,7 @@ func TestFailuresKeepTheirDetailInside(t *testing.T) {
 		strings.Contains(text, "retrieval") {
 		t.Fatalf("transport failure = %q", text)
 	}
-	st.readsErr = errors.New(`ERROR: relation "mcp_read_log" does not exist (SQLSTATE 42P01)`)
+	st.readsErr = errors.New(`ERROR: relation "mcp_activity" does not exist (SQLSTATE 42P01)`)
 	res = callTool(t, session, "list_workspaces", nil)
 	if text := resultText(res); !res.IsError || !strings.HasPrefix(text, "list_workspaces failed; Capy's logs hold the detail") ||
 		strings.Contains(text, "SQLSTATE") {

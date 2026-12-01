@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
 type listChatsIn struct {
@@ -62,7 +63,7 @@ func (t *tools) listChats(ctx context.Context, c *call, in listChatsIn) (listCha
 		if err := t.get(ctx, c, pathOf("conversations", in.ConversationID, "messages"), nil, &messages); err != nil {
 			return out, err
 		}
-		c.touch(conv.WorkspaceID, conv.ID)
+		c.touch(conv.WorkspaceID, store.MCPItem{Kind: store.MCPItemChat, ID: conv.ID})
 		row := chatRow(conv)
 		out.Conversation = &row
 		room := resultBudget - size(out) - 64
@@ -97,7 +98,7 @@ func (t *tools) listChats(ctx context.Context, c *call, in listChatsIn) (listCha
 	if err := t.get(ctx, c, path, query, &page); err != nil {
 		return out, err
 	}
-	c.touch(in.WorkspaceID, "")
+	c.touch(in.WorkspaceID, store.MCPItem{})
 	chats := []chat{}
 	for _, conv := range page.Items {
 		chats = append(chats, chatRow(conv))

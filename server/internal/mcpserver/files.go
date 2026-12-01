@@ -86,7 +86,7 @@ func (t *tools) listFiles(ctx context.Context, c *call, in listFilesIn) (listFil
 		}
 		for _, row := range page.Items {
 			out.Items = append(out.Items, trashRow(row))
-			c.touch(row.WorkspaceID, "")
+			c.touch(row.WorkspaceID, store.MCPItem{})
 		}
 		out.NextCursor = page.NextCursor
 		return out, nil
@@ -106,7 +106,7 @@ func (t *tools) listFiles(ctx context.Context, c *call, in listFilesIn) (listFil
 	for _, row := range page.Items {
 		r := itemRow(row)
 		out.Items = append(out.Items, r)
-		c.touch(r.WorkspaceID, "")
+		c.touch(r.WorkspaceID, store.MCPItem{})
 	}
 	out.NextCursor = page.NextCursor
 	return out, nil
@@ -183,7 +183,7 @@ func (t *tools) downloadFile(ctx context.Context, c *call, in downloadFileIn) (d
 		return downloadFileOut{}, err
 	}
 	link, expires := t.links.mint(in.FileID, c.connectionID)
-	c.touch(links.WorkspaceID, in.FileID)
+	c.touch(links.WorkspaceID, store.MCPItem{Kind: store.MCPItemFile, ID: in.FileID})
 	name := strings.ReplaceAll(links.Name, "/", "_")
 	return downloadFileOut{
 		URL: link, ExpiresAt: expires, Name: links.Name, Kind: string(links.Kind), SizeBytes: links.SizeBytes,

@@ -160,10 +160,21 @@ func (f *mcpFixture) frozenEditor(t *testing.T) string {
 // session connects an in-process go-sdk client as user, with capy:read.
 func (f *mcpFixture) session(t *testing.T, user string) *mcp.ClientSession {
 	t.Helper()
+	return f.sessionScoped(t, user, "capy:read")
+}
+
+// writeSession connects as user with both scopes.
+func (f *mcpFixture) writeSession(t *testing.T, user string) *mcp.ClientSession {
+	t.Helper()
+	return f.sessionScoped(t, user, "capy:read capy:write")
+}
+
+func (f *mcpFixture) sessionScoped(t *testing.T, user, scope string) *mcp.ClientSession {
+	t.Helper()
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint: f.srv.URL + "/mcp", DisableStandaloneSSE: true,
-		HTTPClient: &http.Client{Transport: bearerTransport(f.mcpToken(t, user))},
+		HTTPClient: &http.Client{Transport: bearerTransport(f.mcpTokenScoped(t, user, scope))},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)

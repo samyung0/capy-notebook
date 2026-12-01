@@ -95,7 +95,7 @@ func (t *tools) fetchPlate(ctx context.Context, c *call, id, cursor string) (any
 	if err := t.authored(ctx, c, agenttools.KindMaterial, m.ID, metadata); err != nil {
 		return nil, err
 	}
-	c.touch(m.WorkspaceID, m.ID)
+	c.touch(m.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: m.ID})
 	return fetchOut{
 		ID: m.ID, Title: m.Title, URL: t.itemURL("materials", m.ID), Kind: string(m.Kind), Text: compact(nodes),
 		Metadata: metadata, NextCursor: next,
@@ -184,7 +184,7 @@ func (t *tools) fetchComments(ctx context.Context, c *call, id, cursor string) (
 	if err := t.authored(ctx, c, agenttools.KindMaterial, m.ID, metadata); err != nil {
 		return nil, err
 	}
-	c.touch(m.WorkspaceID, m.ID)
+	c.touch(m.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: m.ID})
 	return fetchOut{
 		ID: m.ID, Title: m.Title, URL: t.itemURL("materials", m.ID), Kind: string(m.Kind), Text: compact(page),
 		Metadata: metadata, NextCursor: next,
@@ -210,7 +210,7 @@ func (t *tools) fetchAnnotations(ctx context.Context, c *call, id, cursor string
 	if err := t.authored(ctx, c, agenttools.KindSourceFile, file.ID, metadata); err != nil {
 		return nil, err
 	}
-	c.touch(file.WorkspaceID, file.ID)
+	c.touch(file.WorkspaceID, store.MCPItem{Kind: store.MCPItemFile, ID: file.ID})
 	return fetchOut{
 		ID: file.ID, Title: file.Name, URL: t.itemURL("files", file.ID), Kind: string(file.Kind), Text: compact(page),
 		Metadata: metadata, NextCursor: next,

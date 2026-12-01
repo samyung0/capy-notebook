@@ -180,6 +180,20 @@ func lockMCPClient(ctx context.Context, tx pgx.Tx, userID, clientID string) erro
 	return err
 }
 
+// AssertMCPConnectionOwner refuses a connection that is not one of the
+// user's with ErrNotFound.
+func (s *Store) AssertMCPConnectionOwner(ctx context.Context, userID, id string) error {
+	var ok bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mcp_connections WHERE id=$1 AND user_id=$2)`,
+		id, userID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ListMCPConnections lists the user's connections, history included, newest
 // first.
 func (s *Store) ListMCPConnections(ctx context.Context, userID string) ([]MCPConnection, error) {

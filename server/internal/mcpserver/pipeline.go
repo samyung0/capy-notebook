@@ -33,8 +33,8 @@ type Pipeline interface {
 }
 
 // toolsCallAnswer is /tools/call's answer: the result, the images it shows
-// (view_pages, inspect_office_document's pictures) and the workspaces it read
-// for the read log.
+// (view_pages, inspect_office_document's pictures), the workspaces it read
+// for the read log, and for a write what it changed, for its activity row.
 type toolsCallAnswer struct {
 	Result map[string]any `json:"result"`
 	Images []struct {
@@ -43,8 +43,15 @@ type toolsCallAnswer struct {
 	} `json:"images"`
 	Reads []struct {
 		WorkspaceID string `json:"workspaceId"`
+		ItemKind    string `json:"itemKind"`
 		ItemID      string `json:"itemId"`
 	} `json:"reads"`
+	Wrote *struct {
+		Operation   string `json:"operation"`
+		WorkspaceID string `json:"workspaceId"`
+		ItemKind    string `json:"itemKind"`
+		ItemID      string `json:"itemId"`
+	} `json:"wrote"`
 }
 
 // operations are what an MCP call may do (agenttools operations): with
@@ -113,7 +120,10 @@ func (t *tools) callPipeline(ctx context.Context, c *call, entry agenttools.MCPE
 		return nil, fmt.Errorf("tools/call answered %d bytes with no result", len(raw))
 	}
 	for _, read := range answer.Reads {
-		c.touch(read.WorkspaceID, read.ItemID)
+		c.touch(read.WorkspaceID, store.MCPItem{Kind: read.ItemKind, ID: read.ItemID})
+	}
+	if w := answer.Wrote; w != nil {
+		c.wrote(w.Operation, w.WorkspaceID, store.MCPItem{Kind: w.ItemKind, ID: w.ItemID})
 	}
 	for _, image := range answer.Images {
 		data, err := base64.StdEncoding.DecodeString(image.Data)

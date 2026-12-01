@@ -159,8 +159,12 @@ func (g *mcpGateway) sign(t *testing.T, typ string, claims map[string]any) strin
 }
 
 func (g *mcpGateway) mcpToken(t *testing.T, user string) string {
+	return g.mcpTokenScoped(t, user, "capy:read")
+}
+
+func (g *mcpGateway) mcpTokenScoped(t *testing.T, user, scope string) string {
 	return g.sign(t, "at+jwt", map[string]any{
-		"sub": user, "aud": mcpTestResource, "client_id": mcpTestClient, "scope": "capy:read", "jti": "oat_1",
+		"sub": user, "aud": mcpTestResource, "client_id": mcpTestClient, "scope": scope, "jti": "oat_1",
 	})
 }
 

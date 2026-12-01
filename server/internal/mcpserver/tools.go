@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -27,9 +28,14 @@ type tools struct {
 	app   http.Handler
 	store Store
 	links *linkSigner
+	ul    *uploadLinks
 	pipe  Pipeline
 	// appURL is the app's origin, where an item's link opens it.
 	appURL string
+	// attachedHost admits an attached file's download URL, which
+	// attachedClient fetches (uploads.go).
+	attachedHost   func(*url.URL) bool
+	attachedClient *http.Client
 }
 
 // boundTool is a catalog tool with its handler, the scopes a call needs and
@@ -45,13 +51,22 @@ type boundTool struct {
 // annotations are the app's routes.
 func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server) {
 	return map[string]func(agenttools.MCPEntry) func(*mcp.Server){
-		"list_workspaces":    bind(t, t.listWorkspaces),
-		"list_files":         bind(t, t.listFiles),
-		"download_file":      bind(t, t.downloadFile),
-		"browse_bank":        bind(t, t.browseBank),
-		"list_chats":         bind(t, t.listChats),
-		"list_notifications": bind(t, t.listNotifications),
-		"get_account":        bind(t, t.getAccount),
+		"list_workspaces":     bind(t, t.listWorkspaces),
+		"list_files":          bind(t, t.listFiles),
+		"download_file":       bind(t, t.downloadFile),
+		"browse_bank":         bind(t, t.browseBank),
+		"list_chats":          bind(t, t.listChats),
+		"list_notifications":  bind(t, t.listNotifications),
+		"get_account":         bind(t, t.getAccount),
+		"save_workspace":      bind(t, t.saveWorkspace),
+		"save_topic":          bind(t, t.saveTopic),
+		"update_item":         bind(t, t.updateItem),
+		"trash_item":          bind(t, t.trashItem),
+		"restore_item":        bind(t, t.restoreItem),
+		"copy_bank_questions": bind(t, t.copyBankQuestions),
+		"create_upload_link":  bind(t, t.createUploadLink),
+		"retry_processing":    bind(t, t.retryProcessing),
+		"copy_item":           bind(t, t.copyItem),
 		"fetch": func(entry agenttools.MCPEntry) func(*mcp.Server) {
 			return bind(t, t.fetch(entry))(entry)
 		},
@@ -95,28 +110,44 @@ type call struct {
 	connectionID string
 	clientID     string
 	scopes       []string
-	// callID is minted per call (§4).
+	// callID is minted per call (§4); what the call creates derives from it.
 	callID string
 	tool   string
 	// reads are the workspaces the call touched, for the read log (D21).
 	reads []store.MCPRead
+	// row is a write's activity row, begun before the handler runs, and
+	// write what the handler changed, which settles it (D18, D21).
+	row   int64
+	write *store.MCPWrite
 	// content is what the result shows after its JSON: images.
 	content []mcp.Content
 }
 
-// touch records that the call read workspaceID, naming itemID when it read
-// one item; an empty workspace (an item outside workspaces) records nothing.
-func (c *call) touch(workspaceID, itemID string) {
+func (c *call) ref() store.MCPCallRef {
+	return store.MCPCallRef{UserID: c.userID, ConnectionID: c.connectionID, CallID: c.callID, Tool: c.tool}
+}
+
+// touch records that the call read workspaceID, naming item when it read one
+// (zero for a listing); an empty workspace (an item outside workspaces)
+// records nothing.
+func (c *call) touch(workspaceID string, item store.MCPItem) {
 	if workspaceID == "" {
 		return
 	}
-	read := store.MCPRead{WorkspaceID: workspaceID, ItemID: itemID}
+	read := store.MCPRead{WorkspaceID: workspaceID, Item: item}
 	for _, seen := range c.reads {
 		if seen == read {
 			return
 		}
 	}
 	c.reads = append(c.reads, read)
+}
+
+// wrote records that the call changed something: operation in workspaceID
+// ("" outside workspaces) on item. A write tool calls it once a route it
+// ran succeeded, so its activity row settles even when a later step fails.
+func (c *call) wrote(operation, workspaceID string, item store.MCPItem) {
+	c.write = &store.MCPWrite{Operation: operation, WorkspaceID: workspaceID, Item: item}
 }
 
 // handler is a Go tool's own work: its output, or an error the result
@@ -139,6 +170,10 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 				OpenWorldHint:   boolPtr(false),
 			},
 		}
+		if len(entry.FileParams) > 0 {
+			// ChatGPT hands a file the user attached to these arguments.
+			tool.Meta = mcp.Meta{"openai/fileParams": entry.FileParams}
+		}
 		run := func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 			var zero Out
 			info := req.Extra.TokenInfo
@@ -146,15 +181,27 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			c.connectionID, _ = info.Extra["connection_id"].(string)
 			c.clientID, _ = info.Extra["client_id"].(string)
 			start := time.Now()
+			if !entry.ReadOnly {
+				// A write that cannot be recorded does not run (D18, D21).
+				row, err := t.store.BeginMCPWrite(ctx, c.ref())
+				if err != nil {
+					report(ctx, c, start, outcomeFailed, fmt.Errorf("activity: %w", err))
+					return nil, zero, fmt.Errorf("%s failed; Capy's logs hold the detail (trace %s)", c.tool, obs.TraceID(ctx))
+				}
+				c.row = row
+			}
 			out, err := h(ctx, c, in)
 			if err == nil {
 				err = fits(out, entry.InputSchema)
 			}
 			if err == nil {
 				// Every read a result returns is in the owner's log first.
-				if logErr := t.store.RecordMCPReads(ctx, c.userID, c.connectionID, c.tool, c.reads); logErr != nil {
+				if logErr := t.store.RecordMCPReads(ctx, c.ref(), c.reads); logErr != nil {
 					err = fmt.Errorf("read log: %w", logErr)
 				}
+			}
+			if !entry.ReadOnly {
+				t.settleWrite(ctx, c, err)
 			}
 			var limited *routeErr
 			switch {
@@ -179,6 +226,28 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			return nil, zero, fmt.Errorf("%s failed; Capy's logs hold the detail (trace %s)", c.tool, obs.TraceID(ctx))
 		}
 		return func(s *mcp.Server) { mcp.AddTool(s, tool, run) }
+	}
+}
+
+// settleWrite closes a write's activity row: what it changed once anything did,
+// gone when it was refused before changing anything, and unknown after a
+// failure that may have changed something. The write ran, so a row that
+// cannot be closed is logged rather than failing the call.
+func (t *tools) settleWrite(ctx context.Context, c *call, err error) {
+	ctx, cancel := obs.Detach(ctx, settleTimeout)
+	defer cancel()
+	var closeErr error
+	switch {
+	case c.write != nil:
+		closeErr = t.store.SettleMCPWrite(ctx, c.row, *c.write)
+	case err == nil:
+		closeErr = t.store.SettleMCPWrite(ctx, c.row, store.MCPWrite{})
+	case refused(err):
+		closeErr = t.store.DropMCPWrite(ctx, c.row)
+	}
+	if closeErr != nil {
+		obs.Log(ctx).Error("mcp write activity", "tool", c.tool, "error", closeErr)
+		obs.CaptureErr(ctx, closeErr, map[string]string{"surface": store.SurfaceMCP, "tool": c.tool, "stage": "activity"})
 	}
 }
 
@@ -301,25 +370,43 @@ func pageRows[T any](rows []T, cursor string, room int, cost func(any) int) ([]T
 // middlewares, account gates and rate classes apply as for the app (§1); the
 // general allowance does not, since the MCP message already took it (§7).
 func (t *tools) get(ctx context.Context, c *call, path string, query url.Values, out any) error {
-	return t.serve(ratelimit.WithBaseTaken(ctx), c.userID, path, query, out)
+	return t.serve(ratelimit.WithBaseTaken(ctx), c.userID, http.MethodGet, path, query, nil, out)
 }
 
-// serve runs GET path?query through the app router as userID: the general
-// allowance is charged unless ctx says it was taken.
-func (t *tools) serve(ctx context.Context, userID, path string, query url.Values, out any) error {
-	ctx = capyauth.WithDispatchedUser(ctx, userID)
+// send runs method path?query with body as JSON through the app router as
+// c's user, as get does, and decodes a JSON answer into out (nil ignores it).
+func (t *tools) send(ctx context.Context, c *call, method, path string, query url.Values, body, out any) error {
+	return t.serve(ratelimit.WithBaseTaken(ctx), c.userID, method, path, query, body, out)
+}
+
+// serve runs method path?query with body as JSON (nil sends none) through
+// the app router as userID: the general allowance is charged unless ctx says
+// it was taken.
+func (t *tools) serve(ctx context.Context, userID, method, path string, query url.Values, body, out any) error {
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, path, reader)
 	if err != nil {
 		return err
 	}
-	obs.Inject(ctx, req)
-	rec := &recorder{header: http.Header{}, status: http.StatusOK}
-	t.app.ServeHTTP(rec, req)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := t.dispatch(ctx, userID, req, detached{})
 	if rec.status >= http.StatusBadRequest {
 		return newRouteErr(rec)
+	}
+	if out == nil || rec.body.Len() == 0 {
+		return nil
 	}
 	return json.Unmarshal(rec.body.Bytes(), out)
 }
@@ -373,12 +460,38 @@ func forbidden(err error) bool {
 }
 
 // recorder holds an in-process route's answer.
+// dispatch runs req through the app router as userID and records the
+// answer. conn is the connection a route's read and write deadlines apply to
+// (http.ResponseController reaches it through Unwrap): an upload PUT's own,
+// or detached for a request the gateway makes itself.
+func (t *tools) dispatch(ctx context.Context, userID string, req *http.Request, conn http.ResponseWriter) *recorder {
+	ctx = capyauth.WithDispatchedUser(ctx, userID)
+	req = req.WithContext(ctx)
+	obs.Inject(ctx, req)
+	rec := &recorder{header: http.Header{}, status: http.StatusOK, conn: conn}
+	t.app.ServeHTTP(rec, req)
+	return rec
+}
+
 type recorder struct {
 	header http.Header
 	status int
 	body   bytes.Buffer
 	wrote  bool
+	conn   http.ResponseWriter
 }
+
+func (r *recorder) Unwrap() http.ResponseWriter { return r.conn }
+
+// detached is the connection of a request the gateway makes itself, with no
+// client at its end: its deadlines are no-ops, and it writes nowhere.
+type detached struct{}
+
+func (detached) Header() http.Header              { return http.Header{} }
+func (detached) Write(p []byte) (int, error)      { return len(p), nil }
+func (detached) WriteHeader(int)                  {}
+func (detached) SetReadDeadline(time.Time) error  { return nil }
+func (detached) SetWriteDeadline(time.Time) error { return nil }
 
 func (r *recorder) Header() http.Header { return r.header }
 
