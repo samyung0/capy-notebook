@@ -427,7 +427,7 @@ export function FilmPlayer({
           'flex min-w-0 items-center gap-0.5 pt-2',
           overlay && 'pt-0',
           // off the screen's edges
-          full && 'px-3 pb-1'
+          full && 'px-3'
         )}
       >
         <IconButton
@@ -639,6 +639,8 @@ export function FilmPlayer({
           className={cn(
             full && 'flex min-h-0 flex-1 items-center justify-center bg-black'
           )}
+          // its own size, for the film's width below: whatever sits under it
+          style={full ? { containerType: 'size' } : undefined}
         >
           <div
             aria-label={name}
@@ -676,7 +678,10 @@ export function FilmPlayer({
             role="application"
             style={
               full
-                ? { aspectRatio: aspect, width: filmW }
+                ? {
+                    aspectRatio: aspect,
+                    width: `min(100cqw, calc(100cqh * ${aspect}))`,
+                  }
                 : { aspectRatio: aspect }
             }
             // biome-ignore lint/a11y/noNoninteractiveTabindex: the film takes its keys (space, arrows) once focused
