@@ -32,6 +32,11 @@ func (a *api) registerPapers(api huma.API) {
 		"A hand-in file's presigned reads, for its member or, once handed in, the class's staff", 200, a.getHandInFileLinks)
 	reg(api, "DELETE", "/api/papers/{id}", "deletePaper", "assignments",
 		"Delete one of the caller's hand-in files never handed in before its assignment closed; handed-in files stay", 204, a.deletePaper)
+	// The Assignments page's Submission files tab (Epo 2026-12-02).
+	reg(api, http.MethodGet, "/api/workspaces/{id}/submission-files", "listSubmissionFiles", "assignments",
+		"A class's submissions with uploaded files, grouped by assignment, a page at a time: every member's for its staff, the caller's own for a member", 200, a.listSubmissionFiles)
+	reg(api, http.MethodDelete, "/api/workspaces/{id}/submission-files/{assignmentId}/{memberId}", "deleteSubmissionFiles", "assignments",
+		"Move every file of a member's submission into a trash no page lists, for the class's staff; support can restore them for 30 days", 204, a.deleteSubmissionFiles)
 	regWithMaxBody(api, http.MethodPost, "/api/files/{id}/marked-copy", "storeMarkedCopy", "assignments",
 		"Store the PDF copy staff mark a Word submission on, drawn by the first staff browser to open it; stored once",
 		http.StatusNoContent, fieldlimits.SubmissionCopyBytes, a.storeMarkedCopy)
@@ -60,6 +65,42 @@ func (a *api) removePaperFile(ctx context.Context, in *paperFileInput) (*Empty, 
 
 func (a *api) removeHandInFile(ctx context.Context, in *paperFileInput) (*Empty, error) {
 	return &Empty{}, paperError(a.s.RemoveHandInFile(ctx, userID(ctx), in.ID, in.FileID))
+}
+
+type submissionFilesInput struct {
+	ID         string `path:"id" maxLength:"64"`
+	Assignment string `query:"assignment" doc:"Comma-separated assignment ids"`
+	Member     string `query:"member" doc:"Comma-separated member ids; only staff see other members' submissions"`
+	Limit      int    `query:"limit" minimum:"1" maximum:"100" default:"40"`
+	Cursor     string `query:"cursor" doc:"Opaque cursor from the previous page"`
+}
+
+type submissionPageOutput struct {
+	Body store.SubmissionPage
+}
+
+func (a *api) listSubmissionFiles(ctx context.Context, in *submissionFilesInput) (*submissionPageOutput, error) {
+	page, err := a.s.ListSubmissions(ctx, userID(ctx), in.ID, store.SubmissionFilter{
+		AssignmentIDs: csv(in.Assignment), MemberIDs: csv(in.Member), Limit: in.Limit, Cursor: in.Cursor,
+	})
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return &submissionPageOutput{Body: page}, nil
+}
+
+type submissionInput struct {
+	ID           string `path:"id" maxLength:"64"`
+	AssignmentID string `path:"assignmentId" maxLength:"64"`
+	MemberID     string `path:"memberId" maxLength:"64"`
+}
+
+func (a *api) deleteSubmissionFiles(ctx context.Context, in *submissionInput) (*Empty, error) {
+	err := a.s.TrashSubmission(ctx, userID(ctx), in.ID, in.AssignmentID, in.MemberID)
+	if errors.Is(err, store.ErrPaperReading) {
+		return nil, conflictError("paper_reading", err.Error())
+	}
+	return &Empty{}, hErr(err)
 }
 
 func (a *api) getPaperFileLinks(ctx context.Context, in *paperFileInput) (*fileLinksOutput, error) {

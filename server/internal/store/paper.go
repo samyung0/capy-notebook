@@ -17,9 +17,10 @@ import (
 // Papers: an assignment attempt answered on paper (Epo 2026-11-08,
 // todo-file-submissions.md 5a). Its files are the member's own standalone
 // uploads through the normal upload, linked to the attempt by files.attempt_id.
-// Submitted, its files are read only for good (Epo 2026-11-25): staff may mark
-// at any time, so nothing of them changes. They are free until the assignment
-// is billed, then its maker's (Epo 2026-12-01, migration 0202).
+// Submitted, its files are read only to their member (Epo 2026-11-25): staff
+// may mark at any time, so nothing of them changes; staff alone delete them
+// all, once read (Submission files, Epo 2026-12-02). They are free until the
+// assignment is billed, then its maker's (Epo 2026-12-01, migration 0202).
 
 // ErrPaperClosed: the attempt no longer takes files (submitted, timed out, or
 // not answered on paper).
@@ -184,7 +185,7 @@ func paperQuestions(r attemptRow) ([]map[string]any, error) {
 // limit, or no ingest reads its kind; Q730).
 func paperTextGap(ctx context.Context, q rowsQueryer, attemptID string) (string, error) {
 	rows, err := q.Query(ctx, `SELECT name, kind, COALESCE(parse_mode, ''), status = 'ready' AND index_limit IS NULL
-		FROM files WHERE attempt_id=$1 AND kind NOT IN ('pdf', 'image') AND NOT indexed`, attemptID)
+		FROM files WHERE attempt_id=$1 AND trashed_at IS NULL AND kind NOT IN ('pdf', 'image') AND NOT indexed`, attemptID)
 	if err != nil {
 		return "", err
 	}
@@ -549,7 +550,7 @@ func (s *Store) PaperFileBlob(ctx context.Context, userID, attemptID, fileID str
 	err := s.pool.QueryRow(ctx, `SELECT t.user_id, a.workspace_id, t.submitted_at IS NOT NULL, COALESCE(f.blob_path, ''), f.kind,
 			COALESCE(f.marked_copy_path, ''), `+submissionMarksShownSQL+`
 		FROM files f JOIN attempts t ON t.id=f.attempt_id JOIN assignments a ON a.id=t.assignment_id
-		WHERE f.id=$1 AND f.attempt_id=$2`, fileID, attemptID).Scan(&owner, &wsID, &submitted, &blob.Path, &blob.Kind, &blob.Copy, &shown)
+		WHERE f.id=$1 AND f.attempt_id=$2 AND f.trashed_at IS NULL`, fileID, attemptID).Scan(&owner, &wsID, &submitted, &blob.Path, &blob.Kind, &blob.Copy, &shown)
 	if isNoRows(err) {
 		return SubmissionBlob{}, ErrNotFound
 	}

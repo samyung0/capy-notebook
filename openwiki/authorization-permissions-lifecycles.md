@@ -1667,9 +1667,10 @@ and its assignment (cascade), never list in search, Recent, account chat
 (`AccountDocuments`, `AccountDocumentAccess` and the pipeline's standalone
 legs skip `submission_position`) or the trash path, and open read only for their
 member (no editing session: `SourceSession` reads, and `sourceActorsAllowed`
-refuses an edit with 403; Q714, finding 4). Once submitted they are kept as
-handed in for good (Epo 2026-11-25, as Google Classroom and Canvas keep a
-turned-in file): the Files page lists them read only, with no Delete, their
+refuses an edit with 403; Q714, finding 4). Once submitted their member keeps
+them as handed in (Epo 2026-11-25, as Google Classroom and Canvas keep a
+turned-in file), and only staff delete them, from the Submission files tab
+(below, Epo 2026-12-02): the Files page lists them read only, with no Delete, their
 member's PDF marks are refused (`annotationLock`, 403), and a rename or move
 answers 404 (`UpdateFile`, `readMovingFilesTx`), since staff may grade at any
 time after the due date. An upload session remembers it was a submission
@@ -1692,9 +1693,9 @@ uploads off while the member has hand-in files.
 `GET /api/assignments/{id}/hand-in/{fileId}/links` signs a file for its member
 and, once handed in, for the class's owners and editors (`HandInFileBlob`).
 The files go with the assignment (cascade) and with the member as they leave the
-class. Handed-in files list on the Files page at once, read only for good like a
-submitted paper's (no Delete, no marks); files a member added but never handed
-in list once the assignment closes, and only those can be deleted
+class. Handed-in files list on the Assignments page's Submission files tab
+(below), not on the Files page; files a member added but never handed in list
+on the Files page once the assignment closes, and only those can be deleted
 (`DELETE /api/papers/{id}`, `DeleteLeftHandIn`). Like a paper's they are out of
 account chat. They
 are stored as uploaded and never parsed, so a legacy Office file handed in is
@@ -1702,6 +1703,30 @@ not converted and stays a `.doc`, `.xls` or `.ppt`: Retry processing refuses
 a hand-in's file (`409 revision_conflict`), which the file viewer's Convert
 button cannot know
 ([frontend/office-files.md](frontend/office-files.md#legacy-office-files)).
+
+The Assignments page's Submission files tab (Epo 2026-12-02,
+`GET /api/workspaces/{id}/submission-files`, `ListSubmissions`) lists a
+class's submissions with uploaded files, a submitted paper's and a handed-in
+hand-in's: every member's for the class's owner and editors, the caller's own
+for any other member, nothing for a link or public visitor. Only owners and
+editors delete, a whole submission's files at once
+(`DELETE /api/workspaces/{id}/submission-files/{assignmentId}/{memberId}`,
+`TrashSubmission`, Epo "staff only"), only submitted work, and not while its
+paper is not read yet, a failed read included (409 `paper_reading`; the member's attempts are held
+`FOR SHARE` from that check to the trash, so none is submitted in between); a
+member still never takes back what they submitted. The files go to the trash (`trashed_at`,
+`purge_after` 30 days on, one `trash_episode_id`, purged by `SweepDueTrash`)
+but no page lists them: `ListTrash`, restore and purge by id, and the trash
+readers (`TrashedFile`, `fileWorkspace`, a trashed file's marks) skip
+submission rows, while Grading, the member's page, the AI's paper read and the
+file links (`paperFiles`, `handInFiles`, `paperTextGap`, `PaperFileBlob`,
+`HandInFileBlob`) skip trashed ones. Support restores a submission within the
+30 days by clearing its files' trash fields (`UPDATE files SET
+trashed_at=NULL, trashed_by=NULL, trash_episode_id=NULL, purge_after=NULL
+WHERE trash_episode_id=…`); they then show again and count on their maker's
+bill again
+([backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)),
+though an ingest job the delete cancelled does not restart.
 
 Sources: [drawing routes](../server/internal/httpapi/drawings.go) and
 [drawing store](../server/internal/store/drawings.go).

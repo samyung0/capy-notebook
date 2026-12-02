@@ -427,6 +427,13 @@ maker.
 - **Recount and breakdown.** `storageRecountSQL` adds the files and drawings
   billed to the user (and locks them in the reconcile); `storageBreakdown`
   counts billed files under Files and billed drawings under Canvas.
+- **Deleted by staff.** Submitted files staff delete from the Submission
+  files tab stop counting at the delete (Claude's pick, left to it by Epo
+  2026-12-02; migration `0203_submission_file_trash.sql`), as nobody can see or
+  empty that trash: `account_file_storage` charges a billed submission only
+  while `trashed_at` is null, and the recount and breakdown skip trashed rows.
+  It keeps its `billed_to`, so support's restore bills it again
+  ([authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md)).
 - **Making new ones.** A maker whose storage is full (used ≥ limit,
   `storageFullErr`) makes no Assignment or graded quiz (`checkNewAssignmentTx`),
   and their draft publishes for nobody (`PublishAssignment` checks the draft's
