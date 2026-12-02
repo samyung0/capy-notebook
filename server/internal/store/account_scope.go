@@ -64,12 +64,16 @@ func (s *Store) AccountScope(ctx context.Context, userID string) ([]ScopeWorkspa
 	return out, rows.Err()
 }
 
-// AccountScopeEditable says whether wsID is in userID's account scope with an
-// editor's role, where an account chat may create.
+// AccountScopeEditable says whether wsID, in userID's account scope, is one
+// they edit, where an account call may create; ErrNotFound when it is not in
+// their scope (not a member, or no such workspace).
 func (s *Store) AccountScopeEditable(ctx context.Context, userID, wsID string) (bool, error) {
 	var editable bool
 	err := s.pool.QueryRow(ctx, `WITH scope AS (`+accountScopeSQL("$1")+`)
-		SELECT COALESCE((SELECT can_edit FROM scope WHERE id=$2), false)`, userID, wsID).Scan(&editable)
+		SELECT can_edit FROM scope WHERE id=$2`, userID, wsID).Scan(&editable)
+	if isNoRows(err) {
+		return false, ErrNotFound
+	}
 	return editable, err
 }
 

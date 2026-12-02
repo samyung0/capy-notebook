@@ -531,13 +531,13 @@ func (e *routeErr) Error() string         { return e.message }
 func (e *routeErr) SentryEventID() string { return e.eventID }
 
 // refusalGuidance are the 403 codes the app's routes answer that say why a
-// call was refused, as the chat passes them (the chat's no-permission and
-// workspace-limit codes, the plan's storage, file and credit limits, the
-// account's states): their code and message reach the agent with what to do
-// next. retrieval/mcp.py's REFUSAL_GUIDANCE holds the same for the pipeline
-// writes. Any other 403, and every 404, reads "not found or not allowed".
+// call was refused, as the chat passes them (the workspace-limit code, the
+// plan's storage, file and credit limits, the account's states): their code
+// and message reach the agent with what to do next. retrieval/mcp.py's
+// REFUSAL_GUIDANCE holds the same for the pipeline writes, with the internal
+// routes' permission_denied. Any other 403, and every 404, reads "not found
+// or not allowed".
 var refusalGuidance = map[string]string{
-	"permission_denied":        "The user can view this but not edit it. Do not retry; tell the user.",
 	"workspace_limit_exceeded": "The user already has as many workspaces as their plan allows, so none was made. Tell the user.",
 	"storage_quota_exceeded":   "The user's storage is full. Tell the user: they can free space or upgrade.",
 	"files_limit_exceeded":     "The workspace holds as many files as its plan allows. Tell the user.",

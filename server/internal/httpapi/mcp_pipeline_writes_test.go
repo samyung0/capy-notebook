@@ -18,7 +18,8 @@ import (
 // retrieval service sends them: account scope with the MCP actor. A set
 // outside workspaces and a quiz in a workspace the editor edits land with ids
 // from the call id and a receipt carrying the call id and no conversation; the
-// quiz starts hidden; a workspace the actor only views is refused.
+// quiz starts hidden; a workspace the actor only views is refused, and one
+// outside their scope is not found.
 func TestMCPPipelineCreatesInAccountScope(t *testing.T) {
 	f, _ := newMCPPipelineFixture(t, nil)
 	ctx := context.Background()
@@ -77,6 +78,16 @@ func TestMCPPipelineCreatesInAccountScope(t *testing.T) {
 		"kind": "quiz", "workspaceId": f.ws.ID, "topicId": "", "title": "Not mine", "questions": []any{question}})
 	if status != http.StatusForbidden || out["code"] != "permission_denied" {
 		t.Fatalf("viewer = %d %v", status, out)
+	}
+	// One outside their scope, not a member's or no workspace at all, is not
+	// found (review round 4, F8).
+	stranger := connection(f.stranger)
+	for i, ws := range []string{f.ws.ID, "ws_missing"} {
+		status, out := create(f.stranger, stranger, fmt.Sprintf("mcall_0123456789abcdef012345%02x", 0xd0+i), "save_questions",
+			map[string]any{"kind": "quiz", "workspaceId": ws, "topicId": "", "title": "Not mine", "questions": []any{question}})
+		if status != http.StatusNotFound {
+			t.Fatalf("a create in %s outside the scope = %d %v", ws, status, out)
+		}
 	}
 }
 

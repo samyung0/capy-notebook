@@ -347,15 +347,19 @@ since the SDK sets no structured content on them.
 whose code is in `refusalGuidance` (`tools.go`) reads `<code>: <the route's
 message>` and a line of what to do next, from a raw handler's `code` or a
 huma route's `errors[0].message`. The codes are the chat's
-`permission_denied` and `workspace_limit_exceeded`, the plan's
+`workspace_limit_exceeded`, the plan's
 `storage_quota_exceeded`, `files_limit_exceeded` and
 `llm_credits_exhausted`, and the account's states (`account_over_quota`,
 `account_suspended`, `account_deleted`, `account_deletion_pending`,
 `account_locked`). Any other 403 (a role check, which the app's routes
 mostly answer 404 anyway) and every 404, `moved_out` included, read "not
 found or not allowed". The pipeline writes pass the same codes
-(`REFUSAL_GUIDANCE`, `retrieval/mcp.py`), and the `/ul` PUT's
-`upload_refused` too.
+(`REFUSAL_GUIDANCE`, `retrieval/mcp.py`) and the internal routes'
+`permission_denied` for a workspace or item the user views but does not edit;
+a create into a workspace outside the user's scope (not a member, or none
+such) answers 404 there (`accountDestination`), while the chat, whose tools
+check its scope first, keeps its 403 (D17). The `/ul` PUT's
+`upload_refused` passes too.
 
 A failure (a route's 5xx, a database error, the
 retrieval service unreachable) reads only

@@ -111,8 +111,6 @@ func TestRouteRefusalsSayWhy(t *testing.T) {
 	}{
 		{http.StatusForbidden, `{"status":403,"detail":"workspace limit exceeded","errors":[{"message":"workspace_limit_exceeded"}]}`,
 			"workspace_limit_exceeded: workspace limit exceeded\nThe user already has as many workspaces as their plan allows, so none was made. Tell the user."},
-		{http.StatusForbidden, `{"code":"permission_denied","message":"You do not have permission to edit this, so nothing was changed."}`,
-			"permission_denied: You do not have permission to edit this, so nothing was changed.\nThe user can view this but not edit it. Do not retry; tell the user."},
 		{http.StatusForbidden, `{"message":"material editor access required"}`, "not found or not allowed"},
 		{http.StatusForbidden, `{"status":403,"detail":"insufficient workspace role"}`, "not found or not allowed"},
 		{http.StatusNotFound, `{"code":"moved_out","message":"this file was moved"}`, "not found or not allowed"},

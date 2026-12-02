@@ -284,7 +284,7 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		return
 	}
 	if account {
-		if !a.accountDestination(w, r, req.UserID, req.WorkspaceID) {
+		if !a.accountDestination(w, r, req.UserID, req.WorkspaceID, actor.mcp) {
 			return
 		}
 	} else if err := a.s.AssertWorkspaceEditor(ctx, req.UserID, req.WorkspaceID); err != nil {
