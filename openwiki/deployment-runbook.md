@@ -1866,7 +1866,10 @@ production is set up (Q485).
      uploads and drive imports that were never promoted, and converted legacy
      Office files (`incoming/legacy-convert/`) whose handoff the gateway did
      not take. The reaper normally deletes the first two a day after their
-     upload expires; the rule is the backstop.
+     upload expires, but the rule is required, not a backstop: a browser's
+     PUT link stays valid 15 minutes, so one used again after its upload
+     completed or was released writes a pending key no row queues, and only
+     this rule deletes it.
    - the whole bucket: abort incomplete multipart uploads after 1 day. Edit
      R2's default rule down from 7 days. An aborted multipart upload is billed
      and never shows in the bucket listing.

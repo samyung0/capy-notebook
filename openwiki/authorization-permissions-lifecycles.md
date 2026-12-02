@@ -2300,8 +2300,9 @@ presigned PUT of the upload's own `incoming/{uploadId}/…` key, signed for its
 declared type and size and lasting 15 minutes. The browser holds no link to
 any stable key. Only the upload's own creator can complete or cancel it
 (`ClientUpload`, `GetEditorAssetUpload` with the creator and material
-checked; anyone else gets the non-disclosing 404). The complete checks the
-object, reads back what its checks need, promotes it to the stable key and
+checked; anyone else gets the non-disclosing 404). The complete claims the
+upload (one complete at a time), promotes the object to the stable key, which
+no link can write, then checks it there, reads back what its checks need and
 finalizes; a refusal or failure there, a cancel, or the session's expiry
 releases the reservation and queues both keys for the reaper.
 A drive import completes separately (`internalCompleteSourceImport`):
@@ -2350,8 +2351,10 @@ Queued upload paths are delayed by a further 24-hour grace, so a late write
 minutes earlier) is collected rather than appearing after cleanup has already
 run. Independently, a bucket lifecycle rule
 expires `incoming/` objects after one day. The
-database sweep repairs quota/accounting state; the bucket rule is the final
-backstop for temporary objects that never obtained a database session.
+database sweep repairs quota/accounting state; the bucket rule is required,
+not a backstop: it takes temporary objects that never obtained a database
+session, and a pending key a browser's PUT link (valid 15 minutes) writes
+again after its upload completed or was released, which no row queues.
 
 Object keys name their blob with 128 random bits (`store.ObjectKeyID`): the
 `final_path` uniqueness lasts only as long as the session row, and a deck's

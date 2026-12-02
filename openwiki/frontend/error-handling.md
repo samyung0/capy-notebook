@@ -45,9 +45,14 @@ placeholder (`errorCopy`) show them inline:
 - `too_many_open_uploads` (429): past the 8 uploads one person may hold open
   at once. "Too many uploads at once" / "Wait for your other uploads to
   finish, then add this file again."
-- `upload_wait` (429, `{notBefore}`): never shown. The browser waits until
-  then and sends the create again; the transfer row reads "Waiting to
-  upload".
+- `upload_wait` (429, `{waitMs}` and `Retry-After`): never shown. The
+  browser waits that long from its own clock, plus up to a second of jitter,
+  and sends the create again; the transfer row reads "Waiting to upload".
+- `upload_completing` (409): another complete of the same upload is finishing
+  it (a file added again while its first complete ran). No failure: the
+  browser cancels nothing, the transfer row reads "Still finishing" with "It
+  will appear in the workspace when it's ready.", and elsewhere "This file is
+  still being added. It will appear when it's ready."
 
 ### Error ids where the error stays
 

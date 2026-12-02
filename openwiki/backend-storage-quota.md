@@ -737,33 +737,49 @@ of the upload's pending key `incoming/{uploadId}/blob_<128-bit hex><ext>`,
 which signs its `Content-Type` and its declared size as `Content-Length`, so
 the bucket refuses a body of another type or size. The link lasts 15 minutes
 (the bucket's presign TTL) and the upload one hour (`uploadSessionTTL`; Epo
-2026-12-02). A refused source create counts as a failed file of its batch at
-once (Q481); one told to wait does not.
+2026-12-02). SigV4 never signs a `Content-Length` of 0, so an empty file gets
+no link (its length would be unbounded): the create writes its empty object
+itself and answers `{uploadId}` alone, and the browser goes straight to
+complete (`openUploadLink`). `PresignPut` refuses a size of 0; the unsigned
+form (`PresignOpenPut`) is left only to the collaboration service's source
+refresh, a service-only route. A refused source create counts as a failed
+file of its batch at once (Q481); one told to wait does not.
 
 **PUT.** The browser sends the bytes to the link with only the headers it
 names (never its session's), by XHR for progress (`putToBucket`). A bucket
 refusal reads as `upload_incomplete`.
 
 **Complete.** On a context the browser's leaving cannot cancel, the gateway
-HEADs the object, at its final key once an earlier complete promoted it, else
-at its pending key: none is 409 `upload_incomplete`, another size or type 400.
-It reads back what its checks need (Epo 2026-12-02, 1A), hashing it as it
-reads: a source with picture checks (Office, image, film) or with source
-sessions (Office and text), and every editor-asset image; an audio asset's
-first 512 bytes for its signature. A source it read gets `files.source_sha256`
-(2A: the SHA only of what complete reads; a PDF or a file of no known kind is
-hashed by ingest, as for drive imports). It then promotes the object to its
-final key (`sources/blob_…`, `editor-assets/{id}/blob_…`; a copy inside the
-bucket and a delete) and finalizes in the existing transaction: the file row
-and its first pipeline job (reservation → used), or the asset's ready row.
-Each bucket call (head, read, promote) is bounded at 60 s and logs one
-`upload bucket <step>` line with the upload id, `duration_ms` and `outcome`
-(ok, error, timeout; never keys or URLs; Epo 2026-10-21). A complete of an
-upload already completed answers its file again. Any refusal or failure
-releases the reservation (`MarkUploadExpired`, `MarkEditorAssetUploadExpired`)
-and queues both keys in `pending_blob_deletions` with a 24 h grace; the reaper
-deletes them once nothing references them, so a complete never deletes
-inline. A bucket call past its bound answers the generic 500; nothing retries
+first claims the upload (`ClaimUploadCompletion`: `complete_claim` and
+`complete_claim_until` on the session, a lease of five bucket bounds, so a
+crashed complete's claim lapses), so one complete of an upload runs at a
+time: another meanwhile is 409 `upload_completing`, which the browser shows
+as still finishing (the panel row's "Still finishing"), not failed, and
+cancels nothing; a cancel or the sweeper leaves a claimed upload be. It then
+moves the object to its final key (`sources/blob_…`,
+`editor-assets/{id}/blob_…`; a copy inside the bucket and a delete, skipped
+when an earlier complete already moved it) and checks it there, never at the
+pending key: the PUT link can be used again until it lapses, so bytes checked
+at the pending key could differ from the bytes moved, while no link can write
+the final key. No object at either key is 409 `upload_incomplete`; another
+size or type at the final key is 400. It reads back from the final key what
+its checks need (Epo 2026-12-02, 1A), hashing it as it reads: a source with
+picture checks (Office, image, film) or with source sessions (Office and
+text), and every editor-asset image; an audio asset's first 512 bytes for its
+signature. A source it read gets `files.source_sha256` (2A: the SHA only of
+what complete reads; a PDF or a file of no known kind is hashed by ingest, as
+for drive imports), and `source_etag` is the final object's. It then
+finalizes in the existing transaction: the file row and its first pipeline
+job (reservation → used), or the asset's ready row. Each bucket call
+(promote, head, read) is bounded at 60 s and logs one `upload bucket <step>`
+line with the upload id, `duration_ms` and `outcome` (ok, error, timeout;
+never keys or URLs; Epo 2026-10-21). A complete of an upload already
+completed answers its file again. Any refusal or failure releases the
+reservation (`ReleaseFailedUpload`, `ReleaseFailedEditorAssetUpload`: only
+while the failed complete still holds the claim, so it never releases an
+upload another complete took over) and queues both keys in
+`pending_blob_deletions` with a 24 h grace; the reaper deletes them once
+nothing references them, so a complete never deletes inline. A bucket call past its bound answers the generic 500; nothing retries
 it. Read-back spools live in the temp directory and the API clears them at
 startup (`RemoveUploadSpools`). The upload's parse download is its only
 bucket egress besides the read-back.
@@ -772,12 +788,17 @@ bucket egress besides the read-back.
 the browser cancels its upload (its uploader only): the reservation goes and
 both keys are queued at once rather than at the deadline. A source counts as
 a failed file of its batch, or as removed with `?reason=removed`
-(`CancelUpload`). Cancelling a completed upload changes nothing.
+(`CancelUpload`). Cancelling a completed upload changes nothing; one a
+complete holds is 409 `upload_completing`. A cancel that got no answer
+(offline) is sent once more at the browser's next `online` event, so a dropped
+connection does not hold an open-upload place for the hour.
 
 **Abandoned uploads.** The sweeper (`SweepExpiredUploads`) releases a session
 past its hour and queues its keys, and the reaper deletes them after the
-grace; the bucket's one-day `incoming/` lifecycle rule backs that up. Nothing
-stays in the bucket that no row points at (Epo 2026-12-02).
+grace. The bucket's one-day `incoming/` lifecycle rule is required, not a
+backstop: a PUT link still valid after its upload completed or was released
+writes the pending key again, and no row queues that object; the rule takes
+it. Nothing stays in the bucket that no row points at (Epo 2026-12-02).
 
 **Open uploads.** One person holds at most 8 uploads open at once, sources and
 editor assets together (Epo 2026-12-02, `store.OpenUploadsPerUser`): pending,
@@ -785,28 +806,41 @@ unexpired sessions that are not drive imports. The create checks it before the
 class and again under the storage row's lock with the reservation; past it is
 429 `too_many_open_uploads`. This replaced the gateway's in-memory line (its 1
 GB budget, 256 running and 4 per user, the 2,000 waiting and 20 per user,
-Q245, Q307, Q318) and the size-scaled body deadline.
+Q245, Q307, Q318) and the size-scaled body deadline. The browser keeps clear
+of it in normal use: sources upload 3 at a time (`SOURCE_UPLOAD_CONCURRENCY`)
+and editor assets 3 at a time through one queue the tab shares
+(`uploadEditorAsset`), so a paste of many images waits its turn instead of
+failing past 8.
 
 **Upload class.** The create takes the upload rate class itself
 (`ratelimit.Limiter.TakeUpload`; observability-metering § rate limits). An
 upload past it is told when to send (Q282, amended by Epo 2026-12-02: "wait
-until T"): 429 `upload_wait` with `{notBefore}`, holding nothing, and the
-browser sends the create again then; the transfer panel shows the row as
-"Waiting to upload". A class Redis cannot count refuses (503
+until T"): 429 `upload_wait` with `{waitMs}` and a `Retry-After` header,
+holding nothing, and the browser sends the create again that long after, plus
+up to a second of jitter so rows told the same wait do not all send at once;
+the wait is relative because the browser's clock need not match the server's
+(one running ahead would otherwise resend at once, again and again). The
+transfer panel shows the row as "Waiting to upload". A class Redis cannot count refuses (503
 `rate_limit_unavailable`). Imports keep their 429. The browser never retries an
 upload itself.
 
 **Client id.** A source create carries `clientUploadId`, the SHA-256 of its
-destination (workspace, paper attempt or hand-in) and the picked file's name,
-size and last-modified time (Epo 2026-12-02, 6A; `sourceClientUploadId`).
-Adding the same file to the same place again after a lost answer finds the
-first upload (`ReuseClientUpload`): one still pending answers its upload again
-with a fresh link; one completed within 24 h whose file is live and untrashed
-answers 200 `{file}` and sends nothing. Either moves to the batch it was added
-to again, the batch it leaves counting it as failed. The id named for another
-destination is 409 `upload_client_conflict`; anything else frees the id for a
-new upload. One live id per uploader (migration 0203). Editor assets carry
-none.
+destination (a workspace and its topic, a paper attempt or a hand-in) and the
+picked file's name, size and last-modified time (Epo 2026-12-02, 6A;
+`sourceClientUploadId`; the topic is read as part of the destination, the
+"same place"). Adding the same file to the same place again after a lost
+answer finds the first upload (`ReuseClientUpload`): one still pending answers
+its upload again with a fresh link; one completed within 24 h whose file is
+live, untrashed and still in that workspace and topic answers 200 `{file}` and
+sends nothing. Either moves to the batch it was added to again, the batch it
+leaves counting it as failed. A create that loses the race for the id to
+another create of the same file is answered as that reuse. The id named for
+another destination (topic names compared ignoring case, as a topic is found)
+is 409 `upload_client_conflict`; anything else, a file moved elsewhere
+included, frees the id for a new upload. One live id per uploader (migration
+0203). The reuse takes the workspace's key before the session, as a create
+and a complete take the workspace first, since a batch it settles may notify.
+Editor assets carry none.
 
 The transfer panel's rows each have a remove button that cancels the file
 (Epo 2026-10-22, `removeSourceTransfer`), labelled "Remove" while the file
