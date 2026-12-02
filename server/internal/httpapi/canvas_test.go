@@ -35,7 +35,7 @@ func openCanvasHTTP(t *testing.T) (http.Handler, *store.Store) {
 	}))
 	t.Cleanup(sidecar.Close)
 	st.ConfigureCollaboration(sidecar.URL, "collab-test-secret")
-	return httpapi.New(st, blob.NewMemory(), nil, nil, "docling", httpapi.Config{
+	return httpapi.New(st, blob.NewServedMemory(), nil, nil, "docling", httpapi.Config{
 		AuthDisabled:        true,
 		E2EAuth:             true,
 		E2ESecret:           "e2e-test-secret",
@@ -340,7 +340,7 @@ func TestACanvasTakesNoBoardAsset(t *testing.T) {
 		{"an image for a canvas", canvas.ID, image, http.StatusCreated},
 		{"a quiz's sample answer board", "qz_e2e_private", board, http.StatusCreated},
 	} {
-		rec, _ := takeTicket(t, h, "/api/materials/"+c.material+"/editor-assets/uploads", "u_owner", c.meta)
+		rec, _ := createUpload(t, h, "/api/materials/"+c.material+"/editor-assets/uploads", "u_owner", c.meta)
 		expectStatus(t, rec, c.status, c.what)
 	}
 }

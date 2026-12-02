@@ -14,7 +14,6 @@ export interface AssignmentAnswerRow {
   attemptId: string;
   attemptNumber: number;
   awarded: number;
-  handMarking: boolean;
   marking?: boolean;
   marks: number;
   questionId: string;

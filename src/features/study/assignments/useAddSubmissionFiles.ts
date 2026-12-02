@@ -156,6 +156,7 @@ export function useAddSubmissionFiles(of: SubmissionOf) {
           batchTotal: sendable.length,
           file: sent,
           kind,
+          picked: file,
         });
       } catch (error) {
         userToast({

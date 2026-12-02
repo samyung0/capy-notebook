@@ -42,12 +42,13 @@ func docxHolding(t *testing.T, name string, part []byte) []byte {
 	return out.Bytes()
 }
 
-// The upload routes run the image header checks (Epo 2026-10-24, Q285,
-// Q286) before anything is stored, each refusal final with its code: a source
-// image over 5 megapixels, an Office file with a picture past 2,400 px or an
-// EMF picture, and an editor image past 2,400 px.
+// An upload's complete runs the image header checks (Epo 2026-10-24, Q285,
+// Q286) on its read-back before any file is made, each refusal final with
+// its code: a source image over 5 megapixels, an Office file with a picture
+// past 2,400 px or an EMF picture, and an editor image past 2,400 px. A
+// refused upload's objects are queued for the reaper.
 func TestUploadsRefuseImagesPastTheirLimitsFromTheirHeaders(t *testing.T) {
-	bucket := blob.NewMemory()
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
 	emf := make([]byte, 64)
@@ -112,7 +113,7 @@ func TestUploadsRefuseImagesPastTheirLimitsFromTheirHeaders(t *testing.T) {
 // control, bidi or path separator character, on upload and rename, and a
 // rename keeps the extension its upload checks were chosen by.
 func TestFileNamesRefuseUnsafeCharactersAndRenamesKeepTheirExtension(t *testing.T) {
-	th := openThumbnailHarnessWith(t, blob.NewMemory())
+	th := openThumbnailHarnessWith(t, blob.NewServedMemory())
 	ws := uploadWorkspace(t, th)
 	pdf := []byte("%PDF-1.7 stand-in")
 	for _, name := range []string{"report\u202egnp.pdf", "a/b.pdf", "tab\there.pdf"} {

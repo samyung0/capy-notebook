@@ -86,6 +86,26 @@ func NewB2(cfg B2Config) (*B2, error) {
 	if cfg.Region == "" {
 		return nil, errors.New("blob: B2 needs B2_REGION")
 	}
+	return newB2(cfg, endpoint)
+}
+
+// NewLocalS3 is NewB2 for an S3-compatible store on this machine (MinIO in
+// the Go suite's Docker harness): only an http loopback endpoint passes, so
+// it never reaches a deployed bucket.
+func NewLocalS3(cfg B2Config) (*B2, error) {
+	endpoint, err := url.Parse(cfg.Endpoint)
+	if err != nil || endpoint.Scheme != "http" || endpoint.Hostname() != "127.0.0.1" {
+		return nil, errors.New("blob: a local S3 endpoint must be http://127.0.0.1:<port>")
+	}
+	if cfg.Bucket == "" || cfg.KeyID == "" || cfg.AppKey == "" || cfg.Region == "" {
+		return nil, errors.New("blob: a local S3 store needs its bucket, keys and region")
+	}
+	cfg.UsePathStyle = true
+	return newB2(cfg, endpoint)
+}
+
+// newB2 builds the client for a checked endpoint.
+func newB2(cfg B2Config, endpoint *url.URL) (*B2, error) {
 	opts := s3.Options{
 		Region:       cfg.Region,
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.KeyID, cfg.AppKey, ""),
@@ -247,12 +267,25 @@ func (s *B2) PresignStableGet(ctx context.Context, path string) (string, error) 
 
 var stableExpiresQuery = "X-Amz-Expires=" + strconv.Itoa(int(StableLinkTTL/time.Second))
 
-func (s *B2) PresignPut(ctx context.Context, path, contentType string) (PresignedPut, error) {
+func (s *B2) PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error) {
+	if size <= 0 {
+		return PresignedPut{}, errors.New("blob: a browser upload's PUT needs a positive size")
+	}
+	return s.presignPut(ctx, path, contentType, aws.Int64(size))
+}
+
+func (s *B2) PresignOpenPut(ctx context.Context, path, contentType string) (PresignedPut, error) {
+	return s.presignPut(ctx, path, contentType, nil)
+}
+
+func (s *B2) presignPut(ctx context.Context, path, contentType string, size *int64) (PresignedPut, error) {
 	expiresAt := time.Now().UTC().Add(s.presignTTL)
+	// The browser sets Content-Length from the body itself; it is only signed.
 	in := &s3.PutObjectInput{
-		Bucket:      aws.String(s.bucket),
-		Key:         aws.String(path),
-		ContentType: aws.String(contentType),
+		Bucket:        aws.String(s.bucket),
+		Key:           aws.String(path),
+		ContentType:   aws.String(contentType),
+		ContentLength: size,
 	}
 	req, err := s.presign.PresignPutObject(ctx, in, s3.WithPresignExpires(s.presignTTL))
 	if err != nil {
@@ -267,6 +300,10 @@ func (s *B2) Head(ctx context.Context, path string) (ObjectInfo, error) {
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(path),
 	})
+	var missing *s3types.NotFound
+	if errors.As(err, &missing) {
+		return ObjectInfo{}, ErrNotFound
+	}
 	if err != nil {
 		return ObjectInfo{}, err
 	}
@@ -275,6 +312,22 @@ func (s *B2) Head(ctx context.Context, path string) (ObjectInfo, error) {
 		ContentType: aws.ToString(out.ContentType),
 		ETag:        strings.Trim(aws.ToString(out.ETag), `"`),
 	}, nil
+}
+
+func (s *B2) ReadPrefix(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return nil, errors.New("blob: prefix size must be positive")
+	}
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(path),
+		Range:  aws.String("bytes=0-" + strconv.FormatInt(maxBytes-1, 10)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer out.Body.Close()
+	return io.ReadAll(io.LimitReader(out.Body, maxBytes))
 }
 
 func (s *B2) Open(ctx context.Context, path string) (io.ReadCloser, error) {

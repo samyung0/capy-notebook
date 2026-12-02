@@ -86,11 +86,6 @@ export function errorKind(error: unknown): ErrorKind {
 
   if (isApiError(error)) {
     if (error.code === 'source_changed') return 'sourceChanged';
-    // A connection too slow for the gateway's 5-minute upload deadline.
-    if (error.code === 'upload_timeout') return 'network';
-    // An upload whose turn in the gateway's line passed, or whose ticket a
-    // restart forgot: the user adds it again.
-    if (error.code === 'upload_ticket_gone') return 'validation';
     if (error.code === 'account_over_quota' || error.code === 'account_locked')
       return 'quota';
     if (error.status === 401) return 'auth';
@@ -240,25 +235,25 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_bank_unavailable_body(),
         title: m.error_bank_unavailable_title(),
       };
-    // The gateway cut off an upload whose body took past its deadline; a
-    // connection dropped first reads as a network error instead.
-    case 'upload_timeout':
+    // An upload's bytes never reached the bucket: its PUT was refused (a
+    // link past its 15 minutes) or its complete found nothing.
+    case 'upload_incomplete':
       return {
         action: 'retry',
-        description: m.error_upload_timeout(),
-        title: m.error_upload_timeout(),
+        description: m.error_upload_incomplete(),
+        title: m.error_upload_incomplete(),
       };
-    case 'upload_ticket_gone':
+    // Another complete of the same upload is finishing it: no failure.
+    case 'upload_completing':
       return {
-        action: 'retry',
-        description: m.error_upload_ticket_gone(),
-        title: m.error_upload_ticket_gone(),
+        description: m.error_upload_completing(),
+        title: m.error_upload_completing(),
       };
-    case 'upload_queue_full':
+    // Past the 8 uploads one person may hold open at once (Epo 2026-12-02).
+    case 'too_many_open_uploads':
       return {
-        action: 'retry',
-        description: m.error_upload_queue_full_body(),
-        title: m.error_upload_queue_full_title(),
+        description: m.error_too_many_open_uploads_body(),
+        title: m.error_too_many_open_uploads_title(),
       };
     // The gateway's image header checks (Epo 2026-10-24): final refusals.
     case 'image_too_large':
@@ -509,7 +504,6 @@ const TYPED_SERVER_CODES = new Set([
   'provider_busy',
   'rate_limit_unavailable',
   'transcription_failed',
-  'upload_queue_full',
   'voice_unavailable',
 ]);
 

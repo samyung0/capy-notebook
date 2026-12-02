@@ -59,9 +59,12 @@ services:
     environment:
       TARGET: http://server:8080
       ORIGIN: https://app.loadtest.test
+      # Seeding PUTs upload bytes to the fake S3 under its bench name.
+      SSL_CERT_FILE: /tls/cert.pem
     volumes:
       - ../.results:/results
       - ../fixtures:/fixtures:ro
+      - ../.tls:/tls:ro
     ulimits:
       nofile:
         soft: 524288

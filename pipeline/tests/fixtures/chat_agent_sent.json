@@ -1,0 +1,23 @@
+{
+  "mode_lines/account": "926c1956d9308baca6d55c4c7afe42624b93eca2d9221b1dd8fa422877aa6b00",
+  "mode_lines/workspace": "e8a34b96febc98c267ae5ce03a27568b33b637c1e4689f5a8daaf7f5bc62b6c5",
+  "send_back/account": "6afb3b9510260a587c58f99ac360ca7909d0182481f4284f7029beff8d81d87d",
+  "send_back/workspace": "3daa8de03c252a5802477412d50f18a1a3ee18a17abd1621e937e1b07d7bc55b",
+  "system/account/en/writes=False": "74c285007a6b86efcd450d5441ac717dcd736c39ff48d2657b8b019d51e65e00",
+  "system/account/en/writes=True": "c3a911f57c40a3d54812cb0a118f8ab05f4ae0e7fcd911a00507a75a0202847f",
+  "system/account/zh/writes=False": "62b90f4d973b0d8a1b7c0d25094b0f9d2eae20513807232ba616fbd9bdf86885",
+  "system/account/zh/writes=True": "1fc743c2c378f09d67c17400a1b6f2f0ea9712e117e70ed7e1e6c58c413ab658",
+  "system/workspace/en/writes=False": "8a1101528a09c5367b16bba7f3f9597a32cdcf66fa8392b0350ea9e6bf19beeb",
+  "system/workspace/en/writes=True": "4e76ff7ea2512968295981a372f66a790e382d6a42de4f277ac72d7ecb6b4ab1",
+  "system/workspace/zh/writes=False": "8b5ca2268c1e6b34cba5042e0cd7d547af3e61d82f315917da054491e1980b37",
+  "system/workspace/zh/writes=True": "2264947883a7e9aa203b05a801a90b7d0cccabeb8fd97f2e4a96eec7cbd20adb",
+  "tools/account/no_library": "df4e132cc46ea5aaae436b2167e241bf9b85913259157388ddfe99c84aaa80a3",
+  "tools/account/read_only": "84f7b6756f1362004c9a961757a9eba28086051bdb925bcaf06a7bbcef06c9f5",
+  "tools/account/writer": "8783a1aadf0b6af1fab4ac77652e1d6f2a7427dc76d62531f2c35723530a652e",
+  "tools/account/writer_skills_read": "3707686ec1e638b7eefea5c0fd700332a59ae4c9c18bc02681fe98d09de752a7",
+  "tools/workspace/owner": "5f4d0288c32d53293335196d79cc5e1441a24637cb4f0151b39ed924e3f1ccc9",
+  "tools/workspace/owner_deck_format": "af2d840ea4567a137ae65e3b8775842112583ee29bcdb3e021b8e02d14f72fbc",
+  "tools/workspace/owner_no_library": "20bf312a134e880db480ae0ea2dd9aa4f482c177ef6c9116eafcd6ad658aee0a",
+  "tools/workspace/owner_skills_read": "50de65b776c3cd29ec49f1f8348a34480b3342dec0f73bce81548f3902587dea",
+  "tools/workspace/viewer": "b360c6369feac988a18fe4f99a4f651321382a7b6914e2e79658287ad787a587"
+}

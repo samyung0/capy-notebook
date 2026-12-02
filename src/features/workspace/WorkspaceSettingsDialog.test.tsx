@@ -133,3 +133,10 @@ it('gives a visitor Others when they may clone, else nothing', async () => {
   ).toContain(m.action_clone());
   expect(await buttons({ workspace: visitor })).toEqual([]);
 });
+
+// D21: the owner sees every outside agent's call in the workspace.
+it('gives the owner Agent activity', async () => {
+  expect(await buttons({ tab: 'menu' })).toContain(
+    m.workspace_tab_agent_activity()
+  );
+});

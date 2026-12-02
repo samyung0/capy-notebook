@@ -33,17 +33,20 @@ export function markdownToDocument(
   return importMarkdownValue(editor, source, options);
 }
 
-/** A library figure the agent placed: `![caption](figure:<figure id>)`. */
-const FIGURE_REF = /^figure:[\w-]+$/;
+/** A library figure the agent placed: `![caption](figure:<figure id>)`, or
+ * an image already uploaded to the note an MCP agent edits:
+ * `![caption](asset:<asset id>)` (Epo 2026-12-02). */
+const IMAGE_REF = /^(figure|asset):[\w-]+$/;
 
 /** The width a figure titled "small" takes; no title or "normal" keeps the
  * full width (Epo 2026-10-25). */
 const SMALL_FIGURE_WIDTH = '50%';
 
 /** A note holds asset images only (Epo 2026-10-10). An agent's
- * `figure:<id>` image keeps that reference as its assetId: the server stores
- * the rendered figure as the note's own asset and puts the asset's id in its
- * place. Any other image becomes a link to its URL. */
+ * `figure:<id>` or `asset:<id>` image keeps that reference as its assetId:
+ * the server stores the rendered figure as the note's own asset, or checks
+ * the asset is the note's, and puts the asset's id in its place. Any other
+ * image becomes a link to its URL. */
 function agentImages(nodes: MaterialValue): MaterialValue {
   const walk = (node: MaterialNode): MaterialNode => {
     if ('text' in node) return node;
@@ -53,7 +56,7 @@ function agentImages(nodes: MaterialValue): MaterialValue {
     const caption = Array.isArray(node.caption)
       ? (node.caption as { text?: unknown }[])
       : [];
-    if (FIGURE_REF.test(url))
+    if (IMAGE_REF.test(url))
       return {
         assetId: url,
         caption,

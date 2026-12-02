@@ -73,7 +73,7 @@ func openBilling(t *testing.T) billingFixture {
 		t.Fatal(err)
 	}
 
-	h := httpapi.New(st, blob.NewMemory(), nil, nil, "docling", httpapi.Config{
+	h := httpapi.New(st, blob.NewServedMemory(), nil, nil, "docling", httpapi.Config{
 		E2EAuth:          true,
 		E2ESecret:        "e2e-test-secret",
 		E2EUserIDs:       []string{ownerID, actorID},
@@ -299,8 +299,8 @@ func TestUploadRefusesActorCreditsAndStorageSeparately(t *testing.T) {
 		"ballast.pdf", mustPlanLimits(t, fx2.store, store.PlanFree).StorageBytes-1024, "sources/"+fx2.actorID); err != nil {
 		t.Fatal(err)
 	}
-	// The ticket refuses it, before the upload waits in line.
-	storage, _ := takeTicket(t, fx2.handler, "/api/workspaces/"+fx2.workspaceID+"/sources/uploads", fx2.actorID, body)
+	// The create refuses it, before the upload waits for its class.
+	storage, _ := createUpload(t, fx2.handler, "/api/workspaces/"+fx2.workspaceID+"/sources/uploads", fx2.actorID, body)
 	if storage.Code != http.StatusForbidden || errorCode(t, storage) != "storage_quota_exceeded" {
 		t.Fatalf("uploader storage: %d %s", storage.Code, storage.Body.String())
 	}
@@ -351,11 +351,11 @@ func TestRefusedUploadCountsOnceInItsBatch(t *testing.T) {
 	}
 }
 
-// An editor removed while their upload waits for its turn is refused at the
-// upload, after its ticket is spent and before its metadata names the batch:
-// the file counts at once as failed in the ticket's batch, not at the idle
-// sweep (Q481). A batch of two holds its notification for the other file.
-func TestUploadRefusedAfterItsTicketCountsInItsBatchAtOnce(t *testing.T) {
+// An editor removed while their upload's bytes send is refused at its
+// complete: the upload is released at once and its session's expiry counts
+// the file as failed in its batch, once, not at the idle sweep (Q481). A
+// batch of two holds its notification for the other file.
+func TestUploadRefusedAtCompleteCountsInItsBatchAtOnce(t *testing.T) {
 	fx := openBilling(t)
 	path := "/api/workspaces/" + fx.workspaceID + "/sources/uploads"
 	batch := fmt.Sprintf("sb_removed_%d", time.Now().UnixNano())
@@ -363,18 +363,18 @@ func TestUploadRefusedAfterItsTicketCountsInItsBatchAtOnce(t *testing.T) {
 		"name": "notes.pdf", "parseMode": "none", "sizeBytes": 8, "contentType": "application/pdf",
 		"batchId": batch, "batchTotal": 2,
 	}
-	rec, turn := takeTicket(t, fx.handler, path, fx.actorID, meta)
-	if rec.Code != http.StatusCreated || turn.Position != 0 {
-		t.Fatalf("ticket: %d %s", rec.Code, rec.Body.String())
+	rec, start := createUpload(t, fx.handler, path, fx.actorID, meta)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
 	}
+	putUpload(t, fx.handler, start, "application/pdf", []byte("%PDF-1.7"))
 	if _, err := fx.pool.Exec(context.Background(),
 		`DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, fx.workspaceID, fx.actorID); err != nil {
 		t.Fatal(err)
 	}
-	rec, _ = postForm(t, fx.handler, path+"?ticket="+turn.TicketID, fx.actorID,
-		metadataPart(t, meta), formPart{name: "file", contentType: "application/pdf", body: []byte("%PDF-1.7")})
+	rec = completeUpload(t, fx.handler, path, fx.actorID, start.UploadID)
 	if rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
-		t.Fatalf("upload by a removed editor: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("complete by a removed editor: %d %s", rec.Code, rec.Body.String())
 	}
 	var failed int
 	var notified bool
@@ -387,9 +387,10 @@ func TestUploadRefusedAfterItsTicketCountsInItsBatchAtOnce(t *testing.T) {
 	}
 }
 
-// A new topic past the cap is refused at the ticket, before any waiting or bytes,
-// with the code the browser has copy for; an existing topic still takes a ticket.
-func TestUploadTicketRefusesANewTopicPastTheCap(t *testing.T) {
+// A new topic past the cap is refused at the create, before any waiting or
+// bytes, with the code the browser has copy for; an existing topic still opens
+// an upload.
+func TestUploadCreateRefusesANewTopicPastTheCap(t *testing.T) {
 	fx := openBilling(t)
 	ctx := context.Background()
 	if _, err := fx.pool.Exec(ctx, `INSERT INTO topics (id, workspace_id, name, position)
@@ -397,17 +398,17 @@ func TestUploadTicketRefusesANewTopicPastTheCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/workspaces/" + fx.workspaceID + "/sources/uploads"
-	ticket := func(topic string) *httptest.ResponseRecorder {
-		rec, _ := takeTicket(t, fx.handler, path, fx.actorID, map[string]any{
+	create := func(topic string) *httptest.ResponseRecorder {
+		rec, _ := createUpload(t, fx.handler, path, fx.actorID, map[string]any{
 			"name": "notes.pdf", "parseMode": "none", "sizeBytes": 8, "contentType": "application/pdf",
 			"batchId": fmt.Sprintf("sb_topic_%d", time.Now().UnixNano()), "batchTotal": 1, "topicName": topic,
 		})
 		return rec
 	}
-	if rec := ticket("One too many"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "too_many_topics") {
+	if rec := create("One too many"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "too_many_topics") {
 		t.Fatalf("new topic past the cap: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := ticket("topic 1"); rec.Code != http.StatusCreated {
+	if rec := create("topic 1"); rec.Code != http.StatusCreated {
 		t.Fatalf("existing topic: %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -756,8 +757,7 @@ func TestEditorDeletesItsImageInANoteItStillEdits(t *testing.T) {
 
 // Q629, Q630: a text file over the flat cap is refused before anything is sent,
 // on Pro too and saying why, where an Excel file of its size passes. The upload
-// checks the same metadata again. The upload policy carries the cap for the
-// dialog.
+// policy carries the cap for the dialog.
 func TestATextSourceOverTheTextCapIsRefused(t *testing.T) {
 	fx := openBilling(t)
 	if _, err := fx.pool.Exec(context.Background(), `UPDATE users SET plan_tier='pro' WHERE id=$1`, fx.actorID); err != nil {
@@ -779,110 +779,15 @@ func TestATextSourceOverTheTextCapIsRefused(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"big.md", "big.txt", "big.json", "big.py", "big.csv", "big.tsv"} {
-		rec, _ := takeTicket(t, fx.handler, sources, fx.actorID, meta(name, limit+1))
+		rec, _ := createUpload(t, fx.handler, sources, fx.actorID, meta(name, limit+1))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "text files can be at most 2 MB") {
-			t.Fatalf("%s at its ticket: %d %s", name, rec.Code, rec.Body.String())
+			t.Fatalf("%s at its create: %d %s", name, rec.Code, rec.Body.String())
 		}
 	}
-	if rec, _ := takeTicket(t, fx.handler, sources, fx.actorID, meta("full.md", limit)); rec.Code != http.StatusCreated {
+	if rec, _ := createUpload(t, fx.handler, sources, fx.actorID, meta("full.md", limit)); rec.Code != http.StatusCreated {
 		t.Fatalf("a text file at the cap: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec, _ := takeTicket(t, fx.handler, sources, fx.actorID, meta("big.xlsx", limit+1)); rec.Code != http.StatusCreated {
+	if rec, _ := createUpload(t, fx.handler, sources, fx.actorID, meta("big.xlsx", limit+1)); rec.Code != http.StatusCreated {
 		t.Fatalf("an Excel file past the text cap: %d %s", rec.Code, rec.Body.String())
-	}
-}
-
-// The upload checks again what its ticket checked: a file within the cap when
-// its ticket was issued but over it when it uploads (the payer's plan fell),
-// and a reservation over the storage that filled while it waited, are refused
-// at the upload with nothing held: both for sources, the storage for editor
-// assets (security regression: human backend-storage-quota 2026-10-22 gateway
-// uploads).
-func TestUploadsRecheckTheCapAndStorageAtTheUpload(t *testing.T) {
-	fx := openBilling(t)
-	ctx := context.Background()
-	free, pro := mustPlanLimits(t, fx.store, store.PlanFree), mustPlanLimits(t, fx.store, store.PlanPro)
-	plan := func(user, tier string) {
-		t.Helper()
-		if _, err := fx.pool.Exec(ctx, `UPDATE users SET plan_tier=$2 WHERE id=$1`, user, tier); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sources := "/api/workspaces/" + fx.workspaceID + "/sources/uploads"
-	source := func(size int64) map[string]any {
-		return map[string]any{
-			"name": "big.pdf", "parseMode": "none", "sizeBytes": size, "contentType": "application/pdf",
-			"batchId": fmt.Sprintf("sb_%d", time.Now().UnixNano()), "batchTotal": 1,
-		}
-	}
-	// fill takes the user's storage to its limit, whatever it holds already.
-	fill := func(user string) {
-		t.Helper()
-		usage, err := fx.store.StorageUsage(ctx, user)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := uploadSource(ctx, fx.store, fx.workspaceID, user, "ballast.pdf",
-			usage.LimitBytes-usage.UsedBytes-usage.ReservedBytes, "sources/"+user); err != nil {
-			t.Fatal(err)
-		}
-	}
-	upload := func(route, user string, meta map[string]any, partType string, body []byte) *httptest.ResponseRecorder {
-		t.Helper()
-		rec, _ := postForm(t, fx.handler, route, user, metadataPart(t, meta),
-			formPart{name: "file", contentType: partType, body: body})
-		return rec
-	}
-
-	plan(fx.actorID, "pro")
-	if free.SourceFileBytes >= pro.SourceFileBytes {
-		t.Fatalf("free cap %d is not below pro cap %d", free.SourceFileBytes, pro.SourceFileBytes)
-	}
-	over := source(free.SourceFileBytes + 1)
-	route := ticketed(t, fx.handler, sources, fx.actorID, over)
-	plan(fx.actorID, "free")
-	if rec := upload(route, fx.actorID, over, "application/pdf", make([]byte, free.SourceFileBytes+1)); rec.Code != http.StatusBadRequest {
-		t.Fatalf("a source over the cap at its upload: %d %s", rec.Code, rec.Body.String())
-	}
-
-	small := source(1024)
-	route = ticketed(t, fx.handler, sources, fx.actorID, small)
-	fill(fx.actorID)
-	if rec := upload(route, fx.actorID, small, "application/pdf", make([]byte, 1024)); rec.Code != http.StatusForbidden ||
-		errorCode(t, rec) != "storage_quota_exceeded" {
-		t.Fatalf("a source over the storage at its upload: %d %s", rec.Code, rec.Body.String())
-	}
-
-	note, err := fx.store.CreateMaterial(ctx, store.Material{CreatedBy: fx.ownerID, WorkspaceID: fx.workspaceID,
-		Kind: "note", Title: "Figures", Content: noteTestContent(t, "")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanupMaterial(t, fx.store, note.ID)
-	assets := "/api/materials/" + note.ID + "/editor-assets/uploads"
-	image := func(size int64) map[string]any {
-		return map[string]any{"name": "figure.png", "purpose": "image", "sizeBytes": size, "contentType": "image/png"}
-	}
-	// The image cap is the same on every plan (Epo 2026-10-24): only the
-	// storage can change between an image's ticket and its upload.
-	png := testPNG(108)
-	smallImage := image(int64(len(png)))
-	route = ticketed(t, fx.handler, assets, fx.ownerID, smallImage)
-	fill(fx.ownerID)
-	if rec := upload(route, fx.ownerID, smallImage, "image/png", png); rec.Code != http.StatusForbidden ||
-		errorCode(t, rec) != "storage_quota_exceeded" {
-		t.Fatalf("an editor asset over the storage at its upload: %d %s", rec.Code, rec.Body.String())
-	}
-
-	var held, assetRows int
-	if err := fx.pool.QueryRow(ctx, `SELECT count(*) FROM upload_sessions
-		WHERE created_by IN ($1,$2) AND status='pending'`, fx.actorID, fx.ownerID).Scan(&held); err != nil {
-		t.Fatal(err)
-	}
-	if err := fx.pool.QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE material_id=$1`, note.ID).Scan(&assetRows); err != nil {
-		t.Fatal(err)
-	}
-	if held != 0 || assetRows != 0 {
-		t.Fatalf("refused uploads left %d held sessions and %d asset rows", held, assetRows)
 	}
 }

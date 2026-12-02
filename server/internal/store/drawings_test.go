@@ -275,8 +275,8 @@ const sharedDrawingQuestion = `{"id":"q5","stem":[{"type":"text","text":"A Punne
 
 // TestASharedCanvasIsOneDrawingForItsParts (Epo 2026-11-23): parts answering in
 // one canvas share one drawing, stored under the first of them alone; each
-// waits and goes to the AI on it, and the drawing keeps its marking image
-// until both are marked.
+// waits and goes to the AI on it, and the drawing keeps its picture once both
+// are marked (Epo 2026-12-02).
 func TestASharedCanvasIsOneDrawingForItsParts(t *testing.T) {
 	f := newAssignmentFixture(t, "shared-drawing")
 	ctx := context.Background()
@@ -317,30 +317,36 @@ func TestASharedCanvasIsOneDrawingForItsParts(t *testing.T) {
 	if len(answers) != 2 || answers[0].DrawingPart != "s1" || answers[1].DrawingPart != "s1" {
 		t.Fatalf("to mark = %+v, want s1 and s2 on s1's drawing", answers)
 	}
-	held := func() Drawing {
-		t.Helper()
-		drawings, err := f.s.AttemptDrawings(ctx, run.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return drawings["s1"]
+	if _, err := f.s.SaveAIMarks(ctx, run.ID, []AIMark{
+		{QuestionID: "q5", PartID: "s1", Items: []float64{2}}, {QuestionID: "q5", PartID: "s2", Items: []float64{1}},
+	}, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
 	}
-	mark := func(part string, items ...float64) {
-		t.Helper()
-		if _, err := f.s.SaveAIMarks(ctx, run.ID, []AIMark{{QuestionID: "q5", PartID: part, Items: items}}, now.Add(2*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.s.DropDrawingImages(ctx, run.ID, []string{part}); err != nil {
-			t.Fatal(err)
-		}
+	drawings, err := f.s.AttemptDrawings(ctx, run.ID)
+	if err != nil || drawings["s1"].ImageKey != image.Key {
+		t.Fatalf("after marking, the drawing = %+v, err %v", drawings["s1"], err)
 	}
-	mark("s1", 2)
-	if held().ImageKey == "" {
-		t.Fatal("the drawing lost its image while s2 waits on it")
+}
+
+// TestAPracticeSharedDrawingIsDoneOnceEveryPartIsMarked: a practice drawing
+// answering in one canvas is done with, and drops its image, only once every
+// part it answers has had its marking (doneDrawings).
+func TestAPracticeSharedDrawingIsDoneOnceEveryPartIsMarked(t *testing.T) {
+	var q map[string]any
+	if err := json.Unmarshal([]byte(sharedDrawingQuestion), &q); err != nil {
+		t.Fatal(err)
 	}
-	mark("s2", 1)
-	if held().ImageKey != "" {
-		t.Fatal("the drawing kept its image once both parts were marked")
+	parts := q["parts"].([]any)
+	for _, raw := range parts {
+		raw.(map[string]any)["pending"] = true
+	}
+	parts[0].(map[string]any)["aiAwards"] = []any{2.0}
+	if got := doneDrawings([]map[string]any{q}, []string{"s1"}); len(got) != 0 {
+		t.Fatalf("done while s2 waits = %v", got)
+	}
+	parts[1].(map[string]any)["aiAwards"] = []any{1.0}
+	if got := doneDrawings([]map[string]any{q}, []string{"s2"}); !slices.Equal(got, []string{"s1"}) {
+		t.Fatalf("done once both are marked = %v, want s1", got)
 	}
 }
 
@@ -522,27 +528,27 @@ func keptImage(t *testing.T, f assignmentFixture, attemptID string) bool {
 	return held["p4"].ImageKey != ""
 }
 
-// TestMarkingByHandOrSwitchingToManualDropsTheImage: a drawing marked by hand,
-// and every drawing of an assignment switched to manual grading, keep no marking
-// image (Epo 2026-11-06).
-func TestMarkingByHandOrSwitchingToManualDropsTheImage(t *testing.T) {
-	f := newAssignmentFixture(t, "drawing-image-drops")
+// TestAnAssignmentDrawingKeepsItsPicture (Epo 2026-12-02): an assignment's
+// drawing keeps its picture with the attempt under manual marking, once marked
+// by hand, and through a switch to manual marking, as a paper keeps its files.
+func TestAnAssignmentDrawingKeepsItsPicture(t *testing.T) {
+	f := newAssignmentFixture(t, "drawing-image-kept")
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	_, run := drawingRun(t, f, f.viewer, MarkingAIApprove, now)
+	_, run := drawingRun(t, f, f.viewer, MarkingManual, now)
 	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, map[string]any{}, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if !keptImage(t, f, run.ID) {
-		t.Fatal("a waiting drawing lost its image")
+		t.Fatal("manual marking kept no picture")
 	}
 	if _, _, err := f.s.MarkAssignmentAnswer(ctx, f.user, run.ID, AssignmentMark{
 		QuestionID: "q4", Parts: []AssignmentPartMark{{PartID: "p4", Items: []float64{1, 1}}},
 	}, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if keptImage(t, f, run.ID) {
-		t.Fatal("a drawing marked by hand kept its image")
+	if !keptImage(t, f, run.ID) {
+		t.Fatal("a drawing marked by hand lost its picture")
 	}
 
 	switched, other := drawingRun(t, f, f.other, MarkingAI, now)
@@ -551,53 +557,99 @@ func TestMarkingByHandOrSwitchingToManualDropsTheImage(t *testing.T) {
 	if _, err := f.s.UpdateAssignment(ctx, f.user, switched.ID, form, now); err != nil {
 		t.Fatal(err)
 	}
-	if keptImage(t, f, other.ID) {
-		t.Fatal("switching to manual grading kept a marking image")
+	if !keptImage(t, f, other.ID) {
+		t.Fatal("switching to manual marking dropped the picture")
 	}
 }
 
-// TestADrawingWithoutAnImageNeedsHandMarking (Epo 2026-11-07, Q695): saved under
-// manual grading, a drawing has no marking image; switched to the AI, Mark with
-// AI leaves it out and the report names it as needing hand marking, while a
-// drawing saved with its image goes to the AI.
-func TestADrawingWithoutAnImageNeedsHandMarking(t *testing.T) {
-	f := newAssignmentFixture(t, "drawing-hand-marking")
+// TestAKeptPictureIsChargedToNoOneAndGoesWithItsAttempt (Epo 2026-12-02,
+// "picture: 420kb seems quite large, i guess not billed for now"): an
+// assignment drawing's picture outlives its AI marking and adds nothing to the
+// maker's bill, which takes the board once the assignment is billed (Epo
+// 2026-12-01); it goes with the attempt, its object queued for the reaper.
+func TestAKeptPictureIsChargedToNoOneAndGoesWithItsAttempt(t *testing.T) {
+	f := newAssignmentFixture(t, "drawing-picture-kept")
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	created, run := drawingRun(t, f, f.viewer, MarkingManual, now)
-	if keptImage(t, f, run.ID) {
-		t.Fatal("manual grading kept a marking image")
-	}
 	form := f.form(t, now.Add(time.Hour))
-	form.Marking = MarkingAI
-	if _, err := f.s.UpdateAssignment(ctx, f.user, created.ID, form, now); err != nil {
-		t.Fatal(err)
-	}
-	withImage := drawIn(t, f, created, f.other, now)
-	for _, member := range []struct{ user, attempt string }{{f.viewer, run.ID}, {f.other, withImage.ID}} {
-		if _, err := f.s.SubmitAssignmentAttempt(ctx, member.user, member.attempt, map[string]any{}, now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, answers, err := f.s.AnswersToMark(ctx, created.ID, "")
+	form.Questions, form.Marking = drawingFrozen(t), MarkingAI
+	created, err := f.s.makeAssignment(ctx, f.user, f.ws.ID, form, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(answers) != 1 || answers[0].AttemptID != withImage.ID || answers[0].DrawingPart != answers[0].PartID {
-		t.Fatalf("to mark = %+v, want the drawing with its image alone", answers)
+	member, maker := storageUsed(t, f, f.viewer), storageUsed(t, f, f.user)
+	run := drawIn(t, f, created, f.viewer, now)
+	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, map[string]any{}, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
 	}
-	report, err := f.s.GetAssignmentReport(ctx, f.user, created.ID, now.Add(2*time.Minute))
+	if _, err := f.s.SaveAIMarks(ctx, run.ID, []AIMark{{QuestionID: "q4", PartID: "p4", Items: []float64{1, 1}}}, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	held, err := f.s.AttemptDrawings(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	hand := map[string]bool{}
-	for _, row := range report.Answers {
-		if row.QuestionID == "q4" {
-			hand[row.AttemptID] = row.HandMarking
-		}
+	picture := held["p4"]
+	if picture.ImageKey == "" || picture.ImageBytes != 500 {
+		t.Fatalf("after AI marking the drawing = %+v, want its picture", picture)
 	}
-	if !hand[run.ID] || hand[withImage.ID] {
-		t.Fatalf("hand marking by attempt = %v", hand)
+	if storageUsed(t, f, f.viewer) != member || storageUsed(t, f, f.user) != maker {
+		t.Fatal("a kept picture was charged before the bill")
+	}
+	if _, err := f.s.SetAssignmentClosed(ctx, f.user, created.ID, true, now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if billedBytes(t, f, f.user) != 1000 || storageUsed(t, f, f.user) != maker+1000 || storageUsed(t, f, f.viewer) != member {
+		t.Fatalf("billed %d to the maker, whose meter moved %d; want the board alone, 1000",
+			billedBytes(t, f, f.user), storageUsed(t, f, f.user)-maker)
+	}
+	if err := f.s.DeleteAssignment(ctx, f.user, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	var queued bool
+	if err := f.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pending_blob_deletions WHERE object_path=$1)`,
+		picture.ImageKey).Scan(&queued); err != nil || !queued {
+		t.Fatalf("the picture's object queued = %v, err %v", queued, err)
+	}
+	if billedBytes(t, f, f.user) != 0 || storageUsed(t, f, f.user) > maker {
+		t.Fatalf("after the delete the maker's meter = %d, want at most %d", storageUsed(t, f, f.user), maker)
+	}
+}
+
+// TestRegradeMarksADrawingAgainOnItsPicture (Epo 2026-12-02): Regrade with AI
+// sends a marked drawing back to the AI on its kept picture; one its browser
+// sent no picture for keeps its mark, so there is nothing to regrade.
+func TestRegradeMarksADrawingAgainOnItsPicture(t *testing.T) {
+	f := newAssignmentFixture(t, "drawing-regrade")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	created, run := drawingRun(t, f, f.viewer, MarkingAIApprove, now)
+	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, map[string]any{}, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SaveAIMarks(ctx, run.ID, []AIMark{{QuestionID: "q4", PartID: "p4", Items: []float64{1, 0}}}, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.ApproveAIMarks(ctx, f.user, created.ID, "q4", now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	parts, err := f.s.RegradeQuestion(ctx, f.user, run.ID, "q4", now.Add(4*time.Minute))
+	if err != nil || !slices.Equal(parts, []string{"p4"}) {
+		t.Fatalf("regraded %v, err %v", parts, err)
+	}
+	_, answers, err := f.s.AnswersToMark(ctx, created.ID, run.ID)
+	if err != nil || len(answers) != 1 || answers[0].DrawingPart != "p4" {
+		t.Fatalf("to mark = %+v, err %v", answers, err)
+	}
+
+	if _, err := f.s.SaveAIMarks(ctx, run.ID, []AIMark{{QuestionID: "q4", PartID: "p4", Items: []float64{1, 1}}}, now.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE drawings SET image_key=NULL, image_type=NULL, image_bytes=0 WHERE attempt_id=$1`, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.RegradeQuestion(ctx, f.user, run.ID, "q4", now.Add(6*time.Minute)); !errors.Is(err, ErrNothingToRegrade) {
+		t.Fatalf("a drawing with no picture regraded: %v", err)
 	}
 }
 

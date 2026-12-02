@@ -320,7 +320,8 @@ func (a *api) getFileLinks(ctx context.Context, in *fileIDInput) (*fileLinksOutp
 	if err != nil {
 		return nil, hErr(err)
 	}
-	out := apimodel.FileLinks{URL: signed.URL, ExpiresAt: signed.ExpiresAt, SourceSHA256: source.SHA256}
+	out := apimodel.FileLinks{URL: signed.URL, ExpiresAt: signed.ExpiresAt, SourceSHA256: source.SHA256,
+		Name: source.Name, Kind: source.Kind, SizeBytes: source.SizeBytes, WorkspaceID: source.WorkspaceID}
 	// The payer's full storage explains view-only only to those who could
 	// edit; a viewer was never editing (like materials and source sessions).
 	if store.RoleCanEdit(role) {

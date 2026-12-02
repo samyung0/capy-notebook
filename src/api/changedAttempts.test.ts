@@ -9,7 +9,6 @@ const row = (attemptId: string, questionId: string, waiting: boolean) => ({
   attemptId,
   attemptNumber: 1,
   awarded: 0,
-  handMarking: false,
   marks: 2,
   questionId,
   userId: 'u1',

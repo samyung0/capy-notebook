@@ -22,6 +22,10 @@ workspaceId?: string;
  */
 location?: string;
 /**
+ * Keeps the files, notes, quizzes and flashcard sets filed in this topic
+ */
+topicId?: string;
+/**
  * Keeps rows whose shown name holds this text, any case
  * @maxLength 120
  */

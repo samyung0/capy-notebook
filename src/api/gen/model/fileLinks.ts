@@ -4,14 +4,20 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { FileKind } from './fileKind.ts';
 import type { StorageFullBy } from './storageFullBy.ts';
 
 export interface FileLinks {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   expiresAt: string;
+  kind?: FileKind;
+  name?: string;
   previewUrl?: string;
+  sizeBytes?: number;
   sourceSHA256?: string;
   storageFull?: StorageFullBy;
   url: string;
+  /** Absent for a file outside workspaces */
+  workspaceId?: string;
 }

@@ -216,10 +216,26 @@ async function request(
 }
 
 /**
- * The app's upload: a ticket whose turn comes (the gateway runs 32 uploads at
- * once and lines up the rest), then one request streaming the metadata and
- * the bytes through the gateway, which writes them to the bucket (the fake S3
- * locally).
+ * Where this host sends an upload's bytes: the presigned link itself (UAT's
+ * bucket), a served store's path on the API, or locally the fake S3's
+ * published port, since its in-network name does not resolve here; the fake
+ * checks no signature.
+ */
+function bucketUrl(link: string) {
+  const api = process.env.E2E_API_URL;
+  const url = api ? new URL(link, api) : new URL(link);
+  const port = process.env.STRESS_S3_PORT;
+  if (port) {
+    url.protocol = 'http:';
+    url.host = `127.0.0.1:${port}`;
+  }
+  return url;
+}
+
+/**
+ * The app's upload (src/api/directUpload.ts): a create with the metadata
+ * answers a presigned PUT, the bytes go straight to the bucket (the fake S3
+ * locally), and the complete makes the file.
  */
 async function uploadSource(
   call: Call,
@@ -238,16 +254,15 @@ async function uploadSource(
     ...fields,
   };
   const uploads = `/api/workspaces/${workspace}/sources/uploads`;
-  let turn = await call('POST', `${uploads}/tickets`, undefined, metadata);
-  while (Number(turn.position) > 0)
-    turn = await call(
-      'GET',
-      `/api/uploads/tickets/${String(turn.ticketId)}?position=${String(turn.position)}`
-    );
-  const form = new FormData();
-  form.append('metadata', JSON.stringify(metadata));
-  form.append('file', new Blob([bytes], { type: contentType }), name);
-  return call('POST', `${uploads}?ticket=${encodeURIComponent(String(turn.ticketId))}`, form);
+  const start = await call('POST', uploads, undefined, metadata);
+  const put = await fetch(bucketUrl(String(start.url)), {
+    body: bytes,
+    headers: start.headers as Record<string, string>,
+    method: 'PUT',
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!put.ok) throw new Error(`PUT ${name}: ${put.status} ${await put.text()}`);
+  return call('POST', `${uploads}/${String(start.uploadId)}/complete`);
 }
 
 /** Lines of plain text up to `bytes`, the same on every run. */
@@ -363,6 +378,8 @@ async function localTarget(): Promise<Target> {
   process.env.E2E_AUTH_SECRET ??= randomBytes(32).toString('hex');
   process.env.SHARE_LINK_SECRET ||= randomBytes(32).toString('hex');
   process.env.STRESS_FAKE_S3 = path.join(root, 'bench/collaboration/scripts/fake-s3.mjs');
+  // Where uploads PUT their bytes from this host (bucketUrl).
+  process.env.STRESS_S3_PORT ??= String(randomPort());
   // The fake S3's certificate, for the name docker-compose.stress.yml gives it.
   const tlsDir = mkdtempSync(path.join(tmpdir(), 'capy-stress-tls-'));
   const openssl = spawnSync(

@@ -160,9 +160,9 @@ const comment = {
   text: 'Margin note',
 };
 
-/** A 1 KiB store-only upload's ticket request, under the Free per-file cap
- * so only the lifecycle or storage gate can refuse it: the ticket runs the
- * upload's gates before it waits in the gateway's line. */
+/** A 1 KiB store-only upload's create, under the Free per-file cap so only
+ * the lifecycle or storage gate can refuse it: the create runs the upload's
+ * gates before it reserves anything. */
 const probe = () => ({
   batchId: randomUUID(),
   batchTotal: 1,
@@ -510,7 +510,7 @@ test('storage lifecycle: a lapsed Pro owner over the Free limit is frozen, resub
   expect(await fileCap(owner, ownerWs)).toBe(FREE_FILE);
   await refused(
     owner,
-    `/api/workspaces/${ownerWs}/sources/uploads/tickets`,
+    `/api/workspaces/${ownerWs}/sources/uploads`,
     'POST',
     probe(),
     'account_over_quota'
@@ -629,7 +629,7 @@ test('storage lifecycle: a lapsed Pro owner over the Free limit is frozen, resub
   // Storage growth fails the quota against the Free limit.
   const quota = await refused(
     owner,
-    `/api/workspaces/${ownerWs}/sources/uploads/tickets`,
+    `/api/workspaces/${ownerWs}/sources/uploads`,
     'POST',
     probe(),
     'storage_quota_exceeded'

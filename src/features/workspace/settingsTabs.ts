@@ -3,6 +3,7 @@ export const SETTINGS_TABS = [
   'general',
   'indexing',
   'statistics',
+  'agent-activity',
   'others',
   'danger',
 ] as const;

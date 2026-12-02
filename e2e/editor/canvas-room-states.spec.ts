@@ -465,8 +465,8 @@ async function pasteImage(page: Page, colour = '#2f7d56') {
   await pasteFile(page, colour);
 }
 
-/** Holds this page's image uploads back from now, as a slow line would,
- * until `releaseUploads`. */
+/** Holds this page's image uploads' creates back from now, as a slow
+ * connection would, until `releaseUploads`. */
 const holdUploads = (page: Page) =>
   page.evaluate(() => {
     const send = window.fetch;
@@ -557,9 +557,11 @@ const imageIds = (page: Page) =>
     () => (window as Shown).__board?.images().map(({ id }) => id) ?? null
   );
 
-// The upload itself (its ticket has a path of its own).
+// An upload's create, and the complete that stores its asset.
 const isUpload = (url: string) =>
   new URL(url).pathname.endsWith('/editor-assets/uploads');
+const isStored = (url: string) =>
+  /\/editor-assets\/uploads\/[^/]+\/complete$/.test(new URL(url).pathname);
 
 test("another person's image is theirs: this tab stores nothing for it and leaves it be", async ({
   page,
@@ -608,7 +610,7 @@ async function withSecondCanvas(page: Page) {
  * there, and comes back once it is stored: the first canvas holds only
  * `held`. */
 async function leaveWhileStoring(page: Page, held: string[]) {
-  const late = page.waitForResponse((response) => isUpload(response.url()));
+  const late = page.waitForResponse((response) => isStored(response.url()));
   await uploadHeld(page);
   await switchTo(page, 'Biology 101', 'Untitled canvas');
   await expect(page).toHaveURL(/c=cv_ws_bio_2/);
@@ -631,7 +633,7 @@ test('an image lands once it is stored, and one still being stored as its board 
 
   // Its block is not on the board while its file is stored, and is under the
   // stored id from the moment it is.
-  const stored = page.waitForResponse((response) => isUpload(response.url()));
+  const stored = page.waitForResponse((response) => isStored(response.url()));
   await pasteImage(page);
   await uploadHeld(page);
   expect(await imageIds(page)).toEqual([]);
@@ -664,7 +666,7 @@ test("an image pasted into a note's text is stored before it lands too, and land
   await page.keyboard.type('Cells divide');
   await holdUploads(page);
 
-  const stored = page.waitForResponse((response) => isUpload(response.url()));
+  const stored = page.waitForResponse((response) => isStored(response.url()));
   await pasteFile(page, '#2f7d56');
   await uploadHeld(page);
   expect(await imageIds(page)).toEqual([]);

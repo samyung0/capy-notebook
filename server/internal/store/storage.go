@@ -561,8 +561,8 @@ func (s *Store) AssertWorkspaceFileRoom(ctx context.Context, workspaceID string,
 
 // AssertSourceUploadRoom runs a source upload's reservation gates (the
 // uploader's editor access and storage, the workspace's file cap, a new topic's
-// place) and rolls back, so an upload's ticket refuses what its upload would be
-// refused before the browser waits in line. The reservation still gates.
+// place) and rolls back, so an upload's create refuses what its reservation
+// would before it waits for the upload class. The reservation still gates.
 func (s *Store) AssertSourceUploadRoom(ctx context.Context, workspaceID, userID, topicName string, size int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -676,6 +676,8 @@ func (s *Store) ReconcileStorage(
 // billed_to its submission took once the assignment was billed (Epo
 // 2026-12-01, migration 0202), else to no one, and a file staff deleted to no
 // one either (migration 0203); their uploads reserve nothing.
+// An assignment drawing's kept picture is charged to no one (Epo 2026-12-02,
+// migration 0207).
 const storageRecountSQL = `SELECT
 	COALESCE((SELECT sum(size_bytes) FROM files WHERE user_id=$1 AND submission_position IS NULL), 0)
 	+ COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1 AND trashed_at IS NULL), 0)
@@ -688,7 +690,7 @@ const storageRecountSQL = `SELECT
 		WHERE frozen_by=$1), 0)
 	+ COALESCE((SELECT sum(board_bytes + image_bytes + picture_bytes) FROM drawings
 		WHERE user_id=$1 AND NOT assignment), 0)
-	+ COALESCE((SELECT sum(board_bytes + image_bytes + picture_bytes) FROM drawings
+	+ COALESCE((SELECT sum(board_bytes + picture_bytes) FROM drawings
 		WHERE billed_to=$1), 0),
 	COALESCE((SELECT sum(COALESCE(reserved_size, declared_size)) FROM upload_sessions
 		WHERE user_id=$1 AND status='pending' AND expires_at > now()), 0)`
@@ -810,7 +812,7 @@ func (s *Store) storageBreakdown(ctx context.Context, userID string) (StorageBre
 		COALESCE((SELECT sum(size_bytes) FROM assets
 			WHERE purpose IN ('image','audio') AND on_canvas IS NOT TRUE), 0),
 		COALESCE((SELECT sum(board_bytes + image_bytes + picture_bytes) FROM drawings WHERE user_id=$1 AND NOT assignment), 0)
-		+ COALESCE((SELECT sum(board_bytes + image_bytes + picture_bytes) FROM drawings WHERE billed_to=$1), 0)
+		+ COALESCE((SELECT sum(board_bytes + picture_bytes) FROM drawings WHERE billed_to=$1), 0)
 		+ COALESCE((SELECT sum(size_bytes) FROM materials WHERE owner_user_id=$1 AND kind = 'canvas'), 0)
 		+ COALESCE((SELECT sum(size_bytes) FROM assets
 			WHERE purpose = 'board' OR on_canvas), 0)`, userID).

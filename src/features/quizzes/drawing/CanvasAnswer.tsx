@@ -165,7 +165,6 @@ export function CanvasAnswer({
               (answered ? answer : taking ? undefined : question) ?? undefined
             }
             store={upload ? (next) => upload.store(partId, next) : undefined}
-            withImage={upload?.withImage ?? true}
           />
         </Suspense>
       )}

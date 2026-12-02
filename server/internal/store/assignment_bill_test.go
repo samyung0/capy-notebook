@@ -7,13 +7,14 @@ import (
 	"time"
 )
 
-// billedBytes is what user pays for members' submitted work (migration 0202).
+// billedBytes is what user pays for members' submitted work (migration 0202):
+// a drawing's board and pictures, never its kept picture (migration 0207).
 func billedBytes(t *testing.T, f assignmentFixture, user string) int64 {
 	t.Helper()
 	var n int64
 	if err := f.s.pool.QueryRow(context.Background(), `SELECT
 		COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1), 0) +
-		COALESCE((SELECT sum(board_bytes + image_bytes + picture_bytes) FROM drawings WHERE billed_to=$1), 0)`,
+		COALESCE((SELECT sum(board_bytes + picture_bytes) FROM drawings WHERE billed_to=$1), 0)`,
 		user).Scan(&n); err != nil {
 		t.Fatal(err)
 	}

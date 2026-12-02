@@ -11,6 +11,7 @@ export const SETTINGS_TABS = [
   'study',
   'notifications',
   'llm',
+  'connected-apps',
   'danger',
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];

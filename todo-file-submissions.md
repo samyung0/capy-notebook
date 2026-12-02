@@ -375,7 +375,7 @@ the attempt, and supersede "attempt files, no ingest, no parse charge" above:
   read lands, 'read' after); `files.attempt_id` (ON DELETE CASCADE: the files
   go with the attempt and its assignment) and `files.attempt_position`; a check
   that a paper file has no workspace.
-- **Upload:** the source upload ticket and upload take `attemptId`: the
+- **Upload:** the source upload's create takes `attemptId`: the
   member's own running upload-mode attempt, before its deadline. Storage saves
   past the limit (an upload attempt could only start while not full, S6);
   the credit estimate check is skipped (credits never block a submission).

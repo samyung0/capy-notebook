@@ -14,38 +14,38 @@ func TestClassifySplitsEditorFromChat(t *testing.T) {
 		"/webhooks/stripe":                 classExempt,
 		"/api/workspaces/ws_1/chat/stream": classAI,
 		"/api/chat/stream":                 classAI,
-		"/api/conversations/c_1/messages/m_1/stream":        classDefault,
-		"/api/workspaces/ws_1/generate":                     classAI,
-		"/api/workspaces/ws_1/extractions":                  classAI,
-		"/api/extractions/run_1":                            classDefault,
-		"/api/quizzes/mat_1/check":                          classAI,
-		"/api/learning/history":                             classDefault,
-		"/api/review/check":                                 classAI,
-		"/api/bank/questions/q_1/check":                     classAI,
-		"/api/public/quizzes/mat_1.sig/grade":               classDefault,
-		"/api/workspaces/ws_1/ai/copilot":                   classEditor,
-		"/api/workspaces/ws_1/sources/uploads/tickets":      classDefault,
-		"/api/workspaces/ws_1/sources/uploads":              classDefault,
-		"/api/materials/m_1/editor-assets/uploads/tickets":  classDefault,
-		"/api/workspaces/ws_1/sources/batches/sb_1/removed": classUpload,
-		"/api/workspaces/ws_1/sources/import":               classImport,
-		"/api/workspaces/ws_1/sources/import-inspect":       classImport,
-		"/api/workspaces/ws_1/sources/import-content":       classImport,
-		"/api/workspaces/ws_1/sources/imports/job_1":        classDefault,
-		"/api/workspaces/ws_1/files/blank":                  classUpload,
-		"/api/files/blank":                                  classUpload,
-		"/api/integrations":                                 classIntegration,
-		"/api/integrations/google/picker-token":             classIntegration,
-		"/api/me":                                           classDefault,
-		"/api/workspaces":                                   classDefault,
-		"/api/edit-incidents":                               classIncident,
-		"/api/files/f_1/thumbnail":                          classThumbnail,
-		"/api/assignment-attempts/at_1/drawings/p1":         classUpload,
-		"/api/workspaces/ws_1/voice-transcriptions":         classVoice,
-		"/api/voice-transcriptions":                         classVoice,
-		"/api/workspaces/ws_1/review":                       classReview,
-		"/api/workspaces/ws_1/study/question-count":         classReview,
-		"/api/review/sessions/rs_1":                         classDefault,
+		"/api/conversations/c_1/messages/m_1/stream":         classDefault,
+		"/api/workspaces/ws_1/generate":                      classAI,
+		"/api/workspaces/ws_1/extractions":                   classAI,
+		"/api/extractions/run_1":                             classDefault,
+		"/api/quizzes/mat_1/check":                           classAI,
+		"/api/learning/history":                              classDefault,
+		"/api/review/check":                                  classAI,
+		"/api/bank/questions/q_1/check":                      classAI,
+		"/api/public/quizzes/mat_1.sig/grade":                classDefault,
+		"/api/workspaces/ws_1/ai/copilot":                    classEditor,
+		"/api/workspaces/ws_1/sources/uploads":               classDefault,
+		"/api/workspaces/ws_1/sources/uploads/up_1/complete": classDefault,
+		"/api/materials/m_1/editor-assets/uploads":           classDefault,
+		"/api/workspaces/ws_1/sources/batches/sb_1/removed":  classUpload,
+		"/api/workspaces/ws_1/sources/import":                classImport,
+		"/api/workspaces/ws_1/sources/import-inspect":        classImport,
+		"/api/workspaces/ws_1/sources/import-content":        classImport,
+		"/api/workspaces/ws_1/sources/imports/job_1":         classDefault,
+		"/api/workspaces/ws_1/files/blank":                   classUpload,
+		"/api/files/blank":                                   classUpload,
+		"/api/integrations":                                  classIntegration,
+		"/api/integrations/google/picker-token":              classIntegration,
+		"/api/me":                                            classDefault,
+		"/api/workspaces":                                    classDefault,
+		"/api/edit-incidents":                                classIncident,
+		"/api/files/f_1/thumbnail":                           classThumbnail,
+		"/api/assignment-attempts/at_1/drawings/p1":          classUpload,
+		"/api/workspaces/ws_1/voice-transcriptions":          classVoice,
+		"/api/voice-transcriptions":                          classVoice,
+		"/api/workspaces/ws_1/review":                        classReview,
+		"/api/workspaces/ws_1/study/question-count":          classReview,
+		"/api/review/sessions/rs_1":                          classDefault,
 	}
 	for path, want := range cases {
 		if got := classify(http.MethodGet, path); got != want {
@@ -104,5 +104,18 @@ func TestDefaultConfigRaisesAIAndAddsBurst(t *testing.T) {
 	}
 	if cfg.Review.Limit != 60 || cfg.Review.Window != time.Hour || cfg.Review.burst() != 10 {
 		t.Fatalf("review = %+v", cfg.Review)
+	}
+	// The mcp classes (todo-mcp.md §7, D11), on top of the general allowance.
+	for name, tc := range map[string]struct {
+		rule         Rule
+		limit, burst int
+	}{
+		"mcp read":  {cfg.MCPRead, 600, 60},
+		"mcp write": {cfg.MCPWrite, 300, 30},
+		"mcp heavy": {cfg.MCPHeavy, 60, 10},
+	} {
+		if tc.rule.Limit != tc.limit || tc.rule.Window != time.Hour || tc.rule.burst() != tc.burst {
+			t.Fatalf("%s = %+v", name, tc.rule)
+		}
 	}
 }

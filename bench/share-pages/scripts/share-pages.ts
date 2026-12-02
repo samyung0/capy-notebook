@@ -171,10 +171,9 @@ async function api(
       }
     ).Clerk.session.getToken()
   );
-  // A FormData body is a streamed upload; fetch sets its multipart type.
-  const json = body !== undefined && !(body instanceof FormData);
+  const json = body !== undefined;
   const response = await fetch(`${appUrl}${route}`, {
-    body: json ? JSON.stringify(body) : (body as FormData | undefined),
+    body: json ? JSON.stringify(body) : undefined,
     headers: {
       Authorization: `Bearer ${token}`,
       ...(json ? { 'Content-Type': 'application/json' } : {}),
@@ -220,9 +219,9 @@ async function provision(page: Page, run: string): Promise<Shared[]> {
     const bytes = await readFile(
       path.join(directory, '../../../e2e/fixtures/files/basic', upload.name)
     );
-    // Store only: nothing is parsed, embedded or sent to a model. A ticket
-    // whose turn comes (the gateway lines up uploads past 32 at once), then
-    // one request streams the metadata, then the bytes, through the gateway.
+    // Store only: nothing is parsed, embedded or sent to a model. The create
+    // answers a presigned PUT, the bytes go straight to the bucket, and the
+    // complete makes the file (src/api/directUpload.ts).
     const metadata = {
       batchId,
       batchTotal: UPLOADS.length,
@@ -233,25 +232,15 @@ async function provision(page: Page, run: string): Promise<Shared[]> {
       sizeBytes: bytes.length,
     };
     const uploads = `/api/workspaces/${workspace.id}/sources/uploads`;
-    let turn = await api(page, `${uploads}/tickets`, 'POST', metadata);
-    while (Number(turn.position) > 0)
-      turn = await api(
-        page,
-        `/api/uploads/tickets/${String(turn.ticketId)}?position=${String(turn.position)}`
-      );
-    const form = new FormData();
-    form.append('metadata', JSON.stringify(metadata));
-    form.append(
-      'file',
-      new Blob([bytes], { type: 'application/octet-stream' }),
-      upload.name
-    );
-    await api(
-      page,
-      `${uploads}?ticket=${encodeURIComponent(String(turn.ticketId))}`,
-      'POST',
-      form
-    );
+    const start = await api(page, uploads, 'POST', metadata);
+    const put = await fetch(String(start.url), {
+      body: bytes,
+      headers: start.headers as Record<string, string>,
+      method: 'PUT',
+    });
+    if (!put.ok)
+      throw new Error(`PUT ${upload.name}: ${put.status} ${await put.text()}`);
+    await api(page, `${uploads}/${String(start.uploadId)}/complete`, 'POST');
   }
   const sharedWorkspace = await api(
     page,

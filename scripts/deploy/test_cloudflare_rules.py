@@ -265,6 +265,8 @@ class RulesFileTest(unittest.TestCase):
             "uat",
             "collab",
             "uat-collab",
+            "mcp",
+            "mcp-uat",
         ):
             self.assertIn(f'"{host}.capynotebook.com"', block["expression"])
         for path in ("/api/internal/", "/internal/"):

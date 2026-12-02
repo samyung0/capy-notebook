@@ -1498,9 +1498,10 @@ drawing; see [question-bank.md](question-bank.md#canvas-parts)). Results and
 Grading show that drawing under each such part (`OpenPart`, `ReviewedDrawing`
 through `partAnswer`), "Drawing deleted" under each once its payer deletes it.
 Its storage is charged once
-([backend-storage-quota.md](backend-storage-quota.md#drawing-answers)); its
-marking image stays until no part it answers waits on the AI, and Files ›
-Canvas lists it once every shared canvas part of its question is marked.
+([backend-storage-quota.md](backend-storage-quota.md#drawing-answers)); an
+assignment's keeps its picture with the attempt (Epo 2026-12-02), a practice
+check's until no part it answers waits on the AI, and Files › Canvas lists a
+practice one once every shared canvas part of its question is marked.
 Its parts go to the AI in one marking call (Epo 2026-11-24, `markingOrder`,
 `packBatches`, `splitWorking`), unless there are more than a call holds.
 
@@ -2101,8 +2102,9 @@ grades the answer again on the assignment's latest copy of the question
 (Republish's; the attempt's own copy without its marks if Republish dropped
 it). Closed parts are scored again at once. Each answered written, drawn or
 paper part goes back to waiting with its marks, AI marks and reason cleared;
-the staff comment stays. A drawing whose marking image went with an earlier
-AI mark has nothing to read and keeps its mark. The gateway holds those parts
+the staff comment stays. A drawing is marked again on the picture kept with
+the attempt (Epo 2026-12-02); one with no picture has nothing to read and
+keeps its mark. The gateway holds those parts
 and marks only them in the background on the caller's credits, a paper's on
 its pages through `/paper`. Under Approve the AI's mark then waits for
 approval; under AI it is the mark. It is refused with 409 when nothing is
