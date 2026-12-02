@@ -618,8 +618,8 @@ export function ApproveTab({
 
 /** An answer's state on its row: grading now, the AI's grade to approve in
  * Overview's purple (the question already says AI marked; Epo 2026-11-19),
- * Not graded (whatever stopped the AI) or Grade by hand, else its grade,
- * plain once approved. */
+ * Not graded (whatever stopped the AI), else its grade, plain once
+ * approved. */
 function AnswerState({ row }: { row: AssignmentAnswerRow }) {
   if (row.marking) return <MarkingNow />;
   if (row.waiting && row.aiMarked)

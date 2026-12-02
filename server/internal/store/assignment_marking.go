@@ -396,9 +396,8 @@ var ErrRegradeManual = errors.New("this assignment is graded by hand")
 // question (the attempt's own when republishing removed it) on the member's
 // answers, closed parts by rule and each answered written, drawn or paper part
 // waiting for the AI, as a submit leaves them: a drawing is marked again on
-// the picture kept with the attempt (Epo 2026-12-02), and one with none (its
-// browser sent none) keeps its mark, since the AI has nothing to read. The
-// staff comment stays. It returns the parts the AI marks next, and refuses a question with
+// the picture kept with the attempt (Epo 2026-12-02). The staff comment
+// stays. It returns the parts the AI marks next, and refuses a question with
 // none.
 func (s *Store) RegradeQuestion(ctx context.Context, actorID, attemptID, questionID string, now time.Time) ([]string, error) {
 	first, err := s.readAttempt(ctx, attemptID)
