@@ -23,6 +23,10 @@ pub const CONTRIBUTORS_ROOT: &str = "__capy_pending_contributors";
 pub enum UpdateError {
     #[error("malformed yjs update: {0}")]
     Decode(String),
+    /// A type nested more than this deep below its root ([MAX_DEPTH],
+    /// [nesting]): a note refuses it as its own depth limit.
+    #[error("malformed yjs update: a type nested more than {0} deep")]
+    Nested(u32),
     /// Placing the update would cost yrs more than [MAX_WORK] steps.
     #[error("update would take yrs more than {MAX_WORK} steps to place")]
     Costly,
@@ -47,7 +51,8 @@ pub mod steps {
     /// whose step went missing then fails it (REVIEW3 N1).
     #[derive(Clone, Copy, Debug)]
     pub enum Walk {
-        /// `inspect`'s pass over the update's structs.
+        /// `inspect`'s passes over the update's structs ([crate::within_clocks]
+        /// and its order check).
         Structs,
         /// [crate::applies_inline]'s count of the update's structs.
         Inline,
@@ -117,6 +122,17 @@ pub mod steps {
 /// The most structs, and delete ranges, of a small edit.
 pub const SMALL_EDIT: usize = 16;
 
+/// The deepest any room nests a type (a root's own content is 1), refused
+/// past that before anything recurses through nested types ([nesting]). yrs
+/// and the room's own reads walk nested types by recursion in places (Undo's
+/// restore of a parent, a value's JSON); a crafted chain of thousands
+/// overflowed a worker's 2 MiB stack, which aborts the process. A resource
+/// bound like the size caps, no rule on content. Editors' deepest, measured
+/// 2026-12-02 (`bench/collaboration/scripts/admission-latency capacity`): a
+/// note 17 (Plate's own limit 16, under its root), a quiz room 7, a board 5,
+/// a flashcard set 2, a seeded DOCX, XLSX or PPTX file 2.
+pub const MAX_DEPTH: u32 = 64;
+
 /// The largest single update any room takes, from a socket, a draft send or
 /// an agent or content-API write (Epo 2026-10-18): the byte burst of a
 /// user's allowance. Clients send in pieces of at most 2 MiB; a 5 MiB Pro
@@ -154,9 +170,15 @@ fn item_end(item: &Item) -> u32 {
     item.id().clock.saturating_add(item.len())
 }
 
-/// Refuses a struct or a deleted range of `update` ending past [MAX_CLOCK].
+/// Refuses a struct or a deleted range of `update` ending past [MAX_CLOCK],
+/// and a client's deleted ranges out of clock order or overlapping. Every
+/// honest writer sends them ascending and disjoint (Yjs sorts and merges a
+/// delete set before it writes one, yrs keeps its sets so); yrs's decoder
+/// keeps them as written, and its lookups search them as sorted: an
+/// unsorted set would read as deleting less than yrs then deletes.
 pub fn within_clocks(update: &Update) -> Result<(), UpdateError> {
     for block in update.blocks() {
+        steps::step(steps::Walk::Structs);
         let (client, clock, len) = span(&block);
         if clock.checked_add(len).is_none_or(|end| end > MAX_CLOCK) {
             return Err(UpdateError::Decode(format!(
@@ -165,15 +187,21 @@ pub fn within_clocks(update: &Update) -> Result<(), UpdateError> {
         }
     }
     for (client, ranges) in update.delete_set().iter() {
-        // A range whose end yrs's decoder wrapped ends before its start.
-        if let Some(range) = ranges
-            .iter()
-            .find(|range| range.end < range.start || range.end > MAX_CLOCK)
-        {
-            return Err(UpdateError::Decode(format!(
-                "a deletion from {} of client {client} ends past clock {MAX_CLOCK}",
-                range.start
-            )));
+        let mut end = 0;
+        for range in ranges.iter() {
+            // A range whose end yrs's decoder wrapped ends before its start.
+            if range.end < range.start || range.end > MAX_CLOCK {
+                return Err(UpdateError::Decode(format!(
+                    "a deletion from {} of client {client} ends past clock {MAX_CLOCK}",
+                    range.start
+                )));
+            }
+            if range.start < end {
+                return Err(UpdateError::Decode(format!(
+                    "the deletions of client {client} overlap or go back in clock order"
+                )));
+            }
+            end = range.end;
         }
     }
     Ok(())
@@ -281,9 +309,10 @@ pub const INLINE_BYTES: usize = 64 * 1024;
 
 /// Whether a server may admit and apply `incoming` inline on its async
 /// workers: at most [INLINE_BYTES], at most [SMALL_EDIT] structs counting
-/// the ones the room holds (a step each it looks at), and a small edit, so
-/// no trial on a copy. Anything else goes to the blocking pool while the room
-/// waits.
+/// the ones the room holds (a step each it looks at), a small edit, so no
+/// trial on a copy, and no held type with content deleted
+/// ([deletes_held_content]). Anything else goes to the blocking pool while
+/// the room waits.
 pub fn applies_inline<T: ReadTxn>(txn: &T, incoming: &Incoming, bytes: usize) -> bool {
     if bytes > INLINE_BYTES {
         return false;
@@ -296,8 +325,47 @@ pub fn applies_inline<T: ReadTxn>(txn: &T, incoming: &Incoming, bytes: usize) ->
             return false;
         }
     }
+    let state = txn.state_vector();
     // The few structs of an inline edit walk few holders: none counted.
-    tried(txn, &txn.state_vector(), incoming, None).is_ok_and(|tried| tried.budget.is_none())
+    tried(txn, &state, incoming, None).is_ok_and(|tried| tried.budget.is_none())
+        && !deletes_held_content(txn, &state, incoming)
+}
+
+/// Whether `incoming` deletes a held type that holds content, by a deleted
+/// range or by writing its map key again: yrs deletes all of that content
+/// with it, however much the update names. An editor deleting a block, a
+/// slide or a cell's map does so; a crafted update deletes a type holding a
+/// whole document in a few bytes. Each room block a range covers is a step;
+/// past [MAX_WORK] of them the answer is yes, as [few_new_deletions] stops.
+fn deletes_held_content<T: ReadTxn>(txn: &T, state: &StateVector, incoming: &Incoming) -> bool {
+    let holds_content = |item: yrs::block::ItemPtr| match item.content() {
+        ItemContent::Type(branch) if !item.is_deleted() => {
+            let branch = yrs::branch::BranchPtr::from(&**branch);
+            branch.start().is_some() || branch.map_items().next().is_some()
+        }
+        _ => false,
+    };
+    let store = txn.store();
+    let mut walked = 0u64;
+    for (client, ranges) in incoming.delete_ranges() {
+        let held = state.get(client);
+        for &(from, to) in ranges {
+            if from >= held {
+                continue;
+            }
+            for (_, item) in store.blocks_in(client, from..to.min(held)) {
+                steps::step(steps::Walk::Deletions);
+                walked += 1;
+                if walked > MAX_WORK || item.is_some_and(holds_content) {
+                    return true;
+                }
+            }
+        }
+    }
+    incoming.items().any(|item| {
+        item_end(item) > state.get(&item.id().client)
+            && replaced(txn, state, item).is_some_and(holds_content)
+    })
 }
 
 /// Whether at most [SMALL_EDIT] of the update's delete ranges delete
@@ -693,14 +761,11 @@ fn placing<T: ReadTxn>(
 
 /// The hops of [inspect]'s walks from each new struct's place up to its
 /// root, for a bounded room's budget, refusing a type the update would nest
-/// more than `limit` deep (a root's own content is 1 deep). yrs deletes and
-/// collects nested types by recursion: a chain of 8,000 nested maps and the
-/// deletion of its top overflowed a worker's 2 MiB stack, which aborts the
-/// process. With every admitted type within the limit, no held chain is
-/// longer, so the walk from a held item is at most `limit` holders.
+/// more than `limit` deep (a root's own content is 1 deep; [MAX_DEPTH]).
+/// With every admitted type within the limit, no held chain is longer, so
+/// the walk from a held item is at most `limit` holders.
 ///
-/// Read before the trial, which would recurse already. Iterative: an update
-/// may chain its own structs to any length.
+/// Iterative: an update may chain its own structs to any length.
 fn nesting<T: ReadTxn>(
     txn: &T,
     state: &StateVector,
@@ -709,7 +774,7 @@ fn nesting<T: ReadTxn>(
 ) -> Result<u64, UpdateError> {
     let store = txn.store();
     let held = |id: &ID| id.clock < state.get(&id.client);
-    let too_deep = || UpdateError::Decode(format!("a type nested more than {limit} deep"));
+    let too_deep = || UpdateError::Nested(limit);
     // The depth of the content of each held type, by its item: asked once.
     let mut holders: HashMap<ID, u32> = HashMap::new();
     // How deep a held item sits (none: the room collected its place).
@@ -963,14 +1028,6 @@ pub struct Inspection {
     pub unnamed: bool,
 }
 
-/// What a bounded room ([inspect_bounded]) holds an update to beyond its
-/// work.
-#[derive(Clone, Copy)]
-pub struct Bounds {
-    /// The deepest a type may nest: a root's own content is 1.
-    pub depth: u32,
-}
-
 enum Found {
     At(Container),
     /// A reference the room garbage-collected: Yjs drops the struct.
@@ -1145,35 +1202,34 @@ pub fn inspect_update<T: ReadTxn>(txn: &T, update: &Update) -> Result<Inspection
 /// second time and free the first while the sequence still links it. These
 /// are shapes no real editor writes.
 ///
-/// A struct or a deleted range past [MAX_CLOCK] is refused.
+/// A struct or a deleted range past [MAX_CLOCK] is refused, and so is a
+/// type nested deeper than [MAX_DEPTH], before anything recurses ([nesting]).
 ///
 /// Past a small edit ([small_edit]), an update the room can place is applied
 /// to a copy of the room first ([trial]): refused if yrs counts more than
 /// [MAX_WORK] steps placing it, or if its structs wait on each other.
 pub fn inspect<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Inspection, UpdateError> {
-    inspected(txn, incoming, None)
+    inspected(txn, incoming, false)
 }
 
 /// [inspect] for a room that bounds what one update may cost it (a canvas's
-/// board, which has no rule of its own on what its content is). A type
-/// nested deeper than `bounds.depth` is refused before anything recurses
-/// ([nesting]). The update's work is held to one budget ([SPLIT_COPY]): what
-/// yrs's steps miss, the content it copies and walks at every split, the
-/// ids it deletes unnamed ([placing]) and this inspection's own walks to the
-/// roots, come off [MAX_WORK] before the trial, which shares the rest. Past
-/// it the update is refused.
+/// board, which has no rule of its own on what its content is). The
+/// update's work is held to one budget ([SPLIT_COPY]): what yrs's steps
+/// miss, the content it copies and walks at every split, the ids it deletes
+/// unnamed ([placing]) and this inspection's own walks to the roots, come
+/// off [MAX_WORK] before the trial, which shares the rest. Past it the update
+/// is refused.
 pub fn inspect_bounded<T: ReadTxn>(
     txn: &T,
     incoming: &Incoming,
-    bounds: Bounds,
 ) -> Result<Inspection, UpdateError> {
-    inspected(txn, incoming, Some(bounds))
+    inspected(txn, incoming, true)
 }
 
 fn inspected<T: ReadTxn>(
     txn: &T,
     incoming: &Incoming,
-    bounds: Option<Bounds>,
+    bounded: bool,
 ) -> Result<Inspection, UpdateError> {
     // First, so no sum below of a clock and a length of the update wraps.
     within_clocks(incoming.update())?;
@@ -1209,6 +1265,10 @@ fn inspected<T: ReadTxn>(
     }
     let update = incoming.update();
     let state = txn.state_vector();
+    // Before the trial, the apply and what reads the room after it walk
+    // nested types (some by recursion), and before the walks below to the
+    // roots.
+    let hops = nesting(txn, &state, incoming, MAX_DEPTH)?;
     let held = |client: &ClientID| state.get(client);
     let store = txn.store();
     let incoming_at = |id: &ID| incoming.item_at(id);
@@ -1358,12 +1418,7 @@ fn inspected<T: ReadTxn>(
     let mut trial = if unheld {
         None
     } else {
-        // The depths before the trial, which recurses through nested types.
-        let hops = match bounds {
-            Some(bounds) => Some(nesting(txn, &state, incoming, bounds.depth)?),
-            None => None,
-        };
-        let tried = tried(txn, &state, incoming, hops)?;
+        let tried = tried(txn, &state, incoming, bounded.then_some(hops))?;
         unnamed = tried.unnamed;
         match tried.budget {
             Some(budget) => Some(trial(txn, incoming, budget)?),

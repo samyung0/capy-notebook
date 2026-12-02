@@ -3037,7 +3037,9 @@ last measure (`MEASURE_GROWTH`, the allowance's byte burst: a large action's
 pieces over existing cells near the cap are measured, not refused; at most one
 measure per 4 s per writer); an update past the estimate otherwise is refused
 by it alone, with the update's apply to the measured copy limited to
-`ydoc::MAX_WORK` steps (Epo 2026-10-19); an update over the cap gets an
+`ydoc::MAX_WORK` steps (Epo 2026-10-19), and taken only after the update's
+inspection (its clocks, delete ranges, depth and roots), so nothing applies
+an update the inspection would refuse; an update over the cap gets an
 unrecoverable
 `source-checkpoint-failed` message, so the client resets to the last saved
 version instead of reconnecting and resending. The exact limit at save still

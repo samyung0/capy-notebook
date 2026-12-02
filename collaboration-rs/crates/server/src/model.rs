@@ -30,14 +30,12 @@ const SPLIT_HEADER: u64 = 36;
 /// for it (the value its map key held, or the struct itself under a deleted
 /// parent): a deleted range under a client the delete set may not name yet.
 const REPLACED: u64 = 25;
-/// The deepest a board nests a type below its root (`ydoc::Bounds`), so
-/// yrs's recursion through nested types stays shallow: a chain of 8,000
-/// maps and the deletion of its top overflowed a worker's 2 MiB stack. A
-/// resource bound like the size cap, no rule on what the content is. The
-/// editor's deepest today is 5 (blocks, the surface block, its elements'
-/// holder and map, an element, the element's own text or map), measured on
-/// the first state (3) and a saved board with a plane card (5).
-pub(crate) const BOARD_DEPTH: u32 = 64;
+/// The deepest a board nests a type below its root: every room's
+/// ([ydoc::MAX_DEPTH]), which the board's depth index reads before the
+/// trial. The editor's deepest today is 5 (blocks, the surface block, its
+/// elements' holder and map, an element, the element's own text or map),
+/// measured on the first state (3) and a saved board with a plane card (5).
+pub(crate) const BOARD_DEPTH: u32 = ydoc::MAX_DEPTH;
 
 // A joiner takes a board's whole state in one sync message.
 const _: () = assert!(CANVAS_BOARD_MAX <= crate::room::NOTE_MAX_SYNC_BYTES);
@@ -459,8 +457,7 @@ fn admit_board(
     let cap = CANVAS_BOARD_MAX as u64;
     let txn = doc.transact();
     let incoming = ydoc::Incoming::new(update);
-    let bounds = ydoc::Bounds { depth: BOARD_DEPTH };
-    let inspection = match ydoc::inspect_bounded(&txn, &incoming, bounds) {
+    let inspection = match ydoc::inspect_bounded(&txn, &incoming) {
         Ok(inspection) => inspection,
         Err(error) => return (Admitted::Refused(error.to_string()), None),
     };
@@ -1472,7 +1469,7 @@ mod tests {
     }
 
     /// Security regression (board review 2, finding 1): a board has no rule
-    /// on what its content is, and yrs deletes and collects nested types by
+    /// on what its content is, and yrs deleted and collected nested types by
     /// recursion, which overflowed a worker's stack at 8,000 levels. A board
     /// takes a type [super::BOARD_DEPTH] deep below its root (the editor's
     /// deepest is 5), what such a type holds, and no type deeper.

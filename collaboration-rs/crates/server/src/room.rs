@@ -1138,6 +1138,21 @@ pub struct Room {
     openings: u64,
 }
 
+/// A writer's update as both admission paths read it ([Room::screen],
+/// [Room::read_board]): decoded, then its structs and deleted ranges checked
+/// in clock order (`ydoc::within_clocks`) before anything reads it. The
+/// checks after add a struct's clock and length, and the marker check looks
+/// a deleted range up as sorted: a set written out of order read as
+/// deleting no marker (admission audit 2026-12-01).
+fn decoded(bytes: &[u8]) -> Result<yrs::Update, Outcome> {
+    let Ok(update) = ydoc::decode(bytes) else {
+        return Err(Outcome::refused(Class::Malformed, "malformed update"));
+    };
+    ydoc::within_clocks(&update)
+        .map_err(|error| Outcome::refused(Class::Malformed, error.to_string()))?;
+    Ok(update)
+}
+
 /// Spawns a room task; its handle goes into the registry. `actor` is the
 /// first joiner (a source room loads its session as that user).
 pub fn spawn(app: &Shared, name: &RoomName, id: u64, actor: &str) -> RoomHandle {
@@ -4686,9 +4701,7 @@ impl Room {
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let Ok(update) = ydoc::decode(bytes) else {
-            return Err(Outcome::refused(Class::Malformed, "malformed update"));
-        };
+        let update = decoded(bytes)?;
         let State::Board(board) = &self.state else {
             return Err(Outcome::refused(Class::Unavailable, "not a board room"));
         };
@@ -4908,9 +4921,7 @@ impl Room {
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let Ok(update) = ydoc::decode(bytes) else {
-            return Err(Outcome::refused(Class::Malformed, "malformed update"));
-        };
+        let update = decoded(bytes)?;
         // A board's update goes through [Room::admit_board_update].
         let Some(doc) = self.document() else {
             return Err(Outcome::refused(Class::Unavailable, "not a document room"));
@@ -8343,6 +8354,87 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// Security regression (admission audit 2026-12-01): an update deleting
+    /// the live contributor marker in a delete set written out of order (its
+    /// range before that of a marker the room cleared) passes the marker
+    /// check, which looks ranges up as sorted. Both admission paths take a
+    /// writer's update from [super::decoded], which refuses it as malformed
+    /// first, for a note's document and a board's marker document alike, and
+    /// the marker stays. Fails if that refusal goes. (A room itself needs
+    /// Redis to build, so the paths are not run here; they reach an update
+    /// only through `decoded`.)
+    #[test]
+    fn a_delete_set_out_of_order_is_refused_before_the_marker_check() {
+        let writer = |user: &str| crate::auth::Context {
+            access: crate::auth::Access::Write,
+            expires_at: i64::MAX,
+            token_id: "t".into(),
+            user_id: user.into(),
+            client_id: None,
+            worker_client_id: None,
+            viewer: false,
+            parent: None,
+            identity: Default::default(),
+        };
+        let note = Doc::with_options(ydoc::doc_options(11));
+        note.get_or_insert_text("content")
+            .insert(&mut note.transact_mut(), 0, "hi");
+        let canvas = Doc::with_options(ydoc::doc_options(12));
+        canvas
+            .get_or_insert_map("blocks")
+            .insert(&mut canvas.transact_mut(), "b", "x");
+        let indexes = crate::board::Indexes::of_doc(&canvas.transact());
+        let board = crate::board::Board::new(whole(&canvas), indexes, ClientID::new(13));
+        for (room, state) in [
+            ("note", super::State::Doc(note)),
+            ("board", super::State::Board(Box::new(board))),
+        ] {
+            let doc = state.markers();
+            let mut markers = markers::Markers::new("inst");
+            let clock = |doc: &Doc| {
+                let key = markers::contributors_in(&doc.transact()).unwrap()[0]
+                    .key
+                    .clone();
+                let map = doc.get_or_insert_map(ydoc::CONTRIBUTORS_ROOT);
+                let branch: &yrs::branch::Branch = map.as_ref();
+                branch.entry_item(&key).unwrap().id().clock
+            };
+            markers.write(doc, &writer("u1"));
+            let cleared = clock(doc);
+            let committed = markers.claim(doc).unwrap();
+            markers.clear(doc, &committed).unwrap();
+            markers.write(doc, &writer("u2"));
+            let live = clock(doc);
+            let mut bytes = vec![0u8, 1];
+            bytes.write_var(doc.client_id().get());
+            bytes.write_var(2u32);
+            for clock in [live, cleared] {
+                bytes.write_var(clock);
+                bytes.write_var(1u32);
+            }
+            let update = ydoc::decode(&bytes).unwrap();
+            assert!(
+                markers::check(&doc.transact(), &update, doc.client_id()).is_ok(),
+                "{room}: the marker check alone takes it"
+            );
+            assert!(
+                matches!(
+                    super::decoded(&bytes),
+                    Err(super::Outcome::Refused {
+                        class: crate::drafts::Class::Malformed,
+                        ..
+                    })
+                ),
+                "{room}"
+            );
+            assert_eq!(
+                markers::contributors_in(&doc.transact()).unwrap().len(),
+                1,
+                "{room}"
+            );
         }
     }
 }

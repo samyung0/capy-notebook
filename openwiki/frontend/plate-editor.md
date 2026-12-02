@@ -4099,6 +4099,30 @@ is refused at admit, before it can cost the room time or memory
 - structs of one client that overlap or go back in clock order (two sections
   for one client): fork yrs places an overlapping struct a second time and
   frees the first while the sequence still links it, a crash the fuzz found;
+- a client's deleted ranges out of clock order or overlapping
+  (`ydoc::within_clocks`, every room, before the marker check and anything
+  else reads them; admission audit 2026-12-01). Every honest writer sends
+  them ascending and apart: Yjs sorts and merges a transaction's delete set
+  before writing it (`sortAndMergeDeleteSet`) and builds a state's from its
+  structs in clock order, `Y.mergeUpdates` sorts the merged set, the client's
+  `splitUpdate` keeps each piece's ranges in the order Yjs wrote, and fork yrs
+  writes a transaction's set sorted (it appends deleted ids and sorts them
+  once, where upstream inserted each in place, quadratic for ids out of
+  order). yrs's decoder keeps ranges as written and its lookups search them
+  as sorted, so an unsorted set read as deleting a marker as none;
+- a type nested more than 64 deep below its root (`ydoc::MAX_DEPTH`, read by
+  `nesting` before the trial, the measure or the apply recurses through
+  nested types; every room since the admission audit, a canvas's board
+  before). yrs restores a parent in Undo and reads a value's JSON by
+  recursion, and a crafted chain of 8,000 maps overflowed a worker's 2 MiB
+  stack, which aborts the process (the fork now deletes and collects nested
+  content from an explicit stack). Editors' deepest, measured 2026-12-02
+  (`admission-latency capacity`): a note at Plate's own limit 17, a quiz
+  room 7 (the TS parity corpus), a board 5, a flashcard set 2, every seeded
+  DOCX, XLSX and PPTX fixture 2. A note refuses it as its own depth limit
+  (`document_depth_exceeded` with the room's metrics, so the editor shows
+  the depth message as before; the update is never applied), other rooms
+  as malformed;
 - structs of the update that wait on each other (a cycle across clients): they
   would stay pending in the room. A struct referring to a unit neither the room
   nor the update holds is a missing dependency, not a cycle: the update is
@@ -4113,7 +4137,11 @@ is refused at admit, before it can cost the room time or memory
   or merge moves in a client's list, and one plus one per 64 blocks the struct
   picker scans on its stack (each about 85 ns of work in release); past the
   budget yrs stops before the next struct and the copy is dropped. The copy
-  then serves the exact limit check. A small edit applies directly: one
+  then serves the exact limit check. A small edit applies directly (on the
+  server's async workers when it is at most 64 KiB and 16 structs and deletes
+  no held type that holds content, `ydoc::applies_inline`: a seven-byte
+  deletion of a held list of 100,000 values held a worker for the whole
+  cascade, admission audit 2026-12-01; on the blocking pool otherwise): one
   client, at most 16 structs and 16 delete ranges counting only what the room
   lacks (structs it does not hold, ranges it does not hold deleted; Epo,
   2026-10-08), so a reconnect's catch-up, which repeats the document's whole
@@ -6792,10 +6820,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
         build: two 11-byte GC structs wrapped a client's clock in a release build and
         left a stored document that no longer loaded; note, flashcard and source
         rooms took the same input and refuse it now);
-      - nests no type more than 64 deep below the root (`BOARD_DEPTH`; the editor's
-        deepest is 5). yrs deletes nested types by recursion, and a chain of 8,000
-        maps with one deletion of its top overflowed a worker's 2 MiB stack, which
-        aborts the process;
+      - nests no type more than 64 deep below the root (`BOARD_DEPTH`, every
+        room's `ydoc::MAX_DEPTH`; the editor's deepest is 5). yrs deleted nested
+        types by recursion, and a chain of 8,000 maps with one deletion of its top
+        overflowed a worker's 2 MiB stack, which aborts the process;
       - stays within one work budget of `ydoc::MAX_WORK` (1,000,000) steps that
         counts what yrs's own count misses: the content copied and walked at every
         split of an item, conflict scans, the walk from each new struct to its root

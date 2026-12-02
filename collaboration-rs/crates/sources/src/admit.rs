@@ -120,15 +120,11 @@ pub fn admit_update(
             return Admission::Refuse(Refusal::Malformed(format!("malformed yjs update: {error}")));
         }
     };
-    // Before the measure applies it to a copy.
     if let Err(error) = ydoc::within_clocks(&decoded) {
         return Admission::Refuse(Refusal::Malformed(error.to_string()));
     }
-    match fits_room(doc, update, estimate, crate::admission_cap(cap)) {
-        Ok(true) => {}
-        Ok(false) => return Admission::Refuse(Refusal::StateBytes),
-        Err(error) => return Admission::Refuse(Refusal::Malformed(error)),
-    }
+    // The inspection before the measure, which applies the update to a copy:
+    // nothing applies an update nested past `ydoc::MAX_DEPTH`.
     let txn = doc.transact();
     let office = match format {
         SourceFormat::Docx => Some(Format::Docx),
@@ -147,9 +143,12 @@ pub fn admit_update(
         },
     };
     if unheld {
-        Admission::Unheld
-    } else {
-        Admission::Accept
+        return Admission::Unheld;
+    }
+    match fits_room(doc, update, estimate, crate::admission_cap(cap)) {
+        Ok(true) => Admission::Accept,
+        Ok(false) => Admission::Refuse(Refusal::StateBytes),
+        Err(error) => Admission::Refuse(Refusal::Malformed(error)),
     }
 }
 
@@ -524,6 +523,42 @@ mod tests {
             )
         });
         assert_eq!(verdicts, [true, true]);
+    }
+
+    /// Admission audit 2026-12-01: past its estimate a source room measured
+    /// an update by applying it to a copy before inspecting it, so a chain
+    /// nested past `ydoc::MAX_DEPTH` reached yrs first. It is refused by the
+    /// inspection now, the measure never taken. Fails if the measure comes
+    /// first (the refusal then reads as the room's size).
+    #[test]
+    fn a_source_room_inspects_an_update_before_measuring_it() {
+        let room = Doc::with_client_id(1);
+        room.get_or_insert_map("stories");
+        let client = Doc::with_client_id(2);
+        apply(&client, &encode(&room, &StateVector::default()));
+        let stories = client.get_or_insert_map("stories");
+        let chain = delta(&client, || {
+            let mut txn = client.transact_mut();
+            let mut current: yrs::MapRef = stories.insert(&mut txn, "d", MapPrelim::default());
+            for _ in 0..ydoc::MAX_DEPTH {
+                current = current.insert(&mut txn, "k", MapPrelim::default());
+            }
+        });
+        let cap = MAX_SOURCE_STATE_BYTES as u64;
+        let mut estimate = Estimate::new(cap);
+        let admitted = admit_update(
+            &room,
+            SourceFormat::Docx,
+            &chain,
+            &mut estimate,
+            cap,
+            IMAGE_CAP,
+        );
+        assert!(
+            matches!(&admitted, Admission::Refuse(Refusal::OfficeUpdate(why)) if why.contains("nested")),
+            "{admitted:?}"
+        );
+        assert_eq!(estimate.measured, cap);
     }
 
     // officeRoots.test.ts: an update the room cannot integrate in order is unheld.
