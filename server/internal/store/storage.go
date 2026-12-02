@@ -674,10 +674,11 @@ func (s *Store) ReconcileStorage(
 // reserved bytes from the authoritative rows.
 // A paper's or hand-in's file and an assignment's drawing are charged to the
 // billed_to its submission took once the assignment was billed (Epo
-// 2026-12-01, migration 0202), else to no one; their uploads reserve nothing.
+// 2026-12-01, migration 0202), else to no one, and a file staff deleted to no
+// one either (migration 0203); their uploads reserve nothing.
 const storageRecountSQL = `SELECT
 	COALESCE((SELECT sum(size_bytes) FROM files WHERE user_id=$1 AND submission_position IS NULL), 0)
-	+ COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1), 0)
+	+ COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1 AND trashed_at IS NULL), 0)
 	+ COALESCE((SELECT sum(storage_bytes) FROM source_documents WHERE user_id=$1),0)
 	+ COALESCE((SELECT sum(size_bytes) FROM editor_assets
 		WHERE user_id=$1 AND status='ready'), 0)
@@ -800,7 +801,7 @@ func (s *Store) storageBreakdown(ctx context.Context, userID string) (StorageBre
 		 WHERE a.user_id=$1 AND a.status='ready'
 	) SELECT
 		COALESCE((SELECT sum(size_bytes) FROM files WHERE user_id=$1 AND submission_position IS NULL), 0)
-		+ COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1), 0)
+		+ COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1 AND trashed_at IS NULL), 0)
 		+ COALESCE((SELECT sum(storage_bytes) FROM source_documents WHERE user_id=$1), 0)
 		+ COALESCE((SELECT sum(size_bytes) FROM materials WHERE owner_user_id=$1 AND kind <> 'canvas'), 0)
 		+ COALESCE((SELECT sum(frozen_bytes) FROM assignments WHERE frozen_by=$1), 0)

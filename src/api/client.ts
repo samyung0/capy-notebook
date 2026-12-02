@@ -448,6 +448,9 @@ export const qk = {
   /** Study → Summary; refreshed with the rest of study. */
   studyTopics: (wsId: string) =>
     ['workspace', wsId, 'study', 'topics'] as const,
+  /** A class's Submission files tab; refreshed with the rest of study. */
+  submissionFiles: (wsId: string) =>
+    ['workspace', wsId, 'study', 'submission-files'] as const,
   tags: (kind: string) => ['tags', kind] as const,
   tasks: ['tasks'] as const,
   /** GET /todo: the To do page, across the viewer's classes. */

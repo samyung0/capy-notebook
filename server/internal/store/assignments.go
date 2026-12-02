@@ -2274,7 +2274,7 @@ func withoutMarked(files []PaperFile) {
 // paperFiles are an attempt's paper files in order.
 func paperFiles(ctx context.Context, q rowsQueryer, attemptID string) ([]PaperFile, error) {
 	rows, err := q.Query(ctx, `SELECT f.id, f.name, f.kind, f.size_bytes, f.status, f.revision, `+paperFileMarkedSQL+` FROM files f
-		WHERE f.attempt_id=$1 ORDER BY f.submission_position, f.id`, attemptID)
+		WHERE f.attempt_id=$1 AND f.trashed_at IS NULL ORDER BY f.submission_position, f.id`, attemptID)
 	if err != nil {
 		return nil, err
 	}

@@ -35,6 +35,8 @@ export type ReportTab =
 export type AssignmentsSearch = {
   assignment?: string;
   attempt?: string;
+  /** The list's Submission files tab (Epo 2026-12-02). */
+  files?: true;
   /** Grading's full screen (Epo 2026-11-19): its lists and the file or answer. */
   fullscreen?: true;
   member?: string;
@@ -84,8 +86,8 @@ const REPORT_TABS = [
   'settings',
 ] as const satisfies readonly ReportTab[];
 
-/** Assignments, one assignment (its report's view), or a try at one. Unknown
- * tabs clear; ids are the page's to answer. */
+/** Assignments (or its Submission files tab), one assignment (its report's
+ * view), or a try at one. Unknown tabs clear; ids are the page's to answer. */
 export function parseAssignmentsSearch(
   search: Record<string, unknown>
 ): AssignmentsSearch {
@@ -93,6 +95,7 @@ export function parseAssignmentsSearch(
     assignment: undefined,
     attempt: undefined,
     by: undefined,
+    files: undefined,
     fullscreen: undefined,
     member: undefined,
     own: undefined,
@@ -102,7 +105,12 @@ export function parseAssignmentsSearch(
     work: undefined,
   };
   const assignment = text(search.assignment);
-  if (!assignment) return none;
+  if (!assignment)
+    return {
+      ...none,
+      files:
+        search.files === true || search.files === 'true' ? true : undefined,
+    };
   const attempt = text(search.attempt);
   if (attempt) {
     // Opened from a member's profile: its back link returns there.

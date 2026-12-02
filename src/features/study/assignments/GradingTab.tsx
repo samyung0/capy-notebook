@@ -105,8 +105,12 @@ export function GradingTab({
           </div>
         )}
         <div className="grid flex-1 place-items-center p-6">
+          {/* Handed in takes a file, so none left means staff deleted
+              them (Submission files, Epo 2026-12-02). */}
           <p className="text-center text-fg-muted">
-            {m.assignment_nothing_submitted({ name: row.name })}
+            {row.submittedAt
+              ? m.assignment_files_deleted({ name: row.name })
+              : m.assignment_nothing_submitted({ name: row.name })}
           </p>
         </div>
       </div>

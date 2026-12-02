@@ -15,6 +15,7 @@ import type {
   MaterialRef,
   PaperFile,
   PaperFileReq,
+  Submission,
   SubmittedPaper,
   TodoDonePage,
   TodoList,
@@ -1524,7 +1525,7 @@ function seed() {
     attempt.answers = {};
     attempt.paperFiles = [
       {
-        id: 'f_scan',
+        id: 'f_scan_cell',
         kind: 'image',
         marked: false,
         name: 'Cell structure answers.jpg',
@@ -2541,6 +2542,59 @@ export function submittedPapers(): SubmittedPaper[] {
   return items;
 }
 
+/** A class's Submission files (Epo 2026-12-02, S1): submissions with
+ * uploaded files, every member's for staff, the viewer's own otherwise,
+ * newest assignment first, each one's newest first, with its assignment's
+ * size over the filtered ones. */
+function submissionList(
+  workspaceId: string,
+  staff: boolean
+): Omit<Submission, 'assignmentBytes'>[] {
+  seed();
+  const roster = viewers(workspaceId);
+  const nameOf = (id: string) =>
+    roster.find((m) => m.userId === id)?.name ?? db.user.name;
+  const size = (files: PaperFile[]) =>
+    files.reduce((sum, f) => sum + f.sizeBytes, 0);
+  const out: Omit<Submission, 'assignmentBytes'>[] = [];
+  for (const a of attempts.values()) {
+    const row = rows.get(a.assignmentId);
+    const files = a.paperFiles ?? [];
+    if (!row || row.workspaceId !== workspaceId || !a.submittedAt) continue;
+    if (!files.length || (!staff && a.userId !== db.user.id)) continue;
+    out.push({
+      assignmentId: row.id,
+      assignmentTitle: row.title,
+      attemptId: a.id,
+      files,
+      graded: row.kind === 'marked' || row.points !== undefined,
+      memberId: a.userId,
+      memberName: nameOf(a.userId),
+      sizeBytes: size(files),
+      submittedAt: a.submittedAt,
+    });
+  }
+  for (const [assignmentId, byUser] of handIns) {
+    const row = rows.get(assignmentId);
+    if (!row || row.workspaceId !== workspaceId) continue;
+    for (const [userId, files] of byUser) {
+      const at = done.get(assignmentId)?.get(userId);
+      if (!at || !files.length || (!staff && userId !== db.user.id)) continue;
+      out.push({
+        assignmentId,
+        assignmentTitle: row.title,
+        files,
+        graded: row.kind === 'marked' || row.points !== undefined,
+        memberId: userId,
+        memberName: nameOf(userId),
+        sizeBytes: size(files),
+        submittedAt: at,
+      });
+    }
+  }
+  return out;
+}
+
 const gone = () => new HttpResponse(null, { status: 404 });
 const conflict = (code: string, detail: string) =>
   HttpResponse.json(
@@ -3202,6 +3256,83 @@ export const assignmentHandlers = (viewer: Viewer) => {
           previewUrl: markedCopies.get(String(params.fileId)),
           url,
         });
+      }
+    ),
+    http.get('/api/workspaces/:id/submission-files', ({ params, request }) => {
+      const id = String(params.id);
+      const url = new URL(request.url);
+      const list = (key: string) =>
+        (url.searchParams.get(key) ?? '').split(',').filter(Boolean);
+      const staff = viewerIn(id, viewer) === 'owner' && isClass(id);
+      const all = submissionList(id, staff);
+      const assignments = list('assignment');
+      const members = list('member');
+      const shown = all
+        .filter(
+          (row) => !assignments.length || assignments.includes(row.assignmentId)
+        )
+        .filter((row) => !members.length || members.includes(row.memberId));
+      const bytes = new Map<string, number>();
+      const newest = new Map<string, string>();
+      for (const row of shown) {
+        bytes.set(
+          row.assignmentId,
+          (bytes.get(row.assignmentId) ?? 0) + row.sizeBytes
+        );
+        if ((newest.get(row.assignmentId) ?? '') < row.submittedAt)
+          newest.set(row.assignmentId, row.submittedAt);
+      }
+      const items = shown
+        .map((row) => ({
+          ...row,
+          assignmentBytes: bytes.get(row.assignmentId) ?? 0,
+        }))
+        .sort(
+          (x, y) =>
+            (newest.get(y.assignmentId) ?? '').localeCompare(
+              newest.get(x.assignmentId) ?? ''
+            ) ||
+            y.assignmentId.localeCompare(x.assignmentId) ||
+            y.submittedAt.localeCompare(x.submittedAt)
+        );
+      const options = (pairs: [string, string][]) =>
+        [...new Map(pairs)].map(([value, name]) => ({ id: value, name }));
+      return HttpResponse.json({
+        assignments: options(
+          all.map((r) => [r.assignmentId, r.assignmentTitle])
+        ),
+        items,
+        members: staff
+          ? options(all.map((r) => [r.memberId, r.memberName]))
+          : undefined,
+      });
+    }),
+    http.delete(
+      '/api/workspaces/:id/submission-files/:assignmentId/:memberId',
+      ({ params }) => {
+        seed();
+        const assignmentId = String(params.assignmentId);
+        const memberId = String(params.memberId);
+        for (const a of attempts.values())
+          if (
+            a.assignmentId === assignmentId &&
+            a.userId === memberId &&
+            a.submittedAt &&
+            a.paperFiles?.length
+          ) {
+            if (a.paper === 'reading')
+              return conflict(
+                'paper_reading',
+                'this paper is still being read'
+              );
+            a.paperFiles = [];
+            return new HttpResponse(null, { status: 204 });
+          }
+        if (handInOf(assignmentId, memberId).length) {
+          setHandIn(assignmentId, memberId, []);
+          return new HttpResponse(null, { status: 204 });
+        }
+        return gone();
       }
     ),
     http.delete('/api/assignments/:id/hand-in/:fileId', ({ params }) => {

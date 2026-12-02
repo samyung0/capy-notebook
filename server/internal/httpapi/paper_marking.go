@@ -181,6 +181,11 @@ func (a *api) markPaper(ctx context.Context, assignmentID, attemptID string, aga
 	if err != nil {
 		return err
 	}
+	// Staff deleted its files (Submission files): nothing is left to read
+	// or grade, and its marks stay.
+	if len(paper.Files) == 0 {
+		return nil
+	}
 	if !paper.Read && again != nil {
 		return nil
 	}

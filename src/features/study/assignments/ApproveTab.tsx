@@ -1171,8 +1171,8 @@ function AnswerMember({
 
 /** A paper's answer (T1): its files by name, each opening in a new tab
  * (Epo 2026-11-19), over the pages it was read on, or the whole paper where
- * it was found on none; once the member deleted the paper, that it is gone
- * (F2). */
+ * it was found on none; with no files left (staff deleted them, or a leaver's
+ * paper), that they were deleted (Epo 2026-12-02). */
 function PaperAnswer({
   attemptId,
   files,
@@ -1188,7 +1188,7 @@ function PaperAnswer({
     return (
       <p className="flex items-center gap-3 rounded-lg border border-line border-dashed p-4 text-fg-secondary">
         <Icon className="shrink-0 text-fg-muted" name="fileText" size={22} />
-        {m.assignment_paper_deleted({ name })}
+        {m.assignment_files_deleted({ name })}
       </p>
     );
   return (
