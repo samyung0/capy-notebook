@@ -88,8 +88,8 @@ func (s *Store) AnswersToMark(ctx context.Context, assignmentID, attemptID strin
 		return "", nil, err
 	}
 	rows.Close()
-	// A drawing with no marking image (saved under manual grading) is staff's to
-	// mark by hand (Q695): the report says so, and the AI is not asked.
+	// A drawing with no picture (its browser sent none) is staff's to mark by
+	// hand (Q695): the report says so, and the AI is not asked.
 	kept, err := keptDrawingImageParts(ctx, s.pool, drawnIn)
 	if err != nil {
 		return "", nil, err
@@ -102,8 +102,8 @@ func (s *Store) AnswersToMark(ctx context.Context, assignmentID, attemptID strin
 	return workspaceID, answers, nil
 }
 
-// keptDrawingImageParts are the attempts' drawings that keep a marking image,
-// as attempt/part.
+// keptDrawingImageParts are the attempts' drawings that hold a picture, as
+// attempt/part.
 func keptDrawingImageParts(ctx context.Context, q rowsQueryer, attemptIDs []string) (map[string]bool, error) {
 	kept := map[string]bool{}
 	if len(attemptIDs) == 0 {
@@ -125,8 +125,8 @@ func keptDrawingImageParts(ctx context.Context, q rowsQueryer, attemptIDs []stri
 	return kept, rows.Err()
 }
 
-// needsHandMarking: a waiting drawing the AI has not marked and has no marking
-// image for (saved under manual grading), which only staff can mark (Q695).
+// needsHandMarking: a waiting drawing the AI has not marked and has no picture
+// for (its browser sent none), which only staff can mark (Q695).
 func needsHandMarking(q, answers map[string]any, attemptID string, kept map[string]bool) bool {
 	owners := questions.DrawingParts(q)
 	parts, _ := q["parts"].([]any)
@@ -457,9 +457,10 @@ var ErrRegradeManual = errors.New("this assignment is graded by hand")
 // 2026-11-23), whatever its marks were: the assignment's latest copy of the
 // question (the attempt's own when republishing removed it) on the member's
 // answers, closed parts by rule and each answered written, drawn or paper part
-// waiting for the AI, as a submit leaves them. A drawing whose marking image
-// is gone keeps its mark, since the AI has nothing to read. The staff comment
-// stays. It returns the parts the AI marks next, and refuses a question with
+// waiting for the AI, as a submit leaves them: a drawing is marked again on
+// the picture kept with the attempt (Epo 2026-12-02), and one with none (its
+// browser sent none) keeps its mark, since the AI has nothing to read. The
+// staff comment stays. It returns the parts the AI marks next, and refuses a question with
 // none.
 func (s *Store) RegradeQuestion(ctx context.Context, actorID, attemptID, questionID string, now time.Time) ([]string, error) {
 	first, err := s.readAttempt(ctx, attemptID)

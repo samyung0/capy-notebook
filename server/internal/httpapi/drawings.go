@@ -81,7 +81,7 @@ type drawingPicture struct {
 
 type drawingUpload struct {
 	Board []byte `json:"board" doc:"The board's saved document, base64" maxLength:"400000"`
-	Image []byte `json:"image,omitempty" doc:"The marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; left out when nothing will mark it" maxLength:"420000"`
+	Image []byte `json:"image,omitempty" doc:"The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; an assignment keeps it with the attempt" maxLength:"420000"`
 	// Pictures are every picture on the board, each time: the ones stored
 	// before are replaced.
 	Pictures []drawingPicture `json:"pictures,omitempty" maxItems:"10" doc:"The pictures pasted on the board"`
@@ -353,9 +353,10 @@ type keptImage struct {
 
 // keptDrawingImages reads, by drawing, the kept marking images of the
 // attempt's drawings being marked, each named by the part it is stored under
-// (drawingParts, questions.DrawingParts), for a part left Not marked that is
-// marked later; every part a drawing answers is marked on the one image read.
-// A drawing whose image is gone (marked already, or marked by hand) is absent
+// (drawingParts, questions.DrawingParts): an assignment's, kept with the
+// attempt (Epo 2026-12-02), or a practice part's left Not marked; every part a
+// drawing answers is marked on the one image read. A drawing with no image (a
+// practice one marked already, or one its browser sent none for) is absent
 // and its parts stay as they are, as are one's whose image can't be read: the
 // rest still mark.
 func (a *api) keptDrawingImages(ctx context.Context, attemptID string, drawingParts []string) (map[string]keptImage, error) {
@@ -446,17 +447,13 @@ func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingIn
 	if err != nil {
 		return nil, hErr(err)
 	}
-	// Nothing reaches the bucket before the attempt, the part and the payer's
-	// storage pass (Q693); marked by hand, no marking image is written.
+	// Nothing reaches the bucket before the attempt, the part and the account
+	// pass (Q693). The picture is kept under any marking (Epo 2026-12-02).
 	// One moment for both checks: a Done that arrived inside a time limit's
 	// grace is not turned away because its bucket writes ran past it.
 	now := time.Now()
-	manual, err := a.s.CheckAssignmentDrawing(ctx, userID(ctx), in.ID, in.PartID, now)
-	if err != nil {
+	if err := a.s.CheckAssignmentDrawing(ctx, userID(ctx), in.ID, in.PartID, now); err != nil {
 		return nil, drawingSaveError(err)
-	}
-	if manual {
-		imageType = ""
 	}
 	writes := &drawingWrites{}
 	board, image, err := a.putDrawingObjects(ctx, writes, in.ID, packed, in.Body.Image, imageType)

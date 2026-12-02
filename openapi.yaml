@@ -586,8 +586,6 @@ components:
         deadlineAt:
           format: date-time
           type: string
-        drawingImages:
-          type: boolean
         gradesHidden:
           type: boolean
         id:
@@ -675,7 +673,6 @@ components:
         - waitingAnswers
         - showAnswers
         - gradesHidden
-        - drawingImages
         - answers
         - questions
         - removedAssetIds
@@ -3215,7 +3212,7 @@ components:
           maxLength: 400000
           type: string
         image:
-          description: The marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; left out when nothing will mark it
+          description: The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; an assignment keeps it with the attempt
           format: base64
           maxLength: 420000
           type: string

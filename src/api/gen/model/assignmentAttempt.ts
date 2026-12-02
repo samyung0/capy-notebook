@@ -19,7 +19,6 @@ export interface AssignmentAttempt {
   closesAt?: string;
   correct: number;
   deadlineAt?: string;
-  drawingImages: boolean;
   gradesHidden: boolean;
   id: string;
   late: boolean;

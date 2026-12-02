@@ -1452,11 +1452,6 @@ func (s *Store) UpdateAssignment(ctx context.Context, actorID, id string, form A
 			form.NoLate, form.LatePenaltyPct, form.AssignAll, form.Marking, form.ShowAnswers, form.ShowGrades, form.Shuffle, form.AllowUploads, form.Points, form.UploadOnly); err != nil {
 			return err
 		}
-		if form.Marking == MarkingManual {
-			if err := dropAssignmentDrawingImagesTx(ctx, tx, id); err != nil {
-				return err
-			}
-		}
 		if paperFile {
 			if err := setPaperMarksTx(ctx, tx, id, *form.TotalMarks); err != nil {
 				return err
@@ -2176,12 +2171,9 @@ type AssignmentAttempt struct {
 	// GradesHidden: the grades wait for release, or (to a member) an answer
 	// still waits for the AI or staff (Epo 2026-11-25), so the view holds the
 	// answers given and the questions without marks, comments or keys.
-	GradesHidden bool `json:"gradesHidden"`
-	// DrawingImages: Done sends a drawing's marking image, which manual grading
-	// never reads, so the browser makes none then (Q693).
-	DrawingImages bool             `json:"drawingImages"`
-	Answers       map[string]any   `json:"answers" nullable:"false"`
-	Questions     []map[string]any `json:"questions" nullable:"false"`
+	GradesHidden bool             `json:"gradesHidden"`
+	Answers      map[string]any   `json:"answers" nullable:"false"`
+	Questions    []map[string]any `json:"questions" nullable:"false"`
 	// RemovedAssetIDs are the running attempt's images no longer there.
 	RemovedAssetIDs []string `json:"removedAssetIds" nullable:"false"`
 	// Paper: answered on paper ("upload", "reading" or "read"), with its
@@ -2876,9 +2868,9 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 		v.PaperFiles = files
 	}
 	if err := s.pool.QueryRow(ctx, `SELECT a.title, COALESCE(NULLIF(u.name,''), u.id, ''),
-			COALESCE('/icons/' || NULLIF(u.avatar_icon_id,'') || '.svg', u.avatar_url, ''), a.marking <> 'manual'
+			COALESCE('/icons/' || NULLIF(u.avatar_icon_id,'') || '.svg', u.avatar_url, '')
 		FROM assignments a LEFT JOIN users u ON u.id=$2 WHERE a.id=$1`, r.assignmentID, r.userID).
-		Scan(&v.Title, &v.UserName, &v.UserAvatarURL, &v.DrawingImages); err != nil {
+		Scan(&v.Title, &v.UserName, &v.UserAvatarURL); err != nil {
 		return v, err
 	}
 	if len(r.answers) > 0 {
@@ -3115,15 +3107,6 @@ func (s *Store) MarkAssignmentAnswer(ctx context.Context, actorID, attemptID str
 		waited := questionWaiting(question)
 		changed, err := applyPartMarks(question, mark.Parts, actorID, now)
 		if err != nil {
-			return err
-		}
-		// A drawing marked by hand has had its marking: its image goes, once
-		// no part it answers still waits.
-		marked := make([]string, 0, len(mark.Parts))
-		for _, part := range mark.Parts {
-			marked = append(marked, part.PartID)
-		}
-		if err := dropDrawingImagesTx(ctx, tx, attemptID, doneDrawings(graded, marked)); err != nil {
 			return err
 		}
 		if mark.ClearWarning {
@@ -3379,8 +3362,8 @@ type AssignmentAnswerRow struct {
 	AIAwarded float64 `json:"aiAwarded"`
 	// AIWarning is what the row's warning icon shows: "warning", "error" or empty.
 	AIWarning string `json:"aiWarning"`
-	// HandMarking: a waiting drawing has no marking image (saved under manual
-	// grading), so only staff mark it, whatever Mark with AI runs (Q695).
+	// HandMarking: a waiting drawing has no picture (its browser sent none), so
+	// only staff mark it, whatever Mark with AI runs (Q695).
 	HandMarking bool `json:"handMarking"`
 	// AIError is why the AI left it unmarked: "credits" (the member has none)
 	// or "error" (the grade failed), shown as No credits or Grade Error (mock T3).
@@ -3485,7 +3468,7 @@ func (s *Store) GetAssignmentReport(ctx context.Context, userID, id string, now 
 		return out, nil
 	}
 	// Under manual grading everything waits for staff alike; otherwise a drawing
-	// with no marking image is marked out by name (Q695).
+	// with no picture is marked out by name (Q695).
 	byID := map[string]reportAttempt{}
 	var ids []string
 	for _, attempt := range append(append([]reportAttempt{}, counted...), waiting...) {

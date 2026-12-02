@@ -166,7 +166,6 @@ export const GetAssignmentAttemptResponse = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
-  "drawingImages": zod.boolean(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -270,7 +269,7 @@ export const saveAssignmentDrawingBodyPicturesMax = 10;
 
 export const SaveAssignmentDrawingBody = zod.object({
   "board": zod.string().max(saveAssignmentDrawingBodyBoardMax).describe('The board\'s saved document, base64'),
-  "image": zod.string().max(saveAssignmentDrawingBodyImageMax).optional().describe('The marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; left out when nothing will mark it'),
+  "image": zod.string().max(saveAssignmentDrawingBodyImageMax).optional().describe('The drawing\'s picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; an assignment keeps it with the attempt'),
   "pictures": zod.array(zod.object({
   "data": zod.string().max(saveAssignmentDrawingBodyPicturesItemDataMax).describe('The picture as the browser compressed it (WebP, JPEG, PNG or GIF), base64'),
   "sourceId": zod.string().min(1).max(saveAssignmentDrawingBodyPicturesItemSourceIdMax).regex(saveAssignmentDrawingBodyPicturesItemSourceIdRegExp)
@@ -313,7 +312,6 @@ export const MarkAssignmentAnswerResponse = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
-  "drawingImages": zod.boolean(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -412,7 +410,6 @@ export const RegradeAssignmentQuestionResponse = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
-  "drawingImages": zod.boolean(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -466,7 +463,6 @@ export const SubmitAssignmentAttemptResponse = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
-  "drawingImages": zod.boolean(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -1429,7 +1425,6 @@ export const StartAssignmentResponse = zod.object({
   "closesAt": zod.iso.datetime({"offset":true}).optional(),
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
-  "drawingImages": zod.boolean(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),

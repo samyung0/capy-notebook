@@ -92,14 +92,13 @@ export function copyDrawingDrafts(
 /** A practice quiz's drafts: kept until Check sends their drawings. */
 export const quizDraftScope = (quizId: string) => `quiz:${quizId}`;
 
-/** Stores a drawing part's board with Done and returns its id, or with null
- * (Done on an emptied board) forgets it: an assignment's, whose attempt is on
- * the server from the start. Practice has none, so its drawings stay on the
- * device until Check sends them (Epo 2026-11-06). `withImage` says whether Done
- * makes the marking image: an assignment marked by hand reads none (Q693). */
+/** Stores a drawing part's board and its picture with Done and returns its
+ * id, or with null (Done on an emptied board) forgets it: an assignment's,
+ * whose attempt is on the server from the start and keeps the picture under
+ * any marking (Epo 2026-12-02). Practice has none, so its drawings stay on the
+ * device until Check sends them (Epo 2026-11-06). */
 export const DrawingUploader = createContext<{
   store: (partId: string, value: DrawingValue | null) => Promise<string | null>;
-  withImage: boolean;
 } | null>(null);
 
 const DATA_URL_PREFIX = /^data:[^;,]+;base64,/;

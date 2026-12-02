@@ -2084,8 +2084,6 @@ function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
     autoSubmitted: attempt.autoSubmitted,
     closesAt: row.noLate ? row.dueAt : undefined,
     deadlineAt: attempt.deadlineAt,
-    // Manual grading makes no marking images (Q693).
-    drawingImages: row.marking !== 'manual',
     id: attempt.id,
     late: isLate(row, attempt.submittedAt),
     latePenaltyPct: penaltyOf(row, attempt.submittedAt),
