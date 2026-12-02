@@ -36,7 +36,6 @@ const pageRoom = 36_000
 // which lists them to the note's owner and editors, D9) or the user's own
 // marks on a PDF (part annotations, GET /api/files/{id}/annotations).
 func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
-	content := t.pipelineTool(entry)
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
 		id, _ := args["id"].(string)
 		format, _ := args["format"].(string)
@@ -44,6 +43,9 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 		cursor, _ := args["cursor"].(string)
 		if format == "plate" && part != "" && part != "content" {
 			return nil, refusal("format plate goes with part content only")
+		}
+		if err := t.heldBack(ctx, c, id); err != nil {
+			return nil, err
 		}
 		switch {
 		case part == "comments":
@@ -53,7 +55,7 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 		case format == "plate":
 			return t.fetchPlate(ctx, c, id, cursor)
 		}
-		return content(ctx, c, args)
+		return t.callPipeline(ctx, c, entry, args)
 	}
 }
 

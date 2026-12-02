@@ -66,6 +66,9 @@ type Store interface {
 	// answers once the attempt route admitted the read (§5 row 23).
 	GetEditorAsset(ctx context.Context, assetID string) (store.EditorAsset, error)
 	AttemptDrawings(ctx context.Context, attemptID string) (map[string]store.Drawing, error)
+	// MCPLiveQuizIDs names the ids that are or belong to a graded quiz live
+	// for the user, which no tool reads for them (heldBack).
+	MCPLiveQuizIDs(ctx context.Context, userID string, ids []string) ([]string, error)
 }
 
 // Options builds the MCP handler.

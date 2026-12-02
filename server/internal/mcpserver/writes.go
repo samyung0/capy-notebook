@@ -664,6 +664,9 @@ func (t *tools) copyItem(ctx context.Context, c *call, in copyItemIn) (copiedIte
 	if err != nil {
 		return copiedItem{}, err
 	}
+	if err := t.heldBack(ctx, c, in.ID); err != nil {
+		return copiedItem{}, err
+	}
 	source, err := t.store.MCPItemPlace(ctx, item)
 	if errors.Is(err, store.ErrNotFound) {
 		return copiedItem{}, refusal("not found or not allowed")

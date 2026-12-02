@@ -358,6 +358,27 @@ the app's camelCase JSON through as the pages read it, without presigned
 links (an assignment's file cards drop `thumbnailUrl`). Submitting answers
 through an agent is not offered (D9).
 
+**A live graded quiz is held back** (Epo 2026-12-02, "either case it
+shouldnt be allowed"). A graded quiz (a marked assignment) is live for a
+member while their attempt runs, or while it is open and they have submitted
+none (`store.MCPLiveQuizIDs`: published, given to them as a viewer member of
+the class). Before they submit, no tool returns its questions, figures,
+papers or their own answers so far: `heldBack` refuses, with "Part of a
+graded quiz the user has not submitted yet: …" naming the ids, any read that
+names the assignment, their attempt at it (`get_assignment` `attempt_id`,
+with or without `pages`), its own quiz, a file or material attached to it (a
+file quiz's question paper among them) or a file they uploaded as answers,
+in `download_file`, `fetch` (every part and format), `view_pages`,
+`inspect_office_document`, `search`'s `file_ids` and `copy_item`. A search
+leaves such items' passages out (`withoutLiveHits`), and `get_assignment` and
+`list_assignments` drop the file cards' `preview` (a paper's opening text)
+of a live one (`withoutLivePapers`). `list_attempts` never reached a graded
+quiz's attempt: the History and `GET /api/attempts/{id}` leave them out.
+Staff (owner, editors), unmarked assignments and practice are not held;
+once submitted, or once it closes unstarted, the app's own release rules
+decide. Not covered: the class quiz a graded quiz was copied from, which a
+member reads in the app as practice when it is visible to them.
+
 | Tool | Class | Routes | Result |
 |---|---|---|---|
 | `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |

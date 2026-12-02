@@ -91,15 +91,21 @@ func (f *mcpFixture) upload(t *testing.T, name string, hidden bool) store.File {
 // uploadAs is upload by another member, who then pays for the file.
 func (f *mcpFixture) uploadAs(t *testing.T, user, name string, hidden bool) store.File {
 	t.Helper()
+	return f.uploadTo(t, user, f.ws.ID, name, hidden)
+}
+
+// uploadTo is uploadAs into another workspace.
+func (f *mcpFixture) uploadTo(t *testing.T, user, wsID, name string, hidden bool) store.File {
+	t.Helper()
 	ctx := context.Background()
 	body := []byte("%PDF-1.4 " + name)
-	path := "sources/" + f.ws.ID + "/" + name
+	path := "sources/" + wsID + "/" + name
 	if _, _, err := f.blobs.Put(path, bytes.NewReader(body)); err != nil {
 		t.Fatal(err)
 	}
 	id := fmt.Sprintf("up_%d", time.Now().UnixNano())
 	if _, err := f.st.CreateUploadSession(ctx, store.NewUploadSession{
-		ID: id, WorkspaceID: f.ws.ID, CreatedBy: user, Hidden: hidden, ObjectPath: path, FinalPath: path,
+		ID: id, WorkspaceID: wsID, CreatedBy: user, Hidden: hidden, ObjectPath: path, FinalPath: path,
 		Name: name, Kind: sourceupload.KindFromName(name), ContentType: "application/pdf",
 		DeclaredSize: int64(len(body)), ParseMode: sourceupload.ParseModeNone, ExpiresAt: time.Now().Add(time.Hour),
 	}); err != nil {

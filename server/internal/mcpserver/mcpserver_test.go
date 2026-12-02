@@ -111,6 +111,9 @@ type fakeStore struct {
 	// drawings by part, for get_assignment's images.
 	assets   map[string]store.EditorAsset
 	drawings map[string]store.Drawing
+	// live are the ids of graded quizzes live for the user, and what
+	// belongs to them.
+	live map[string]bool
 }
 
 type loggedWrite struct {
@@ -183,6 +186,16 @@ func (f *fakeStore) GetEditorAsset(_ context.Context, id string) (store.EditorAs
 
 func (f *fakeStore) AttemptDrawings(context.Context, string) (map[string]store.Drawing, error) {
 	return f.drawings, nil
+}
+
+func (f *fakeStore) MCPLiveQuizIDs(_ context.Context, _ string, ids []string) ([]string, error) {
+	var live []string
+	for _, id := range ids {
+		if f.live[id] {
+			live = append(live, id)
+		}
+	}
+	return live, nil
 }
 
 func (f *fakeStore) RecordMCPReads(_ context.Context, call store.MCPCallRef, reads []store.MCPRead) error {

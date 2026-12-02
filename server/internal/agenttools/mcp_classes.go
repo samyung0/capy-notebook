@@ -66,7 +66,8 @@ func mcpClassDefinitions() []Definition {
 				"shows them; for the class's owner and editors also its report: each member's state, the " +
 				"questions with their mark schemes and how members did, and every answer waiting to be " +
 				"marked (each row names its attempt_id). A member gets their own state (mine) and reads " +
-				"their attempt with attempt_id. With attempt_id: one member's attempt as the app shows it " +
+				"their attempt with attempt_id once they have submitted it: until then nothing of a " +
+				"graded quiz (its questions, files or their answers) is read for an agent. With attempt_id: one member's attempt as the app shows it " +
 				"to the user, each question with that member's answers next to it, its mark scheme and " +
 				"the marks so far (staff see every key; a member sees keys and marks only as the " +
 				"assignment's settings show them). Each drawn answer's picture, then the question's " +

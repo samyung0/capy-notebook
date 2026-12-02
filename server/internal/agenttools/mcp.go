@@ -192,7 +192,8 @@ func mcpSearch() *MCPTool {
 		"not hold yet, so the passage may be out of date; it reflects saved state only, so a note " +
 		"being edited right now may not be marked, and fetch reads a note as it is now. file_ids " +
 		"limits the search to those items. Quizzes and flashcard sets are not searched: list_files " +
-		"finds them by name."
+		"finds them by name. A graded quiz the user has not submitted yet is left out, with its " +
+		"files."
 	m.InputSchema = obj(map[string]any{
 		"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 2000,
 			"description": "One focused question or phrase."},

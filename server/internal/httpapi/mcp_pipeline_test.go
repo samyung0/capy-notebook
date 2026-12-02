@@ -34,6 +34,8 @@ type fakeRetrieval struct {
 	g      *mcpGateway
 	mu     sync.Mutex
 	bodies []toolsCallBody
+	// hits are the item ids a search answers, a passage each.
+	hits []string
 }
 
 type toolsCallBody struct {
@@ -68,10 +70,15 @@ func (r *fakeRetrieval) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	r.mu.Lock()
 	r.bodies = append(r.bodies, body)
+	hits := r.hits
 	r.mu.Unlock()
 	answer := map[string]any{"images": []any{}, "reads": []any{}}
 	if body.Tool == "search" {
-		answer["result"] = map[string]any{"results": []any{}}
+		results := []any{}
+		for _, id := range hits {
+			results = append(results, map[string]any{"id": id, "title": id, "text": "a passage"})
+		}
+		answer["result"] = map[string]any{"results": results}
 		writeJSON(w, http.StatusOK, answer)
 		return
 	}

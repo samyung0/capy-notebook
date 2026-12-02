@@ -178,6 +178,9 @@ type downloadFileOut struct {
 // whose every fetch runs the same route again. So minting and fetching admit
 // the same people.
 func (t *tools) downloadFile(ctx context.Context, c *call, in downloadFileIn) (downloadFileOut, error) {
+	if err := t.heldBack(ctx, c, in.FileID); err != nil {
+		return downloadFileOut{}, err
+	}
 	var links apimodel.FileLinks
 	if err := t.get(ctx, c, pathOf("files", in.FileID, "links"), nil, &links); err != nil {
 		return downloadFileOut{}, err

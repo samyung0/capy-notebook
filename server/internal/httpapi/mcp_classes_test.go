@@ -27,7 +27,13 @@ type mcpClass struct {
 
 func newMCPClass(t *testing.T) *mcpClass {
 	t.Helper()
-	f := &mcpClass{mcpFixture: newMCPFixture(t, nil)}
+	return addMCPClass(t, newMCPFixture(t, nil))
+}
+
+// addMCPClass adds the class to a fixture made otherwise.
+func addMCPClass(t *testing.T, fixture *mcpFixture) *mcpClass {
+	t.Helper()
+	f := &mcpClass{mcpFixture: fixture}
 	ctx := context.Background()
 	f.member = f.user + "_member"
 	f.addUser(t, f.member)
@@ -562,4 +568,118 @@ func TestMCPGetAssignmentPagesTakeTheHeavyClass(t *testing.T) {
 	if text, _ := callMCPTool(t, s, "get_assignment", map[string]any{"attempt_id": "att_none"}, nil); text != "not found or not allowed" {
 		t.Fatalf("a call without pages = %s", text)
 	}
+}
+
+// Epo 2026-12-02: a member's agent reads nothing of a graded quiz live for
+// them, on every path: their running attempt (and its pages), the quiz's own
+// quiz, its paper (download, fetch in every part, page views, a search by
+// id, copies) and the card preview of its opening text; a search leaves its
+// passages out. Staff read it all, an unmarked assignment's files stay
+// readable, and after submitting the app's release rules decide.
+func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
+	pipelined, retrieval := newMCPPipelineFixture(t, nil)
+	f := addMCPClass(t, pipelined)
+	ctx := context.Background()
+	teacher := f.writeSession(t, f.user)
+	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	var made mcpAssignment
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "Osmosis",
+		"due_at": due, "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "submitted",
+		"show_grades": "automatic"}, &made)
+	quiz := made.Assignment
+	var task mcpAssignment
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+		"title": "Read", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
+		"show_answers": "closed", "show_grades": "automatic"}, &task)
+	paper := f.uploadTo(t, f.user, f.class.ID, "paper.pdf", false)
+	reading := f.uploadTo(t, f.user, f.class.ID, "reading.pdf", false)
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE files SET preview='{"text":"1. Explain osmosis."}' WHERE id=$1`, paper.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO assignment_files (assignment_id, file_id, position)
+		VALUES ($1, $2, 0), ($3, $4, 0)`, quiz.ID, paper.ID, task.Assignment.ID, reading.ID); err != nil {
+		t.Fatal(err)
+	}
+	var started struct {
+		ID string `json:"id"`
+	}
+	f.app(t, f.member, http.MethodPost, "/api/assignments/"+quiz.ID+"/start", map[string]any{}, &started)
+
+	held := func(user, tool string, args map[string]any) {
+		t.Helper()
+		if text := mcpRefusal(t, f, user, tool, args); !strings.Contains(text, "graded quiz the user has not submitted yet") {
+			t.Fatalf("%s %v as %s = %s", tool, args, user, text)
+		}
+	}
+	for _, call := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"get_assignment", map[string]any{"attempt_id": started.ID}},
+		{"get_assignment", map[string]any{"attempt_id": started.ID, "pages": []int{1}}},
+		{"download_file", map[string]any{"file_id": paper.ID}},
+		{"fetch", map[string]any{"id": paper.ID}},
+		{"fetch", map[string]any{"id": paper.ID, "part": "annotations"}},
+		{"fetch", map[string]any{"id": quiz.Manage.QuizID}},
+		{"fetch", map[string]any{"id": quiz.Manage.QuizID, "format": "plate"}},
+		{"view_pages", map[string]any{"file_id": paper.ID, "pages": []int{1}}},
+		{"search", map[string]any{"query": "osmosis", "file_ids": []string{reading.ID, paper.ID}}},
+		{"copy_item", map[string]any{"type": "file", "id": paper.ID, "workspace_id": "none", "name": "Mine"}},
+	} {
+		held(f.member, call.tool, call.args)
+	}
+	// Open and not started holds it too.
+	held(f.viewer, "download_file", map[string]any{"file_id": paper.ID})
+	// The History never held a graded quiz's attempt.
+	if text := mcpRefusal(t, f, f.member, "list_attempts", map[string]any{"attempt_id": started.ID}); text != "not found or not allowed" {
+		t.Fatalf("list_attempts on the running attempt = %s", text)
+	}
+	retrieval.mu.Lock()
+	retrieval.hits = []string{paper.ID, reading.ID}
+	retrieval.mu.Unlock()
+	var found struct {
+		Results []struct {
+			ID string `json:"id"`
+		} `json:"results"`
+	}
+	callMCPTool(t, f.session(t, f.member), "search", map[string]any{"query": "osmosis"}, &found)
+	if len(found.Results) != 1 || found.Results[0].ID != reading.ID {
+		t.Fatalf("a member's search = %+v", found.Results)
+	}
+	callMCPTool(t, f.session(t, f.member), "download_file", map[string]any{"file_id": reading.ID}, nil)
+	preview := func(user string) any {
+		t.Helper()
+		var read struct {
+			Assignment struct {
+				Files []map[string]any `json:"files"`
+			} `json:"assignment"`
+		}
+		callMCPTool(t, f.session(t, user), "get_assignment", map[string]any{"assignment_id": quiz.ID}, &read)
+		if len(read.Assignment.Files) != 1 {
+			t.Fatalf("%s reads files %+v", user, read.Assignment.Files)
+		}
+		return read.Assignment.Files[0]["preview"]
+	}
+	if preview(f.member) != nil || preview(f.user) == nil {
+		t.Fatal("the paper's preview reaches a member while the quiz is live, or not its teacher")
+	}
+	var todo struct {
+		Assignments []map[string]any `json:"assignments"`
+	}
+	callMCPTool(t, f.session(t, f.member), "list_assignments", map[string]any{"workspace_id": f.class.ID}, &todo)
+	for _, row := range todo.Assignments {
+		for _, card := range row["files"].([]any) {
+			if row["id"] == quiz.ID && card.(map[string]any)["preview"] != nil {
+				t.Fatalf("the To do's paper preview = %+v", card)
+			}
+		}
+	}
+
+	// Staff read the running attempt and the paper.
+	callMCPTool(t, teacher, "get_assignment", map[string]any{"attempt_id": started.ID}, nil)
+	callMCPTool(t, teacher, "download_file", map[string]any{"file_id": paper.ID}, nil)
+	// Submitted, the member reads their attempt as the app shows it.
+	f.app(t, f.member, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{"answers": map[string]any{}}, nil)
+	callMCPTool(t, f.session(t, f.member), "get_assignment", map[string]any{"attempt_id": started.ID}, nil)
+	callMCPTool(t, f.session(t, f.member), "download_file", map[string]any{"file_id": paper.ID}, nil)
 }

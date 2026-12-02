@@ -27,6 +27,64 @@ func assignmentItem(id string) store.MCPItem {
 	return store.MCPItem{Kind: store.MCPItemAssignment, ID: id}
 }
 
+// liveQuiz is what a read of a graded quiz live for the user answers (Epo
+// 2026-12-02): before they submit it, no tool returns its questions, figures,
+// papers or their own answers so far.
+const liveQuiz = "Part of a graded quiz the user has not submitted yet: Capy keeps its questions, " +
+	"papers and the user's own answers from agents until they submit it in the app"
+
+// heldBack refuses a read naming any of ids that is, or belongs to, a graded
+// quiz live for the user (store.MCPLiveQuizIDs): the assignment, their
+// attempt at it, its own quiz, its attached files and their answer uploads.
+// Staff, unmarked assignments and practice are not held.
+func (t *tools) heldBack(ctx context.Context, c *call, ids ...string) error {
+	named := []string{}
+	for _, id := range ids {
+		if id != "" {
+			named = append(named, id)
+		}
+	}
+	live, err := t.store.MCPLiveQuizIDs(ctx, c.userID, named)
+	if err != nil {
+		return err
+	}
+	if len(live) > 0 {
+		return refusal(liveQuiz + ": " + strings.Join(live, ", ") + ".")
+	}
+	return nil
+}
+
+// withoutLivePapers drops the file cards' previews (a question paper's
+// opening text) from the assignment rows that are graded quizzes live for
+// the user.
+func (t *tools) withoutLivePapers(ctx context.Context, c *call, rows ...map[string]any) error {
+	byID := map[string]map[string]any{}
+	ids := []string{}
+	for _, row := range rows {
+		id, _ := row["id"].(string)
+		if files, _ := row["files"].([]any); len(files) > 0 && row["kind"] == "marked" {
+			byID[id] = row
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	live, err := t.store.MCPLiveQuizIDs(ctx, c.userID, ids)
+	if err != nil {
+		return err
+	}
+	for _, id := range live {
+		files, _ := byID[id]["files"].([]any)
+		for _, f := range files {
+			if card, ok := f.(map[string]any); ok {
+				delete(card, "preview")
+			}
+		}
+	}
+	return nil
+}
+
 // withoutLinks drops an assignment's file cards' presigned thumbnails.
 func withoutLinks(assignment map[string]any) map[string]any {
 	files, _ := assignment["files"].([]any)
@@ -162,6 +220,9 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 			return out, err
 		}
 		c.touch(in.WorkspaceID, store.MCPItem{})
+		if err := t.withoutLivePapers(ctx, c, list.Items...); err != nil {
+			return out, err
+		}
 		out.Members = list.Members
 		out.Assignments, out.NextCursor = pageRoute(list.Items, offset, list.NextCursor, room)
 		return out, nil
@@ -212,6 +273,9 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 			row["workspaceName"], row["manages"] = class.Name, class.Manages
 			rows = append(rows, row)
 		}
+	}
+	if err := t.withoutLivePapers(ctx, c, rows...); err != nil {
+		return out, err
 	}
 	if !in.Done {
 		skip = in.Cursor
@@ -306,10 +370,16 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 		return out, refusal("pages take no cursor")
 	}
 	if in.AttemptID != "" {
+		if err := t.heldBack(ctx, c, in.AttemptID); err != nil {
+			return out, err
+		}
 		return t.getAttempt(ctx, c, in)
 	}
 	var assignment map[string]any
 	if err := t.get(ctx, c, pathOf("assignments", in.AssignmentID), nil, &assignment); err != nil {
+		return out, err
+	}
+	if err := t.withoutLivePapers(ctx, c, assignment); err != nil {
 		return out, err
 	}
 	out.Assignment = withoutLinks(assignment)

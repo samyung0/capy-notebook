@@ -79,11 +79,59 @@ func operations(scopes []string) []agenttools.Operation {
 	return ops
 }
 
-// pipelineTool runs entry in the retrieval service.
+// pipelineTool runs entry in the retrieval service. A read naming a graded
+// quiz live for the user, or what belongs to it, is refused (heldBack), and
+// a search leaves out its passages.
 func (t *tools) pipelineTool(entry agenttools.MCPEntry) handler[map[string]any, any] {
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
-		return t.callPipeline(ctx, c, entry, args)
+		if !entry.ReadOnly {
+			return t.callPipeline(ctx, c, entry, args)
+		}
+		ids, _ := args["file_ids"].([]any)
+		for _, key := range []string{"id", "file_id"} {
+			ids = append(ids, args[key])
+		}
+		named := []string{}
+		for _, id := range ids {
+			if s, ok := id.(string); ok {
+				named = append(named, s)
+			}
+		}
+		if err := t.heldBack(ctx, c, named...); err != nil {
+			return nil, err
+		}
+		result, err := t.callPipeline(ctx, c, entry, args)
+		if err != nil || entry.Name != "search" {
+			return result, err
+		}
+		return t.withoutLiveHits(ctx, c, result.(map[string]any))
 	}
+}
+
+// withoutLiveHits drops a search's passages of items that belong to a graded
+// quiz live for the user.
+func (t *tools) withoutLiveHits(ctx context.Context, c *call, result map[string]any) (map[string]any, error) {
+	hits, _ := result["results"].([]any)
+	ids := []string{}
+	for _, raw := range hits {
+		if hit, ok := raw.(map[string]any); ok {
+			id, _ := hit["id"].(string)
+			ids = append(ids, id)
+		}
+	}
+	live, err := t.store.MCPLiveQuizIDs(ctx, c.userID, slices.Compact(slices.Sorted(slices.Values(ids))))
+	if err != nil || len(live) == 0 {
+		return result, err
+	}
+	kept := []any{}
+	for _, raw := range hits {
+		hit, _ := raw.(map[string]any)
+		if id, _ := hit["id"].(string); !slices.Contains(live, id) {
+			kept = append(kept, raw)
+		}
+	}
+	result["results"] = kept
+	return result, nil
 }
 
 // callPipeline posts one call to /tools/call. A search first opens the

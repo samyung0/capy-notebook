@@ -433,6 +433,14 @@ say who may call them.
   server render for a drawing stored with no picture (its browser sent none),
   and a check of how a paper answered by upload reaches the client
   (`markPaper`).
+- *A live graded quiz* (Epo 2026-12-02). Built: until a member submits a
+  graded quiz (while their attempt runs, or while it is open and they have
+  submitted none), no tool reads it for them: their attempt, its own quiz,
+  its attached files and their answer uploads are refused by id in every
+  read tool, a search drops their passages, and its file cards lose their
+  preview (openwiki/mcp.md Classes and study). Staff, unmarked assignments
+  and practice are not held. Missing: the class quiz a graded quiz was
+  copied from.
 
 **Not in v1** (the review has the reasons in full):
 
