@@ -1,7 +1,9 @@
 # Films addendum 5: fractals from the film's own formula
 
 Status: plan, 2026-12-02, reviewed once (reviewer subagent; findings folded in). D1–D6 decided as recommended
-(Epo 2026-12-03, human/films.md). Building.
+(Epo 2026-12-03, human/films.md). Built 2026-12-03: steps 0–6 done (step 0 on the M1 only; the
+PC's GPU not measured), D4 measured small (bench/manim/reports/2026-12-03-iterate-gpu-cost.md);
+the exponent and degree are a number or a slider, not a tree. Review next.
 Branch `claude/films-iterate` (from main 3defa5624, which has films-bar-2 fd16bd24f).
 Decisions marked **D** were Epo's; all taken as recommended.
 

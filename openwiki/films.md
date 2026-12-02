@@ -471,7 +471,9 @@ lengths as it turns); and "Live designs.cmv" (addendum 3), "Branching tree"
 angle bent) and "Barnsley fern" (an IFS of 30,000 points, its fronds bent);
 and "Live fractals.cmv" (addendum 4), "Julia set" (c's two parts), "Mandelbrot
 zoom" (up to 4,096 times into the seahorse valley), "Newton basins" (z³ +
-(p + qi)z − 1) and "Colour field" (sin(kx)cos(ky) + x/4). Their scenes are in
+(p + qi)z − 1) and "Colour field" (sin(kx)cos(ky) + x/4); and "Live fractals
+2.cmv" (addendum 5), "Burning Ship" (its power), "Multicorn" (conj(z)^m + c),
+"Phoenix" (z² + 0.5667 + kw) and "Nova" (z − a(z³ − 1)/3z² + c, converging). Their scenes are in
 `bench/manim/fixtures/live/`.
 
 ## The take writer

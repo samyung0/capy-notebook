@@ -64,3 +64,25 @@ fits about 1,000.
   Windows' 2 s reset but slow to look at. If it is past 2 s, the settle draw
   should split into strips (one submit per band of rows) or the cap come down.
 - Phone GPUs. A phone draws far fewer pixels (390×220 above: 10–43 ms).
+
+## The jump from frame to live picture (D4, step 6)
+
+The mock film "Live fractals 2" (`bench/manim/fixtures/live/live_fractals_2.py`) in the
+browser pane at 1400×900, MSW: at each slide's first slider values, the page's own settle
+draw (f32, read back in the submit's task) against the same formula in float64 at the same
+792×446 pixels (a port of the exporter's numpy loop in the page).
+
+| Slide | Pixels within 2/255 | Pixels off by more than 64/255 |
+| --- | ---: | ---: |
+| Burning Ship, power 2 | 96.4% | 2.4% |
+| Multicorn, power 2 | 99.9% | 0.05% |
+| Phoenix, k = −0.5 | 99.0% | 0.5% |
+| Nova, a = 1 | 99.7% | 0.14% |
+| Julia set (addendum 4, shipped), c = −0.8 + 0.156i | 96.1% | 1.5% |
+
+Burning Ship's far pixels all sit in its flame edge, where the float64 picture is itself
+speckled (94% of them have a neighbour more than 64/255 away in the float64 picture): both are
+noise there, a different noise. The new kernel jumps no more than the shipped Julia set, so the
+exporter keeps its float64 frame (D4's complex64 frame is not needed). Each draw (two drag
+draws of 100 iterations, then the settle) took 9–28 ms on the GPU at 792×446; the page redraws
+at 360 px wide too.
