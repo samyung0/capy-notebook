@@ -171,7 +171,10 @@ type sourceImportStatusOutput struct {
 
 // sourceUploadTicket checks a source upload's metadata and the uploader's
 // room, the checks its upload repeats, and takes the upload's ticket
-// (upload_queue.go), so a refused upload never waits in line.
+// (upload_queue.go), so a refused upload never waits in line. With
+// ?check=1 it runs the checks alone and answers 204: no batch opens and no
+// ticket is taken (an MCP upload link's checks when it is made, which take
+// the ticket only when the file arrives, todo-mcp.md §5 row 19).
 func (a *api) sourceUploadTicket(w http.ResponseWriter, r *http.Request) {
 	var batch string
 	turn, err := a.takeSourceTicket(w, r, &batch)
@@ -183,39 +186,53 @@ func (a *api) sourceUploadTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if turn == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	writeJSON(w, http.StatusCreated, turn)
 }
 
-func (a *api) takeSourceTicket(w http.ResponseWriter, r *http.Request, batch *string) (uploadTurn, error) {
+// takeSourceTicket answers a nil turn for a check (?check=1).
+func (a *api) takeSourceTicket(w http.ResponseWriter, r *http.Request, batch *string) (*uploadTurn, error) {
 	ctx := r.Context()
 	wsID := id(r)
+	check := r.URL.Query().Get("check") == "1"
 	limits, err := a.s.PayerPlanLimits(ctx, uid(r))
 	if err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
 	if err := a.assertSourceDestination(ctx, wsID); err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
 	var body apimodel.CreateSourceUploadReq
 	if err := readTicketMetadata(w, r, &body); err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
-	_, topicName, err := a.checkSourceUpload(ctx, wsID, limits, &body, batch)
+	opened := batch
+	if check {
+		opened = nil
+	}
+	_, topicName, err := a.checkSourceUpload(ctx, wsID, limits, &body, opened)
 	if err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
 	if body.AttemptID != "" {
 		if err := a.s.AssertPaperUpload(ctx, body.AttemptID, uid(r), body.SizeBytes, time.Now()); err != nil {
-			return uploadTurn{}, err
+			return nil, err
 		}
 	} else if body.HandInID != "" {
 		if err := a.s.AssertHandInUpload(ctx, body.HandInID, uid(r), body.SizeBytes); err != nil {
-			return uploadTurn{}, err
+			return nil, err
 		}
 	} else if err := a.s.AssertSourceUploadRoom(ctx, wsID, uid(r), topicName, body.SizeBytes); err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
-	return a.uploads.take(uid(r), sourceUploadTarget(wsID), sourceClaim(&body))
+	if check {
+		return nil, a.uploads.fits(sourceClaim(&body))
+	}
+	turn, err := a.uploads.take(uid(r), sourceUploadTarget(wsID), sourceClaim(&body))
+	return &turn, err
 }
 
 // assertSourceDestination admits an upload into wsID for its editors, or with
@@ -412,7 +429,8 @@ func standaloneHidden() error {
 // checkSourceUpload checks a source upload's metadata for its ticket and
 // again for its upload, filling in the inferred kind and parse mode and the
 // default content type, and returns the trimmed file and topic names.
-// batch names the upload's batch once it is open.
+// batch names the upload's batch once it is open; a nil batch (a ticket
+// check) opens none.
 func (a *api) checkSourceUpload(
 	ctx context.Context, wsID string, limits planlimits.Limits, body *apimodel.CreateSourceUploadReq, batch *string,
 ) (name, topicName string, err error) {
@@ -426,12 +444,14 @@ func (a *api) checkSourceUpload(
 	if !fieldlimits.ValidFileName(string(body.Name)) {
 		return "", "", invalidFileName()
 	}
-	if err := a.openSourceBatch(ctx, wsID, "upload", body.BatchID, body.BatchTotal); err != nil {
-		return "", "", err
+	if batch != nil {
+		if err := a.openSourceBatch(ctx, wsID, "upload", body.BatchID, body.BatchTotal); err != nil {
+			return "", "", err
+		}
+		*batch = body.BatchID
 	}
-	*batch = body.BatchID
 	submission := body.AttemptID != "" || body.HandInID != ""
-	if submission {
+	if submission && batch != nil {
 		if err := a.s.MarkPaperBatch(ctx, body.BatchID, userID(ctx)); err != nil {
 			return "", "", err
 		}

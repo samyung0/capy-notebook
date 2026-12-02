@@ -864,6 +864,53 @@ func (s *Store) DeleteEditorAsset(ctx context.Context, payerID, assetID string) 
 	})
 }
 
+// PlaceMaterialImageAssets are the ones of ids that are images uploaded to
+// material and ready: what an MCP agent may place in it by `asset:<id>`
+// (materialdoc.AssetRefPrefix). One a save trashed for going unused 60 s
+// (pruneMaterialAssetsTx) but not purged yet counts, and when every id is
+// one it is restored, as the save that uses it again would restore it from
+// the editor; a purged one is gone. The rows are locked while they are read
+// and restored, so PurgeTrashedEditorAssets either deleted one first (it is
+// missing, and nothing is restored) or finds it restored and keeps it.
+func (s *Store) PlaceMaterialImageAssets(ctx context.Context, materialID string, ids []string) (map[string]EditorAsset, error) {
+	assets := map[string]EditorAsset{}
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
+			WHERE material_id=$1 AND id = ANY($2) AND purpose='image' AND status='ready'
+			FOR UPDATE`, materialID, ids)
+		if err != nil {
+			return err
+		}
+		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (EditorAsset, error) {
+			return scanEditorAsset(row)
+		})
+		if err != nil {
+			return err
+		}
+		var trashed []string
+		for _, asset := range found {
+			if asset.Trashed {
+				trashed = append(trashed, asset.ID)
+			}
+			assets[asset.ID] = asset
+		}
+		for _, id := range ids {
+			if _, ok := assets[id]; !ok {
+				return nil
+			}
+		}
+		if len(trashed) == 0 {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL WHERE id = ANY($1)`, trashed)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return assets, nil
+}
+
 // MaterialRemovedAssetIDs is MissingEditorAssetIDs for the images and audio a
 // material's stored content references.
 func (s *Store) MaterialRemovedAssetIDs(ctx context.Context, materialID string) ([]string, error) {

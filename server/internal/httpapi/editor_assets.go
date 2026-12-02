@@ -134,7 +134,8 @@ func (a *api) editorAssetScopeFor(w http.ResponseWriter, r *http.Request) (edito
 
 // editorAssetUploadTicket checks an editor asset's metadata and its uploader's
 // room, the checks its upload repeats, and takes the upload's ticket
-// (upload_queue.go), so a refused upload never waits in line.
+// (upload_queue.go), so a refused upload never waits in line. With ?check=1
+// it runs the checks alone and answers 204, as sourceUploadTicket does.
 func (a *api) editorAssetUploadTicket(w http.ResponseWriter, r *http.Request) {
 	scope, ok := a.editorAssetScopeFor(w, r)
 	if !ok {
@@ -145,23 +146,32 @@ func (a *api) editorAssetUploadTicket(w http.ResponseWriter, r *http.Request) {
 		answerError(w, r, err)
 		return
 	}
+	if turn == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	writeJSON(w, http.StatusCreated, turn)
 }
 
-func (a *api) takeEditorAssetTicket(w http.ResponseWriter, r *http.Request, scope editorAssetScope) (uploadTurn, error) {
+// takeEditorAssetTicket answers a nil turn for a check (?check=1).
+func (a *api) takeEditorAssetTicket(w http.ResponseWriter, r *http.Request, scope editorAssetScope) (*uploadTurn, error) {
 	var in reserveEditorAssetRequest
 	if err := readTicketMetadata(w, r, &in); err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
 	name, _, contentType, err := a.checkEditorAsset(in, scope)
 	if err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
 	if err := a.s.AssertEditorAssetRoom(r.Context(), scope.workspaceID, scope.materialID, uid(r), in.SizeBytes); err != nil {
-		return uploadTurn{}, err
+		return nil, err
 	}
-	return a.uploads.take(uid(r), editorAssetTarget(scope.materialID),
-		uploadClaim{name: name, contentType: contentType, size: in.SizeBytes})
+	claim := uploadClaim{name: name, contentType: contentType, size: in.SizeBytes}
+	if r.URL.Query().Get("check") == "1" {
+		return nil, a.uploads.fits(claim)
+	}
+	turn, err := a.uploads.take(uid(r), editorAssetTarget(scope.materialID), claim)
+	return &turn, err
 }
 
 // checkEditorAsset checks an editor asset's metadata for its ticket and again

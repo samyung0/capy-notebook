@@ -175,9 +175,7 @@ export function ApproveTab({
   // read without grading, on each member's credits (Q725).
   const retry = manual
     ? report.papersToRead
-    : report.answers.filter(
-        (row) => row.waiting && !row.aiMarked && !row.handMarking
-      ).length;
+    : report.answers.filter((row) => row.waiting && !row.aiMarked).length;
   const failed = (error: unknown) =>
     userToast({
       title: errorCopy(error, m.assignment_mark_failed()),
@@ -620,8 +618,8 @@ export function ApproveTab({
 
 /** An answer's state on its row: grading now, the AI's grade to approve in
  * Overview's purple (the question already says AI marked; Epo 2026-11-19),
- * Not graded (whatever stopped the AI) or Grade by hand, else its grade,
- * plain once approved. */
+ * Not graded (whatever stopped the AI), else its grade, plain once
+ * approved. */
 function AnswerState({ row }: { row: AssignmentAnswerRow }) {
   if (row.marking) return <MarkingNow />;
   if (row.waiting && row.aiMarked)
@@ -635,12 +633,7 @@ function AnswerState({ row }: { row: AssignmentAnswerRow }) {
     );
   if (row.waiting)
     return (
-      <span className={NOT_GRADED}>
-        {/* A drawing saved with no grading image (Q695). */}
-        {row.handMarking
-          ? m.assignment_mark_by_hand()
-          : m.assignment_not_graded_badge()}
-      </span>
+      <span className={NOT_GRADED}>{m.assignment_not_graded_badge()}</span>
     );
   return (
     <span className="shrink-0 font-semibold text-fg-secondary">

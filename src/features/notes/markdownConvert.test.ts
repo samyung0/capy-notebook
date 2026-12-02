@@ -235,6 +235,19 @@ describe('markdownToDocument', () => {
     });
   });
 
+  // Epo 2026-12-02: an MCP agent places an image already uploaded to the
+  // note by its asset id, which the server checks and points at the asset.
+  it('keeps an asset reference as the image it names', () => {
+    const { document } = convertAgentMarkdown('![A cell](asset:ea_12 "small")');
+    expect(document.value[0]).toMatchObject({
+      assetId: 'asset:ea_12',
+      caption: [{ text: 'A cell' }],
+      type: 'img',
+      width: '50%',
+    });
+    expect(document.value[0]).not.toHaveProperty('url');
+  });
+
   it('gives a small figure half the width and a normal one the full width', () => {
     const { document } = convertAgentMarkdown(
       [

@@ -24,9 +24,13 @@ func TestItemsListFilesAndBlocksAsOneList(t *testing.T) {
 	standaloneFile := uploadStandaloneFile(t, s, owner, 1024) // archive.zip
 	wsFile := uploadWorkspaceFile(t, s, owner, ws.ID)         // notes.zip
 	memberFile := uploadWorkspaceFile(t, s, member, ws.ID)
+	topic, err := s.AddTopic(ctx, ws.ID, owner, "Cells", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	note, err := s.CreateMaterial(ctx, Material{
 		CreatedBy: owner, WorkspaceID: ws.ID, WorkspaceName: ws.Name, Kind: "note", Title: "Alpha note",
-		Content: materialTestContent(t, "# Alpha\n\nbody"),
+		TopicID: &topic.ID, Content: materialTestContent(t, "# Alpha\n\nbody"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +90,10 @@ func TestItemsListFilesAndBlocksAsOneList(t *testing.T) {
 	}
 	if all := ids(ItemListFilter{All: true}); len(all) != 5 || !slices.Contains(all, memberFile.ID) {
 		t.Fatalf("All files = %v, want the member's upload too", all)
+	}
+	// MCP's list_files filters by topic (todo-mcp.md §5).
+	if inTopic := ids(ItemListFilter{All: true, TopicID: topic.ID}); !slices.Equal(inTopic, []string{note.ID}) {
+		t.Fatalf("topic %s = %v, want the note alone", topic.ID, inTopic)
 	}
 }
 

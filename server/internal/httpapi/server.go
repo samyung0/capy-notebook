@@ -27,6 +27,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/billing"
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/mail"
+	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/pipeline"
@@ -91,6 +92,12 @@ type Config struct {
 	BankAssets       bank.AssetWriter
 	BankAssetsURL    string
 	BankCommentEmail string
+	// MCP is the MCP endpoint for outside agents (openwiki/mcp.md). The zero
+	// value serves no MCP host; the MCP paths answer 404 on every host.
+	MCP mcpserver.Config
+	// mcpBackground replaces the MCP activity goroutine in tests
+	// (mcpserver.Options.Background).
+	mcpBackground func(context.Context, func())
 }
 
 type api struct {
@@ -351,7 +358,19 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 		r.Put(blob.ServedPath+"*", e2eBlobs(served))
 	}
 
-	return r
+	// The MCP hosts get their own chain, in front of every middleware above
+	// but tracing, logging, recovery and Sentry (todo-mcp.md §1).
+	var mcpHandler http.Handler
+	if cfg.MCP.Enabled() {
+		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL, Blob: a.blob,
+			Background: cfg.mcpBackground}
+		if pipe != nil {
+			opts.Pipeline = pipe
+		}
+		mcpHandler = chi.Chain(obs.Middleware, obs.AccessLog, recoverer, obs.SentryMiddleware).
+			Handler(mcpserver.New(opts))
+	}
+	return mcpserver.Gate(cfg.MCP, mcpHandler, r)
 }
 
 /* ------------------------------------------------------------------ helpers */

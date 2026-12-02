@@ -723,6 +723,63 @@ func TestReservedSessionTakesNoLLMLease(t *testing.T) {
 	}
 }
 
+// An MCP search's session (todo-mcp.md §7, D10) opens beside five chat
+// streams and leaves room for them, is refused at zero credits, and its query
+// embedding settles under the mcp surface as a chat's does.
+func TestMCPSessionTakesNoLeaseAndSettlesAsMCP(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	reg, err := models.New(ctx, s.Pool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetModelRegistry(reg)
+	userID := newCreditsTestUser(t, s)
+	llm, embed := platformSessionRates()
+	sessionID, err := s.BeginMCPSession(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range ConcurrentLLMLeases {
+		if _, err := s.BeginProviderSession(ctx, userID, "", SurfaceChat, llm, embed, ""); err != nil {
+			t.Fatalf("stream %d beside an MCP search: %v", i, err)
+		}
+	}
+	if _, err := s.BeginMCPSession(ctx, userID); err != nil {
+		t.Fatalf("MCP search beside five streams: %v", err)
+	}
+	call := ProviderCallUsage{
+		CallID: "pc_mcp_embed", Kind: KindEmbedding, Purpose: KindEmbedding,
+		Provider: "deepinfra", Model: "Qwen/Qwen3-Embedding-4B", InputTokens: 20, ModelVersion: 1,
+	}
+	mustInsertProviderCall(t, s, sessionID, call)
+	if _, err := s.SettleProviderCall(ctx, sessionID, call); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleCredits(ctx, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	var surface, status string
+	if err := s.pool.QueryRow(ctx, `SELECT e.surface, p.status FROM usage_events e
+		JOIN provider_sessions p ON p.id = e.reservation_id WHERE e.provider_call_id=$1`,
+		call.CallID).Scan(&surface, &status); err != nil {
+		t.Fatal(err)
+	}
+	if surface != SurfaceMCP || status != "settled" {
+		t.Fatalf("MCP embedding = %s on a %s session", surface, status)
+	}
+
+	usedID := newCreditsTestUser(t, s)
+	if _, err := s.pool.Exec(ctx, `INSERT INTO user_credits (user_id, used_micros, purchased_micros)
+		VALUES ($1, $2, 0)`, usedID, mustPlanLimits(t, s, PlanFree).CreditMicros); err != nil {
+		t.Fatal(err)
+	}
+	var exhausted *CreditsExhaustedError
+	if _, err := s.BeginMCPSession(ctx, usedID); !errors.As(err, &exhausted) {
+		t.Fatalf("MCP search at zero credits: %v", err)
+	}
+}
+
 func TestSweepThenLateProviderCallChargesOnce(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()

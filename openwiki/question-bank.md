@@ -622,9 +622,11 @@ drawings it sent, read from the checked question (`forgetDrawingDrafts` in
 `canvasParts.ts`), and an assignment's Done its board's. A part switched to
 New thus leaves the stem's drawing to the next part answering there and
 starts on an empty canvas of its own; a part that answered on its own canvas
-and now shares loses that drawing. The marking image is kept only while its part waits on
-marking (Not marked), and never under "Manual grading only". No picture of a
-drawing is stored: answers, results, Approve, the report and Files › Canvas draw
+and now shares loses that drawing. An assignment's marking image is made under
+every marking, "Manual grading only" included, and kept with the attempt for
+Regrade with AI and a teacher's MCP agent (Epo 2026-12-02); a practice check's
+is kept only while its part waits on marking (Not marked). No picture of a
+drawing is shown: answers, results, Approve, the report and Files › Canvas draw
 it from the board (`drawBoardPreview`, `DrawingPreview`), fetched through `GET
 /api/drawings/{id}` by the member or the assignment's staff. A practice board goes
 when its quiz is deleted for good, an assignment's with the assignment; a leaving

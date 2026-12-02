@@ -60,7 +60,7 @@ func (a *api) internalCreateTopic(w http.ResponseWriter, r *http.Request) {
 	var convID string
 	if account {
 		if convID, ok = a.accountConversation(w, r, req.UserID, req.AssistantMessageID); !ok ||
-			!a.accountDestination(w, r, req.UserID, req.WorkspaceID) {
+			!a.accountDestination(w, r, req.UserID, req.WorkspaceID, false) {
 			return
 		}
 	} else if convID, ok = a.workspaceConversation(w, r, req.UserID, req.WorkspaceID, req.AssistantMessageID); !ok {

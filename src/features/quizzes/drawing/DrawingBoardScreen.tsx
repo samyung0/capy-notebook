@@ -106,7 +106,6 @@ export default function DrawingBoardScreen({
   readOnly = false,
   saved,
   store,
-  withImage = true,
 }: {
   /** The teacher's question canvas, not an answer. */
   canvas?: boolean;
@@ -136,8 +135,6 @@ export default function DrawingBoardScreen({
   question?: string;
   readOnly?: boolean;
   saved?: string;
-  /** Done makes the marking image; manual grading reads none (Q693). */
-  withImage?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const { openPlane, planeEditor } = usePlaneEditor();
@@ -389,7 +386,7 @@ export default function DrawingBoardScreen({
       if (saved) {
         value = {
           board: saved.doc,
-          image: withImage ? await readAsDataUrl(await current.toImage()) : '',
+          image: await readAsDataUrl(await current.toImage()),
           // Kept in the page's memory under the canvas's draft key (or this
           // screen's), for the store or the check that sends them.
           pictures: holdDrawingPictures(

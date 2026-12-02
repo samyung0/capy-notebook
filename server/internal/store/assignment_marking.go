@@ -61,8 +61,6 @@ func (s *Store) AnswersToMark(ctx context.Context, assignmentID, attemptID strin
 		return "", nil, err
 	}
 	defer rows.Close()
-	var listed []AnswerToMark
-	var drawnIn []string
 	for rows.Next() {
 		var id, payer string
 		var rawAnswers, rawGraded []byte
@@ -76,69 +74,9 @@ func (s *Store) AnswersToMark(ctx context.Context, assignmentID, attemptID strin
 		if err != nil {
 			return "", nil, err
 		}
-		for _, answer := range found {
-			if answer.DrawingPart != "" {
-				drawnIn = append(drawnIn, id)
-				break
-			}
-		}
-		listed = append(listed, found...)
+		answers = append(answers, found...)
 	}
-	if err := rows.Err(); err != nil {
-		return "", nil, err
-	}
-	rows.Close()
-	// A drawing with no marking image (saved under manual grading) is staff's to
-	// mark by hand (Q695): the report says so, and the AI is not asked.
-	kept, err := keptDrawingImageParts(ctx, s.pool, drawnIn)
-	if err != nil {
-		return "", nil, err
-	}
-	for _, answer := range listed {
-		if answer.DrawingPart == "" || kept[answer.AttemptID+"/"+answer.DrawingPart] {
-			answers = append(answers, answer)
-		}
-	}
-	return workspaceID, answers, nil
-}
-
-// keptDrawingImageParts are the attempts' drawings that keep a marking image,
-// as attempt/part.
-func keptDrawingImageParts(ctx context.Context, q rowsQueryer, attemptIDs []string) (map[string]bool, error) {
-	kept := map[string]bool{}
-	if len(attemptIDs) == 0 {
-		return kept, nil
-	}
-	rows, err := q.Query(ctx, `SELECT attempt_id, part_id FROM drawings
-		WHERE attempt_id = ANY($1) AND image_key IS NOT NULL`, attemptIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var attemptID, partID string
-		if err := rows.Scan(&attemptID, &partID); err != nil {
-			return nil, err
-		}
-		kept[attemptID+"/"+partID] = true
-	}
-	return kept, rows.Err()
-}
-
-// needsHandMarking: a waiting drawing the AI has not marked and has no marking
-// image for (saved under manual grading), which only staff can mark (Q695).
-func needsHandMarking(q, answers map[string]any, attemptID string, kept map[string]bool) bool {
-	owners := questions.DrawingParts(q)
-	parts, _ := q["parts"].([]any)
-	for _, raw := range parts {
-		p, _ := raw.(map[string]any)
-		id, _ := p["id"].(string)
-		owner, drawn := owners[id]
-		if drawn && waitsOnAI(p) && isDrawingAnswer(answers[owner]) && !kept[attemptID+"/"+owner] {
-			return true
-		}
-	}
-	return false
+	return workspaceID, answers, rows.Err()
 }
 
 func attemptAnswersToMark(attemptID string, rawAnswers, rawGraded []byte) ([]AnswerToMark, error) {
@@ -457,8 +395,8 @@ var ErrRegradeManual = errors.New("this assignment is graded by hand")
 // 2026-11-23), whatever its marks were: the assignment's latest copy of the
 // question (the attempt's own when republishing removed it) on the member's
 // answers, closed parts by rule and each answered written, drawn or paper part
-// waiting for the AI, as a submit leaves them. A drawing whose marking image
-// is gone keeps its mark, since the AI has nothing to read. The staff comment
+// waiting for the AI, as a submit leaves them: a drawing is marked again on
+// the picture kept with the attempt (Epo 2026-12-02). The staff comment
 // stays. It returns the parts the AI marks next, and refuses a question with
 // none.
 func (s *Store) RegradeQuestion(ctx context.Context, actorID, attemptID, questionID string, now time.Time) ([]string, error) {

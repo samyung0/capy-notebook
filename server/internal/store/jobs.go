@@ -245,6 +245,12 @@ func (s *Store) enqueueFileJobTx(ctx context.Context, tx pgx.Tx, j fileJob, plan
 type FileBlob struct {
 	Path   string
 	SHA256 string
+	// What a download names the bytes by: the file's name, kind, size and
+	// workspace (empty outside workspaces).
+	Name        string
+	Kind        FileKind
+	SizeBytes   int64
+	WorkspaceID string
 }
 
 // FileBlobPaths returns the source and the same object as a preview for PDFs.
@@ -254,8 +260,10 @@ func (s *Store) FileBlobPaths(ctx context.Context, id string) (source FileBlob, 
 	err = s.pool.QueryRow(ctx, `SELECT COALESCE(blob_path, ''), COALESCE(source_sha256, ''),
 		CASE WHEN status='ready' THEN
 			CASE WHEN kind='pdf' THEN blob_path END
-		END
-	FROM files WHERE id=$1 AND trashed_at IS NULL`, id).Scan(&source.Path, &source.SHA256, &previewPath)
+		END,
+		name, kind, size_bytes, COALESCE(workspace_id, '')
+	FROM files WHERE id=$1 AND trashed_at IS NULL`, id).Scan(&source.Path, &source.SHA256, &previewPath,
+		&source.Name, &source.Kind, &source.SizeBytes, &source.WorkspaceID)
 	if isNoRows(err) {
 		return FileBlob{}, "", ErrNotFound
 	}

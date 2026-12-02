@@ -15,7 +15,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError
 
-SUPPORTED_VERSION = 49
+SUPPORTED_VERSION = 50
 
 
 def _load() -> dict[str, Any]:

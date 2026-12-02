@@ -402,19 +402,12 @@ func (a *api) markAttemptAnswers(ctx context.Context, assignmentID, attemptID st
 		return err
 	}
 	// Marks that need no approval clear answers waiting: staff and the member
-	// refetch To do (Epo 2026-11-08).
+	// refetch To do (Epo 2026-11-08). A drawing's picture stays with the
+	// attempt for Regrade with AI (Epo 2026-12-02).
 	if member, err := a.s.AttemptUserID(saving, attemptID); err == nil {
 		a.publishTodo(saving, append(a.todoAudience(saving, assignmentID, true), member)...)
 	}
-	// The AI marking landed: its images go, whether or not staff approve it
-	// yet, once no part a drawing answers still waits on it.
-	var marked []string
-	for id := range grades {
-		if byPart[id].DrawingPart != "" {
-			marked = append(marked, id)
-		}
-	}
-	return a.s.DropDrawingImages(saving, attemptID, marked)
+	return nil
 }
 
 // markingOrder is the order a run's parts go to their calls (packBatches):

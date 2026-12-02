@@ -31,7 +31,22 @@ type MountOptions = {
   question?: { board: string; tip: string };
   saved?: string;
 };
-const toImage = vi.hoisted(() => vi.fn(() => Promise.reject(new Error('x'))));
+const toImage = vi.hoisted(() =>
+  vi.fn(() => Promise.resolve(new Blob(['x'], { type: 'image/webp' })))
+);
+// Done reads the picture at once, as a browser's reader would: jsdom's waits a
+// task, which the steps below don't.
+vi.stubGlobal(
+  'FileReader',
+  class {
+    onload: (() => void) | null = null;
+    result = '';
+    readAsDataURL() {
+      this.result = 'data:image/webp;base64,eA==';
+      this.onload?.();
+    }
+  }
+);
 const putAway = vi.hoisted(() => vi.fn());
 const fit = vi.hoisted(() => vi.fn());
 const mountDrawingBoard = vi.hoisted(() =>
@@ -224,7 +239,6 @@ it('a time limit pressing Done during a Done waits for its upload', async () => 
         onDone={onDone}
         pinned={PINNED}
         store={store}
-        withImage={false}
       />
     )
   );
@@ -239,8 +253,11 @@ it('a time limit pressing Done during a Done waits for its upload', async () => 
   await act(async () => undefined);
   expect(store).toHaveBeenCalledOnce();
   expect(submitted).toBe(false);
-  // Marked by hand: no marking image is made (Q693).
-  expect(store.mock.calls[0][0]).toEqual({ board: 'AA==', image: '' });
+  // Done makes the picture under any marking (Epo 2026-12-02).
+  expect(store.mock.calls[0][0]).toEqual({
+    board: 'AA==',
+    image: 'data:image/webp;base64,eA==',
+  });
 
   await act(async () => {
     release('dr_1');
@@ -250,7 +267,7 @@ it('a time limit pressing Done during a Done waits for its upload', async () => 
   expect(onDone).toHaveBeenCalledWith({
     board: 'AA==',
     drawing: 'dr_1',
-    image: '',
+    image: 'data:image/webp;base64,eA==',
   });
   // Stored, its draft goes.
   expect(deleteLocalDrawingDraft).toHaveBeenCalledWith('assignment:at_1:p');
@@ -270,7 +287,6 @@ it('keeps a practice drawing on the device after Done, until Check', async () =>
         onClose={() => undefined}
         onDone={onDone}
         pinned={PINNED}
-        withImage={false}
       />
     )
   );
@@ -300,7 +316,6 @@ it("Done hands the board's pictures on with its value, and the device keeps them
         onClose={() => undefined}
         onDone={onDone}
         pinned={PINNED}
-        withImage={false}
       />
     )
   );
@@ -342,7 +357,6 @@ it("closing the screen keeps a note's size waiting on a pause in the draft", asy
         onClose={() => undefined}
         onDone={() => undefined}
         pinned={PINNED}
-        withImage={false}
       />
     )
   );
@@ -365,7 +379,6 @@ it('a board mounted ahead is out of sight and takes no time-limit Done until sho
       onClose={() => undefined}
       onDone={onDone}
       pinned={PINNED}
-      withImage={false}
     />
   );
   await act(async () => root.render(screen(true)));
@@ -410,7 +423,6 @@ function practice(onDone = vi.fn(), onClose = vi.fn()) {
       onDone={onDone}
       pinned={PINNED}
       saved="SAVED"
-      withImage={false}
     />
   );
   return {

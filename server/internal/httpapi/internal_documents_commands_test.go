@@ -183,3 +183,27 @@ func TestNoteEditDocumentErrorsAreRefusals(t *testing.T) {
 		t.Fatalf("a typed refusal was rewrapped: %v", got)
 	}
 }
+
+// An add_card naming its id keeps it (MCP's save_flashcards, whose ids derive
+// from its call); one naming none, the chat's, gets a minted id.
+func TestAddCardKeepsTheIdItNames(t *testing.T) {
+	commands, err := normalizeMaterialCommands("flashcards", []json.RawMessage{
+		json.RawMessage(`{"type":"add_card","card_id":"c_0123456789","front":"Osmosis","back":"Water moves","after_card_id":null}`),
+		json.RawMessage(`{"type":"add_card","front":"Diffusion","back":"Particles spread","after_card_id":"c_0123456789"}`),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named, minted struct {
+		AfterNodeID *string        `json:"afterNodeId"`
+		Node        map[string]any `json:"node"`
+	}
+	if json.Unmarshal(commands[0], &named) != nil || json.Unmarshal(commands[1], &minted) != nil {
+		t.Fatalf("normalized %s", commands)
+	}
+	id, _ := minted.Node["id"].(string)
+	if named.Node["id"] != "c_0123456789" || named.AfterNodeID != nil ||
+		!strings.HasPrefix(id, "c_") || id == "c_0123456789" || *minted.AfterNodeID != "c_0123456789" {
+		t.Fatalf("named %+v, minted %+v", named, minted)
+	}
+}

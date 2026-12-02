@@ -133,7 +133,7 @@ func (a *api) agentFileOperation(w http.ResponseWriter, r *http.Request, scope, 
 		if !a.internalAccountActor(w, r, userID) {
 			return store.AgentOperation{}, false
 		}
-		if convID, ok = a.accountConversation(w, r, userID, messageID); !ok || !a.accountDestination(w, r, userID, workspaceID) {
+		if convID, ok = a.accountConversation(w, r, userID, messageID); !ok || !a.accountDestination(w, r, userID, workspaceID, false) {
 			return store.AgentOperation{}, false
 		}
 		// The model chose where it lands.

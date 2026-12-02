@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/samyung0/capy-notebook/server/internal/obs"
 )
 
 // Rule is a token bucket: Limit requests per Window, with Burst tokens
@@ -91,6 +93,12 @@ type Config struct {
 	// Assignment applies to making an assignment and publishing a draft, each
 	// an update to every member's To do.
 	Assignment Rule
+	// MCPRead, MCPWrite and MCPHeavy are the mcp class: each tools/call an
+	// outside agent makes takes one from its tool's bucket, per user, on top
+	// of the general allowance (todo-mcp.md §7, D11).
+	MCPRead  Rule
+	MCPWrite Rule
+	MCPHeavy Rule
 }
 
 // DefaultConfig is tuned for a single-seat free tier: generous enough that
@@ -120,6 +128,10 @@ func DefaultConfig() Config {
 		BankComment: Rule{Limit: 120, Window: time.Hour, Burst: 20},
 		// Epo 2026-11-10: staff post a few at a time; a script stops at 20.
 		Assignment: Rule{Limit: 60, Window: time.Hour, Burst: 20},
+		// Epo 2026-12-01, D11 and D23: the same for Free and Pro.
+		MCPRead:  Rule{Limit: 600, Window: time.Hour, Burst: 60},
+		MCPWrite: Rule{Limit: 300, Window: time.Hour, Burst: 30},
+		MCPHeavy: Rule{Limit: 60, Window: time.Hour, Burst: 10},
 	}
 }
 
@@ -205,6 +217,26 @@ func (l *Limiter) Allow(ctx context.Context, key string, rule Rule) (bool, time.
 	return false, time.Duration(res[1]) * time.Millisecond, nil
 }
 
+// TakeBase spends one request of userID's general allowance (user:base,
+// Authenticated) for a call the middleware never sees: an MCP message, whose
+// chain sits outside it (todo-mcp.md §7). It returns 0 when it admits, else
+// how long until it would. Without a limiter, or while Redis cannot count, it
+// admits, as the middleware's base bucket does.
+func (l *Limiter) TakeBase(ctx context.Context, userID string) time.Duration {
+	if l == nil {
+		return 0
+	}
+	ok, retry, err := l.Allow(ctx, "user:base:user:"+userID, l.cfg.Authenticated)
+	if err != nil {
+		obs.Log(ctx).Warn("rate limiter unavailable", "bucket", "user:base", "error", err)
+		return 0
+	}
+	if ok {
+		return 0
+	}
+	return max(retry, time.Millisecond)
+}
+
 // TakeUpload spends one request of userID's upload budget for a gateway
 // upload ticket, which the upload line consults instead of answering 429
 // (Epo 2026-10-24, Q282): 0 when it admits, else how long until it would.
@@ -215,6 +247,31 @@ func (l *Limiter) TakeUpload(ctx context.Context, userID string) (time.Duration,
 		return 0, nil
 	}
 	ok, retry, err := l.Allow(ctx, "upload:user:"+userID, l.cfg.Upload)
+	if err != nil || ok {
+		return 0, err
+	}
+	return max(retry, time.Millisecond), nil
+}
+
+// MCPClass is a tool's mcp bucket (todo-mcp.md §7).
+type MCPClass string
+
+const (
+	MCPRead  MCPClass = "read"
+	MCPWrite MCPClass = "write"
+	MCPHeavy MCPClass = "heavy"
+)
+
+// TakeMCP spends one call of userID's mcp class bucket for an outside agent's
+// tools/call: 0 when it admits, else how long until it would. Without a
+// limiter it admits; a Redis failure is returned, since the class refuses
+// while it cannot count, as the AI class does.
+func (l *Limiter) TakeMCP(ctx context.Context, userID string, class MCPClass) (time.Duration, error) {
+	if l == nil {
+		return 0, nil
+	}
+	rule := map[MCPClass]Rule{MCPRead: l.cfg.MCPRead, MCPWrite: l.cfg.MCPWrite, MCPHeavy: l.cfg.MCPHeavy}[class]
+	ok, retry, err := l.Allow(ctx, "mcp-"+string(class)+":user:"+userID, rule)
 	if err != nil || ok {
 		return 0, err
 	}

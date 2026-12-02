@@ -154,6 +154,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 	if cfg.SecretKey != "" && !cfg.Disabled {
 		clerkMW = clerkhttp.WithHeaderAuthorization(
 			clerkhttp.AuthorizedPartyMatches(cfg.AuthorizedParties...),
+			clerkhttp.CustomClaimsConstructor(SessionMarkers),
 		)
 	}
 
@@ -167,6 +168,13 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 			// Only /api/* requires auth (except public prefixes above).
 			if !strings.HasPrefix(r.URL.Path, "/api/") {
 				next.ServeHTTP(w, r)
+				return
+			}
+
+			// An in-process request from the MCP chain, which already checked
+			// the token, the account and the connection.
+			if userID := dispatchedUser(r.Context()); userID != "" {
+				next.ServeHTTP(w, r.WithContext(WithUserID(r.Context(), userID)))
 				return
 			}
 
@@ -219,7 +227,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 
 			clerkMW(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				claims, ok := clerk.SessionClaimsFromContext(r.Context())
-				if !ok || claims == nil || claims.Subject == "" {
+				if !ok || claims == nil || claims.Subject == "" || !SessionToken(claims) {
 					writeUnauthorized(w)
 					return
 				}
@@ -231,6 +239,31 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 			})).ServeHTTP(w, r)
 		})
 	}
+}
+
+// oauthMarkers are claims an OAuth access token carries and a Clerk session
+// token never does. clerk-sdk-go checks no audience and accepts a token
+// without azp, so an MCP token Clerk signs would otherwise pass as a session
+// (todo-mcp.md §2). Any value, null included, counts as present.
+type oauthMarkers struct {
+	Audience json.RawMessage `json:"aud"`
+	Scope    json.RawMessage `json:"scope"`
+	Scopes   json.RawMessage `json:"scp"`
+	ClientID json.RawMessage `json:"client_id"`
+}
+
+// SessionMarkers is the custom claims constructor every Clerk session check
+// passes to clerk-sdk-go (the gateway's and the Ops API's), so SessionToken
+// can see the OAuth markers.
+func SessionMarkers(context.Context) any { return &oauthMarkers{} }
+
+// SessionToken admits only a session token: it names its session (sid) and
+// carries no OAuth marker. The claims must come from a check that passed
+// SessionMarkers. A token without azp stays accepted (Epo 2026-10-21).
+func SessionToken(claims *clerk.SessionClaims) bool {
+	markers, ok := claims.Custom.(*oauthMarkers)
+	return ok && claims.SessionID != "" && len(markers.Audience) == 0 && len(markers.Scope) == 0 &&
+		len(markers.Scopes) == 0 && len(markers.ClientID) == 0
 }
 
 type profileFetcher func(context.Context, string) (name, email, avatar string, err error)

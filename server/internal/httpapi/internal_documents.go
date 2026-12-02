@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -192,6 +193,10 @@ type internalDocumentsInspectReq struct {
 	// Office is inspect_office_document's read of an Office file; without it
 	// an Office file is refused (inspect_document's call).
 	Office *officeInspectQuery `json:"office"`
+	// Assets: MCP's fetch of a note, whose image blocks also name the asset
+	// each shows and its caption (noteImageProperties), which MCP's markdown
+	// places by `asset:<id>` (Epo 2026-12-02). The chat never sends it.
+	Assets bool `json:"assets"`
 }
 
 // officeInspectQuery is inspect_office_document's arguments: an XLSX sheet
@@ -340,6 +345,12 @@ func (a *api) internalInspectDocument(w http.ResponseWriter, r *http.Request) {
 		total := len(inspection.Blocks)
 		end := min(req.Start+req.Count, total)
 		blocks := inspection.Blocks[min(req.Start, total):end]
+		if req.Assets && mt.Kind == store.MaterialNote {
+			if err := a.noteImageProperties(ctx, req.Target.ID, blocks); err != nil {
+				a.fail(w, err)
+				return
+			}
+		}
 		// The agent reads a quiz's keys only for a user who may edit it.
 		if mt.Kind == "quiz" {
 			err := a.s.AssertMaterialEditor(ctx, req.UserID, req.Target.ID)
@@ -533,13 +544,16 @@ func (a *api) failDocument(w http.ResponseWriter, err error) {
 }
 
 type internalDocumentsEditReq struct {
-	WorkspaceID        string                 `json:"workspaceId"`
-	UserID             string                 `json:"userId"`
-	Scope              string                 `json:"scope"`
-	AssistantMessageID string                 `json:"assistantMessageId"`
-	ToolCallID         string                 `json:"toolCallId"`
-	Target             agenttools.ResourceRef `json:"target"`
-	Commands           []json.RawMessage      `json:"commands"`
+	WorkspaceID        string `json:"workspaceId"`
+	UserID             string `json:"userId"`
+	Scope              string `json:"scope"`
+	AssistantMessageID string `json:"assistantMessageId"`
+	ToolCallID         string `json:"toolCallId"`
+	// MCP names an MCP call in place of the chat turn's two ids
+	// (internal_actor.go).
+	MCP      *mcpCaller             `json:"mcp"`
+	Target   agenttools.ResourceRef `json:"target"`
+	Commands []json.RawMessage      `json:"commands"`
 	// Provenance is what this edit was written from, resolved by the retrieval
 	// service from the excerpt ids the model named. It is appended to the
 	// material's stored record; absent for a workspace edit.
@@ -622,19 +636,18 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 		!account && !a.internalDocumentsActor(w, r, req.UserID, req.WorkspaceID, true) {
 		return
 	}
-	if req.AssistantMessageID == "" || req.ToolCallID == "" || len(req.Commands) == 0 {
+	if !writeActorGiven(req.AssistantMessageID, req.ToolCallID, req.MCP) || len(req.Commands) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": "invalid_input", "message": "assistantMessageId, toolCallId and commands are required"})
 		return
 	}
 	ctx := r.Context()
-	convUser, convWS, convID, err := a.s.AssistantMessageContext(ctx, req.AssistantMessageID)
-	if err != nil || convUser != req.UserID || convWS != req.WorkspaceID {
-		// An account call's conversation is the actor's account one (""), as
-		// its request names no workspace.
-		a.fail(w, store.ErrNotFound)
+	// An account call's conversation is the actor's account one (""), as its
+	// request names no workspace.
+	actor, ok := a.bindWriteActor(w, r, req.UserID, req.WorkspaceID, req.AssistantMessageID, req.ToolCallID, req.MCP)
+	if !ok {
 		return
 	}
-	opID := store.ChatOperationID(req.AssistantMessageID, req.ToolCallID)
+	opID := actor.operationID()
 	unlock, err := a.operations.lock(ctx, opID)
 	if err != nil {
 		a.fail(w, err)
@@ -708,7 +721,7 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 			return
 		}
 		var drafts []store.EmbeddedDraft
-		figures := newAgentFigures(req.AssistantMessageID, req.ToolCallID, req.Figures)
+		figures := newAgentFigures(actor.messageID, actor.callID, req.Figures)
 		commands := req.Commands
 		if mt.Kind == "quiz" {
 			if commands, err = figures.resolveQuizCommands(commands); err != nil {
@@ -718,7 +731,7 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 		}
 		written, markdownCommands := 0, 0
 		normalized, err = normalizeMaterialCommands(string(mt.Kind), commands, func(i int, markdown string) ([]any, error) {
-			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, req, i, markdown, figures)
+			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, actor, req.Target.ID, i, markdown, figures)
 			drafts = append(drafts, fences...)
 			written += len(blocks)
 			markdownCommands++
@@ -830,7 +843,7 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 	// Uncancelled: an attempt the retrieval service gave up on still finishes
 	// under the operation's lock, so its retry replays the receipt.
 	receipt, err := a.s.EditDocument(context.WithoutCancel(ctx), req.UserID, store.DocumentTarget{Kind: req.Target.Kind, ID: req.Target.ID}, normalized, provenance, store.DocumentOperation{
-		ID: opID, RequestHash: hash, ToolVersion: 1, ConversationID: convID, MessageID: req.AssistantMessageID, CallID: req.ToolCallID,
+		ID: opID, RequestHash: hash, ToolVersion: 1, ConversationID: actor.conversationID, MessageID: actor.messageID, CallID: actor.callID,
 	})
 	// Only the authority's refusal is final; a lost answer may have committed.
 	var editRefusal *store.EditRefusal
@@ -871,25 +884,120 @@ func (a *api) checkFooterLicence(ctx context.Context, mt store.Material, merged,
 	return "", nil
 }
 
+// nestingBlocks are the note blocks that hold blocks, an image among them.
+var nestingBlocks = []string{"column_group", "callout", "table"}
+
+// noteImageProperties adds to the image blocks of a note's inspected page the
+// asset each shows (assetId, name) and its caption, which the inspection
+// leaves out, and to a block holding blocks (columns, a callout, a table) the
+// images inside it: read from the note as its live room projects it, so a
+// block the projection does not hold yet keeps none.
+func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store.InspectedBlock) error {
+	if !slices.ContainsFunc(blocks, func(b store.InspectedBlock) bool {
+		return b.Type == "img" || slices.Contains(nestingBlocks, b.Type)
+	}) {
+		return nil
+	}
+	a.projectLive(ctx, id)
+	mt, err := a.s.GetMaterial(ctx, id)
+	if err != nil {
+		return err
+	}
+	doc, err := materialdoc.Parse(mt.Content)
+	if err != nil {
+		return err
+	}
+	nodes := map[string]map[string]any{}
+	for _, node := range doc.Value {
+		if id, _ := node["id"].(string); id != "" {
+			nodes[id] = node
+		}
+	}
+	for i := range blocks {
+		node := nodes[blocks[i].ID]
+		if slices.Contains(nestingBlocks, blocks[i].Type) {
+			blocks[i].Images = nestedImages(node)
+			continue
+		}
+		image, ok := imageOf(node)
+		if blocks[i].Type != "img" || !ok {
+			continue
+		}
+		if blocks[i].Properties == nil {
+			blocks[i].Properties = map[string]string{}
+		}
+		blocks[i].Properties["assetId"], blocks[i].Properties["name"] = image.AssetID, image.Name
+		if image.Caption != "" {
+			blocks[i].Properties["caption"] = image.Caption
+		}
+	}
+	return nil
+}
+
+// imageOf reads an image node with an asset: its id, asset, file name and
+// caption text.
+func imageOf(node map[string]any) (store.InspectedImage, bool) {
+	var image store.InspectedImage
+	image.AssetID, _ = node["assetId"].(string)
+	if node["type"] != "img" || image.AssetID == "" {
+		return image, false
+	}
+	image.ID, _ = node["id"].(string)
+	image.Name, _ = node["name"].(string)
+	caption, _ := node["caption"].([]any)
+	for _, leaf := range caption {
+		if s, ok := leaf.(map[string]any)["text"].(string); ok {
+			image.Caption += s
+		}
+	}
+	return image, true
+}
+
+// nestedImages are the images with an asset anywhere inside node, in order.
+func nestedImages(node map[string]any) []store.InspectedImage {
+	var out []store.InspectedImage
+	var walk func(v any)
+	walk = func(v any) {
+		child, _ := v.(map[string]any)
+		if image, ok := imageOf(child); ok {
+			out = append(out, image)
+			return
+		}
+		list, _ := child["children"].([]any)
+		for _, c := range list {
+			walk(c)
+		}
+	}
+	list, _ := node["children"].([]any)
+	for _, c := range list {
+		walk(c)
+	}
+	return out
+}
+
 // noteBlocksFromMarkdown converts an insert_markdown command through the
 // collaboration service. Its quiz and flashcards fences come back as drafts
 // with ids derived from the tool call and command, so a retried edit finds
 // their rows instead of creating them again; the caller creates the rows
-// before the reference blocks are inserted, the order the editor uses.
-func (a *api) noteBlocksFromMarkdown(ctx context.Context, req internalDocumentsEditReq, command int, markdown string, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
+// before the reference blocks are inserted, the order the editor uses. An MCP
+// write's `asset:<id>` images are the images of materialID, the note edited.
+func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, materialID string, command int, markdown string, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
 	converted, err := a.s.ConvertAgentMarkdown(ctx, markdown)
 	if err != nil {
 		return nil, nil, err
 	}
 	ids := make([]string, len(converted.Embedded))
 	for i := range ids {
-		ids[i] = store.ChatMaterialID(req.AssistantMessageID, fmt.Sprintf("%s/%d/embedded/%d", req.ToolCallID, command, i))
+		ids[i] = store.ChatMaterialID(actor.messageID, fmt.Sprintf("%s/%d/embedded/%d", actor.callID, command, i))
 	}
 	content, err := materialdoc.ResolvePendingRefs(string(converted.Document), ids)
 	if err != nil {
 		return nil, nil, refusal(agenttools.ErrInvalidInput, "%s", strings.TrimPrefix(err.Error(), materialdoc.ErrInvalid.Error()+": "))
 	}
 	if content, err = figures.resolve(content); err != nil {
+		return nil, nil, documentRefusal(err)
+	}
+	if content, err = a.placeAssetImages(ctx, actor, materialID, content); err != nil {
 		return nil, nil, documentRefusal(err)
 	}
 	// An agent's blocks: figures strictly, as from outside a room.
@@ -1035,8 +1143,11 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				normalized = map[string]any{"type": "replace_card", "cardId": c.CardID, "front": c.Front, "back": c.Back,
 					"expectedFront": c.ExpectedFront, "expectedBack": c.ExpectedBack}
 			case "add_card":
+				// An MCP save_flashcards names the card's id, derived from its call
+				// so its cards chain in order and its result names them; the chat
+				// names none and the id is minted.
 				normalized = map[string]any{"type": "insert_child", "parentType": "flashcards", "afterNodeId": c.AfterCardID,
-					"node": materialdoc.CardNode(materialdoc.Card{Front: deref(c.Front), Back: deref(c.Back)})}
+					"node": materialdoc.CardNode(materialdoc.Card{ID: c.CardID, Front: deref(c.Front), Back: deref(c.Back)})}
 			default:
 				normalized = map[string]any{"type": "remove_child", "parentType": "flashcards", "nodeId": c.CardID}
 			}

@@ -47,7 +47,7 @@ func (f *fakeClerk) tokenFor(t *testing.T, userID, origin string) string {
 		IssuedAt:  jwt.NewNumericDate(now),
 		NotBefore: jwt.NewNumericDate(now.Add(-time.Minute)),
 		Expiry:    jwt.NewNumericDate(now.Add(time.Hour)),
-	})
+	}).Claims(map[string]any{"sid": "sess_" + userID})
 	if origin != "" {
 		builder = builder.Claims(map[string]any{"azp": origin})
 	}

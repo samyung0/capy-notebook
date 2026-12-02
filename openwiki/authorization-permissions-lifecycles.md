@@ -1459,8 +1459,10 @@ Sources: [item bank routes](../server/internal/httpapi/huma_item_banks.go) and
 
 ### Drawing answers
 
-A drawing part's answer is its saved board (and, while its part waits on the
-AI, a marking image), stored under `drawings/<attempt or user>/`, charged to
+A drawing part's answer is its saved board and its picture (the marking
+image: an assignment's kept with the attempt, Epo 2026-12-02; a practice
+check's while its part waits on the AI), stored under
+`drawings/<attempt or user>/`, charged to
 the person attempting in practice and to no one in an assignment (Epo
 2026-11-25; see [study-progress.md](study-progress.md) and
 [backend-storage-quota.md](backend-storage-quota.md#drawing-answers)).
@@ -1478,10 +1480,10 @@ the person attempting in practice and to no one in an assignment (Epo
   practice check sending one under another is refused the same way
   (`planGrading`, 422). Another member's attempt, an unknown one or a
   malformed id (the id names the bucket folder: at most 64 of `[A-Za-z0-9_-]`)
-  is refused first; the save checks it all again in its transaction. Marked by
-  hand, no marking image is made in the browser (`drawingImages` on the
-  attempt) or written. `DELETE` on the same path (Done on an emptied board)
-  takes the same checks.
+  is refused first; the save checks it all again in its transaction. The
+  browser makes the picture under every marking, manual included, and the
+  server keeps it (Epo 2026-12-02). `DELETE` on the same path (Done on an
+  emptied board) takes the same checks.
 - **Writing (practice Check).** The boards a check sends are written under the
   learner's own folder after marking, and only once the learner's storage has
   room for them and their images (`AssertStorageRoom`, before any model is paid
@@ -1670,8 +1672,8 @@ member (no editing session: `SourceSession` reads, and `sourceActorsAllowed`
 refuses an edit with 403; Q714, finding 4). Once submitted their member keeps
 them as handed in (Epo 2026-11-25, as Google Classroom and Canvas keep a
 turned-in file), and only staff delete them, from the Submission files tab
-(below, Epo 2026-12-02): the Files page lists them read only, with no Delete, their
-member's PDF marks are refused (`annotationLock`, 403), and a rename or move
+(below, Epo 2026-12-02), not the Files page (Epo 2026-11-26): their member has no
+Delete, their member's PDF marks are refused (`annotationLock`, 403), and a rename or move
 answers 404 (`UpdateFile`, `readMovingFilesTx`), since staff may grade at any
 time after the due date. An upload session remembers it was a submission
 (`upload_sessions.submission`), so one whose attempt or assignment was deleted
@@ -2017,6 +2019,14 @@ accept every origin. The Ops API checks `azp` the same way against its own
 origin (`OPS_ORIGIN`), and refuses to start with Clerk on outside development
 without it. Clerk's new-device check stays off, so sign-in has no device-trust
 step.
+
+The session path, and the Ops API's Clerk check with it, also refuses any
+token that is not session-shaped: one without `sid`, or carrying `aud`,
+`scope`, `scp` or `client_id` (todo-mcp.md §2; `auth.SessionToken`), since
+clerk-sdk-go checks no audience and Clerk signs its OAuth access tokens for
+outside agents with the same instance key. Those tokens are taken only at
+`/mcp` on the MCP hosts (`openwiki/mcp.md`), which admits existing accounts
+only and provisions nothing.
 
 Every Clerk-authenticated request reads the account once
 (`ClerkSession` in `store/account_state.go`): the lifecycle verdict, whether
@@ -2566,7 +2576,7 @@ five hits of each kind; the dialog shows each kind under its own heading.
 
 The Files page shows one list (Epo 2026-11-09, `GET /api/items`,
 `store.ListItems`): to the user a file is any of them, so uploaded files, the
-files it handed in (submitted papers and handed-in files, read only; hand-in files left unhanded once the assignment closes, deletable), its blocks (notes, quizzes,
+hand-in files it left unhanded once the assignment closed (deletable; handed-in work, papers and assignment drawings show on the assignment's page, Epo 2026-11-26), its blocks (notes, quizzes,
 flashcard sets) and the images and audio it added to notes page, sort and
 filter together, beside the Canvas and Trash tabs, which share its toolbar
 and filters (Epo 2026-11-26: Trash's Kind, Location and Workspace, Canvas's

@@ -221,8 +221,5 @@ func trashOperation(ctx context.Context, requestID string, kind agenttools.Resou
 // user, so one user's key can never collide with or replay another's. An
 // omitted key keeps meaning "no receipt".
 func clientOperationID(ctx context.Context, requestID string) string {
-	if requestID == "" {
-		return ""
-	}
-	return "req_" + userID(ctx) + ":" + requestID
+	return store.RequestOperationID(userID(ctx), requestID)
 }

@@ -133,6 +133,12 @@ export type {
   MarkedDrawings,
   MaterialRef,
   MaterialUpdateResult,
+  // Agent activity's Member and App options; MCPCallFilters below is the
+  // narrowing they pick.
+  MCPCallFilters as MCPCallFilterOptions,
+  MCPConnection,
+  MCPWorkspaceCall,
+  MCPWorkspaceCallPage,
   MicrosoftDriveHost,
   ModelOption,
   ModelsResponse,
@@ -849,6 +855,12 @@ export type PDFAnnotationChanges = {
   save: PDFAnnotation[];
   remove: string[];
 };
+
+/** Agent activity's narrowing on the server: one member, one app. */
+export type MCPCallFilters = Pick<
+  import('./gen/model').ListWorkspaceMCPCallsParams,
+  'clientId' | 'userId'
+>;
 
 /* Item banks (todo-graded-quizzes.md): the caller's own (`me`) and a class
    workspace's; a question carries its keys, since only its editors read it. */

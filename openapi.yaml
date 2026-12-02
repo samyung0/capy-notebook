@@ -523,8 +523,6 @@ components:
         awarded:
           format: double
           type: number
-        handMarking:
-          type: boolean
         marking:
           type: boolean
         marks:
@@ -545,7 +543,6 @@ components:
         - aiMarked
         - aiAwarded
         - aiWarning
-        - handMarking
         - awarded
         - marks
       type: object
@@ -589,8 +586,6 @@ components:
         deadlineAt:
           format: date-time
           type: string
-        drawingImages:
-          type: boolean
         filesDeleted:
           type: boolean
         gradesHidden:
@@ -680,7 +675,6 @@ components:
         - waitingAnswers
         - showAnswers
         - gradesHidden
-        - drawingImages
         - answers
         - questions
         - removedAssetIds
@@ -3225,7 +3219,7 @@ components:
           maxLength: 400000
           type: string
         image:
-          description: The marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; left out when nothing will mark it
+          description: The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt
           format: base64
           maxLength: 420000
           type: string
@@ -3776,13 +3770,23 @@ components:
         expiresAt:
           format: date-time
           type: string
+        kind:
+          $ref: "#/components/schemas/FileKind"
+        name:
+          type: string
         previewUrl:
           type: string
+        sizeBytes:
+          format: int64
+          type: integer
         sourceSHA256:
           type: string
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
         url:
+          type: string
+        workspaceId:
+          description: Absent for a file outside workspaces
           type: string
       required:
         - url
@@ -4800,6 +4804,251 @@ components:
           type: string
       required:
         - locale
+      type: object
+    MCPCallApp:
+      additionalProperties: false
+      properties:
+        clientId:
+          description: The OAuth client id, as the list's clientId filter takes it
+          type: string
+        clientName:
+          description: The client's own name from the newest of its connections; null until read
+          nullable: true
+          type: string
+      required:
+        - clientId
+        - clientName
+      type: object
+    MCPCallFilters:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPCallFilters.json
+          format: uri
+          readOnly: true
+          type: string
+        apps:
+          description: By client id
+          items:
+            $ref: "#/components/schemas/MCPCallApp"
+          type: array
+        members:
+          description: By name
+          items:
+            $ref: "#/components/schemas/MCPCallMember"
+          type: array
+      required:
+        - members
+        - apps
+      type: object
+    MCPCallMember:
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+        userName:
+          type: string
+      required:
+        - userId
+        - userName
+      type: object
+    MCPConnection:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPConnection.json
+          format: uri
+          readOnly: true
+          type: string
+        clientId:
+          description: "The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
+          type: string
+        clientLogoUrl:
+          description: The client's own logo from its metadata; null until read
+          nullable: true
+          type: string
+        clientName:
+          description: The client's own name from its metadata; null until read
+          nullable: true
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          type: string
+        lastUsedAt:
+          format: date-time
+          type: string
+        registration:
+          enum:
+            - cimd
+            - dcr
+          type: string
+        revokedAt:
+          format: date-time
+          nullable: true
+          type: string
+        scopes:
+          items:
+            type: string
+          type: array
+        state:
+          enum:
+            - live
+            - revoked
+            - lapsed
+          type: string
+      required:
+        - id
+        - clientId
+        - clientName
+        - clientLogoUrl
+        - registration
+        - scopes
+        - state
+        - createdAt
+        - lastUsedAt
+        - revokedAt
+      type: object
+    MCPWorkspaceCall:
+      additionalProperties: false
+      properties:
+        assignmentKind:
+          description: "An assignment's kind when itemName is given (marked: a graded quiz); null for other items"
+          enum:
+            - marked
+            - unmarked
+          nullable: true
+          type: string
+        at:
+          format: date-time
+          type: string
+        callId:
+          description: "The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link"
+          type: string
+        clientId:
+          description: "The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
+          type: string
+        clientName:
+          description: The client's own name from its metadata; null until read
+          nullable: true
+          type: string
+        connectionId:
+          type: string
+        id:
+          description: The row's id, stable across pages
+          type: string
+        itemId:
+          description: The item the call named or made; null for a listing
+          nullable: true
+          type: string
+        itemKind:
+          description: The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing
+          enum:
+            - file
+            - material
+            - chat
+            - topic
+            - workspace
+            - asset
+            - assignment
+          nullable: true
+          type: string
+        itemName:
+          description: The item's current name as the reader may see it in the app; null when it is gone or out of the reader's reach (another member's chat, an item hidden from the reader, one moved where the reader cannot open it)
+          nullable: true
+          type: string
+        kind:
+          description: "read: a read, one row per workspace it touched; write: a change an outside agent made"
+          enum:
+            - read
+            - write
+          type: string
+        materialKind:
+          description: A material's kind when itemName is given; null for other items
+          enum:
+            - mindmap
+            - diagram
+            - quiz
+            - flashcards
+            - note
+            - canvas
+          nullable: true
+          type: string
+        operation:
+          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"
+          nullable: true
+          type: string
+        outcome:
+          description: "A write's: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded"
+          enum:
+            - succeeded
+            - unknown
+          type: string
+        pages:
+          description: The pages a page view showed (view_pages, or get_assignment with pages), ascending; null for every other row
+          items:
+            format: int32
+            type: integer
+          nullable: true
+          type: array
+        tool:
+          description: The MCP tool, such as fetch or save_topic
+          type: string
+        userId:
+          type: string
+        userName:
+          type: string
+        workspaceId:
+          description: Null for a write outside workspaces, or an unknown one that named no workspace of the user's
+          nullable: true
+          type: string
+        workspaceName:
+          description: The workspace's current name; null when the reader is no longer in it
+          nullable: true
+          type: string
+      required:
+        - id
+        - kind
+        - at
+        - userId
+        - userName
+        - connectionId
+        - clientId
+        - clientName
+        - callId
+        - tool
+        - operation
+        - outcome
+        - workspaceId
+        - workspaceName
+        - itemKind
+        - itemId
+        - itemName
+        - materialKind
+        - assignmentKind
+        - pages
+      type: object
+    MCPWorkspaceCallPage:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPWorkspaceCallPage.json
+          format: uri
+          readOnly: true
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/MCPWorkspaceCall"
+          type: array
+        nextCursor:
+          description: Absent on the last page
+          type: string
+      required:
+        - items
       type: object
     MarkAssignmentWithAIOutputBody:
       additionalProperties: false
@@ -13704,6 +13953,13 @@ paths:
           schema:
             description: "Comma-separated locations: workspace, standalone"
             type: string
+        - description: Keeps the files, notes, quizzes and flashcard sets filed in this topic
+          explode: false
+          in: query
+          name: topicId
+          schema:
+            description: Keeps the files, notes, quizzes and flashcard sets filed in this topic
+            type: string
         - description: Keeps rows whose shown name holds this text, any case
           explode: false
           in: query
@@ -14515,6 +14771,121 @@ paths:
       summary: Update standalone material sharing
       tags:
         - Materials
+  /api/mcp-connections:
+    get:
+      operationId: listMCPConnections
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/MCPConnection"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the outside agents connected to the caller's account, history included
+      tags:
+        - MCP connections
+  /api/mcp-connections/{id}/calls:
+    get:
+      operationId: listMCPConnectionCalls
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - description: Opaque cursor from the previous page
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque cursor from the previous page
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPWorkspaceCallPage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The caller's own MCP calls through the app of one of their connections (every connection of theirs to its client id), reads and writes, newest first, kept 30 days
+      tags:
+        - MCP connections
+  /api/mcp-connections/{id}/reconnect:
+    post:
+      operationId: reconnectMCPConnection
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPConnection"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Reconnect a revoked or lapsed connection as a new one
+      tags:
+        - MCP connections
+  /api/mcp-connections/{id}/revoke:
+    post:
+      operationId: revokeMCPConnection
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPConnection"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Revoke a connection: the app's next MCP call is refused"
+      tags:
+        - MCP connections
   /api/me:
     get:
       operationId: getMe
@@ -17062,6 +17433,88 @@ paths:
       summary: Create a note material
       tags:
         - Materials
+  /api/workspaces/{id}/mcp-calls:
+    get:
+      operationId: listWorkspaceMCPCalls
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - description: Opaque cursor from the previous page
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque cursor from the previous page
+            type: string
+        - description: Only this member's calls
+          explode: false
+          in: query
+          name: userId
+          schema:
+            description: Only this member's calls
+            maxLength: 64
+            type: string
+        - description: Only calls through this app's connections (its OAuth client id)
+          explode: false
+          in: query
+          name: clientId
+          schema:
+            description: Only calls through this app's connections (its OAuth client id)
+            maxLength: 2048
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPWorkspaceCallPage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The owner's log of every outside agent's MCP call in the workspace, reads and writes, newest first, kept 30 days
+      tags:
+        - MCP connections
+  /api/workspaces/{id}/mcp-calls/filters:
+    get:
+      operationId: listWorkspaceMCPCallFilters
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPCallFilters"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The members and apps with MCP calls in the workspace in the last 30 days, for its log's Member and App choices
+      tags:
+        - MCP connections
   /api/workspaces/{id}/members:
     get:
       operationId: listWorkspaceMembers
