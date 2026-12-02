@@ -237,6 +237,12 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_upload_incomplete(),
         title: m.error_upload_incomplete(),
       };
+    // Another complete of the same upload is finishing it: no failure.
+    case 'upload_completing':
+      return {
+        description: m.error_upload_completing(),
+        title: m.error_upload_completing(),
+      };
     // Past the 8 uploads one person may hold open at once (Epo 2026-12-02).
     case 'too_many_open_uploads':
       return {

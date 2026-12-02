@@ -54,7 +54,9 @@ export function transferStatus(
       return {
         detail: m.source_transfer_background_detail(),
         kind: 'background',
-        label: m.source_transfer_background(),
+        label: transfer.provider
+          ? m.source_transfer_background()
+          : m.source_transfer_upload_finishing(),
       };
     case 'failed':
       return {

@@ -688,6 +688,7 @@ function advanceChanges<T extends { id: string }>(
 type SourceUploadMetadata = {
   attemptId?: string;
   contentType: string;
+  sizeBytes: number;
   handInId?: string;
   topicId?: string | null;
   topicName?: string | null;
@@ -3244,7 +3245,7 @@ export const handlers = [
           { status: 400 }
         );
       }
-      return openMockUpload(body, body.contentType);
+      return openMockUpload(body);
     })
   ),
   ...sourceRoutes('/uploads/:uploadId/complete').map((path) =>

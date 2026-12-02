@@ -2278,23 +2278,21 @@ export function useUploadSource(wsId: string | null) {
       onWaiting?: (waiting: boolean) => void;
       signal?: AbortSignal;
     }) => {
+      // A standalone file has no topic or members: the fields stay out.
+      const topic = wsId
+        ? { topicId: topicId ?? null, topicName: topicName ?? null }
+        : undefined;
       const metadata = {
         attemptId,
         batchId,
         batchTotal,
+        // Its destination is the workspace and its topic too.
         clientUploadId: await sourceClientUploadId(
-          [wsId, attemptId, handInId],
+          [wsId, attemptId, handInId, topic?.topicId, topic?.topicName?.trim()],
           picked
         ),
         handInId,
-        // A standalone file has no topic or members: the fields stay out.
-        ...(wsId
-          ? {
-              hidden: hidden || undefined,
-              topicId: topicId ?? null,
-              topicName: topicName ?? null,
-            }
-          : {}),
+        ...(wsId ? { hidden: hidden || undefined, ...topic } : {}),
         contentType: file.type || 'application/octet-stream',
         durationSeconds: durationSeconds || undefined,
         estimatedCreditMicros: estimatedCreditMicros || undefined,

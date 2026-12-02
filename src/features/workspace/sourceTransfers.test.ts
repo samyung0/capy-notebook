@@ -333,6 +333,30 @@ describe('a limited upload', () => {
     expect(uploadSource).toHaveBeenCalledTimes(1);
     expect(useSourceTransfers.getState().transfers[0].stage).toBe('failed');
   });
+
+  // A file added again while its first complete runs: that complete finishes
+  // it, and the row says so instead of failing.
+  it('shows an upload another complete is finishing as still finishing', async () => {
+    startSourceTransfer({
+      importSources: vi.fn(),
+      limits,
+      local: [request('a.pdf')],
+      uploadSource: (() =>
+        Promise.reject(
+          new ApiError(409, 'Conflict', '', { code: 'upload_completing' })
+        )) as never,
+      workspaceId: 'ws_1',
+    });
+    await vi.waitFor(() =>
+      expect(useSourceTransfers.getState().unsent).toBe(0)
+    );
+    const [row] = useSourceTransfers.getState().transfers;
+    expect(transferStatus(row, undefined)).toMatchObject({
+      kind: 'background',
+      label: m.source_transfer_upload_finishing(),
+    });
+    expect(userToast).not.toHaveBeenCalled();
+  });
 });
 
 describe('removing a row', () => {
@@ -345,7 +369,7 @@ describe('removing a row', () => {
         ? Promise.reject(
             new ApiError(429, 'Too Many Requests', undefined, {
               code: 'upload_wait',
-              notBefore: new Date(Date.now() + 60_000).toISOString(),
+              waitMs: 60_000,
             })
           )
         : Promise.resolve(undefined)

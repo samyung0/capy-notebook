@@ -87,3 +87,23 @@ it('stores a compressed image under its new name and returns the picked name', a
     { onProgress: undefined, signal: undefined }
   );
 });
+
+// A paste of many images uploads them a few at a time through one queue, so
+// they never run past the server's 8 open uploads (Epo 2026-12-02).
+it('uploads at most three editor assets at once, the rest in turn', async () => {
+  const answers: ((asset: { assetId: string }) => void)[] = [];
+  uploadDirect.mockImplementation(
+    () => new Promise((resolve) => answers.push(resolve))
+  );
+  const pasted = Array.from({ length: 5 }, (_, i) =>
+    uploadEditorAsset('m_1', sized(10, `figure-${i}.png`, 'image/png'), 'image')
+  );
+  await vi.waitFor(() => expect(uploadDirect).toHaveBeenCalledTimes(3));
+  answers[0]({ assetId: 'asset_0' });
+  await vi.waitFor(() => expect(uploadDirect).toHaveBeenCalledTimes(4));
+  for (const [i, answer] of answers.entries())
+    if (i > 0) answer({ assetId: `asset_${i}` });
+  await vi.waitFor(() => expect(uploadDirect).toHaveBeenCalledTimes(5));
+  answers[4]({ assetId: 'asset_4' });
+  await expect(Promise.all(pasted)).resolves.toHaveLength(5);
+});

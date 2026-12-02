@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { USE_MSW } from '@/api/auth';
 import { api, isApiError, qk } from '@/api/client';
-import { uploadRemoved } from '@/api/directUpload';
+import { isUploadCompleting, uploadRemoved } from '@/api/directUpload';
 import type { useImportSources, useUploadSource } from '@/api/hooks';
 import { ingestSlotsQuery, sourcesPath } from '@/api/hooks';
 import { FILE_NAME_CHARACTER_LIMIT } from '@/api/limits.generated';
@@ -47,6 +47,8 @@ export type TransferStage =
   | 'uploading'
   | 'importing'
   | 'added'
+  /** An import still running past the panel's wait, or an upload another
+   * complete of it is finishing. */
   | 'background'
   /** A download being built (Download from an item menu). */
   | 'preparing'
@@ -504,7 +506,11 @@ export function startSourceTransfer(start: StartTransfer) {
             }
           } catch (error) {
             if (!started) countRemoved(cancel);
-            fail(request.key, request.name, error);
+            // Another complete of the same upload is finishing it: the file
+            // appears on its own.
+            if (isUploadCompleting(error))
+              patchTransfer(request.key, { stage: 'background' });
+            else fail(request.key, request.name, error);
           } finally {
             sent();
           }

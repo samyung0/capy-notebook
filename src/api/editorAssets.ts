@@ -47,6 +47,45 @@ export interface EditorAssetUploadOptions {
   signal?: AbortSignal;
 }
 
+/** Editor assets upload at most this many at once, through one queue the
+ * whole tab shares (a paste of many images, a note's media, a board's), as
+ * sources do (SOURCE_UPLOAD_CONCURRENCY): each upload holds one of the
+ * server's 8 open uploads a person has (Epo 2026-12-02) from its create to
+ * its complete, and this keeps normal use clear of that cap. */
+const EDITOR_ASSET_UPLOAD_CONCURRENCY = 3;
+
+let uploading = 0;
+const queued: (() => void)[] = [];
+
+/** Takes one of the queue's places, waiting for one to free, or rejects
+ * with the signal's reason once it aborts. */
+function takeUploadPlace(signal?: AbortSignal) {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (uploading < EDITOR_ASSET_UPLOAD_CONCURRENCY) {
+    uploading += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    function take() {
+      signal?.removeEventListener('abort', leave);
+      resolve();
+    }
+    function leave() {
+      queued.splice(queued.indexOf(take), 1);
+      reject(signal?.reason);
+    }
+    queued.push(take);
+    signal?.addEventListener('abort', leave, { once: true });
+  });
+}
+
+/** Hands a freed place to the next upload waiting, or gives it up. */
+function freeUploadPlace() {
+  const next = queued.shift();
+  if (next) next();
+  else uploading -= 1;
+}
+
 /** The reader's plan cap, by purpose: what they add is charged to them. The
  * editors already hold the material, so this reads the cache. */
 async function editorAssetMaxBytes(materialId: string, purpose: UploadPurpose) {
@@ -59,13 +98,14 @@ async function editorAssetMaxBytes(materialId: string, purpose: UploadPurpose) {
 }
 
 // Uploads the file straight to the bucket, and the complete call verifies it
-// and returns only stable metadata (Epo 2026-12-02). Plate documents should
-// persist assetId, never a resolved short-lived URL. An image is compressed
-// first, off the main thread; a file still over the cap is refused before
-// anything is sent (Epo 2026-10-22), naming the limit. The server checks the
-// cap again. The stored file takes the compressor's extension, but the asset
-// comes back with the name the user picked, which a note's image shows as
-// its alt text (Q371).
+// and returns only stable metadata (Epo 2026-12-02); at most
+// EDITOR_ASSET_UPLOAD_CONCURRENCY run at once, the rest waiting their turn.
+// Plate documents should persist assetId, never a resolved short-lived URL.
+// An image is compressed first, off the main thread; a file still over the
+// cap is refused before anything is sent (Epo 2026-10-22), naming the limit.
+// The server checks the cap again. The stored file takes the compressor's
+// extension, but the asset comes back with the name the user picked, which a
+// note's image shows as its alt text (Q371).
 export async function uploadEditorAsset(
   materialId: string,
   picked: File,
@@ -85,13 +125,18 @@ export async function uploadEditorAsset(
     purpose,
     sizeBytes: file.size,
   };
-  const asset = await uploadDirect<EditorAsset>(
-    uploadsPath(materialId),
-    metadata,
-    file,
-    { onProgress: options.onProgress, signal: options.signal }
-  );
-  return { ...asset, name: picked.name };
+  await takeUploadPlace(options.signal);
+  try {
+    const asset = await uploadDirect<EditorAsset>(
+      uploadsPath(materialId),
+      metadata,
+      file,
+      { onProgress: options.onProgress, signal: options.signal }
+    );
+    return { ...asset, name: picked.name };
+  } finally {
+    freeUploadPlace();
+  }
 }
 
 /** Deletes one of the caller's assets: a board uploaded for a save that then

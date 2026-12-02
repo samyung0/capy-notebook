@@ -53,6 +53,7 @@ type MockAssetUpload = {
   contentType: string;
   name: string;
   purpose: 'image' | 'audio' | 'board';
+  sizeBytes: number;
 };
 
 // Uploads keep their bytes as an object URL so resolve serves them back.
@@ -129,7 +130,7 @@ export const editorAssetHandlers = [
   // and the complete makes the asset from its bytes.
   http.post('/api/materials/:id/editor-assets/uploads', async ({ request }) => {
     const body = (await request.json()) as MockAssetUpload;
-    return openMockUpload(body, body.contentType);
+    return openMockUpload(body);
   }),
   http.post(
     '/api/materials/:id/editor-assets/uploads/:uploadId/complete',

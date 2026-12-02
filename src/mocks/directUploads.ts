@@ -4,9 +4,18 @@ import { HttpResponse, http } from 'msw';
  * mock bucket, which keeps the bytes until the upload's complete takes them. */
 const open = new Map<string, { bytes?: Blob; metadata: unknown }>();
 
-/** Opens an upload of `metadata`, answering the create's presigned PUT. */
-export function openMockUpload(metadata: unknown, contentType: string) {
+/** Opens an upload of `metadata`, answering the create's presigned PUT; an
+ * empty file's has none, as its object is written with the create. */
+export function openMockUpload(metadata: {
+  contentType: string;
+  sizeBytes: number;
+}) {
   const uploadId = `up_mock_${crypto.randomUUID()}`;
+  if (metadata.sizeBytes === 0) {
+    open.set(uploadId, { bytes: new Blob([]), metadata });
+    return HttpResponse.json({ uploadId }, { status: 201 });
+  }
+  const { contentType } = metadata;
   open.set(uploadId, { metadata });
   return HttpResponse.json(
     {
