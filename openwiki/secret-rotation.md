@@ -116,7 +116,7 @@ schedule. Rotating them on a schedule needs two-key support first.
 `MCP_LINK_SECRET` signs the MCP download links (`/dl/*`, which last an hour),
 upload links (`/ul/*`, which last 15 minutes and live in the gateway's
 memory, so any deploy ends them) and the call tokens a pipeline write carries
-to the gateway's internal write routes (two minutes), which the gateway
+to the gateway's internal write routes (90 s), which the gateway
 alone mints and checks (`openwiki/mcp.md`). Rotate it at once: generate a new
 value (`openssl rand -hex 32`), push and Deploy UAT (or Promote production).
 Links minted before stop working, and an agent asks `download_file` or

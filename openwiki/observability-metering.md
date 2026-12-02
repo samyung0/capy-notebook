@@ -2002,7 +2002,7 @@ call its 120 s retry budget, after which the job re-pends as before. Past the
 bound the call fails as `provider_busy` (`accounting.GateFull`); an
 interactive call, chat included, is not tried again. Waiting in line is not a retry: the line
 holds the call before anything is sent. The Go
-gateway's pipeline client allows a synchronous call 90 s (`syncTimeout`: the
+gateway's pipeline client allows a synchronous call 90 s (`SyncTimeout`: the
 line's 60 s plus the 30 s it had before), so a generate or ghost-text request
 that waited out the line answers `provider_busy` instead of a timeout. A call
 with no deadline (an audio transcription task) is busy at once when it cannot

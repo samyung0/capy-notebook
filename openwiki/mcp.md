@@ -558,7 +558,8 @@ the conversation, message and tool call. An MCP call carries the gateway's
 signature of it (Epo 2026-12-02): `callToken`, `{expiry}.{mac}`, an
 HMAC-SHA256 under `MCP_LINK_SECRET` (prefix `mcp-call:v1:`, as the `/dl` and
 `/ul` links have theirs) over the call id, the connection, the user and an
-expiry two minutes out, past the gateway's 90 s wait on `/tools/call`
+expiry 90 s out, the gateway's own wait on `/tools/call`
+(`pipeline.SyncTimeout`), so no write lands after the gateway has answered
 (`mcpserver.CallToken`, minted per call). The route checks it with no
 database read (`mcpserver.VerifyCallToken`): a call id not of the gateway's
 shape, naming both actors, or a token that does not sign this call, connection

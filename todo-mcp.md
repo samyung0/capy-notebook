@@ -136,7 +136,7 @@ MCP client ─HTTPS─▶ Cloudflare ─tunnel─▶ Go gateway
   `/api/internal/documents/edit`: the actor is either a chat turn (assistant
   message, as today) or an MCP connection (row exists, belongs to the user,
   not revoked) whose call the gateway signed: call id, connection, user and
-  a two-minute expiry under `MCP_LINK_SECRET` (Epo 2026-12-02, no stored row
+  an expiry as long as the gateway's 90 s pipeline wait under `MCP_LINK_SECRET` (Epo 2026-12-02, no stored row
   to look up). The workspace and item checks after it stay as they are.
   Trash, topics and workspaces go through REST, so their internal routes keep
   the conversation check.

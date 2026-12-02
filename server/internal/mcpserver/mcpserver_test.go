@@ -896,7 +896,8 @@ func TestDownloadLinkSignatures(t *testing.T) {
 }
 
 // Epo 2026-12-02: a call token signs the call id, connection and user for Go's
-// internal write routes, for two minutes; with no secret nothing verifies.
+// internal write routes for the gateway's pipeline wait; with no secret
+// nothing verifies.
 func TestCallTokenSignsOneCall(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	secret := testConfig.LinkSecret
@@ -916,7 +917,7 @@ func TestCallTokenSignsOneCall(t *testing.T) {
 		}
 	}
 	if err := VerifyCallToken(secret, token, "mcall_1", "conn_1", "user_1", now.Add(callLifetime)); !errors.Is(err, ErrCallTokenExpired) {
-		t.Fatalf("two minutes on: %v, want expired", err)
+		t.Fatalf("lifetime on: %v, want expired", err)
 	}
 }
 

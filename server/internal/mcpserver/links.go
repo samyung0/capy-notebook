@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/pipeline"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -187,9 +188,10 @@ func (d *downloads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // callLifetime is how long a call token admits a pipeline write at Go's
-// internal write routes: past the 90 s the gateway waits on /tools/call
-// (pipeline.syncTimeout) and the retrieval service's retries within it.
-const callLifetime = 2 * time.Minute
+// internal write routes: as long as the gateway waits on /tools/call, so no
+// write lands after the gateway has answered the agent; the retrieval
+// service's retries all run within that wait.
+const callLifetime = pipeline.SyncTimeout
 
 // The refusals of a call token.
 var (
