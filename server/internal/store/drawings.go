@@ -191,7 +191,8 @@ func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, p
 // a member sent with Done for one part of their running attempt, replacing
 // what that part held, under any marking: the picture stays with the attempt
 // for staff, Regrade with AI and a teacher's agent (Epo 2026-12-02). It is
-// charged to no one (Epo 2026-11-25). The objects are already in the bucket,
+// free until the assignment is billed, then on its maker's bill with the
+// board and pictures (Epo 2026-12-01). The objects are already in the bucket,
 // after CheckAssignmentDrawing; a refusal here (a race) leaves them to the
 // orphan sweep.
 func (s *Store) SaveAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, board DrawingObject, image *DrawingObject, pictures []DrawingPicture, now time.Time) (Drawing, error) {

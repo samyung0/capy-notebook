@@ -562,11 +562,11 @@ func TestAnAssignmentDrawingKeepsItsPicture(t *testing.T) {
 	}
 }
 
-// TestAKeptPictureIsFreeAndGoesWithItsAttempt (Epo 2026-12-02): an
-// assignment drawing's picture outlives its AI marking, charged to no one as a
-// paper's files are (Epo 2026-11-25), and goes with the attempt, its object
-// queued for the reaper.
-func TestAKeptPictureIsFreeAndGoesWithItsAttempt(t *testing.T) {
+// TestAKeptPictureIsBilledToTheMakerAndGoesWithItsAttempt (Epo 2026-12-02,
+// 2026-12-01): an assignment drawing's picture outlives its AI marking, free
+// until the assignment is billed and then on its maker's bill with the board,
+// and goes with the attempt, its object queued for the reaper.
+func TestAKeptPictureIsBilledToTheMakerAndGoesWithItsAttempt(t *testing.T) {
 	f := newAssignmentFixture(t, "drawing-picture-kept")
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -576,7 +576,7 @@ func TestAKeptPictureIsFreeAndGoesWithItsAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, owner := storageUsed(t, f, f.viewer), storageUsed(t, f, f.user)
+	member, maker := storageUsed(t, f, f.viewer), storageUsed(t, f, f.user)
 	run := drawIn(t, f, created, f.viewer, now)
 	if _, err := f.s.SubmitAssignmentAttempt(ctx, f.viewer, run.ID, map[string]any{}, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
@@ -592,8 +592,15 @@ func TestAKeptPictureIsFreeAndGoesWithItsAttempt(t *testing.T) {
 	if picture.ImageKey == "" || picture.ImageBytes != 500 {
 		t.Fatalf("after AI marking the drawing = %+v, want its picture", picture)
 	}
-	if storageUsed(t, f, f.viewer) != member || storageUsed(t, f, f.user) != owner {
-		t.Fatal("a kept picture was charged")
+	if storageUsed(t, f, f.viewer) != member || storageUsed(t, f, f.user) != maker {
+		t.Fatal("a kept picture was charged before the bill")
+	}
+	if _, err := f.s.SetAssignmentClosed(ctx, f.user, created.ID, true, now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if billedBytes(t, f, f.user) != 1500 || storageUsed(t, f, f.user) != maker+1500 || storageUsed(t, f, f.viewer) != member {
+		t.Fatalf("billed %d to the maker, whose meter moved %d; want the board and its picture, 1500",
+			billedBytes(t, f, f.user), storageUsed(t, f, f.user)-maker)
 	}
 	if err := f.s.DeleteAssignment(ctx, f.user, created.ID); err != nil {
 		t.Fatal(err)
@@ -602,6 +609,9 @@ func TestAKeptPictureIsFreeAndGoesWithItsAttempt(t *testing.T) {
 	if err := f.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pending_blob_deletions WHERE object_path=$1)`,
 		picture.ImageKey).Scan(&queued); err != nil || !queued {
 		t.Fatalf("the picture's object queued = %v, err %v", queued, err)
+	}
+	if billedBytes(t, f, f.user) != 0 || storageUsed(t, f, f.user) > maker {
+		t.Fatalf("after the delete the maker's meter = %d, want at most %d", storageUsed(t, f, f.user), maker)
 	}
 }
 

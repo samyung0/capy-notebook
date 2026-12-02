@@ -347,8 +347,10 @@ objects for the reaper.
   which ends its charge and queues its objects for the reaper.
 - **The picture.** An assignment's Done sends it under every marking,
   manual included, and it stays with the attempt as a paper's files do (Epo
-  2026-12-02): free, never dropped by marking (AI, by hand, or a switch to
-  manual grading), and gone only with its drawing (the attempt and its
+  2026-12-02): billed with the board to the assignment's maker once the
+  assignment is billed (Epo 2026-12-01, the bill names the marking image),
+  never dropped by marking (AI, by hand, or a switch to manual grading), and
+  gone only with its drawing (the attempt and its
   assignment through the cascade, a republish that drops its canvas, Done on an
   emptied board, a leaver's marked drawings), which queues its object for the
   reaper. Mark with AI and Regrade with AI read it from the bucket
@@ -384,7 +386,8 @@ objects for the reaper.
   Canvas; Files › Canvas lists the payer's marked practice drawings, and an
   assignment's shows only on its assignment's page and in Grading (Epo
   2026-11-26). Only practice drawings may be deleted; an assignment's stays as
-  handed in (Epo 2026-11-25), free, until its assignment goes. The tab's size
+  handed in (Epo 2026-11-25), on its maker's bill once billed, until its
+  assignment goes. The tab's size
   counts the practice drawings alone.
 
 
