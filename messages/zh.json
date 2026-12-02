@@ -457,6 +457,7 @@
   "search_group_canvases": "画布",
   "search_group_flashcards": "记忆卡",
   "search_error": "暂时无法搜索",
+  "connection_slow_network": "网络较慢，重新连接可能需要一点时间。",
   "action_close": "关闭",
   "action_share": "分享",
   "action_clone": "克隆",
