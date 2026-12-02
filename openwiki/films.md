@@ -184,7 +184,8 @@ parametric surface; addendum 2 (2026-11-30, additive too; Epo: "do the
 general version") adds styles from the sliders, the number kind and a press
 that goes through what can't be held; addendum 3 (2026-12-01, additive) adds
 designs: an L-system and an IFS; addendum 4 (2026-12-01, additive) adds
-fractals drawn by the page on the GPU (below).
+fractals drawn by the page on the GPU (below); addendum 5 (2026-12-03,
+additive) adds a fractal from the film's own complex formula.
 
 - **`sliders`**, at most 8: `name` (`^[a-z][a-z0-9_]{0,15}$`, not `x`, `y`,
   `t`, `pi`, `e` or a function), `label` (at most 40 characters), `min` <
@@ -268,6 +269,24 @@ fractals drawn by the page on the GPU (below).
   in x, y and the sliders over a `range`, coloured linearly. Trees that
   aren't finite are no value. These caps await Epo's sign-off; the
   exporter's `FORMAT.md` addendum 4 has every rule.
+- **Addendum 5, iterate fractals.** `kernel: "iterate"` brings its own
+  formula: complex trees `z0` and `c` in `p` (the pixel's point), `i`, `pi`,
+  `e` and the sliders (real), and `step` also in `z`, `c` and `w` (the
+  previous z, first 0), each at most 64 nodes. Its ops are `+ - * / neg`,
+  `re`, `im`, `conj`, `abs`, `exp`, `sin`, `cos`, `sinh`, `cosh` and `^` to a
+  whole number 0–16 or a slider within 0–16 (rounded; no `ln`, `sqrt` or real
+  powers, whose branch cuts land differently in f32 and float64). `stop` is
+  `{escape: R}` (2–10⁴; tested before each step, a z that isn't finite
+  counting as escaped; the smooth count with a `degree`, a whole number or
+  slider 2–16, else plain counts) or `{converge: ε, color: count | angle}`
+  (10⁻¹⁰–10⁻²; a z that isn't finite stays inside). Iterations × (the
+  step's weighted cost + 25) is at most 160,000, about 480 ms for a
+  1920×1080 settle draw on an M1 (`bench/manim/reports/
+  2026-12-03-iterate-gpu-cost.md`). A slider may not be named `z`, `c`, `p`,
+  `w`, `i`, `re`, `im` or `conj` beside one. Epo 2026-12-03 took the plan's
+  decisions as recommended (human/films.md); the escape, convergence and GPU
+  caps await his sign-off. The exporter's `FORMAT.md` addendum 5 has every
+  rule.
 - **Trees** are a number, a name (the kind's own variable, a slider, `pi`,
   `e`) or `[op, ...args]`: `+` and `*` take two or more, `-`, `/`, `^` two,
   `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
@@ -288,7 +307,8 @@ fractals drawn by the page on the GPU (below).
   style's trees once per element. About 15 ms of the page's time
   on an M1; a hostile film once froze a tab for 10 s a move without it
   (review 2026-12-01). Signed off by Epo 2026-12-01; the designs' and
-  fractals' own costs in it are pending with their addenda.
+  fractals' own costs in it are pending with their addenda (an iterate
+  fractal's GPU work has its own cap, above).
   Fields a kind doesn't read are let be.
 
 The header's `objects` (`[{id, label, move, rotate, scale, …}]`, as the
@@ -329,12 +349,18 @@ the kernel's WGSL itself from the checked fields (`fractalShader`; authors
 never ship shaders): the colours and constants are baked in, a field's
 tree becomes an f32 expression (`wgslTree`, its numbers `let`s so WGSL
 never refuses a constant expression that overflows, each kept to f32's range
-since WGSL refuses a literal past it), and the window and a Julia's c,
-a Newton polynomial's coefficients or a field's sliders are evaluated each
-move (`fractalBuilder`) into a uniform buffer. `FractalLayer` puts an
+since WGSL refuses a literal past it), an iterate's trees vec2f expressions
+(`wgslComplex`: `cmul`, `cdiv`, `cexp`… and `cpow`, which squares and
+multiplies, as the exporter's numpy does; a loop of n multiplications took
+five times as long on an M1), and the window and a Julia's c, a Newton
+polynomial's coefficients or a field's or iterate's sliders are evaluated
+each move (`fractalBuilder`) into a uniform buffer. `FractalLayer` puts an
 opaque WebGPU canvas over the box (its corners through `toCanvas`, again
 once a resized frame is drawn), in the film canvas's pixels (never more
-than the film's own), with its own GPU device made on its first draw.
+than the film's own), with its own GPU device and pipeline started when
+the film's live objects arrive (`prepare`): the first pipeline on a page
+took 416 ms to make on an M1, later ones 6–57 ms, so a first slider move no
+longer waits for it.
 While a slider moves an iterating kernel takes at most 100 iterations,
 then its full count 150 ms after the last move. It covers whatever the film
 draws over the box (a limit of drawing beside the engine; the report's
