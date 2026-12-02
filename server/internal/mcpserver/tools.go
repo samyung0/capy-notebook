@@ -40,6 +40,8 @@ type tools struct {
 	// attachedClient fetches (uploads.go).
 	attachedHost   func(*url.URL) bool
 	attachedClient *http.Client
+	// bucketClient sends an upload's bytes to its presigned link.
+	bucketClient *http.Client
 	// background runs a call's activity insert off the response path.
 	background func(context.Context, func())
 }
@@ -506,7 +508,7 @@ func (t *tools) serve(ctx context.Context, userID, method, path string, query ur
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	rec := t.dispatch(ctx, userID, req, detached{})
+	rec := t.dispatch(ctx, userID, req)
 	if rec.status >= http.StatusBadRequest {
 		return newRouteErr(rec)
 	}
@@ -518,10 +520,12 @@ func (t *tools) serve(ctx context.Context, userID, method, path string, query ur
 
 // routeErr is a refused route as the tool reports it: 404 and 403 read "not
 // found or not allowed" (§5), except a 403 whose code says why
-// (refusalGuidance); others their status and the route's own message. A 5xx
-// keeps the Sentry event the app captured for it.
+// (refusalGuidance); others their status and the route's own message. code
+// is the route's error code, retry its Retry-After. A 5xx keeps the Sentry
+// event the app captured for it.
 type routeErr struct {
 	status  int
+	code    string
 	retry   time.Duration
 	message string
 	eventID string
@@ -568,6 +572,7 @@ func newRouteErr(rec *recorder) *routeErr {
 	if body.Code == "" && len(body.Errors) > 0 {
 		body.Code = body.Errors[0].Message
 	}
+	e.code = body.Code
 	if guidance, ok := refusalGuidance[body.Code]; ok && rec.status == http.StatusForbidden {
 		e.message = body.Code + ": " + cmp.Or(body.Message, body.Detail) + "\n" + guidance
 		return e
@@ -598,14 +603,12 @@ func forbidden(err error) bool {
 
 // recorder holds an in-process route's answer.
 // dispatch runs req through the app router as userID and records the
-// answer. conn is the connection a route's read and write deadlines apply to
-// (http.ResponseController reaches it through Unwrap): an upload PUT's own,
-// or detached for a request the gateway makes itself.
-func (t *tools) dispatch(ctx context.Context, userID string, req *http.Request, conn http.ResponseWriter) *recorder {
+// answer.
+func (t *tools) dispatch(ctx context.Context, userID string, req *http.Request) *recorder {
 	ctx = capyauth.WithDispatchedUser(ctx, userID)
 	req = req.WithContext(ctx)
 	obs.Inject(ctx, req)
-	rec := &recorder{header: http.Header{}, status: http.StatusOK, conn: conn}
+	rec := &recorder{header: http.Header{}, status: http.StatusOK}
 	t.app.ServeHTTP(rec, req)
 	return rec
 }
@@ -615,10 +618,12 @@ type recorder struct {
 	status int
 	body   bytes.Buffer
 	wrote  bool
-	conn   http.ResponseWriter
 }
 
-func (r *recorder) Unwrap() http.ResponseWriter { return r.conn }
+// Unwrap is the recorder's connection, for a route that sets its read and
+// write deadlines (http.ResponseController reaches it through Unwrap): a
+// request the gateway makes itself has none.
+func (r *recorder) Unwrap() http.ResponseWriter { return detached{} }
 
 // detached is the connection of a request the gateway makes itself, with no
 // client at its end: its deadlines are no-ops, and it writes nowhere.

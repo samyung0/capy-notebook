@@ -158,11 +158,15 @@ func mcpWriteDefinitions() []Definition {
 				"one upload, and a curl command that sends the file with PUT, such as curl --fail-with-body " +
 				"-T 'notes.pdf' '<url>': -T names the local file, read from the current directory, so run it " +
 				"there or put the file's path after -T. name, size_bytes and content_type must match the " +
-				"bytes sent. The PUT answers 201 with {type (file or asset), id, name, status (a file's " +
-				"processing status)}, or an error as {code, message}; a file's processing then shows in " +
-				"list_files as its status, a note's image is placed with edit_document's markdown " +
-				"![caption](asset:<id>), and a quiz's image is named in save_questions. A busy upload line " +
-				"answers the PUT 503 with Retry-After: send it again. A link Capy no longer holds (it forgets " +
+				"bytes sent. The PUT needs a Content-Length of size_bytes, not a chunked body (-T sends one; a " +
+				"chunked PUT answers 411). It answers 201 with " +
+				"{type (file or asset), id, name, status (a file's processing status)}, or an error as {code, " +
+				"message}; a file's processing then shows in list_files as its status, a note's image is " +
+				"placed with edit_document's markdown ![caption](asset:<id>), and a quiz's image is named in " +
+				"save_questions. An upload is one of the user's at most 8 open at once, their uploads in the " +
+				"app included: past that the PUT answers 429 naming too_many_open_uploads: send it again once one " +
+				"finishes. When the user's uploads come faster than Capy takes them it answers 503 with " +
+				"Retry-After: send it again to the same link then. A link Capy no longer holds (it forgets " +
 				"them when it restarts) answers 404: ask for a new one. In ChatGPT, attach the file as file " +
 				"instead: Capy fetches and uploads it in this call and returns its id; an attached audio file " +
 				"is refused, as nothing can measure its length. Processing is billed as an upload from the " +

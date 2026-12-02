@@ -58,7 +58,7 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
                → account → connection → user:base → go-sdk (stateless)
                → per call, as the SDK parsed it: tool scope → mcp class → tool
     GET /dl/{token}: signature and expiry → connection → account → member holds → 302 to a fresh presigned URL
-    PUT /ul/{token}: signature, expiry, unused → connection → account → the app's ticket, its turn → the app's upload route
+    PUT /ul/{token}: signature, expiry, unused → connection → account → the app's create → bucket PUT → the app's complete
     GET /.well-known/oauth-protected-resource[/mcp]: RFC 9728 metadata
   Go tool → in-process request through the app router as the user
   pipeline tool → POST /tools/call to the retrieval service (pipeline secret, no client token)
@@ -628,7 +628,7 @@ after a step changed something says what changed, and that stays changed.
 | `trash_item` | `DELETE /api/files/{id}` or `/api/materials/{id}` with the call id as `requestId` | `episode_id` and `purge_after`, read from the receipt the route wrote |
 | `restore_item` | `POST /api/trash/{source_file\|material}/{id}/restore` with the episode and the call id as `requestId` | the item's workspace and topic |
 | `copy_bank_questions` | `POST /api/bank/copy` (≤20 questions; `quiz_id`, or `quiz_name` with an optional `topic_id`) | `quiz_id`, `workspace_id`, `created` |
-| `create_upload_link` | the ticket route as a check, then a link (Upload links, below) | `url`, `method` `PUT`, `curl`, `expires_at`; with an attached file, `uploaded` |
+| `create_upload_link` | the app's upload create as a check (`?check=1`), then a link (Upload links, below) | `url`, `method` `PUT`, `curl`, `expires_at`; with an attached file, `uploaded` |
 | `retry_processing` | `POST /api/files/{id}/retry-processing` with the app's Retry's fast parse | `queued` |
 | `copy_item` | `POST /api/files/{id}/clone` or `/api/materials/{id}/clone`; `workspace_id: "none"` copies outside workspaces. The source's place is read first; a copy out of another workspace logs a read of the source there, so that workspace's owner sees it | the copy's id, name, workspace and topic |
 
@@ -805,56 +805,66 @@ segment (`obs.LogPath`, `tokenPathPattern`).
 `create_upload_link` (§5 row 19, D19) takes `workspace_id` (with `topic_id`,
 or `"none"` for the user's files outside workspaces) or `material_id` (an
 image or audio clip of a note or quiz), `name`, `size_bytes` and
-`content_type`. It runs the app's ticket route with `?check=1`
-(`/api/workspaces/{id}/sources/uploads/tickets`, `/api/sources/uploads/tickets`
-or `/api/materials/{id}/editor-assets/uploads/tickets`), which makes every
-check the ticket makes (destination and role, name, kind and size, the
-user's storage room and credits) and answers 204 without opening a batch or
-taking a ticket. It then returns `https://<MCP host>/ul/{call}.{connection}.{expiry}.{mac}`,
-an HMAC-SHA256 under `MCP_LINK_SECRET` (prefix `mcp-ul:v1:`) over the call
-id, the user, the connection and an expiry 15 minutes out, and a `curl
---fail-with-body -T '<name>' '<url>'` line. The link's claim (destination,
-name, type, size) is kept in the gateway's memory (`uploadLinks`), as the
-upload line is, so a restart forgets it: the PUT answers 404 `not_found`
-telling the agent to ask for a new link with `create_upload_link`. This
-assumes one gateway process serves MCP; a second replica would answer 404 to
-the links the other minted (`deployment-runbook.md` §2.5).
+`content_type`. It runs the app's upload create with `?check=1`
+(`/api/workspaces/{id}/sources/uploads`, `/api/sources/uploads` or
+`/api/materials/{id}/editor-assets/uploads`), which makes the create's checks
+(destination and role, name, kind and size, the user's storage room and
+credits) and answers 204 without opening a batch or an upload, nor counting
+the user's open uploads, which the PUT's create counts. It then returns
+`https://<MCP host>/ul/{call}.{connection}.{expiry}.{mac}`, an HMAC-SHA256
+under `MCP_LINK_SECRET` (prefix `mcp-ul:v1:`) over the call id, the user,
+the connection and an expiry 15 minutes out, and a `curl --fail-with-body -T
+'<name>' '<url>'` line. The link's claim (destination, name, type, size) is
+kept in the gateway's memory (`uploadLinks`), so a restart forgets it: the
+PUT answers 404 `not_found` telling the agent to ask for a new link with
+`create_upload_link`. This assumes one gateway process serves MCP; a second
+replica would answer 404 to the links the other minted
+(`deployment-runbook.md` §2.5).
 
-The ticket itself is taken when the bytes arrive, not at the mint: a ticket's
-turn passes 30 s after it comes (`uploadTurnTTL`), far inside the link's 15
-minutes. `PUT /ul/{token}` checks the signature (404), the expiry (410
+`PUT /ul/{token}` checks the signature (404), the expiry (410
 `link_expired`), that the link is unused (410 `link_used`; 409 `link_busy`
 while another PUT on it runs), the connection (404, or 403 revoked or lapsed),
 the account (403) and a `Content-Length` equal to `size_bytes` (400
-`size_mismatch`). It then takes the app's ticket as the user (POST the ticket
-route; each attempt is its own batch of one, `<call>_<n>`, so the upload's
-notification is the app's), waits for its turn by long-polling the ticket
-route while the request is held, at most 20 s, then gives the ticket up as
-removed and answers 503 `upload_line_busy` with `Retry-After: 10` (the link
-stays usable), and runs the app's upload route with a multipart body whose
-metadata part is the claim and whose file part streams the PUT's body; the
-route's read deadlines apply to the PUT's own connection (`recorder.Unwrap`).
-The route's refusals pass through (`upload_refused` with its status: 404 and
-403 read not found or not allowed unless the 403 says why, as a tool's
-refusal does, so losing the right to upload there refuses the PUT). It answers 201 `{type, id, name, status}` (`file` or
-`asset`). A link is spent once the upload route has read any of the file
-part's bytes, counted on the route's side of the pipe; a PUT refused before
-that (the metadata part, a refused ticket, the turn wait) leaves it usable.
-Each PUT is one request of the user's
-general allowance (its ticket's), the ticket counts in the app's Upload class
-and the mint in the heavy class; processing is billed as an upload from
-the app is. A source upload sends no page count or credit estimate,
-which the browser reads from the file: the parser enforces its page limit
-after the upload, and the credit check runs against a zero estimate (refused
-only once the credits are used up, where the browser's estimate also refuses
-a file that would overrun them). An audio file takes `duration_seconds`
-(1 to the app's two hours, `sourceupload.AudioMaxDurationSeconds`), which
-the agent measures from its local copy (the description gives `ffprobe -v
-error -show_entries format=duration -of csv=p=0 <file>`, rounded up); it
-goes in the ticket check's and the upload's metadata as the browser's
-`durationSeconds` does, and the route refuses audio without it. A note's or
-quiz's audio clip needs none, and `duration_seconds` with `material_id` or
-`file` is refused.
+`size_mismatch`; 411 `length_required` for a chunked body, since the bucket
+takes a PUT of a known length alone). It then uploads as the browser does
+(`backend-storage-quota.md`, Epo 2026-12-02), as the user: the app's create
+(each attempt is its own batch of one, `<call>_<n>`, so the upload's
+notification is the app's) opens the upload, one of the user's 8 open uploads
+with their uploads in the app, and answers the presigned PUT of its pending
+key; the host streams the PUT's body to it with its signed `Content-Type` and
+`Content-Length` (`bucketClient`, no redirect followed; a link under `/api`
+is the e2e stack's served store, run in process), then runs the app's
+complete, which moves and checks the object and makes the file or asset. The
+PUT's body has 30 s plus its size at 100 KB/s, at most 5 minutes (the
+gateway upload's former body deadline, Epo 2026-10-22), and its answer 2
+minutes more; the bucket has a minute to answer once the bytes are sent. A
+create the user's upload rate class puts off (`upload_wait`) answers 503
+`upload_wait` with the create's wait as `Retry-After`, its batch's file
+counted removed so it notifies nothing, and the link stays usable; past the
+open uploads the create's 429 `too_many_open_uploads` passes through. A
+failed bucket PUT cancels the upload (its place frees, its batch counts it
+failed) and answers 502 `upload_failed`, or 400 `body_incomplete` when the
+PUT's own body broke off. The app's refusals pass through (`upload_refused`
+with its status: 404 and 403 read not found or not allowed unless the 403
+says why, as a tool's refusal does, so losing the right to upload there
+refuses the PUT). It answers 201 `{type, id, name, status}` (`file` or
+`asset`, an asset named by its asset id). A link is spent once the complete
+has run, since a file may exist from then; a PUT refused or failed before
+that (a refused create, the wait, a failed bucket PUT) leaves it usable. Each
+PUT is one request of the user's general allowance (its create's), the
+create counts in the app's Upload class and the mint in the heavy class;
+processing is billed as an upload from the app is. A source upload sends no
+page count or credit estimate, which the browser reads from the file: the
+parser enforces its page limit after the upload, and the credit check runs
+against a zero estimate (refused only once the credits are used up, where
+the browser's estimate also refuses a file that would overrun them). An audio
+file takes `duration_seconds` (1 to the app's two hours,
+`sourceupload.AudioMaxDurationSeconds`), which the agent measures from its
+local copy (the description gives `ffprobe -v error -show_entries
+format=duration -of csv=p=0 <file>`, rounded up); it goes in the create
+check's and the create's metadata as the browser's `durationSeconds` does,
+and the create refuses audio without it. A note's or quiz's audio clip needs
+none, and `duration_seconds` with `material_id` or `file` is refused.
 
 **ChatGPT's attached files.** The tool's `_meta` carries
 `openai/fileParams: ["file"]`, so ChatGPT hands a file the user attached as
@@ -863,7 +873,9 @@ from OpenAI's file host alone (https on a `*.oaiusercontent.com` host, no
 redirect followed; the host is unverified against a live ChatGPT), takes its
 size from `Content-Length` (refused when absent) and its type from
 `content_type`, `mime_type` or the response, runs the same check, then the
-same ticket, turn and upload route within the call, and returns `uploaded`.
+same create, bucket PUT and complete within the call, and returns
+`uploaded`; the create's wait is the call's `rate_limited` with its
+`retry_after_seconds`, and the open-upload cap a refusal.
 An attached audio file (by its type or name) is refused once fetched, since
 its length needs a local copy: the message says to use a link with
 `duration_seconds` instead.
@@ -1030,10 +1042,11 @@ schemas, link signatures and call tokens, the `/dl` route with fakes),
 `server/internal/mcpserver/agent_view_test.go` (`initialize` carries the
 server instructions; with `MCP_AGENT_VIEW`, the dump of what an agent receives),
 `server/internal/mcpserver/uploads_test.go` (upload link tokens, an attached
-file uploaded in the call against a fake app, an attached audio file
-refused, an audio link's duration in the check and the upload, an expired
-PUT, a link spent only by file bytes, the turn wait's 503, a failed attached
-fetch logging no URL),
+file uploaded in the call against a fake app and bucket, an attached audio
+file refused, an audio link's duration in the check and the create, an
+expired PUT, a link spent only by the complete, a chunked PUT refused, a
+failed bucket PUT and a broken-off body cancelling the upload, the create's
+wait as 503, a failed attached fetch logging no URL),
 `server/internal/mcpserver/images_test.go` (an attempt's figure and kept
 drawing after the JSON, a drawing with no image, a paper's pages through a
 fake `/paper/pages`, pages refused for an in-app attempt),
@@ -1058,8 +1071,8 @@ real routes, the read log and its owner-only route, download links after
 access is lost, the authorization matrix, the rate classes),
 `server/internal/httpapi/mcp_writes_test.go` (each Go write through the real
 routes and its activity row, copies and trash in and out of a workspace, the
-writes' authorization matrix, upload links and their negatives, the ticket
-routes' `?check=1`, `save_workspace`'s cap, the two activity lists, their
+writes' authorization matrix, upload links and their negatives (a note's
+image among them), the upload creates' `?check=1`, `save_workspace`'s cap, the two activity lists, their
 filters and per-app reach, another member's chat unnamed to the owner, the
 internal routes' actor binding and call token check),
 `server/internal/httpapi/mcp_pipeline_writes_test.go` (the pipeline writes'

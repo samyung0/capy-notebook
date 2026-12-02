@@ -10,9 +10,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
@@ -26,29 +24,40 @@ import (
 )
 
 // Uploads (todo-mcp.md §5 row 19, D19). create_upload_link runs the app's
-// ticket route as a check (?check=1: destination, name, type, size, the
-// user's storage and credits) and mints a link good for 15 minutes; the
-// client PUTs the bytes to /ul/{token} on the MCP host, which takes the
-// app's ticket then, waits for its turn in the upload line while the request
-// is held, and runs the app's upload route with the bytes as its file part.
-// The ticket is taken at the PUT, not at the mint: a ticket's turn passes in
-// 30 s (upload_queue.go), far inside the link's 15 minutes. ChatGPT's
-// openai/fileParams hands a file the user attached as a download URL on
-// OpenAI's file host, which the tool fetches into the same steps at once.
+// upload create as a check (?check=1: destination, name, type, size, the
+// user's storage and credits, with nothing opened) and mints a link good for
+// 15 minutes; the client PUTs the bytes to /ul/{token} on the MCP host, which
+// then uploads them as the browser does (Epo 2026-12-02): the app's create
+// opens the upload, one of the user's 8 open uploads, and answers a presigned
+// bucket PUT, which the host streams the bytes to with its signed
+// Content-Type and exact Content-Length; then the app's complete checks the
+// stored object and makes the file or asset. A create the user's upload rate
+// class puts off (upload_wait) answers the PUT 503 with its Retry-After, the
+// link still usable. ChatGPT's openai/fileParams hands a file the user
+// attached as a download URL on OpenAI's file host, which the tool fetches
+// into the same steps at once.
 
 // uploadLinkLifetime is how long an upload link may be used.
 const uploadLinkLifetime = 15 * time.Minute
 
-// turnWait bounds how long an upload waits for its turn in the upload line;
-// past it the PUT answers 503 with turnRetry as Retry-After, and the link
-// stays usable. A variable so a test can wait less.
-var turnWait = 20 * time.Second
+// putBody is how long a PUT has to send size bytes (Epo 2026-10-22, the
+// gateway upload's body deadline, which the host keeps for the bytes it
+// relays): 30 s plus the size at 100 KB/s, at most 5 minutes.
+func putBody(size int64) time.Duration {
+	return min(30*time.Second+time.Duration(size)*time.Second/100_000, 5*time.Minute)
+}
 
-const turnRetry = 10 * time.Second
+// bucketAnswer is how long the bucket has to answer once the bytes are sent
+// (Epo 2026-10-21, a bucket call's bound), and putAnswer how long a PUT's
+// answer may take past its body: the bucket's answer and the complete.
+const (
+	bucketAnswer = time.Minute
+	putAnswer    = 2 * time.Minute
+)
 
-// attachedFetchBound bounds an attached file's fetch and upload: the app's
-// longest upload body deadline (uploadBodyDeadline) plus the turn's wait.
-var attachedFetchBound = 5*time.Minute + turnWait
+// attachedFetchBound bounds an attached file's fetch and its relay to the
+// bucket: the longest body (putBody) plus the bucket's answer.
+var attachedFetchBound = 5*time.Minute + bucketAnswer
 
 // uploadLink is a link create_upload_link minted: what its PUT must send and
 // where it goes. Its id is the minting call's id.
@@ -56,11 +65,10 @@ type uploadLink struct {
 	call store.MCPCallRef
 	dest uploadDest
 	// expires is the link's expiry; busy is set while a PUT runs, and spent
-	// once the upload route read a PUT's file bytes.
+	// once a PUT's bytes reached the bucket and its complete ran.
 	expires     time.Time
 	busy, spent bool
-	// attempts counts PUTs that took a ticket: each opens its own batch, so
-	// one given up in line notifies nothing.
+	// attempts counts PUTs: each opens its own batch.
 	attempts int
 }
 
@@ -83,17 +91,25 @@ type uploadDest struct {
 // asset reports whether the upload is an image or audio clip of a material.
 func (d uploadDest) asset() bool { return d.materialID != "" }
 
-// paths are the app's ticket and upload routes for the destination.
-func (d uploadDest) paths() (ticket, upload string) {
+// path is the app's upload route for the destination: POST creates an
+// upload, POST {path}/{id}/complete finishes it and DELETE {path}/{id} gives
+// it up.
+func (d uploadDest) path() string {
 	switch {
 	case d.asset():
-		return pathOf("materials", d.materialID, "editor-assets", "uploads", "tickets"),
-			pathOf("materials", d.materialID, "editor-assets", "uploads")
+		return pathOf("materials", d.materialID, "editor-assets", "uploads")
 	case d.workspaceID == "":
-		return "/api/sources/uploads/tickets", "/api/sources/uploads"
+		return "/api/sources/uploads"
 	}
-	return pathOf("workspaces", d.workspaceID, "sources", "uploads", "tickets"),
-		pathOf("workspaces", d.workspaceID, "sources", "uploads")
+	return pathOf("workspaces", d.workspaceID, "sources", "uploads")
+}
+
+// batchRemoved is the app's route counting a file of batch removed.
+func (d uploadDest) batchRemoved(batch string) string {
+	if d.workspaceID == "" {
+		return pathOf("sources", "batches", batch, "removed")
+	}
+	return pathOf("workspaces", d.workspaceID, "sources", "batches", batch, "removed")
 }
 
 // metadata is the upload's metadata as the app's routes take it: an asset's
@@ -119,9 +135,8 @@ func (d uploadDest) metadata(batch string) map[string]any {
 }
 
 // uploadLinks holds the links minted and not yet expired. They live in this
-// process, as the upload line does (upload_queue.go): the gateway is one
-// process, and a restart forgets them, so their PUT answers 404 asking for a
-// new link.
+// process: the gateway is one process, and a restart forgets them, so their
+// PUT answers 404 asking for a new link.
 type uploadLinks struct {
 	mu     sync.Mutex
 	links  map[string]*uploadLink
@@ -242,8 +257,8 @@ type uploaded struct {
 	Status string `json:"status,omitempty" jsonschema:"A file's processing status; list_files follows it"`
 }
 
-// createUploadLink checks the upload with the app's ticket route, then mints
-// its link, or uploads an attached file at once.
+// createUploadLink checks the upload with the app's create (?check=1), then
+// mints its link, or uploads an attached file at once.
 func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (uploadOut, error) {
 	dest, err := t.uploadDest(ctx, c, in)
 	if err != nil {
@@ -276,12 +291,16 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 	if dest.asset() && !strings.HasPrefix(dest.contentType, "image/") && !strings.HasPrefix(dest.contentType, "audio/") {
 		return uploadOut{}, refusal("a note's or quiz's upload is an image or an audio clip")
 	}
-	ticket, _ := dest.paths()
-	if err := t.send(ctx, c, http.MethodPost, ticket, url.Values{"check": {"1"}}, dest.metadata(c.callID), nil); err != nil {
+	if err := t.send(ctx, c, http.MethodPost, dest.path(), url.Values{"check": {"1"}}, dest.metadata(c.callID), nil); err != nil {
 		return uploadOut{}, err
 	}
 	if resp != nil {
-		made, _, err := t.upload(ratelimit.WithBaseTaken(ctx), c.userID, dest, c.callID, resp.Body, detached{})
+		made, _, err := t.upload(ratelimit.WithBaseTaken(ctx), c.userID, dest, c.callID, resp.Body)
+		var route *routeErr
+		if errors.As(err, &route) && route.code == "too_many_open_uploads" {
+			// A 429 that no wait ends: the user's other uploads hold every place.
+			return uploadOut{}, refusal(route.message + "; call again once one of the user's uploads finishes")
+		}
 		if err != nil {
 			return uploadOut{}, err
 		}
@@ -360,106 +379,108 @@ func (u uploaded) item() store.MCPItem {
 	return store.MCPItem{Kind: store.MCPItemFile, ID: u.ID}
 }
 
-// errTurnWait is an upload whose turn did not come within turnWait.
-var errTurnWait = refusal("the upload line is busy: send it again shortly")
+// errBodyCut is an upload whose bytes broke off before its size: the
+// client's PUT, or the attached file's fetch.
+var errBodyCut = refusal("the file's bytes broke off before size_bytes: send it again")
 
-// upload takes the app's ticket for dest as userID, waits for its turn, and
-// runs the upload route with body as the file part. conn is the connection
-// the body arrives on (the PUT's), whose read deadlines the route sets, or
-// detached for a body the gateway fetched. A source upload's batch is
-// batch, its own per attempt. The ticket takes one request of the user's
-// general allowance unless ctx says it was taken; the rest take none. read
-// reports whether the route read any of the file's bytes: before that,
-// nothing of this upload can have been stored.
-func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batch string, body io.Reader, conn http.ResponseWriter) (made uploaded, read bool, err error) {
-	ticketPath, uploadPath := dest.paths()
-	var turn struct {
-		TicketID string `json:"ticketId"`
-		Position int    `json:"position"`
+// upload runs the app's upload of dest as userID, as the browser does: the
+// create (a source's batch is batch, its own per attempt), the bytes from
+// body to the bucket link it answers, then the complete. The create takes
+// one request of the user's general allowance unless ctx says it was taken;
+// the rest take none. stored reports whether the bytes reached the bucket
+// and the complete ran: before that, no file or asset can have been made.
+func (t *tools) upload(ctx context.Context, userID string, dest uploadDest, batch string, body io.Reader) (made uploaded, stored bool, err error) {
+	var start struct {
+		UploadID string            `json:"uploadId"`
+		URL      string            `json:"url"`
+		Headers  map[string]string `json:"headers"`
 	}
-	if err := t.serve(ctx, userID, http.MethodPost, ticketPath, nil, dest.metadata(batch), &turn); err != nil {
+	if err := t.serve(ctx, userID, http.MethodPost, dest.path(), nil, dest.metadata(batch), &start); err != nil {
+		var route *routeErr
+		if errors.As(err, &route) && route.code == "upload_wait" && !dest.asset() {
+			// The next PUT opens its own batch: this one's file counts as
+			// removed, so it notifies nothing.
+			if err := t.serve(context.WithoutCancel(ctx), userID, http.MethodPost, dest.batchRemoved(batch), nil,
+				map[string]any{"source": "upload", "total": 1}, nil); err != nil {
+				obs.Log(ctx).Warn("mcp upload batch removed", "error", err)
+			}
+		}
 		return uploaded{}, false, err
 	}
 	ctx = ratelimit.WithBaseTaken(ctx)
-	deadline := time.Now().Add(turnWait)
-	for turn.Position > 0 {
-		if !time.Now().Before(deadline) {
-			// Given up as removed: its batch notifies nothing.
-			if err := t.serve(context.WithoutCancel(ctx), userID, http.MethodDelete, pathOf("uploads", "tickets", turn.TicketID),
-				url.Values{"reason": {"removed"}}, nil, nil); err != nil {
-				obs.Log(ctx).Warn("mcp upload ticket cancel", "error", err)
+	upload := dest.path() + "/" + url.PathEscape(start.UploadID)
+	// An empty file has no link: the create wrote its object.
+	if start.URL != "" {
+		sent := &bodyWatch{r: body}
+		if err := t.putBucket(ctx, userID, start.URL, start.Headers, sent, dest.size); err != nil {
+			// Given up now rather than at its deadline, which frees its place
+			// among the open uploads; its batch counts it failed.
+			if err := t.serve(context.WithoutCancel(ctx), userID, http.MethodDelete, upload, nil, nil, nil); err != nil {
+				obs.Log(ctx).Warn("mcp upload cancel", "error", err)
 			}
-			return uploaded{}, false, errTurnWait
-		}
-		poll, cancel := context.WithDeadline(ctx, deadline)
-		err := t.serve(poll, userID, http.MethodGet, pathOf("uploads", "tickets", turn.TicketID),
-			url.Values{"position": {strconv.Itoa(turn.Position)}}, nil, &turn)
-		cancel()
-		if err != nil {
+			if sent.err != nil {
+				return uploaded{}, false, errBodyCut
+			}
 			return uploaded{}, false, err
 		}
 	}
-	// The metadata part, then the bytes as the file part, streamed. Counted
-	// on the route's side of the pipe: a pipe write returns once the route
-	// has read all of it, so when the file part's header is written, the
-	// route has read head bytes, and any byte past them is the file's.
-	pr, pw := io.Pipe()
-	written := &countingWriter{w: pw}
-	form := multipart.NewWriter(written)
-	head := int64(-1)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		pw.CloseWithError(writeUploadForm(form, dest, batch, body, func() { head = written.n }))
-	}()
-	routeRead := &countingReader{r: pr}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, uploadPath+"?"+url.Values{"ticket": {turn.TicketID}}.Encode(), routeRead)
-	if err != nil {
-		pr.CloseWithError(io.ErrClosedPipe)
-		<-done
-		return uploaded{}, false, err
+	var out struct {
+		ID      string `json:"id"`
+		AssetID string `json:"assetId"`
+		Name    string `json:"name"`
+		Status  string `json:"status"`
 	}
-	req.Header.Set("Content-Type", form.FormDataContentType())
-	rec := t.dispatch(ctx, userID, req, conn)
-	// A route that stopped reading leaves the writer blocked on the pipe.
-	pr.CloseWithError(io.ErrClosedPipe)
-	<-done
-	read = head >= 0 && routeRead.n > head
-	if rec.status >= http.StatusBadRequest {
-		return uploaded{}, read, newRouteErr(rec)
+	if err := t.serve(ctx, userID, http.MethodPost, upload+"/complete", nil, nil, &out); err != nil {
+		return uploaded{}, true, err
 	}
-	if err := json.Unmarshal(rec.body.Bytes(), &made); err != nil {
-		return uploaded{}, read, err
-	}
-	made.Type = "file"
 	if dest.asset() {
-		made.Type = "asset"
+		return uploaded{Type: "asset", ID: out.AssetID, Name: out.Name}, true, nil
 	}
-	return made, read, nil
+	return uploaded{Type: "file", ID: out.ID, Name: out.Name, Status: out.Status}, true, nil
 }
 
-// writeUploadForm writes the upload's multipart body, calling atFile once the
-// file part's header is written, right before its bytes.
-func writeUploadForm(form *multipart.Writer, dest uploadDest, batch string, body io.Reader, atFile func()) error {
-	meta, err := form.CreateFormField("metadata")
+// putBucket sends size bytes of body to the bucket link a create answered,
+// with its signed headers and exact Content-Length. A path is the e2e
+// stack's served store, run in process; any other link goes to the bucket.
+// Neither the link nor an error names its signature.
+func (t *tools) putBucket(ctx context.Context, userID, link string, headers map[string]string, body io.Reader, size int64) error {
+	ctx, cancel := context.WithTimeout(ctx, putBody(size)+bucketAnswer)
+	defer cancel()
+	target, err := url.Parse(link)
+	if err != nil {
+		return errors.New("bucket PUT: the create answered an unparsable link")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), body)
 	if err != nil {
 		return err
 	}
-	if err := json.NewEncoder(meta).Encode(dest.metadata(batch)); err != nil {
-		return err
+	req.ContentLength = size
+	for name, value := range headers {
+		req.Header.Set(name, value)
 	}
-	header := textproto.MIMEHeader{}
-	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, dest.name))
-	header.Set("Content-Type", dest.contentType)
-	file, err := form.CreatePart(header)
-	if err != nil {
-		return err
+	status := 0
+	switch {
+	case target.Scheme == "" && strings.HasPrefix(target.Path, "/"):
+		status = t.dispatch(ctx, userID, req).status
+	case target.Scheme == "https" || target.Scheme == "http":
+		resp, err := t.bucketClient.Do(req)
+		if err != nil {
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			return fmt.Errorf("bucket PUT to %s: %w", target.Host, err)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+		status = resp.StatusCode
+	default:
+		return fmt.Errorf("bucket PUT: a %s link cannot be sent to", target.Scheme)
 	}
-	atFile()
-	if _, err := io.Copy(file, body); err != nil {
-		return err
+	if status < 200 || status > 299 {
+		return fmt.Errorf("bucket PUT to %s: status %d", target.Host, status)
 	}
-	return form.Close()
+	return nil
 }
 
 // fetchAttached fetches an attached file from OpenAI's file host alone,
@@ -505,11 +526,17 @@ var attachedClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+// bucketClient sends an upload's bytes to its presigned link, following no
+// redirect: the body is streamed once.
+var bucketClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 // uploadRoute serves PUT /ul/{token} on the MCP host: the signature and
-// expiry, the link unused, the connection live and the account unlocked,
-// then the upload as its user (tools.upload), recorded in the activity under
-// the minting call once it finished. Answers are JSON: 201 with what it made,
-// or the refusal.
+// expiry, the link unused, the connection live, the account unlocked and a
+// Content-Length of the link's size, then the upload as its user
+// (tools.upload), recorded in the activity under the minting call once it
+// finished. Answers are JSON: 201 with what it made, or the refusal.
 type uploadRoute struct {
 	links *uploadLinks
 	store Store
@@ -561,22 +588,35 @@ func (u *uploadRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, code, "account unavailable")
 		return
 	}
-	if r.ContentLength >= 0 && r.ContentLength != link.dest.size {
-		writeJSON(w, http.StatusBadRequest, "size_mismatch",
-			fmt.Sprintf("This link takes exactly %d bytes, its size_bytes.", link.dest.size))
+	// The bucket takes a PUT of a known length alone: the host relays the
+	// bytes as they come, with the length the link was signed for.
+	if r.ContentLength != link.dest.size {
+		status, code := http.StatusBadRequest, "size_mismatch"
+		if r.ContentLength < 0 {
+			status, code = http.StatusLengthRequired, "length_required"
+		}
+		writeJSON(w, status, code, fmt.Sprintf("This link takes exactly %d bytes, its size_bytes, sent with that "+
+			"Content-Length (curl -T sends it).", link.dest.size))
 		return
 	}
-	made, read, err := u.tools.upload(ctx, link.call.UserID, link.dest, link.call.CallID+"_"+strconv.Itoa(link.attempts), r.Body, w)
-	spent = read
+	// The bytes have putBody to arrive, past the server's read timeout for a
+	// slow allowed upload, and the answer putAnswer more.
+	extendDeadlines(w, putBody(link.dest.size), putBody(link.dest.size)+putAnswer)
+	made, stored, err := u.tools.upload(ctx, link.call.UserID, link.dest, link.call.CallID+"_"+strconv.Itoa(link.attempts), r.Body)
+	spent = stored
 	u.record(ctx, link, made, err, spent)
 	var route *routeErr
 	switch {
 	case err == nil:
 		writeResult(w, http.StatusCreated, made)
-	case errors.Is(err, errTurnWait):
-		// The line, not the caller, is busy: 503, as §5 row 19 says.
-		w.Header().Set("Retry-After", strconv.Itoa(retrySeconds(turnRetry)))
-		writeJSON(w, http.StatusServiceUnavailable, "upload_line_busy", string(errTurnWait))
+	case errors.As(err, &route) && route.code == "upload_wait":
+		// The user's upload rate class puts the create off: 503 with its
+		// wait, as §5 row 19 says; the link stays usable.
+		w.Header().Set("Retry-After", strconv.Itoa(retrySeconds(route.retry)))
+		writeJSON(w, http.StatusServiceUnavailable, "upload_wait",
+			"Capy takes this account's uploads more slowly for now: PUT the file to this link again after Retry-After seconds.")
+	case errors.Is(err, errBodyCut):
+		writeJSON(w, http.StatusBadRequest, "body_incomplete", string(errBodyCut))
 	case errors.As(err, &route):
 		if route.retry > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(retrySeconds(route.retry)))
@@ -592,13 +632,12 @@ func (u *uploadRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // record writes the PUT's activity row once it finished, under the minting
 // call and off the response path, as a tool call's (tools.record): an upload
 // succeeded with what it made, or unknown, aimed at the link's destination
-// (a material's asset names the material), after a failure once the route
-// read any of the file's bytes. One refused, or failed before that, made
-// nothing and logs nothing.
-func (u *uploadRoute) record(ctx context.Context, link *uploadLink, made uploaded, err error, read bool) {
+// (a material's asset names the material), after a failure once its complete
+// ran. One refused, or failed before that, made nothing and logs nothing.
+func (u *uploadRoute) record(ctx context.Context, link *uploadLink, made uploaded, err error, stored bool) {
 	w, outcome := store.MCPWrite{Operation: "upload", WorkspaceID: link.dest.place, Item: made.item()}, store.MCPWriteSucceeded
 	switch {
-	case err != nil && (refused(err) || !read):
+	case err != nil && (refused(err) || !stored):
 		return
 	case err != nil:
 		w.Item, outcome = store.MCPItem{}, store.MCPWriteUnknown
@@ -616,28 +655,29 @@ func (u *uploadRoute) record(ctx context.Context, link *uploadLink, made uploade
 	})
 }
 
-// countingReader counts the bytes read through it.
-type countingReader struct {
-	r io.Reader
-	n int64
+// bodyWatch keeps the first error other than io.EOF read through it: the
+// body broke off (io.ErrUnexpectedEOF) or its connection failed.
+type bodyWatch struct {
+	r   io.Reader
+	err error
 }
 
-func (c *countingReader) Read(p []byte) (int, error) {
+func (c *bodyWatch) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
-	c.n += int64(n)
+	if err != nil && err != io.EOF && c.err == nil {
+		c.err = err
+	}
 	return n, err
 }
 
-// countingWriter counts the bytes written through it.
-type countingWriter struct {
-	w io.Writer
-	n int64
-}
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += int64(n)
-	return n, err
+// extendDeadlines lets a PUT read its body until read from now and write its
+// answer until write; a writer without deadlines (a test recorder) keeps
+// none.
+func extendDeadlines(w http.ResponseWriter, read, write time.Duration) {
+	conn := http.NewResponseController(w)
+	now := time.Now()
+	_ = conn.SetReadDeadline(now.Add(read))
+	_ = conn.SetWriteDeadline(now.Add(write))
 }
 
 // writeResult writes v as a JSON answer.
