@@ -359,35 +359,34 @@ export async function insertNoteMedia(
   await page
     .getByRole('option', { exact: true, name: MEDIA[kind].option() })
     .click();
-  const uploaded = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname ===
-        `/api/materials/${noteId}/editor-assets/uploads` &&
+  // The create answers a link the bytes go to straight in the bucket, and the
+  // complete makes the asset (Epo 2026-12-02).
+  const uploads = `/api/materials/${noteId}/editor-assets/uploads/`;
+  const uploaded = page.waitForResponse((response) => {
+    const { pathname } = new URL(response.url());
+    return (
+      pathname.startsWith(uploads) &&
+      pathname.endsWith('/complete') &&
       response.request().method() === 'POST'
-  );
-  // Chromium does not report a multipart body that holds a Blob, so keep the
-  // file part the page appends instead: it is exactly what the upload sends.
+    );
+  });
+  // Keep the body the page PUTs to the bucket: it is exactly what the upload
+  // sends.
   await page.evaluate(() => {
     const scope = window as unknown as { uatUploadPart?: Blob };
     scope.uatUploadPart = undefined;
-    const proto = FormData.prototype as FormData & { uatKeepsParts?: true };
+    const proto = XMLHttpRequest.prototype as XMLHttpRequest & {
+      uatKeepsParts?: true;
+    };
     if (proto.uatKeepsParts) return;
     proto.uatKeepsParts = true;
-    const append = proto.append;
-    proto.append = function (
-      this: FormData,
-      name: string,
-      value: string | Blob,
-      filename?: string
+    const send = proto.send;
+    proto.send = function (
+      this: XMLHttpRequest,
+      body?: Document | XMLHttpRequestBodyInit | null
     ) {
-      if (name === 'file' && value instanceof Blob) scope.uatUploadPart = value;
-      return Reflect.apply(
-        append,
-        this,
-        filename === undefined || typeof value === 'string'
-          ? [name, value]
-          : [name, value, filename]
-      );
+      if (body instanceof Blob) scope.uatUploadPart = body;
+      return Reflect.apply(send, this, [body]);
     };
   });
   const [chooser] = await Promise.all([
@@ -409,7 +408,7 @@ export async function insertNoteMedia(
       binary += String.fromCharCode(...bytes.subarray(at, at + slice));
     return { base64: btoa(binary), type: blob.type };
   });
-  assert(part, 'the upload sent no file part');
+  assert(part, 'the upload sent no bytes');
   const uploadedBytes = Buffer.from(part.base64, 'base64');
   if (kind === 'img') assert.equal(part.type, 'image/webp');
   else assert(uploadedBytes.equals(file.buffer), 'audio is uploaded as picked');

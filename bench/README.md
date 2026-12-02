@@ -291,8 +291,8 @@ each get their own cores (`*_CPUSET`), and the pool is `POOL_MAX_CONNS` (8).
 its starter workspace through the Clerk path, then adds a second workspace,
 three notes, a quiz and a flashcard set in each, and one attempt per quiz.
 `seed-files` (with `RATE_LIMIT_DISABLED=true` on the gateway) uploads three
-files to each workspace through the gateway's ticketed line and multipart
-upload as the browser does (`gateway/fixtures`), capturing each DOCX's
+files to each workspace as the browser does (`gateway/fixtures`: a create, the
+bytes PUT to the fake S3's presigned link, a complete), capturing each DOCX's
 thumbnail through its editor route, and makes one user in a hundred heavy:
 seven workspaces of 100 files and 50 more notes each, 150 quiz attempts, 40
 finished review sessions, 150 images in a note and 120 items in the trash.

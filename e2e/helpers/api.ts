@@ -28,10 +28,11 @@ export function apiEndsWith(suffix: string, method = 'GET') {
   };
 }
 
-/** Uploads a source through the API as the browser does (Epo 2026-10-22):
- * a ticket for its metadata, whose turn comes at once on the local gateway,
- * then one request streaming the metadata part and the file part. A FormData
- * keeps that order (a sorted object would send the file first). */
+/** Uploads a source through the API as the browser does (Epo 2026-12-02):
+ * a create for its metadata answers a presigned PUT, the bytes go to that
+ * link with the headers it names, and a complete opens the file. Returns the
+ * complete's answer, or the create's when it refused. The link is the local
+ * gateway's served store, or the bucket on UAT, so it needs no session. */
 export async function uploadSourceFile(
   api: APIRequestContext,
   workspaceId: string,
@@ -39,18 +40,19 @@ export async function uploadSourceFile(
   bytes: Buffer
 ): Promise<APIResponse> {
   const path = `/api/workspaces/${workspaceId}/sources/uploads`;
-  const ticket = await api.post(`${path}/tickets`, { data: metadata });
-  expect(ticket.status(), await ticket.text()).toBe(201);
-  const turn = (await ticket.json()) as { position: number; ticketId: string };
-  expect(turn.position).toBe(0);
-  const form = new FormData();
-  form.append('metadata', JSON.stringify(metadata));
-  form.append(
-    'file',
-    new Blob([new Uint8Array(bytes)], { type: metadata.contentType }),
-    metadata.name
-  );
-  return api.post(`${path}?ticket=${encodeURIComponent(turn.ticketId)}`, {
-    multipart: form,
+  const created = await api.post(path, { data: metadata });
+  if (created.status() !== 201) return created;
+  const start = (await created.json()) as {
+    headers: Record<string, string>;
+    uploadId: string;
+    url: string;
+  };
+  // Not the request context, whose session headers must not reach a bucket.
+  const put = await fetch(new URL(start.url, new URL(created.url()).origin), {
+    body: new Uint8Array(bytes),
+    headers: start.headers,
+    method: 'PUT',
   });
+  expect(put.status, await put.text()).toBe(200);
+  return api.post(`${path}/${encodeURIComponent(start.uploadId)}/complete`);
 }
