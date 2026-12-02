@@ -203,8 +203,22 @@ NOTE = {
                 "caption": "A cell",
             },
         },
+        {
+            "id": "b5",
+            "type": "column_group",
+            "text": "Left Right",
+            "images": [
+                {"id": "b5_i1", "assetId": "ea_2", "name": "left.png"},
+                {
+                    "id": "b5_i2",
+                    "assetId": "ea_3",
+                    "name": "right.png",
+                    "caption": "Right",
+                },
+            ],
+        },
     ],
-    "total": 4,
+    "total": 5,
     "nextStart": None,
 }
 
@@ -231,10 +245,14 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
             "[b3] (embed) \n"
             "    embedded quiz id=m_quiz: fetch reads it\n"
             "[b4] (img) ![cell.png](asset:ea_1)\n"
-            "    caption: A cell",
+            "    caption: A cell\n"
+            "[b5] (column_group) Left Right\n"
+            "    [b5_i1] (img) ![left.png](asset:ea_2)\n"
+            "    [b5_i2] (img) ![right.png](asset:ea_3)\n"
+            "        caption: Right",
             "metadata": {
                 "format": "blocks",
-                "blocks": 4,
+                "blocks": 5,
                 "workspace_id": "ws_1",
                 "workspace_name": "Biology",
                 "can_edit": True,

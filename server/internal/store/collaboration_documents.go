@@ -87,6 +87,19 @@ type InspectedBlock struct {
 	Text       string            `json:"text"`
 	Children   []json.RawMessage `json:"children,omitempty"`
 	Properties map[string]string `json:"properties,omitempty"`
+	// Images are the images inside a block that holds blocks (columns, a
+	// callout, a table), which MCP's fetch names by asset; the authority
+	// sends none and the chat's read gets none.
+	Images []InspectedImage `json:"images,omitempty"`
+}
+
+// InspectedImage is an image of a note: its block, the asset it shows and
+// its caption.
+type InspectedImage struct {
+	ID      string `json:"id"`
+	AssetID string `json:"assetId"`
+	Name    string `json:"name"`
+	Caption string `json:"caption,omitempty"`
 }
 
 // SourceInspection is the authority's editable view of a source.

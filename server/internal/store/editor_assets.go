@@ -864,25 +864,47 @@ func (s *Store) DeleteEditorAsset(ctx context.Context, payerID, assetID string) 
 	})
 }
 
-// MaterialImageAssets are the ones of ids that are images uploaded to
-// material, ready and not trashed: what an MCP agent may place in it by
-// `asset:<id>` (materialdoc.AssetRefPrefix).
-func (s *Store) MaterialImageAssets(ctx context.Context, materialID string, ids []string) (map[string]EditorAsset, error) {
+// PlaceMaterialImageAssets are the ones of ids that are images uploaded to
+// material and ready: what an MCP agent may place in it by `asset:<id>`
+// (materialdoc.AssetRefPrefix). One a save trashed for going unused 60 s
+// (pruneMaterialAssetsTx) but not purged yet counts, and when every id is
+// one it is restored, as the save that uses it again would restore it from
+// the editor; a purged one is gone.
+func (s *Store) PlaceMaterialImageAssets(ctx context.Context, materialID string, ids []string) (map[string]EditorAsset, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
-		WHERE material_id=$1 AND id = ANY($2) AND purpose='image' AND status='ready' AND trashed_at IS NULL`, materialID, ids)
+		WHERE material_id=$1 AND id = ANY($2) AND purpose='image' AND status='ready'`, materialID, ids)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	assets := map[string]EditorAsset{}
+	var trashed []string
 	for rows.Next() {
 		asset, err := scanEditorAsset(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		assets[asset.ID] = asset
+		if asset.Trashed {
+			trashed = append(trashed, asset.ID)
+		}
 	}
-	return assets, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if _, ok := assets[id]; !ok {
+			return assets, nil
+		}
+	}
+	if len(trashed) > 0 {
+		if _, err := s.pool.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL WHERE material_id=$1 AND id = ANY($2)`,
+			materialID, trashed); err != nil {
+			return nil, err
+		}
+	}
+	return assets, nil
 }
 
 // MaterialRemovedAssetIDs is MissingEditorAssetIDs for the images and audio a

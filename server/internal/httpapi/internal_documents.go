@@ -884,12 +884,18 @@ func (a *api) checkFooterLicence(ctx context.Context, mt store.Material, merged,
 	return "", nil
 }
 
+// nestingBlocks are the note blocks that hold blocks, an image among them.
+var nestingBlocks = []string{"column_group", "callout", "table"}
+
 // noteImageProperties adds to the image blocks of a note's inspected page the
 // asset each shows (assetId, name) and its caption, which the inspection
-// leaves out: read from the note as its live room projects it, so a block
-// the projection does not hold yet keeps none.
+// leaves out, and to a block holding blocks (columns, a callout, a table) the
+// images inside it: read from the note as its live room projects it, so a
+// block the projection does not hold yet keeps none.
 func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store.InspectedBlock) error {
-	if !slices.ContainsFunc(blocks, func(b store.InspectedBlock) bool { return b.Type == "img" }) {
+	if !slices.ContainsFunc(blocks, func(b store.InspectedBlock) bool {
+		return b.Type == "img" || slices.Contains(nestingBlocks, b.Type)
+	}) {
 		return nil
 	}
 	a.projectLive(ctx, id)
@@ -901,35 +907,72 @@ func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store
 	if err != nil {
 		return err
 	}
-	images := map[string]map[string]any{}
+	nodes := map[string]map[string]any{}
 	for _, node := range doc.Value {
-		if id, _ := node["id"].(string); node["type"] == "img" {
-			images[id] = node
+		if id, _ := node["id"].(string); id != "" {
+			nodes[id] = node
 		}
 	}
 	for i := range blocks {
-		node := images[blocks[i].ID]
-		assetID, _ := node["assetId"].(string)
-		if blocks[i].Type != "img" || assetID == "" {
+		node := nodes[blocks[i].ID]
+		if slices.Contains(nestingBlocks, blocks[i].Type) {
+			blocks[i].Images = nestedImages(node)
+			continue
+		}
+		image, ok := imageOf(node)
+		if blocks[i].Type != "img" || !ok {
 			continue
 		}
 		if blocks[i].Properties == nil {
 			blocks[i].Properties = map[string]string{}
 		}
-		name, _ := node["name"].(string)
-		blocks[i].Properties["assetId"], blocks[i].Properties["name"] = assetID, name
-		caption, _ := node["caption"].([]any)
-		text := ""
-		for _, leaf := range caption {
-			if s, ok := leaf.(map[string]any)["text"].(string); ok {
-				text += s
-			}
-		}
-		if text != "" {
-			blocks[i].Properties["caption"] = text
+		blocks[i].Properties["assetId"], blocks[i].Properties["name"] = image.AssetID, image.Name
+		if image.Caption != "" {
+			blocks[i].Properties["caption"] = image.Caption
 		}
 	}
 	return nil
+}
+
+// imageOf reads an image node with an asset: its id, asset, file name and
+// caption text.
+func imageOf(node map[string]any) (store.InspectedImage, bool) {
+	var image store.InspectedImage
+	image.AssetID, _ = node["assetId"].(string)
+	if node["type"] != "img" || image.AssetID == "" {
+		return image, false
+	}
+	image.ID, _ = node["id"].(string)
+	image.Name, _ = node["name"].(string)
+	caption, _ := node["caption"].([]any)
+	for _, leaf := range caption {
+		if s, ok := leaf.(map[string]any)["text"].(string); ok {
+			image.Caption += s
+		}
+	}
+	return image, true
+}
+
+// nestedImages are the images with an asset anywhere inside node, in order.
+func nestedImages(node map[string]any) []store.InspectedImage {
+	var out []store.InspectedImage
+	var walk func(v any)
+	walk = func(v any) {
+		child, _ := v.(map[string]any)
+		if image, ok := imageOf(child); ok {
+			out = append(out, image)
+			return
+		}
+		list, _ := child["children"].([]any)
+		for _, c := range list {
+			walk(c)
+		}
+	}
+	list, _ := node["children"].([]any)
+	for _, c := range list {
+		walk(c)
+	}
+	return out
 }
 
 // noteBlocksFromMarkdown converts an insert_markdown command through the

@@ -456,7 +456,8 @@ def _block(block: dict[str, Any]) -> str:
     indented, a figure's JSON (summed up past 5,000 characters, as the chat's
     inspect does), its caption, an embedded quiz's or set's id. An image shows
     as the markdown that places it, ``![name](asset:<id>)`` (Epo
-    2026-12-02)."""
+    2026-12-02), and so does each image inside columns, a callout or a table,
+    under its block."""
     props = block.get("properties") or {}
     flags = " [media]" if props.get("media") else ""
     text = block.get("text") or ""
@@ -471,6 +472,13 @@ def _block(block: dict[str, Any]) -> str:
         lines.append(f"    block: {tools._figure_view(str(props['block']))}")
     if props.get("caption"):
         lines.append(f"    caption: {props['caption']}")
+    for image in block.get("images") or []:
+        lines.append(
+            f"    [{image.get('id')}] (img) "
+            f"![{image.get('name') or ''}](asset:{image.get('assetId')})"
+        )
+        if image.get("caption"):
+            lines.append(f"        caption: {image['caption']}")
     if props.get("refKind"):
         if props.get("materialId"):
             lines.append(

@@ -585,22 +585,26 @@ Undo (D14): an undo payload a receipt carries is dropped.
   id>)`, title `"small"` for half width, in `edit_document`'s
   `insert_markdown` and `replace_block`. The converter keeps `asset:<id>` as
   the image's `assetId` (as it keeps `figure:`); Go then points it at the
-  asset with its `name`, `contentType` and `sizeBytes` when the asset is an
-  image of the note edited, ready and untrashed
-  (`store.MaterialImageAssets`, `placeAssetImages`), and refuses the edit
-  naming any other id (another note's image, a trashed or unfinished one, a
-  made-up id). `create_note` refuses one: a new note has no images, so its
+  asset with its `name`, `contentType` and `sizeBytes` when the asset is a
+  ready image of the note edited (`store.PlaceMaterialImageAssets`,
+  `placeAssetImages`), and refuses the edit naming any other id (another
+  note's image, an unfinished or purged one, a made-up id). An image the
+  note's save trashed (uploaded more than 60 s before a save that did not
+  use it, `pruneMaterialAssetsTx`) is restored when every id of the edit is
+  placeable, as the save that uses it again would restore it, until the
+  purge a day later. `create_note` refuses one: a new note has no images, so its
   description says to create it, upload, then insert. An MCP write refuses
   an html-embed fence; the MCP note format offers none. A chat write's
   `asset:` image keeps what the converter made of it before: a paragraph
   holding a link with no URL (`materialdoc.LinkAssetRefs`, D17). `fetch`
   shows each top-level image block as `![file name](asset:<id>)` with its
-  caption on its own line: its read of the inspect route sends `assets`,
-  and Go adds the block's `assetId`, `name` and `caption` from the note as
-  its live room projects it (`noteImageProperties`); the chat's inspect sends
-  no `assets` and reads as before. An image uploaded more than 60 s before
-  any save of the note that does not use it is trashed by that save
-  (`pruneMaterialAssetsTx`), so it no longer places.
+  caption on its own line, and the images nested in a column group, callout
+  or table as indented `[id] (img) ![name](asset:<id>)` lines under their
+  block (the editor has no toggle element): its read of the inspect route
+  sends `assets`, and Go adds the block's `assetId`, `name` and `caption`,
+  or the nested images (`images`), from the note as its live room projects
+  it (`noteImageProperties`); the chat's inspect sends no `assets` and reads
+  as before.
 - **Expectations** are recomputed at edit time (§4): a removed question's
   `expected_text` must equal one of its text blocks whole (whitespace
   collapsed on both sides), or be `""` for a question with no text block,

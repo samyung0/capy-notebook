@@ -340,8 +340,10 @@ func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 // Epo 2026-12-02 ("images only and leave html-embed out"): an MCP edit
 // places an image already uploaded to the note by `asset:<id>`, which
 // reaches the authority as the note's image with its name, type and size; an
-// image of another note, a trashed one or one not uploaded is refused naming
-// it, as is an html-embed fence, and a new note has no images to place.
+// image of another note, a purged one or one not uploaded is refused naming
+// it, as is an html-embed fence, and a new note has no images to place. One
+// a save trashed for going unused (an agent that uploads, then waits) is
+// restored as it is placed, as the editor's save restores it.
 func TestMCPNoteImagesByAssetID(t *testing.T) {
 	f, _ := newMCPPipelineFixture(t, nil)
 	ctx := context.Background()
@@ -354,17 +356,35 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	f.st.ConfigureCollaboration(server.URL, "collab-test-secret")
 	f.st.ConfigureMarkdownConverter(server.URL, "collab-test-secret")
 	other := f.makeNote(t, "Other note", nil)
+	// ea_mcp_waited was uploaded two minutes ago and never placed.
 	for id, place := range map[string]struct {
 		material string
-		trashed  bool
-	}{"ea_mcp_cell": {f.note.ID, false}, "ea_mcp_gone": {f.note.ID, true}, "ea_mcp_other": {other.ID, false}} {
+		age      string
+	}{"ea_mcp_cell": {f.note.ID, "0"}, "ea_mcp_waited": {f.note.ID, "2 minutes"}, "ea_mcp_other": {other.ID, "0"}} {
 		if _, err := f.st.Pool().Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status,
-			 completed_at, trashed_at)
-			VALUES ($1, $2, $3, $4, $4, 'cell.png', 'image', 'editor-assets/' || $1, 'image/png', 10, 'ready', now(),
-			 CASE WHEN $5 THEN now() END)`, id, f.ws.ID, place.material, f.user, place.trashed); err != nil {
+			 completed_at)
+			VALUES ($1, $2, $3, $4, $4, 'cell.png', 'image', 'editor-assets/' || $1, 'image/png', 10, 'ready',
+			 now() - $5::interval)`, id, f.ws.ID, place.material, f.user, place.age); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// A save of the note that does not use it trashes it, as any save past
+	// its first 60 s does (pruneMaterialAssetsTx).
+	if _, err := f.st.Pool().Exec(ctx, `UPDATE editor_assets SET trashed_at=now()
+		WHERE material_id=$1 AND trashed_at IS NULL AND completed_at < now() - interval '60 seconds'`, f.note.ID); err != nil {
+		t.Fatal(err)
+	}
+	trashed := func(id string) bool {
+		t.Helper()
+		var gone bool
+		if err := f.st.Pool().QueryRow(ctx, `SELECT trashed_at IS NOT NULL FROM editor_assets WHERE id=$1`, id).Scan(&gone); err != nil {
+			t.Fatal(err)
+		}
+		return gone
+	}
+	if !trashed("ea_mcp_waited") || trashed("ea_mcp_cell") {
+		t.Fatal("the save left the waiting image untrashed, or trashed the new one")
 	}
 	connection, err := f.st.AdmitMCPConnection(ctx, f.editor, mcpTestClient, []string{"capy:read", "capy:write"})
 	if err != nil {
@@ -398,9 +418,27 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 		image["contentType"] != "image/png" || image["sizeBytes"] != float64(10) || len(caption) != 1 {
 		t.Fatalf("the authority got %+v", blocks)
 	}
+	// Refused with another image that is no image of the note, the trashed
+	// one stays trashed.
+	if status, out := edit("![x](asset:ea_mcp_waited)\n\n![y](asset:ea_none)"); status != http.StatusConflict ||
+		!strings.Contains(fmt.Sprint(out["message"]), "ea_none: not an image uploaded to this note") || !trashed("ea_mcp_waited") {
+		t.Fatalf("placed beside a made-up id = %d %v", status, out)
+	}
+	// Placed, the waiting image is restored.
+	if status, out := edit("![Waited](asset:ea_mcp_waited)"); status != http.StatusOK || trashed("ea_mcp_waited") {
+		t.Fatalf("the waiting image = %d %v", status, out)
+	}
+	blocks, _ = authority.edits[1].Commands[0]["blocks"].([]any)
+	if image, _ := blocks[0].(map[string]any); image["assetId"] != "ea_mcp_waited" {
+		t.Fatalf("the authority got %+v", blocks)
+	}
+	// Purged, it is gone.
+	if _, err := f.st.Pool().Exec(ctx, `DELETE FROM editor_assets WHERE id='ea_mcp_waited'`); err != nil {
+		t.Fatal(err)
+	}
 	for markdown, want := range map[string]string{
 		"![x](asset:ea_mcp_other)":      "ea_mcp_other: not an image uploaded to this note",
-		"![x](asset:ea_mcp_gone)":       "ea_mcp_gone: not an image uploaded to this note",
+		"![x](asset:ea_mcp_waited)":     "ea_mcp_waited: not an image uploaded to this note",
 		"![x](asset:ea_none)":           "ea_none: not an image uploaded to this note",
 		"```html-embed\n<b>hi</b>\n```": "html-embed fences are not offered over MCP",
 	} {
@@ -415,7 +453,7 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 		!strings.Contains(fmt.Sprint(out["message"]), "a new note has no images yet") {
 		t.Fatalf("a new note's image = %d %v", status, out)
 	}
-	if len(authority.edits) != 1 {
+	if len(authority.edits) != 2 {
 		t.Fatalf("refused edits reached the authority: %d", len(authority.edits))
 	}
 }

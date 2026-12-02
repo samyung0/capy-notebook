@@ -117,7 +117,7 @@ func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID
 		return "", refusal(agenttools.ErrInvalidInput, "a new note has no images yet: create it, upload each image "+
 			"with create_upload_link and the note's id as material_id, then place it with edit_document")
 	}
-	assets, err := a.s.MaterialImageAssets(ctx, materialID, refs)
+	assets, err := a.s.PlaceMaterialImageAssets(ctx, materialID, refs)
 	if err != nil {
 		return "", err
 	}

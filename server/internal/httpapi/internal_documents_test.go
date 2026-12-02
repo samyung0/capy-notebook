@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -414,8 +415,8 @@ func TestRoomUnavailableEditIsNotReported(t *testing.T) {
 
 // MCP's fetch of a note (assets) reads each image block's asset, name and
 // caption from the note, which the inspection leaves out, so fetch shows the
-// markdown that places it (Epo 2026-12-02); the chat's inspect, without
-// assets, reads as before.
+// markdown that places it (Epo 2026-12-02), and the images inside columns;
+// the chat's inspect, without assets, reads as before.
 func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 	h, st := openInternalHTTP(t)
 	authority := httptest.NewServer(withConverter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -425,7 +426,7 @@ func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"roomSchema":1,"blocks":[{"id":"img1","type":"img","text":"","properties":{"media":"true"}},` +
-			`{"id":"p1","type":"p","text":"Body"}]}`))
+			`{"id":"p1","type":"p","text":"Body"},{"id":"cols","type":"column_group","text":"Left"}]}`))
 	})))
 	t.Cleanup(authority.Close)
 	st.ConfigureCollaboration(authority.URL, "collab-test-secret")
@@ -439,30 +440,42 @@ func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 	cleanupMaterial(t, st, noteID)
 	if _, err := st.Pool().Exec(context.Background(), `UPDATE materials SET content=$2 WHERE id=$1`, noteID,
 		`{"schemaVersion":1,"value":[{"type":"img","id":"img1","assetId":"ea_cell","name":"cell.png","contentType":"image/png",`+
-			`"sizeBytes":10,"caption":[{"text":"A cell"}],"children":[{"text":""}]},{"type":"p","id":"p1","children":[{"text":"Body"}]}]}`); err != nil {
+			`"sizeBytes":10,"caption":[{"text":"A cell"}],"children":[{"text":""}]},{"type":"p","id":"p1","children":[{"text":"Body"}]},`+
+			`{"type":"column_group","id":"cols","children":[{"type":"column","id":"c1","children":[{"type":"p","id":"c1p",`+
+			`"children":[{"text":"Left"}]},{"type":"img","id":"img2","assetId":"ea_left","name":"left.png","children":[{"text":""}]}]},`+
+			`{"type":"column","id":"c2","children":[{"type":"img","id":"img3","assetId":"ea_right","name":"right.png",`+
+			`"caption":[{"text":"Right"}],"children":[{"text":""}]}]}]}]}`); err != nil {
 		t.Fatal(err)
 	}
-	inspect := func(assets bool) map[string]string {
+	type block struct {
+		Properties map[string]string      `json:"properties"`
+		Images     []store.InspectedImage `json:"images"`
+	}
+	inspect := func(assets bool) []block {
 		t.Helper()
 		rec := doInternal(t, h, http.MethodPost, "/api/internal/documents/inspect", pipeSecret, map[string]any{
 			"workspaceId": "ws_e2e_private", "userId": "u_editor", "assets": assets,
 			"target": map[string]any{"kind": "material", "id": noteID},
 		})
 		var out struct {
-			Blocks []struct {
-				Properties map[string]string `json:"properties"`
-			} `json:"blocks"`
+			Blocks []block `json:"blocks"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out.Blocks) != 2 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out.Blocks) != 3 {
 			t.Fatalf("inspect = %d %s", rec.Code, rec.Body.String())
 		}
-		return out.Blocks[0].Properties
+		return out.Blocks
 	}
-	if props := inspect(true); props["assetId"] != "ea_cell" || props["name"] != "cell.png" || props["caption"] != "A cell" ||
+	mcp := inspect(true)
+	if props := mcp[0].Properties; props["assetId"] != "ea_cell" || props["name"] != "cell.png" || props["caption"] != "A cell" ||
 		props["media"] != "true" {
 		t.Fatalf("MCP's image block = %v", props)
 	}
-	if props := inspect(false); len(props) != 1 || props["media"] != "true" {
-		t.Fatalf("the chat's image block = %v", props)
+	if want := []store.InspectedImage{{ID: "img2", AssetID: "ea_left", Name: "left.png"},
+		{ID: "img3", AssetID: "ea_right", Name: "right.png", Caption: "Right"}}; !slices.Equal(mcp[2].Images, want) {
+		t.Fatalf("MCP's column images = %+v", mcp[2].Images)
+	}
+	chat := inspect(false)
+	if props := chat[0].Properties; len(props) != 1 || props["media"] != "true" || chat[2].Images != nil {
+		t.Fatalf("the chat's blocks = %+v", chat)
 	}
 }
