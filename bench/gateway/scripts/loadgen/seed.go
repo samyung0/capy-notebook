@@ -50,15 +50,15 @@ type uploadStart struct {
 	Errors   []struct {
 		Message string `json:"message"`
 		Value   struct {
-			NotBefore time.Time `json:"notBefore"`
+			WaitMS int64 `json:"waitMs"`
 		} `json:"value"`
 	} `json:"errors"`
 }
 
 // upload sends one file as the browser does (src/api/directUpload.ts): a
-// create carrying its metadata, sent again at the time an upload past the
+// create carrying its metadata, sent again after the wait an upload past the
 // upload class is told; the bytes PUT to the link it answers, without the
-// session's token; then the complete.
+// session's token (an empty file has none); then the complete.
 func (u *user) upload(ctx context.Context, base, label string, metadata map[string]any, data []byte, out any) error {
 	var start uploadStart
 	for {
@@ -73,7 +73,7 @@ func (u *user) upload(ctx context.Context, base, label string, metadata map[stri
 		if start.Errors[0].Message != "upload_wait" {
 			return fmt.Errorf("POST %s: %s", base, start.Errors[0].Message)
 		}
-		u.sleep(ctx, time.Until(start.Errors[0].Value.NotBefore))
+		u.sleep(ctx, time.Duration(start.Errors[0].Value.WaitMS)*time.Millisecond)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -86,8 +86,10 @@ func (u *user) upload(ctx context.Context, base, label string, metadata map[stri
 		// A skipped route, or a reused file nobody reads.
 		return nil
 	}
-	if err := u.putToBucket(ctx, start, data); err != nil {
-		return err
+	if start.URL != "" {
+		if err := u.putToBucket(ctx, start, data); err != nil {
+			return err
+		}
 	}
 	return u.call(ctx, http.MethodPost, base+"/"+url.PathEscape(start.UploadID)+"/complete", label+"/{uploadId}/complete",
 		nil, out, http.StatusOK, http.StatusCreated)

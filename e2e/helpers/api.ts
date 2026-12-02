@@ -43,16 +43,19 @@ export async function uploadSourceFile(
   const created = await api.post(path, { data: metadata });
   if (created.status() !== 201) return created;
   const start = (await created.json()) as {
-    headers: Record<string, string>;
+    headers?: Record<string, string>;
     uploadId: string;
-    url: string;
+    url?: string;
   };
   // Not the request context, whose session headers must not reach a bucket.
-  const put = await fetch(new URL(start.url, new URL(created.url()).origin), {
-    body: new Uint8Array(bytes),
-    headers: start.headers,
-    method: 'PUT',
-  });
-  expect(put.status, await put.text()).toBe(200);
+  // An empty file has no link: the create wrote its object.
+  if (start.url) {
+    const put = await fetch(new URL(start.url, new URL(created.url()).origin), {
+      body: new Uint8Array(bytes),
+      headers: start.headers,
+      method: 'PUT',
+    });
+    expect(put.status, await put.text()).toBe(200);
+  }
   return api.post(`${path}/${encodeURIComponent(start.uploadId)}/complete`);
 }
