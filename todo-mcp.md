@@ -2,9 +2,11 @@
 
 Status 2026-12-02: phases 0–3 are built on `claude/mcp-server`
 (`openwiki/mcp.md` says what is built and what phase 1 still lacks: the
-per-page parity runs and the UAT journey). The agent guide (§6) is drafted:
-the server instructions and a use-when line on each tool; the blind tests
-(§9, Lab) are next. Epo settled every decision on
+per-page parity runs and the UAT journey). The agent guide (§6) is drafted
+and revised after the first blind run (all 18 scenarios picked the right
+first tool; the gaps went into the text). Epo 2026-12-02: MCP's assignment
+kinds are `assignment` and `graded_quiz`, and done/not_done are the app's To
+do tick. Epo settled every decision on
 2026-12-01 (Decisions → Decided), D17 the last; none is open. Reviewed
 by Fable 5.2 the same day (3 blockers, 9 major, 3 minor, all folded in; map at
 the end). The plan is on `claude/mcp-plan`; the build is on `claude/mcp-server` from
@@ -314,10 +316,10 @@ and the client-support sources.
 | 19 | create_upload_link | W | A one-use link the client PUTs a file to: into a workspace (and topic), outside workspaces, or as an image or audio clip of a note or quiz; an audio file takes `duration_seconds`, measured locally. Returns the link, a `curl -T` line, and the file or asset id to watch in list_files or to name in markdown and question JSON | Go: the app's upload tickets (`…/sources/uploads/tickets`, `…/editor-assets/uploads/tickets`), then a new `PUT /ul/{token}` on the MCP host into `uploadSource` / `uploadEditorAsset` | workspace editor, or anyone for outside workspaces; material editor for assets · heavy |
 | 20 | retry_processing | W | Process a failed file again from its stored bytes, as the app's Retry does | Go: `POST /api/files/{id}/retry-processing` | the file's owner, who pays as for automatic reprocessing · heavy |
 | 21 | copy_item | W | Copy a file or material into a workspace the user edits, or outside workspaces, with a name and topic. A file's copy shares the original's index, so nothing is processed again (`bench/clone`) | Go: `POST /api/files/{id}/clone`, `POST /api/materials/{id}/clone` | owner and editor members; never a class's viewers (`openwiki/authorization-permissions-lifecycles.md` clone rows) |
-| 22 | list_assignments | R | With no `workspace_id`, the caller's To do across their classes (`done: true` for its Done tab). With one, that class's assignments, with the app's filters: `pending` (what waits on staff: answers to mark, grades to release), `closed`, `done`, `topic_id`, `kind` (`marked` graded quizzes or `unmarked` assignments), sort, cursor | Go: `GET /api/todo`, `GET /api/todo/done`, `GET /api/workspaces/{id}/assignments` | any class member; staff see all, a member their own |
+| 22 | list_assignments | R | With no `workspace_id`, the caller's To do across their classes (`done: true` for its Done tab). With one, that class's assignments, with the app's filters: `pending` (what waits on staff: answers to mark, grades to release), `closed`, `done`, `topic_id`, `kind` (`graded_quiz` or `assignment`), sort, cursor | Go: `GET /api/todo`, `GET /api/todo/done`, `GET /api/workspaces/{id}/assignments` | any class member; staff see all, a member their own |
 | 23 | get_assignment | R | One assignment's settings. Staff also get the report: questions with mark schemes, each member's state, the answers waiting. With `attempt_id`, one member's answers next to each question, its mark scheme and the marks so far, with pictures, drawings and uploaded pages as images, for the client to mark. A member gets the details only (name, due date, time limit, state, settings) and their own state (`mine`, with attempt and submitted file ids), never questions or attached files; their own submitted work reads once it is released (Build notes) | Go: `GET /api/assignments/{id}`, `GET /api/assignments/{id}/report`, `GET /api/assignment-attempts/{id}` | class staff; a member for their own · heavy with `pages` |
-| 24 | save_assignment | W | Create or change an assignment: `kind` `unmarked` (a task on members' To do) or `marked` (a graded quiz); title, due date, who it goes to, attempts, lateness, time limit, points or total marks, marking mode, when answers and grades show, files, `draft`. A graded quiz starts from a practice quiz (`quiz_id`, copied as it is now) or a workspace file as its question paper (`paper_file_id`, answered by upload, marked by hand); its own questions then change through save_questions | Go: `POST /api/workspaces/{id}/assignments`, `POST /api/quizzes/{id}/graded-copy`, `POST /api/files/{id}/graded-quiz`, `PUT /api/assignments/{id}`, `PUT /api/assignments/{id}/paper-file` | class staff (owner and editor members) |
-| 25 | set_assignment_state | W | Staff: `publish` a draft, `republish` an open graded quiz with its quiz's questions as they are now, `close` it to late submissions or `reopen` it, `release_grades`. A member: `done` or `not_done` on an unmarked assignment | Go: `POST /api/assignments/{id}/publish`, `…/republish`, `PUT …/closed`, `POST …/release-grades`, `PUT …/done` | class staff; a member only `done` and `not_done` |
+| 24 | save_assignment | W | Create or change an assignment: `kind` `assignment` (a task on members' To do) or `graded_quiz`; title, due date, who it goes to, attempts, lateness, time limit, points (the app's Graded switch) or total marks, marking mode, when answers and grades show, files, `draft`. A graded quiz starts from a practice quiz (`quiz_id`, copied as it is now) or a workspace file as its question paper (`paper_file_id`, answered by upload, marked by hand); its own questions then change through save_questions | Go: `POST /api/workspaces/{id}/assignments`, `POST /api/quizzes/{id}/graded-copy`, `POST /api/files/{id}/graded-quiz`, `PUT /api/assignments/{id}`, `PUT /api/assignments/{id}/paper-file` | class staff (owner and editor members) |
+| 25 | set_assignment_state | W | Staff: `publish` a draft, `republish` an open graded quiz with its quiz's questions as they are now, `close` it to late submissions or `reopen` it, `release_grades`. A member: `done` or `not_done`, the app's To do tick: a plain assignment's tick is its done, anything else is only checked off To do, nothing submitted (Epo 2026-12-02) | Go: `POST /api/assignments/{id}/publish`, `…/republish`, `PUT …/closed`, `POST …/release-grades`, `PUT …/done` (a plain assignment), `PUT …/todo-check` (anything else) | class staff; a member only `done` and `not_done` |
 | 26 | set_marks | W | One question's marks per part and its comment on a member's attempt, or a member's grade on an assignment graded on points. Saved as a teacher's save, with no second approval; the description tells the agent to get its user's approval first | Go: `POST /api/assignment-attempts/{id}/marks`, `PUT /api/assignments/{id}/grades/{userId}` | class staff |
 | 27 | get_study | R | With no `workspace_id`: Learning's Overview (what to do next, how each workspace stands) and Continue. With one: Practice (suggested reviews with their reason, quizzes and sets, the caller's topic reviews) and the study standing. A learner: their own label per topic (Not started to Mastered, with "9 of 10 right"), and with `topic_id` or `list: "wrong"` those questions with their latest result. Class staff: the members' standings per topic, and with `member_id` one member's profile, their questions and latest answers | Go: `GET /api/learning/overview`, `GET /api/learning/continue`, `GET /api/workspaces/{id}/practice`, `…/study/topics`, `…/study/questions`; staff `…/study/members`, `…/study/members/{memberId}`, `…/members/{memberId}/questions`, `…/members/{memberId}/answers/{materialId}/{questionId}` | a learner for their own; class staff for members |
 | 28 | list_attempts | R | The caller's practice history: quiz and flashcard attempts and review sessions with score and status, filtered by workspace, kind and status. With an attempt or session id, its result with every answered item, keys as the app shows them | Go: `GET /api/learning/history`, `GET /api/attempts/{id}`, `GET /api/review/sessions/{id}/result` | the caller's own |
@@ -463,7 +465,7 @@ say who may call them.
   its attached files and their answer uploads are refused by id in every
   read tool, a search drops their passages, and their get_assignment names
   no attached file at all, as for any member (openwiki/mcp.md Classes and
-  study). Staff, unmarked assignments
+  study). Staff, assignments
   and practice are not held. The class quiz a graded quiz was copied from
   stays readable (Epo 2026-12-02: two materials with two ids, "then allow
   both"): it keeps its own Hidden switch, which the app does not change while
@@ -477,7 +479,7 @@ say who may call them.
   work is released (status and ids only until then), and
   for an upload graded quiz their paper's file ids and names), never the
   questions or attached files. Their own submitted work (an attempt's
-  answers and feedback, `pages`, the files of their paper or of an unmarked
+  answers and feedback, `pages`, the files of their paper or of an
   assignment's submission) reads only once the assignment has closed, its
   grades show (automatic, or manual and released) and, for a graded quiz,
   Show answers is not Never; until then every read tool refuses those ids
@@ -566,7 +568,10 @@ operator.
   images, the class holds, refusals, limits) and each tool's "use this when,
   use that instead" line in its `mcp` block (openwiki/mcp.md Agent guide).
   `TestAgentView` dumps what a client receives for the blind tests (§9, Lab),
-  which tune both. The advice that matters goes in the tool descriptions,
+  which tune both. Round 1 (two Sonnet agents, 18 scenarios): every first
+  pick right; the text then gained result field names, the question format,
+  create fields, time zones and the student cases (a graded quiz asked of
+  the agent, where their own items go, the upload PUT's answer). The advice that matters goes in the tool descriptions,
   which every client shows its model; not every client is known to use server
   instructions.
 - **Prompts.** The `editing` skill text, and Capy's study routines once their

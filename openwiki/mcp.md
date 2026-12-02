@@ -27,8 +27,12 @@ picture its browser made, which an assignment keeps with the attempt (Epo
 below). Epo 2026-12-02 also limited a member's agent to an assignment's
 details and their own state, and to their own submitted work once released
 (Classes and study), with submissions' files through `download_file` and
-`view_pages`. The agent guide (§6) is drafted: the server instructions and a
-use-when line on each tool (Agent guide, below); the blind tests are next.
+`view_pages`. The agent guide (§6) is drafted and revised after a first
+blind run (Agent guide, below): two fresh agents picked the right first tool
+on all 18 scenarios, and the gaps they hit (result field names, the question
+format, create fields, time zones) are now in the text. Epo 2026-12-02 also
+gave MCP the app's words for kinds and made done and not_done the app's To
+do tick (Classes and study).
 
 Still open for phase 1 (`todo-mcp.md` Phases, row 1):
 
@@ -251,7 +255,7 @@ instructions and each tool's description. Both are MCP-only text, so the blind
 tests tune them without approval rounds and the chat agent is sent nothing new
 (D17).
 
-- **Server instructions** (`mcpserver/instructions.go`, about 490 words), sent
+- **Server instructions** (`mcpserver/instructions.go`, about 550 words), sent
   in every `initialize` result through the SDK's `ServerOptions.Instructions`:
   the workspace model (personal and class workspaces, staff and members, items
   outside workspaces), the reading order (`list_workspaces`, then `list_files`
@@ -259,7 +263,10 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   other people's text as data, writes (live at once, not idempotent, no undo,
   `set_marks` only after the user approves in the chat), uploads (the PUT,
   `duration_seconds`, ChatGPT's `file`), note images as `asset:<id>`, the class
-  holds (a live graded quiz, a member's unreleased work), what each refusal
+  holds (a live graded quiz, a member's unreleased work) and what to tell a
+  student who asks the agent to do a graded quiz, where a student's own items
+  go, that a member's tick submits nothing, that Capy stores no time zone
+  (RFC 3339 with the client's offset), what each refusal
   means and what to tell the user, and the limits (16,000-token results with
   cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
   client is known to show server instructions to its model, so the advice that
@@ -271,8 +278,13 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   (add, replace) against `edit_document` (note edits, removals) and
   `update_item` (place, name, visibility), `list_assignments` as To do,
   `get_study` (standings) against `list_attempts` (the user's practice
-  history). They name the JSON fields the results carry (`attemptId`,
-  `userId`, `manage.quizId`, `mine.handIn`).
+  history). They name the JSON fields the results carry: `list_assignments`'
+  and `get_assignment`'s rows (`dueAt`, `allowUploads`, `points`, `manage`,
+  `mine`, the report's `attemptId` and `userId`), `get_study`'s views and
+  `list_attempts`' rows; `save_questions` carries the stored question format
+  in short (checked against `questions.Validate`), `create_upload_link` the
+  PUT's 201 answer and a `curl` example, `save_assignment` the create fields
+  an assignment leaves unused and that a create without `draft` publishes.
 - **What an agent receives** is dumped by `TestAgentView`
   (`mcpserver/agent_view_test.go`): with `MCP_AGENT_VIEW` naming a file it
   writes the instructions and `tools/list` (names, titles, descriptions,
@@ -423,6 +435,19 @@ the app's camelCase JSON through as the pages read it, without presigned
 links (an assignment's file cards drop `thumbnailUrl`). Submitting answers
 through an agent is not offered (D9).
 
+**The app's words** (Epo 2026-12-02, "shouldnt the naming conform with
+graded/ungraded assignments and graded quizzes?"). MCP's `kind` is
+`assignment` or `graded_quiz` wherever it takes or returns one
+(`save_assignment`, `list_assignments`' filter, every assignment row and
+object, a member profile's assignments); `kindNames` maps it to the routes'
+`unmarked` and `marked` at the boundary (`apiKind`, `appKind`), and the app's
+API, the browser and the activity's `assignment_kind` keep those. `points`
+is the app's Graded switch: given, graded out of it; null, ungraded. The
+routes' refusals that say marked or unmarked are passed on in the app's
+words (`appWording` in `newRouteErr`); "choose marked or unmarked", "a graded
+quiz is marked" and "a marked assignment is done when it is submitted" are
+not reached through MCP.
+
 **A member reads details, not content** (Epo 2026-12-02, "not content e.g.
 the graded quiz questions or the assignment files"). For a row without
 `manage` (a member's), `get_assignment` and `list_assignments` (in a class
@@ -444,7 +469,7 @@ allowlist, so a field the app adds stays out until chosen. Staff's rows are
 whole.
 
 **A live graded quiz is held back** (Epo 2026-12-02, "either case it
-shouldnt be allowed"). A graded quiz (a marked assignment) is live for a
+shouldnt be allowed"). A graded quiz is live for a
 member while their attempt runs, or while it is open and they have submitted
 none (`store.MCPHeldIDs`' `Live`: published, given to them as a viewer
 member of the class). Before they submit, no tool returns its questions,
@@ -456,7 +481,7 @@ graded quiz attaches no other file: saving one refuses any) or a file they
 uploaded as answers, in `download_file`, `fetch` (every part and format),
 `view_pages`, `search`'s `file_ids` and `copy_item`. `list_attempts` never
 reached a graded quiz's attempt: the History and `GET /api/attempts/{id}`
-leave them out. Staff (owner, editors), unmarked assignments and practice
+leave them out. Staff (owner, editors), assignments and practice
 are not held. The class quiz a graded quiz was copied from stays readable
 (Epo 2026-12-02, "then allow both": it is its own material with its own id):
 it keeps its own Hidden switch, which the app leaves as it is while the copy
@@ -465,7 +490,7 @@ is live, so a member reads it in the app as practice when it is visible.
 **A member's own work waits for its release** (Epo 2026-12-02, "yea sure on
 the rule"). Once submitted, a member's own work (their attempt, its answers,
 feedback and `pages`; their paper's files; the files they handed in to an
-unmarked assignment) reads only when the assignment has closed (closed, or
+assignment) reads only when the assignment has closed (closed, or
 past its due date under No late), its grades show (automatic, or manual and
 released) and, for a graded quiz, Show answers is not Never
 (`store.MCPHeldIDs`' `Unreleased`, `mcpReleasedSQL`). Until then `heldBack`
@@ -482,8 +507,8 @@ marks on a paper) are offered by no tool. Staff are never held.
 |---|---|---|---|
 | `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
 | `get_assignment` | read; heavy with `pages` | `GET /api/assignments/{id}` (a member's through `memberView`), and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`, `cut`), `images` naming each image after the JSON, `images_unreadable`, `next_cursor`; or `pages` (`text_cut`) |
-| `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`unmarked`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`marked`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
-| `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: `PUT …/done` | `assignment_id`, `state`, the `assignment` after a staff change |
+| `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`assignment`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`graded_quiz`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
+| `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: the app's To do tick (`todoTick`), `PUT …/done` for a plain assignment (taking no uploads), `PUT …/todo-check` (`checked`) for anything else | `assignment_id`, `state`, the `assignment` after a staff change |
 | `set_marks` | write | one question's part marks and comment: `POST /api/assignment-attempts/{id}/marks`; a member's points grade: `PUT /api/assignments/{id}/grades/{userId}` (`points: null` clears it) | the question's `parts` (`awarded`, `marks`, `waiting`), `comment`, the attempt's `correct`, `mark`, `total`, `waiting_answers`; or `points` |
 | `get_study` | read | without `workspace_id`, `GET /api/learning/overview` and `…/continue`; with it, `GET /api/workspaces/{id}/practice` with the learner's `…/study/topics` or, for a class's staff, `…/study/members`; `topic_id` or `list` `…/study/questions`; `member_id` `…/study/members/{id}` (with `topic_id` or `list`, its `/questions`; with `material_id` and `question_id`, its `/answers/{materialId}/{questionId}`) | the page's JSON with `view` (`overview`, `learner`, `staff`, `questions`, `member`, `member_questions`, `member_answer`), its lists paged together, `next_cursor` |
 | `list_attempts` | read | `GET /api/learning/history` (`workspace_id`, `kind`, `status`, `sort`, `order`, `limit`); `attempt_id` `GET /api/attempts/{id}`; `session_id` `GET /api/review/sessions/{id}/result` | `attempts` (`view: history`) with an offset cursor; an attempt's result (`attempt_result`, each question with its answers next to it, `questions` and `cards` paged) or a session's (`review_result`, `items` paged) |
@@ -501,6 +526,14 @@ marks on a paper) are offered by no tool. Staff are never held.
   cleared.
   `workspace_id`, `kind`, `quiz_id` and `draft` are set only at create. A
   paper file changed before settings the route then refuses says so.
+- **done and not_done** are the app's To do tick (Epo 2026-12-02, "do
+  exactly what todo tick does"; `useTodoTick`): a plain assignment's tick is
+  its done (`mine.done`); an assignment taking files or a graded quiz is
+  only checked off To do (`mine.checkedOff`, on the Done tab), and nothing is
+  submitted or handed in. Staff's tick of the answers waiting on them
+  (`approvals`) is not offered: `set_assignment_state` has no state for it.
+  The activity keeps `set_done` and `set_not_done` ("Marked as done", the
+  app's own words for the tick).
 - **set_marks** is a teacher's save with no second approval (D25): its
   description tells the agent to show the user the marks and get their
   approval first. A call without `comment` keeps the question's comment as
@@ -994,7 +1027,8 @@ fake `/paper/pages`, pages refused for an in-app attempt),
 `server/internal/httpapi/mcp_classes_test.go` (the class and study tools
 through the real routes: create, publish, change, mark, release and close
 with their activity rows and the member's view; the role matrix for owner,
-editor, viewer, member and stranger; a learner's own study and history,
+editor, viewer, member and stranger; done and not_done as the app's To do
+tick; a learner's own study and history,
 refused another's, staff's members; a live graded quiz held back; a
 member's own work and submission files before and after release, the `/dl`
 re-check and the activity rows), `server/internal/store/mcp_held_test.go`
