@@ -1408,7 +1408,7 @@ covers 1 and 2 with the service token):
    without opening the writer database pool.
 
 **Timeouts:** the default 100 s orange-cloud proxy read timeout will cut long
-chat streams. An upload ticket's long poll answers within 25 s, under it.
+chat streams. Upload bytes go to the bucket, not through the API host.
 Parser traffic stays on WireGuard and does not cross Cloudflare. The tunnel
 reaches the gateway directly, with no proxy and no read timeout of its own in
 between.
@@ -1821,31 +1821,26 @@ production is set up (Q485).
 3. Set `B2_ENDPOINT` to the S3 API URL without the bucket
    (`https://<account>.eu.r2.cloudflarestorage.com` for an EU bucket),
    `B2_REGION` to `auto`, and `B2_BUCKET`. R2 takes virtual-hosted and
-   path-style addressing, so `B2_FORCE_PATH_STYLE` can stay unset. Set
-   `B2_PRESIGN_TTL` (default
-   900 s: the lifetime of the PUT the collaboration service writes a source
-   refresh candidate with) and `B2_LINK_TTL` (default 300 s: read links, which
-   the browser fetches as soon as they land). Browser uploads no longer use a
-   presigned PUT: they stream through the API host (Epo 2026-10-22), whose
-   Cloudflare proxy accepts request bodies up to 100 MB, above the 30 MiB
-   largest per-file cap. Running uploads share 1 GB of declared size (at
-   most 256 at once), behind a line of tickets the API keeps in its process:
-   run one API instance, or move the line to Redis before scaling it out.
-   Each upload's body spools to the API container's temp directory
-   (`os.CreateTemp`, `/tmp`, on the Docker data disk) before its PUT. Keep
-   about 2 GB free there for upload spools: the 1 GB budget doubles while an
-   old and a new container overlap during a deploy, and a process that dies
-   mid-upload leaves its spools behind until the next start clears them
-   (`RemoveUploadSpools`)
-   ([backend-storage-quota](backend-storage-quota.md#reservations-and-clones)).
-   A deploy whose old and new containers overlap briefly is the same as a
-   restart: a ticket one container issued is a 410 on the other, which the
-   browser shows as the turn passed, and the user adds the file again.
+   path-style addressing, so `B2_FORCE_PATH_STYLE` can stay unset. Keep
+   `B2_PRESIGN_TTL` at its default 900 s: the lifetime of a browser upload's
+   presigned PUT (Epo 2026-12-02: a 15-minute link in a one-hour upload) and
+   of the PUT the collaboration service writes a source refresh candidate
+   with. Set `B2_LINK_TTL` (default 300 s: read links, which the browser
+   fetches as soon as they land). Browser uploads PUT their bytes straight to
+   the bucket and the API only checks and promotes them
+   ([backend-storage-quota](backend-storage-quota.md#reservations-and-clones)),
+   so no upload body crosses the API host's Cloudflare proxy and nothing is
+   held in the API's memory: an API instance can restart or scale out without
+   losing an upload. A complete that reads an upload back (Office, images,
+   films, text) spools it to the container's temp directory for the length of
+   that one request; a process that dies mid-complete leaves the spool until
+   the next start clears it (`RemoveUploadSpools`).
 4. **CORS policy on the bucket.** The browser reads the bucket through
-   presigned GETs, so the bucket itself must allow the SPA origin. Paste the
-   file for the bucket's environment into its CORS policy (Settings → CORS
-   Policy) rather than hand-writing rules. It lists each origin exactly (Q484)
-   and allows GET and HEAD only, since uploads go through the API host:
+   presigned GETs and writes its uploads through presigned PUTs (Epo
+   2026-12-02), so the bucket itself must allow the SPA origin. Paste the file
+   for the bucket's environment into its CORS policy (Settings → CORS Policy)
+   rather than hand-writing rules. It lists each origin exactly (Q484) and
+   allows GET, HEAD and PUT, with the `content-type` header a PUT signs:
 
    | Bucket                | File                      | Origins                                                                            |
    | --------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
@@ -1854,12 +1849,24 @@ production is set up (Q485).
 
    An expired or refused read link answers 403 without CORS headers, so the
    browser sees a failed fetch instead of a readable 403. The viewers already
-   treat any failed fetch of a link as the retryable file error.
+   treat any failed fetch of a link as the retryable file error, and a refused
+   upload PUT reads as an upload that did not finish (`upload_incomplete`).
+
+   Direct uploads land after UAT's R2 cutover (Epo 2026-12-02): UAT's B2
+   bucket has no PUT rule. Before they land, Epo checks by hand on a scratch
+   R2 bucket (with this CORS rule and its own token, never UAT's or
+   production's) that a presigned PUT signed for one `Content-Type` and
+   `Content-Length` is refused with another type and with a longer or shorter
+   body, and taken with the signed ones. The Go suite checks the same
+   refusals against its stand-in S3 (`server/internal/blob/blobtest`), which
+   is not R2.
 
 5. **Two lifecycle rules** (Settings → Object lifecycle rules):
-   - prefix `incoming/`: delete objects 1 day after upload. These are drive
-     imports that were never promoted, and converted legacy Office files
-     (`incoming/legacy-convert/`) whose handoff the gateway did not take.
+   - prefix `incoming/`: delete objects 1 day after upload. These are browser
+     uploads and drive imports that were never promoted, and converted legacy
+     Office files (`incoming/legacy-convert/`) whose handoff the gateway did
+     not take. The reaper normally deletes the first two a day after their
+     upload expires; the rule is the backstop.
    - the whole bucket: abort incomplete multipart uploads after 1 day. Edit
      R2's default rule down from 7 days. An aborted multipart upload is billed
      and never shows in the bucket listing.

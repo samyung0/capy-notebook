@@ -828,7 +828,7 @@ the caller can edit) and then opens the same Add file dialog for it.
   deleted or deletion-pending). There is no file share link, no public file
   and no Explore entry; every link, anonymous and member path stays refused.
 - Routes mirror the workspace ones without the workspace segment:
-  `/api/sources/uploads[/tickets]`, `/api/sources/batches/{batchId}/removed`,
+  `/api/sources/uploads[/{uploadId}[/complete]]`, `/api/sources/batches/{batchId}/removed`,
   `/api/sources/import`, `/api/sources/import-inspect`,
   `/api/sources/import-content`, `/api/sources/imports/{jobId}`. A topic is
   refused (400). The reservation runs the owner's account and storage gates
@@ -2257,9 +2257,9 @@ live row references them.
 
 | Stage                                | Database/storage effect                                                                                                                                                                                            | Bucket effect                                                                        | Background cleanup                                                                   |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Upload reserved                      | Creates a pending `upload_sessions` row and reserves the declared bytes against the uploader (a drive import's row too)                                                                                            | A browser upload's gateway PUTs its stable key; the import worker writes `incoming/` | Pending session is eligible for expiry after its deadline                            |
-| Upload finalized                     | Creates the source file or editor asset, converts reserved bytes into used bytes, and marks the session completed                                                                                                  | A drive import's incoming object is promoted to its stable `sources/` key            | Completed session remains temporarily as an idempotency record                       |
-| Upload failed/abandoned/expired      | Marks the session expired and releases its storage reservation (a failed browser upload at once, in its request)                                                                                                   | Both paths are queued, with a 24-hour grace; the reaper deletes once nothing references them | Upload sweeper runs at startup and every minute, up to 100 expired sessions per pass |
+| Upload reserved                      | Creates a pending `upload_sessions` row and reserves the declared bytes against the uploader (a drive import's row too)                                                                                            | The browser PUTs its upload's `incoming/` key through a presigned link; the import worker writes `incoming/` | Pending session is eligible for expiry after its deadline                            |
+| Upload finalized                     | Creates the source file or editor asset, converts reserved bytes into used bytes, and marks the session completed                                                                                                  | The incoming object is promoted to its stable key (`sources/`, `editor-assets/`)       | Completed session remains temporarily as an idempotency record                       |
+| Upload failed/abandoned/expired      | Marks the session expired and releases its storage reservation (a refused complete or a cancel at once)                                                                                                            | Both paths are queued, with a 24-hour grace; the reaper deletes once nothing references them | Upload sweeper runs at startup and every minute, up to 100 expired sessions per pass |
 | File/asset deleted                   | Logical row is deleted; workspace deletion and account purge do this through foreign-key cascades too. Pending/running parse, ingest, import, and provider reservations are cancelled at the same boundary.        | The path is queued only when its last database reference disappears                  | Blob reaper runs at startup and every minute                                         |
 | Shared blob still referenced         | One row/reference is removed, but the remaining clone/reference keeps the blob live                                                                                                                                | Object is not deleted                                                                | Reaper re-checks references before every claim                                       |
 | Stable object has no database record | No row exists to enqueue it, for example after a request dies between PUT and row creation                                                                                                                         | Object remains in the bucket                                                         | Monthly orphan sweep reports it after 48 hours; it currently **does not delete it**  |
@@ -2293,15 +2293,17 @@ Source uploads and editor assets share the `upload_sessions` table but use
 different targets. Reserving an upload immediately reserves its declared bytes
 against the uploader. Editor assets upload through their material, so
 only that material's editors can reserve them, and every asset names it. A
-browser upload is one request through the gateway (Epo 2026-10-22,
-[backend-storage-quota](backend-storage-quota.md#reservations-and-clones)): it
-reserves, spools and hashes the bytes, writes them to the stable key in one
-bounded PUT and finalizes in the same request, so no browser ever holds a
-bucket URL it could write with and only its own uploader can finish an upload.
-A failure in that request releases the reservation and queues the key for the
-reaper. The upload first takes a ticket in the gateway's line, which only the
-same editors can take and only its own user can spend, on its own route
-([backend-storage-quota](backend-storage-quota.md#reservations-and-clones)).
+browser upload goes straight to the bucket (Epo 2026-12-02,
+[backend-storage-quota](backend-storage-quota.md#reservations-and-clones)):
+its create, which only those editors can make, reserves storage and answers a
+presigned PUT of the upload's own `incoming/{uploadId}/…` key, signed for its
+declared type and size and lasting 15 minutes. The browser holds no link to
+any stable key. Only the upload's own creator can complete or cancel it
+(`ClientUpload`, `GetEditorAssetUpload` with the creator and material
+checked; anyone else gets the non-disclosing 404). The complete checks the
+object, reads back what its checks need, promotes it to the stable key and
+finalizes; a refusal or failure there, a cancel, or the session's expiry
+releases the reservation and queues both keys for the reaper.
 A drive import completes separately (`internalCompleteSourceImport`):
 finalization promotes the object from a temporary `incoming/` key, creates the
 durable resource row, and marks the upload session completed. Finalization is
@@ -2337,15 +2339,16 @@ The swap and its storage gate are in
 
 The upload sweeper runs once on server startup and every minute afterward. It
 finds pending sessions whose deadline has passed (a drive import's, or a
-browser upload whose gateway died mid-request: its deadline is an hour,
-`uploadSessionTTL`), marks each one expired, releases the owner's reserved
+browser upload never completed or cancelled: its deadline is an hour after its
+create, `uploadSessionTTL`), marks each one expired, releases the owner's reserved
 bytes, and queues both the incoming and stable destination paths in the same
 transaction. Both paths are included because a late or partially completed
 request may have written either one.
 
 Queued upload paths are delayed by a further 24-hour grace, so a late write
-(an import worker's, or a PUT that answered after its 60 s bound) is collected
-rather than appearing after cleanup has already run. Independently, a bucket lifecycle rule
+(an import worker's, or a browser PUT still landing on a link signed up to 15
+minutes earlier) is collected rather than appearing after cleanup has already
+run. Independently, a bucket lifecycle rule
 expires `incoming/` objects after one day. The
 database sweep repairs quota/accounting state; the bucket rule is the final
 backstop for temporary objects that never obtained a database session.

@@ -2385,11 +2385,12 @@ call: a file reaching `ready` (indexed, duplicate or stored-only) counts done
 and `failed` counts failed (`files.batch_id` is cleared, so a file counts
 once); an upload session expiring without a file (abandoned PUT, failed import)
 counts failed, as does an upload reservation or import request the handler
-refuses (other than the statuses the browser retries, 3 attempts in all: 429
-for uploads, whose last attempt gives its ticket back as failed; network
-errors, 408, 429 and 5xx for imports, where a request whose attempts run out
-is left to the idle sweep). A file the user removes from the transfer panel
-before the server hears of it, or while its ticket waits, counts removed
+refuses (an upload told to wait until it may be sent is not refused; network
+errors, 408, 429 and 5xx for imports are retried, 3 attempts in all, and a
+request whose attempts run out is left to the idle sweep), and an upload its
+browser cancels after a failed PUT or complete. A file the user removes from
+the transfer panel before the server hears of it, or while it waits to be
+sent, counts removed, and so does an upload cancelled as removed
 (`source_batch_settle`'s removed count, migration 0107, never past the
 batch's total; Epo 2026-10-22, see backend-storage-quota.md). The settle that reaches `total` writes the
 notification, which names failed and removed files only when there are any;
