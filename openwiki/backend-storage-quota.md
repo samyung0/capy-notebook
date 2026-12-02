@@ -775,7 +775,9 @@ job (reservation → used), or the asset's ready row. Each bucket call
 line with the upload id, `duration_ms` and `outcome` (ok, error, timeout;
 never keys or URLs; Epo 2026-10-21). A complete of an upload already
 completed answers its file again. Any refusal or failure releases the
-reservation (`ReleaseFailedUpload`, `ReleaseFailedEditorAssetUpload`: only
+reservation (`ReleaseFailedUpload`, `ReleaseFailedEditorAssetUpload`; every
+release, like a finalize, locks the payer's storage row before the upload
+row; only
 while the failed complete still holds the claim, so it never releases an
 upload another complete took over) and queues both keys in
 `pending_blob_deletions` with a 24 h grace; the reaper deletes them once
@@ -833,8 +835,10 @@ answer finds the first upload (`ReuseClientUpload`): one still pending answers
 its upload again with a fresh link; one completed within 24 h whose file is
 live, untrashed and still in that workspace and topic answers 200 `{file}` and
 sends nothing. Either moves to the batch it was added to again, the batch it
-leaves counting it as failed. A create that loses the race for the id to
-another create of the same file is answered as that reuse. The id named for
+leaves counting it as removed, never failed (its row may still be uploading
+it, when the same file is dropped twice at once). A create that loses the
+race for the id to another create of the same file is answered as that
+reuse. The id named for
 another destination (topic names compared ignoring case, as a topic is found)
 is 409 `upload_client_conflict`; anything else, a file moved elsewhere
 included, frees the id for a new upload. One live id per uploader (migration

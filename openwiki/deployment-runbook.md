@@ -1852,14 +1852,21 @@ production is set up (Q485).
    treat any failed fetch of a link as the retryable file error, and a refused
    upload PUT reads as an upload that did not finish (`upload_incomplete`).
 
+   **UAT: done 2026-12-02.** UAT's R2 bucket `capynotebook-uat` (EU
+   jurisdiction) carries `deploy/r2-cors.uat.json`: GET, HEAD and PUT for its
+   four origins. A PUT preflight from `https://uat.capynotebook.com` answers
+   204 and one from another origin 403. **Production: to do** when its bucket
+   exists.
+
    Direct uploads land after UAT's R2 cutover (Epo 2026-12-02): UAT's B2
-   bucket has no PUT rule. Before they land, Epo checks by hand on a scratch
-   R2 bucket (with this CORS rule and its own token, never UAT's or
-   production's) that a presigned PUT signed for one `Content-Type` and
-   `Content-Length` is refused with another type and with a longer or shorter
-   body, and taken with the signed ones. The Go suite checks the same
-   refusals against its stand-in S3 (`server/internal/blob/blobtest`), which
-   is not R2.
+   bucket has no PUT rule. Epo's check that R2 enforces a presigned PUT's
+   signed shape passed on 2026-12-02, run on `capynotebook-uat` with UAT's
+   credentials: a PUT presigned by `blob.PresignPut` for an 11-byte
+   `text/plain` body under `incoming/` was refused (403) with another
+   `Content-Type`, with a 12-byte body and with a 10-byte body, and taken
+   (200) with the signed shape; the object was deleted afterwards. The Go
+   suite checks the same refusals against its stand-in S3
+   (`server/internal/blob/blobtest`), which is not R2.
 
 5. **Two lifecycle rules** (Settings → Object lifecycle rules):
    - prefix `incoming/`: delete objects 1 day after upload. These are browser
@@ -1873,6 +1880,9 @@ production is set up (Q485).
    - the whole bucket: abort incomplete multipart uploads after 1 day. Edit
      R2's default rule down from 7 days. An aborted multipart upload is billed
      and never shows in the bucket listing.
+
+   **UAT: done 2026-12-02** on `capynotebook-uat` (both rules).
+   **Production: to do** when its bucket exists.
 
    R2 keeps no object versions, so a reaper delete frees the bytes at once and
    no version rule is needed.
