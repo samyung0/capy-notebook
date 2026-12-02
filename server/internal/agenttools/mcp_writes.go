@@ -147,23 +147,26 @@ func mcpWriteDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "create_upload_link",
-			Description: "The only way to put a new file into Capy, or an image or audio clip into a note or " +
-				`quiz. Give workspace_id (a workspace the user edits, with topic_id to file it in a topic, or ` +
-				`"none" for the user's files outside workspaces) for a file Capy then processes for search, ` +
+			Description: "The only way to put a new file into Capy, or an image or audio clip into a note or quiz. " +
+				"Give workspace_id (a workspace the user edits, with topic_id to file it in a topic, or " +
+				"\"none\" for the user's files outside workspaces) for a file Capy then processes for search, " +
 				"or material_id for an image or audio clip of a note or quiz. An audio file uploaded as a " +
-				"file needs duration_seconds, measured from the local file, for example with ffprobe -v " +
-				"error -show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at " +
-				"most two hours); a note's or quiz's audio clip needs none. The app's checks run first: " +
-				"where it goes, its type and size, the user's storage and credits. Returns a link good for " +
-				"15 minutes and one upload, and a curl command that sends the file with PUT: name, " +
-				"size_bytes and content_type must match the bytes sent. The PUT answers with the new file's " +
-				"or asset's id; a file's processing then shows in list_files as its status, a note's image " +
-				"is placed with edit_document's markdown ![caption](asset:<id>), and a quiz's image is named " +
-				"in save_questions. A busy upload line answers the PUT 503 with Retry-After: send it again. " +
-				"A link Capy no longer holds (it forgets them when it restarts) answers 404: ask for a new " +
-				"one. In ChatGPT, attach the file as file instead: Capy fetches and uploads it in this call " +
-				"and returns its id; an attached audio file is refused, as nothing can measure its length. " +
-				"Processing is billed as an upload from the app is.",
+				"file needs duration_seconds, measured from the local file, for example with ffprobe -v error " +
+				"-show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at most two " +
+				"hours); a note's or quiz's audio clip needs none. The app's checks run first: where it goes, " +
+				"its type and size, the user's storage and credits. Returns a link good for 15 minutes and " +
+				"one upload, and a curl command that sends the file with PUT, such as curl --fail-with-body " +
+				"-T 'notes.pdf' '<url>': -T names the local file, read from the current directory, so run it " +
+				"there or put the file's path after -T. name, size_bytes and content_type must match the " +
+				"bytes sent. The PUT answers 201 with {type (file or asset), id, name, status (a file's " +
+				"processing status)}, or an error as {code, message}; a file's processing then shows in " +
+				"list_files as its status, a note's image is placed with edit_document's markdown " +
+				"![caption](asset:<id>), and a quiz's image is named in save_questions. A busy upload line " +
+				"answers the PUT 503 with Retry-After: send it again. A link Capy no longer holds (it forgets " +
+				"them when it restarts) answers 404: ask for a new one. In ChatGPT, attach the file as file " +
+				"instead: Capy fetches and uploads it in this call and returns its id; an attached audio file " +
+				"is refused, as nothing can measure its length. Processing is billed as an upload from the " +
+				"app is.",
 			InputSchema: obj(map[string]any{
 				"workspace_id": str(`A workspace id from list_workspaces, or "none": upload a file there.`),
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),

@@ -328,8 +328,9 @@ func mcpOnlyDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "list_notifications",
-			Description: "Read the user's Capy notifications, newest first, with the unread count: what " +
-				"the app told them, such as work given or marks released. Listing marks nothing as read.",
+			Description: "Read the user's Capy notifications, newest first, with the unread count: what the app told " +
+				"them, such as class invites and role changes, grades released or marks changed, and account " +
+				"notices. Listing marks nothing as read.",
 			InputSchema: obj(map[string]any{
 				"limit":  intRange("Notifications per page, 50 when omitted.", 1, 100),
 				"cursor": cursor("next_cursor from the previous page."),
