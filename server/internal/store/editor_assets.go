@@ -869,40 +869,44 @@ func (s *Store) DeleteEditorAsset(ctx context.Context, payerID, assetID string) 
 // (materialdoc.AssetRefPrefix). One a save trashed for going unused 60 s
 // (pruneMaterialAssetsTx) but not purged yet counts, and when every id is
 // one it is restored, as the save that uses it again would restore it from
-// the editor; a purged one is gone.
+// the editor; a purged one is gone. The rows are locked while they are read
+// and restored, so PurgeTrashedEditorAssets either deleted one first (it is
+// missing, and nothing is restored) or finds it restored and keeps it.
 func (s *Store) PlaceMaterialImageAssets(ctx context.Context, materialID string, ids []string) (map[string]EditorAsset, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
-		WHERE material_id=$1 AND id = ANY($2) AND purpose='image' AND status='ready'`, materialID, ids)
+	assets := map[string]EditorAsset{}
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
+			WHERE material_id=$1 AND id = ANY($2) AND purpose='image' AND status='ready'
+			FOR UPDATE`, materialID, ids)
+		if err != nil {
+			return err
+		}
+		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (EditorAsset, error) {
+			return scanEditorAsset(row)
+		})
+		if err != nil {
+			return err
+		}
+		var trashed []string
+		for _, asset := range found {
+			if asset.Trashed {
+				trashed = append(trashed, asset.ID)
+			}
+			assets[asset.ID] = asset
+		}
+		for _, id := range ids {
+			if _, ok := assets[id]; !ok {
+				return nil
+			}
+		}
+		if len(trashed) == 0 {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL WHERE id = ANY($1)`, trashed)
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-	assets := map[string]EditorAsset{}
-	var trashed []string
-	for rows.Next() {
-		asset, err := scanEditorAsset(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		assets[asset.ID] = asset
-		if asset.Trashed {
-			trashed = append(trashed, asset.ID)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		if _, ok := assets[id]; !ok {
-			return assets, nil
-		}
-	}
-	if len(trashed) > 0 {
-		if _, err := s.pool.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL WHERE material_id=$1 AND id = ANY($2)`,
-			materialID, trashed); err != nil {
-			return nil, err
-		}
 	}
 	return assets, nil
 }

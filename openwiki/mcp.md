@@ -632,7 +632,9 @@ Undo (D14): an undo payload a receipt carries is dropped.
   note's save trashed (uploaded more than 60 s before a save that did not
   use it, `pruneMaterialAssetsTx`) is restored when every id of the edit is
   placeable, as the save that uses it again would restore it, until the
-  purge a day later. `create_note` refuses one: a new note has no images, so its
+  purge a day later. The read and the restore hold the rows' locks in one
+  transaction, so a purge that deleted one first leaves it refused (and
+  nothing restored), and one restored first is kept. `create_note` refuses one: a new note has no images, so its
   description says to create it, upload, then insert. An MCP write refuses
   an html-embed fence; the MCP note format offers none. A chat write's
   `asset:` image keeps what the converter made of it before: a paragraph
