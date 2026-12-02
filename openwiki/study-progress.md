@@ -1224,6 +1224,44 @@ handed in or Not done in muted words; a phone's row shows it under the title.
 Grade (`MineGrade`) is the member's mark over its total once shown, Waiting
 while marks are still to be given, else a dash. A row opens their page.
 
+**Submission files** (Epo 2026-12-02, mock 6f3U59xudsECtC9omSL56c S1 and D1).
+The page has two tabs under its title and New, Assignments and Submission
+files (`AssignmentsHome`, the URL's `files=true`), as the Files page's tabs,
+for staff and members alike. Submission files (`SubmissionFiles.tsx`,
+`useSubmissionFiles`, `GET /api/workspaces/{id}/submission-files`,
+`ListSubmissions`) lists the class's submissions with uploaded files: a
+submitted paper's and a handed-in hand-in's; typed and drawn answers stay in
+Grading. It is the Assignments tab's table (`Th`/`Td` from `studyPage.tsx`)
+and, below `@4xl`, its phone rows (`ListRow`). Staff see each assignment as a
+heading row with its submissions' total size (`assignmentBytes`, over the
+filtered ones), assignments by their newest submission, and under it each
+member's submission (Member, Files, Size, Submitted), newest first; a member
+sees one row per assignment of their own (Assignment, Files, Size, Submitted)
+with no headings. The Filter takes Assignment (and Member for staff), its
+choices from the first page. A submission opens (its chevron) to list its
+files, and a file opens in the submission file viewer (`SubmissionFileDialog`);
+staff get their marking tools only on graded work (`graded`), as in Grading.
+Staff alone delete a whole submission's files from its ⋮ (Delete): the confirm
+dialog (`ConfirmDialog`, its red button) reads "Delete <member>'s files?" and
+that the grade stays, whenever staff choose (Epo 2026-12-02, "keep any
+time", as Blackboard's Clear Attempt and Moodle's Remove submission). A paper
+not read yet refuses it (409 `paper_reading`, "This paper hasn't been read
+yet", telling staff to read it again from Grading if its read failed), since
+the read needs its files; once deleted, nothing
+regrades the read paper (`markPaper`), so no page shifts under its parts. A
+paper submitted with no files (one timed out empty) still goes to the read,
+which refuses it, so its parts say why they wait. The files leave the tab,
+Grading and the member's page, and go to a trash no page lists, where support
+can restore them for 30 days
+([authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md)).
+Grading then reads "<name>'s files were deleted." by the attempt's or member
+row's `filesDeleted` (a trashed submitted file); a paper submitted with none
+reads "<name> submitted no files.", and a tick given while the assignment took
+no files "<name> hasn't submitted anything.". A link or public visitor gets an
+empty tab, as the Assignments tab. A page loaded after another person's change
+may repeat a row (an assignment's newest submission moved), so the tab keeps
+each assignment's and member's row once.
+
 **Words** (Epo 2026-11-14). A class's marked assignment is a *Graded quiz*: it
 owns a quiz of its own (`materials.assignment_id`, migration
 `0174_graded_quiz_owner.sql`), freezes it, members submit it, it is marked and it

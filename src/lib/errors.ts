@@ -217,6 +217,12 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_nothing_to_process_body(),
         title: m.error_nothing_to_process_title(),
       };
+    // Staff deleting a paper's files while the read still needs them.
+    case 'paper_reading':
+      return {
+        description: m.error_paper_reading_body(),
+        title: m.error_paper_reading_title(),
+      };
     case 'processing_started':
       return {
         description: m.error_processing_started_body(),

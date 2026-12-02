@@ -426,6 +426,13 @@ maker.
 - **Recount and breakdown.** `storageRecountSQL` adds the files and drawings
   billed to the user (and locks them in the reconcile); `storageBreakdown`
   counts billed files under Files and billed drawings under Canvas.
+- **Deleted by staff.** Submitted files staff delete from the Submission
+  files tab stop counting at the delete (Claude's pick, left to it by Epo
+  2026-12-02; migration `0203_submission_file_trash.sql`), as nobody can see or
+  empty that trash: `account_file_storage` charges a billed submission only
+  while `trashed_at` is null, and the recount and breakdown skip trashed rows.
+  It keeps its `billed_to`, so support's restore bills it again
+  ([authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md)).
 - **Making new ones.** A maker whose storage is full (used ≥ limit,
   `storageFullErr`) makes no Assignment or graded quiz (`checkNewAssignmentTx`),
   and their draft publishes for nobody (`PublishAssignment` checks the draft's
@@ -842,7 +849,7 @@ reuse. The id named for
 another destination (topic names compared ignoring case, as a topic is found)
 is 409 `upload_client_conflict`; anything else, a file moved elsewhere
 included, frees the id for a new upload. One live id per uploader (migration
-0203). The reuse takes the workspace's key before the session, as a create
+0208, which also adds the complete's claim columns). The reuse takes the workspace's key before the session, as a create
 and a complete take the workspace first, since a batch it settles may notify.
 Editor assets carry none.
 

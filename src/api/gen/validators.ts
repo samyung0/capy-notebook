@@ -167,6 +167,7 @@ export const GetAssignmentAttemptResponse = zod.object({
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "drawingImages": zod.boolean(),
+  "filesDeleted": zod.boolean().optional(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -314,6 +315,7 @@ export const MarkAssignmentAnswerResponse = zod.object({
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "drawingImages": zod.boolean(),
+  "filesDeleted": zod.boolean().optional(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -409,6 +411,7 @@ export const RegradeAssignmentQuestionResponse = zod.object({
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "drawingImages": zod.boolean(),
+  "filesDeleted": zod.boolean().optional(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -463,6 +466,7 @@ export const SubmitAssignmentAttemptResponse = zod.object({
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "drawingImages": zod.boolean(),
+  "filesDeleted": zod.boolean().optional(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -1285,6 +1289,7 @@ export const GetAssignmentReportResponse = zod.object({
   "sizeBytes": zod.int(),
   "status": zod.string()
 })).nullish(),
+  "filesDeleted": zod.boolean().optional(),
   "late": zod.boolean(),
   "latePenaltyPct": zod.int(),
   "mark": zod.number().optional(),
@@ -1436,6 +1441,7 @@ export const StartAssignmentResponse = zod.object({
   "correct": zod.number(),
   "deadlineAt": zod.iso.datetime({"offset":true}).optional(),
   "drawingImages": zod.boolean(),
+  "filesDeleted": zod.boolean().optional(),
   "gradesHidden": zod.boolean(),
   "id": zod.string(),
   "late": zod.boolean(),
@@ -11717,6 +11723,83 @@ export const GetWorkspaceStudyTopicsResponse = zod.object({
   "wrong": zod.int()
 }))
 })
+
+
+/**
+ * @summary A class's submissions with uploaded files, grouped by assignment, a page at a time: every member's for its staff, the caller's own for a member
+ */
+export const listSubmissionFilesPathIdMax = 64;
+
+
+
+export const ListSubmissionFilesParams = zod.object({
+  "id": zod.string().max(listSubmissionFilesPathIdMax)
+})
+
+export const listSubmissionFilesQueryLimitDefault = 40;
+export const listSubmissionFilesQueryLimitMax = 100;
+
+
+
+export const ListSubmissionFilesQueryParams = zod.object({
+  "assignment": zod.string().optional().describe('Comma-separated assignment ids'),
+  "member": zod.string().optional().describe('Comma-separated member ids; only staff see other members\' submissions'),
+  "limit": zod.int().min(1).max(listSubmissionFilesQueryLimitMax).default(listSubmissionFilesQueryLimitDefault),
+  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
+})
+
+export const ListSubmissionFilesResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "assignments": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})).nullish(),
+  "items": zod.array(zod.object({
+  "assignmentBytes": zod.int(),
+  "assignmentId": zod.string(),
+  "assignmentTitle": zod.string(),
+  "attemptId": zod.string().optional(),
+  "files": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.string(),
+  "marked": zod.boolean(),
+  "name": zod.string(),
+  "revision": zod.int(),
+  "sizeBytes": zod.int(),
+  "status": zod.string()
+})),
+  "graded": zod.boolean(),
+  "memberId": zod.string(),
+  "memberName": zod.string(),
+  "sizeBytes": zod.int(),
+  "submittedAt": zod.iso.datetime({"offset":true})
+})),
+  "members": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string()
+})).nullish(),
+  "nextCursor": zod.string().optional()
+})
+
+
+/**
+ * @summary Move every file of a member's submission into a trash no page lists, for the class's staff; support can restore them for 30 days
+ */
+export const deleteSubmissionFilesPathIdMax = 64;
+
+export const deleteSubmissionFilesPathAssignmentIdMax = 64;
+
+export const deleteSubmissionFilesPathMemberIdMax = 64;
+
+
+
+export const DeleteSubmissionFilesParams = zod.object({
+  "id": zod.string().max(deleteSubmissionFilesPathIdMax),
+  "assignmentId": zod.string().max(deleteSubmissionFilesPathAssignmentIdMax),
+  "memberId": zod.string().max(deleteSubmissionFilesPathMemberIdMax)
+})
+
+export const DeleteSubmissionFilesResponse = zod.void()
 
 
 /**

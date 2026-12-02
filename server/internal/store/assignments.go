@@ -2236,6 +2236,9 @@ type AssignmentAttempt struct {
 	// files in order; "" when answered in the app.
 	Paper      string      `json:"paper,omitempty" enum:"upload,reading,read"`
 	PaperFiles []PaperFile `json:"paperFiles" nullable:"false"`
+	// FilesDeleted: staff deleted the paper's files (Submission files), as
+	// against a paper submitted with none.
+	FilesDeleted bool `json:"filesDeleted,omitempty"`
 	// NeedsMarking: the submit that returned this handed it in with answers
 	// for the AI or a paper to read, whatever the member's view shows.
 	NeedsMarking bool `json:"-"`
@@ -2274,7 +2277,7 @@ func withoutMarked(files []PaperFile) {
 // paperFiles are an attempt's paper files in order.
 func paperFiles(ctx context.Context, q rowsQueryer, attemptID string) ([]PaperFile, error) {
 	rows, err := q.Query(ctx, `SELECT f.id, f.name, f.kind, f.size_bytes, f.status, f.revision, `+paperFileMarkedSQL+` FROM files f
-		WHERE f.attempt_id=$1 ORDER BY f.submission_position, f.id`, attemptID)
+		WHERE f.attempt_id=$1 AND f.trashed_at IS NULL ORDER BY f.submission_position, f.id`, attemptID)
 	if err != nil {
 		return nil, err
 	}
@@ -2935,6 +2938,12 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 			return v, err
 		}
 		v.PaperFiles = files
+		if len(files) == 0 {
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files WHERE attempt_id=$1 AND trashed_at IS NOT NULL)`,
+				r.id).Scan(&v.FilesDeleted); err != nil {
+				return v, err
+			}
+		}
 	}
 	if err := s.pool.QueryRow(ctx, `SELECT a.title, COALESCE(NULLIF(u.name,''), u.id, ''),
 			COALESCE('/icons/' || NULLIF(u.avatar_icon_id,'') || '.svg', u.avatar_url, ''), a.marking <> 'manual'
@@ -3383,6 +3392,9 @@ type AssignmentMemberRow struct {
 	Missing bool `json:"missing"`
 	// Files: what they handed in, on an unmarked one that takes files (T2).
 	Files []PaperFile `json:"files,omitempty"`
+	// FilesDeleted: staff deleted what they handed in (Submission files), as
+	// against a tick given while the assignment took no files.
+	FilesDeleted bool `json:"filesDeleted,omitempty"`
 	// Marking: a marking run holds an attempt of theirs now (Q729), filled by
 	// the gateway.
 	Marking bool `json:"marking,omitempty"`
@@ -3680,10 +3692,20 @@ func (s *Store) fillUnmarked(ctx context.Context, id string, noLate bool, due *t
 	if err != nil {
 		return err
 	}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT user_id FROM files
+		WHERE hand_in_assignment_id=$1 AND user_id = ANY($2) AND trashed_at IS NOT NULL`, id, users)
+	if err != nil {
+		return err
+	}
+	deleted, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
 	for i := range members {
 		row := &members[i]
 		if row.SubmittedAt != nil {
 			row.Files = files[[2]string{id, row.UserID}]
+			row.FilesDeleted = len(row.Files) == 0 && slices.Contains(deleted, row.UserID)
 		}
 	}
 	return nil

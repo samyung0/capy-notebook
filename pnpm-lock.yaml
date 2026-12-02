@@ -14,6 +14,8 @@ overrides:
   fast-uri@<3.1.9: 3.1.9
   seroval@<1.6.11: 1.6.12
   undici@>=7 <7.30.1: 7.30.1
+  minimatch@>=11 <11.0.8: 11.0.8
+  ws@>=8 <8.23.0: 8.23.0
 
 patchedDependencies:
   "@atlaskit/pragmatic-drag-and-drop@1.4.0": 15512c3fac63145e91316deda955de129fb16c06aa27d64bf81300d7d3d31c45
@@ -423,6 +425,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      tsrs:
+        specifier: 7.1.0-beta.tsrs7
+        version: 7.1.0-beta.tsrs7
       tsx:
         specifier: ^4.23.1
         version: 4.23.11
@@ -622,6 +627,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      tsrs:
+        specifier: 7.1.0-beta.tsrs7
+        version: 7.1.0-beta.tsrs7
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -3995,8 +4003,8 @@ importers:
         specifier: 4.4.0
         version: 4.4.0
       minimatch:
-        specifier: 11.0.1
-        version: 11.0.1
+        specifier: 11.0.8
+        version: 11.0.8
       nanoid:
         specifier: 5.1.16
         version: 5.1.16
@@ -6168,10 +6176,10 @@ packages:
         integrity: sha512-3ji1fcrT+FPAK86UqEhB/psHixYo6niWPJtt7+qRaYFynt/BaJG8GhAPimtWUpEiVSTq8ZM8L5psMxGquiB/Vg==,
       }
 
-  "@isaacs/nonrecursive-glob-match@1.0.3":
+  "@isaacs/nonrecursive-glob-match@1.1.0":
     resolution:
       {
-        integrity: sha512-SI7kyKHq4XXDRozw+r9GlRZkia1ZkFrpLW98r2IC2Bpr8YkFGE3fvjzmxCG0x78A++69HmDNrDvSMYBZmHGpKA==,
+        integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==,
       }
 
   "@jridgewell/gen-mapping@0.3.13":
@@ -9423,6 +9431,82 @@ packages:
       {
         integrity: sha512-OvjF+z51L3ov0OyAU0duzsYuvO01PH7x4t6DJx+guahgTnBHkhJdG7soQeTSFLWN3efnHyibZ4Z8l2EuWwJN3A==,
       }
+
+  "@tsrs/darwin-arm64@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-ReFWTefHpdpfeTr788cd8eQNZiwOingJhhFWRzdy2564NUz100F0hGUUFrJZr0dpGJ6ASML+YbGE6pU0KxyDrw==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [arm64]
+    os: [darwin]
+
+  "@tsrs/darwin-x64@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-GX/eu5Y9a2AeVrs6IiDKm1pe/LrR1qhCqWUqFcau9DxWvCHVzAnwMIEU/HvU4jVe2LvbtKrtl91CJI0ASWh/ZQ==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [x64]
+    os: [darwin]
+
+  "@tsrs/linux-arm64-gnu@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-Ot4+5Qh2QIKjzwYpM42E2r+b2I6y7e8Ltl6+c9RNO53QArhe+vDlJCwNQLocAvbrSvOrVQ5h7gPCi5W18CAZWQ==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  "@tsrs/linux-arm64-musl@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-fmTaUsOKS05EdQZcKyyBRyQ/fzbhIA1DHm0iK2po1d7wO6FhaeexlZumCS/eosIUmG8URNjdvrGCcVh4rGSI3Q==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  "@tsrs/linux-x64-gnu@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-tPjGe8rVlGlTGKx8i95/BMnKXiFJswKZ/e+1YbQuhK8HcWiyYdr8J6YnrO1jjdOATuFmI21WZ/xGI7m3tGPCwQ==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  "@tsrs/linux-x64-musl@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-Kl+p6jSFCjarIzTwBFhjq6mEd18crtL5vGTShDuJsftRemtLXQrMfns4E34wvA5+foAfvRJhF5ZUCeHnSkYL/g==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  "@tsrs/win32-arm64@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-ywUQPt7eauuy+x6yCs2jm2L3er+p7+zO0tuLfmXjhtcnLdt3iZTGAhsceOQHd8lOnckRcdq2nhDLJ4SsM8bemg==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [arm64]
+    os: [win32]
+
+  "@tsrs/win32-x64@7.1.0-beta.tsrs7":
+    resolution:
+      {
+        integrity: sha512-HbZGdTvMD1M9YXNCfPgbMHqRa2FBxKuW3JM1DYEm+8FvfD8HUBH7QUBp0/2ZZngtywqFwdwmNxpc7IxPQ4bmUw==,
+      }
+    engines: { node: ">=16.20.0" }
+    cpu: [x64]
+    os: [win32]
 
   "@types/babel__core@7.20.5":
     resolution:
@@ -14310,12 +14394,12 @@ packages:
       }
     engines: { node: 18 || 20 || >=22 }
 
-  minimatch@11.0.1:
+  minimatch@11.0.8:
     resolution:
       {
-        integrity: sha512-t+Vn6DX4wPCxS23y03C0uhF7S1jpi1GfqPrnlEipCJaA2ykiNbMkVlDutZtmvLfRcUN6R8AYVlzTsQrT4RZoLQ==,
+        integrity: sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==,
       }
-    engines: { node: 18 || 20 || >=22 }
+    engines: { node: 20 || >=22 }
 
   minimist@1.2.8:
     resolution:
@@ -16534,6 +16618,14 @@ packages:
         integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==,
       }
 
+  tsrs@7.1.0-beta.tsrs7:
+    resolution:
+      {
+        integrity: sha512-4icnd4E6UlDHfvKo/TgbdrIHl9ey3n0HlcIGKpy0WGLiud2/erKJs+QCJjZrEwNkeEPWPeR3Pu8oBo9yP71qoQ==,
+      }
+    engines: { node: ">=16.20.0" }
+    hasBin: true
+
   tsx@4.23.11:
     resolution:
       {
@@ -17340,25 +17432,10 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.21.0:
+  ws@8.23.0:
     resolution:
       {
-        integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==,
-      }
-    engines: { node: ">=10.0.0" }
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: ">=5.0.2"
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.21.3:
-    resolution:
-      {
-        integrity: sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==,
+        integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==,
       }
     engines: { node: ">=10.0.0" }
     peerDependencies:
@@ -18529,7 +18606,7 @@ snapshots:
       "@hocuspocus/common": 3.4.4
       "@lifeomic/attempt": 3.1.0
       lib0: 0.2.117
-      ws: 8.21.3
+      ws: 8.23.0
       y-protocols: 1.0.7(yjs@13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497))
       yjs: 13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497)
     transitivePeerDependencies:
@@ -18751,7 +18828,7 @@ snapshots:
     dependencies:
       "@swc/helpers": 0.5.15
 
-  "@isaacs/nonrecursive-glob-match@1.0.3": {}
+  "@isaacs/nonrecursive-glob-match@1.1.0": {}
 
   "@jridgewell/gen-mapping@0.3.13":
     dependencies:
@@ -21308,6 +21385,30 @@ snapshots:
       - supports-color
 
   "@tokenizer/token@0.3.0": {}
+
+  "@tsrs/darwin-arm64@7.1.0-beta.tsrs7":
+    optional: true
+
+  "@tsrs/darwin-x64@7.1.0-beta.tsrs7":
+    optional: true
+
+  "@tsrs/linux-arm64-gnu@7.1.0-beta.tsrs7":
+    optional: true
+
+  "@tsrs/linux-arm64-musl@7.1.0-beta.tsrs7":
+    optional: true
+
+  "@tsrs/linux-x64-gnu@7.1.0-beta.tsrs7":
+    optional: true
+
+  "@tsrs/linux-x64-musl@7.1.0-beta.tsrs7":
+    optional: true
+
+  "@tsrs/win32-arm64@7.1.0-beta.tsrs7":
+    optional: true
+
+  "@tsrs/win32-x64@7.1.0-beta.tsrs7":
+    optional: true
 
   "@types/babel__core@7.20.5":
     dependencies:
@@ -24523,7 +24624,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.2.0)
       undici: 7.30.1
       workerd: 1.20261006.1
-      ws: 8.21.0
+      ws: 8.23.0
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - "@types/node"
@@ -24534,9 +24635,9 @@ snapshots:
     dependencies:
       brace-expansion: 5.0.12
 
-  minimatch@11.0.1:
+  minimatch@11.0.8:
     dependencies:
-      "@isaacs/nonrecursive-glob-match": 1.0.3
+      "@isaacs/nonrecursive-glob-match": 1.1.0
       brace-expansion: 5.0.12
 
   minimist@1.2.8:
@@ -25096,7 +25197,7 @@ snapshots:
       devtools-protocol: 0.0.1696802
       typed-query-selector: 2.12.3
       webdriver-bidi-protocol: 1.0.1
-      ws: 8.21.3
+      ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
       - proxy-agent
@@ -26082,6 +26183,17 @@ snapshots:
 
   tslib@2.8.1: {}
 
+  tsrs@7.1.0-beta.tsrs7:
+    optionalDependencies:
+      "@tsrs/darwin-arm64": 7.1.0-beta.tsrs7
+      "@tsrs/darwin-x64": 7.1.0-beta.tsrs7
+      "@tsrs/linux-arm64-gnu": 7.1.0-beta.tsrs7
+      "@tsrs/linux-arm64-musl": 7.1.0-beta.tsrs7
+      "@tsrs/linux-x64-gnu": 7.1.0-beta.tsrs7
+      "@tsrs/linux-x64-musl": 7.1.0-beta.tsrs7
+      "@tsrs/win32-arm64": 7.1.0-beta.tsrs7
+      "@tsrs/win32-x64": 7.1.0-beta.tsrs7
+
   tsx@4.23.11:
     dependencies:
       esbuild: 0.28.1
@@ -26583,9 +26695,7 @@ snapshots:
 
   ws@7.5.13: {}
 
-  ws@8.21.0: {}
-
-  ws@8.21.3: {}
+  ws@8.23.0: {}
 
   x-is-array@0.1.0: {}
 
@@ -26627,7 +26737,7 @@ snapshots:
       y-protocols: 1.0.7(yjs@13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497))
       yjs: 13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497)
     optionalDependencies:
-      ws: 8.21.3
+      ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
       - supports-color

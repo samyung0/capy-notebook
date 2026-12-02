@@ -12,7 +12,8 @@ import (
 // their own standalone uploads linked by files.hand_in_assignment_id, and Hand
 // in ticks the assignment (assignment_done). Nothing reads them; staff open
 // them from the Members tab. Hand in is final and the files stay as handed in
-// for good (Epo 2026-11-25), billed to the assignment's maker once it is
+// (Epo 2026-11-25) unless staff delete them all (Submission files, Epo
+// 2026-12-02), billed to the assignment's maker once it is
 // billed (Epo 2026-12-01, migration 0202); files never handed in are removed a
 // day after it closes (SweepAssignmentBills).
 
@@ -158,7 +159,7 @@ func (s *Store) setHandedInTx(ctx context.Context, tx pgx.Tx, assignmentID, user
 // member.
 func handInFiles(ctx context.Context, q rowsQueryer, assignmentIDs, userIDs []string) (map[[2]string][]PaperFile, error) {
 	rows, err := q.Query(ctx, `SELECT f.hand_in_assignment_id, f.user_id, f.id, f.name, f.kind, f.size_bytes, f.status, f.revision, `+paperFileMarkedSQL+` FROM files f
-		WHERE f.hand_in_assignment_id = ANY($1) AND f.user_id = ANY($2)
+		WHERE f.hand_in_assignment_id = ANY($1) AND f.user_id = ANY($2) AND f.trashed_at IS NULL
 		ORDER BY f.submission_position, f.id`, assignmentIDs, userIDs)
 	if err != nil {
 		return nil, err
@@ -192,7 +193,7 @@ func (s *Store) HandInFileBlob(ctx context.Context, userID, assignmentID, fileID
 			EXISTS (SELECT 1 FROM assignment_done d WHERE d.assignment_id=a.id AND d.user_id=f.user_id),
 			`+submissionMarksShownSQL+`
 		FROM files f JOIN assignments a ON a.id=f.hand_in_assignment_id LEFT JOIN attempts t ON false
-		WHERE f.id=$1 AND f.hand_in_assignment_id=$2`, fileID, assignmentID).Scan(&owner, &wsID, &blob.Path, &blob.Kind, &blob.Copy, &handedIn, &shown)
+		WHERE f.id=$1 AND f.hand_in_assignment_id=$2 AND f.trashed_at IS NULL`, fileID, assignmentID).Scan(&owner, &wsID, &blob.Path, &blob.Kind, &blob.Copy, &handedIn, &shown)
 	if isNoRows(err) {
 		return SubmissionBlob{}, ErrNotFound
 	}

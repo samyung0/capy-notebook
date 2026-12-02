@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
+import { type RefObject, useRef, useState } from 'react';
 import {
   type AssignmentSort,
   useAssignment,
@@ -15,6 +15,7 @@ import { FilterPopover, toggleValue } from '@/components/app/ListToolbar';
 import type { ColumnSort } from '@/components/app/SortHeader';
 import { Button } from '@/components/ui/Button';
 import { SkeletonList } from '@/components/ui/feedback';
+import { Tabs } from '@/components/ui/Tabs';
 import { userToast } from '@/components/ui/userToast';
 import { formatPoints } from '@/features/quizzes/grade';
 import { ASSIGNMENTS_FIRST_SORT } from '@/features/workspace/workspacePreload';
@@ -37,6 +38,7 @@ import { AssignmentReport } from './AssignmentReport';
 import { dayLabel, kindLabel, percentText } from './assignmentText';
 import { MemberAssignment } from './MemberAssignment';
 import { NewAssignmentMenu } from './NewAssignmentMenu';
+import { SubmissionFiles } from './SubmissionFiles';
 
 /** A class's Assignments (boards W1, W2; its own page on the rail since Epo
  * 2026-11-11), the workspace's centre page at `assignments`. Its members get
@@ -71,11 +73,82 @@ export function AssignmentsPage({
       />
     );
   return (
-    <AssignmentList
+    <AssignmentsHome
+      files={search.files === true}
       key={workspaceId}
       manages={studyView(ws).manages}
       workspaceId={workspaceId}
     />
+  );
+}
+
+/** The rail's Assignments: its title and New, then Assignments | Submission
+ * files (Epo 2026-12-02) under it, as the Files page's tabs; both for staff
+ * and members. */
+function AssignmentsHome({
+  files,
+  manages,
+  workspaceId,
+}: {
+  files: boolean;
+  manages: boolean;
+  workspaceId: string;
+}) {
+  const navigate = useNavigate();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { mutate: remove } = useDeleteAssignment(workspaceId);
+  return (
+    <PracticeFrame className="@container" ref={scrollRef}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.25">
+        {/* The title alone: no hint text beside it (Epo 2026-11-13). */}
+        <h1 className="t-page-title">{m.study_panel_assignments()}</h1>
+        {manages && (
+          <NewAssignmentMenu
+            // New graded quiz says its own, with Open (GradedQuizDialog).
+            onCreated={(created) => {
+              if (created.kind === 'marked') return;
+              userToast({
+                button: {
+                  label: m.assignment_undo(),
+                  onClick: () => remove(created.id),
+                },
+                title: m.assignment_created(),
+                variant: 'success',
+              });
+            }}
+            workspaceId={workspaceId}
+          />
+        )}
+      </div>
+      <Tabs
+        className="page-bleed page-tabs-px mt-3.5 w-auto"
+        onChange={(value) =>
+          void navigate({
+            replace: true,
+            search: value === 'files' ? { files: true } : {},
+            to: '.',
+          })
+        }
+        tabs={[
+          { label: m.study_panel_assignments(), value: 'assignments' },
+          { label: m.assignment_tab_submission_files(), value: 'files' },
+        ]}
+        value={files ? 'files' : 'assignments'}
+      />
+      {files ? (
+        <SubmissionFiles
+          manages={manages}
+          scrollRef={scrollRef}
+          workspaceId={workspaceId}
+        />
+      ) : (
+        <AssignmentList
+          manages={manages}
+          scrollRef={scrollRef}
+          workspaceId={workspaceId}
+        />
+      )}
+    </PracticeFrame>
   );
 }
 
@@ -138,9 +211,11 @@ function useAssignmentSort() {
  * open their page. */
 function AssignmentList({
   manages,
+  scrollRef,
   workspaceId,
 }: {
   manages: boolean;
+  scrollRef: RefObject<HTMLDivElement | null>;
   workspaceId: string;
 }) {
   const navigate = useNavigate();
@@ -172,8 +247,6 @@ function AssignmentList({
     { errorBoundary: false }
   );
   const revealRef = useLoadingReveal(isPending);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const { mutate: remove } = useDeleteAssignment(workspaceId);
   const open = (id: string) =>
     navigate({ search: { assignment: id }, to: '.' });
   // Open ones first, then closed ones behind Show closed, a page at a time.
@@ -181,28 +254,7 @@ function AssignmentList({
   const topicName = (id: string) =>
     workspaceTopics?.find((t) => t.id === id)?.name;
   return (
-    <PracticeFrame className="@container" ref={scrollRef}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.25">
-        {/* The title alone: no hint text beside it (Epo 2026-11-13). */}
-        <h1 className="t-page-title">{m.study_panel_assignments()}</h1>
-        {manages && (
-          <NewAssignmentMenu
-            // New graded quiz says its own, with Open (GradedQuizDialog).
-            onCreated={(created) => {
-              if (created.kind === 'marked') return;
-              userToast({
-                button: {
-                  label: m.assignment_undo(),
-                  onClick: () => remove(created.id),
-                },
-                title: m.assignment_created(),
-                variant: 'success',
-              });
-            }}
-            workspaceId={workspaceId}
-          />
-        )}
-      </div>
+    <>
       <div className="mt-4 mb-1.25 flex flex-wrap items-center gap-2 md:mb-2">
         <Button
           className="px-2.5"
@@ -393,7 +445,7 @@ function AssignmentList({
           />
         </div>
       )}
-    </PracticeFrame>
+    </>
   );
 }
 

@@ -159,6 +159,8 @@ import type {
   StudyPreferences,
   StudyQuestion,
   StudyTopics,
+  Submission,
+  SubmissionPage,
   Tag,
   Task,
   TodoDonePage,
@@ -3898,6 +3900,63 @@ export function useRemoveHandInFile(assignmentId: string) {
       api.del(submissionFilePath({ handInId: assignmentId }, fileId)),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: qk.assignment(assignmentId) }),
+  });
+}
+
+export interface SubmissionFileParams {
+  /** Only these assignments' submissions; none keeps all. */
+  assignments: string[];
+  /** Staff: only these members' submissions; none keeps all. */
+  members: string[];
+}
+/** A class's Submission files tab (Epo 2026-12-02, S1), a page at a time:
+ * every member's submissions with files for its staff, a member's own
+ * otherwise, newest assignment first. */
+export const submissionFilesQuery = (
+  workspaceId: string,
+  params: SubmissionFileParams
+) =>
+  infiniteQueryOptions({
+    getNextPageParam: (last: SubmissionPage) => last.nextCursor || undefined,
+    initialPageParam: '',
+    queryFn: ({ pageParam }) =>
+      api.get<SubmissionPage>(
+        `/workspaces/${workspaceId}/submission-files${listSearch(
+          { assignment: params.assignments, member: params.members },
+          pageParam
+        )}`
+      ),
+    queryKey: [...qk.submissionFiles(workspaceId), params],
+  });
+export const useSubmissionFiles = (
+  workspaceId: string,
+  params: SubmissionFileParams,
+  options?: QueryUiOptions
+) =>
+  useInfiniteQuery({
+    ...submissionFilesQuery(workspaceId, params),
+    meta: queryMeta(options),
+    placeholderData: keepPreviousData,
+  });
+
+/** Staff delete a whole submission's files into a trash no page lists (Epo
+ * 2026-12-02, S1); they leave the tab, Grading and the member's page. */
+export function useDeleteSubmission(workspaceId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (row: Submission) =>
+      api.del(
+        `/workspaces/${workspaceId}/submission-files/${row.assignmentId}/${row.memberId}`
+      ),
+    onSuccess: (_, row) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: qk.submissionFiles(workspaceId) }),
+        qc.invalidateQueries({ queryKey: qk.assignment(row.assignmentId) }),
+        row.attemptId &&
+          qc.invalidateQueries({
+            queryKey: qk.assignmentAttempt(row.attemptId),
+          }),
+      ]),
   });
 }
 
