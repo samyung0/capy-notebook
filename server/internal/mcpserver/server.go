@@ -197,7 +197,8 @@ func background(ctx context.Context, f func()) {
 }
 
 func newServer() *mcp.Server {
-	return mcp.NewServer(&mcp.Implementation{Name: "capy-notebook", Title: "Capy Notebook", Version: "0.1.0"}, nil)
+	return mcp.NewServer(&mcp.Implementation{Name: "capy-notebook", Title: "Capy Notebook", Version: "0.1.0"},
+		&mcp.ServerOptions{Instructions: instructions})
 }
 
 // methodKey carries the method of a POST's one message, as the SDK decodes
