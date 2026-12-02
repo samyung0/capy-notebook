@@ -279,8 +279,11 @@ additive) adds a fractal from the film's own complex formula.
   `{escape: R}` (2–10⁴; tested before each step, a z that isn't finite
   counting as escaped; the smooth count with a `degree`, a whole number or
   slider 2–16, else plain counts) or `{converge: ε, color: count | angle}`
-  (10⁻¹⁰–10⁻²; a z that isn't finite stays inside). Iterations × (the
-  step's weighted cost + 25) is at most 160,000, about 480 ms for a
+  (10⁻¹⁰–10⁻²; a z that isn't finite stays inside; a |z|² past f32's
+  largest counts as not finite in the exporter's numpy too, as on the GPU).
+  Iterations × (the step's weighted cost + 25, a slider power at its
+  costliest whole number, rounded half to even as the shader rounds) is at
+  most 160,000, about 480 ms for a
   1920×1080 settle draw on an M1 (`bench/manim/reports/
   2026-12-03-iterate-gpu-cost.md`). A slider may not be named `z`, `c`, `p`,
   `w`, `i`, `re`, `im` or `conj` beside one. Epo 2026-12-03 took the plan's

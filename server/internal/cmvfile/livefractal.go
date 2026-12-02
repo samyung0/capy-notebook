@@ -157,8 +157,18 @@ func whole(v any, low, high float64, ranges map[string][2]float64) bool {
 	return isInteger(v, low, high)
 }
 
+// powerSteps is square and multiply's multiplications for x^e.
+func powerSteps(e uint) int {
+	if e == 0 {
+		return 0
+	}
+	return bits.Len(e) + bits.OnesCount(e) - 1
+}
+
 // stepCost is a checked complex tree's GPU cost per evaluation, in about
-// complex adds: `^` squares and multiplies by its largest exponent's bits.
+// complex adds: `^` squares and multiplies at its costliest exponent (a
+// slider's range rounded half to even, as the shader rounds; 15 costs more
+// than 16).
 func stepCost(tree any, ranges map[string][2]float64) float64 {
 	n, ok := tree.([]any)
 	if !ok {
@@ -166,15 +176,16 @@ func stepCost(tree any, ranges map[string][2]float64) float64 {
 	}
 	op, args := n[0].(string), n[1:]
 	if op == "^" {
-		var e uint
+		lo, hi := uint(0), uint(0)
 		if name, ok := args[1].(string); ok {
-			e = uint(math.Round(ranges[name][1]))
+			lo, hi = uint(math.RoundToEven(ranges[name][0])), uint(math.RoundToEven(ranges[name][1]))
 		} else {
-			e = uint(args[1].(float64))
+			lo = uint(args[1].(float64))
+			hi = lo
 		}
 		steps := 0
-		if e > 0 {
-			steps = bits.Len(e) + bits.OnesCount(e) - 1
+		for e := lo; e <= hi; e++ {
+			steps = max(steps, powerSteps(e))
 		}
 		return stepCost(args[0], ranges) + complexCost["*"]*float64(steps)
 	}

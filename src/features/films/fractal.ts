@@ -492,6 +492,16 @@ export class FractalLayer {
     if (!adapter) throw new Error('no WebGPU');
     const device = await adapter.requestDevice();
     device.lost.then(() => this.fail());
+    try {
+      await this.build(device);
+    } catch (error) {
+      // a shader that doesn't compile: let go of its device too
+      device.destroy();
+      throw error;
+    }
+  }
+
+  private async build(device: GPUDevice) {
     // the DOM types Capy builds with know WebGPU's objects, not this overload
     const context = this.canvas.getContext('webgpu') as GPUCanvasContext | null;
     if (!context) throw new Error('no WebGPU canvas');

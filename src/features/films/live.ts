@@ -1029,22 +1029,39 @@ const isWhole = (v: unknown, low: number, high: number, ranges: Ranges) => {
   return range !== undefined && range[0] >= low && range[1] <= high;
 };
 
-/** The largest a whole-number-or-slider `v` may be, rounded. */
-const largest = (v: number | string, ranges: Ranges) =>
-  typeof v === 'number' ? v : Math.round((ranges.get(v) as Range)[1]);
+/** x rounded half to even, as WGSL's `round` and Python's `round`. */
+const roundEven = (x: number) => {
+  const r = Math.round(x);
+  return r - x === 0.5 && r % 2 !== 0 ? r - 1 : r;
+};
+
+/** The whole numbers a whole-number-or-slider `v` may be (a slider's range
+ * rounded). */
+const wholes = (v: number | string, ranges: Ranges) => {
+  if (typeof v === 'number') return [v];
+  const [lo, hi] = ranges.get(v) as Range;
+  const out: number[] = [];
+  for (let e = roundEven(lo); e <= roundEven(hi); e++) out.push(e);
+  return out;
+};
+
+/** Square and multiply's multiplications for x^e. */
+const powerSteps = (e: number) =>
+  e === 0
+    ? 0
+    : e.toString(2).length + e.toString(2).replaceAll('0', '').length - 1;
 
 /** A checked complex tree's GPU cost per evaluation (`MAX_GPU_WORK`'s
  * units, about one complex add each, measured on an M1): ×, ÷ and the
- * functions by what they run, `^` square-and-multiply by its largest
- * exponent's bits. */
+ * functions by what they run, `^` square-and-multiply at its costliest
+ * exponent (15 costs more than 16). */
 export function stepCost(tree: Tree, ranges: Ranges): number {
   if (!Array.isArray(tree)) return 0;
   const [op, ...args] = tree;
   if (op === '^') {
-    const e = largest(args[1] as number | string, ranges);
-    const bits = e.toString(2);
-    const ones = bits.replaceAll('0', '').length;
-    const steps = e === 0 ? 0 : bits.length + ones - 1;
+    const steps = Math.max(
+      ...wholes(args[1] as number | string, ranges).map(powerSteps)
+    );
     return stepCost(args[0] as Tree, ranges) + COST['*'] * steps;
   }
   const inner = args.reduce((sum: number, t) => sum + stepCost(t, ranges), 0);
