@@ -3041,6 +3041,8 @@
   "assignment_title_required": "请填写标题",
   "assignment_due_required": "请选择截止日期",
   "assignment_save_failed": "无法保存作业",
+  "assignment_maker_storage_full_title": "制作者的存储空间已满",
+  "assignment_maker_storage_full_body": "学生提交的作业计入制作者的存储空间，制作者释放空间或升级后即可发布。",
   "assignment_load_failed": "无法加载作业",
   "assignment_start_failed": "无法开始作业",
   "assignment_show_closed": "显示已截止",

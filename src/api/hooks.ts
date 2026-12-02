@@ -3743,6 +3743,8 @@ export function useDeleteAssignment(workspaceId: string) {
 export function usePublishAssignment(workspaceId: string, id: string) {
   const qc = useQueryClient();
   return useMutation({
+    // Publish says its own error (PublishButton).
+    meta: { errorToast: false },
     mutationFn: () => api.post<Assignment>(`/assignments/${id}/publish`, {}),
     onSuccess: () => refreshAssignment(qc, workspaceId, id),
   });

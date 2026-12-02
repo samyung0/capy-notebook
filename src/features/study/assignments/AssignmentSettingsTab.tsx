@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { isApiError } from '@/api/client';
+import { isApiError, isStorageQuotaError } from '@/api/client';
 import {
   useDeleteAssignment,
   usePublishAssignment,
@@ -20,9 +20,11 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
 import { userToast } from '@/components/ui/userToast';
+import { useStorageBlock } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
+import { trackQuotaBlocked } from '@/lib/analytics';
 import { cn } from '@/lib/cn';
-import { errorCopy } from '@/lib/errors';
+import { deferStorageRefusal, errorCopy } from '@/lib/errors';
 import {
   AnswersSelect,
   type AssignmentFormValues,
@@ -49,25 +51,41 @@ import { NoAnswersWarning } from './NoAnswersWarning';
 type Asking = 'republish' | 'close' | 'delete';
 
 /** Publish, dark, for a draft: a task's on its Settings, a graded quiz's in
- * its header. */
+ * its header. Its maker pays for its submitted work, whoever publishes it
+ * (Epo 2026-12-01): the maker's own full storage shows its toast instead, and
+ * another maker's comes back from the server as a refusal naming the maker. */
 export function PublishButton({ assignment }: { assignment: Assignment }) {
   const { mutate: publish, isPending } = usePublishAssignment(
     assignment.workspaceId,
     assignment.id
   );
+  const blocked = useStorageBlock();
   return (
     <Button
       className="shrink-0"
       disabled={isPending}
-      onClick={() =>
+      onClick={() => {
+        if (assignment.manage?.billedToMe && blocked()) return;
         publish(undefined, {
-          onError: (error) =>
+          onError: (error) => {
+            trackQuotaBlocked(error, 'publish');
+            if (deferStorageRefusal(error)) return;
+            // Not the viewer's own storage: the maker's.
+            if (isStorageQuotaError(error)) {
+              userToast({
+                description: m.assignment_maker_storage_full_body(),
+                title: m.assignment_maker_storage_full_title(),
+                variant: 'error',
+              });
+              return;
+            }
             userToast({
               title: errorCopy(error, m.assignment_save_failed()),
               variant: 'error',
-            }),
-        })
-      }
+            });
+          },
+        });
+      }}
     >
       {m.assignment_publish()}
     </Button>
@@ -88,7 +106,8 @@ export function AssignmentSettingsTab({
   className?: string;
 }) {
   const navigate = useNavigate();
-  const { workspaceId, id, draft, closedAt, manage } = assignment;
+  const { workspaceId, id, draft, closedAt, closedForGood, manage } =
+    assignment;
   const quizId = manage?.quizId;
   const [asking, setAsking] = useState<Asking | null>(null);
   const { mutate: republish, isPending: republishing } = useRepublishAssignment(
@@ -134,7 +153,8 @@ export function AssignmentSettingsTab({
               {m.assignment_republish()}
             </Button>
           )}
-          {!draft && !closedItself(assignment) && (
+          {/* None past its hard close, 30 days after its bill (Epo 2026-12-01). */}
+          {!draft && !closedItself(assignment) && !closedForGood && (
             <Button
               disabled={closing}
               iconLeft="lock"

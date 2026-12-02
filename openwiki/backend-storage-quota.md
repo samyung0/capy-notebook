@@ -112,7 +112,8 @@ leaves or is removed keeps paying for what it added; the items stay in the
 workspace, and the Files page (its one list of files, blocks and embeds, and
 the trash), which lists what the caller pays for (adding up to its storage
 meter, Sam 2026-10-19) and hand-in files it never handed in before the close
-(charged to no one, deletable), still lists them. Handed-in work is on its
+(free and deletable, removed a day after the close, Epo 2026-12-01), still
+lists them. Handed-in work is on its
 assignment's page only (Epo 2026-11-25). One the payer can no longer open is marked `lostAccess`
 (`lostAccessSQL`: not the owner and no reach as member, public share or
 redeemed link, or the owner's account is no longer live) and shows only its
@@ -291,12 +292,15 @@ is kept with the attempt under any marking, like a paper's files (Epo
 2026-12-02, "sure keep then i guess"), a practice check's only while its part
 waits on the AI. The person attempting
 pays for a practice drawing (Epo 2026-11-06), through the
-`drawings_storage_after` deltas. An assignment's drawing is charged to no one
-(Epo 2026-11-25, "Yes, make them free", migration `0197_free_submissions.sql`):
-it is kept as handed in for good, like a submission's files, so its member
-could never free its bytes. `drawings.assignment`, set from the attempt's kind
-at insert, makes `account_drawing_storage` skip it through every cascade, and
-the recount and Billing's breakdown leave it out. The board and image are counted blob
+`drawings_storage_after` deltas. An assignment's drawing is kept as handed in
+for good, like a submission's files, so its member could never free its bytes
+and never pays for it (Epo 2026-11-25, migration `0197_free_submissions.sql`).
+It is free until its attempt is submitted and the assignment billed, then on
+the maker's storage ([Submissions billed at the close](#submissions-billed-at-the-close),
+Epo 2026-12-01, superseding 2026-11-25's "charged to no one").
+`drawings.assignment`, set from the attempt's kind at insert, makes
+`account_drawing_storage` charge it to its `billed_to` (null until billed)
+through every cascade, a practice one to its `user_id`. The board and image are counted blob
 references, so a replaced board, a dropped image and every cascade queue their
 objects for the reaper.
 
@@ -306,21 +310,22 @@ objects for the reaper.
   blocks an assignment (Epo 2026-11-08, superseding Q693's refusal): both use
   `admitAccountTx`, the account half of `gateStorageTx` with no quota check
   that admits a frozen account too (O4), so a member at the limit saves the
-  drawing, charged to no one.
-  Submissions are charged to no one (Epo 2026-11-25, migration
+  drawing, which is free to them.
+  Submissions never charge their member (Epo 2026-11-25, migration
   `0197_free_submissions.sql`): a paper's files (an assignment answered on
   paper, `files.attempt_id`) and a hand-in's files
   (`files.hand_in_assignment_id`, an unmarked assignment that takes files) are
   kept as handed in for good, so their member could never free those bytes.
-  `account_file_storage` charges only rows with `submission_position IS NULL`,
-  the recount skips submissions, and their upload sessions reserve nothing, so
-  storage never refuses one. Every plan has the same bounds
+  `account_file_storage` charges a row with `submission_position IS NULL` to
+  its uploader and a submission only to its `billed_to` once billed (migration
+  `0202_assignment_bill.sql`, below), and their upload sessions reserve
+  nothing, so storage never refuses one. Every plan has the same bounds
   (`fieldlimits.SubmissionFiles`, `SubmissionFileBytes`, `SubmissionBytes`: 10
   files, 10 MB each, 30 MB in all per paper or hand-in, `submissionRoom`),
   checked at the ticket and the upload session; the client checks them again
   after compressing images (`useAddSubmissionFiles`). Hand-in files and the
   papers of a graded quiz from a file are stored with no parse or credits.
-  Billing's breakdown leaves submissions out too. Staff's marks on a
+  Billing's breakdown counts billed submissions on the maker's Files. Staff's marks on a
   submission's file are rows in `pdf_annotations` and cost no storage; the
   PDF copy a Word submission is marked on (`files.marked_copy_path`, migration
   `0199_submission_marked_copies.sql`, mock B6H1Z7o4byVFBVyCRSUK3B C1) is a
@@ -381,6 +386,66 @@ objects for the reaper.
   2026-11-26). Only practice drawings may be deleted; an assignment's stays as
   handed in (Epo 2026-11-25), free, until its assignment goes. The tab's size
   counts the practice drawings alone.
+
+
+### Submissions billed at the close
+
+What members submit to a class's Assignment or graded quiz goes as a whole onto
+its maker's storage once the assignment is billed, at its due date or at a hand
+close if earlier (Epo 2026-12-01, migration `0202_assignment_bill.sql`).
+Submitted means a paper's files and an attempt's canvas answers once the
+attempt is submitted, and a hand-in's files once its member handed in
+(`assignment_done`). Typed answers, staff's marked copies and work not yet
+submitted stay free. Moodle and Canvas charge a course's files to the course
+rather than to students; the bill gives the class's work the same payer, its
+maker.
+
+- **Payer.** `assignments.bill_to` is the maker from insert (`created_by`;
+  a draft's maker, whoever publishes it, Epo 2026-12-01), the class owner once the maker leaves or is
+  removed (`RemoveWorkspaceMemberWithResult`), and nobody once that account is
+  purged (`PurgeUser` clears it; the tombstone row stays, so the foreign keys'
+  `ON DELETE SET NULL` never fires). Assignments made before 0202 have none
+  and bill nobody (no backfill).
+- **When.** `assignments.billed_at` is when the bill landed, stamped once, by
+  `SetAssignmentClosed` on a hand close (`COALESCE(billed_at, closed_at)`) or
+  by `SweepAssignmentBills` (the assignment worker's minute sweep) as it sees
+  the due date pass (so a due date set in the past bills at that sweep, not
+  back then), and never cleared: Reopen or a later due date keeps the bill, and work submitted
+  after it is billed as it comes. An Assignment with no due date bills only at
+  a hand close; revisit this if makers keep such ones open to dodge the bill
+  (Epo 2026-12-01).
+- **Rows.** Each billed `files` and `drawings` row names its payer in
+  `billed_to` (checked to be a submission, `files_billed_submission`, or an
+  assignment drawing, `drawings_billed_assignment`), so every cascade gives
+  back exactly what it charged. Three triggers set it: `assignments_bill_after`
+  (the bill lands or moves, and every submitted row takes it),
+  `attempts_bill_after` (an attempt submitted after the bill) and
+  `assignment_done_bill_after` (a hand-in after the bill). The last two read
+  the assignment `FOR SHARE`, waiting out a bill in flight; the writers
+  (`lockAttemptWorkspaceTx`, `lockHandInTx`) take that share lock before the
+  attempt, as staff hold the assignment before its attempts. Billed bytes move
+  through `append_user_storage_delta`, which 0202 made wait on nothing: it
+  calls `ensure_user_storage_row` only when the counter row is missing, since
+  that `INSERT … ON CONFLICT` waits on any open update of the row, and a purge
+  or reconcile holding the maker's counter while it reaches the assignment
+  would deadlock with a member's late submit
+  (`TestLateSubmitWaitsOnNoMakersCounter`).
+- **Members are never blocked.** The bill lands whatever the maker's storage
+  reads, and late or reopened work is accepted and billed past the limit. The
+  maker's storage then refuses the maker's own writes as any full account's
+  does.
+- **Recount and breakdown.** `storageRecountSQL` adds the files and drawings
+  billed to the user (and locks them in the reconcile); `storageBreakdown`
+  counts billed files under Files and billed drawings under Canvas.
+- **Making new ones.** A maker whose storage is full (used ≥ limit,
+  `storageFullErr`) makes no Assignment or graded quiz (`checkNewAssignmentTx`),
+  and their draft publishes for nobody (`PublishAssignment` checks the draft's
+  `bill_to`, not the publisher): 403 `storage_quota_exceeded`, with the
+  numbers only when the maker publishes. The client shows the storage toast
+  before sending for the viewer's own drafts (`useStorageBlock`,
+  `manage.billedToMe`, [study-progress.md](study-progress.md)); another
+  maker's refusal reads "Its maker's storage is full". Edit, Close, Reopen and
+  Delete still work.
 
 ### Canvases
 

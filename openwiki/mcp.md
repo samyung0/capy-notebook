@@ -163,7 +163,7 @@ deletion-pending account gets 403 with the app's lock code.
 
 ## Connections
 
-`mcp_connections` (migration 0202) holds one row per app a user let act as
+`mcp_connections` (migration 0203) holds one row per app a user let act as
 them: user, OAuth client id, the client's name and logo (empty until read from
 its metadata, a later phase), registration (`cimd` when the client id is an
 https URL, else `dcr`), the scopes of its latest call, `created_at`,
@@ -471,7 +471,7 @@ marks on a paper) are offered by no tool. Staff are never held.
   off until something changed). A member sees the marks once grades
   show (release_grades, or the assignment's `show_grades`).
 - **Activity.** Reads log the workspace (a listing) or the assignment
-  (`item_kind` `assignment`, migration 0204; an attempt read names its
+  (`item_kind` `assignment`, migration 0205; an attempt read names its
   assignment, and so does a submission file's download or pages, with the
   pages shown); `get_study`'s member answer and `list_attempts`' attempt
   result name the material; a list across classes logs each class it
@@ -810,7 +810,7 @@ class, the call is refused with HTTP 503 `rate_limit_unavailable` and
 
 ## Activity
 
-`mcp_activity` (migration 0203, D18, D21) records what outside agents did,
+`mcp_activity` (migration 0204, D18, D21) records what outside agents did,
 reads and writes in one table, for reference: nothing acts on it (Epo
 2026-12-02). A call's rows are written once it finished and off the response
 path (`tools.record`: a detached context with a 10 s bound, the insert's

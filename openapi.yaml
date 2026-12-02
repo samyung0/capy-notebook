@@ -419,6 +419,8 @@ components:
         closedAt:
           format: date-time
           type: string
+        closedForGood:
+          type: boolean
         draft:
           type: boolean
         dueAt:
@@ -483,6 +485,7 @@ components:
         - postedAt
         - postedBy
         - closed
+        - closedForGood
         - draft
         - noLate
         - latePenaltyPct
@@ -913,6 +916,8 @@ components:
         average:
           format: double
           type: number
+        billedToMe:
+          type: boolean
         done:
           format: int64
           type: integer
@@ -962,6 +967,7 @@ components:
         toRelease:
           type: boolean
       required:
+        - billedToMe
         - assignAll
         - assignees
         - marking

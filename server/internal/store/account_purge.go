@@ -333,8 +333,10 @@ func (s *Store) PurgeUser(ctx context.Context, userID string) error {
 		`UPDATE editor_assets SET created_by=NULL WHERE created_by=$1`,
 		`UPDATE item_bank_questions SET created_by=NULL WHERE created_by=$1`,
 		`UPDATE assignments SET created_by=NULL WHERE created_by=$1`,
-		// The class keeps the paper and its members' work, charged to nobody.
+		// The class keeps the paper and its members' work, charged to nobody
+		// (the bill's trigger takes its billed rows off this account).
 		`UPDATE assignments SET frozen_by=NULL, frozen_bytes=0 WHERE frozen_by=$1`,
+		`UPDATE assignments SET bill_to=NULL WHERE bill_to=$1`,
 		`UPDATE materials SET created_by=NULL WHERE created_by=$1`,
 		`UPDATE materials SET updated_by=NULL WHERE updated_by=$1`,
 		`UPDATE material_discussions SET created_by=NULL WHERE created_by=$1`,

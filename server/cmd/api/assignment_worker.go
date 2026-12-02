@@ -12,7 +12,10 @@ import (
 
 // A closed tab cannot submit, so the server does it: attempts past their time
 // submit what they saved, a paper so submitted starts its read
-// (store.OnPaperHandedIn), and a closed assignment's answers are rated.
+// (store.OnPaperHandedIn), and a closed assignment's answers are rated. It
+// also bills submitted work at the due date, closes assignments for good 30
+// days after their bill and removes unsubmitted hand-in files a day after the
+// close (store.SweepAssignmentBills, Epo 2026-12-01).
 const (
 	assignmentSweepBatch    = 200
 	assignmentSweepInterval = time.Minute
@@ -20,6 +23,13 @@ const (
 
 func runAssignmentSweep(ctx context.Context, st *store.Store, rdb *redis.Client) {
 	sweep := func() {
+		billed, closed, removed, err := st.SweepAssignmentBills(ctx, assignmentSweepBatch, time.Now())
+		if err != nil && ctx.Err() == nil {
+			log.Printf("sweep assignment bills: %v", err)
+		}
+		if billed > 0 || closed > 0 || removed > 0 {
+			log.Printf("assignments: billed %d, closed %d for good, removed %d unsubmitted file(s)", billed, closed, removed)
+		}
 		finished, released, err := st.SweepAssignments(ctx, assignmentSweepBatch, time.Now())
 		if err != nil && ctx.Err() == nil {
 			log.Printf("sweep assignments: %v", err)
