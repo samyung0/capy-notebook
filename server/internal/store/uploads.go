@@ -301,7 +301,7 @@ type ClientUploadReused struct {
 // pending returns its session, one completed within ClientUploadReuse whose
 // file is live and still in that workspace and topic returns the file, and
 // either moves to batchID, the submission the user added the file to again;
-// the batch it leaves counts it as failed, as its row showed. Anything else
+// the batch it leaves counts it as removed. Anything else
 // frees the id and returns nothing, so a new upload starts. An id naming
 // another destination is ErrUploadClientConflict.
 func (s *Store) ReuseClientUpload(ctx context.Context, uploaderID, clientID string, dest UploadDestination, batchID string) (ClientUploadReused, error) {
@@ -406,7 +406,7 @@ func liveUploadedFileTx(ctx context.Context, tx pgx.Tx, fileID string, dest Uplo
 
 // moveFileBatchTx counts a reused file in batch: a settled file's outcome
 // at once, else the file settles batch when it is ready or failed, and the
-// batch it leaves counts it as failed.
+// batch it leaves counts it as removed.
 func moveFileBatchTx(ctx context.Context, tx pgx.Tx, file File, fileBatch, batch string) error {
 	if fileBatch == batch {
 		return nil
@@ -429,12 +429,14 @@ func moveFileBatchTx(ctx context.Context, tx pgx.Tx, file File, fileBatch, batch
 }
 
 // settleMovedBatchFileTx counts a file that moved to a later submission as
-// failed in the one it left.
+// removed from the one it left, never failed: that submission's row may still
+// be uploading it (the same file dropped twice at once), and the file lands
+// in the later one.
 func settleMovedBatchFileTx(ctx context.Context, tx pgx.Tx, batch string) error {
 	if batch == "" {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `SELECT source_batch_settle($1, 0, 1)`, batch)
+	_, err := tx.Exec(ctx, `SELECT source_batch_settle($1, 0, 0, 1)`, batch)
 	return err
 }
 
@@ -802,10 +804,13 @@ func (s *Store) expireUpload(ctx context.Context, id string, removed bool, claim
 	if err != nil {
 		return err
 	}
-	if mine, err := claimHeldTx(ctx, tx, id, claim); err != nil || !mine {
+	// Lock order: the payer's storage row, then the upload row, as
+	// FinalizeUploadSession takes them, so a release (cancel, sweep, failed
+	// complete) and a finalize of one upload never lock in opposite order.
+	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {
 		return err
 	}
-	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {
+	if mine, err := claimHeldTx(ctx, tx, id, claim); err != nil || !mine {
 		return err
 	}
 	// The expiry trigger counts a session with a batch as failed.

@@ -504,13 +504,16 @@ func TestReaddedFileElsewhereStartsAnew(t *testing.T) {
 	}
 }
 
-// Creates of one file sent together all get its one upload: one that loses
-// the race for the client id is answered as a reuse, never a conflict.
+// Creates of one file sent together (dropped twice at once) all get its one
+// upload: one that loses the race for the client id is answered as a reuse,
+// never a conflict, and a submission the upload moved out of counts it as
+// removed, never failed, since its row still finishes.
 func TestConcurrentCreatesOfOneFileShareItsUpload(t *testing.T) {
 	bucket := blob.NewServedMemory()
 	th := openUploadHarness(t, bucket, nil, ratelimit.Config{})
 	ws := uploadWorkspace(t, th)
 	recs := make([]*httptest.ResponseRecorder, 4)
+	batches := make([]string, len(recs))
 	var wg sync.WaitGroup
 	for i := range recs {
 		wg.Add(1)
@@ -518,10 +521,17 @@ func TestConcurrentCreatesOfOneFileShareItsUpload(t *testing.T) {
 			defer wg.Done()
 			m := sourceMeta("notes.pdf", "application/pdf", 8)
 			m["clientUploadId"] = "c_race_notes_pdf_8_1733097600000"
+			m["batchId"] = fmt.Sprintf("sb_race_%d_%d", i, time.Now().UnixNano())
+			batches[i] = m["batchId"].(string)
 			recs[i] = sendJSON(t, th.h, http.MethodPost, sourceUploads(ws), "u_owner", m)
 		}()
 	}
 	wg.Wait()
+	for _, batch := range batches {
+		if _, failed := batchCounts(t, th, batch); failed != 0 {
+			t.Fatalf("batch %s counted the shared upload as failed", batch)
+		}
+	}
 	uploads := map[string]bool{}
 	for _, rec := range recs {
 		expectStatus(t, rec, http.StatusCreated, "a create of the same file")

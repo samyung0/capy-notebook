@@ -332,10 +332,12 @@ func (s *Store) expireEditorAssetUpload(ctx context.Context, uploadID, claim str
 	if err != nil {
 		return err
 	}
-	if mine, err := claimHeldTx(ctx, tx, uploadID, claim); err != nil || !mine {
+	// Lock order: the payer's storage row, then the upload row, as
+	// FinalizeEditorAssetUpload takes them.
+	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {
 		return err
 	}
-	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {
+	if mine, err := claimHeldTx(ctx, tx, uploadID, claim); err != nil || !mine {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM editor_assets
