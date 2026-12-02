@@ -1,16 +1,20 @@
-//! Honest edit capacity per room kind: which large edits a room admits today
-//! (`ydoc::inspect`, every note, item and source room) and which the
-//! canvas board's budget (`ydoc::inspect_bounded`: splits, walks and
-//! unnamed deletions off `ydoc::MAX_WORK`, yrs's steps at 3 each) would
-//! refuse, at growing sizes. Each line: the case, the update's bytes, then
-//! each inspection's verdict and wall time.
+//! Honest edit capacity per room kind, and what a step of the work count
+//! costs. Each line: the case and the update's bytes; then what the rooms
+//! did before the cap (`ydoc::inspect_within` with no cap: yrs's own steps
+//! at `ydoc::MAX_WORK`, splits uncounted), with its wall time, the room's
+//! apply on a copy when it took the update, the steps counted and the
+//! nanoseconds a step of both; then the canvas board's budget
+//! (`ydoc::inspect_bounded`) and the cap of every other room
+//! (`ydoc::inspect`, `ydoc::ROOM_WORK`), each with its wall time.
 use std::time::Instant;
+
+use yrs::updates::decoder::Decode;
 
 use notes::{plate, slate_yjs};
 use serde_json::Value;
-use yrs::{Doc, Map, Out, ReadTxn, Text, Transact};
+use yrs::{Array, Doc, Map, Out, ReadTxn, Text, Transact};
 
-use crate::{add_cards, load, note_room, paragraph, set_value, since, text_room, whole};
+use crate::{add_cards, doc, load, note_room, paragraph, set_value, since, text_room, whole};
 
 fn verdict(result: Result<ydoc::Inspection, ydoc::UpdateError>) -> String {
     match result {
@@ -21,22 +25,52 @@ fn verdict(result: Result<ydoc::Inspection, ydoc::UpdateError>) -> String {
     }
 }
 
-/// Both inspections of what `edit` writes on a copy of `room`.
+fn millis(started: Instant) -> f64 {
+    started.elapsed().as_secs_f64() * 1e3
+}
+
+/// Every inspection of what `edit` writes on a copy of `room`.
 pub fn case(room_kind: &str, name: &str, room: &Doc, edit: impl FnOnce(&Doc)) {
     let writer = load(&whole(room), 2);
     edit(&writer);
-    let bytes = since(room, &writer);
-    let update = ydoc::decode(&bytes).unwrap();
+    measure(room_kind, name, room, &since(room, &writer));
+}
+
+/// Every inspection of `bytes` against `room`.
+fn measure(room_kind: &str, name: &str, room: &Doc, bytes: &[u8]) {
+    let update = ydoc::decode(bytes).unwrap();
     let incoming = ydoc::Incoming::new(&update);
     let txn = room.transact();
     let started = Instant::now();
-    let today = verdict(ydoc::inspect(&txn, &incoming));
-    let today_ms = started.elapsed().as_secs_f64() * 1e3;
+    let before = ydoc::inspect_within(&txn, &incoming, u64::MAX);
+    let before_ms = millis(started);
+    let steps = before.as_ref().ok().map(|inspection| inspection.work);
+    let before = verdict(before);
+    let apply_ms = match steps {
+        Some(_) => {
+            let copy = load(&whole(room), 3);
+            let update = yrs::Update::decode_v1(bytes).unwrap();
+            let started = Instant::now();
+            copy.transact_mut().apply_update(update).unwrap();
+            millis(started)
+        }
+        None => 0.0,
+    };
+    let cost = match steps {
+        Some(steps) if steps > 0 => format!(
+            "{steps:>10} steps {:>6.1} ns/step",
+            (before_ms + apply_ms) * 1e6 / steps as f64
+        ),
+        _ => format!("{:>10} steps {:>14}", "-", ""),
+    };
     let started = Instant::now();
-    let bounded = verdict(ydoc::inspect_bounded(&txn, &incoming));
-    let bounded_ms = started.elapsed().as_secs_f64() * 1e3;
+    let board = verdict(ydoc::inspect_bounded(&txn, &incoming));
+    let board_ms = millis(started);
+    let started = Instant::now();
+    let capped = verdict(ydoc::inspect(&txn, &incoming));
+    let capped_ms = millis(started);
     println!(
-        "{room_kind:6} {name:58} {:>9} B  today {today} {today_ms:.0} ms  board budget {bounded} {bounded_ms:.0} ms",
+        "{room_kind:6} {name:58} {:>9} B | before {before} {before_ms:.0} + apply {apply_ms:.0} ms {cost} | board {board} {board_ms:.0} ms | cap {capped} {capped_ms:.0} ms",
         bytes.len()
     );
 }
@@ -246,8 +280,76 @@ fn depths() {
     println!("depth  flashcard set: deepest type {}", deepest(&set));
 }
 
+/// Shapes no capacity case writes, for what a step of the count costs:
+/// splits in text that is not ASCII, splits of a list's values, and yrs's
+/// own steps (concurrent typing at one spot, each struct scanning the
+/// others).
+fn shapes() {
+    let wide = doc(1);
+    wide.get_or_insert_text("content").insert(
+        &mut wide.transact_mut(),
+        0,
+        &"漢字かな".repeat(250_000),
+    );
+    for count in [100, 1_000] {
+        case(
+            "shape",
+            &format!("replace-all {count} places, CJK text of 1M units"),
+            &wide,
+            |w| {
+                let content = w.get_or_insert_text("content");
+                replace_all(&mut w.transact_mut(), &content, 0, count);
+            },
+        );
+    }
+    let values = doc(1);
+    values.get_or_insert_array("list").insert_range(
+        &mut values.transact_mut(),
+        0,
+        (0..400_000).map(|n| n as f64),
+    );
+    for count in [100, 1_000] {
+        case(
+            "shape",
+            &format!("replace {count} of a list of 400,000 numbers"),
+            &values,
+            |w| {
+                let list = w.get_or_insert_array("list");
+                let mut txn = w.transact_mut();
+                let step = 400_000 / count;
+                for k in (0..count).rev() {
+                    list.remove(&mut txn, k * step + step / 2);
+                    list.insert(&mut txn, k * step + step / 2, -1.0);
+                }
+            },
+        );
+    }
+    let spot = doc(1);
+    spot.get_or_insert_text("content")
+        .insert(&mut spot.transact_mut(), 0, "ab");
+    let base = whole(&spot);
+    for writers in [500u64, 1_000, 1_400] {
+        let updates: Vec<Vec<u8>> = (0..writers)
+            .map(|writer| {
+                let peer = load(&base, 10 + writer);
+                peer.get_or_insert_text("content")
+                    .insert(&mut peer.transact_mut(), 1, "x");
+                since(&spot, &peer)
+            })
+            .collect();
+        let merged = yrs::merge_updates_v1(updates).unwrap();
+        measure(
+            "shape",
+            &format!("{writers} writers typing at one spot"),
+            &spot,
+            &merged,
+        );
+    }
+}
+
 pub fn run() {
     depths();
+    shapes();
     notes_capacity();
     items_capacity();
     text_capacity();

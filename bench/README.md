@@ -234,9 +234,11 @@ item room's `applies_inline` and `Validator::admit`, a source room's
 `applies_inline` and `ydoc::inspect`, typing to near-cap pastes. `run.sh
 capacity` builds the Office engine too and prints which large honest edits
 (replace-all, big pastes and deletions in notes, sets, text files and real
-DOCX, XLSX and PPTX files) each room admits today and which the canvas
-board's work budget (`ydoc::inspect_bounded`) would refuse, and the deepest
-type each kind of document holds.
+DOCX, XLSX and PPTX files) each room admits without a work cap, under the
+canvas board's budget (`ydoc::inspect_bounded`) and under the other rooms'
+cap (`ydoc::inspect`, `ydoc::ROOM_WORK`), with the nanoseconds a step of the
+work count costs the trial and the apply (the cap's calibration), and the
+deepest type each kind of document holds.
 `collaboration/scripts/room-load-replay/` (`run.sh`, release, yrs alone)
 times a room's load as `ydoc::Stored::replay` runs it: a base of 20,000 or
 100,000 deleted runs, then 1,000 rows typing or deleting the base's units,

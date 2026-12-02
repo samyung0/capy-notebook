@@ -657,7 +657,7 @@ fn held_deletions_up_to_the_message_cap_stay_within_the_budget() {
     let spent = steps::take().of(steps::Walk::Deletions);
     assert!(inspected.is_ok(), "{inspected:?}");
     // The check spends the whole budget before it gives up, and no more.
-    assert!(spent > MAX_WORK, "{spent} steps");
+    assert!(spent >= MAX_WORK, "{spent} steps");
     assert!(spent <= MAX_WORK + 64, "{spent} steps");
 }
 
@@ -1174,7 +1174,7 @@ fn one_text(unit: &str, units: usize) -> Doc {
 fn placing_of(room: &Doc, bytes: &[u8]) -> Result<Placing, UpdateError> {
     let update = decode(bytes).unwrap();
     let txn = room.transact();
-    placing(&txn, &txn.state_vector(), &Incoming::new(&update))
+    placing(&txn, &txn.state_vector(), &Incoming::new(&update), MAX_WORK)
 }
 
 /// `count` one-character items of client 2, each typed inside client 1's
@@ -1242,17 +1242,49 @@ fn splitting_one_text_over_and_over_is_refused_where_splits_count() {
     }
 }
 
-/// Every other room inspects as before the count existed ([inspect]; whether
-/// they should count is undecided): 5,000 scattered deletions out of one
-/// text of 100,000 characters, whose splits alone are past [MAX_WORK], are
-/// tried on a copy and taken, as yrs counts few steps for them.
+/// A replace-all of `places` spots in client 1's text, `gap` units apart:
+/// each spot's three characters deleted and one typed in their place (by
+/// client 2), in the text's order.
+fn replacing_all(places: u32, gap: u32) -> Vec<u8> {
+    let spots: Vec<(u32, u32)> = (0..places).map(|k| (k * gap + 1, 3)).collect();
+    yrs::merge_updates_v1([typed_inside(places, gap), deleting(1, &spots)]).unwrap()
+}
+
+/// Security regression (admission audit 2026-12-01, "Cap at 2 s", Epo
+/// 2026-12-02): a replace-all of 20,000 places in a text of 4,000,000
+/// characters held a note or source room for about 35 s, as yrs counts a
+/// split as one step. A room other than the board counts its splits too and
+/// refuses an update past [ROOM_WORK] while counting them, before any copy
+/// of the room applies it. Fails if it is tried or taken.
 #[test]
-fn an_inspection_that_counts_no_splits_takes_what_it_took() {
-    let room = one_text("x", 100_000);
-    let bytes = deleting(1, &(0..5_000).map(|k| (20 * k + 1, 1)).collect::<Vec<_>>());
+fn a_long_text_replace_all_past_the_room_cap_is_refused_before_its_trial() {
+    let room = one_text("x", 4_000_000);
+    let bytes = replacing_all(20_000, 200);
+    let update = decode(&bytes).unwrap();
+    let txn = room.transact();
+    let incoming = Incoming::new(&update);
+    assert!(matches!(
+        placing(&txn, &txn.state_vector(), &incoming, ROOM_WORK),
+        Err(UpdateError::Costly)
+    ));
+    assert!(matches!(inspect(&txn, &incoming), Err(UpdateError::Costly)));
+}
+
+/// An honest replace-all whose splits pass the board's [MAX_WORK] but not
+/// [ROOM_WORK] (1,000 places in a text of 1,000,000 characters) is tried on
+/// a copy and taken by every other room, its work counted; the board
+/// refuses it.
+#[test]
+fn a_large_replace_all_under_the_room_cap_is_taken() {
+    let room = one_text("x", 1_000_000);
+    let bytes = replacing_all(1_000, 1_000);
     assert!(matches!(counting(&room, &bytes), Err(UpdateError::Costly)));
     let inspection = inspect_update(&room.transact(), &decode(&bytes).unwrap()).unwrap();
     assert!(!inspection.unheld && inspection.trial.is_some());
+    assert!(inspection.work > MAX_WORK && inspection.work <= ROOM_WORK);
+    let tried = inspection.trial.unwrap();
+    let text = tried.get_or_insert_text("t");
+    assert_eq!(text.len(&tried.transact()), 1_000_000 - 2 * 1_000);
 }
 
 /// What a split costs: the units of the piece it copies, six times over for
@@ -1292,18 +1324,168 @@ fn a_split_costs_the_piece_it_copies_and_walks() {
     // Deleted already, and a whole item: no cut.
     let text = ascii.get_or_insert_text("t");
     text.remove_range(&mut ascii.transact_mut(), 0, 96_000);
-    let held = placing_of(&ascii, &half).unwrap();
-    assert_eq!((held.splits, held.deletions), (0, 0));
-    let whole = placing_of(&one_text("x", 96_000), &deleting(1, &[(0, 96_000)])).unwrap();
-    assert_eq!((whole.splits, whole.deletions), (0, 1));
+    assert_eq!(splits(&ascii, &half), 0);
+    assert_eq!(
+        splits(&one_text("x", 96_000), &deleting(1, &[(0, 96_000)])),
+        0
+    );
 }
 
-/// A keystroke in the middle of a long text splits it once. Where splits
-/// count ([inspect_bounded]) it is tried on a copy once it costs more than a
-/// small edit's share ([SMALL_SPLITS]); where they do not it stays a small
-/// edit, applied inline.
+/// A small edit takes no trial, and its work is what it was counted: a
+/// keystroke in the middle of 96,000 characters walks to its cut and copies
+/// the text once.
 #[test]
-fn a_costly_split_is_not_a_small_edit_where_splits_count() {
+fn a_small_edits_work_is_its_split() {
+    let room = one_text("x", 96_000);
+    let writer = doc(2);
+    sync(&room, &writer);
+    let text = writer.get_or_insert_text("t");
+    let bytes = delta(&writer, |txn| text.insert(txn, 48_000, "k"));
+    let inspection = inspect_update(&room.transact(), &decode(&bytes).unwrap()).unwrap();
+    assert!(inspection.trial.is_none());
+    assert_eq!(inspection.work, 48_000 / 16 + 96_000 / 192);
+}
+
+/// Review of the 2 s cap (2026-12-02): [applies_inline] read touching delete
+/// ranges merged while every room's small-edit rule read them as written,
+/// so 17 touching one-unit deletions applied inline on an async worker and
+/// still took a trial, a copy of the whole room. Both read the ranges as
+/// written, the ranges yrs applies: an edit applied inline takes no trial,
+/// and one that takes a trial is not inline. Fails if they disagree.
+#[test]
+fn an_edit_applied_inline_takes_no_trial() {
+    let room = one_text("x", 100_000);
+    let touching = |count: u32| deleting(1, &(0..count).map(|k| (1 + k, 1)).collect::<Vec<_>>());
+    for (bytes, inline) in [
+        (touching(16), true),
+        (touching(17), false),
+        (deleting(1, &[(1, 17)]), true),
+    ] {
+        let update = decode(&bytes).unwrap();
+        let txn = room.transact();
+        let incoming = Incoming::new(&update);
+        let tried = inspect(&txn, &incoming).unwrap().trial.is_some();
+        assert_eq!(
+            (applies_inline(&txn, &incoming, bytes.len()), tried),
+            (inline, !inline)
+        );
+    }
+}
+
+/// `count` one-character items of client 2 typed after client 1's first
+/// unit, each after the one before, as separate structs of one update.
+fn typed_run(count: u32) -> Vec<u8> {
+    use yrs::encoding::write::Write;
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.write_var(1u32);
+    bytes.write_var(count);
+    bytes.write_var(2u64);
+    bytes.write_var(0u32);
+    for k in 0..count {
+        bytes.write_u8(0x80 | 4);
+        match k {
+            0 => {
+                bytes.write_var(1u64);
+                bytes.write_var(0u32);
+            }
+            _ => {
+                bytes.write_var(2u64);
+                bytes.write_var(k - 1);
+            }
+        }
+        bytes.write_string("y");
+    }
+    bytes.write_var(0u32);
+    bytes
+}
+
+/// Security regression (review of the 2 s cap, 2026-12-02): yrs merged a
+/// run of new items at commit from its last one back, copying the run so
+/// far at every merge, and no count saw it: 160,000 one-character items of
+/// one 1.1 MB update counted 10,003 steps and held the trial 8.4 s and the
+/// apply 8.3 s in a release build. The fork merges the run left to right,
+/// so the update is admitted and applied in milliseconds (about 0.2 s in
+/// all in release). Fails if both take more than 5 s in a debug build,
+/// where the quadratic merge took minutes.
+#[test]
+fn a_long_run_of_new_items_is_admitted_and_applied_in_milliseconds() {
+    let room = one_text("x", 1);
+    let bytes = typed_run(160_000);
+    let started = std::time::Instant::now();
+    let inspection = inspect_update(&room.transact(), &decode(&bytes).unwrap()).unwrap();
+    assert!(inspection.trial.is_some());
+    apply(&room, decode(&bytes).unwrap()).unwrap();
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+    let text = room.get_or_insert_text("t");
+    assert_eq!(text.len(&room.transact()), 160_001);
+}
+
+/// `k` clients of `m` one-character items each, typed into one text of
+/// client 1 of `units` units, at rising places across clients: item `j` of
+/// client `i` at `(k * j + i + 1) * d`. `chained`: each item but the first
+/// client's has the previous client's item `j` as its right origin, so yrs
+/// integrates them in that rising order across clients; otherwise each
+/// item's right origin is the next unit, and yrs integrates client by
+/// client.
+fn interleaved(k: u64, m: u32, units: u32, chained: bool) -> Vec<u8> {
+    use yrs::encoding::write::Write;
+    let d = units / (k as u32 * m + 2);
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.write_var(k as u32);
+    for i in 0..k {
+        bytes.write_var(m);
+        bytes.write_var(10 + i);
+        bytes.write_var(0u32);
+        for j in 0..m {
+            let at = (k as u32 * j + i as u32 + 1) * d;
+            bytes.write_u8(0x80 | 0x40 | 4);
+            bytes.write_var(1u64);
+            bytes.write_var(at);
+            if chained && i > 0 {
+                bytes.write_var(10 + i - 1);
+                bytes.write_var(j);
+            } else {
+                bytes.write_var(1u64);
+                bytes.write_var(at + 1);
+            }
+            bytes.write_string("y");
+        }
+    }
+    bytes.write_var(0u32);
+    bytes
+}
+
+/// Security regression (review of the 2 s cap, 2026-12-02): cuts were
+/// priced client by client in hash order, but yrs integrates a struct that
+/// refers to another client's right after it, so 8 clients could interleave
+/// their cuts across one text in rising order, each copying the rest of
+/// the text, at an eighth of their price (2,251,034 steps for what took
+/// 386 ms in release, 171 ns a step). A struct's cut is priced against its
+/// own client's earlier cuts alone: the interleaved cuts cost no less than
+/// the same cuts typed by one client in rising order, which yrs makes in
+/// that order. Fails if they cost less.
+#[test]
+fn cuts_interleaved_across_clients_cost_no_less_than_in_rising_order() {
+    let room = one_text("x", 200_000);
+    let rising = placing_of(&room, &interleaved(1, 800, 200_000, false))
+        .unwrap()
+        .splits;
+    for k in [2u64, 4, 8] {
+        let m = 800 / k as u32;
+        let chained = placing_of(&room, &interleaved(k, m, 200_000, true))
+            .unwrap()
+            .splits;
+        assert!(chained >= rising, "{k} clients: {chained} < {rising}");
+    }
+}
+
+/// A keystroke in the middle of a long text splits it once. On a board
+/// ([inspect_bounded]) it is tried on a copy once it costs more than a small
+/// edit's share ([SMALL_SPLITS]); every other room counts the split toward
+/// [ROOM_WORK] only, so it stays a small edit, applied inline.
+#[test]
+fn a_costly_split_is_not_a_small_edit_on_a_board() {
     let keystroke = |units: usize| {
         let room = one_text("x", units);
         let writer = doc(2);
@@ -1314,10 +1496,10 @@ fn a_costly_split_is_not_a_small_edit_where_splits_count() {
         let txn = room.transact();
         let incoming = Incoming::new(&update);
         let tried = inspect_bounded(&txn, &incoming).unwrap().trial.is_some();
-        let uncounted = inspect(&txn, &incoming).unwrap().trial.is_some();
+        let elsewhere = inspect(&txn, &incoming).unwrap().trial.is_some();
         (
             tried,
-            (uncounted, applies_inline(&txn, &incoming, bytes.len())),
+            (elsewhere, applies_inline(&txn, &incoming, bytes.len())),
         )
     };
     assert_eq!(keystroke(100_000), (false, (false, true)));
@@ -1563,8 +1745,8 @@ fn a_bounded_inspection_tells_content_deleted_unnamed() {
         let taken = counting(&room, bytes).unwrap();
         assert!(taken.unnamed && taken.trial.is_some() && !taken.unheld);
         let incoming = decode(bytes).unwrap();
-        // Any other room reads no such thing.
-        assert!(!inspect_update(&room.transact(), &incoming).unwrap().unnamed);
+        // Every other room tells it too, and takes it as before.
+        assert!(inspect_update(&room.transact(), &incoming).unwrap().unnamed);
     }
     // The tab's own deletion, and its own overwrite, name everything.
     let peer = doc(4);
@@ -1619,7 +1801,7 @@ fn content_deleted_unnamed_counts_toward_a_bounded_rooms_work() {
     let (room, _, _) = listed(16_000);
     assert_eq!(placing_of(&room, &top).unwrap().cascade.unnamed, 16_001);
     assert!(matches!(counting(&room, &top), Err(UpdateError::Costly)));
-    // Any other room reads it as before.
+    // Any other room takes it within its own cap.
     assert!(inspect_update(&room.transact(), &decode(&top).unwrap()).is_ok());
 }
 

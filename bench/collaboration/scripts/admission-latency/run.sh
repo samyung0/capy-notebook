@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the admission bench in release. With no argument: one line per case,
 # the median of each check's wall time over its repeats. With `capacity`:
-# which large honest edits each room kind admits today and which the
-# canvas board's budget would refuse, Office files included. Run from the
+# which large honest edits each room kind admits without a work cap, under
+# the canvas board's budget and under `ydoc::ROOM_WORK`, and what a step of
+# the work count costs, Office files included. Run from the
 # repository root; CARGO_TARGET_DIR defaults to collaboration-rs/target.
 #
 #   bench/collaboration/scripts/admission-latency/run.sh [capacity]

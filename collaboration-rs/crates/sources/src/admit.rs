@@ -76,6 +76,11 @@ pub enum Refusal {
     StateBytes,
     /// `officeUpdateViolation`'s message (incident `save_refused/office_update`).
     OfficeUpdate(String),
+    /// Past the room's work cap (`ydoc::ROOM_WORK`, "Cap at 2 s", Epo
+    /// 2026-12-02), in any source room: refused as an Office update is
+    /// (incident `save_refused/costly_update`), so the writer's tab keeps its
+    /// edits in recovery instead of resending them.
+    Costly(String),
     /// Not a Yjs update: the connection closes, no incident (the TS threw from
     /// the decode).
     Malformed(String),
@@ -85,7 +90,9 @@ impl Refusal {
     pub fn message(&self) -> &str {
         match self {
             Refusal::StateBytes => "Source checkpoint exceeds byte limit",
-            Refusal::OfficeUpdate(message) | Refusal::Malformed(message) => message,
+            Refusal::OfficeUpdate(message)
+            | Refusal::Costly(message)
+            | Refusal::Malformed(message) => message,
         }
     }
 }
@@ -124,7 +131,8 @@ pub fn admit_update(
         return Admission::Refuse(Refusal::Malformed(error.to_string()));
     }
     // The inspection before the measure, which applies the update to a copy:
-    // nothing applies an update nested past `ydoc::MAX_DEPTH`.
+    // nothing applies an update nested past `ydoc::MAX_DEPTH` or past the
+    // room's work.
     let txn = doc.transact();
     let office = match format {
         SourceFormat::Docx => Some(Format::Docx),
@@ -132,23 +140,29 @@ pub fn admit_update(
         SourceFormat::Pptx => Some(Format::Pptx),
         SourceFormat::Text => None,
     };
-    let unheld = match office {
-        Some(format) => match office_update_violation(&txn, &decoded, format, image_cap) {
-            Err(message) => return Admission::Refuse(Refusal::OfficeUpdate(message)),
-            Ok(unheld) => unheld,
-        },
-        None => match ydoc::inspect_update(&txn, &decoded) {
-            Ok(inspection) => inspection.unheld,
-            Err(error) => return Admission::Refuse(Refusal::Malformed(error.to_string())),
-        },
+    let incoming = Incoming::new(&decoded);
+    let inspection = match ydoc::inspect(&txn, &incoming) {
+        Ok(inspection) => inspection,
+        Err(error @ ydoc::UpdateError::Costly) => {
+            return Admission::Refuse(Refusal::Costly(error.to_string()));
+        }
+        Err(error) if office.is_some() => {
+            return Admission::Refuse(Refusal::OfficeUpdate(error.to_string()));
+        }
+        Err(error) => return Admission::Refuse(Refusal::Malformed(error.to_string())),
     };
-    if unheld {
+    if let Some(format) = office
+        && let Err(message) = office_violation(&txn, &incoming, &inspection, format, image_cap)
+    {
+        return Admission::Refuse(Refusal::OfficeUpdate(message));
+    }
+    if inspection.unheld {
         return Admission::Unheld;
     }
     match fits_room(doc, update, estimate, crate::admission_cap(cap)) {
         Ok(true) => Admission::Accept,
         Ok(false) => Admission::Refuse(Refusal::StateBytes),
-        Err(error) => Admission::Refuse(Refusal::Malformed(error)),
+        Err(refusal) => Admission::Refuse(refusal),
     }
 }
 
@@ -156,8 +170,10 @@ pub fn admit_update(
 /// past it by one exact measure of the room plus the update (at most once
 /// per [MEASURE_EVERY] updates, or once the estimate grew [MEASURE_GROWTH]
 /// since the last), which also resets the estimate. The update's apply to
-/// the measured copy is limited to `ydoc::MAX_WORK` steps.
-fn fits_room(doc: &Doc, update: &[u8], estimate: &mut Estimate, cap: u64) -> Result<bool, String> {
+/// the measured copy is limited to `ydoc::MAX_WORK` steps, past which it is
+/// refused as costly, as the inspection refuses one past the room's work
+/// (unreachable after it: the inspection's trial counts the same steps).
+fn fits_room(doc: &Doc, update: &[u8], estimate: &mut Estimate, cap: u64) -> Result<bool, Refusal> {
     estimate.until_measure = estimate.until_measure.saturating_sub(1);
     if estimate.bytes + update.len() as u64 <= cap {
         return Ok(true);
@@ -171,25 +187,21 @@ fn fits_room(doc: &Doc, update: &[u8], estimate: &mut Estimate, cap: u64) -> Res
         .encode_state_as_update_v1(&StateVector::default());
     estimate.bytes = state.len() as u64;
     estimate.measured = estimate.bytes;
+    let malformed = |error: &dyn std::fmt::Display| Refusal::Malformed(error.to_string());
+    let costly = || Refusal::Costly(ydoc::UpdateError::Costly.to_string());
     let candidate = ydoc::scratch_doc();
-    let decoded = Update::decode_v1(&state).map_err(|error| error.to_string())?;
+    let decoded = Update::decode_v1(&state).map_err(|error| malformed(&error))?;
     candidate
         .transact_mut()
         .apply_update(decoded)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| malformed(&error))?;
     let mut txn = candidate.transact_mut();
     txn.limit_work(ydoc::MAX_WORK);
-    let decoded = Update::decode_v1(update).map_err(|error| error.to_string())?;
-    let costly = || {
-        format!(
-            "update would take yrs more than {} steps to place",
-            ydoc::MAX_WORK
-        )
-    };
+    let decoded = Update::decode_v1(update).map_err(|error| malformed(&error))?;
     match txn.apply_update(decoded) {
         Ok(()) => {}
         Err(yrs::error::UpdateError::WorkBudgetExceeded(_)) => return Err(costly()),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(malformed(&error)),
     }
     if txn.work() > ydoc::MAX_WORK {
         return Err(costly());
@@ -212,11 +224,22 @@ pub fn office_update_violation<T: ReadTxn>(
     image_cap: u64,
 ) -> Result<bool, String> {
     let incoming = Incoming::new(update);
-    let Inspection {
-        containers, unheld, ..
-    } = ydoc::inspect(txn, &incoming).map_err(|error| error.to_string())?;
+    let inspection = ydoc::inspect(txn, &incoming).map_err(|error| error.to_string())?;
+    office_violation(txn, &incoming, &inspection, format, image_cap)?;
+    Ok(inspection.unheld)
+}
+
+/// [office_update_violation]'s rules for an update already inspected.
+fn office_violation<T: ReadTxn>(
+    txn: &T,
+    incoming: &Incoming,
+    inspection: &Inspection,
+    format: Format,
+    image_cap: u64,
+) -> Result<(), String> {
+    let unheld = inspection.unheld;
     let roots = office_service::document_roots(format);
-    for found in &containers {
+    for found in &inspection.containers {
         if !roots.contains(&&*found.root) {
             return Err(format!(
                 "Office update writes outside the {} document roots ({})",
@@ -233,24 +256,24 @@ pub fn office_update_violation<T: ReadTxn>(
     }
     // An unheld update is dropped, and its references may not resolve yet.
     if format == Format::Pptx && !unheld {
-        notes_violation(txn, &incoming)?;
+        notes_violation(txn, incoming)?;
     }
     if matches!(format, Format::Docx | Format::Pptx) && !unheld {
-        crate::pictures::picture_violation(txn, &incoming, image_cap as usize)?;
+        crate::pictures::picture_violation(txn, incoming, image_cap as usize)?;
     }
-    let deletes = deletions(update);
+    let deletes = deletions(incoming.update());
     if format != Format::Pptx || deletes.is_empty() {
-        return Ok(unheld);
+        return Ok(());
     }
     let Some(meta) = BranchID::get_root(txn, PPTX_META) else {
-        return Ok(unheld);
+        return Ok(());
     };
     for (key, item) in meta.map_items() {
         if &**key != PPTX_WRITABLE_META_KEY && touched(item, &deletes) {
             return Err("Office update deletes pptx:meta beyond commentFlavor".into());
         }
     }
-    Ok(unheld)
+    Ok(())
 }
 
 /// Refuses a PPTX update that leaves a slide's speaker notes longer than
@@ -559,6 +582,43 @@ mod tests {
             "{admitted:?}"
         );
         assert_eq!(estimate.measured, cap);
+    }
+
+    /// "Cap at 2 s" (Epo 2026-12-02): an update past a source room's work
+    /// (`ydoc::ROOM_WORK`) is refused as costly in a text room as in an
+    /// Office one, so the writer's tab keeps its edits in recovery: a text
+    /// room refused it as malformed, which closed the channel and let the tab
+    /// resend it. A replace-all's 10,000 deletions spread over one text of
+    /// 1,000,000 characters are refused while their splits are counted.
+    /// Fails if either room takes it or refuses it otherwise.
+    #[test]
+    fn a_costly_update_is_refused_as_costly_in_every_source_room() {
+        use yrs::encoding::write::Write;
+        let mut scattered: Vec<u8> = Vec::new();
+        scattered.write_var(0u32);
+        scattered.write_var(1u32);
+        scattered.write_var(1u64);
+        scattered.write_var(10_000u32);
+        for k in 0..10_000u32 {
+            scattered.write_var(100 * k + 1);
+            scattered.write_var(3u32);
+        }
+        for (format, root) in [
+            (SourceFormat::Text, "source"),
+            (SourceFormat::Docx, "stories"),
+        ] {
+            let room = Doc::with_client_id(1);
+            room.get_or_insert_text(root).insert(
+                &mut room.transact_mut(),
+                0,
+                &"x".repeat(1_000_000),
+            );
+            let admitted = verdict(&room, format, &scattered);
+            assert!(
+                matches!(&admitted, Admission::Refuse(Refusal::Costly(_))),
+                "{admitted:?}"
+            );
+        }
     }
 
     // officeRoots.test.ts: an update the room cannot integrate in order is unheld.
@@ -1369,7 +1429,8 @@ mod tests {
     }
 
     /// The exact measure applies the update to a copy within ydoc::MAX_WORK
-    /// steps: a costlier one is refused instead of placed.
+    /// steps: a costlier one is refused as costly (the tab's recovery, as
+    /// for the inspection's refusal) instead of placed.
     #[test]
     fn the_exact_measure_limits_the_updates_work() {
         use yrs::encoding::write::Write;
@@ -1409,12 +1470,7 @@ mod tests {
         let cap = MAX_SOURCE_STATE_BYTES as u64;
         let mut estimate = Estimate::new(cap);
         let measured = fits_room(&room, &bytes, &mut estimate, cap);
-        assert!(
-            measured
-                .as_ref()
-                .is_err_and(|error| error.contains("steps to place")),
-            "{measured:?}"
-        );
+        assert!(matches!(&measured, Err(Refusal::Costly(_))), "{measured:?}");
     }
 
     /// The room's own cap refuses, not only the ceiling every room shares.
