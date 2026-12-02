@@ -51,7 +51,7 @@ type dashboard struct {
 type activity struct {
 	Kind      string    `json:"kind" jsonschema:"uploaded, added, agent (added by Capy's assistant) or assigned"`
 	ActorName string    `json:"actor_name,omitempty"`
-	ItemKind  string    `json:"item_kind,omitempty" jsonschema:"file, material or assignment"`
+	ItemKind  string    `json:"item_kind,omitempty" jsonschema:"file, material, or assignment (an assignment or graded quiz: get_assignment reads it)"`
 	ItemID    string    `json:"item_id,omitempty"`
 	Title     string    `json:"title"`
 	At        time.Time `json:"at"`

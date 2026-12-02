@@ -170,20 +170,23 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"the quiz's replaces that question in place, and every other question is added with a new id, " +
 				"after after_question_id or at the end. edit_document removes questions. Questions are in the " +
 				"stored format fetch returns for a quiz: {id, stem: blocks, parts: 1 to 7 parts, layout: " +
-				"paper or split, labels: letters or numbers}. A part: {id (unique in its question, such as " +
-				"\"a\"), blocks (at least one), answer, marks (whole, 1 to 20), solution: blocks}; an open or " +
-				"canvas part adds markscheme: [{text, marks (whole)}], adding up to its marks, and no other " +
-				"part has one. Blocks: {type: \"text\", text} with $LaTeX$, **bold**, *italic* and " +
-				"__underline__; {type: \"table\", header: true or false, rows: [[cell]]}; {type: \"image\", " +
-				"image: {assetId}, width, height (pixels), description}; for a chart, plot or graph, fetch a " +
-				"quiz holding one. An answer is {type, …}: mcq {options (2 or more), correct: [option indexes " +
-				"from 0], multiple: true for checkboxes}; boolean {correct}; short {accepted: [answers], unit " +
-				"for a quantity}; open {accepted: [] or [one sample answer]}; matching {options, pairs: " +
-				"[{left, right: option index}]}; ordering {items, in the right order}; gaps {accepted: one " +
-				"list per gap, the part's text numbering them (1) ______, (2) ______}; canvas (drawn; it " +
-				"needs no more). An image block names an image of this quiz (create_upload_link with the " +
-				"quiz's material_id uploads one), so a new quiz takes its images in a second call. Returns " +
-				"the quiz's id and each question's id in the order sent.",
+				"paper or split, labels: letters or numbers}; a new question's id is Capy's (give any, or one " +
+				"of the quiz's to replace it). The stem is text shared by every part, often empty; each " +
+				"part's blocks hold its own question. layout paper is the usual one (split is the app's Split " +
+				"view). A part: {id (unique in its question, such as \"a\"), blocks (at least one), answer, " +
+				"marks (whole, 1 to 20), solution: blocks}; an open or canvas part adds markscheme: [{text, " +
+				"marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", " +
+				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
+				"false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), " +
+				"description}; for a chart, plot or graph, fetch a quiz holding one. An answer is {type, …}: " +
+				"mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; " +
+				"boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or " +
+				"[one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering " +
+				"{items, in the right order}; gaps {accepted: one list per gap, the part's text numbering " +
+				"them (1) ______, (2) ______}; canvas (drawn; it needs no more). An image block names an " +
+				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
+				"quiz takes its images in a second call. Returns the quiz's id and each question's id in the " +
+				"order sent.",
 			InputSchema:        obj(questionProps, "questions"),
 			Mutates:            true,
 			Concurrency:        "mutate",

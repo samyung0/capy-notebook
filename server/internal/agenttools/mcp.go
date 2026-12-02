@@ -154,9 +154,11 @@ func mcpListFiles() *MCPTool {
 		"topic or outside workspaces. To find what items say, use search. File rows say whether " +
 		"processing finished (status, where an upload's progress shows) and whether the file can be " +
 		"searched (indexed). Items hidden from members appear only to a workspace's owner and " +
-		"editors. With trashed, the trash instead, with the episode ids restore_item takes: what the " +
-		"user pays for, or with workspace_id the trash of a workspace they own; trashed takes " +
-		"workspace_id, kind, limit and cursor only."
+		"editors. With trashed, the trash instead, newest first, with the episode ids restore_item " +
+		"takes: without workspace_id, what the user pays for; with it, the trash of a workspace they " +
+		"own (another's is not found or not allowed; what the user uploaded there is in their own " +
+		"trash, without workspace_id). The trash takes no " +
+		"query: page through it and match names yourself. Rows carry ids, never a link to the app."
 	m.InputSchema = obj(map[string]any{
 		"workspace_id": str(`A workspace id from list_workspaces, or "none" for items outside every ` +
 			"workspace. Omit it for all of them."),
@@ -172,7 +174,7 @@ func mcpListFiles() *MCPTool {
 		"order":   map[string]any{"type": "string", "enum": []string{"asc", "desc"}},
 		"limit":   intRange("Rows per page: 40 when omitted, 50 with trashed.", 1, 100),
 		"cursor":  cursor("next_cursor from the previous page of the same list."),
-		"trashed": boolean("List the trash instead."),
+		"trashed": boolean("List the trash instead; with workspace_id, kind, limit and cursor only."),
 	})
 	return &m
 }
@@ -196,9 +198,9 @@ func mcpSearch() *MCPTool {
 		"not hold yet, so the passage may be out of date; it reflects saved state only, so a note " +
 		"being edited right now may not be marked, and fetch reads a note as it is now. file_ids " +
 		"limits the search to those items. Quizzes and flashcard sets are not searched: list_files " +
-		"finds them by name. A graded quiz the user has not submitted yet is left out, with its " +
-		"files, and so is the user's own work handed in for an assignment until it is released " +
-		"(get_assignment)."
+		"finds them by name. For a class's member, a graded quiz they have not submitted yet (or " +
+		"are taking again) is left out with its files, and so is their own work handed in for an " +
+		"assignment until it is released (get_assignment); staff search everything."
 	m.InputSchema = obj(map[string]any{
 		"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 2000,
 			"description": "One focused question or phrase."},
@@ -273,20 +275,20 @@ func mcpOnlyDefinitions() []Definition {
 	return append([]Definition{
 		mcpOnly(Definition{
 			Name: "download_file",
-			Description: "The first choice for reading any uploaded file: a link to its original bytes, " +
-				"good for an hour. Download it and read it with your own tools (a PDF reader, a Word or " +
-				"spreadsheet library, an image viewer) rather than paging through fetch or view_pages, " +
-				"which are for a client that cannot fetch a URL, such as a chat app (Claude.ai " +
-				"individual plans, ChatGPT). Each fetch of the link " +
-				"checks again that this app still has access and that the user can still open the " +
-				"file, then redirects to the bytes. Returns the link, the file's name, kind, size and " +
-				"SHA-256, and a curl command that saves it. A file handed in for an assignment takes " +
-				"its attempt_id (a paper answered by upload: the attempt's paperFiles) or assignment_id " +
-				"(an assignment's handed-in files: the report's members' files, or the user's own " +
-				"mine.handIn), from get_assignment: the class's owner and editors read it once " +
-				"handed in, a member their own once the assignment has closed with grades shown and, " +
-				"for a graded quiz, answers shown. Only uploaded files have bytes: read notes, quizzes " +
-				"and flashcard sets with fetch.",
+			Description: "The first choice for reading any uploaded file: a link to its original bytes, good for an " +
+				"hour. Download it and read it with your own tools (a PDF reader, a Word or spreadsheet " +
+				"library, an image viewer) rather than paging through fetch or view_pages, which are for a " +
+				"client that cannot fetch a URL, such as a chat app (Claude.ai individual plans, ChatGPT). " +
+				"Each fetch of the link checks again that this app still has access and that the user can " +
+				"still open the file, then redirects to the bytes. Returns the link, the file's name, kind, " +
+				"size and SHA-256, and a curl command that saves it. A file handed in for an assignment takes " +
+				"its attempt_id (a paper answered by upload: the attempt's paperFiles) or assignment_id (an " +
+				"assignment's handed-in files: the report's members' files, or the user's own mine.handIn), " +
+				"from get_assignment: the class's owner and editors read it once handed in, a member their " +
+				"own once the assignment has closed with grades shown and, for a graded quiz, answers shown; " +
+				"before that the call is refused with \"The user's own submitted work: …\": tell the user they " +
+				"can open it in Capy themselves, and you can read it once the assignment has closed and shows " +
+				"grades. Only uploaded files have bytes: read notes, quizzes and flashcard sets with fetch.",
 			InputSchema: obj(map[string]any{
 				"file_id": str("A file id from list_files, or a handed-in file's id from get_assignment."),
 				"attempt_id": str("For a file of a paper answered by upload: its attempt's id, from " +
