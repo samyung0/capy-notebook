@@ -147,6 +147,7 @@ import type {
   ListOwnedMaterialsParams,
   ListRecentParams,
   ListStudyHistoryParams,
+  ListSubmissionFilesParams,
   ListTagsParams,
   ListTrashParams,
   ListUsageEventsParams,
@@ -233,6 +234,7 @@ import type {
   StudyQuestionsOutputBody,
   StudySummary,
   StudyTopics,
+  SubmissionPage,
   Syllabus,
   Tag,
   Task,
@@ -15344,6 +15346,119 @@ export const getWorkspaceStudyTopics = async (id: string, options?: RequestInit)
 
   const data: getWorkspaceStudyTopicsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getWorkspaceStudyTopicsResponse
+}
+
+
+
+export type listSubmissionFilesResponse200 = {
+  data: SubmissionPage
+  status: 200
+}
+
+export type listSubmissionFilesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSubmissionFilesResponseSuccess = (listSubmissionFilesResponse200) & {
+  headers: Headers;
+};
+export type listSubmissionFilesResponseError = (listSubmissionFilesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSubmissionFilesResponse = (listSubmissionFilesResponseSuccess | listSubmissionFilesResponseError)
+
+export const getListSubmissionFilesUrl = (id: string,
+    params?: ListSubmissionFilesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/workspaces/${id}/submission-files?${stringifiedParams}` : `/api/workspaces/${id}/submission-files`
+}
+
+/**
+ * @summary A class's submissions with uploaded files, grouped by assignment, a page at a time: every member's for its staff, the caller's own for a member
+ */
+export const listSubmissionFiles = async (id: string,
+    params?: ListSubmissionFilesParams, options?: RequestInit): Promise<listSubmissionFilesResponse> => {
+
+  const res = await fetch(getListSubmissionFilesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listSubmissionFilesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listSubmissionFilesResponse
+}
+
+
+
+export type deleteSubmissionFilesResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSubmissionFilesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteSubmissionFilesResponseSuccess = (deleteSubmissionFilesResponse204) & {
+  headers: Headers;
+};
+export type deleteSubmissionFilesResponseError = (deleteSubmissionFilesResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSubmissionFilesResponse = (deleteSubmissionFilesResponseSuccess | deleteSubmissionFilesResponseError)
+
+export const getDeleteSubmissionFilesUrl = (id: string,
+    assignmentId: string,
+    memberId: string,) => {
+
+
+
+
+  return `/api/workspaces/${id}/submission-files/${assignmentId}/${memberId}`
+}
+
+/**
+ * @summary Move every file of a member's submission into a trash no page lists, for the class's staff; support can restore them for 30 days
+ */
+export const deleteSubmissionFiles = async (id: string,
+    assignmentId: string,
+    memberId: string, options?: RequestInit): Promise<deleteSubmissionFilesResponse> => {
+
+  const res = await fetch(getDeleteSubmissionFilesUrl(id,assignmentId,memberId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: deleteSubmissionFilesResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as deleteSubmissionFilesResponse
 }
 
 

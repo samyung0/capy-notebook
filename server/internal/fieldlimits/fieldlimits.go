@@ -185,11 +185,11 @@ const (
 	CardBack  = 1_000
 	// An MCP connection's OAuth client id (a metadata document URL or the id
 	// Clerk issued), and the name and logo URL from the client's metadata
-	// (migration 0203).
+	// (migration 0204).
 	MCPClientID   = 2_048
 	MCPClientName = 200
 	MCPClientLogo = 2_048
-	// The item an MCP call named or made in its activity row (migration 0204).
+	// The item an MCP call named or made in its activity row (migration 0205).
 	MCPActivityItem = 200
 )
 

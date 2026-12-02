@@ -300,7 +300,7 @@ the maker's storage ([Submissions billed at the close](#submissions-billed-at-th
 Epo 2026-12-01, superseding 2026-11-25's "charged to no one").
 Its kept picture is charged to no one, not to the maker (Epo 2026-12-02,
 "picture: 420kb seems quite large, i guess not billed for now"; migration
-`0206_kept_picture_unbilled.sql`, which also gave back pictures 0202 had
+`0207_kept_picture_unbilled.sql`, which also gave back pictures 0202 had
 billed). `drawings.assignment`, set from the attempt's kind at insert, makes
 `account_drawing_storage` charge its board and pictures to its `billed_to`
 (null until billed) through every cascade, a practice one whole to its
@@ -352,7 +352,7 @@ objects for the reaper.
 - **The picture.** An assignment's Done sends it under every marking,
   manual included, and it stays with the attempt as a paper's files do (Epo
   2026-12-02): charged to no one, left off the maker's bill that takes its
-  board (Epo 2026-12-02, "not billed for now"; migration 0206), never dropped
+  board (Epo 2026-12-02, "not billed for now"; migration 0207), never dropped
   by marking (AI, by hand, or a switch to manual grading), and
   gone only with its drawing (the attempt and its
   assignment through the cascade, a republish that drops its canvas, Done on an
@@ -402,7 +402,7 @@ its maker's storage once the assignment is billed, at its due date or at a hand
 close if earlier (Epo 2026-12-01, migration `0202_assignment_bill.sql`).
 Submitted means a paper's files and an attempt's canvas answers (their
 boards and pasted pictures; the kept marking picture is charged to no one,
-Epo 2026-12-02, migration 0206) once the attempt is submitted, and a hand-in's files once its member handed in
+Epo 2026-12-02, migration 0207) once the attempt is submitted, and a hand-in's files once its member handed in
 (`assignment_done`). Typed answers, staff's marked copies and work not yet
 submitted stay free. Moodle and Canvas charge a course's files to the course
 rather than to students; the bill gives the class's work the same payer, its
@@ -446,6 +446,13 @@ maker.
   billed to the user, a drawing's board and pictures without its picture (and
   locks them in the reconcile); `storageBreakdown`
   counts billed files under Files and billed drawings under Canvas.
+- **Deleted by staff.** Submitted files staff delete from the Submission
+  files tab stop counting at the delete (Claude's pick, left to it by Epo
+  2026-12-02; migration `0203_submission_file_trash.sql`), as nobody can see or
+  empty that trash: `account_file_storage` charges a billed submission only
+  while `trashed_at` is null, and the recount and breakdown skip trashed rows.
+  It keeps its `billed_to`, so support's restore bills it again
+  ([authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md)).
 - **Making new ones.** A maker whose storage is full (used ≥ limit,
   `storageFullErr`) makes no Assignment or graded quiz (`checkNewAssignmentTx`),
   and their draft publishes for nobody (`PublishAssignment` checks the draft's

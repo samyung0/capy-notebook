@@ -500,7 +500,8 @@ func (s *Store) FileWorkspaceID(ctx context.Context, fileID string) (string, err
 // fileWorkspace is a file's workspace ("" when standalone) and whether it is
 // hidden from members; a trashed file's with trashed.
 func (s *Store) fileWorkspace(ctx context.Context, fileID string, trashed bool) (wsID string, hidden bool, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT COALESCE(workspace_id, ''), hidden FROM files WHERE id=$1 AND (trashed_at IS NOT NULL)=$2`, fileID, trashed).Scan(&wsID, &hidden)
+	err = s.pool.QueryRow(ctx, `SELECT COALESCE(workspace_id, ''), hidden FROM files WHERE id=$1 AND (trashed_at IS NOT NULL)=$2
+		AND (NOT $2 OR submission_position IS NULL)`, fileID, trashed).Scan(&wsID, &hidden)
 	if isNoRows(err) {
 		return "", false, ErrNotFound
 	}

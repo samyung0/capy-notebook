@@ -8,7 +8,7 @@ import (
 )
 
 // billedBytes is what user pays for members' submitted work (migration 0202):
-// a drawing's board and pictures, never its kept picture (migration 0206).
+// a drawing's board and pictures, never its kept picture (migration 0207).
 func billedBytes(t *testing.T, f assignmentFixture, user string) int64 {
 	t.Helper()
 	var n int64

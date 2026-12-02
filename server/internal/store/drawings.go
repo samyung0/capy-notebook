@@ -266,7 +266,7 @@ func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, 
 	// An assignment's drawing is charged to no one until its attempt is
 	// submitted and the assignment billed, then to the assignment's maker (Epo
 	// 2026-12-01, migration 0202), its kept picture never (Epo 2026-12-02,
-	// migration 0206).
+	// migration 0207).
 	saved, err := scanDrawing(tx.QueryRow(ctx, `INSERT INTO drawings
 		(id, user_id, attempt_id, part_id, board_key, board_bytes, image_key, image_type, image_bytes, picture_bytes, assignment)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,

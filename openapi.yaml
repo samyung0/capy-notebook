@@ -586,6 +586,8 @@ components:
         deadlineAt:
           format: date-time
           type: string
+        filesDeleted:
+          type: boolean
         gradesHidden:
           type: boolean
         id:
@@ -1036,6 +1038,8 @@ components:
             $ref: "#/components/schemas/PaperFile"
           nullable: true
           type: array
+        filesDeleted:
+          type: boolean
         late:
           type: boolean
         latePenaltyPct:
@@ -8841,6 +8845,84 @@ components:
         - id
         - label
         - topics
+      type: object
+    Submission:
+      additionalProperties: false
+      properties:
+        assignmentBytes:
+          format: int64
+          type: integer
+        assignmentId:
+          type: string
+        assignmentTitle:
+          type: string
+        attemptId:
+          type: string
+        files:
+          items:
+            $ref: "#/components/schemas/PaperFile"
+          type: array
+        graded:
+          type: boolean
+        memberId:
+          type: string
+        memberName:
+          type: string
+        sizeBytes:
+          format: int64
+          type: integer
+        submittedAt:
+          format: date-time
+          type: string
+      required:
+        - assignmentId
+        - assignmentTitle
+        - assignmentBytes
+        - graded
+        - memberId
+        - memberName
+        - submittedAt
+        - sizeBytes
+        - files
+      type: object
+    SubmissionOption:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+      type: object
+    SubmissionPage:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/SubmissionPage.json
+          format: uri
+          readOnly: true
+          type: string
+        assignments:
+          items:
+            $ref: "#/components/schemas/SubmissionOption"
+          nullable: true
+          type: array
+        items:
+          items:
+            $ref: "#/components/schemas/Submission"
+          type: array
+        members:
+          items:
+            $ref: "#/components/schemas/SubmissionOption"
+          nullable: true
+          type: array
+        nextCursor:
+          type: string
+      required:
+        - items
       type: object
     SubmittedPaper:
       additionalProperties: false
@@ -18124,6 +18206,96 @@ paths:
       summary: "Study → Summary: the caller's own standing per topic"
       tags:
         - Study
+  /api/workspaces/{id}/submission-files:
+    get:
+      operationId: listSubmissionFiles
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - description: Comma-separated assignment ids
+          explode: false
+          in: query
+          name: assignment
+          schema:
+            description: Comma-separated assignment ids
+            type: string
+        - description: Comma-separated member ids; only staff see other members' submissions
+          explode: false
+          in: query
+          name: member
+          schema:
+            description: Comma-separated member ids; only staff see other members' submissions
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 40
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+        - description: Opaque cursor from the previous page
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque cursor from the previous page
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmissionPage"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "A class's submissions with uploaded files, grouped by assignment, a page at a time: every member's for its staff, the caller's own for a member"
+      tags:
+        - assignments
+  /api/workspaces/{id}/submission-files/{assignmentId}/{memberId}:
+    delete:
+      operationId: deleteSubmissionFiles
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - in: path
+          name: assignmentId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - in: path
+          name: memberId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Move every file of a member's submission into a trash no page lists, for the class's staff; support can restore them for 30 days
+      tags:
+        - assignments
   /api/workspaces/{id}/topics:
     get:
       operationId: listTopics

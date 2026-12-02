@@ -830,6 +830,7 @@ function MarkPane({
           <div className="mt-3">
             <PaperAnswer
               attemptId={attempt.id}
+              deleted={attempt.filesDeleted}
               files={attempt.paperFiles}
               name={name.split(' ')[0] ?? name}
               pages={[
@@ -866,6 +867,7 @@ function MarkPane({
       name={name}
       onApproved={onApproved}
       onPrevious={onPrevious}
+      paperDeleted={attempt.filesDeleted}
       paperFiles={attempt.paper ? attempt.paperFiles : undefined}
       question={question}
       waiting={row.waiting}
@@ -883,6 +885,7 @@ function MarkForm({
   name,
   onApproved,
   onPrevious,
+  paperDeleted,
   paperFiles,
   question,
   waiting,
@@ -891,6 +894,8 @@ function MarkForm({
   assignment: Assignment;
   /** A paper's files: its parts show the pages they were read on (T1). */
   paperFiles?: PaperFile[];
+  /** Staff deleted the paper's files (Submission files). */
+  paperDeleted?: boolean;
   attemptId: string;
   attemptNumber: number;
   avatar?: string;
@@ -1002,6 +1007,7 @@ function MarkForm({
               paperFiles && (
                 <PaperAnswer
                   attemptId={attemptId}
+                  deleted={paperDeleted}
                   files={paperFiles}
                   name={first}
                   pages={part.pages ?? []}
@@ -1164,15 +1170,17 @@ function AnswerMember({
 
 /** A paper's answer (T1): its files by name, each opening in a new tab
  * (Epo 2026-11-19), over the pages it was read on, or the whole paper where
- * it was found on none; once the member deleted the paper, that it is gone
- * (F2). */
+ * it was found on none; with no files, that staff deleted them or that none
+ * were submitted (a paper timed out empty; Epo 2026-12-02). */
 function PaperAnswer({
   attemptId,
+  deleted,
   files,
   name,
   pages,
 }: {
   attemptId: string;
+  deleted?: boolean;
   files: PaperFile[];
   name: string;
   pages: number[];
@@ -1181,7 +1189,9 @@ function PaperAnswer({
     return (
       <p className="flex items-center gap-3 rounded-lg border border-line border-dashed p-4 text-fg-secondary">
         <Icon className="shrink-0 text-fg-muted" name="fileText" size={22} />
-        {m.assignment_paper_deleted({ name })}
+        {deleted
+          ? m.assignment_files_deleted({ name })
+          : m.assignment_paper_no_files({ name })}
       </p>
     );
   return (

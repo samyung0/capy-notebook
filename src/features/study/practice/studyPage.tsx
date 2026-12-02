@@ -99,10 +99,12 @@ export function Th<S extends string>({
 export function Td({
   children,
   className,
+  colSpan,
   muted,
 }: {
   children?: ReactNode;
   className?: string;
+  colSpan?: number;
   muted?: boolean;
 }) {
   return (
@@ -113,6 +115,7 @@ export function Td({
         muted && 'font-semibold text-fg-muted',
         className
       )}
+      colSpan={colSpan}
     >
       {children}
     </td>
