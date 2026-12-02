@@ -3224,6 +3224,7 @@
   "submission_files_delete_body_one": "其提交中的文件将被删除，成绩保持不变。",
   "submission_files_delete_body": "其提交中的 {count} 个文件将被删除，成绩保持不变。",
   "assignment_files_deleted": "{name} 的文件已被删除。",
+  "assignment_paper_no_files": "{name} 没有提交任何文件。",
   "error_paper_reading_title": "答卷仍在读取中",
   "error_paper_reading_body": "读取完成后再删除其文件。",
   "assignment_preview": "预览",

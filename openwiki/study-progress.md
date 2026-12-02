@@ -1244,13 +1244,20 @@ staff get their marking tools only on graded work (`graded`), as in Grading.
 Staff alone delete a whole submission's files from its ⋮ (Delete): the confirm
 dialog (`ConfirmDialog`, its red button) reads "Delete <member>'s files?" and
 that the grade stays. A paper still being read refuses it (409
-`paper_reading`), since the read needs its files; once deleted, nothing reads
-or regrades a paper with no files (`markPaper`), so no page shifts under its
-parts. The files leave the tab, Grading (which then reads "<name>'s files were
-deleted.") and the member's page, and go to a trash no page lists, where
-support can restore them for 30 days
+`paper_reading`), since the read needs its files; once deleted, nothing
+regrades the read paper (`markPaper`), so no page shifts under its parts. A
+paper submitted with no files (one timed out empty) still goes to the read,
+which refuses it, so its parts say why they wait. The files leave the tab,
+Grading and the member's page, and go to a trash no page lists, where support
+can restore them for 30 days
 ([authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md)).
-A link or public visitor gets an empty tab, as the Assignments tab.
+Grading then reads "<name>'s files were deleted." by the attempt's or member
+row's `filesDeleted` (a trashed submitted file); a paper submitted with none
+reads "<name> submitted no files.", and a tick given while the assignment took
+no files "<name> hasn't submitted anything.". A link or public visitor gets an
+empty tab, as the Assignments tab. A page loaded after another person's change
+may repeat a row (an assignment's newest submission moved), so the tab keeps
+each assignment's and member's row once.
 
 **Words** (Epo 2026-11-14). A class's marked assignment is a *Graded quiz*: it
 owns a quiz of its own (`materials.assignment_id`, migration

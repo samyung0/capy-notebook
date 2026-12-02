@@ -591,6 +591,8 @@ components:
           type: string
         drawingImages:
           type: boolean
+        filesDeleted:
+          type: boolean
         gradesHidden:
           type: boolean
         id:
@@ -1042,6 +1044,8 @@ components:
             $ref: "#/components/schemas/PaperFile"
           nullable: true
           type: array
+        filesDeleted:
+          type: boolean
         late:
           type: boolean
         latePenaltyPct:

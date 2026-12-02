@@ -1667,9 +1667,10 @@ and its assignment (cascade), never list in search, Recent, account chat
 (`AccountDocuments`, `AccountDocumentAccess` and the pipeline's standalone
 legs skip `submission_position`) or the trash path, and open read only for their
 member (no editing session: `SourceSession` reads, and `sourceActorsAllowed`
-refuses an edit with 403; Q714, finding 4). Once submitted they are kept as
-handed in for good (Epo 2026-11-25, as Google Classroom and Canvas keep a
-turned-in file): the Files page lists them read only, with no Delete, their
+refuses an edit with 403; Q714, finding 4). Once submitted their member keeps
+them as handed in (Epo 2026-11-25, as Google Classroom and Canvas keep a
+turned-in file), and only staff delete them, from the Submission files tab
+(below, Epo 2026-12-02): the Files page lists them read only, with no Delete, their
 member's PDF marks are refused (`annotationLock`, 403), and a rename or move
 answers 404 (`UpdateFile`, `readMovingFilesTx`), since staff may grade at any
 time after the due date. An upload session remembers it was a submission
@@ -1711,8 +1712,9 @@ for any other member, nothing for a link or public visitor. Only owners and
 editors delete, a whole submission's files at once
 (`DELETE /api/workspaces/{id}/submission-files/{assignmentId}/{memberId}`,
 `TrashSubmission`, Epo "staff only"), only submitted work, and not while its
-paper is still being read (409 `paper_reading`); a member still never takes
-back what they submitted. The files go to the trash (`trashed_at`,
+paper is still being read (409 `paper_reading`; the member's attempts are held
+`FOR SHARE` from that check to the trash, so none is submitted in between); a
+member still never takes back what they submitted. The files go to the trash (`trashed_at`,
 `purge_after` 30 days on, one `trash_episode_id`, purged by `SweepDueTrash`)
 but no page lists them: `ListTrash`, restore and purge by id, and the trash
 readers (`TrashedFile`, `fileWorkspace`, a trashed file's marks) skip

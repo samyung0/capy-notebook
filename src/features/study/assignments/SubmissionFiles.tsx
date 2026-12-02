@@ -70,7 +70,16 @@ export function SubmissionFiles({
   const [asking, setAsking] = useState(false);
   const { isPending: removing, mutate: remove } =
     useDeleteSubmission(workspaceId);
-  const rows = data?.pages.flatMap((page) => page.items) ?? [];
+  // A page loaded after someone else's change may repeat a row (an
+  // assignment's newest submission moved), so each is kept once.
+  const rows = [
+    ...new Map(
+      (data?.pages.flatMap((page) => page.items) ?? []).map((row) => [
+        keyOf(row),
+        row,
+      ])
+    ).values(),
+  ];
   // The first page names every assignment and member with files.
   const choices = data?.pages[0];
   const filtered = assignments.length > 0 || members.length > 0;
@@ -80,13 +89,17 @@ export function SubmissionFiles({
       if (!next.delete(keyOf(row))) next.add(keyOf(row));
       return next;
     });
-  // Each assignment's submissions together, as the server orders them.
-  const groups: { first: Submission; rows: Submission[] }[] = [];
+  // Each assignment's submissions together, in the server's order.
+  const byAssignment = new Map<string, Submission[]>();
   for (const row of rows) {
-    const last = groups.at(-1);
-    if (last?.first.assignmentId === row.assignmentId) last.rows.push(row);
-    else groups.push({ first: row, rows: [row] });
+    const group = byAssignment.get(row.assignmentId);
+    if (group) group.push(row);
+    else byAssignment.set(row.assignmentId, [row]);
   }
+  const groups = [...byAssignment.values()].map((group) => ({
+    first: group[0] as Submission,
+    rows: group,
+  }));
   const label = (row: Submission) =>
     manages ? row.memberName : row.assignmentTitle;
   const chevron = (open: boolean) => (

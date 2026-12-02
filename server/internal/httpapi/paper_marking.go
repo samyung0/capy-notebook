@@ -181,15 +181,16 @@ func (a *api) markPaper(ctx context.Context, assignmentID, attemptID string, aga
 	if err != nil {
 		return err
 	}
-	// Staff deleted its files (Submission files): nothing is left to read
-	// or grade, and its marks stay.
-	if len(paper.Files) == 0 {
-		return nil
-	}
 	if !paper.Read && again != nil {
 		return nil
 	}
 	if paper.Read && again == nil {
+		return nil
+	}
+	// A read paper whose files staff deleted (Submission files) has nothing
+	// to grade again, and its marks stay. A paper submitted with none still
+	// goes to the read, which refuses it, so its parts say why they wait.
+	if again != nil && len(paper.Files) == 0 {
 		return nil
 	}
 	body := paperBody(paper, again)

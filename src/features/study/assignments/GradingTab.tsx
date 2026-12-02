@@ -105,10 +105,10 @@ export function GradingTab({
           </div>
         )}
         <div className="grid flex-1 place-items-center p-6">
-          {/* Handed in takes a file, so none left means staff deleted
-              them (Submission files, Epo 2026-12-02). */}
+          {/* Staff deleted what they handed in (Submission files, Epo
+              2026-12-02), or they ticked it done while it took no files. */}
           <p className="text-center text-fg-muted">
-            {row.submittedAt
+            {row.filesDeleted
               ? m.assignment_files_deleted({ name: row.name })
               : m.assignment_nothing_submitted({ name: row.name })}
           </p>

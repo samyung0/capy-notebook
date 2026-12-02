@@ -3224,6 +3224,7 @@
   "submission_files_delete_body_one": "The file of their submission goes. Their grade stays.",
   "submission_files_delete_body": "The {count} files of their submission go. Their grade stays.",
   "assignment_files_deleted": "{name}'s files were deleted.",
+  "assignment_paper_no_files": "{name} submitted no files.",
   "error_paper_reading_title": "This paper is still being read",
   "error_paper_reading_body": "Delete its files once the read finishes.",
   "assignment_preview": "Preview",

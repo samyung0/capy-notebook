@@ -107,6 +107,8 @@ type Attempt = {
   /** Answered on paper (S5): its state and files. */
   paper?: 'upload' | 'reading' | 'read';
   paperFiles?: PaperFile[];
+  /** Staff deleted its files from Submission files. */
+  filesDeleted?: boolean;
 };
 
 /** A paper file's bytes, as links read them. */
@@ -166,6 +168,8 @@ const handIns = new Map<string, Map<string, PaperFile[]>>();
 
 const handInOf = (assignmentId: string, userId: string) =>
   handIns.get(assignmentId)?.get(userId) ?? [];
+/** `${assignmentId}:${userId}` of hand-ins staff deleted. */
+const deletedHandIns = new Set<string>();
 
 const setHandIn = (
   assignmentId: string,
@@ -2104,6 +2108,7 @@ function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
     deadlineAt: attempt.deadlineAt,
     // Manual grading makes no marking images (Q693).
     drawingImages: row.marking !== 'manual',
+    filesDeleted: attempt.filesDeleted,
     id: attempt.id,
     late: isLate(row, attempt.submittedAt),
     latePenaltyPct: penaltyOf(row, attempt.submittedAt),
@@ -2297,7 +2302,10 @@ function report(row: Row, viewer: Viewer): AssignmentReport {
         total: sum?.total,
         userId: id,
         ...(row.kind === 'unmarked' && row.allowUploads && tick
-          ? { files: handInOf(row.id, id) }
+          ? {
+              files: handInOf(row.id, id),
+              filesDeleted: deletedHandIns.has(`${row.id}:${id}`),
+            }
           : {}),
         waitingAnswers: submissions(row.id, id).reduce(
           (n, x) => n + totals(x.graded).waitingAnswers,
@@ -3263,6 +3271,10 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const url = new URL(request.url);
       const list = (key: string) =>
         (url.searchParams.get(key) ?? '').split(',').filter(Boolean);
+      // A visitor of the class (no role in it) gets an empty tab, as on the
+      // server.
+      if (!db.workspaces.find((ws) => ws.id === id)?.role)
+        return HttpResponse.json({ assignments: [], items: [] });
       const staff = viewerIn(id, viewer) === 'owner' && isClass(id);
       const all = submissionList(id, staff);
       const assignments = list('assignment');
@@ -3326,10 +3338,12 @@ export const assignmentHandlers = (viewer: Viewer) => {
                 'this paper is still being read'
               );
             a.paperFiles = [];
+            a.filesDeleted = true;
             return new HttpResponse(null, { status: 204 });
           }
         if (handInOf(assignmentId, memberId).length) {
           setHandIn(assignmentId, memberId, []);
+          deletedHandIns.add(`${assignmentId}:${memberId}`);
           return new HttpResponse(null, { status: 204 });
         }
         return gone();

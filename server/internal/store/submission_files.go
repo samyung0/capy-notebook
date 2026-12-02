@@ -245,9 +245,12 @@ func (s *Store) TrashSubmission(ctx context.Context, actorID, wsID, assignmentID
 	if !staff {
 		return ErrNotFound
 	}
+	// The member's attempts are held, so none is submitted (and starts its
+	// read) between this check and the trash below.
 	var reading bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attempts WHERE assignment_id=$1 AND user_id=$2
-			AND submitted_at IS NOT NULL AND paper='reading')`, assignmentID, memberID).Scan(&reading); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(t.submitted_at IS NOT NULL AND t.paper='reading'), false)
+		FROM (SELECT submitted_at, paper FROM attempts WHERE assignment_id=$1 AND user_id=$2 FOR SHARE) t`,
+		assignmentID, memberID).Scan(&reading); err != nil {
 		return err
 	}
 	if reading {

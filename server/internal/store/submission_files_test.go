@@ -128,6 +128,9 @@ func TestSubmissionFilesTab(t *testing.T) {
 	if got, err := f.s.GetPaper(ctx, run.ID); err != nil || len(got.Files) != 0 {
 		t.Fatalf("the read paper still holds %+v, err %v", got.Files, err)
 	}
+	if got, err := f.s.GetAssignmentAttempt(ctx, f.user, run.ID, now); err != nil || !got.FilesDeleted {
+		t.Fatalf("Grading's paper = files deleted %v, err %v", got.FilesDeleted, err)
+	}
 	if _, err := f.s.SetAssignmentClosed(ctx, f.user, handIn.ID, true, now.Add(3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -147,9 +150,14 @@ func TestSubmissionFilesTab(t *testing.T) {
 	if _, err := f.s.HandInFileBlob(ctx, f.viewer, handIn.ID, written); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("its member still read the deleted file: %v", err)
 	}
-	files, err := handInFiles(ctx, f.s.pool, []string{handIn.ID}, []string{f.viewer})
-	if err != nil || len(files[[2]string{handIn.ID, f.viewer}]) != 0 {
-		t.Fatalf("Grading still lists %+v, err %v", files, err)
+	report, err := f.s.GetAssignmentReport(ctx, f.user, handIn.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range report.Members {
+		if row.UserID == f.viewer && (len(row.Files) != 0 || !row.FilesDeleted) {
+			t.Fatalf("Grading's row = %+v", row)
+		}
 	}
 	trash, err := f.s.ListTrash(ctx, f.viewer, "", ListFilter{}, 50, "")
 	if err != nil {
