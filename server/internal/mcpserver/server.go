@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -38,17 +39,10 @@ type Store interface {
 	AdmitMCPConnection(ctx context.Context, userID, clientID string, scopes []string) (string, error)
 	// MCPConnectionUser is a download link's connection check.
 	MCPConnectionUser(ctx context.Context, connectionID string) (string, error)
-	// RecordMCPReads writes the workspace read log (D21).
+	// RecordMCPReads writes the workspace read log (D21), and RecordMCPWrite
+	// a finished write's row, succeeded or unknown (D18, D21).
 	RecordMCPReads(ctx context.Context, call store.MCPCallRef, reads []store.MCPRead) error
-	// BeginMCPWrite, SettleMCPWrite, DropMCPWrite and LeaveMCPWriteUnknown
-	// record a write tool's activity row: begun running before it runs,
-	// naming where it aims, then settled with what it changed, dropped when
-	// it was refused before changing anything, or left unknown after a
-	// failure that may have changed something (D18, D21).
-	BeginMCPWrite(ctx context.Context, call store.MCPCallRef, aim store.MCPWrite) (int64, error)
-	SettleMCPWrite(ctx context.Context, id int64, w store.MCPWrite) error
-	DropMCPWrite(ctx context.Context, id int64) error
-	LeaveMCPWriteUnknown(ctx context.Context, id int64, aim store.MCPWrite) error
+	RecordMCPWrite(ctx context.Context, call store.MCPCallRef, w store.MCPWrite, outcome string) error
 	// MCPItemPlace is where an item is now, for a write's activity row and
 	// update_item's ordering; it admits nothing, a route does.
 	MCPItemPlace(ctx context.Context, item store.MCPItem) (store.MCPPlace, error)
@@ -92,12 +86,14 @@ type Options struct {
 	// each tool call to its mcp class; nil counts nothing.
 	Limiter *ratelimit.Limiter
 	// fetch replaces Clerk's key read in tests, and now the clock of the key
-	// cache and the download and upload links; attachedHost and
-	// attachedClient replace OpenAI's file host for an attached file.
+	// cache and the download, upload and call links; attachedHost and
+	// attachedClient replace OpenAI's file host for an attached file;
+	// background runs the activity inserts (a goroutine each by default).
 	fetch          fetchKeys
 	now            func() time.Time
 	attachedHost   func(*url.URL) bool
 	attachedClient *http.Client
+	background     func(func())
 }
 
 // New serves an MCP host: POST /mcp, GET /dl/{token}, PUT /ul/{token} and
@@ -123,9 +119,12 @@ func New(opts Options) http.Handler {
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	ul := &uploadLinks{links: map[string]*uploadLink{}, secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, appURL: opts.AppURL,
-		attachedHost: openAIFileHost, attachedClient: attachedClient}
+		attachedHost: openAIFileHost, attachedClient: attachedClient, background: opts.background}
 	if opts.attachedHost != nil {
 		t.attachedHost, t.attachedClient = opts.attachedHost, opts.attachedClient
+	}
+	if t.background == nil {
+		t.background = background
 	}
 	catalog := t.catalog()
 	// tools/list follows the granted scopes (§2): one server per scope set.
@@ -166,6 +165,27 @@ func New(opts Options) http.Handler {
 	mux.Handle(metadataPath, metadata)
 	mux.Handle(metadataPath+"/mcp", metadata)
 	return mux
+}
+
+// running counts the activity inserts running, for WaitActivity.
+var running atomic.Int64
+
+// background runs f, a call's activity insert, off the response path.
+func background(f func()) {
+	running.Add(1)
+	go func() {
+		defer running.Add(-1)
+		f()
+	}()
+}
+
+// WaitActivity returns once no activity insert runs: for a test that reads
+// the rows a call wrote, since a call answers before they are written. The
+// gateway itself never waits on them.
+func WaitActivity() {
+	for running.Load() > 0 {
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func newServer() *mcp.Server {

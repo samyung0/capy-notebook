@@ -1,17 +1,17 @@
 -- MCP activity (todo-mcp.md §3, D18, D21): what outside agents did, for a
 -- workspace's owner (every call in the workspace) and for the user (their own
 -- calls through one app). A read is one row per workspace it touched; a write
--- is one row, recorded as running before it runs and settled with what it
--- changed, so no write goes unrecorded; an internal write route admits an MCP
--- actor only while its call's row runs. It shows and gates nothing else (D9).
+-- is one row, written once its call finished: what it changed, or unknown
+-- after a failure that may have landed. The rows are for reference: written
+-- off the response path, they show and gate nothing (D9; Epo 2026-12-02).
 -- Kept 30 days (D18): the API's minute sweep prunes older rows, and with them
 -- the MCP calls' agent_operations receipts. A workspace's delete, and an
 -- account purge (its connections go), take their rows.
 CREATE TABLE mcp_activity (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   kind          text NOT NULL CHECK (kind IN ('read', 'write')),
-  -- NULL only for a write outside workspaces, or one whose workspace is
-  -- not known yet (a pipeline write until it answers).
+  -- NULL only for a write outside workspaces, or an unknown one that named
+  -- no workspace of the user's.
   workspace_id  text REFERENCES workspaces(id) ON DELETE CASCADE,
   user_id       text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   connection_id text NOT NULL REFERENCES mcp_connections(id) ON DELETE CASCADE,
@@ -21,10 +21,8 @@ CREATE TABLE mcp_activity (
   tool          text NOT NULL CHECK (tool ~ '^[a-z_]{1,64}$'),
   -- What a write did, such as create_topic or trash; NULL for a read.
   operation     text CHECK (operation ~ '^[a-z_]{1,64}$'),
-  -- A write's: running until it settles, unknown after a failure that may
-  -- have changed something (and once a running row is an hour old: the
-  -- process that ran it ended).
-  outcome       text NOT NULL DEFAULT 'succeeded' CHECK (outcome IN ('running', 'succeeded', 'unknown')),
+  -- A write's: unknown after a failure that may have changed something.
+  outcome       text NOT NULL DEFAULT 'succeeded' CHECK (outcome IN ('succeeded', 'unknown')),
   -- The one item the call named or made; NULL for a listing. No foreign key,
   -- so a row outlives the item it names.
   item_kind     text CHECK (item_kind IN ('file', 'material', 'chat', 'topic', 'workspace', 'asset')),
@@ -43,8 +41,6 @@ CREATE TABLE mcp_activity (
 CREATE INDEX mcp_activity_workspace ON mcp_activity (workspace_id, created_at DESC, id DESC);
 CREATE INDEX mcp_activity_connection ON mcp_activity (connection_id, created_at DESC, id DESC);
 CREATE INDEX mcp_activity_created ON mcp_activity (created_at);
--- The internal write routes' check that an MCP actor's call is running.
-CREATE INDEX mcp_activity_running ON mcp_activity (call_id) WHERE outcome = 'running';
 
 -- An MCP call's receipts have no conversation to cascade from: an internal
 -- write route's with an MCP actor carries the MCP call id, and a trash or

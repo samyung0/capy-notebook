@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -44,7 +45,7 @@ func (f *fakePipeline) PostRaw(_ context.Context, path string, body any) (json.R
 func pipelineSession(t *testing.T, st *fakeStore, pipe *fakePipeline) *mcp.ClientSession {
 	t.Helper()
 	k := newTestKeys(t)
-	srv := httptest.NewServer(New(Options{
+	srv := httptest.NewServer(New(Options{background: inline,
 		Config: testConfig, Store: st, App: testApp(), fetch: k.fetch, Pipeline: pipe, AppURL: "https://app.example",
 	}))
 	t.Cleanup(srv.Close)
@@ -129,8 +130,9 @@ func TestPipelineToolsDispatchToToolsCall(t *testing.T) {
 }
 
 // Review finding 8: a failed call tells the client only that it failed, with
-// the trace id; a transport error naming the internal host and a database
-// error from the read log stay in the logs and Sentry.
+// the trace id; a transport error naming the internal host stays in the logs
+// and Sentry. The read log is written after the call (Epo 2026-12-02), so a
+// failed insert leaves the call's answer as it was.
 func TestFailuresKeepTheirDetailInside(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	pipe := &fakePipeline{err: errors.New(`Post "http://retrieval:8001/tools/call": dial tcp 172.18.0.5:8001: connect: connection refused`)}
@@ -141,10 +143,8 @@ func TestFailuresKeepTheirDetailInside(t *testing.T) {
 		t.Fatalf("transport failure = %q", text)
 	}
 	st.readsErr = errors.New(`ERROR: relation "mcp_activity" does not exist (SQLSTATE 42P01)`)
-	res = callTool(t, session, "list_workspaces", nil)
-	if text := resultText(res); !res.IsError || !strings.HasPrefix(text, "list_workspaces failed; Capy's logs hold the detail") ||
-		strings.Contains(text, "SQLSTATE") {
-		t.Fatalf("read log failure = %q", text)
+	if res = callTool(t, session, "list_workspaces", nil); res.IsError {
+		t.Fatalf("read log failure = %q", resultText(res))
 	}
 }
 
@@ -185,10 +185,10 @@ func TestPipelineRefusals(t *testing.T) {
 }
 
 // §5 rows 11–14: a pipeline write needs capy:write, is one /tools/call
-// granting the write operations, and settles its activity row with what the
-// retrieval service says it wrote; a refused write drops the row. A
-// capy:read token is granted reads only.
-func TestPipelineWritesSettleTheirActivity(t *testing.T) {
+// granting the write operations and carrying the call's token, and logs one
+// row with what the retrieval service says it wrote; a refused write logs
+// none. A capy:read token is granted reads only.
+func TestPipelineWritesLogTheirActivity(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	pipe := &fakePipeline{answer: `{"result":{"id":"mat_1","kind":"note"},"images":[],"reads":[],` +
 		`"wrote":{"operation":"create_material","workspaceId":"ws_1","itemKind":"material","itemId":"mat_1"}}`}
@@ -202,8 +202,15 @@ func TestPipelineWritesSettleTheirActivity(t *testing.T) {
 		[]any{"source.read", "material.read", "material.create", "document.edit"}) || sent["spendSessionId"] != nil {
 		t.Fatalf("sent %+v", sent)
 	}
+	actor, _ := sent["actor"].(map[string]any)
+	token, _ := actor["callToken"].(string)
+	callID, _ := actor["callId"].(string)
+	if err := VerifyCallToken(testConfig.LinkSecret, token, callID, "conn_1", "user_mcp", time.Now()); err != nil {
+		t.Fatalf("actor %+v: %v", actor, err)
+	}
 	want := store.MCPWrite{Operation: "create_material", WorkspaceID: "ws_1", Item: store.MCPItem{Kind: store.MCPItemMaterial, ID: "mat_1"}}
-	if len(st.writes) != 1 || st.writes[0].call.Tool != "create_note" || st.writes[0].settled == nil || *st.writes[0].settled != want {
+	if len(st.writes) != 1 || st.writes[0].call.Tool != "create_note" || st.writes[0].write != want ||
+		st.writes[0].outcome != store.MCPWriteSucceeded {
 		t.Fatalf("activity %+v", st.writes)
 	}
 
@@ -211,7 +218,7 @@ func TestPipelineWritesSettleTheirActivity(t *testing.T) {
 		Body: []byte(`{"code":"stale_target","message":"block b1 changed"}`)}
 	res := callTool(t, session, "edit_document", map[string]any{"id": "mat_1", "commands": []any{
 		map[string]any{"type": "remove_block", "block_id": "b1", "expected_text": "Old"}}})
-	if !res.IsError || resultText(res) != "block b1 changed" || len(st.writes) != 2 || !st.writes[1].dropped {
+	if !res.IsError || resultText(res) != "block b1 changed" || len(st.writes) != 1 {
 		t.Fatalf("refused edit = %+v, activity %+v", res.Content, st.writes)
 	}
 
@@ -222,9 +229,10 @@ func TestPipelineWritesSettleTheirActivity(t *testing.T) {
 }
 
 // Review findings 3 and 5: a write whose outcome is unknown names where it
-// aimed, a Go tool's from its arguments and a pipeline write's from the
-// service's failure, so its row reaches the workspace's owner; a write's
-// result over the budget is trimmed, never refused after it landed.
+// aimed, a pipeline write's from the service's failure or, when the service
+// never answered, from its arguments, as a Go tool's, so its row reaches the
+// workspace's owner; a write's result over the budget is trimmed, never
+// refused after it landed.
 func TestUnknownWritesNameTheirAimAndLargeResultsTrim(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	pipe := &fakePipeline{err: &pipeline.Error{Status: http.StatusBadGateway, Body: []byte(`{"code":"write_unknown",` +
@@ -233,18 +241,20 @@ func TestUnknownWritesNameTheirAimAndLargeResultsTrim(t *testing.T) {
 	res := callTool(t, session, "edit_document", map[string]any{"id": "mat_1", "commands": []any{
 		map[string]any{"type": "remove_block", "block_id": "b1", "expected_text": "Old"}}})
 	want := store.MCPWrite{Operation: "edit_document", WorkspaceID: "ws_1", Item: store.MCPItem{Kind: store.MCPItemMaterial, ID: "mat_1"}}
-	if !res.IsError || !strings.HasPrefix(resultText(res), "edit_document failed") || st.writes[0].unknown == nil ||
-		*st.writes[0].unknown != want {
+	if !res.IsError || !strings.HasPrefix(resultText(res), "edit_document failed") || len(st.writes) != 1 ||
+		st.writes[0].write != want || st.writes[0].outcome != store.MCPWriteUnknown {
 		t.Fatalf("unknown pipeline write = %s, activity %+v", resultText(res), st.writes)
 	}
-	// It began aimed from its arguments, so a call the service never
-	// answers names its target too.
-	if begun := (store.MCPWrite{WorkspaceID: "ws_1", Item: want.Item}); st.writes[0].aim != begun {
-		t.Fatalf("pipeline write began aimed at %+v, want %+v", st.writes[0].aim, begun)
+	pipe.err = errors.New("connection reset")
+	res = callTool(t, session, "edit_document", map[string]any{"id": "mat_1", "commands": []any{
+		map[string]any{"type": "remove_block", "block_id": "b1", "expected_text": "Old"}}})
+	if w := st.writes[1]; !res.IsError || w.write != (store.MCPWrite{WorkspaceID: "ws_1", Item: want.Item}) ||
+		w.outcome != store.MCPWriteUnknown {
+		t.Fatalf("unanswered pipeline write = %s, activity %+v", resultText(res), w)
 	}
 
 	res = callTool(t, session, "save_topic", map[string]any{"workspace_id": "ws_1", "name": "Cells"})
-	if w := st.writes[1]; !res.IsError || w.aim != (store.MCPWrite{WorkspaceID: "ws_1"}) || w.unknown == nil || w.settled != nil {
+	if w := st.writes[2]; !res.IsError || w.write != (store.MCPWrite{WorkspaceID: "ws_1"}) || w.outcome != store.MCPWriteUnknown {
 		t.Fatalf("unknown Go write = %s, activity %+v", resultText(res), w)
 	}
 
@@ -261,7 +271,7 @@ func TestUnknownWritesNameTheirAimAndLargeResultsTrim(t *testing.T) {
 		Cut      bool     `json:"block_ids_cut"`
 	}
 	if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil || !out.Cut || len(out.BlockIDs) == 0 ||
-		len(out.BlockIDs) >= len(ids) || len(resultText(res)) > resultBudget || st.writes[2].settled == nil {
-		t.Fatalf("large create_note = %d bytes, cut %v, %d ids, activity %+v", len(resultText(res)), out.Cut, len(out.BlockIDs), st.writes[2])
+		len(out.BlockIDs) >= len(ids) || len(resultText(res)) > resultBudget || st.writes[3].outcome != store.MCPWriteSucceeded {
+		t.Fatalf("large create_note = %d bytes, cut %v, %d ids, activity %+v", len(resultText(res)), out.Cut, len(out.BlockIDs), st.writes[3])
 	}
 }

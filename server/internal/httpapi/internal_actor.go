@@ -4,19 +4,23 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
 // mcpCaller names the MCP call an internal write route writes for, in place
 // of a chat turn's assistantMessageId and toolCallId (todo-mcp.md §1, §4):
 // the user's MCP connection, the call id the MCP gateway minted for the
-// tools/call, and the tool's MCP name. The retrieval service forwards the
-// actor /tools/call gave it.
+// tools/call, the tool's MCP name, and the gateway's signature of the call
+// (mcpserver.CallToken). The retrieval service forwards the actor
+// /tools/call gave it.
 type mcpCaller struct {
 	ConnectionID string `json:"connectionId"`
 	CallID       string `json:"callId"`
 	Tool         string `json:"tool"`
+	CallToken    string `json:"callToken"`
 }
 
 // writeActor is who an internal write route writes for, once checked live.
@@ -47,11 +51,12 @@ func writeActorGiven(messageID, toolCallID string, mcp *mcpCaller) bool {
 // bindWriteActor checks an internal write's actor live. A chat turn's
 // assistant message must belong to userID's conversation in conversationWS
 // ("" for their account conversation): a deleted turn is no authorization
-// for a late callback. An MCP call's connection must be userID's and live
-// (neither revoked nor lapsed), and its call a write the gateway is running
-// for that connection and user (its mcp_activity row), so a made-up call id
-// or a retry landing after the gateway answered writes nothing. ok is false
-// once a response has been written.
+// for a late callback. An MCP call must carry the gateway's unexpired
+// signature of its call id, connection and user (mcpserver.CallToken, no
+// database read), so a made-up call id, or a retry landing minutes after the
+// gateway answered, writes nothing; its connection must be userID's and live
+// (neither revoked nor lapsed). ok is false once a response has been
+// written.
 func (a *api) bindWriteActor(
 	w http.ResponseWriter, r *http.Request, userID, conversationWS, messageID, toolCallID string, mcp *mcpCaller,
 ) (writeActor, bool) {
@@ -66,7 +71,20 @@ func (a *api) bindWriteActor(
 	if messageID != "" || toolCallID != "" || mcp.ConnectionID == "" ||
 		!mcpCallIDPattern.MatchString(mcp.CallID) || !mcpToolPattern.MatchString(mcp.Tool) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"code": "invalid_input", "message": "mcp names a connectionId, a callId and a tool, in place of assistantMessageId and toolCallId",
+			"code": "invalid_input", "message": "mcp names a connectionId, a callId, a tool and a callToken, in place of assistantMessageId and toolCallId",
+		})
+		return writeActor{}, false
+	}
+	switch mcpserver.VerifyCallToken(a.cfg.MCP.LinkSecret, mcp.CallToken, mcp.CallID, mcp.ConnectionID, userID, time.Now()) {
+	case nil:
+	case mcpserver.ErrCallTokenExpired:
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"code": "mcp_call_expired", "message": "This MCP call ran past its time, so nothing was changed.",
+		})
+		return writeActor{}, false
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"code": "invalid_input", "message": "mcp.callToken does not sign this call",
 		})
 		return writeActor{}, false
 	}
@@ -85,17 +103,7 @@ func (a *api) bindWriteActor(
 	case err != nil:
 		a.fail(w, err)
 	default:
-		running, err := a.s.MCPWriteRunning(r.Context(), mcp.CallID, mcp.ConnectionID, userID)
-		switch {
-		case err != nil:
-			a.fail(w, err)
-		case !running:
-			writeJSON(w, http.StatusConflict, map[string]string{
-				"code": "mcp_call_not_running", "message": "This MCP call is not running, so nothing was changed.",
-			})
-		default:
-			return writeActor{callID: mcp.CallID}, true
-		}
+		return writeActor{callID: mcp.CallID}, true
 	}
 	return writeActor{}, false
 }

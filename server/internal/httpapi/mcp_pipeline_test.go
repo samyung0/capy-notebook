@@ -18,6 +18,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
+	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/pipeline"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -228,6 +229,7 @@ func TestMCPPipelineToolsAuthorizationMatrix(t *testing.T) {
 
 	// D21: the owner's log holds each read the service reported.
 	var logged int
+	mcpserver.WaitActivity()
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity
 		WHERE kind='read' AND workspace_id=$1 AND user_id=$2 AND tool='view_pages' AND item_kind='file' AND item_id=$3`, f.ws.ID, f.editor, f.hidden.ID).Scan(&logged); err != nil || logged != 1 {
 		t.Fatalf("editor's view_pages reads logged = %d %v", logged, err)
@@ -380,6 +382,7 @@ func TestMCPFetchReadsThroughTheApp(t *testing.T) {
 		}
 	}
 	var logged int
+	mcpserver.WaitActivity()
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity
 		WHERE kind='read' AND workspace_id=$1 AND user_id=$2 AND tool='fetch' AND item_kind='material' AND item_id=$3`, f.ws.ID, f.user, f.note.ID).Scan(&logged); err != nil || logged != 1 {
 		t.Fatalf("owner's comment read logged = %d %v", logged, err)

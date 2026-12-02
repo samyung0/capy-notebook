@@ -39,6 +39,8 @@ type tools struct {
 	// attachedClient fetches (uploads.go).
 	attachedHost   func(*url.URL) bool
 	attachedClient *http.Client
+	// background runs a call's activity insert off the response path.
+	background func(func())
 }
 
 // boundTool is a catalog tool with its handler, the scopes a call needs and
@@ -147,14 +149,12 @@ type call struct {
 	tool   string
 	// reads are the workspaces the call touched, for the read log (D21).
 	reads []store.MCPRead
-	// row is a write's activity row, begun before the handler runs; aim is
-	// where the write is to change something, as its arguments name it (or,
-	// for a pipeline write, as the retrieval service names it in a failure),
-	// so an outcome left unknown still reaches the workspace's owner; write
-	// is what the handler changed, which settles the row (D18, D21).
-	row   int64
-	aim   store.MCPWrite
+	// write is what a write changed, its activity row; aim, for a pipeline
+	// write the retrieval service never saw land, is where it was to change
+	// something, so an unknown outcome reaches the workspace's owner (D18,
+	// D21).
 	write *store.MCPWrite
+	aim   *store.MCPWrite
 	// content is what the result shows after its JSON: images.
 	content []mcp.Content
 }
@@ -180,7 +180,7 @@ func (c *call) touch(workspaceID string, item store.MCPItem, pages ...int) {
 
 // wrote records that the call changed something: operation in workspaceID
 // ("" outside workspaces) on item. A write tool calls it once a route it
-// ran succeeded, so its activity row settles even when a later step fails.
+// ran succeeded, so its row says so even when a later step fails.
 func (c *call) wrote(operation, workspaceID string, item store.MCPItem) {
 	c.write = &store.MCPWrite{Operation: operation, WorkspaceID: workspaceID, Item: item}
 }
@@ -189,9 +189,9 @@ func (c *call) wrote(operation, workspaceID string, item store.MCPItem) {
 // reports.
 type handler[In, Out any] func(ctx context.Context, c *call, in In) (Out, error)
 
-// aimed is a write's input that names where it is to write, read before it
-// runs: its activity row begins naming that workspace and item, so a write
-// whose outcome stays unknown still reaches the workspace's owner (D21).
+// aimed is a write's input that names where it is to write: a write whose
+// outcome is unknown names that workspace and item, read from its arguments
+// once it failed, so it still reaches the workspace's owner (D21).
 type aimed interface {
 	aim(ctx context.Context, s Store) store.MCPWrite
 }
@@ -238,36 +238,21 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			c.connectionID, _ = info.Extra["connection_id"].(string)
 			c.clientID, _ = info.Extra["client_id"].(string)
 			start := time.Now()
-			if !entry.ReadOnly {
-				switch a := any(in).(type) {
-				case aimed:
-					c.aim = a.aim(ctx, t.store)
-				case map[string]any:
-					c.aim = pipelineAim(ctx, t.store, a)
-				}
-				// A write that cannot be recorded does not run (D18, D21).
-				row, err := t.store.BeginMCPWrite(ctx, c.ref(), c.aim)
-				if err != nil {
-					report(ctx, c, start, outcomeFailed, fmt.Errorf("activity: %w", err))
-					return nil, zero, fmt.Errorf("%s failed; Capy's logs hold the detail (trace %s)", c.tool, obs.TraceID(ctx))
-				}
-				c.row = row
-			}
 			out, err := h(ctx, c, in)
 			if err == nil && entry.ReadOnly {
 				// A write that landed is never refused for its size: its
 				// result is trimmed instead (trimWrite).
 				err = fits(out, entry.InputSchema)
 			}
-			if err == nil {
-				// Every read a result returns is in the owner's log first.
-				if logErr := t.store.RecordMCPReads(ctx, c.ref(), c.reads); logErr != nil {
-					err = fmt.Errorf("read log: %w", logErr)
+			t.record(ctx, c, entry.ReadOnly, err, func(ctx context.Context) store.MCPWrite {
+				switch a := any(in).(type) {
+				case aimed:
+					return a.aim(ctx, t.store)
+				case map[string]any:
+					return pipelineAim(ctx, t.store, a)
 				}
-			}
-			if !entry.ReadOnly {
-				t.settleWrite(ctx, c, err)
-			}
+				return store.MCPWrite{}
+			})
 			var limited *routeErr
 			switch {
 			case err == nil && len(c.content) > 0:
@@ -294,28 +279,50 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 	}
 }
 
-// settleWrite closes a write's activity row: what it changed once anything did,
-// gone when it was refused before changing anything, and unknown, naming
-// where it aimed, after a failure that may have changed something. The write
-// ran, so a row that cannot be closed is logged rather than failing the call.
-func (t *tools) settleWrite(ctx context.Context, c *call, err error) {
-	ctx, cancel := obs.Detach(ctx, settleTimeout)
-	defer cancel()
-	var closeErr error
-	switch {
-	case c.write != nil:
-		closeErr = t.store.SettleMCPWrite(ctx, c.row, *c.write)
-	case err == nil:
-		closeErr = t.store.SettleMCPWrite(ctx, c.row, c.aim)
-	case refused(err):
-		closeErr = t.store.DropMCPWrite(ctx, c.row)
-	default:
-		closeErr = t.store.LeaveMCPWriteUnknown(ctx, c.row, c.aim)
+// activityTimeout bounds a call's activity insert, which runs after the call.
+const activityTimeout = 10 * time.Second
+
+// record writes a finished call's activity off the response path, so the
+// reply never waits on it (D18, D21; Epo 2026-12-02, "these activity logs are
+// just for reference"): a call that succeeded logs the workspaces it read,
+// and a write logs one row, succeeded with what it changed (its aim when it
+// named nothing), nothing when it was refused before changing anything, or
+// unknown after a failure that may have changed something, naming its target
+// (aim reads it from the arguments). An insert that fails is logged; a row
+// lost to a crash is accepted.
+func (t *tools) record(ctx context.Context, c *call, readOnly bool, err error, aim func(context.Context) store.MCPWrite) {
+	if readOnly && (err != nil || len(c.reads) == 0) || !readOnly && c.write == nil && refused(err) {
+		return
 	}
-	if closeErr != nil {
-		obs.Log(ctx).Error("mcp write activity", "tool", c.tool, "error", closeErr)
-		obs.CaptureErr(ctx, closeErr, map[string]string{"surface": store.SurfaceMCP, "tool": c.tool, "stage": "activity"})
-	}
+	ctx, cancel := obs.Detach(ctx, activityTimeout)
+	t.background(func() {
+		defer cancel()
+		fail := func(err error) {
+			obs.Log(ctx).Error("mcp activity", "tool", c.tool, "error", err)
+			obs.CaptureErr(ctx, err, map[string]string{"surface": store.SurfaceMCP, "tool": c.tool, "stage": "activity"})
+		}
+		if err == nil {
+			if logErr := t.store.RecordMCPReads(ctx, c.ref(), c.reads); logErr != nil {
+				fail(logErr)
+			}
+		}
+		if readOnly {
+			return
+		}
+		w, outcome := c.write, store.MCPWriteSucceeded
+		if w == nil {
+			if err != nil {
+				outcome = store.MCPWriteUnknown
+			}
+			if w = c.aim; w == nil {
+				aimed := aim(ctx)
+				w = &aimed
+			}
+		}
+		if logErr := t.store.RecordMCPWrite(ctx, c.ref(), *w, outcome); logErr != nil {
+			fail(logErr)
+		}
+	})
 }
 
 // The outcomes a call's telemetry names.

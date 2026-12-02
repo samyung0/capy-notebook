@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -73,6 +75,7 @@ func (f *mcpFixture) uploadLink(t *testing.T, user, name string, size int) strin
 // activity reads an activity list as user.
 func (f *mcpFixture) activity(t *testing.T, user, path string) store.MCPWorkspaceCallPage {
 	t.Helper()
+	mcpserver.WaitActivity()
 	rec := f.serve("app.example.test", http.MethodGet, path, f.sessionTokenFor(t, user), nil)
 	var page store.MCPWorkspaceCallPage
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil {
@@ -363,6 +366,7 @@ func TestMCPWriteAuthorizationMatrix(t *testing.T) {
 	}
 	// Refused writes leave no activity row; the made ones do.
 	var refused int
+	mcpserver.WaitActivity()
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity WHERE kind='write' AND user_id = ANY($1)`,
 		[]string{f.viewer, f.stranger, frozen}).Scan(&refused); err != nil || refused != 0 {
 		t.Fatalf("refused writes recorded = %d, %v", refused, err)
@@ -471,6 +475,7 @@ func TestMCPUploadLinks(t *testing.T) {
 		t.Fatalf("uploaded = %v", names)
 	}
 	var uploads int
+	mcpserver.WaitActivity()
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity WHERE user_id=$1 AND operation='upload'`,
 		f.editor).Scan(&uploads); err != nil || uploads != 1 {
 		t.Fatalf("upload rows = %d, %v", uploads, err)
@@ -488,6 +493,7 @@ func TestMCPActivityLists(t *testing.T) {
 	callMCPTool(t, f.writeSession(t, f.user), "save_topic", map[string]any{"workspace_id": f.ws.ID, "name": "Owner's"}, nil)
 	callMCPTool(t, f.writeSession(t, f.editor), "save_topic", map[string]any{"workspace_id": f.ws.ID, "name": "Editor's"}, nil)
 	callMCPTool(t, f.session(t, f.viewer), "list_files", map[string]any{"workspace_id": f.ws.ID}, nil)
+	mcpserver.WaitActivity()
 
 	var filters store.MCPCallFilters
 	if rec := f.serve("app.example.test", http.MethodGet, "/api/workspaces/"+f.ws.ID+"/mcp-calls/filters", f.sessionToken(t), nil); rec.Code != http.StatusOK ||
@@ -664,26 +670,21 @@ func TestUploadTicketCheckMode(t *testing.T) {
 	}
 }
 
-// beginMCPWrite records a running write of user's call through connection,
-// as the gateway does before a pipeline write: the internal write routes
-// admit an MCP actor only while it runs.
-func (f *mcpFixture) beginMCPWrite(t *testing.T, user, connection, callID, tool string) int64 {
-	t.Helper()
-	row, err := f.st.BeginMCPWrite(context.Background(),
-		store.MCPCallRef{UserID: user, ConnectionID: connection, CallID: callID, Tool: tool}, store.MCPWrite{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return row
+// mcpActor is the MCP actor of user's call through connection as the
+// retrieval service forwards it: the call signed by the gateway, as for a
+// call it is running (mcpserver.CallToken).
+func mcpActor(user, connection, callID, tool string) map[string]string {
+	return map[string]string{"connectionId": connection, "callId": callID, "tool": tool,
+		"callToken": mcpserver.CallToken([]byte(mcpTestLinkSecret), callID, connection, user, time.Now().Add(time.Minute))}
 }
 
 // The actor binding of the internal write routes (todo-mcp.md §1, §4): a chat
 // turn's message binds as before; an MCP call binds to its user's live
-// connection and a write the gateway is running for it, its receipt carrying
+// connection with the gateway's signature of the call, its receipt carrying
 // the call id and no conversation, the material's id derived from the call
 // id; another user's connection is not found, a revoked one refused, a call
-// id the gateway did not mint invalid, and one it is not running (made up,
-// or settled before a late retry) refused.
+// id the gateway did not mint invalid, and a call it did not sign (made up),
+// or whose signature expired (a late retry), refused.
 func TestInternalWriteActors(t *testing.T) {
 	f, _ := newMCPPipelineFixture(t, nil)
 	ctx := context.Background()
@@ -727,10 +728,10 @@ func TestInternalWriteActors(t *testing.T) {
 	const callID = "mcall_0123456789abcdef01234567"
 	byMCP := note("From an agent")
 	byMCP["mcp"] = map[string]string{"connectionId": connections[0].ID, "callId": callID, "tool": "create_note"}
-	if status, out := internal(byMCP); status != http.StatusConflict || out["code"] != "mcp_call_not_running" {
-		t.Fatalf("a call the gateway is not running = %d %v", status, out)
+	if status, out := internal(byMCP); status != http.StatusBadRequest || out["code"] != "invalid_input" {
+		t.Fatalf("a call the gateway did not sign = %d %v", status, out)
 	}
-	row := f.beginMCPWrite(t, f.editor, connections[0].ID, callID, "create_note")
+	byMCP["mcp"] = mcpActor(f.editor, connections[0].ID, callID, "create_note")
 	if status, out := internal(byMCP); status != http.StatusCreated && status != http.StatusOK {
 		t.Fatalf("mcp = %d %v", status, out)
 	}
@@ -741,17 +742,16 @@ func TestInternalWriteActors(t *testing.T) {
 	if material, err := f.st.GetMaterial(ctx, store.ChatMaterialID("", callID)); err != nil || material.Title != "From an agent" {
 		t.Fatalf("mcp material = %+v, %v", material, err)
 	}
-	// Once the gateway settled the call, a late retry writes nothing.
-	if err := f.st.SettleMCPWrite(ctx, row, store.MCPWrite{}); err != nil {
-		t.Fatal(err)
-	}
-	if status, out := internal(byMCP); status != http.StatusConflict || out["code"] != "mcp_call_not_running" {
-		t.Fatalf("a retry after the call settled = %d %v", status, out)
+	// Once its signature expired, a late retry writes nothing.
+	byMCP["mcp"] = map[string]string{"connectionId": connections[0].ID, "callId": callID, "tool": "create_note",
+		"callToken": mcpserver.CallToken([]byte(mcpTestLinkSecret), callID, connections[0].ID, f.editor, time.Now().Add(-time.Second))}
+	if status, out := internal(byMCP); status != http.StatusConflict || out["code"] != "mcp_call_expired" {
+		t.Fatalf("a retry after the signature expired = %d %v", status, out)
 	}
 
 	foreign := note("Foreign")
 	foreign["userId"] = f.user
-	foreign["mcp"] = map[string]string{"connectionId": connections[0].ID, "callId": "mcall_0123456789abcdef01234568", "tool": "create_note"}
+	foreign["mcp"] = mcpActor(f.user, connections[0].ID, "mcall_0123456789abcdef01234568", "create_note")
 	if status, out := internal(foreign); status != http.StatusNotFound {
 		t.Fatalf("another user's connection = %d %v", status, out)
 	}
@@ -764,8 +764,7 @@ func TestInternalWriteActors(t *testing.T) {
 		t.Fatal(err)
 	}
 	revoked := note("Revoked")
-	revoked["mcp"] = map[string]string{"connectionId": connections[0].ID, "callId": "mcall_0123456789abcdef01234569", "tool": "create_note"}
-	f.beginMCPWrite(t, f.editor, connections[0].ID, "mcall_0123456789abcdef01234569", "create_note")
+	revoked["mcp"] = mcpActor(f.editor, connections[0].ID, "mcall_0123456789abcdef01234569", "create_note")
 	if status, out := internal(revoked); status != http.StatusForbidden || out["code"] != "connection_revoked" {
 		t.Fatalf("revoked connection = %d %v", status, out)
 	}

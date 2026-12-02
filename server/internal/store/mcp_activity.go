@@ -12,12 +12,6 @@ import (
 // write records and the MCP calls' receipts (Epo 2026-12-01, D18 and D21).
 const MCPLogDays = 30
 
-// mcpWriteRunMax is how long a write's row may stay running: far past the
-// longest call (an upload's turn, body and bucket PUT, under 10 minutes), so
-// an older running row was left by a process that ended, and the sweep marks
-// it unknown.
-const mcpWriteRunMax = time.Hour
-
 // The kinds of item an MCP call names (mcp_activity.item_kind).
 const (
 	MCPItemFile      = "file"
@@ -55,9 +49,9 @@ type MCPCallRef struct {
 	Tool         string
 }
 
-// MCPWrite is what a write changed, or is to change: its operation
-// (create_topic, trash...), the workspace ("" outside workspaces or not
-// known) and the item it named or made.
+// MCPWrite is what a write changed, or for an unknown outcome what it was to
+// change: its operation (create_topic, trash...), the workspace ("" outside
+// workspaces or not known) and the item it named or made.
 type MCPWrite struct {
 	Operation   string
 	WorkspaceID string
@@ -67,9 +61,9 @@ type MCPWrite struct {
 // mcpItemIDMax is the longest item id an activity row holds (its CHECK).
 const mcpItemIDMax = 200
 
-// stored is the write as a row can hold it: an aim's item comes from the
-// call's arguments, so an id no item can have names no item rather than
-// failing the row.
+// stored is the write as a row can hold it: an unknown write's item comes
+// from the call's arguments, so an id no item can have names no item rather
+// than failing the row.
 func (w MCPWrite) stored() MCPWrite {
 	if utf8.RuneCountInString(w.Item.ID) > mcpItemIDMax {
 		w.Item = MCPItem{}
@@ -105,73 +99,32 @@ func (s *Store) RecordMCPReads(ctx context.Context, call MCPCallRef, reads []MCP
 	return err
 }
 
-// mcpAimSQL is the workspace a write of user's aims at (both SQL
-// expressions): the workspace when it is one of user's, so a write whose
-// outcome stays unknown reaches its owner (D21), while a call refused in a
-// workspace the user is not in leaves nothing there.
-func mcpAimSQL(workspace, user string) string {
-	return `(SELECT ws.id FROM workspaces ws WHERE ws.id=` + workspace + ` AND ws.id IN (` + memberWorkspacesSQL(user) + `))`
-}
+// The outcomes of a write's row.
+const (
+	MCPWriteSucceeded = "succeeded"
+	// MCPWriteUnknown is a write that failed in a way that may have changed
+	// something.
+	MCPWriteUnknown = "unknown"
+)
 
-// BeginMCPWrite records a write before it runs, running, so no MCP write goes
-// unrecorded (D18, D21): a write that cannot be recorded does not run. aim is
-// where it is to write, as its arguments name it: its operation (the tool's
-// name when empty), its workspace and its item, so a write whose outcome
-// stays unknown still names them. It returns the row's id.
-func (s *Store) BeginMCPWrite(ctx context.Context, call MCPCallRef, aim MCPWrite) (int64, error) {
-	aim = aim.stored()
-	var id int64
-	err := s.pool.QueryRow(ctx, `INSERT INTO mcp_activity
+// RecordMCPWrite writes a finished write's one row (D18, D21; Epo
+// 2026-12-02): succeeded with what it changed, or unknown with where it was
+// to change something, its target as the call's arguments or the retrieval
+// service named it. An empty operation is the tool's name. A succeeded
+// write's workspace is kept while it exists; an unknown one's only when it is
+// one of the user's, so a call that failed in a workspace the user is not in
+// leaves nothing there.
+func (s *Store) RecordMCPWrite(ctx context.Context, call MCPCallRef, w MCPWrite, outcome string) error {
+	w = w.stored()
+	workspace := `(SELECT ws.id FROM workspaces ws WHERE ws.id=$6)`
+	if outcome == MCPWriteUnknown {
+		workspace = `(SELECT ws.id FROM workspaces ws WHERE ws.id=$6 AND ws.id IN (` + memberWorkspacesSQL("$1") + `))`
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO mcp_activity
 			(kind, user_id, connection_id, call_id, tool, operation, outcome, workspace_id, item_kind, item_id)
-		VALUES ('write', $1, $2, $3, $4, COALESCE(NULLIF($5, ''), $4), 'running', `+mcpAimSQL("$6", "$1")+`,
-			NULLIF($7, ''), NULLIF($8, '')) RETURNING id`,
-		call.UserID, call.ConnectionID, call.CallID, call.Tool, aim.Operation, aim.WorkspaceID, aim.Item.Kind, aim.Item.ID).Scan(&id)
-	return id, err
-}
-
-// SettleMCPWrite records that a begun write succeeded and what it changed;
-// an empty operation keeps the tool's name. A workspace deleted since keeps
-// the row outside workspaces.
-func (s *Store) SettleMCPWrite(ctx context.Context, id int64, w MCPWrite) error {
-	_, err := s.pool.Exec(ctx, `UPDATE mcp_activity SET outcome='succeeded',
-			operation=COALESCE(NULLIF($2, ''), operation),
-			workspace_id=(SELECT ws.id FROM workspaces ws WHERE ws.id=$3),
-			item_kind=NULLIF($4, ''), item_id=NULLIF($5, '')
-		WHERE id=$1 AND kind='write'`, id, w.Operation, w.WorkspaceID, w.Item.Kind, w.Item.ID)
+		VALUES ('write', $1, $2, $3, $4, COALESCE(NULLIF($5, ''), $4), $9, `+workspace+`, NULLIF($7, ''), NULLIF($8, ''))`,
+		call.UserID, call.ConnectionID, call.CallID, call.Tool, w.Operation, w.WorkspaceID, w.Item.Kind, w.Item.ID, outcome)
 	return err
-}
-
-// LeaveMCPWriteUnknown records that a begun write failed in a way that may
-// have changed something: its outcome is unknown, and aim, when it names
-// them, is the workspace and item it was to change (a pipeline write's, which
-// the retrieval service names in its failure); otherwise the row keeps the
-// aim it began with.
-func (s *Store) LeaveMCPWriteUnknown(ctx context.Context, id int64, aim MCPWrite) error {
-	aim = aim.stored()
-	_, err := s.pool.Exec(ctx, `UPDATE mcp_activity a SET outcome='unknown',
-			workspace_id=CASE WHEN $2='' THEN a.workspace_id ELSE `+mcpAimSQL("$2", "a.user_id")+` END,
-			item_kind=COALESCE(NULLIF($3, ''), a.item_kind), item_id=CASE WHEN $3='' THEN a.item_id ELSE $4 END
-		WHERE a.id=$1 AND a.kind='write' AND a.outcome='running'`, id, aim.WorkspaceID, aim.Item.Kind, aim.Item.ID)
-	return err
-}
-
-// DropMCPWrite deletes a begun write that was refused before it changed
-// anything.
-func (s *Store) DropMCPWrite(ctx context.Context, id int64) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM mcp_activity WHERE id=$1 AND kind='write' AND outcome='running'`, id)
-	return err
-}
-
-// MCPWriteRunning reports whether userID's call callID through connectionID
-// is a write the gateway is running: the internal write routes admit an MCP
-// actor only then, so a made-up call id, or a retry landing after the
-// gateway answered, writes nothing.
-func (s *Store) MCPWriteRunning(ctx context.Context, callID, connectionID, userID string) (bool, error) {
-	var running bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mcp_activity
-		WHERE call_id=$1 AND outcome='running' AND kind='write' AND connection_id=$2 AND user_id=$3)`,
-		callID, connectionID, userID).Scan(&running)
-	return running, err
 }
 
 // MCPWorkspaceCall is one MCP call as an activity list shows it: a read in
@@ -188,9 +141,9 @@ type MCPWorkspaceCall struct {
 	ClientName   *string   `json:"clientName" doc:"The client's own name from its metadata; null until read"`
 	CallID       string    `json:"callId" doc:"The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link"`
 	Tool         string    `json:"tool" doc:"The MCP tool, such as fetch or save_topic"`
-	Operation    *string   `json:"operation" doc:"A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name while it runs or when its outcome is unknown, until it settles. Null for a read"`
-	Outcome      string    `json:"outcome" enum:"running,succeeded,unknown" doc:"A write's: running while the call runs, succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded"`
-	WorkspaceID  *string   `json:"workspaceId" doc:"Null for a write outside workspaces, or a running pipeline write (its workspace is known once it answers)"`
+	Operation    *string   `json:"operation" doc:"A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"`
+	Outcome      string    `json:"outcome" enum:"succeeded,unknown" doc:"A write's: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded"`
+	WorkspaceID  *string   `json:"workspaceId" doc:"Null for a write outside workspaces, or an unknown one that named no workspace of the user's"`
 	// WorkspaceName is the workspace's current name to the reader.
 	WorkspaceName *string `json:"workspaceName" doc:"The workspace's current name; null when the reader is no longer in it"`
 	ItemKind      *string `json:"itemKind" enum:"file,material,chat,topic,workspace,asset,assignment" doc:"The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing"`
@@ -406,15 +359,10 @@ func (s *Store) ListMCPCallFilters(ctx context.Context, workspaceID string) (MCP
 const mcpReceiptSQL = `conversation_id IS NULL AND (call_id LIKE 'mcall\_%' OR id LIKE 'req\_%:mcall\_%')`
 
 // PruneMCPActivity deletes activity older than MCPLogDays, and the MCP calls'
-// receipts as old (D18), and marks unknown a write still running past
-// mcpWriteRunMax, whose process ended before it settled.
+// receipts as old (D18).
 func (s *Store) PruneMCPActivity(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM mcp_activity WHERE created_at < now() - make_interval(days => $1)`,
 		MCPLogDays); err != nil {
-		return err
-	}
-	if _, err := s.pool.Exec(ctx, `UPDATE mcp_activity SET outcome='unknown'
-		WHERE outcome='running' AND created_at < now() - make_interval(secs => $1)`, mcpWriteRunMax.Seconds()); err != nil {
 		return err
 	}
 	_, err := s.pool.Exec(ctx, `DELETE FROM agent_operations

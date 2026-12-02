@@ -7,12 +7,11 @@ import (
 )
 
 // D18, D21: reads (one row per workspace, a page view with its pages) and
-// writes (begun running, then settled, dropped or left unknown naming where
-// they aimed) list in one page newest first, with the item's current name
+// writes (one row each, succeeded or unknown naming where they aimed; Epo
+// 2026-12-02) list in one page newest first, with the item's current name
 // and a material's kind, narrowed by workspace, user and client; the
 // workspace's members and apps are its filters; rows and MCP receipts go
-// after MCPLogDays while a chat's receipt stays, and a write running past an
-// hour turns unknown.
+// after MCPLogDays while a chat's receipt stays.
 func TestMCPActivity(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
@@ -41,26 +40,10 @@ func TestMCPActivity(t *testing.T) {
 	if err := s.RecordMCPReads(ctx, read, []MCPRead{{WorkspaceID: ws.ID}, {WorkspaceID: "ws_gone"}}); err != nil {
 		t.Fatal(err)
 	}
-	refused, err := s.BeginMCPWrite(ctx, call(conn, "000000000000000000000002", "trash_item"), MCPWrite{WorkspaceID: ws.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.DropMCPWrite(ctx, refused); err != nil {
-		t.Fatal(err)
-	}
-	wrote, err := s.BeginMCPWrite(ctx, call(conn, "000000000000000000000003", "update_item"), MCPWrite{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if running, err := s.MCPWriteRunning(ctx, "mcall_000000000000000000000003", conn, user); err != nil || !running {
-		t.Fatalf("running = %v, %v", running, err)
-	}
 	item := MCPItem{Kind: MCPItemFile, ID: file.ID}
-	if err := s.SettleMCPWrite(ctx, wrote, MCPWrite{WorkspaceID: ws.ID, Item: item}); err != nil {
+	if err := s.RecordMCPWrite(ctx, call(conn, "000000000000000000000003", "update_item"),
+		MCPWrite{WorkspaceID: ws.ID, Item: item}, MCPWriteSucceeded); err != nil {
 		t.Fatal(err)
-	}
-	if running, err := s.MCPWriteRunning(ctx, "mcall_000000000000000000000003", conn, user); err != nil || running {
-		t.Fatalf("settled still running = %v, %v", running, err)
 	}
 	if err := s.RecordMCPReads(ctx, call(other, "000000000000000000000004", "fetch"),
 		[]MCPRead{{WorkspaceID: ws.ID, Item: MCPItem{Kind: MCPItemFile, ID: "f_gone"}}}); err != nil {
@@ -103,9 +86,8 @@ func TestMCPActivity(t *testing.T) {
 		t.Fatalf("filters = %+v, %v", filters, err)
 	}
 
-	// A page view names its pages; a write left unknown keeps the aim it
-	// began with (a note, whose kind the list names), and a pipeline
-	// write's names the workspace when it fails; an aim at a workspace the
+	// A page view names its pages; an unknown write names its aim (a note,
+	// whose kind the list names, or a workspace); an aim at a workspace the
 	// user is not in names none.
 	note, err := s.CreateMaterial(ctx, Material{CreatedBy: user, WorkspaceID: ws.ID, Kind: "note", Title: "Cells",
 		Content: materialTestContent(t, "# Cells")})
@@ -116,35 +98,29 @@ func TestMCPActivity(t *testing.T) {
 		[]MCPRead{{WorkspaceID: ws.ID, Item: item, Pages: []int{3, 4}}}); err != nil {
 		t.Fatal(err)
 	}
-	aimed, err := s.BeginMCPWrite(ctx, call(conn, "000000000000000000000008", "edit_document"),
-		MCPWrite{WorkspaceID: ws.ID, Item: MCPItem{Kind: MCPItemMaterial, ID: note.ID}})
-	if err != nil {
+	if err := s.RecordMCPWrite(ctx, call(conn, "000000000000000000000008", "edit_document"),
+		MCPWrite{WorkspaceID: ws.ID, Item: MCPItem{Kind: MCPItemMaterial, ID: note.ID}}, MCPWriteUnknown); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LeaveMCPWriteUnknown(ctx, aimed, MCPWrite{}); err != nil {
-		t.Fatal(err)
-	}
-	pipelined, err := s.BeginMCPWrite(ctx, call(conn, "000000000000000000000009", "create_note"), MCPWrite{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.LeaveMCPWriteUnknown(ctx, pipelined, MCPWrite{WorkspaceID: ws.ID}); err != nil {
+	if err := s.RecordMCPWrite(ctx, call(conn, "000000000000000000000009", "create_note"),
+		MCPWrite{WorkspaceID: ws.ID}, MCPWriteUnknown); err != nil {
 		t.Fatal(err)
 	}
 	foreign, err := s.CreateWorkspace(ctx, newBlobTestUser(t, s, "u_mcp_activity_other"), WorkspaceCreate{Name: "Theirs", Tags: []TagRef{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.BeginMCPWrite(ctx, call(conn, "00000000000000000000000a", "save_topic"), MCPWrite{WorkspaceID: foreign.ID}); err != nil {
+	if err := s.RecordMCPWrite(ctx, call(conn, "00000000000000000000000a", "save_topic"),
+		MCPWrite{WorkspaceID: foreign.ID}, MCPWriteUnknown); err != nil {
 		t.Fatal(err)
 	}
 	page, err = s.ListMCPCalls(ctx, user, MCPCallFilter{UserID: user, ClientID: "client_dcr_activity"}, "", 4)
 	if err != nil || len(page.Items) != 4 {
 		t.Fatalf("aims = %+v, %v", page, err)
 	}
-	running, created, edited, viewed := page.Items[0], page.Items[1], page.Items[2], page.Items[3]
-	if running.Outcome != "running" || running.WorkspaceID != nil || *running.Operation != "save_topic" {
-		t.Fatalf("running in another's workspace = %+v", running)
+	elsewhere, created, edited, viewed := page.Items[0], page.Items[1], page.Items[2], page.Items[3]
+	if elsewhere.Outcome != "unknown" || elsewhere.WorkspaceID != nil || *elsewhere.Operation != "save_topic" {
+		t.Fatalf("unknown in another's workspace = %+v", elsewhere)
 	}
 	if created.Outcome != "unknown" || *created.WorkspaceID != ws.ID || created.ItemKind != nil {
 		t.Fatalf("unknown pipeline write = %+v", created)
@@ -156,10 +132,6 @@ func TestMCPActivity(t *testing.T) {
 	if viewed.Tool != "view_pages" || len(viewed.Pages) != 2 || viewed.Pages[0] != 3 || viewed.Pages[1] != 4 ||
 		viewed.MaterialKind != nil {
 		t.Fatalf("page view = %+v", viewed)
-	}
-	if _, err := s.pool.Exec(ctx, `UPDATE mcp_activity SET created_at = now() - interval '61 minutes' WHERE call_id=$1`,
-		"mcall_00000000000000000000000a"); err != nil {
-		t.Fatal(err)
 	}
 
 	// The prune: rows past MCPLogDays, and the MCP calls' receipts as old,
@@ -186,17 +158,14 @@ func TestMCPActivity(t *testing.T) {
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM mcp_activity WHERE user_id=$1`, user).Scan(&rows); err != nil || rows != 6 {
 		t.Fatalf("rows after the prune = %d, %v", rows, err)
 	}
-	if running, err := s.MCPWriteRunning(ctx, "mcall_00000000000000000000000a", conn, user); err != nil || running {
-		t.Fatalf("an hour-old write still runs: %v, %v", running, err)
-	}
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM agent_operations WHERE actor_user_id=$1`, user).Scan(&receipts); err != nil ||
 		receipts != 1 {
 		t.Fatalf("receipts after the prune = %d, %v", receipts, err)
 	}
 }
 
-// An aim's item id comes from the call's arguments: one longer than any item
-// id begins the row naming no item instead of failing it (review R1).
+// An unknown write's item id comes from the call's arguments: one longer than
+// any item id names no item instead of failing the row (review R1).
 func TestMCPWriteAimWithOverlongID(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
@@ -207,15 +176,11 @@ func TestMCPWriteAimWithOverlongID(t *testing.T) {
 	}
 	ref := MCPCallRef{UserID: user, ConnectionID: conn, CallID: "mcall_000000000000000000000001", Tool: "trash_item"}
 	long := MCPItem{Kind: MCPItemMaterial, ID: strings.Repeat("m", mcpItemIDMax+1)}
-	row, err := s.BeginMCPWrite(ctx, ref, MCPWrite{Item: long})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.LeaveMCPWriteUnknown(ctx, row, MCPWrite{WorkspaceID: "ws_x", Item: long}); err != nil {
+	if err := s.RecordMCPWrite(ctx, ref, MCPWrite{WorkspaceID: "ws_x", Item: long}, MCPWriteUnknown); err != nil {
 		t.Fatal(err)
 	}
 	var itemID *string
-	if err := s.pool.QueryRow(ctx, `SELECT item_id FROM mcp_activity WHERE id=$1`, row).Scan(&itemID); err != nil || itemID != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT item_id FROM mcp_activity WHERE user_id=$1`, user).Scan(&itemID); err != nil || itemID != nil {
 		t.Fatalf("item_id = %v, %v; want none", itemID, err)
 	}
 }

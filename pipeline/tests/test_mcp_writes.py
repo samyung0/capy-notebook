@@ -21,18 +21,24 @@ SECRET = "s" * 32
 HEADERS = {"X-Pipeline-Secret": SECRET}
 APP = "https://app.example"
 CALL = "mcall_0123456789abcdef01234567"
+TOKEN = "1800000000.signed"
 READS = ["source.read", "material.read"]
 WRITES = [*READS, "material.create", "document.edit"]
 ACTOR = {
     "scope": "account",
     "userId": "u_1",
-    "mcp": {"connectionId": "mc_1", "callId": CALL, "tool": ""},
+    "mcp": {"connectionId": "mc_1", "callId": CALL, "tool": "", "callToken": TOKEN},
 }
 
 
 def _call(tool: str, args: dict[str, Any], **over: Any) -> dict[str, Any]:
     return {
-        "actor": {"userId": "u_1", "connectionId": "mc_1", "callId": CALL},
+        "actor": {
+            "userId": "u_1",
+            "connectionId": "mc_1",
+            "callId": CALL,
+            "callToken": TOKEN,
+        },
         "scope": {"workspaces": [{"id": "ws_1", "name": "Biology", "canEdit": True}]},
         "operations": WRITES,
         "tool": tool,
@@ -455,7 +461,12 @@ def test_save_questions_creates_a_quiz_with_ids_from_the_call(http, monkeypatch)
         http,
         "save_questions",
         args,
-        actor={"userId": "u_1", "connectionId": "mc_1", "callId": other},
+        actor={
+            "userId": "u_1",
+            "connectionId": "mc_1",
+            "callId": other,
+            "callToken": TOKEN,
+        },
     )
     assert [q["id"] for q in writes.posts[2][1]["questions"]] == _ids("q_", other, 2)
 

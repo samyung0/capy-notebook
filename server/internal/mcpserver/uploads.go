@@ -485,7 +485,8 @@ var attachedClient = &http.Client{
 // uploadRoute serves PUT /ul/{token} on the MCP host: the signature and
 // expiry, the link unused, the connection live and the account unlocked,
 // then the upload as its user (tools.upload), recorded in the activity under
-// the minting call. Answers are JSON: 201 with what it made, or the refusal.
+// the minting call once it finished. Answers are JSON: 201 with what it made,
+// or the refusal.
 type uploadRoute struct {
 	links *uploadLinks
 	store Store
@@ -542,17 +543,9 @@ func (u *uploadRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("This link takes exactly %d bytes, its size_bytes.", link.dest.size))
 		return
 	}
-	// An upload that cannot be recorded does not run (D18, D21). Its row is
-	// the minting call's, as an upload from the start.
-	row, err := u.store.BeginMCPWrite(ctx, link.call, link.aim())
-	if err != nil {
-		obs.Log(ctx).Error("mcp upload activity", "error", err)
-		writeJSON(w, http.StatusServiceUnavailable, "activity_unavailable", "try again shortly")
-		return
-	}
 	made, read, err := u.tools.upload(ctx, link.call.UserID, link.dest, link.call.CallID+"_"+strconv.Itoa(link.attempts), r.Body, w)
 	spent = read
-	u.settle(ctx, row, link, made, err, spent)
+	u.record(ctx, link, made, err, spent)
 	var route *routeErr
 	switch {
 	case err == nil:
@@ -573,34 +566,31 @@ func (u *uploadRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// aim is a PUT's activity row as it begins: an upload where the link goes.
-func (l *uploadLink) aim() store.MCPWrite {
-	aim := store.MCPWrite{Operation: "upload", WorkspaceID: l.dest.place}
-	if l.dest.asset() {
-		aim.Item = store.MCPItem{Kind: store.MCPItemMaterial, ID: l.dest.materialID}
-	}
-	return aim
-}
-
-// settle closes the PUT's activity row as settleWrite does a tool's; an
-// upload refused, or failed before the route read any of the file's bytes,
-// made nothing.
-func (u *uploadRoute) settle(ctx context.Context, row int64, link *uploadLink, made uploaded, err error, read bool) {
-	ctx, cancel := obs.Detach(ctx, settleTimeout)
-	defer cancel()
-	var closeErr error
+// record writes the PUT's activity row once it finished, under the minting
+// call and off the response path, as a tool call's (tools.record): an upload
+// succeeded with what it made, or unknown, aimed at the link's destination
+// (a material's asset names the material), after a failure once the route
+// read any of the file's bytes. One refused, or failed before that, made
+// nothing and logs nothing.
+func (u *uploadRoute) record(ctx context.Context, link *uploadLink, made uploaded, err error, read bool) {
+	w, outcome := store.MCPWrite{Operation: "upload", WorkspaceID: link.dest.place, Item: made.item()}, store.MCPWriteSucceeded
 	switch {
-	case err == nil:
-		closeErr = u.store.SettleMCPWrite(ctx, row, store.MCPWrite{Operation: "upload", WorkspaceID: link.dest.place, Item: made.item()})
-	case refused(err) || !read:
-		closeErr = u.store.DropMCPWrite(ctx, row)
-	default:
-		closeErr = u.store.LeaveMCPWriteUnknown(ctx, row, store.MCPWrite{})
+	case err != nil && (refused(err) || !read):
+		return
+	case err != nil:
+		w.Item, outcome = store.MCPItem{}, store.MCPWriteUnknown
+		if link.dest.asset() {
+			w.Item = store.MCPItem{Kind: store.MCPItemMaterial, ID: link.dest.materialID}
+		}
 	}
-	if closeErr != nil {
-		obs.Log(ctx).Error("mcp upload activity", "error", closeErr)
-		obs.CaptureErr(ctx, closeErr, map[string]string{"surface": store.SurfaceMCP, "tool": link.call.Tool, "stage": "activity"})
-	}
+	ctx, cancel := obs.Detach(ctx, activityTimeout)
+	u.tools.background(func() {
+		defer cancel()
+		if logErr := u.store.RecordMCPWrite(ctx, link.call, w, outcome); logErr != nil {
+			obs.Log(ctx).Error("mcp upload activity", "error", logErr)
+			obs.CaptureErr(ctx, logErr, map[string]string{"surface": store.SurfaceMCP, "tool": link.call.Tool, "stage": "activity"})
+		}
+	})
 }
 
 // countingReader counts the bytes read through it.

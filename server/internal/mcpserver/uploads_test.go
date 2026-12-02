@@ -134,7 +134,7 @@ func (a *uploadApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // D19: a file a ChatGPT user attached is fetched from the file host alone
-// and uploaded in the call, its row settled as an upload; a URL off the host
+// and uploaded in the call, its row logged as an upload; a URL off the host
 // is refused. A link's PUT past its 15 minutes is gone.
 func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 	k := newTestKeys(t)
@@ -147,7 +147,7 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	clock := time.Now()
 	var clockMu sync.Mutex
-	h := New(Options{Config: testConfig, Store: st, App: app, fetch: k.fetch,
+	h := New(Options{background: inline, Config: testConfig, Store: st, App: app, fetch: k.fetch,
 		now: func() time.Time {
 			clockMu.Lock()
 			defer clockMu.Unlock()
@@ -171,8 +171,8 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 		t.Fatalf("app saw %+v", app)
 	}
 	last := st.writes[len(st.writes)-1]
-	if last.call.Tool != "create_upload_link" || last.settled == nil || last.settled.Operation != "upload" ||
-		last.settled.Item != (store.MCPItem{Kind: store.MCPItemFile, ID: "f_new"}) || last.settled.WorkspaceID != "ws_1" {
+	if last.call.Tool != "create_upload_link" || last.outcome != store.MCPWriteSucceeded || last.write.Operation != "upload" ||
+		last.write.Item != (store.MCPItem{Kind: store.MCPItemFile, ID: "f_new"}) || last.write.WorkspaceID != "ws_1" {
 		t.Fatalf("activity = %+v", last)
 	}
 
@@ -205,7 +205,7 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 func uploadHandler(t *testing.T, app http.Handler, st *fakeStore) (string, *mcp.ClientSession) {
 	t.Helper()
 	k := newTestKeys(t)
-	srv := httptest.NewServer(New(Options{Config: testConfig, Store: st, App: app, fetch: k.fetch}))
+	srv := httptest.NewServer(New(Options{background: inline, Config: testConfig, Store: st, App: app, fetch: k.fetch}))
 	t.Cleanup(srv.Close)
 	return srv.URL, connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
 }
@@ -240,22 +240,22 @@ func putLink(t *testing.T, server, path, body string) (int, string, string) {
 	return resp.StatusCode, resp.Header.Get("Retry-After"), string(answer)
 }
 
-// Review findings 7, 10 and 11: a PUT's row begins as an upload where the
-// link goes; a refusal after the metadata leaves the link usable, one after
-// the route read the file spends it; a link the process no longer holds (a
-// restart) answers 404 asking for a new one.
+// Review findings 7, 10 and 11: a refused PUT logs no row; a refusal after
+// the metadata leaves the link usable, one after the route read the file
+// spends it; a link the process no longer holds (a restart) answers 404
+// asking for a new one.
 func TestUploadLinkSpentOnlyByFileBytes(t *testing.T) {
 	app := &uploadApp{refuse: "metadata"}
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	server, session := uploadHandler(t, app, st)
 
 	link := mintLink(t, session)
+	minted := len(st.writes)
 	if status, _, body := putLink(t, server, link, "abc"); status != http.StatusUnprocessableEntity || !strings.Contains(body, "topic gone") {
 		t.Fatalf("refused after the metadata = %d %s", status, body)
 	}
-	put := st.writes[len(st.writes)-1]
-	if put.aim != (store.MCPWrite{Operation: "upload", WorkspaceID: "ws_1"}) || !put.dropped {
-		t.Fatalf("refused PUT's row = %+v", put)
+	if len(st.writes) != minted {
+		t.Fatalf("a refused PUT logged %+v", st.writes[minted:])
 	}
 	app.refuse = "file"
 	if status, _, body := putLink(t, server, link, "abc"); status != http.StatusUnprocessableEntity || !strings.Contains(body, "not a PDF") {
@@ -309,7 +309,7 @@ func TestFailedAttachedFetchLogsNoURL(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	k := newTestKeys(t)
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
-	h := New(Options{Config: testConfig, Store: st, App: &uploadApp{}, fetch: k.fetch,
+	h := New(Options{background: inline, Config: testConfig, Store: st, App: &uploadApp{}, fetch: k.fetch,
 		attachedHost: openAIFileHost,
 		attachedClient: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("connection reset by peer")

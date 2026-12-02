@@ -24,7 +24,12 @@ APP = "https://app.example"
 
 def _call(tool: str, args: dict[str, Any], **over: Any) -> dict[str, Any]:
     return {
-        "actor": {"userId": "u_1", "connectionId": "mc_1", "callId": "mcall_1"},
+        "actor": {
+            "userId": "u_1",
+            "connectionId": "mc_1",
+            "callId": "mcall_1",
+            "callToken": "1800000000.signed",
+        },
         "scope": {
             "workspaces": [
                 {"id": "ws_1", "name": "Biology", "canEdit": True},
@@ -710,6 +715,7 @@ def _mcp_call() -> mcp.Call:
         user_id="u_1",
         connection_id="mc_1",
         call_id="mcall_1",
+        call_token="1800000000.signed",
         scope=AccountScope(
             "u_1",
             (

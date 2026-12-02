@@ -16,9 +16,10 @@ tools, upload links and ChatGPT's attached files, the activity of reads and
 writes with its two lists), and part 2b, the pipeline writes `create_note`,
 `save_questions`, `save_flashcards` and `edit_document` (Pipeline writes,
 below), and part 2c (the activity UI), with the phase 2 review's backend
-fixes (running and aimed write rows, the actor's running-row check, trimmed
-write results, upload links spent by file bytes, the activity's filters,
-material kinds, pages and per-app lists). Phase 3 (classes and study, §5
+fixes (aimed write rows, trimmed write results, upload links spent by file
+bytes, the activity's filters, material kinds, pages and per-app lists).
+Epo 2026-12-02 made the activity one row per call written after it, and
+the actor's check a signed call id (Activity, Actor binding). Phase 3 (classes and study, §5
 rows 22–28): the five class tools and the two study reads (Classes and
 study, below), with their activity phrases; a drawn answer shows as the
 picture its browser made, which an assignment keeps with the attempt (Epo
@@ -278,10 +279,11 @@ account chat's reads are, so a read is what the user can open in the app
 (D9): a hidden item only in a workspace they edit. A file outside workspaces
 reads as its owner's and logs no read.
 
-**`/tools/call`.** Go posts `{actor: {userId, connectionId, callId},
+**`/tools/call`.** Go posts `{actor: {userId, connectionId, callId, callToken},
 scope: {workspaces}, operations, tool, args, contractVersion, appUrl,
 spendSessionId?}`: the actor is the connection's user with no conversation,
-`callId` a fresh `mcall_` id per call (§4), `scope` the user's account scope
+`callId` a fresh `mcall_` id per call (§4), `callToken` the gateway's
+signature of it (Actor binding, below), `scope` the user's account scope
 (`store.AccountScope`), and `operations` `source.read` and `material.read`
 for a `capy:read` token, and `material.create` and `document.edit` for a
 `capy:write` one (`mcpserver.operations`). The service refuses a contract mismatch or an
@@ -294,7 +296,7 @@ Go adds each read to the activity and each image after the JSON text. Its
 404 reads "not found or not allowed", its 403 and 422 messages are
 refusals, `provider_busy` is `rate_limited` with its wait, and anything
 else fails. A write the service runs adds `wrote: {operation, workspaceId,
-itemKind, itemId}` to that answer, which settles the call's activity row
+itemKind, itemId}` to that answer, which the call's activity row names
 (Activity, below); its internal writes name the MCP actor (Actor binding,
 below).
 
@@ -333,7 +335,7 @@ each marked `<list>_cut: true` (`block_ids_cut`, `questions_cut`,
 route's 4xx, where 404 and 403 read "not found or not allowed") and a
 failure are `isError` results with text only, since the SDK sets no
 structured content on them. A failure (a route's 5xx, a database error, the
-retrieval service unreachable, the activity not written) reads only
+retrieval service unreachable) reads only
 `<tool> failed; Capy's logs hold the detail (trace <id>)`: its detail, which
 can name an internal host or a SQL state, stays in the log line and Sentry.
 A signed URL of OpenAI's file host never reaches either: a failed fetch of
@@ -391,9 +393,9 @@ through an agent is not offered (D9).
   (`item_kind` `assignment`, migration 0204; an attempt read names its
   assignment); `get_study`'s member answer and `list_attempts`' attempt
   result name the material; a list across classes logs each class it
-  shows. Writes begin aimed at the assignment (`set_marks` at its attempt's,
-  `store.MCPAttemptAssignment`), or a create at the class it goes in, and
-  settle `create_assignment`, `update_assignment`, `publish_assignment`,
+  shows. A write left unknown names the assignment (`set_marks` its
+  attempt's, `store.MCPAttemptAssignment`), or a create the class it goes
+  in; one that succeeded names `create_assignment`, `update_assignment`, `publish_assignment`,
   `republish_assignment`, `close_assignment`, `reopen_assignment`,
   `release_grades`, `set_done`, `set_not_done`, `set_marks` or `set_grade`.
   An assignment's name and kind in the lists are its title and kind where
@@ -472,26 +474,33 @@ created ids derive from it (below).
 
 **Actor binding** (the contract for part 2b). `POST /api/internal/materials`
 and `POST /api/internal/documents/edit` take `mcp: {connectionId, callId,
-tool}` in place of a chat turn's `assistantMessageId` and `toolCallId`
+tool, callToken}` in place of a chat turn's `assistantMessageId` and `toolCallId`
 (`internal_actor.go`, `bindWriteActor`). A chat turn binds as before: its
 message must be the actor's, in the conversation of the workspace the call
 names (the account conversation for an account call), and its receipt keeps
-the conversation, message and tool call. An MCP call binds to a live
-connection of the actor, read at the write (`store.MCPConnectionUser`):
-another user's or an unknown connection is 404, a revoked or lapsed one 403
-`connection_revoked` or `connection_lapsed`, a call id not of the gateway's
-shape or naming both actors 400 `invalid_input`. The call must also be
-running: the gateway's activity row for that call id, connection and user,
-still `running` (`store.MCPWriteRunning`), or the route answers 409
-`mcp_call_not_running` and changes nothing, so a minted call id cannot be
-replayed after its call settled. Its receipt has no
+the conversation, message and tool call. An MCP call carries the gateway's
+signature of it (Epo 2026-12-02): `callToken`, `{expiry}.{mac}`, an
+HMAC-SHA256 under `MCP_LINK_SECRET` (prefix `mcp-call:v1:`, as the `/dl` and
+`/ul` links have theirs) over the call id, the connection, the user and an
+expiry two minutes out, past the gateway's 90 s wait on `/tools/call`
+(`mcpserver.CallToken`, minted per call). The route checks it with no
+database read (`mcpserver.VerifyCallToken`): a call id not of the gateway's
+shape, naming both actors, or a token that does not sign this call, connection
+and user 400 `invalid_input`; an expired one 409 `mcp_call_expired`, so a
+made-up call id writes nothing and a retry landing minutes after the call
+answered is refused. The call then binds to a live connection of the actor,
+read at the write (`store.MCPConnectionUser`): another user's or an unknown
+connection is 404, a revoked or lapsed one 403 `connection_revoked` or
+`connection_lapsed`. With MCP off (no secret) no token verifies. Its receipt has no
 conversation or message and the call id as `call_id`; its receipt id, the
 material's id, embedded rows and figures derive from `("", callId)` through
 the same functions a chat turn's use (`store.ChatOperationID`,
 `ChatMaterialID`, `ChatAssetID`), so a replayed call finds its receipt.
 The routes' role and account checks run as for chat. The retrieval service
 forwards the `actor` `/tools/call` gave it: `{connectionId: actor.connectionId,
-callId: actor.callId, tool}`.
+callId: actor.callId, tool, callToken: actor.callToken}`. The write receipts
+keyed by the call id stay: they keep the service's internal retry of a call
+from writing twice.
 
 ## Pipeline writes
 
@@ -553,7 +562,7 @@ Undo (D14): an undo payload a receipt carries is dropped.
   call up to three times; when no try answers, `/tools/call` answers 502
   `write_unknown` with `wrote` (the route it aimed at, the workspace and the
   item, an edit's from its access row, a create's from its destination), and
-  the gateway leaves the activity row `unknown` with that aim, since the
+  the gateway writes the activity row `unknown` with that aim, since the
   write may have landed. Nothing
   retries a refusal. Receipts carry the call id and no conversation, so the
   chat's receipt read (`/api/internal/agent-operations`) does not recover
@@ -671,36 +680,37 @@ class, the call is refused with HTTP 503 `rate_limit_unavailable` and
 ## Activity
 
 `mcp_activity` (migration 0203, D18, D21) records what outside agents did,
-reads and writes in one table:
+reads and writes in one table, for reference: nothing acts on it (Epo
+2026-12-02). A call's rows are written once it finished and off the response
+path (`tools.record`: a detached context with a 10 s bound, the insert's
+error logged and sent to Sentry), so the agent's answer never waits on them,
+and a crash between the two loses them (accepted).
 
 - **A read** is one row per workspace the call touched (`call.touch`):
   user, connection, call id, tool, the item it named (`item_kind` file,
   material, chat or assignment, and `item_id`; none for a listing), a page
-  view's pages (`view_pages`, or get_assignment's paper `pages`; sorted, a read's alone) and the time. The rows are written
-  before the result goes back; a workspace deleted since takes none. The bank
-  and account-level reads sit in no workspace and log nothing.
-- **A write** is one row per tool call, begun before the handler runs
-  (`store.BeginMCPWrite`: outcome `running`), so a write that cannot be
-  recorded does not run. A Go write begins aimed: the operation is the tool's
-  name and the workspace and item come from its arguments (`aimed`: the item
-  where it is now, the workspace a file moves into, a copy's destination with
-  its source item), kept only when the user is a member of that workspace. A
-  pipeline write begins aimed from its `id`, `quiz_id` or `set_id` (the item
-  where it is now), else its `workspace_id` (`pipelineAim`), so a call the
-  retrieval service never answers still names its target; `/tools/call`'s
-  `write_unknown` answer names it more exactly (`wrote`). An aim's item id
-  longer than any id (200 characters) is dropped, not stored. Once a route it ran succeeded the handler names what
-  changed (`call.wrote`: an operation such as `create_topic`, `trash` or
-  `upload`, the workspace, and the item it named or made, `item_kind` file,
-  material, topic, workspace, asset or assignment) and the row settles `succeeded`
-  (`SettleMCPWrite`), even when a later step failed; a call refused before
-  changing anything drops its row (`DropMCPWrite`); a failure that may have
-  changed something leaves it `unknown` with its aim
-  (`LeaveMCPWriteUnknown`), so the owner of the workspace it aimed at sees
-  it. A row still `running` an hour on was left by a process that ended:
-  the minute sweep marks it `unknown`. An upload link's PUT is a row of its
-  own under the minting call, begun as operation `upload` aimed at the link's
-  destination (a material's asset names the material), next to the mint's
+  view's pages (`view_pages`, or get_assignment's paper `pages`; sorted, a
+  read's alone) and the time, for a call that succeeded. A workspace deleted
+  since takes none. The bank and account-level reads sit in no workspace and
+  log nothing.
+- **A write** is one row per tool call (`store.RecordMCPWrite`). Once a route
+  it ran succeeded the handler names what changed (`call.wrote`: an
+  operation such as `create_topic`, `trash` or `upload`, the workspace, and
+  the item it named or made, `item_kind` file, material, topic, workspace,
+  asset or assignment) and the row is `succeeded`, even when a later step
+  failed; a call refused before changing anything writes no row; a failure
+  that may have changed something writes it `unknown`, named by its aim, so
+  the owner of the workspace it aimed at sees it: the tool's name as its
+  operation and the workspace and item from its arguments, read after it
+  failed (`aimed`: the item where it is now, the workspace a file moves into,
+  a copy's destination with its source item; a pipeline write's `id`,
+  `quiz_id` or `set_id`, else its `workspace_id`, `pipelineAim`), or a
+  pipeline write's from `/tools/call`'s `write_unknown` answer (`wrote`). An
+  unknown row keeps the workspace only when the user is a member of it; an
+  item id longer than any id (200 characters) is dropped, not stored. An
+  upload link's PUT writes a row of its own under the minting call when it
+  finished, operation `upload` (an unknown one aimed at the link's
+  destination, a material's asset naming the material), next to the mint's
   `create_upload_link`. `copy_item` out of another workspace also logs a
   read of its source there.
 - **Receipts** (§3). These rows are the MCP calls' receipts: each carries the
@@ -722,8 +732,8 @@ moved where the reader cannot open it) and the workspace's (`workspaceName`):
 - `GET /api/workspaces/{id}/mcp-calls` (`listWorkspaceMCPCalls`): every call
   in the workspace, for its owner alone (anyone else 404), narrowed by
   `userId` (a member) and `clientId` (an app). A write outside workspaces,
-  or a running pipeline write (no aim yet), has no workspace and is in no
-  workspace's list.
+  or an unknown one that named no workspace of the user's, has no workspace
+  and is in no workspace's list.
 - `GET /api/mcp-connections/{id}/calls` (`listMCPConnectionCalls`): the
   caller's own calls through the app of one of their connections (its
   `client_id`, across every connection of the caller's to that app, so a
@@ -739,8 +749,8 @@ workspace's activity in the last 30 days, the rows the sweep keeps.
 
 A row (`MCPWorkspaceCall`) has `id`, `kind` (`read` or `write`), `at`,
 `userId`, `userName`, `connectionId`, `clientId`, `clientName`, `callId`,
-`tool`, `operation` (a write's; null for a read), `outcome` (`running`,
-`succeeded` or `unknown`; a read is `succeeded`), `workspaceId`,
+`tool`, `operation` (a write's; null for a read), `outcome` (`succeeded`
+or `unknown`; a read is `succeeded`), `workspaceId`,
 `workspaceName`, `itemKind`, `itemId`, `itemName`, `materialKind` (`note`,
 `quiz`, `flashcards`, `mindmap`, `diagram` or `canvas` for a material
 within the reader's reach as `itemName` is, else null), `assignmentKind`
@@ -758,14 +768,13 @@ shows without loading every page. A row reads member, action and item
 (`CallText`): the item's current name, a link for a file, a material or an
 assignment (its class's Assignments page with it open, `?assignment=`), or
 its kind once gone or out of reach. Reads are phrased by tool (a page view with
-its pages, "Viewed pages 3–4 of"), settled writes by operation, and writes not
-settled by operation (the tool's name, or `upload`) with or without the item
-they aim at: running ones in progress ("Editing …"), unknown ones as tried
-("Tried to edit …") (`labels.ts`). A study read naming a material reads
+its pages, "Viewed pages 3–4 of"), succeeded writes by operation, and unknown
+ones by operation (the tool's name, or `upload`) with or without the item
+they aim at, as tried ("Tried to edit …") (`labels.ts`). A study read naming a material reads
 "Viewed a member's answer in" (`get_study`) or "Viewed a result of"
 (`list_attempts`). Recent activity's line under a row names the item's kind
 (a material's own kind; a graded quiz or an assignment, as the Assignments
-page labels them) and workspace, or "In progress" / "May not have finished".
+page labels them) and workspace, or "May not have finished".
 
 ## Telemetry
 
@@ -787,7 +796,7 @@ embedding.
 | `MCP_HOSTS` | `mcp-uat.capynotebook.com` | Comma-separated host names (lower case, no port) that serve only MCP |
 | `MCP_RESOURCE_URL` | `https://mcp-uat.capynotebook.com/mcp` | The URL users give their client; the metadata's `resource` and every token's `aud`. Must be on one of `MCP_HOSTS` with path `/mcp` |
 | `MCP_CLERK_ISSUER` | `https://clerk.uat.capynotebook.com` | The Clerk Frontend API origin; the metadata's authorization server and every token's `iss` |
-| `MCP_LINK_SECRET` | (secret, `openssl rand -hex 32`) | Signs the download and upload links; held by the gateway alone. Rotating it ends the download links of the last hour and the upload links of the last 15 minutes (`secret-rotation.md` §E) |
+| `MCP_LINK_SECRET` | (secret, `openssl rand -hex 32`) | Signs the download and upload links and the pipeline writes' call tokens; held by the gateway alone. Rotating it ends the download links of the last hour, the upload links of the last 15 minutes and the pipeline writes running then (`secret-rotation.md` §E) |
 
 The first three all or none (none serves no MCP host); the gateway refuses
 to start otherwise, and with MCP on it needs `CLERK_SECRET_KEY` and a
@@ -801,7 +810,7 @@ edge rule, Claude's egress) is in `deployment-runbook.md` §2.5.
 `server/internal/mcpserver/mcpserver_test.go` (token negatives, admission,
 metadata, host gate, key read failures, `insufficient_scope`, `Config.Validate`,
 protocol through an in-process go-sdk client, input structs against their
-schemas, link signatures, the `/dl` route with fakes),
+schemas, link signatures and call tokens, the `/dl` route with fakes),
 `server/internal/mcpserver/uploads_test.go` (upload link tokens, an attached
 file uploaded in the call against a fake app, an expired PUT, a link spent
 only by file bytes, the turn wait's 503, a failed attached fetch logging no
@@ -816,8 +825,9 @@ editor, viewer, member and stranger; a learner's own study and history,
 refused another's, staff's members),
 `server/internal/mcpserver/pipeline_test.go` (`/tools/call` bodies, the
 search session, images after the JSON, refusal mapping, zero credits, a
-pipeline write's operations and activity, unknown writes with their aim,
-trimmed write results, with a fake service),
+pipeline write's operations, call token and activity, unknown writes with
+their aim, trimmed write results, a failed read log leaving the answer, with
+a fake service),
 `server/internal/httpapi/mcp_test.go` (the same through the full gateway with
 Postgres and Redis, connection routes, the anonymous bucket, one charge per
 message), `server/internal/httpapi/mcp_tools_test.go` (each tool through the
@@ -828,7 +838,7 @@ routes and its activity row, copies and trash in and out of a workspace, the
 writes' authorization matrix, upload links and their negatives, the ticket
 routes' `?check=1`, `save_workspace`'s cap, the two activity lists, their
 filters and per-app reach, another member's chat unnamed to the owner, the
-internal routes' actor binding and running-row check),
+internal routes' actor binding and call token check),
 `server/internal/httpapi/mcp_pipeline_writes_test.go` (the pipeline writes'
 account-scope creates and the edits through the real internal routes with
 the MCP actor, a replay that writes once, and the matrix for viewer, frozen,

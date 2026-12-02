@@ -100,6 +100,8 @@ class Call:
     user_id: str
     connection_id: str
     call_id: str
+    # The gateway's signature of the call, which Go's write routes check.
+    call_token: str
     scope: AccountScope
     operations: frozenset[str]
     app_url: str
@@ -735,11 +737,16 @@ ACTOR_REFUSALS = frozenset(
 
 def _actor(c: Call) -> dict[str, Any]:
     """Who an internal write is for: the actor's account scope and its MCP
-    call."""
+    call, signed by the gateway."""
     return {
         "scope": "account",
         "userId": c.user_id,
-        "mcp": {"connectionId": c.connection_id, "callId": c.call_id, "tool": c.tool},
+        "mcp": {
+            "connectionId": c.connection_id,
+            "callId": c.call_id,
+            "tool": c.tool,
+            "callToken": c.call_token,
+        },
     }
 
 

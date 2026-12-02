@@ -58,7 +58,7 @@ const call = (row: Partial<MCPWorkspaceCall>) =>
   }) as MCPWorkspaceCall;
 
 // todo-mcp.md §5: the tools whose calls record activity (the bank and
-// account reads record none), and the operations a settled write names.
+// account reads record none), and the operations a succeeded write names.
 const READS = [
   'list_workspaces',
   'list_files',
@@ -101,10 +101,10 @@ const OPERATIONS = [
   'set_marks',
   'set_grade',
 ];
-// A write's row before it settles: the tool's name as its operation (upload
+// A write whose outcome is unknown: the tool's name as its operation (upload
 // for an upload link's upload), aimed at an item or at none (a create, or a
-// pipeline write that has not answered).
-const UNSETTLED: [string, MCPWorkspaceCall['itemKind'][]][] = [
+// pipeline write that named no item).
+const UNKNOWN: [string, MCPWorkspaceCall['itemKind'][]][] = [
   ['save_workspace', ['workspace', null]],
   ['save_topic', ['topic', null]],
   ['create_note', [null]],
@@ -130,17 +130,22 @@ it('gives every tool that records activity a phrase of its own', () => {
     expect(
       callAction(call({ kind: 'write', operation, tool: 'any' }))
     ).not.toBe(operation);
-  for (const [operation, kinds] of UNSETTLED)
+  for (const [operation, kinds] of UNKNOWN)
     for (const itemKind of kinds)
-      for (const outcome of ['running', 'unknown'] as const)
-        expect(
-          callAction(
-            call({ itemKind, kind: 'write', operation, outcome, tool: 'any' })
-          )
-        ).not.toBe(operation);
+      expect(
+        callAction(
+          call({
+            itemKind,
+            kind: 'write',
+            operation,
+            outcome: 'unknown',
+            tool: 'any',
+          })
+        )
+      ).not.toBe(operation);
 });
 
-it('words a running write apart from one that may not have finished', () => {
+it('words a write that may not have finished as tried', () => {
   const edit = (row: Partial<MCPWorkspaceCall>) =>
     call({
       kind: 'write',
@@ -148,15 +153,8 @@ it('words a running write apart from one that may not have finished', () => {
       tool: 'edit_document',
       ...row,
     });
-  expect(callAction(edit({ itemKind: 'material', outcome: 'running' }))).toBe(
-    'Editing'
-  );
   expect(callAction(edit({ itemKind: 'material', outcome: 'unknown' }))).toBe(
     'Tried to edit'
-  );
-  expect(callAction(edit({ outcome: 'running' }))).toBe('Editing an item');
-  expect(callPlace(edit({ outcome: 'running' }))).toBe(
-    m.mcp_activity_running()
   );
   expect(callPlace(edit({ outcome: 'unknown' }))).toBe(
     m.mcp_activity_unknown()
@@ -173,7 +171,6 @@ it("reads an upload link's upload as an upload", () => {
         tool: 'create_upload_link',
       })
     );
-  expect(upload('running')).toBe('Uploading a file');
   expect(upload('unknown')).toBe('Tried to upload a file');
   expect(upload('succeeded')).toBe(m.mcp_activity_uploaded());
 });

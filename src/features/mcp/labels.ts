@@ -130,7 +130,7 @@ function viewedPages(pages: number[]): string {
   });
 }
 
-/** A settled write, by the operation its row names: the Go writes' (the
+/** A succeeded write, by the operation its row names: the Go writes' (the
  * class tools' among them), the pipeline's create_material and
  * edit_document. */
 const WRITES: Record<string, () => string> = {
@@ -162,66 +162,14 @@ const WRITES: Record<string, () => string> = {
   upload: m.mcp_activity_uploaded,
 };
 
-/** A write not settled, by its operation (the tool's name until it settles;
- * upload for an upload link's upload): `item` before the item the row aims
- * at, `none` alone for a row that aims at none (a create, or a pipeline write
- * that has not answered). */
-type Unsettled = { item?: () => string; none?: () => string };
+/** A write whose outcome is unknown (it failed in a way that may have
+ * changed something), by its operation (the tool's name; upload for an
+ * upload link's upload): `item` before the item the row aims at, `none`
+ * alone for a row that aims at none (a create, or a pipeline write that named
+ * no item). */
+type Unfinished = { item?: () => string; none?: () => string };
 
-/** A write still running. */
-const RUNNING: Record<string, Unsettled> = {
-  copy_bank_questions: {
-    item: m.mcp_activity_running_add_questions,
-    none: m.mcp_activity_running_copy_questions,
-  },
-  copy_item: { item: m.mcp_activity_running_copy },
-  create_note: { none: m.mcp_activity_running_create_note },
-  create_upload_link: {
-    item: m.mcp_activity_running_upload_link_for,
-    none: m.mcp_activity_running_upload_link,
-  },
-  edit_document: {
-    item: m.mcp_activity_running_edit,
-    none: m.mcp_activity_running_edit_document,
-  },
-  restore_item: { item: m.mcp_activity_running_restore },
-  retry_processing: { item: m.mcp_activity_running_retry },
-  save_assignment: {
-    item: m.mcp_activity_running_save,
-    none: m.mcp_activity_running_create_assignment,
-  },
-  save_flashcards: {
-    item: m.mcp_activity_running_save_flashcards_in,
-    none: m.mcp_activity_running_save_flashcards,
-  },
-  save_questions: {
-    item: m.mcp_activity_running_save_questions_in,
-    none: m.mcp_activity_running_save_questions,
-  },
-  save_topic: {
-    item: m.mcp_activity_running_save,
-    none: m.mcp_activity_running_create_topic,
-  },
-  save_workspace: {
-    item: m.mcp_activity_running_save,
-    none: m.mcp_activity_running_create_workspace,
-  },
-  set_assignment_state: { item: m.mcp_activity_running_update },
-  set_marks: {
-    item: m.mcp_activity_running_mark_in,
-    none: m.mcp_activity_running_mark,
-  },
-  trash_item: { item: m.mcp_activity_running_trash },
-  update_item: { item: m.mcp_activity_running_update },
-  upload: {
-    item: m.mcp_activity_running_upload_for,
-    none: m.mcp_activity_running_upload,
-  },
-};
-
-/** A write whose outcome is unknown: it failed in a way that may have
- * changed something. */
-const UNFINISHED: Record<string, Unsettled> = {
+const UNFINISHED: Record<string, Unfinished> = {
   copy_bank_questions: {
     item: m.mcp_activity_tried_add_questions,
     none: m.mcp_activity_tried_copy_questions,
@@ -284,10 +232,8 @@ export function callAction(call: Call): string {
     return READS[call.tool]?.() ?? call.tool;
   }
   const operation = call.operation ?? call.tool;
-  if (call.outcome !== 'succeeded') {
-    const phrases = (call.outcome === 'running' ? RUNNING : UNFINISHED)[
-      operation
-    ];
+  if (call.outcome === 'unknown') {
+    const phrases = UNFINISHED[operation];
     return (call.itemKind ? phrases?.item : phrases?.none)?.() ?? operation;
   }
   // A link for a note's or quiz's media names that note or quiz.
@@ -322,8 +268,8 @@ const KINDS: Record<ItemKind, () => string> = {
 
 /** Recent activity's line under a call: the item's kind (a material's own,
  * as the Files page names it; a graded quiz or an assignment, as the
- * Assignments page does) and its workspace, or that a write still runs or may
- * not have finished. */
+ * Assignments page does) and its workspace, or that a write may not have
+ * finished. */
 export function callPlace(
   call: Pick<
     MCPWorkspaceCall,
@@ -335,7 +281,6 @@ export function callPlace(
     | 'workspaceName'
   >
 ): string {
-  if (call.outcome === 'running') return m.mcp_activity_running();
   if (call.outcome === 'unknown') return m.mcp_activity_unknown();
   const place = call.workspaceId
     ? (call.workspaceName ?? m.mcp_activity_left_workspace())

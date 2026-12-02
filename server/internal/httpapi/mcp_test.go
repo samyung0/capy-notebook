@@ -33,6 +33,8 @@ const (
 	mcpTestResource = "https://mcp.example.test/mcp"
 	mcpTestIssuer   = "https://clerk.example.test"
 	mcpTestClient   = "https://client.example.test/metadata.json"
+	// mcpTestLinkSecret signs the test gateway's links and call tokens.
+	mcpTestLinkSecret = "mcp-test-link-secret-mcp-test-link"
 )
 
 // mcpGateway is the full gateway with an MCP host, a fake Clerk JWKS and a
@@ -120,7 +122,7 @@ func newMCPGatewayConfig(t *testing.T, edit func(*mcpGateway, *Config)) *mcpGate
 		},
 		MCP: mcpserver.Config{
 			Hosts: []string{mcpTestHost, "127.0.0.1"}, ResourceURL: mcpTestResource, Issuer: mcpTestIssuer,
-			LinkSecret: []byte("mcp-test-link-secret-mcp-test-link"),
+			LinkSecret: []byte(mcpTestLinkSecret),
 		},
 	}
 	if edit != nil {

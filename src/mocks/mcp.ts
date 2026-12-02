@@ -94,11 +94,11 @@ type Seed = {
   /** Your connection when not the app's newest. */
   connection?: string;
   tool: string;
-  /** A write's operation: the tool's name until it settles (upload for an
-   * upload link's upload). */
+  /** A write's operation: the tool's name when its outcome is unknown
+   * (upload for an upload link's upload). */
   write?: string;
-  outcome?: 'running' | 'unknown';
-  /** Null outside workspaces, and for a running pipeline write. */
+  outcome?: 'unknown';
+  /** Null outside workspaces, and for an unknown write that named none. */
   workspaceId?: string | null;
   item?: [ItemKind, string];
   /** view_pages's; [3, 4] unless given. */
@@ -106,24 +106,15 @@ type Seed = {
 };
 
 /** Reads and writes in Biology 101 and around it: every kind of row the
- * lists show, with running and unknown writes, a gone file, topic and
- * material and another member's chat, then reads enough for second pages. */
+ * lists show, with unknown writes, a gone file, topic and material and
+ * another member's chat, then reads enough for second pages. */
 const seeds: Seed[] = [
-  // An upload link's upload still running, and a pipeline write that has not
-  // answered (no aim yet).
-  {
-    app: 'claude',
-    by: YOU,
-    minutes: 1,
-    outcome: 'running',
-    tool: 'create_upload_link',
-    write: 'upload',
-  },
+  // A pipeline write that may not have finished and named no workspace.
   {
     app: 'claude',
     by: YOU,
     minutes: 2,
-    outcome: 'running',
+    outcome: 'unknown',
     tool: 'save_questions',
     workspaceId: null,
     write: 'save_questions',
@@ -133,9 +124,8 @@ const seeds: Seed[] = [
     by: PRIYA,
     item: ['topic', 'ch_1'],
     minutes: 3,
-    outcome: 'running',
     tool: 'save_topic',
-    write: 'save_topic',
+    write: 'update_topic',
   },
   {
     app: 'claude',
@@ -160,16 +150,14 @@ const seeds: Seed[] = [
     minutes: 14,
     tool: 'fetch',
   },
-  // A class's assignment marked, its answers read first, and one still
-  // being published.
+  // A class's assignment marked, its answers read first, and one published.
   {
     app: 'claude',
     by: YOU,
     item: ['assignment', 'as_inheritance'],
     minutes: 16,
-    outcome: 'running',
     tool: 'set_assignment_state',
-    write: 'set_assignment_state',
+    write: 'publish_assignment',
   },
   {
     app: 'claude',

@@ -105,7 +105,7 @@ type fakeStore struct {
 	settled    []string
 	// readsErr is RecordMCPReads' answer.
 	readsErr error
-	// writes are the write rows begun, by id, with what settled them.
+	// writes are the write rows recorded.
 	writes []loggedWrite
 	// assets and drawings are the stored figures by id and an attempt's
 	// drawings by part, for get_assignment's images.
@@ -115,13 +115,13 @@ type fakeStore struct {
 
 type loggedWrite struct {
 	call    store.MCPCallRef
-	aim     store.MCPWrite
-	settled *store.MCPWrite
-	dropped bool
-	// unknown is set when the write was left unknown, with the aim it then
-	// named.
-	unknown *store.MCPWrite
+	write   store.MCPWrite
+	outcome string
 }
+
+// inline runs a call's activity insert before the call answers, so a test
+// reads the rows the call wrote.
+func inline(f func()) { f() }
 
 type loggedRead struct {
 	tool string
@@ -195,23 +195,8 @@ func (f *fakeStore) RecordMCPReads(_ context.Context, call store.MCPCallRef, rea
 	return nil
 }
 
-func (f *fakeStore) BeginMCPWrite(_ context.Context, call store.MCPCallRef, aim store.MCPWrite) (int64, error) {
-	f.writes = append(f.writes, loggedWrite{call: call, aim: aim})
-	return int64(len(f.writes)), nil
-}
-
-func (f *fakeStore) LeaveMCPWriteUnknown(_ context.Context, id int64, aim store.MCPWrite) error {
-	f.writes[id-1].unknown = &aim
-	return nil
-}
-
-func (f *fakeStore) SettleMCPWrite(_ context.Context, id int64, w store.MCPWrite) error {
-	f.writes[id-1].settled = &w
-	return nil
-}
-
-func (f *fakeStore) DropMCPWrite(_ context.Context, id int64) error {
-	f.writes[id-1].dropped = true
+func (f *fakeStore) RecordMCPWrite(_ context.Context, call store.MCPCallRef, w store.MCPWrite, outcome string) error {
+	f.writes = append(f.writes, loggedWrite{call: call, write: w, outcome: outcome})
 	return nil
 }
 
@@ -266,7 +251,7 @@ func testApp() http.Handler {
 }
 
 func newTestHandler(k *testKeys, st Store) http.Handler {
-	return New(Options{Config: testConfig, Store: st, App: testApp(), fetch: k.fetch})
+	return New(Options{background: inline, Config: testConfig, Store: st, App: testApp(), fetch: k.fetch})
 }
 
 func postMCP(h http.Handler, token string) *httptest.ResponseRecorder {
@@ -436,7 +421,7 @@ func TestKeyReadFailuresBackOff(t *testing.T) {
 		}
 		return k.fetch(ctx)
 	}
-	h := New(Options{
+	h := New(Options{background: inline,
 		Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}}, App: testApp(),
 		fetch: fetch, now: func() time.Time { return now },
 	})
@@ -693,7 +678,7 @@ func TestLargeReadsPageUnderTheBudget(t *testing.T) {
 		write(w, map[string]any{"id": "m_1", "kind": "note", "title": "Code", "workspaceId": "ws_1",
 			"content": map[string]any{"schemaVersion": 1, "value": nodes}})
 	})
-	srv := httptest.NewServer(New(Options{Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}},
+	srv := httptest.NewServer(New(Options{background: inline, Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}},
 		App: capyauth.Middleware(capyauth.Config{})(mux), fetch: k.fetch}))
 	t.Cleanup(srv.Close)
 	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
@@ -872,12 +857,37 @@ func TestDownloadLinkSignatures(t *testing.T) {
 	}
 }
 
+// Epo 2026-12-02: a call token signs the call id, connection and user for Go's
+// internal write routes, for two minutes; with no secret nothing verifies.
+func TestCallTokenSignsOneCall(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	secret := testConfig.LinkSecret
+	token := CallToken(secret, "mcall_1", "conn_1", "user_1", now.Add(callLifetime))
+	if err := VerifyCallToken(secret, token, "mcall_1", "conn_1", "user_1", now.Add(callLifetime-time.Second)); err != nil {
+		t.Fatalf("live token: %v", err)
+	}
+	for name, err := range map[string]error{
+		"other call":       VerifyCallToken(secret, token, "mcall_2", "conn_1", "user_1", now),
+		"other connection": VerifyCallToken(secret, token, "mcall_1", "conn_2", "user_1", now),
+		"other user":       VerifyCallToken(secret, token, "mcall_1", "conn_1", "user_2", now),
+		"no secret":        VerifyCallToken(nil, token, "mcall_1", "conn_1", "user_1", now),
+		"malformed":        VerifyCallToken(secret, "1800000120", "mcall_1", "conn_1", "user_1", now),
+	} {
+		if !errors.Is(err, ErrCallTokenInvalid) {
+			t.Errorf("%s: %v, want invalid", name, err)
+		}
+	}
+	if err := VerifyCallToken(secret, token, "mcall_1", "conn_1", "user_1", now.Add(callLifetime)); !errors.Is(err, ErrCallTokenExpired) {
+		t.Fatalf("two minutes on: %v, want expired", err)
+	}
+}
+
 // §5 Build notes: GET /dl/{token} checks the connection, the account and the
 // file's read access on every fetch, then redirects to a fresh presigned URL.
 func TestDownloadRoute(t *testing.T) {
 	now := time.Now()
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
-	h := New(Options{Config: testConfig, Store: st, App: testApp(), fetch: newTestKeys(t).fetch, now: func() time.Time { return now }})
+	h := New(Options{background: inline, Config: testConfig, Store: st, App: testApp(), fetch: newTestKeys(t).fetch, now: func() time.Time { return now }})
 	links := &linkSigner{secret: testConfig.LinkSecret, origin: "https://mcp.capynotebook.com", now: func() time.Time { return now }}
 	get := func(link string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

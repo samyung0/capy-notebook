@@ -123,7 +123,7 @@ MCP client ─HTTPS─▶ Cloudflare ─tunnel─▶ Go gateway
   annotations) for wording written for outside models (D15). Contract v50, no
   harness change.
 - **Pipeline tools** run through a new internal route `POST /tools/call` in
-  `retrieve/service.py`: `{actor: {userId, connectionId, callId}, scope,
+  `retrieve/service.py`: `{actor: {userId, connectionId, callId, callToken}, scope,
   operations, tool, args, contractVersion}`. The pipeline builds a
   `ToolContext` for an MCP actor and dispatches the handler. The MCP profile
   starts from the account profile, which already takes `workspace_id` and
@@ -135,7 +135,9 @@ MCP client ─HTTPS─▶ Cloudflare ─tunnel─▶ Go gateway
   the two internal write routes v1 uses, `/api/internal/materials` and
   `/api/internal/documents/edit`: the actor is either a chat turn (assistant
   message, as today) or an MCP connection (row exists, belongs to the user,
-  not revoked). The workspace and item checks after it stay as they are.
+  not revoked) whose call the gateway signed: call id, connection, user and
+  a two-minute expiry under `MCP_LINK_SECRET` (Epo 2026-12-02, no stored row
+  to look up). The workspace and item checks after it stay as they are.
   Trash, topics and workspaces go through REST, so their internal routes keep
   the conversation check.
 - **Go tools** (beyond the harness) run as in-process HTTP requests through the
@@ -248,7 +250,10 @@ needs it).
   days (D18) since there is no conversation to cascade from.
 - A workspace's owner sees every MCP call that touched the workspace (D21):
   a read log (user, connection, tool, item, time) written by each read, next
-  to the writes the receipts already record, kept 30 days like them. Shown in
+  to the writes the receipts already record, kept 30 days like them. Built
+  as one `mcp_activity` row per call written once it finished (a write
+  `succeeded`, or `unknown` when a failure may have landed), off the response
+  path; the log is for reference and nothing acts on it (Epo 2026-12-02). Shown in
   workspace settings; mocks first. The log shows, it gates nothing (D9). Account purge
   already deletes every receipt the account acted as (Q355) and drops the
   rows with the account.

@@ -32,9 +32,8 @@ func TestMCPPipelineCreatesInAccountScope(t *testing.T) {
 	}
 	create := func(user, connectionID, callID, tool string, body map[string]any) (int, map[string]any) {
 		t.Helper()
-		f.beginMCPWrite(t, user, connectionID, callID, tool)
 		body["scope"], body["userId"], body["sources"] = "account", user, []string{}
-		body["mcp"] = map[string]string{"connectionId": connectionID, "callId": callID, "tool": tool}
+		body["mcp"] = mcpActor(user, connectionID, callID, tool)
 		raw, _ := json.Marshal(body)
 		rec := f.send("api.example.test", http.MethodPost, "/api/internal/materials", "", string(raw),
 			map[string]string{"X-Pipeline-Secret": mcpPipeSecret})
@@ -162,7 +161,7 @@ func TestMCPPipelineEditsThroughTheInternalRoute(t *testing.T) {
 	edit := func(callID, tool, target string, commands ...map[string]any) (int, map[string]any) {
 		t.Helper()
 		raw, _ := json.Marshal(map[string]any{"scope": "account", "userId": f.editor,
-			"mcp":    map[string]string{"connectionId": connection, "callId": callID, "tool": tool},
+			"mcp":    mcpActor(f.editor, connection, callID, tool),
 			"target": map[string]string{"kind": "material", "id": target}, "commands": commands})
 		rec := f.send("api.example.test", http.MethodPost, "/api/internal/documents/edit", "", string(raw),
 			map[string]string{"X-Pipeline-Secret": mcpPipeSecret})
@@ -177,7 +176,6 @@ func TestMCPPipelineEditsThroughTheInternalRoute(t *testing.T) {
 	}
 
 	const questionsCall = "mcall_00000000000000000000e001"
-	f.beginMCPWrite(t, f.editor, connection, questionsCall, "save_questions")
 	commands := []map[string]any{
 		{"type": "replace_question", "question_id": "q_mcp_1", "question": question("q_mcp_1", "Do cells divide?")},
 		{"type": "add_question", "question": question("q_0123456789", "Do cells grow?"), "after_question_id": "q_mcp_1"},
@@ -200,7 +198,6 @@ func TestMCPPipelineEditsThroughTheInternalRoute(t *testing.T) {
 	}
 
 	const cardsCall = "mcall_00000000000000000000e002"
-	f.beginMCPWrite(t, f.editor, connection, cardsCall, "save_flashcards")
 	if status, out := edit(cardsCall, "save_flashcards", set.ID,
 		map[string]any{"type": "replace_card", "card_id": "c_0000000001", "front": "Osmosis", "back": "Water crosses",
 			"expected_front": "Osmosis", "expected_back": "Water moves"},
@@ -216,7 +213,6 @@ func TestMCPPipelineEditsThroughTheInternalRoute(t *testing.T) {
 	}
 
 	const noteCall = "mcall_00000000000000000000e003"
-	f.beginMCPWrite(t, f.editor, connection, noteCall, "edit_document")
 	if status, out := edit(noteCall, "edit_document", f.note.ID,
 		map[string]any{"type": "remove_block", "block_id": "b1", "expected_text": "body"}); status != http.StatusOK {
 		t.Fatalf("edit_document = %d %v", status, out)
@@ -265,9 +261,8 @@ func TestMCPPipelineWritesMatrix(t *testing.T) {
 	}
 	post := func(user, callID, path string, body map[string]any) (int, string) {
 		t.Helper()
-		f.beginMCPWrite(t, user, connections[user], callID, "save_questions")
 		body["scope"], body["userId"] = "account", user
-		body["mcp"] = map[string]string{"connectionId": connections[user], "callId": callID, "tool": "save_questions"}
+		body["mcp"] = mcpActor(user, connections[user], callID, "save_questions")
 		raw, _ := json.Marshal(body)
 		rec := f.send("api.example.test", http.MethodPost, path, "", string(raw), map[string]string{"X-Pipeline-Secret": mcpPipeSecret})
 		var out struct {

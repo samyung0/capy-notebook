@@ -139,3 +139,48 @@ func (d *downloads) presign(ctx context.Context, userID, fileID string) (string,
 	}
 	return links.URL, nil
 }
+
+// callLifetime is how long a call token admits a pipeline write at Go's
+// internal write routes: past the 90 s the gateway waits on /tools/call
+// (pipeline.syncTimeout) and the retrieval service's retries within it.
+const callLifetime = 2 * time.Minute
+
+// The refusals of a call token.
+var (
+	ErrCallTokenInvalid = errors.New("call token invalid")
+	ErrCallTokenExpired = errors.New("call token expired")
+)
+
+func callMAC(secret []byte, callID, connectionID, userID, expiry string) string {
+	sum := hmac.New(sha256.New, secret)
+	sum.Write([]byte("mcp-call:v1:" + callID + ":" + connectionID + ":" + userID + ":" + expiry))
+	return base64.RawURLEncoding.EncodeToString(sum.Sum(nil))
+}
+
+// CallToken signs one MCP call for Go's internal write routes, in place of a
+// stored row they would look up (Epo 2026-12-02): {expiry}.{mac}, an
+// HMAC-SHA256 over the call id, the connection, the user and the expiry under
+// MCP_LINK_SECRET with a prefix of its own, as download and upload links are.
+// /tools/call carries it to the retrieval service, which forwards it with the
+// call.
+func CallToken(secret []byte, callID, connectionID, userID string, expires time.Time) string {
+	expiry := strconv.FormatInt(expires.Unix(), 10)
+	return expiry + "." + callMAC(secret, callID, connectionID, userID, expiry)
+}
+
+// VerifyCallToken checks that token signs this call and has not expired at
+// now. With no secret (MCP off) no token verifies.
+func VerifyCallToken(secret []byte, token, callID, connectionID, userID string, now time.Time) error {
+	expiry, mac, ok := strings.Cut(token, ".")
+	if len(secret) == 0 || !ok || !hmac.Equal([]byte(mac), []byte(callMAC(secret, callID, connectionID, userID, expiry))) {
+		return ErrCallTokenInvalid
+	}
+	seconds, err := strconv.ParseInt(expiry, 10, 64)
+	if err != nil {
+		return ErrCallTokenInvalid
+	}
+	if !now.Before(time.Unix(seconds, 0)) {
+		return ErrCallTokenExpired
+	}
+	return nil
+}

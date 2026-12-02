@@ -6,13 +6,12 @@
  */
 
 /**
- * A write's: running while the call runs, succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded
+ * A write's: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded
  */
 export type MCPWorkspaceCallOutcome = typeof MCPWorkspaceCallOutcome[keyof typeof MCPWorkspaceCallOutcome];
 
 
 export const MCPWorkspaceCallOutcome = {
-  running: 'running',
   succeeded: 'succeeded',
   unknown: 'unknown',
 } as const;

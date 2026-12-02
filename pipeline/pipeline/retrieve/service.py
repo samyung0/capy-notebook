@@ -620,11 +620,13 @@ async def library_figure(req: LibraryFigureReq):
 
 
 class ToolsCallActor(BaseModel):
-    """An MCP actor: a connection's user, with no conversation."""
+    """An MCP actor: a connection's user, with no conversation, and the
+    gateway's signature of the call, which its writes carry to Go."""
 
     userId: str = Field(min_length=1)
     connectionId: str = Field(min_length=1)
     callId: str = Field(min_length=1)
+    callToken: str = Field(min_length=1)
 
 
 class ToolsCallScope(BaseModel):
@@ -685,6 +687,7 @@ async def tools_call(req: ToolsCallReq):
         user_id=req.actor.userId,
         connection_id=req.actor.connectionId,
         call_id=req.actor.callId,
+        call_token=req.actor.callToken,
         scope=AccountScope(
             req.actor.userId,
             tuple(

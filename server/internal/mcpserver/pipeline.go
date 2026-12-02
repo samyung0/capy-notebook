@@ -105,7 +105,9 @@ func (t *tools) callPipeline(ctx context.Context, c *call, entry agenttools.MCPE
 		args = map[string]any{}
 	}
 	body := map[string]any{
-		"actor":           map[string]string{"userId": c.userID, "connectionId": c.connectionID, "callId": c.callID},
+		"actor": map[string]string{"userId": c.userID, "connectionId": c.connectionID, "callId": c.callID,
+			// What admits the call's writes at Go's internal routes.
+			"callToken": CallToken(t.links.secret, c.callID, c.connectionID, c.userID, t.links.now().Add(callLifetime))},
 		"scope":           map[string]any{"workspaces": workspaces},
 		"operations":      operations(c.scopes),
 		"tool":            entry.Name,
@@ -135,7 +137,8 @@ func (t *tools) callPipeline(ctx context.Context, c *call, entry agenttools.MCPE
 		if errors.As(err, &pe) && json.Unmarshal(pe.Body, &failed) == nil && failed.Wrote != nil {
 			// A write whose outcome is unknown names its target, so its row
 			// reaches the workspace's owner (D21).
-			c.aim = failed.Wrote.write()
+			aim := failed.Wrote.write()
+			c.aim = &aim
 		}
 		return nil, pipelineErr(err)
 	}
