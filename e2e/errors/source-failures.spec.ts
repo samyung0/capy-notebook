@@ -154,7 +154,9 @@ test('a failed upload is reported in the panel and toast, and adding it again su
     },
   ]);
   expect(requests.uploads[1].batchId).not.toBe(requests.uploads[0].batchId);
-  expect(requests.bodies).toEqual([bytes, bytes]);
+  // The refused create never handed out a bucket link, so only the second
+  // add's bytes left the browser.
+  expect(requests.bodies).toEqual([bytes]);
   expect(requests.files[0].status).toBe('ready');
   const persisted = await ownerApi.get(
     '/api/workspaces/' + workspace.id + '/files'
