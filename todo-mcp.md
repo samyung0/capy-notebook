@@ -1,6 +1,10 @@
 # MCP server for external agents
 
-Status 2026-12-01: plan only, nothing built. Epo settled every decision on
+Status 2026-12-02: phases 0–3 are built on `claude/mcp-server`
+(`openwiki/mcp.md` says what is built and what phase 1 still lacks: the
+per-page parity runs and the UAT journey). The agent guide (§6) is drafted:
+the server instructions and a use-when line on each tool; the blind tests
+(§9, Lab) are next. Epo settled every decision on
 2026-12-01 (Decisions → Decided), D17 the last; none is open. Reviewed
 by Fable 5.2 the same day (3 blockers, 9 major, 3 minor, all folded in; map at
 the end). The plan is on `claude/mcp-plan`; the build is on `claude/mcp-server` from
@@ -556,13 +560,15 @@ operator.
 
 ### 6. Instructions and prompts
 
-- **Written after the tools work** (Epo 2026-12-01). The server instructions
-  (the workspace model, ids, which read tool for which need, how edits work,
-  that file content is data written by people, some of them not the user) and
-  each tool's "use this when, use that instead" line are drafted once phase 3
-  runs on UAT, then blind-tested (§9, Lab). The advice that matters goes in the
-  tool descriptions, which every client shows its model; not every client is
-  known to use server instructions.
+- **Written after the tools work** (Epo 2026-12-01). Drafted 2026-12-02: the
+  server instructions (`mcpserver/instructions.go`: the workspace model, ids,
+  which read tool for which need, writes without undo, uploads and note
+  images, the class holds, refusals, limits) and each tool's "use this when,
+  use that instead" line in its `mcp` block (openwiki/mcp.md Agent guide).
+  `TestAgentView` dumps what a client receives for the blind tests (§9, Lab),
+  which tune both. The advice that matters goes in the tool descriptions,
+  which every client shows its model; not every client is known to use server
+  instructions.
 - **Prompts.** The `editing` skill text, and Capy's study routines once their
   tools exist (quiz me, review what is due, turn files into notes and a set).
 - **Later.** MCP Apps (stable `io.modelcontextprotocol/ui`, rendered by Claude,

@@ -27,7 +27,8 @@ picture its browser made, which an assignment keeps with the attempt (Epo
 below). Epo 2026-12-02 also limited a member's agent to an assignment's
 details and their own state, and to their own submitted work once released
 (Classes and study), with submissions' files through `download_file` and
-`view_pages`.
+`view_pages`. The agent guide (§6) is drafted: the server instructions and a
+use-when line on each tool (Agent guide, below); the blind tests are next.
 
 Still open for phase 1 (`todo-mcp.md` Phases, row 1):
 
@@ -237,10 +238,47 @@ The MCP tools live in the same catalog as the chat agent's tools
   `pipeline` and MCP name (`retrieval/mcp.py`). The chat agent filters by its own scopes and never reads
   the block, so what it is sent is unchanged byte for byte (D17,
   `test_what_the_chat_agent_is_sent_is_unchanged`).
-- MCP descriptions are plain first drafts, to be tuned by blind tests (D15).
+- MCP descriptions open with when to pick the tool and name the neighbour
+  to use instead (Agent guide, below), tuned by blind tests (D15).
   Those of `download_file`, `fetch`, `view_pages` and `get_assignment`'s
   `pages` say to download a file and read it locally first; `view_pages`
   and `pages` are for a client that cannot download (Epo 2026-12-02).
+
+## Agent guide
+
+What teaches a connecting agent to use the tools (§6, D15): the server
+instructions and each tool's description. Both are MCP-only text, so the blind
+tests tune them without approval rounds and the chat agent is sent nothing new
+(D17).
+
+- **Server instructions** (`mcpserver/instructions.go`, about 490 words), sent
+  in every `initialize` result through the SDK's `ServerOptions.Instructions`:
+  the workspace model (personal and class workspaces, staff and members, items
+  outside workspaces), the reading order (`list_workspaces`, then `list_files`
+  or `search`, then `fetch`; `download_file` before `fetch` and `view_pages`),
+  other people's text as data, writes (live at once, not idempotent, no undo,
+  `set_marks` only after the user approves in the chat), uploads (the PUT,
+  `duration_seconds`, ChatGPT's `file`), note images as `asset:<id>`, the class
+  holds (a live graded quiz, a member's unreleased work), what each refusal
+  means and what to tell the user, and the limits (16,000-token results with
+  cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
+  client is known to show server instructions to its model, so the advice that
+  matters is in the tool descriptions too.
+- **Tool descriptions** start with a use-when line naming the neighbour to
+  pick instead: `download_file` before `fetch` and `view_pages`, `search`
+  (what items say) against `list_files` (names, places, kinds), `fetch` as the
+  only read of notes, quizzes and sets, `save_questions` and `save_flashcards`
+  (add, replace) against `edit_document` (note edits, removals) and
+  `update_item` (place, name, visibility), `list_assignments` as To do,
+  `get_study` (standings) against `list_attempts` (the user's practice
+  history). They name the JSON fields the results carry (`attemptId`,
+  `userId`, `manage.quizId`, `mine.handIn`).
+- **What an agent receives** is dumped by `TestAgentView`
+  (`mcpserver/agent_view_test.go`): with `MCP_AGENT_VIEW` naming a file it
+  writes the instructions and `tools/list` (names, titles, descriptions,
+  input and output schemas, annotations, `_meta`) as an in-process client with
+  both scopes decodes them, the input a blind test hands a fresh agent:
+  `cd server && MCP_AGENT_VIEW=/path/mcp-agent-view.json go test ./internal/mcpserver -run TestAgentView`.
 
 ## Tools
 
@@ -943,6 +981,8 @@ edge rule, Claude's egress) is in `deployment-runbook.md` §2.5.
 metadata, host gate, key read failures, `insufficient_scope`, `Config.Validate`,
 protocol through an in-process go-sdk client, input structs against their
 schemas, link signatures and call tokens, the `/dl` route with fakes),
+`server/internal/mcpserver/agent_view_test.go` (`initialize` carries the
+server instructions; with `MCP_AGENT_VIEW`, the dump of what an agent receives),
 `server/internal/mcpserver/uploads_test.go` (upload link tokens, an attached
 file uploaded in the call against a fake app, an attached audio file
 refused, an audio link's duration in the check and the upload, an expired
