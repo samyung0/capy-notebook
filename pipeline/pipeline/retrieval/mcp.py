@@ -452,14 +452,15 @@ def _block(block: dict[str, Any]) -> str:
     """A note block as fetch shows it: ``[id] (type) text``, its children
     indented, a figure's JSON (summed up past 5,000 characters, as the chat's
     inspect does), its caption, an embedded quiz's or set's id. An image shows
-    as the markdown that places it, ``![name](asset:<id>)`` (Epo
-    2026-12-02), and so does each image inside columns, a callout or a table,
-    under its block."""
+    as the markdown that places it, ``![caption](asset:<id>)`` (Epo
+    2026-12-02), its caption as the alt text the converter reads back, and so
+    does each image inside columns, a callout or a table, under its block."""
     props = block.get("properties") or {}
     flags = " [media]" if props.get("media") else ""
     text = block.get("text") or ""
-    if block.get("type") == "img" and props.get("assetId"):
-        flags, text = "", f"![{props.get('name') or ''}](asset:{props['assetId']})"
+    image = block.get("type") == "img" and props.get("assetId")
+    if image:
+        flags, text = "", f"![{props.get('caption') or ''}](asset:{props['assetId']})"
     lines = [f"[{block.get('id')}] ({block.get('type')}){flags} {text}"]
     for child in block.get("children") or []:
         lines.append(
@@ -467,15 +468,13 @@ def _block(block: dict[str, Any]) -> str:
         )
     if props.get("block") is not None:
         lines.append(f"    block: {tools._figure_view(str(props['block']))}")
-    if props.get("caption"):
+    if props.get("caption") and not image:
         lines.append(f"    caption: {props['caption']}")
-    for image in block.get("images") or []:
+    for nested in block.get("images") or []:
         lines.append(
-            f"    [{image.get('id')}] (img) "
-            f"![{image.get('name') or ''}](asset:{image.get('assetId')})"
+            f"    [{nested.get('id')}] (img) "
+            f"![{nested.get('caption') or ''}](asset:{nested.get('assetId')})"
         )
-        if image.get("caption"):
-            lines.append(f"        caption: {image['caption']}")
     if props.get("refKind"):
         if props.get("materialId"):
             lines.append(

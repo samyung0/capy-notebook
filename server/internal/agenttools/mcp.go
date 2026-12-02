@@ -213,8 +213,8 @@ func mcpFetch() *MCPTool {
 		"preferred: fetch's text, like view_pages's images, is for a client that cannot download, " +
 		"such as a chat app. A note, as it is now: its blocks as [id] (type) text, the ids an edit " +
 		"names, showing plain text, math as $tex$, diagrams as Mermaid source and an image as " +
-		"![file name](asset:<id>) with its caption apart, an image inside columns or a callout " +
-		"listed under its block the same way; format plate returns its " +
+		"![caption](asset:<id>), its caption as the alt text, an image inside columns, a callout " +
+		"or a table listed under its block the same way; format plate returns its " +
 		"Plate JSON nodes instead. A quiz or flashcard set, as it is now: its questions or cards as " +
 		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
 		"edit it. part comments: a note's comment threads, each with the block it is anchored to, " +

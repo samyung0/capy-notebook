@@ -440,8 +440,8 @@ say who may call them.
 - *A note's images* (Epo 2026-12-02, "images only and leave html-embed out").
   Built: `![caption](asset:<id>)` in edit_document's markdown places an image
   uploaded to that note with create_upload_link, checked in Go as a ready,
-  untrashed image of the note; fetch shows an image block the same way, with
-  its caption apart; create_note refuses one (a new note has none); an MCP
+  untrashed image of the note; fetch shows an image block the same way, its
+  caption as the alt text; create_note refuses one (a new note has none); an MCP
   write refuses html-embed fences; a chat write's `asset:` image stays the
   link it was (D17) (openwiki/mcp.md Pipeline writes). Built since: fetch
   names the images nested in a column group, callout or table under their

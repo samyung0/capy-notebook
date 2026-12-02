@@ -645,10 +645,11 @@ Undo (D14): an undo payload a receipt carries is dropped.
   an html-embed fence; the MCP note format offers none. A chat write's
   `asset:` image keeps what the converter made of it before: a paragraph
   holding a link with no URL (`materialdoc.LinkAssetRefs`, D17). `fetch`
-  shows each top-level image block as `![file name](asset:<id>)` with its
-  caption on its own line, and the images nested in a column group, callout
-  or table as indented `[id] (img) ![name](asset:<id>)` lines under their
-  block (the editor has no toggle element): its read of the inspect route
+  shows each top-level image block as `![caption](asset:<id>)` (an empty
+  alt with no caption), the caption as the alt text the converter reads back,
+  so a `replace_block` that copies the line keeps it, and the images nested
+  in a column group, callout or table as indented
+  `[id] (img) ![caption](asset:<id>)` lines under their block (the editor has no toggle element): its read of the inspect route
   sends `assets`, and Go adds the block's `assetId`, `name` and `caption`,
   or the nested images (`images`), from the note as its live room projects
   it (`noteImageProperties`); the chat's inspect sends no `assets` and reads

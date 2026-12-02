@@ -242,12 +242,10 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
             "    caption: Sizes\n"
             "[b3] (embed) \n"
             "    embedded quiz id=m_quiz: fetch reads it\n"
-            "[b4] (img) ![cell.png](asset:ea_1)\n"
-            "    caption: A cell\n"
+            "[b4] (img) ![A cell](asset:ea_1)\n"
             "[b5] (column_group) Left Right\n"
-            "    [b5_i1] (img) ![left.png](asset:ea_2)\n"
-            "    [b5_i2] (img) ![right.png](asset:ea_3)\n"
-            "        caption: Right",
+            "    [b5_i1] (img) ![](asset:ea_2)\n"
+            "    [b5_i2] (img) ![Right](asset:ea_3)",
             "metadata": {
                 "format": "blocks",
                 "blocks": 5,
