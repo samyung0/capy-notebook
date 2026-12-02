@@ -285,8 +285,11 @@ check the recipient plan's workspace-file cap. The workspace payload reports `fi
 
 ### Drawing answers
 
-A drawing part's answer (migration 0156) is its saved board, gzipped, and a
-marking image kept only while its part waits on the AI. The person attempting
+A drawing part's answer (migration 0156) is its saved board, gzipped, and its
+picture, the marking image the browser makes from the board: an assignment's
+is kept with the attempt under any marking, like a paper's files (Epo
+2026-12-02, "sure keep then i guess"), a practice check's only while its part
+waits on the AI. The person attempting
 pays for a practice drawing (Epo 2026-11-06), through the
 `drawings_storage_after` deltas. An assignment's drawing is charged to no one
 (Epo 2026-11-25, "Yes, make them free", migration `0197_free_submissions.sql`):
@@ -337,12 +340,19 @@ objects for the reaper.
   2026-11-24), which no storage or blob trigger watches, so the charge is
   unchanged; a drawing whose canvas no part answers in any more is deleted,
   which ends its charge and queues its objects for the reaper.
-- **The marking image.** Kept only until its part is marked (a shared
-  drawing's, until every part it answers is: `doneDrawings`): the AI's marking
-  landing (practice Check again, Mark with AI), a part marked by hand, or the
-  assignment switched to manual grading drops it. Under manual grading none is
-  made or written; a drawing saved so has no image, and Mark with AI leaves it
-  to staff (it reads as Mark by hand in Approve, Q695).
+- **The picture.** An assignment's Done sends it under every marking,
+  manual included, and it stays with the attempt as a paper's files do (Epo
+  2026-12-02): free, never dropped by marking (AI, by hand, or a switch to
+  manual grading), and gone only with its drawing (the attempt and its
+  assignment through the cascade, a republish that drops its canvas, Done on an
+  emptied board, a leaver's marked drawings), which queues its object for the
+  reaper. Mark with AI and Regrade with AI read it from the bucket
+  (`keptDrawingImages`), as `/paper` reads a paper's files again. A drawing
+  stored with no picture (its browser sent none) is left to staff (Mark by hand
+  in Approve, Q695) and keeps its mark on a regrade. A practice check's picture
+  is kept only until its part is marked (a shared drawing's, until every part
+  it answers is: `doneDrawings`), then dropped (`DropDrawingImages`, which never
+  touches an assignment's row).
 - **Caps.** A board is at most `DrawingBoardBytes` (400 KiB, Epo 2026-11-23;
   250 KiB before) before gzip, an image at most `DrawingImageBytes` (300 KiB)
   and 1,568 px on its longer side. A student's canvas answer is a copy of the
@@ -366,11 +376,12 @@ objects for the reaper.
   after it wrote objects deletes them again (`dropDrawingWrites`), and a Done's
   two attempt checks read one clock, so its bucket writes don't run a time
   limit's grace out.
-- **Seen and deleted.** Billing's breakdown shows them as Canvas; Files ›
-  Canvas lists the payer's marked drawings, an assignment's once it has closed
-  with its grades released. Only practice drawings may be deleted; an
-  assignment's stays as handed in (Epo 2026-11-25), free, until its assignment
-  goes. The tab's size counts the practice drawings alone.
+- **Seen and deleted.** Billing's breakdown shows practice drawings as
+  Canvas; Files › Canvas lists the payer's marked practice drawings, and an
+  assignment's shows only on its assignment's page and in Grading (Epo
+  2026-11-26). Only practice drawings may be deleted; an assignment's stays as
+  handed in (Epo 2026-11-25), free, until its assignment goes. The tab's size
+  counts the practice drawings alone.
 
 ### Canvases
 
