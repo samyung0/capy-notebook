@@ -467,7 +467,7 @@ func (a *api) claimSourceRefresh(ctx context.Context, in *sourceCandidateInput) 
 	candidate.BaseSourceURL = url
 	// The collaboration service exports the candidate after this claim; the
 	// route is service-only.
-	upload, err := a.blob.PresignPut(ctx, candidate.SourceBlobPath, "application/octet-stream")
+	upload, err := a.blob.PresignPut(ctx, candidate.SourceBlobPath, "application/octet-stream", 0)
 	if err != nil {
 		return nil, hErr(err)
 	}

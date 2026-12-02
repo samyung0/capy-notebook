@@ -12,7 +12,7 @@ import (
 // A film is stored as uploaded and ready at once, with no ingest job; one
 // whose structure does not hold is refused before anything is stored.
 func TestFilmUploadsAreCheckedAndStoredReady(t *testing.T) {
-	bucket := blob.NewMemory()
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
 	film, err := os.ReadFile("../cmvfile/testdata/drawn.cmv")

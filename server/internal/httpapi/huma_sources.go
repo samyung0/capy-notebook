@@ -169,53 +169,218 @@ type sourceImportStatusOutput struct {
 	Body apimodel.SourceImportStatus
 }
 
-// sourceUploadTicket checks a source upload's metadata and the uploader's
-// room, the checks its upload repeats, and takes the upload's ticket
-// (upload_queue.go), so a refused upload never waits in line.
-func (a *api) sourceUploadTicket(w http.ResponseWriter, r *http.Request) {
+// createSourceUpload opens one browser source upload (Epo 2026-12-02; see
+// uploads.go): it checks the metadata, reserves the uploader's storage and
+// answers the presigned PUT to the upload's pending key. A client id the
+// uploader already sent returns its upload: the file it made, or a fresh link
+// for one still open. An upload past the upload rate class is told when to
+// send (uploadWait); every other refusal is a failed file of its batch at
+// once, and the browser never retries a create itself (Q282).
+func (a *api) createSourceUpload(w http.ResponseWriter, r *http.Request) {
 	var batch string
-	turn, err := a.takeSourceTicket(w, r, &batch)
+	start, status, err := a.startSourceUpload(w, r, &batch)
 	if err != nil {
-		// A refused ticket is a failed file of its batch.
 		answerError(w, r, err)
-		if batch != "" {
+		if batch != "" && !isUploadWait(err) {
 			a.failSourceBatchFile(r.Context(), batch)
 		}
 		return
 	}
-	writeJSON(w, http.StatusCreated, turn)
+	writeJSON(w, status, start)
 }
 
-func (a *api) takeSourceTicket(w http.ResponseWriter, r *http.Request, batch *string) (uploadTurn, error) {
+// startSourceUpload runs a create; batch names the batch a refusal counts in
+// once its metadata opened it, and is cleared once a session exists, whose
+// expiry counts it from then on (upload_sessions_settle_source_batch).
+func (a *api) startSourceUpload(w http.ResponseWriter, r *http.Request, batch *string) (uploadStart, int, error) {
 	ctx := r.Context()
 	wsID := id(r)
-	limits, err := a.s.PayerPlanLimits(ctx, uid(r))
-	if err != nil {
-		return uploadTurn{}, err
+	if a.blob == nil {
+		return uploadStart{}, 0, errors.New("blob store not configured")
 	}
 	if err := a.assertSourceDestination(ctx, wsID); err != nil {
-		return uploadTurn{}, err
+		return uploadStart{}, 0, err
+	}
+	limits, err := a.s.PayerPlanLimits(ctx, uid(r))
+	if err != nil {
+		return uploadStart{}, 0, err
 	}
 	var body apimodel.CreateSourceUploadReq
-	if err := readTicketMetadata(w, r, &body); err != nil {
-		return uploadTurn{}, err
+	if err := readUploadRequest(w, r, &body); err != nil {
+		return uploadStart{}, 0, err
 	}
-	_, topicName, err := a.checkSourceUpload(ctx, wsID, limits, &body, batch)
+	name, topicName, err := a.checkSourceMetadata(ctx, wsID, limits, &body, batch)
 	if err != nil {
-		return uploadTurn{}, err
+		return uploadStart{}, 0, err
 	}
-	if body.AttemptID != "" {
-		if err := a.s.AssertPaperUpload(ctx, body.AttemptID, uid(r), body.SizeBytes, time.Now()); err != nil {
-			return uploadTurn{}, err
+	if body.ClientUploadID != "" {
+		reused, err := a.s.ReuseClientUpload(ctx, uid(r), body.ClientUploadID,
+			store.UploadDestination{WorkspaceID: wsID, AttemptID: body.AttemptID, HandInID: body.HandInID}, body.BatchID)
+		if err != nil {
+			return uploadStart{}, 0, err
 		}
-	} else if body.HandInID != "" {
-		if err := a.s.AssertHandInUpload(ctx, body.HandInID, uid(r), body.SizeBytes); err != nil {
-			return uploadTurn{}, err
+		if reused.File != nil {
+			*batch = ""
+			return uploadStart{File: reused.File}, http.StatusOK, nil
 		}
-	} else if err := a.s.AssertSourceUploadRoom(ctx, wsID, uid(r), topicName, body.SizeBytes); err != nil {
-		return uploadTurn{}, err
+		if u := reused.Session; u != nil {
+			*batch = ""
+			start, err := a.presignUpload(ctx, u.ID, u.ObjectPath, u.ContentType, u.DeclaredSize)
+			return start, http.StatusCreated, err
+		}
 	}
-	return a.uploads.take(uid(r), sourceUploadTarget(wsID), sourceClaim(&body))
+	if err := a.admitSourceUpload(ctx, wsID, uid(r), &body, topicName); err != nil {
+		return uploadStart{}, 0, err
+	}
+	if err := a.takeUploadClass(ctx, uid(r)); err != nil {
+		return uploadStart{}, 0, err
+	}
+	uploadID := randID("up")
+	incoming, final := sourceObjectKeys(uploadID, name)
+	if _, err := a.s.CreateUploadSession(ctx, store.NewUploadSession{
+		ID: uploadID, WorkspaceID: wsID, CreatedBy: uid(r),
+		TopicID: body.TopicID, TopicName: topicName, Hidden: body.Hidden,
+		ObjectPath: incoming, FinalPath: final, Name: name, Kind: body.Kind,
+		ContentType: body.ContentType, DeclaredSize: body.SizeBytes,
+		ParseMode: body.ParseMode,
+		ExpiresAt: time.Now().UTC().Add(uploadSessionTTL), BatchID: body.BatchID,
+		AttemptID: body.AttemptID, HandInID: body.HandInID, ClientUploadID: body.ClientUploadID,
+	}); err != nil {
+		return uploadStart{}, 0, err
+	}
+	*batch = ""
+	start, err := a.presignUpload(ctx, uploadID, incoming, body.ContentType, body.SizeBytes)
+	if err != nil {
+		a.releaseUpload(ctx, uploadID)
+		return uploadStart{}, 0, err
+	}
+	return start, http.StatusCreated, nil
+}
+
+// completeSourceUpload verifies an uploaded source and opens its file: the
+// object must be the declared size and type, the checks that read bytes
+// (Office, images, films) run on a read-back of it, which also gives the
+// SHA-256 the file records (Epo 2026-12-02: only what complete reads; ingest
+// records the rest), and the object moves to its final key before the file
+// and its first job open in one transaction. A refused upload is released at
+// once and its keys queued for the reaper, so no file row is made. A
+// complete runs to its end once started, even if the browser leaves, so a
+// committed file is never reported (and released) as failed; another
+// complete of the same upload returns the same file.
+func (a *api) completeSourceUpload(w http.ResponseWriter, r *http.Request) {
+	ctx := context.WithoutCancel(r.Context())
+	file, err := a.finishSourceUpload(ctx, id(r), chi.URLParam(r, "uploadId"))
+	if err != nil {
+		answerError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, file)
+}
+
+func (a *api) finishSourceUpload(ctx context.Context, wsID, uploadID string) (store.File, error) {
+	actor := userID(ctx)
+	u, err := a.s.ClientUpload(ctx, uploadID, actor)
+	if err != nil {
+		return store.File{}, err
+	}
+	if u.WorkspaceID != wsID {
+		return store.File{}, store.ErrNotFound
+	}
+	if u.Status == "completed" {
+		return a.s.FinalizeUploadSession(ctx, actor, uploadID, "", "", a.parser)
+	}
+	if u.Status != "pending" {
+		return store.File{}, store.ErrUploadState
+	}
+	if a.blob == nil {
+		return store.File{}, errors.New("blob store not configured")
+	}
+	file, err := a.verifySourceUpload(ctx, u)
+	if err != nil {
+		a.releaseUpload(ctx, uploadID)
+		return store.File{}, err
+	}
+	log.Printf("source upload stored upload=%s workspace=%s file=%s bytes=%d",
+		uploadID, wsID, file.ID, u.DeclaredSize)
+	return file, nil
+}
+
+func (a *api) verifySourceUpload(ctx context.Context, u store.UploadSession) (store.File, error) {
+	if err := a.assertSourceDestination(ctx, u.WorkspaceID); err != nil {
+		return store.File{}, err
+	}
+	limits, err := a.s.PayerPlanLimits(ctx, userID(ctx))
+	if err != nil {
+		return store.File{}, err
+	}
+	info, promoted, err := landedUpload(ctx, a.blob, u.ID, u.ObjectPath, u.FinalPath, u.DeclaredSize, u.ContentType)
+	if err != nil {
+		return store.File{}, err
+	}
+	key := u.ObjectPath
+	if promoted {
+		key = u.FinalPath
+	}
+	var sha string
+	if sourceReadBack(u.Name, u.Kind) {
+		spool, sum, err := readBackUpload(ctx, a.blob, u.ID, key, u.DeclaredSize)
+		if err != nil {
+			return store.File{}, err
+		}
+		defer dropSpool(spool)
+		if err := checkSourceBytes(u.Name, u.Kind, limits.ImageBytes, spool, u.DeclaredSize); err != nil {
+			return store.File{}, err
+		}
+		sha = sum
+	}
+	if !promoted {
+		if info, err = promoteUpload(ctx, a.blob, u.ID, u.ObjectPath, u.FinalPath, u.DeclaredSize, u.ContentType, info); err != nil {
+			return store.File{}, err
+		}
+	}
+	return a.s.FinalizeUploadSession(ctx, userID(ctx), u.ID, info.ETag, sha, a.parser)
+}
+
+// sourceReadBack is whether a complete reads the upload's bytes back: for the
+// checks that read them (checkSourceBytes) and for a file with source
+// sessions, whose SHA-256 every session names from its first open (Epo
+// 2026-10-17).
+func sourceReadBack(name, kind string) bool {
+	return sourceBytesChecked(name, kind) || store.SourceEditFormat(name, kind) != ""
+}
+
+// cancelSourceUpload gives up the caller's open upload whose PUT failed or
+// that the user removed while its bytes were sending: its reservation is
+// released and its keys queued now rather than at its deadline, and its
+// batch counts it as failed, or as removed with ?reason=removed (Epo
+// 2026-10-22). A completed upload stays.
+func (a *api) cancelSourceUpload(w http.ResponseWriter, r *http.Request) {
+	u, err := a.s.ClientUpload(r.Context(), chi.URLParam(r, "uploadId"), uid(r))
+	if err == nil && u.WorkspaceID != id(r) {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		answerError(w, r, err)
+		return
+	}
+	reason := r.URL.Query().Get("reason")
+	if reason != "" && reason != "removed" {
+		answerError(w, r, huma.Error422UnprocessableEntity("validation failed"))
+		return
+	}
+	if err := a.s.CancelUpload(r.Context(), u.ID, reason == "removed"); err != nil {
+		answerError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// releaseUpload releases a failed upload's reservation and queues its keys
+// for the reaper, which deletes them once nothing references them.
+func (a *api) releaseUpload(ctx context.Context, uploadID string) {
+	if err := a.s.MarkUploadExpired(context.WithoutCancel(ctx), uploadID); err != nil {
+		log.Printf("release failed upload %s: %v", uploadID, err)
+	}
 }
 
 // assertSourceDestination admits an upload into wsID for its editors, or with
@@ -229,40 +394,6 @@ func (a *api) assertSourceDestination(ctx context.Context, wsID string) error {
 		return nil
 	}
 	return a.assertWorkspaceEditor(ctx, wsID)
-}
-
-// sourceClaim is what a source upload's metadata asks for, as its ticket
-// keeps it: the trimmed name and the type with its default.
-func sourceClaim(body *apimodel.CreateSourceUploadReq) uploadClaim {
-	contentType := body.ContentType
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-	return uploadClaim{
-		name: strings.TrimSpace(string(body.Name)), contentType: contentType,
-		batch: body.BatchID, size: body.SizeBytes,
-	}
-}
-
-// uploadSource streams one source file through the gateway (Epo 2026-10-22;
-// see uploads.go): it reserves the uploader's storage, spools and hashes the
-// bytes, writes them to their final key in one bounded PUT, and creates the
-// file with its first pipeline job. Every kind records its SHA-256.
-func (a *api) uploadSource(w http.ResponseWriter, r *http.Request) {
-	var batch string
-	file, err := a.receiveSource(w, r, &batch)
-	if err != nil {
-		// A refused upload is a failed file of its batch at once, counted
-		// here before its session exists and by the session's expiry after
-		// (a 429 too_many_ingest_leases among them): the browser never
-		// retries an upload (Q282, src/api/uploadTurn.ts).
-		a.failUpload(w, r, err)
-		if batch != "" {
-			a.failSourceBatchFile(r.Context(), batch)
-		}
-		return
-	}
-	writeJSON(w, http.StatusCreated, file)
 }
 
 func (a *api) openSourceBatch(ctx context.Context, wsID, source, batchID string, total int) error {
@@ -279,17 +410,11 @@ func (a *api) failSourceBatchFile(ctx context.Context, batchID string) {
 	}
 }
 
-func (a *api) removeSourceBatchFile(ctx context.Context, batchID string) {
-	if err := a.s.RemoveSourceBatchFile(context.WithoutCancel(ctx), batchID); err != nil {
-		log.Printf("count removed source in batch %s: %v", batchID, err)
-	}
-}
-
 // removeUnsentSource counts a file that the user removed from the transfer
-// panel before its upload or import request was sent as removed in its
-// batch (Epo 2026-10-22), so the batch's notification neither waits for the
-// idle sweep nor calls the file failed. The batch opens here when none of its
-// files has reached the server yet.
+// panel before its upload or import request was sent, or while it waited to
+// send, as removed in its batch (Epo 2026-10-22), so the batch's notification
+// neither waits for the idle sweep nor calls the file failed. The batch opens
+// here when none of its files has reached the server yet.
 func (a *api) removeUnsentSource(w http.ResponseWriter, r *http.Request) {
 	if err := a.countRemovedSource(w, r); err != nil {
 		answerError(w, r, err)
@@ -308,7 +433,7 @@ func (a *api) countRemovedSource(w http.ResponseWriter, r *http.Request) error {
 		Source string `json:"source"`
 		Total  int    `json:"total"`
 	}
-	if err := readTicketMetadata(w, r, &body); err != nil {
+	if err := readUploadRequest(w, r, &body); err != nil {
 		return err
 	}
 	batch := chi.URLParam(r, "batchId")
@@ -330,78 +455,10 @@ func errorStatus(err error) int {
 	return http.StatusInternalServerError
 }
 
-var batchIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
-// receiveSource stores one streamed source upload; batch names the batch the
-// caller counts a refusal in: the ticket's, which its ticket request opened,
-// once the ticket is spent (Q481), until the upload's session exists. From
-// then on the session's expiry counts it (upload_sessions_settle_source_batch),
-// so batch is cleared. An upload refused for its ticket counts nothing here:
-// a ticket given back or passed was counted then.
-func (a *api) receiveSource(w http.ResponseWriter, r *http.Request, batch *string) (store.File, error) {
-	ctx := r.Context()
-	wsID := id(r)
-	claim, release, err := a.uploads.start(r.URL.Query().Get("ticket"), uid(r), sourceUploadTarget(wsID))
-	if err != nil {
-		return store.File{}, err
-	}
-	defer release()
-	*batch = claim.batch
-	limits, err := a.s.PayerPlanLimits(ctx, uid(r))
-	if err != nil {
-		return store.File{}, err
-	}
-	// The name comes with the metadata, which then holds a text file to its cap.
-	r.Body = http.MaxBytesReader(w, r.Body, limits.SourceFileBytes+uploadMetadataMaxBytes)
-	if a.blob == nil {
-		return store.File{}, errors.New("blob store not configured")
-	}
-	if err := a.assertSourceDestination(ctx, wsID); err != nil {
-		return store.File{}, err
-	}
-	var body apimodel.CreateSourceUploadReq
-	stream, err := readUploadMetadata(w, r, claim.size, &body)
-	if err != nil {
-		return store.File{}, err
-	}
-	if err := claim.matches(sourceClaim(&body)); err != nil {
-		return store.File{}, err
-	}
-	name, topicName, err := a.checkSourceUpload(ctx, wsID, limits, &body, batch)
-	if err != nil {
-		return store.File{}, err
-	}
-
-	uploadID := randID("up")
-	_, key := sourceObjectKeys(uploadID, name)
-	if _, err := a.s.CreateUploadSession(ctx, store.NewUploadSession{
-		ID: uploadID, WorkspaceID: wsID, CreatedBy: uid(r),
-		TopicID: body.TopicID, TopicName: topicName, Hidden: body.Hidden,
-		ObjectPath: key, FinalPath: key, Name: name, Kind: body.Kind,
-		ContentType: body.ContentType, DeclaredSize: body.SizeBytes,
-		ParseMode: body.ParseMode,
-		ExpiresAt: time.Now().UTC().Add(uploadSessionTTL), BatchID: body.BatchID,
-		AttemptID: body.AttemptID, HandInID: body.HandInID,
-	}); err != nil {
-		return store.File{}, err
-	}
-	*batch = ""
-	check := func(spool io.ReaderAt, size int64) error {
-		return checkSourceBytes(name, body.Kind, limits.ImageBytes, spool, size)
-	}
-	file, err := a.storeSourceBytes(ctx, stream, uploadID, key, body.ContentType, body.SizeBytes, check)
-	if err != nil {
-		// A failed upload is charged nothing; the release also queues the key
-		// for the reaper, which deletes it once nothing references it.
-		if err := a.s.MarkUploadExpired(context.WithoutCancel(ctx), uploadID); err != nil {
-			log.Printf("release failed upload %s: %v", uploadID, err)
-		}
-		return store.File{}, err
-	}
-	log.Printf("source upload stored upload=%s workspace=%s file=%s bytes=%d",
-		uploadID, wsID, file.ID, body.SizeBytes)
-	return file, nil
-}
+var (
+	batchIDPattern        = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	clientUploadIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+)
 
 // standaloneHidden refuses "Hidden from members" on a file outside a
 // workspace, which has no members to hide it from.
@@ -409,16 +466,17 @@ func standaloneHidden() error {
 	return huma.Error400BadRequest("a file outside a workspace has no members to hide it from")
 }
 
-// checkSourceUpload checks a source upload's metadata for its ticket and
-// again for its upload, filling in the inferred kind and parse mode and the
-// default content type, and returns the trimmed file and topic names.
-// batch names the upload's batch once it is open.
-func (a *api) checkSourceUpload(
+// checkSourceMetadata checks a source upload's metadata and opens its batch,
+// filling in the inferred kind and parse mode and the default content type,
+// and returns the trimmed file and topic names. batch names the upload's
+// batch once it is open.
+func (a *api) checkSourceMetadata(
 	ctx context.Context, wsID string, limits planlimits.Limits, body *apimodel.CreateSourceUploadReq, batch *string,
 ) (name, topicName string, err error) {
 	// The bounds the JSON schema applied when the metadata was its own request.
 	if !batchIDPattern.MatchString(body.BatchID) || body.BatchTotal < 1 || body.BatchTotal > 10000 ||
 		body.EstimatedCreditMicros < 0 || body.DurationSeconds < 0 ||
+		(body.ClientUploadID != "" && !clientUploadIDPattern.MatchString(body.ClientUploadID)) ||
 		utf8.RuneCountInString(string(body.Name)) > fieldlimits.FileName ||
 		utf8.RuneCountInString(string(body.TopicName)) > fieldlimits.TopicName {
 		return "", "", huma.Error422UnprocessableEntity("validation failed")
@@ -482,21 +540,8 @@ func (a *api) checkSourceUpload(
 	if body.AttemptID != "" && body.HandInID != "" {
 		return "", "", huma.Error400BadRequest("a file goes in a paper or a hand-in, not both")
 	}
-	// Credits never block handing in a paper (Epo 2026-11-08): its parse may then
-	// fail, and its answers wait as No credits.
-	if sourceupload.SpendsCredits(name, body.Kind, body.ParseMode) && !submission {
-		if err := a.s.AssertCreditsForEstimate(ctx, userID(ctx), body.EstimatedCreditMicros); err != nil {
-			return "", "", err
-		}
-	}
 	if wsID == "" && (body.TopicID != nil || topicName != "") {
 		return "", "", huma.Error400BadRequest("a file outside a workspace has no topic")
-	}
-	if body.TopicID != nil {
-		topicWorkspace, err := a.s.TopicWorkspaceID(ctx, *body.TopicID)
-		if err != nil || topicWorkspace != wsID {
-			return "", "", huma.Error400BadRequest("topic does not belong to this workspace")
-		}
 	}
 	if body.ContentType == "" {
 		body.ContentType = "application/octet-stream"
@@ -507,27 +552,41 @@ func (a *api) checkSourceUpload(
 	return name, topicName, nil
 }
 
-// storeSourceBytes spools the file part, runs check on it, writes it in one
-// PUT and finalizes the reserved upload. Once the bytes are stored, finalize
-// runs to its end even if the browser leaves, so a committed file is never
-// reported (and released) as failed.
-func (a *api) storeSourceBytes(
-	ctx context.Context, stream *uploadBody, uploadID, key, contentType string, size int64,
-	check func(io.ReaderAt, int64) error,
-) (store.File, error) {
-	spool, sha, err := spoolUpload(stream, size, contentType)
-	if err != nil {
-		return store.File{}, err
+// admitSourceUpload runs a new upload's admission checks before it waits for
+// its upload rate class, so a refused upload never waits: the credits its
+// parse needs, its topic, the reservation's gates (rolled back; the
+// reservation gates again) and the uploader's open uploads.
+func (a *api) admitSourceUpload(ctx context.Context, wsID, actor string, body *apimodel.CreateSourceUploadReq, topicName string) error {
+	name := strings.TrimSpace(string(body.Name))
+	submission := body.AttemptID != "" || body.HandInID != ""
+	// Credits never block handing in a paper (Epo 2026-11-08): its parse may then
+	// fail, and its answers wait as No credits.
+	if sourceupload.SpendsCredits(name, body.Kind, body.ParseMode) && !submission {
+		if err := a.s.AssertCreditsForEstimate(ctx, actor, body.EstimatedCreditMicros); err != nil {
+			return err
+		}
 	}
-	defer dropSpool(spool)
-	if err := check(spool, size); err != nil {
-		return store.File{}, err
+	if body.TopicID != nil {
+		topicWorkspace, err := a.s.TopicWorkspaceID(ctx, *body.TopicID)
+		if err != nil || topicWorkspace != wsID {
+			return huma.Error400BadRequest("topic does not belong to this workspace")
+		}
 	}
-	etag, err := putUpload(ctx, a.blob, uploadID, key, spool, contentType)
-	if err != nil {
-		return store.File{}, err
+	switch {
+	case body.AttemptID != "":
+		if err := a.s.AssertPaperUpload(ctx, body.AttemptID, actor, body.SizeBytes, time.Now()); err != nil {
+			return err
+		}
+	case body.HandInID != "":
+		if err := a.s.AssertHandInUpload(ctx, body.HandInID, actor, body.SizeBytes); err != nil {
+			return err
+		}
+	default:
+		if err := a.s.AssertSourceUploadRoom(ctx, wsID, actor, topicName, body.SizeBytes); err != nil {
+			return err
+		}
 	}
-	return a.s.FinalizeUploadSession(context.WithoutCancel(ctx), userID(ctx), uploadID, etag, sha, a.parser)
+	return a.s.AssertOpenUploadRoom(ctx, actor)
 }
 
 var errStoredSourceChanged = errors.New("uploaded object changed during completion")
@@ -535,9 +594,9 @@ var errStoredSourceChanged = errors.New("uploaded object changed during completi
 // storedSourceSHA256 hashes a completed drive import's stored object once, for
 // a file with source sessions (Office and text), so every session names its
 // SHA-256 from the first open (Epo 2026-10-17); a file without them is not read
-// (""). The gateway hashes the bytes itself: B2's documented PutObject verifies
-// no client-sent checksum, and the collaboration server checks every original
-// it loads against this SHA. Browser uploads hash as they stream instead.
+// (""). The gateway hashes the bytes itself rather than take a client's
+// checksum, since the collaboration server checks every original it loads
+// against this SHA; a browser upload's complete hashes its read-back.
 func storedSourceSHA256(ctx context.Context, objects blob.Store, name, kind, path string, size int64) (string, error) {
 	if store.SourceEditFormat(name, kind) == "" {
 		return "", nil

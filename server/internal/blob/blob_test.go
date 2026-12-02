@@ -74,6 +74,35 @@ func TestNewB2BuildsB2Client(t *testing.T) {
 	}
 }
 
+func TestReadPrefixRejectsNonPositiveLimit(t *testing.T) {
+	store := &B2{}
+	if _, err := store.ReadPrefix(t.Context(), "editor-assets/asset_1/blob_1.png", 0); err == nil {
+		t.Fatal("ReadPrefix accepted a zero byte limit")
+	}
+}
+
+// A browser upload's link signs its declared size and type, so the bucket
+// refuses other bytes (Epo 2026-12-02).
+func TestPresignPutSignsDeclaredSizeAndType(t *testing.T) {
+	store := testB2(t, false)
+	signed, err := store.PresignPut(context.Background(), "incoming/up/blob.pdf", "application/pdf", 1234)
+	if err != nil {
+		t.Fatalf("PresignPut: %v", err)
+	}
+	u, err := url.Parse(signed.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := u.Query().Get("X-Amz-SignedHeaders")
+	if !strings.Contains(got, "content-length") || !strings.Contains(got, "content-type") {
+		t.Errorf("signed headers = %q, want content-length and content-type", got)
+	}
+	// The browser sets Content-Length itself and may not send it by hand.
+	if _, ok := signed.Headers["Content-Length"]; ok || signed.Headers["Content-Type"] != "application/pdf" {
+		t.Errorf("headers for the browser = %v, want Content-Type alone", signed.Headers)
+	}
+}
+
 func testB2(t *testing.T, pathStyle bool) *B2 {
 	t.Helper()
 	store, err := NewB2(B2Config{

@@ -52,7 +52,7 @@ type Config struct {
 	// Editor applies to cheap inline editor completions so typing in the
 	// note does not consume the chat allowance.
 	Editor Rule
-	// Upload applies to upload tickets and import routes, which are cheap
+	// Upload applies to upload creates and import routes, which are cheap
 	// to call but expensive downstream once ingest picks them up.
 	Upload Rule
 	// Incident applies to the browser's editing incident reports, a few an
@@ -205,9 +205,10 @@ func (l *Limiter) Allow(ctx context.Context, key string, rule Rule) (bool, time.
 	return false, time.Duration(res[1]) * time.Millisecond, nil
 }
 
-// TakeUpload spends one request of userID's upload budget for a gateway
-// upload ticket, which the upload line consults instead of answering 429
-// (Epo 2026-10-24, Q282): 0 when it admits, else how long until it would.
+// TakeUpload spends one request of userID's upload budget for a browser
+// upload's create, which answers an upload past it when to send instead of a
+// plain 429 (Epo 2026-10-24, Q282; 2026-12-02): 0 when it admits, else how
+// long until it would.
 // Without a limiter it admits; a Redis failure is returned, since the
 // upload class refuses while it cannot count.
 func (l *Limiter) TakeUpload(ctx context.Context, userID string) (time.Duration, error) {

@@ -150,7 +150,7 @@ func addHandInFile(t *testing.T, f assignmentFixture, assignmentID, userID strin
 }
 
 // TestAnUploadJoinsOnlyTheUploadersOwnWork (security): another member's
-// attempt id refuses the upload ticket and the upload session, and an
+// attempt id refuses the upload's create check and its session, and an
 // assignment not given to the uploader refuses their hand-in upload.
 func TestAnUploadJoinsOnlyTheUploadersOwnWork(t *testing.T) {
 	f := newAssignmentFixture(t, "upload-own")
@@ -158,7 +158,7 @@ func TestAnUploadJoinsOnlyTheUploadersOwnWork(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	run := startPaper(t, f, now, nil)
 	if err := f.s.AssertPaperUpload(ctx, run.attemptID, f.other, 1024, now); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("ticket on another's attempt: %v", err)
+		t.Fatalf("create check on another's attempt: %v", err)
 	}
 	if _, err := f.s.CreateUploadSession(ctx, NewUploadSession{
 		ID: uid("up"), CreatedBy: f.other, ObjectPath: "sources/" + uid("blob"), FinalPath: "sources/" + uid("blob"),

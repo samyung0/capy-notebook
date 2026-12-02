@@ -12,7 +12,21 @@ import (
 var (
 	ErrUploadExpired = errors.New("upload session expired")
 	ErrUploadState   = errors.New("upload session is not pending")
+	// ErrTooManyOpenUploads refuses an upload past its uploader's
+	// OpenUploadsPerUser.
+	ErrTooManyOpenUploads = errors.New("too many uploads are open")
+	// ErrUploadClientConflict refuses a client upload id that names another
+	// destination, or that a concurrent upload took first.
+	ErrUploadClientConflict = errors.New("the client upload id belongs to another upload")
 )
+
+// OpenUploadsPerUser caps an uploader's pending browser uploads, source files
+// and editor assets together (Epo 2026-12-02). Drive imports do not count.
+const OpenUploadsPerUser = 8
+
+// ClientUploadReuse is how long after it completes a source upload's client
+// id still returns its file (Epo 2026-12-02).
+const ClientUploadReuse = 24 * time.Hour
 
 // uploadPresignGrace is how long an abandoned upload's objects wait before the
 // reaper takes them. It has to outlast the presigned PUT URL: a request already
@@ -66,6 +80,8 @@ type NewUploadSession struct {
 	// HandInID makes the upload a file of the uploader's hand-in on that
 	// unmarked assignment, the same way.
 	HandInID string
+	// ClientUploadID is the browser's id for the file (ReuseClientUpload).
+	ClientUploadID string
 }
 
 // OpenSourceBatch records a submission's batch on its first upload reservation
@@ -185,15 +201,22 @@ func (s *Store) CreateUploadSession(ctx context.Context, in NewUploadSession) (U
 			return UploadSession{}, err
 		}
 	}
+	if err := s.gateOpenUploadsTx(ctx, tx, in.CreatedBy); err != nil {
+		return UploadSession{}, err
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO upload_sessions
 		(id, target, workspace_id, user_id, created_by, topic_id, topic_name,
 		 object_path, final_path, name, kind, content_type, declared_size, reserved_size, parse_mode,
-		 expires_at, batch_id, hidden, attempt_id, hand_in_assignment_id, submission)
-		VALUES ($1,'source',NULLIF($2,''),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$19,$13,$14,$15,$16,NULLIF($17,''),NULLIF($18,''),$20)`,
+		 expires_at, batch_id, hidden, attempt_id, hand_in_assignment_id, submission, client_upload_id)
+		VALUES ($1,'source',NULLIF($2,''),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$19,$13,$14,$15,$16,NULLIF($17,''),NULLIF($18,''),$20,NULLIF($21,''))`,
 		in.ID, in.WorkspaceID, in.CreatedBy, nullStr(in.CreatedBy), in.TopicID, in.TopicName,
 		in.ObjectPath, in.FinalPath,
 		in.Name, in.Kind, in.ContentType, in.DeclaredSize, in.ParseMode,
-		in.ExpiresAt, nullStr(in.BatchID), in.Hidden, in.AttemptID, in.HandInID, reserved, in.AttemptID != "" || in.HandInID != "")
+		in.ExpiresAt, nullStr(in.BatchID), in.Hidden, in.AttemptID, in.HandInID, reserved, in.AttemptID != "" || in.HandInID != "",
+		in.ClientUploadID)
+	if isUniqueViolation(err) && in.ClientUploadID != "" {
+		return UploadSession{}, ErrUploadClientConflict
+	}
 	if err != nil {
 		return UploadSession{}, err
 	}
@@ -201,6 +224,192 @@ func (s *Store) CreateUploadSession(ctx context.Context, in NewUploadSession) (U
 		return UploadSession{}, err
 	}
 	return s.GetUploadSession(ctx, in.ID)
+}
+
+// openUploadsSQL counts an uploader's open browser uploads: pending source
+// and editor-asset sessions, not past their deadline, that no drive import
+// holds.
+const openUploadsSQL = `SELECT count(*) FROM upload_sessions s
+	WHERE s.created_by=$1 AND s.status='pending' AND s.expires_at > now()
+		AND NOT EXISTS (SELECT 1 FROM source_import_jobs j WHERE j.upload_session_id=s.id)`
+
+// gateOpenUploadsTx refuses a new browser upload past OpenUploadsPerUser,
+// counted under the uploader's storage row lock, so two creates cannot both
+// take the last place.
+func (s *Store) gateOpenUploadsTx(ctx context.Context, tx pgx.Tx, uploaderID string) error {
+	if err := s.lockStorageRowTx(ctx, tx, uploaderID); err != nil {
+		return err
+	}
+	var open int
+	if err := tx.QueryRow(ctx, openUploadsSQL, uploaderID).Scan(&open); err != nil {
+		return err
+	}
+	if open >= OpenUploadsPerUser {
+		return ErrTooManyOpenUploads
+	}
+	return nil
+}
+
+// AssertOpenUploadRoom refuses an upload past OpenUploadsPerUser before it
+// waits for its upload rate class; the reservation counts again under lock.
+func (s *Store) AssertOpenUploadRoom(ctx context.Context, uploaderID string) error {
+	var open int
+	if err := s.pool.QueryRow(ctx, openUploadsSQL, uploaderID).Scan(&open); err != nil {
+		return err
+	}
+	if open >= OpenUploadsPerUser {
+		return ErrTooManyOpenUploads
+	}
+	return nil
+}
+
+// UploadDestination is where a source upload lands: a workspace, or with
+// none a standalone file, a paper attempt's file or a hand-in's.
+type UploadDestination struct {
+	WorkspaceID, AttemptID, HandInID string
+}
+
+// ClientUploadReused is what an earlier upload of the same client id left: a
+// pending session to send the bytes to again, or the file it made.
+type ClientUploadReused struct {
+	Session *UploadSession
+	File    *File
+}
+
+// ReuseClientUpload finds the uploader's earlier upload of clientID (Epo
+// 2026-12-02): one still pending returns its session, one completed within
+// ClientUploadReuse whose file is live returns the file, and either moves to
+// batchID, the submission the user added the file to again; the batch it
+// leaves counts it as failed, as its row showed. Anything else frees the id
+// and returns nothing. An id naming another destination is
+// ErrUploadClientConflict.
+func (s *Store) ReuseClientUpload(ctx context.Context, uploaderID, clientID string, dest UploadDestination, batchID string) (ClientUploadReused, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ClientUploadReused{}, err
+	}
+	defer tx.Rollback(ctx)
+	var (
+		id, status, workspaceID, attemptID, handInID, oldBatch string
+		fileID                                                 *string
+		expiresAt                                              time.Time
+		completedAt                                            *time.Time
+	)
+	err = tx.QueryRow(ctx, `SELECT id, status, COALESCE(workspace_id,''), COALESCE(attempt_id,''),
+			COALESCE(hand_in_assignment_id,''), COALESCE(batch_id,''), file_id, expires_at, completed_at
+		FROM upload_sessions WHERE target='source' AND created_by=$1 AND client_upload_id=$2 FOR UPDATE`,
+		uploaderID, clientID).Scan(&id, &status, &workspaceID, &attemptID, &handInID, &oldBatch, &fileID, &expiresAt, &completedAt)
+	if isNoRows(err) {
+		return ClientUploadReused{}, nil
+	}
+	if err != nil {
+		return ClientUploadReused{}, err
+	}
+	if (UploadDestination{workspaceID, attemptID, handInID}) != dest {
+		return ClientUploadReused{}, ErrUploadClientConflict
+	}
+	var reused ClientUploadReused
+	switch {
+	case status == "pending" && time.Now().Before(expiresAt):
+		if oldBatch != batchID {
+			if _, err := tx.Exec(ctx, `UPDATE upload_sessions SET batch_id=NULLIF($2,'') WHERE id=$1`, id, batchID); err != nil {
+				return ClientUploadReused{}, err
+			}
+			if err := settleMovedBatchFileTx(ctx, tx, oldBatch); err != nil {
+				return ClientUploadReused{}, err
+			}
+		}
+		session, err := scanUploadSession(tx.QueryRow(ctx, `SELECT `+uploadSessionCols+uploadSessionFrom+`id=$1`, id))
+		if err != nil {
+			return ClientUploadReused{}, err
+		}
+		reused.Session = &session
+	case status == "completed" && fileID != nil && completedAt != nil && time.Since(*completedAt) < ClientUploadReuse:
+		file, fileBatch, err := liveUploadedFileTx(ctx, tx, *fileID)
+		if err != nil {
+			return ClientUploadReused{}, err
+		}
+		if file == nil {
+			break
+		}
+		if err := moveFileBatchTx(ctx, tx, *file, fileBatch, batchID); err != nil {
+			return ClientUploadReused{}, err
+		}
+		reused.File = file
+	}
+	if reused == (ClientUploadReused{}) {
+		if _, err := tx.Exec(ctx, `UPDATE upload_sessions SET client_upload_id=NULL WHERE id=$1`, id); err != nil {
+			return ClientUploadReused{}, err
+		}
+	}
+	return reused, tx.Commit(ctx)
+}
+
+// liveUploadedFileTx is an upload's file while it is not trashed, with the
+// batch it still settles ("" once settled).
+func liveUploadedFileTx(ctx context.Context, tx pgx.Tx, fileID string) (*File, string, error) {
+	var trashed bool
+	var batch string
+	err := tx.QueryRow(ctx, `SELECT trashed_at IS NOT NULL, COALESCE(batch_id,'') FROM files WHERE id=$1`, fileID).
+		Scan(&trashed, &batch)
+	if isNoRows(err) || trashed {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	file, err := scanFile(tx.QueryRow(ctx, `SELECT `+fileCols+` FROM files WHERE id=$1`, fileID))
+	if err != nil {
+		return nil, "", err
+	}
+	return &file, batch, nil
+}
+
+// moveFileBatchTx counts a reused file in batch: a settled file's outcome
+// at once, else the file settles batch when it is ready or failed, and the
+// batch it leaves counts it as failed.
+func moveFileBatchTx(ctx context.Context, tx pgx.Tx, file File, fileBatch, batch string) error {
+	if fileBatch == batch {
+		return nil
+	}
+	if fileBatch == "" {
+		if file.Status != FileReady && file.Status != FileFailed {
+			return nil
+		}
+		ready := 0
+		if file.Status == FileReady {
+			ready = 1
+		}
+		_, err := tx.Exec(ctx, `SELECT source_batch_settle($1, $2, $3)`, batch, ready, 1-ready)
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE files SET batch_id=NULLIF($2,'') WHERE id=$1`, file.ID, batch); err != nil {
+		return err
+	}
+	return settleMovedBatchFileTx(ctx, tx, fileBatch)
+}
+
+// settleMovedBatchFileTx counts a file that moved to a later submission as
+// failed in the one it left.
+func settleMovedBatchFileTx(ctx context.Context, tx pgx.Tx, batch string) error {
+	if batch == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `SELECT source_batch_settle($1, 0, 1)`, batch)
+	return err
+}
+
+// ClientUpload is the caller's own browser upload session (target source),
+// never a drive import's: completing or cancelling one is its uploader's
+// alone (Sam 2026-10-18), and anyone else gets ErrNotFound.
+func (s *Store) ClientUpload(ctx context.Context, id, uploaderID string) (UploadSession, error) {
+	u, err := scanUploadSession(s.pool.QueryRow(ctx, `SELECT `+uploadSessionCols+uploadSessionFrom+`id=$1
+		AND created_by=$2 AND NOT EXISTS (SELECT 1 FROM source_import_jobs j WHERE j.upload_session_id=upload_sessions.id)`,
+		id, uploaderID))
+	if isNoRows(err) {
+		return u, ErrNotFound
+	}
+	return u, err
 }
 
 func scanUploadSession(row interface{ Scan(...any) error }) (UploadSession, error) {
@@ -465,16 +674,27 @@ func (s *Store) SweepExpiredUploads(ctx context.Context, limit int) (int, error)
 
 // MarkUploadExpired releases a source reservation and queues both of its object
 // paths in the same transaction, so the accounting change and the cleanup that
-// pays for it commit together.
+// pays for it commit together; its batch counts it as failed.
 func (s *Store) MarkUploadExpired(ctx context.Context, id string) error {
+	return s.expireUpload(ctx, id, false)
+}
+
+// CancelUpload releases an upload its uploader gave up as MarkUploadExpired
+// does, except that one the user removed from the transfer panel counts as
+// removed in its batch (Epo 2026-10-22), not failed.
+func (s *Store) CancelUpload(ctx context.Context, id string, removed bool) error {
+	return s.expireUpload(ctx, id, removed)
+}
+
+func (s *Store) expireUpload(ctx context.Context, id string, removed bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var userID string
-	err = tx.QueryRow(ctx, `SELECT user_id FROM upload_sessions
-		WHERE target='source' AND id=$1 AND status='pending'`, id).Scan(&userID)
+	var userID, batch string
+	err = tx.QueryRow(ctx, `SELECT user_id, COALESCE(batch_id,'') FROM upload_sessions
+		WHERE target='source' AND id=$1 AND status='pending'`, id).Scan(&userID, &batch)
 	if isNoRows(err) {
 		return nil
 	}
@@ -483,6 +703,15 @@ func (s *Store) MarkUploadExpired(ctx context.Context, id string) error {
 	}
 	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {
 		return err
+	}
+	// The expiry trigger counts a session with a batch as failed.
+	if removed && batch != "" {
+		if _, err := tx.Exec(ctx, `UPDATE upload_sessions SET batch_id=NULL WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT source_batch_settle($1, 0, 0, 1)`, batch); err != nil {
+			return err
+		}
 	}
 	var objectPath, finalPath, attemptObjectPath string
 	err = tx.QueryRow(ctx, `UPDATE upload_sessions SET status='expired'

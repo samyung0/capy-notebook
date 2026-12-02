@@ -8,14 +8,14 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"net/textproto"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/samyung0/capy-notebook/server/internal/auth"
+	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -36,23 +36,6 @@ func uploadSource(ctx context.Context, st *store.Store, wsID, actorID, name stri
 	return st.FinalizeUploadSession(ctx, actorID, id, "etag-"+id, "", "")
 }
 
-// formPart is one part of a multipart upload body; a part with a content type
-// is a file part.
-type formPart struct {
-	name, contentType string
-	body              []byte
-}
-
-// metadataPart is meta as an upload's metadata part.
-func metadataPart(t *testing.T, meta map[string]any) formPart {
-	t.Helper()
-	body, err := json.Marshal(meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return formPart{name: "metadata", body: body}
-}
-
 // countedBody is a request body that counts the bytes the handler read.
 type countedBody struct {
 	r    io.Reader
@@ -65,101 +48,105 @@ func (c *countedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// postForm posts parts in order, as a browser's FormData sends them, and
-// returns the answer and the body, which counts what the handler read.
-func postForm(t *testing.T, h http.Handler, path, userID string, parts ...formPart) (*httptest.ResponseRecorder, *countedBody) {
+// uploadStartJSON is a create call's answer.
+type uploadStartJSON struct {
+	UploadID string            `json:"uploadId"`
+	URL      string            `json:"url"`
+	Method   string            `json:"method"`
+	Headers  map[string]string `json:"headers"`
+	File     *struct {
+		ID string `json:"id"`
+	} `json:"file"`
+}
+
+// sendJSON sends body as JSON to path as userID.
+func sendJSON(t *testing.T, h http.Handler, method, path, userID string, body any) *httptest.ResponseRecorder {
 	t.Helper()
-	var buf bytes.Buffer
-	form := multipart.NewWriter(&buf)
-	for _, p := range parts {
-		header := textproto.MIMEHeader{"Content-Disposition": {`form-data; name="` + p.name + `"`}}
-		if p.contentType != "" {
-			header.Set("Content-Disposition", `form-data; name="`+p.name+`"; filename="upload"`)
-			header.Set("Content-Type", p.contentType)
-		}
-		part, err := form.CreatePart(header)
-		if err == nil {
-			_, err = part.Write(p.body)
-		}
+	var reader io.Reader = http.NoBody
+	if body != nil {
+		data, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
 		}
+		reader = bytes.NewReader(data)
 	}
-	if err := form.Close(); err != nil {
-		t.Fatal(err)
-	}
-	body := &countedBody{r: &buf}
-	req := httptest.NewRequest(http.MethodPost, path, body)
-	req.Header.Set("Content-Type", form.FormDataContentType())
+	req := httptest.NewRequest(method, path, reader)
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(auth.HeaderE2EUserID, userID)
 	req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(deadlineRecorder{rec}, req)
-	return rec, body
+	return rec
 }
 
-// deadlineRecorder takes the deadline an upload sets on its body as the
-// server's connection does; TestUploadBodyIsCutOffAfterItsDeadline runs the
-// real one.
+// deadlineRecorder takes the read deadline a create call sets on its body as
+// the server's connection does.
 type deadlineRecorder struct{ *httptest.ResponseRecorder }
 
 func (deadlineRecorder) SetReadDeadline(time.Time) error { return nil }
 
 func (deadlineRecorder) SetWriteDeadline(time.Time) error { return nil }
 
-// ticketTurn is an upload ticket's answer.
-type ticketTurn struct {
-	TicketID string `json:"ticketId"`
-	Position int    `json:"position"`
-}
-
-// takeTicket asks the upload route at path for a ticket for meta.
-func takeTicket(t *testing.T, h http.Handler, path, userID string, meta map[string]any) (*httptest.ResponseRecorder, ticketTurn) {
+// createUpload opens an upload of meta on the create route at path.
+func createUpload(t *testing.T, h http.Handler, path, userID string, meta map[string]any) (*httptest.ResponseRecorder, uploadStartJSON) {
 	t.Helper()
-	body, err := json.Marshal(meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, path+"/tickets", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(auth.HeaderE2EUserID, userID)
-	req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(deadlineRecorder{rec}, req)
-	var turn ticketTurn
-	if rec.Code == http.StatusCreated {
-		if err := json.Unmarshal(rec.Body.Bytes(), &turn); err != nil {
+	rec := sendJSON(t, h, http.MethodPost, path, userID, meta)
+	var start uploadStartJSON
+	if rec.Code == http.StatusCreated || rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &start); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return rec, turn
+	return rec, start
 }
 
-// ticketed is path with a ticket for meta whose turn has come.
-func ticketed(t *testing.T, h http.Handler, path, userID string, meta map[string]any) string {
+// putUpload sends body to an upload's presigned link with contentType, as
+// the browser does: the served memory store takes it through h.
+func putUpload(t *testing.T, h http.Handler, start uploadStartJSON, contentType string, body []byte) {
 	t.Helper()
-	rec, turn := takeTicket(t, h, path, userID, meta)
-	if rec.Code != http.StatusCreated || turn.Position != 0 {
-		t.Fatalf("ticket for %s: %d %s", path, rec.Code, rec.Body.String())
+	if start.Method != http.MethodPut || !strings.HasPrefix(start.URL, blob.ServedPath) {
+		t.Fatalf("upload link %s %q, want a PUT to the served store", start.Method, start.URL)
 	}
-	return path + "?ticket=" + turn.TicketID
+	req := httptest.NewRequest(http.MethodPut, start.URL, bytes.NewReader(body))
+	req.Header.Set("Content-Type", contentType)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT %s: %d %s", start.URL, rec.Code, rec.Body.String())
+	}
 }
 
-// postUpload uploads body as the browser does: it takes the upload's ticket,
-// whose refusal it returns, then streams the metadata part and the file part
-// of partType.
+// putMemory writes body to an upload's pending key in mem directly, for a
+// handler whose store is not served (or is wrapped).
+func putMemory(t *testing.T, mem *blob.Memory, start uploadStartJSON, contentType string, body []byte) {
+	t.Helper()
+	key := strings.TrimPrefix(strings.TrimPrefix(start.URL, "memory-put://"), blob.ServedPath)
+	if key == start.URL || !strings.HasPrefix(key, "incoming/") {
+		t.Fatalf("upload link %q names no pending key", start.URL)
+	}
+	if _, err := mem.PutObjectOnce(context.Background(), key, bytes.NewReader(body), contentType, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// completeUpload completes the upload uploadID opened on the create route at
+// path.
+func completeUpload(t *testing.T, h http.Handler, path, userID, uploadID string) *httptest.ResponseRecorder {
+	t.Helper()
+	return sendJSON(t, h, http.MethodPost, path+"/"+uploadID+"/complete", userID, nil)
+}
+
+// postUpload uploads body as the browser does: it opens the upload, whose
+// refusal it returns, sends the bytes with partType to its link and returns
+// the complete's answer. The handler's store must be a served memory store.
 func postUpload(t *testing.T, h http.Handler, path, userID string, meta map[string]any, partType string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
-	rec, turn := takeTicket(t, h, path, userID, meta)
+	rec, start := createUpload(t, h, path, userID, meta)
 	if rec.Code != http.StatusCreated {
 		return rec
 	}
-	if turn.Position != 0 {
-		t.Fatalf("ticket for %s waits at %d", path, turn.Position)
-	}
-	rec, _ = postForm(t, h, path+"?ticket="+turn.TicketID, userID,
-		metadataPart(t, meta), formPart{name: "file", contentType: partType, body: body})
-	return rec
+	putUpload(t, h, start, partType, body)
+	return completeUpload(t, h, path, userID, start.UploadID)
 }
 
 // testPNG is a 1x1 PNG's signature and header padded to size bytes: what

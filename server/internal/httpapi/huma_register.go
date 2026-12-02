@@ -131,12 +131,25 @@ func mapHTTPError(err error) error {
 		return huma.Error400BadRequest(err.Error())
 	}
 	// An upload whose session expired (the sweeper) or changed state (its
-	// payer changed) while its body streamed.
+	// payer changed) before its complete.
 	if errors.Is(err, store.ErrUploadExpired) || errors.Is(err, store.ErrEditorAssetUploadExpired) {
 		return huma.Error410Gone(err.Error())
 	}
 	if errors.Is(err, store.ErrUploadState) || errors.Is(err, store.ErrEditorAssetUploadState) {
 		return huma.Error409Conflict(err.Error())
+	}
+	// Past the uploader's open browser uploads (Epo 2026-12-02): the row
+	// fails, and the user adds the file again once others finish.
+	if errors.Is(err, store.ErrTooManyOpenUploads) {
+		return &huma.ErrorModel{
+			Status: http.StatusTooManyRequests,
+			Title:  http.StatusText(http.StatusTooManyRequests),
+			Detail: fmt.Sprintf("at most %d uploads can be open at once", store.OpenUploadsPerUser),
+			Errors: []*huma.ErrorDetail{{Message: "too_many_open_uploads"}},
+		}
+	}
+	if errors.Is(err, store.ErrUploadClientConflict) {
+		return conflictError("upload_client_conflict", err.Error())
 	}
 	var spending *store.SpendingLimitError
 	if errors.As(err, &spending) {
@@ -425,7 +438,7 @@ func newUnexpectedError(status int, traceID string) *unexpectedError {
 // typedServerCodes are the 5xx codes the browser gives their own copy; a 5xx
 // carrying anything else in errors[] (an error's text, even one word) is
 // unexpected. src/lib/errors.ts keeps the same list.
-var typedServerCodes = []string{"provider_busy", "ai_unavailable", "generate_empty", "bank_unavailable", "upload_queue_full", "rate_limit_unavailable", "transcription_failed", "voice_unavailable"}
+var typedServerCodes = []string{"provider_busy", "ai_unavailable", "generate_empty", "bank_unavailable", "rate_limit_unavailable", "transcription_failed", "voice_unavailable"}
 
 func typedServerError(details []*huma.ErrorDetail) bool {
 	return len(details) > 0 && !slices.ContainsFunc(details, func(detail *huma.ErrorDetail) bool {
@@ -576,7 +589,7 @@ func reportHandlerError(ctx context.Context, err error) error {
 type Empty struct{}
 
 // registerRoutes wires the JSON operations onto the huma API. Streaming
-// (the gateway uploads with their tickets), redirect, webhook,
+// (the browser uploads' create, complete and cancel), redirect, webhook,
 // pipeline-passthrough, and /api/internal/* endpoints stay on raw chi (see
 // server.go) and are
 // intentionally absent from the spec so Orval does not generate a browser
