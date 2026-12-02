@@ -44,8 +44,9 @@ func creating(what string) map[string]any {
 func mcpCreateNote() *MCPTool {
 	m := pipelineWrite("Create a note", false)
 	m.Name = "create_note"
-	m.Description = "Create a note from markdown, in a workspace the user edits (filed in topic_id when " +
-		`given) or outside workspaces with workspace_id "none". ` + noteMarkdown + " A new note has no " +
+	m.Description = "Create a new note from markdown, in a workspace the user edits (filed in topic_id " +
+		`when given) or outside workspaces with workspace_id "none". Change an existing note with ` +
+		"edit_document; a quiz or flashcard set of its own is save_questions or save_flashcards. " + noteMarkdown + " A new note has no " +
 		"images yet: create it, upload each image with create_upload_link and the note's id as " +
 		"material_id, then place it with edit_document. Returns the note's id " +
 		"and the ids of its top-level blocks, which edit_document and fetch name (block_ids_cut: true when " +
@@ -112,12 +113,13 @@ func mcpEditCommands() map[string]any {
 
 func mcpEditDocument() *MCPTool {
 	m := pipelineWrite("Edit a note, quiz or flashcard set", true)
-	m.Description = "Edit a note, quiz or flashcard set the user edits, as it is now. Each command names " +
+	m.Description = "Change a note's content, or remove a quiz's questions or a set's cards; to add or " +
+		"replace questions and cards use save_questions and save_flashcards, and to rename, move or " +
+		"hide an item update_item. It edits the item as it is now. Each command names " +
 		"its target by the id fetch shows and the text it expects there, and one stale expectation " +
 		"refuses the whole call, saying what the target holds now. A note takes replace_text, " +
 		"replace_block, insert_markdown and remove_block; a mind map or diagram replace_block on its " +
-		"one block; a quiz remove_question; a flashcard set remove_card. save_questions and " +
-		"save_flashcards add and replace questions and cards. Edits save at once and people editing " +
+		"one block; a quiz remove_question; a flashcard set remove_card. Edits save at once and people editing " +
 		"see them land. There is no undo: reverse an edit with the opposite one. Returns the ids of " +
 		"the blocks the markdown became (block_ids_cut: true when they are too many for one result)."
 	m.InputSchema = obj(map[string]any{
@@ -160,8 +162,10 @@ func mcpPipelineWriteDefinitions() []Definition {
 	return []Definition{
 		mcpOnly(Definition{
 			Name: "save_questions",
-			Description: "Create a quiz, or add and replace questions of one, in the stored format fetch " +
-				`returns for a quiz. Without quiz_id it creates a quiz titled title in a workspace the user ` +
+			Description: "Write quiz questions: create a quiz, or add and replace questions of one (a " +
+				"graded quiz's own quiz too, whose changes reach members when it is published or " +
+				"republished), in the stored " +
+				`format fetch returns for a quiz. Without quiz_id it creates a quiz titled title in a workspace the user ` +
 				`edits (filed in topic_id when given) or outside workspaces with workspace_id "none"; a new ` +
 				"quiz starts hidden from the workspace's members until update_item shows it. With quiz_id, " +
 				"a question whose id is one of the quiz's replaces that question in place, and every other " +
@@ -178,7 +182,7 @@ func mcpPipelineWriteDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "save_flashcards",
-			Description: "Create a flashcard set, or add and replace cards of one. Without set_id it " +
+			Description: "Write flashcards: create a set, or add and replace cards of one. Without set_id it " +
 				`creates a set titled title in a workspace the user edits (filed in topic_id when given) or ` +
 				`outside workspaces with workspace_id "none". With set_id, a card whose id is one of the ` +
 				"set's replaces that card's front and back in place, and every other card is added at the " +

@@ -45,8 +45,9 @@ func mcpWriteDefinitions() []Definition {
 	return []Definition{
 		mcpOnly(Definition{
 			Name: "save_workspace",
-			Description: "Create a workspace, or with workspace_id change one's name, description or tags. " +
-				"kind (class or personal) is set only when it is made. Creating one is refused past the " +
+			Description: "Create a workspace (a class, to give assignments and mark them, or a personal " +
+				"one), or with workspace_id change one's name, description or tags. " +
+				"kind is set only when it is made. Creating one is refused past the " +
 				"user's workspace limit; changing one needs its owner or an editor. Returns the workspace.",
 			InputSchema: obj(map[string]any{
 				"workspace_id": str("A workspace id from list_workspaces: change this one. Omit to create."),
@@ -83,10 +84,11 @@ func mcpWriteDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "update_item",
-			Description: "Change a file, note, quiz or flashcard set: rename it, file it in a topic or take it " +
-				"out of one, place it right after another item of its topic (or first), hide it from the " +
-				"workspace's members or show it again, or move a file from outside workspaces into a " +
-				"workspace. Members see a hidden or shown item change at once. Each change is checked as " +
+			Description: "Change where an item sits or who sees it, not its content: rename a file, note, " +
+				"quiz or flashcard set, file it in a topic or take it out of one, place it right after " +
+				"another item of its topic (or first), hide it from the workspace's members or show it " +
+				"again, or move a file from outside workspaces into a workspace. Content changes go " +
+				"through edit_document, save_questions and save_flashcards. Members see a hidden or shown item change at once. Each change is checked as " +
 				"the app checks it; when one is refused, the changes before it in that order stay made, " +
 				"and the result says which. Returns the item's place after the changes.",
 			InputSchema: obj(map[string]any{
@@ -106,8 +108,8 @@ func mcpWriteDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "trash_item",
-			Description: "Move a file, note, quiz or flashcard set to the trash. It can be restored with " +
-				"restore_item until the trash deletes it for good (purge_after). Its workspace's members " +
+			Description: "Delete a file, note, quiz or flashcard set by moving it to the trash. It " +
+				"can be restored with restore_item until the trash deletes it for good (purge_after). Its workspace's members " +
 				"no longer see it. Allowed to an editor of the item and to the user who pays for it. " +
 				"Returns the trash episode restore_item names.",
 			InputSchema: obj(map[string]any{
@@ -132,7 +134,8 @@ func mcpWriteDefinitions() []Definition {
 			Name: "copy_bank_questions",
 			Description: "Copy questions from Capy's question bank (browse_bank) into a workspace the user " +
 				"edits: appended to a quiz there (quiz_id), or as a new quiz (quiz_name, filed in topic_id " +
-				"when given). A new quiz starts hidden from members. Returns the quiz's id.",
+				"when given). Questions you write yourself go through save_questions. A new quiz starts " +
+				"hidden from members. Returns the quiz's id.",
 			InputSchema: obj(map[string]any{
 				"question_ids": idList("Bank question ids from browse_bank, at most 20, in the order to add them.", 1, 20),
 				"workspace_id": str("The workspace, from list_workspaces."),
@@ -144,23 +147,23 @@ func mcpWriteDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "create_upload_link",
-			Description: "Upload a file into Capy. Give workspace_id (a workspace the user edits, with " +
-				`topic_id to file it in a topic, or "none" for the user's files outside workspaces) for a ` +
-				"file Capy then processes for search, or material_id for an image or audio clip of a note " +
-				"or quiz. An audio file uploaded as a file needs duration_seconds, its length, which the " +
-				"app reads in the browser: measure the local file, for example with ffprobe -v error " +
-				"-show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at most two " +
-				"hours); a note's or quiz's audio clip needs none. The checks the app makes run " +
-				"first: where it goes, its type and size, the user's storage and credits. Returns a link " +
-				"good for 15 minutes and one upload, and a curl command that sends the file with PUT: " +
-				"name, size_bytes and content_type must match the bytes sent. The PUT answers with the new " +
-				"file's or asset's id; a file's processing then shows in list_files as its status, and a " +
-				"note's image is placed in it with edit_document's markdown ![caption](asset:<id>). A busy " +
-				"upload line answers the PUT 503 with Retry-After; send it again. A link Capy no longer " +
-				"holds (it forgets them when it restarts) answers 404: ask for a new one. In ChatGPT, " +
-				"attach the file as file instead: Capy fetches it and uploads it in this call, and returns " +
-				"its id; an attached audio file is refused, as nothing can measure its length. Processing " +
-				"is billed as an upload from the app is.",
+			Description: "The only way to put a new file into Capy, or an image or audio clip into a note or " +
+				`quiz. Give workspace_id (a workspace the user edits, with topic_id to file it in a topic, or ` +
+				`"none" for the user's files outside workspaces) for a file Capy then processes for search, ` +
+				"or material_id for an image or audio clip of a note or quiz. An audio file uploaded as a " +
+				"file needs duration_seconds, measured from the local file, for example with ffprobe -v " +
+				"error -show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at " +
+				"most two hours); a note's or quiz's audio clip needs none. The app's checks run first: " +
+				"where it goes, its type and size, the user's storage and credits. Returns a link good for " +
+				"15 minutes and one upload, and a curl command that sends the file with PUT: name, " +
+				"size_bytes and content_type must match the bytes sent. The PUT answers with the new file's " +
+				"or asset's id; a file's processing then shows in list_files as its status, a note's image " +
+				"is placed with edit_document's markdown ![caption](asset:<id>), and a quiz's image is named " +
+				"in save_questions. A busy upload line answers the PUT 503 with Retry-After: send it again. " +
+				"A link Capy no longer holds (it forgets them when it restarts) answers 404: ask for a new " +
+				"one. In ChatGPT, attach the file as file instead: Capy fetches and uploads it in this call " +
+				"and returns its id; an attached audio file is refused, as nothing can measure its length. " +
+				"Processing is billed as an upload from the app is.",
 			InputSchema: obj(map[string]any{
 				"workspace_id": str(`A workspace id from list_workspaces, or "none": upload a file there.`),
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),
@@ -197,8 +200,9 @@ func mcpWriteDefinitions() []Definition {
 			Name: "copy_item",
 			Description: "Copy a file, note, quiz or flashcard set into a workspace the user edits, or " +
 				`outside workspaces with workspace_id "none", under a new name and optionally in a topic. ` +
-				"A file's copy shares the original's processing, so nothing is processed again. A " +
-				"class's viewers cannot copy its items. Returns the copy's id.",
+				"A file's copy shares the original's processing, so nothing is processed again: prefer " +
+				"it to downloading and uploading a file again. A class's viewers cannot copy its items. " +
+				"Returns the copy's id.",
 			InputSchema: obj(map[string]any{
 				"type":         itemType(),
 				"id":           str("The item to copy, from list_files."),
