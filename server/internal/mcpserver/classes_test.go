@@ -114,6 +114,11 @@ func TestRouteRefusalsSayWhy(t *testing.T) {
 		{http.StatusForbidden, `{"message":"material editor access required"}`, "not found or not allowed"},
 		{http.StatusForbidden, `{"status":403,"detail":"insufficient workspace role"}`, "not found or not allowed"},
 		{http.StatusNotFound, `{"code":"moved_out","message":"this file was moved"}`, "not found or not allowed"},
+		// The app's words for kinds (Epo 2026-12-02), in a huma route's detail.
+		{http.StatusUnprocessableEntity, `{"status":422,"title":"Unprocessable Entity","detail":"only a marked assignment is upload-only"}`,
+			"status 422: only a graded quiz is answered by upload only"},
+		{http.StatusUnprocessableEntity, `{"status":422,"detail":"an unmarked assignment has no quiz or time limit"}`,
+			"status 422: an assignment has no quiz or time limit"},
 	} {
 		if got := answer(tc.status, tc.body); got != tc.want {
 			t.Errorf("%d %s = %q, want %q", tc.status, tc.body, got, tc.want)

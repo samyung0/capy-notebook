@@ -34,14 +34,15 @@ func assignmentItem(id string) store.MCPItem {
 // routes keep unmarked and marked.
 var kindNames = map[string]string{"unmarked": "assignment", "marked": "graded_quiz"}
 
-// apiKind is the routes' kind for an MCP kind name, and whether it is one.
-func apiKind(name string) (string, bool) {
+// apiKind is the routes' kind for an MCP kind name; the tools' schemas take
+// no other name.
+func apiKind(name string) string {
 	for kind, n := range kindNames {
 		if n == name {
-			return kind, true
+			return kind
 		}
 	}
-	return "", false
+	return ""
 }
 
 // appKind gives an assignment row or object the app's name for its kind.
@@ -64,11 +65,19 @@ var appWording = strings.NewReplacer(
 	"this assignment is not graded", "this is not a published graded assignment (one with points)",
 )
 
+// tickClosed and tickSubmitted refuse a To do tick the app offers none for.
+const (
+	tickClosed    = "assignment_closed: it has closed, so its To do tick no longer changes, as in the app"
+	tickSubmitted = "submitted: the user submitted or handed it in, so it stays done; not_done only puts back " +
+		"an item checked off without doing it, or a plain assignment's tick"
+)
+
 // liveQuiz is what a read of a graded quiz live for the user answers (Epo
 // 2026-12-02): before they submit it, no tool returns its questions, figures,
 // papers or their own answers so far.
-const liveQuiz = "Part of a graded quiz the user has not submitted yet: Capy keeps its questions, " +
-	"papers and the user's own answers from agents until they submit it in the app"
+const liveQuiz = "Part of a graded quiz the user has not submitted yet, or is taking again: Capy keeps its " +
+	"questions, papers and the user's own answers from agents while it is open and unsubmitted and while " +
+	"an attempt of theirs runs; they take it in the app"
 
 // unreleased is what a read of a member's own submitted work answers before
 // its assignment releases it (Epo 2026-12-02, "yea sure on the rule").
@@ -285,13 +294,7 @@ type todoClass struct {
 func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignmentsIn) (listAssignmentsOut, error) {
 	out := listAssignmentsOut{Assignments: []map[string]any{}}
 	room := resultBudget - 512
-	kind := ""
-	if in.Kind != "" {
-		var ok bool
-		if kind, ok = apiKind(in.Kind); !ok {
-			return out, refusal("kind is assignment or graded_quiz")
-		}
-	}
+	kind := apiKind(in.Kind)
 	if in.WorkspaceID != "" {
 		offset, err := offsetOf(in.Cursor)
 		if err != nil {
@@ -821,11 +824,9 @@ func (t *tools) saveAssignment(ctx context.Context, c *call, in saveAssignmentIn
 // setting, so the call names them (no defaults are assumed).
 func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignmentIn) (saveAssignmentOut, error) {
 	var out saveAssignmentOut
-	kind, known := apiKind(in.Kind)
+	kind := apiKind(in.Kind)
 	switch {
-	case in.Kind != "" && !known:
-		return out, refusal("kind is assignment or graded_quiz")
-	case in.Kind == "" || in.Title == "" || in.Attempts == nil || in.Marking == "" || in.ShowAnswers == "" ||
+	case kind == "" || in.Title == "" || in.Attempts == nil || in.Marking == "" || in.ShowAnswers == "" ||
 		in.ShowGrades == "" || (in.AssignAll == nil && in.Assignees == nil):
 		return out, refusal("creating needs kind, title, attempts, marking, show_answers, show_grades and assign_all or assignees")
 	case kind == "unmarked" && (in.QuizID != "" || in.PaperFileID != ""):
@@ -1029,17 +1030,32 @@ func (t *tools) setAssignmentState(ctx context.Context, c *call, in setAssignmen
 // tick does"): a plain assignment, which takes no uploads, is ticked done
 // (PUT …/done); anything else, an assignment taking files or a graded quiz,
 // is checked off (PUT …/todo-check), which submits and hands in nothing.
+// What the app offers no tick for is refused, as its canTick decides
+// (TodoTable.tsx): a closed one, and putting back one submitted or handed in.
 // Staff's tick of the answers waiting on them is not offered.
 func (t *tools) todoTick(ctx context.Context, c *call, id string, checked bool) error {
 	var a struct {
 		Kind         string `json:"kind"`
 		AllowUploads bool   `json:"allowUploads"`
+		Closed       bool   `json:"closed"`
+		Mine         *struct {
+			Done bool `json:"done"`
+		} `json:"mine"`
 	}
 	if err := t.get(ctx, c, pathOf("assignments", id), nil, &a); err != nil {
 		return err
 	}
+	plain := a.Kind == "unmarked" && !a.AllowUploads
+	switch {
+	case a.Mine == nil:
+		// Not given to the user: the route answers not found or not allowed.
+	case a.Closed:
+		return refusal(tickClosed)
+	case !checked && !plain && a.Mine.Done:
+		return refusal(tickSubmitted)
+	}
 	path, body := "todo-check", map[string]any{"approvals": false, "checked": checked}
-	if a.Kind == "unmarked" && !a.AllowUploads {
+	if plain {
 		path, body = "done", map[string]any{"done": checked}
 	}
 	if err := t.send(ctx, c, http.MethodPut, pathOf("assignments", id, path), nil, body, nil); err != nil {

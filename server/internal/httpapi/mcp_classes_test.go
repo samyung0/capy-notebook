@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
@@ -143,7 +145,6 @@ type mcpAssignment struct {
 			RunningAttemptID *string `json:"runningAttemptId"`
 			CountedAttemptID *string `json:"countedAttemptId"`
 			PaperHandedIn    bool    `json:"paperHandedIn"`
-			HandIn           []any   `json:"handIn"`
 		} `json:"mine"`
 	} `json:"assignment"`
 	Created bool `json:"created"`
@@ -466,12 +467,11 @@ func TestMCPClassToolsAuthorizationMatrix(t *testing.T) {
 	}
 }
 
-// set_assignment_state's done and not_done are the app's To do tick (Epo
-// 2026-12-02, "do exactly what todo tick does"): a plain assignment's tick
-// is its done; an assignment taking files and a graded quiz are only checked
-// off To do, nothing handed in or submitted, and show on its Done tab.
-func TestMCPTodoTickIsTheAppsTick(t *testing.T) {
-	f := newMCPClass(t)
+// tickFixture is a class with a plain assignment, one taking files and a
+// graded quiz, each given to every member and published by its owner.
+func tickFixture(t *testing.T) (f *mcpClass, plain, files, quiz string) {
+	t.Helper()
+	f = newMCPClass(t)
 	teacher := f.writeSession(t, f.user)
 	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	create := func(args map[string]any) string {
@@ -482,10 +482,38 @@ func TestMCPTodoTickIsTheAppsTick(t *testing.T) {
 		callMCPTool(t, teacher, "save_assignment", args, &made)
 		return made.Assignment.ID
 	}
-	plain := create(map[string]any{"kind": "assignment", "workspace_id": f.class.ID, "title": "Read chapter 4"})
-	files := create(map[string]any{"kind": "assignment", "workspace_id": f.class.ID, "title": "Lab report",
+	plain = create(map[string]any{"kind": "assignment", "workspace_id": f.class.ID, "title": "Read chapter 4"})
+	files = create(map[string]any{"kind": "assignment", "workspace_id": f.class.ID, "title": "Lab report",
 		"allow_uploads": true})
-	quiz := create(map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID, "title": "Osmosis"})
+	quiz = create(map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID, "title": "Osmosis"})
+	return f, plain, files, quiz
+}
+
+// rowIDs are the ids of list_assignments' rows, each of the kind it names.
+func rowIDs(t *testing.T, s *mcp.ClientSession, args map[string]any) map[string]string {
+	t.Helper()
+	var list struct {
+		Assignments []struct {
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+		} `json:"assignments"`
+	}
+	callMCPTool(t, s, "list_assignments", args, &list)
+	kinds := map[string]string{}
+	for _, row := range list.Assignments {
+		kinds[row.ID] = row.Kind
+	}
+	return kinds
+}
+
+// set_assignment_state's done and not_done are the app's To do tick (Epo
+// 2026-12-02, "do exactly what todo tick does"): a plain assignment's tick
+// is its done; an assignment taking files and a graded quiz are only checked
+// off To do, nothing handed in or submitted, and show on its Done tab. What
+// the app offers no tick for (canTick) is refused: a closed item, and
+// not_done on work submitted.
+func TestMCPTodoTickIsTheAppsTick(t *testing.T) {
+	f, plain, files, quiz := tickFixture(t)
 	member := f.writeSession(t, f.viewer)
 	tick := func(id, state string) mcpAssignment {
 		t.Helper()
@@ -500,27 +528,84 @@ func TestMCPTodoTickIsTheAppsTick(t *testing.T) {
 	if mine := tick(plain, "done").Assignment.Mine; !mine.Done || mine.CheckedOff {
 		t.Fatalf("a plain assignment ticked = %+v", mine)
 	}
+	if mine := tick(plain, "not_done").Assignment.Mine; mine.Done {
+		t.Fatalf("a plain assignment put back = %+v", mine)
+	}
+	// A file added to the hand-in, not handed in: the tick hands nothing in.
+	f.handIn(t, f.viewer, "", files, "draft.pdf")
 	for _, id := range []string{files, quiz} {
 		if mine := tick(id, "done").Assignment.Mine; mine.Done || !mine.CheckedOff || mine.AttemptsUsed != 0 ||
-			mine.RunningAttemptID != nil || mine.PaperHandedIn || len(mine.HandIn) > 0 {
+			mine.RunningAttemptID != nil || mine.PaperHandedIn {
 			t.Fatalf("%s checked off = %+v", id, mine)
 		}
 	}
-	var done struct {
+	done := rowIDs(t, member, map[string]any{"done": true})
+	if done[files] != "assignment" || done[quiz] != "graded_quiz" {
+		t.Fatalf("the Done tab = %v", done)
+	}
+	if mine := tick(files, "not_done").Assignment.Mine; mine.Done || mine.CheckedOff {
+		t.Fatalf("an assignment taking files put back = %+v", mine)
+	}
+	// Submitted, a graded quiz stays done: not_done says so.
+	f.takeQuiz(t, f.viewer, quiz, "Water crosses a membrane.")
+	if text := mcpRefusal(t, f, f.viewer, "set_assignment_state", map[string]any{"assignment_id": quiz,
+		"state": "not_done"}); !strings.HasPrefix(text, "submitted: ") {
+		t.Fatalf("not_done on a submitted quiz = %s", text)
+	}
+	// Closed, nothing ticks.
+	callMCPTool(t, f.writeSession(t, f.user), "set_assignment_state", map[string]any{"assignment_id": files,
+		"state": "close"}, nil)
+	if text := mcpRefusal(t, f, f.viewer, "set_assignment_state", map[string]any{"assignment_id": files,
+		"state": "done"}); !strings.HasPrefix(text, "assignment_closed: ") {
+		t.Fatalf("done on a closed assignment = %s", text)
+	}
+}
+
+// Epo 2026-12-02 ("shouldnt the naming conform"): list_assignments' kind
+// filter takes the app's names, in a class and on the Done tab; a member's
+// profile names its assignments' kinds so; and a route's refusal reaches the
+// agent in the app's words.
+func TestMCPClassToolsSpeakTheAppsWords(t *testing.T) {
+	f, plain, files, quiz := tickFixture(t)
+	teacher := f.writeSession(t, f.user)
+	assignments := rowIDs(t, teacher, map[string]any{"workspace_id": f.class.ID, "kind": "assignment"})
+	if len(assignments) != 2 || assignments[plain] != "assignment" || assignments[files] != "assignment" {
+		t.Fatalf("the class's assignments = %v", assignments)
+	}
+	if quizzes := rowIDs(t, teacher, map[string]any{"workspace_id": f.class.ID, "kind": "graded_quiz"}); len(quizzes) != 1 ||
+		quizzes[quiz] != "graded_quiz" {
+		t.Fatalf("the class's graded quizzes = %v", quizzes)
+	}
+	member := f.writeSession(t, f.viewer)
+	for _, id := range []string{plain, quiz} {
+		callMCPTool(t, member, "set_assignment_state", map[string]any{"assignment_id": id, "state": "done"}, nil)
+	}
+	if done := rowIDs(t, member, map[string]any{"done": true, "kind": "graded_quiz"}); len(done) != 1 || done[quiz] == "" {
+		t.Fatalf("the Done tab's graded quizzes = %v", done)
+	}
+	// The routes' own names are not MCP's.
+	if text := mcpRefusal(t, f, f.user, "list_assignments", map[string]any{"workspace_id": f.class.ID,
+		"kind": "marked"}); !strings.Contains(text, "marked does not equal any of") {
+		t.Fatalf("a route's kind = %s", text)
+	}
+	var profile struct {
 		Assignments []struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
 		} `json:"assignments"`
 	}
-	callMCPTool(t, member, "list_assignments", map[string]any{"done": true}, &done)
-	var ids []string
-	for _, row := range done.Assignments {
-		ids = append(ids, row.ID)
+	callMCPTool(t, teacher, "get_study", map[string]any{"workspace_id": f.class.ID, "member_id": f.viewer}, &profile)
+	kinds := map[string]string{}
+	for _, row := range profile.Assignments {
+		kinds[row.ID] = row.Kind
 	}
-	if !slices.Contains(ids, files) || !slices.Contains(ids, quiz) {
-		t.Fatalf("the Done tab = %v", ids)
+	if kinds[plain] != "assignment" || kinds[quiz] != "graded_quiz" {
+		t.Fatalf("a member's profile = %v", kinds)
 	}
-	if mine := tick(quiz, "not_done").Assignment.Mine; mine.CheckedOff {
-		t.Fatalf("a graded quiz put back = %+v", mine)
+	// The route says "this assignment is not graded".
+	if text := mcpRefusal(t, f, f.user, "set_marks", map[string]any{"assignment_id": plain, "user_id": f.viewer,
+		"points": 1}); !strings.HasSuffix(text, ": this is not a published graded assignment (one with points)") {
+		t.Fatalf("a grade on an ungraded assignment = %s", text)
 	}
 }
 
