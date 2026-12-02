@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
+	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -284,8 +287,16 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 		t.Fatalf("an editor's second mark = %+v", marked)
 	}
 
-	// Grades held for release: the member sees no mark until they are released.
+	// The member's agent reads their attempt only once the quiz has closed
+	// with its grades shown (Epo 2026-12-02): not while they wait for
+	// release, nor released while it is open.
 	member := f.session(t, f.viewer)
+	ownHeld := func(when string) {
+		t.Helper()
+		if text := mcpRefusal(t, f, f.viewer, "get_assignment", map[string]any{"attempt_id": attempt}); !strings.Contains(text, "own submitted work") {
+			t.Fatalf("%s the member reads their attempt: %s", when, text)
+		}
+	}
 	memberView := func() map[string]any {
 		t.Helper()
 		var own struct {
@@ -298,24 +309,24 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 		own.Attempt["question"] = own.Questions[0].Question
 		return own.Attempt
 	}
-	if held := memberView(); held["gradesHidden"] != true || held["question"].(map[string]any)["comment"] != nil {
-		t.Fatalf("before release the member sees = %+v", held)
-	}
+	ownHeld("before release")
 	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "release_grades"}, nil)
-	shown := memberView()
-	part := shown["question"].(map[string]any)["parts"].([]any)[0].(map[string]any)
-	if shown["gradesHidden"] != false || shown["question"].(map[string]any)["comment"] != "Clear." || part["awarded"] != 1.5 {
-		t.Fatalf("after release the member sees = %+v", shown)
-	}
+	ownHeld("released, still open,")
 	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "close"}, &state)
 	if !state.Assignment.Closed || state.Assignment.ClosedAt == nil {
 		t.Fatalf("closed = %+v", state)
+	}
+	shown := memberView()
+	part := shown["question"].(map[string]any)["parts"].([]any)[0].(map[string]any)
+	if shown["gradesHidden"] != false || shown["question"].(map[string]any)["comment"] != "Clear." || part["awarded"] != 1.5 {
+		t.Fatalf("closed and released, the member sees = %+v", shown)
 	}
 	state.Assignment.ClosedAt = nil
 	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "reopen"}, &state)
 	if state.Assignment.Closed || state.Assignment.ClosedAt != nil {
 		t.Fatalf("reopened = %+v", state)
 	}
+	ownHeld("reopened,")
 	// A member's points grade.
 	var grade struct {
 		Points *float64 `json:"points"`
@@ -573,9 +584,10 @@ func TestMCPGetAssignmentPagesTakeTheHeavyClass(t *testing.T) {
 // Epo 2026-12-02: a member's agent reads nothing of a graded quiz live for
 // them, on every path: their running attempt (and its pages), the quiz's own
 // quiz, its paper (download, fetch in every part, page views, a search by
-// id, copies) and the card preview of its opening text; a search leaves its
-// passages out. Staff read it all, an unmarked assignment's files stay
-// readable, and after submitting the app's release rules decide.
+// id, copies); a search leaves its passages out, and the assignment's details
+// name no file. Staff read it all, an unmarked assignment's files stay
+// readable, and once submitted the paper reads as the app allows while their
+// own attempt waits for the close.
 func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
 	pipelined, retrieval := newMCPPipelineFixture(t, nil)
 	f := addMCPClass(t, pipelined)
@@ -647,39 +659,236 @@ func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
 		t.Fatalf("a member's search = %+v", found.Results)
 	}
 	callMCPTool(t, f.session(t, f.member), "download_file", map[string]any{"file_id": reading.ID}, nil)
-	preview := func(user string) any {
+	files := func(user string) []any {
 		t.Helper()
 		var read struct {
-			Assignment struct {
-				Files []map[string]any `json:"files"`
-			} `json:"assignment"`
+			Assignment map[string]any `json:"assignment"`
 		}
 		callMCPTool(t, f.session(t, user), "get_assignment", map[string]any{"assignment_id": quiz.ID}, &read)
-		if len(read.Assignment.Files) != 1 {
-			t.Fatalf("%s reads files %+v", user, read.Assignment.Files)
-		}
-		return read.Assignment.Files[0]["preview"]
+		list, _ := read.Assignment["files"].([]any)
+		return list
 	}
-	if preview(f.member) != nil || preview(f.user) == nil {
-		t.Fatal("the paper's preview reaches a member while the quiz is live, or not its teacher")
+	if member, teacher := files(f.member), files(f.user); member != nil || len(teacher) != 1 ||
+		teacher[0].(map[string]any)["preview"] == nil {
+		t.Fatalf("files: the member's %+v, the teacher's %+v", member, teacher)
 	}
 	var todo struct {
 		Assignments []map[string]any `json:"assignments"`
 	}
 	callMCPTool(t, f.session(t, f.member), "list_assignments", map[string]any{"workspace_id": f.class.ID}, &todo)
 	for _, row := range todo.Assignments {
-		for _, card := range row["files"].([]any) {
-			if row["id"] == quiz.ID && card.(map[string]any)["preview"] != nil {
-				t.Fatalf("the To do's paper preview = %+v", card)
-			}
+		if row["files"] != nil {
+			t.Fatalf("a member's row names files: %+v", row)
 		}
 	}
 
 	// Staff read the running attempt and the paper.
 	callMCPTool(t, teacher, "get_assignment", map[string]any{"attempt_id": started.ID}, nil)
 	callMCPTool(t, teacher, "download_file", map[string]any{"file_id": paper.ID}, nil)
-	// Submitted, the member reads their attempt as the app shows it.
+	// Submitted, the paper reads as the app allows; their attempt waits for
+	// the close (grades automatic, answers on submission), then reads as the
+	// app shows it.
 	f.app(t, f.member, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{"answers": map[string]any{}}, nil)
-	callMCPTool(t, f.session(t, f.member), "get_assignment", map[string]any{"attempt_id": started.ID}, nil)
 	callMCPTool(t, f.session(t, f.member), "download_file", map[string]any{"file_id": paper.ID}, nil)
+	if text := mcpRefusal(t, f, f.member, "get_assignment", map[string]any{"attempt_id": started.ID}); !strings.Contains(text, "own submitted work") {
+		t.Fatalf("submitted, still open = %s", text)
+	}
+	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz.ID, "state": "close"}, nil)
+	callMCPTool(t, f.session(t, f.member), "get_assignment", map[string]any{"attempt_id": started.ID}, nil)
+}
+
+// handIn uploads a file of user's into a paper's attempt or an assignment's
+// hand-in, as the app's upload with attemptId or handInId does.
+func (f *mcpClass) handIn(t *testing.T, user, attemptID, assignmentID, name string) store.File {
+	t.Helper()
+	ctx := context.Background()
+	body := []byte("%PDF-1.4 " + name)
+	path := "sources/submissions/" + name
+	if _, _, err := f.blobs.Put(path, bytes.NewReader(body)); err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprintf("up_%d", time.Now().UnixNano())
+	if _, err := f.st.CreateUploadSession(ctx, store.NewUploadSession{
+		ID: id, CreatedBy: user, ObjectPath: path, FinalPath: path, Name: name, Kind: "pdf",
+		ContentType: "application/pdf", DeclaredSize: int64(len(body)), ParseMode: sourceupload.ParseModeNone,
+		ExpiresAt: time.Now().Add(time.Hour), AttemptID: attemptID, HandInID: assignmentID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	file, err := f.st.FinalizeUploadSession(ctx, user, id, "etag-"+id, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+// Epo 2026-12-02 ("yes add it", "yea sure on the rule"): a paper's files and
+// an assignment's handed-in files go through download_file and view_pages by
+// the app's submission routes, with their attempt or assignment. Staff read
+// them once handed in; a member's agent reads their own attempt, its pages
+// and files only once the assignment has closed, its grades show and, for a
+// graded quiz, Show answers is not Never, and before that sees their ids in
+// get_assignment, which names neither its questions nor its files. A link
+// checks again at every fetch, and each read is in the owner's activity,
+// named by the assignment.
+func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
+	pipelined, retrieval := newMCPPipelineFixture(t, nil)
+	f := addMCPClass(t, pipelined)
+	teacher := f.writeSession(t, f.user)
+	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	var made mcpAssignment
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "Osmosis",
+		"due_at": due, "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "submitted",
+		"show_grades": "manual", "allow_uploads": true}, &made)
+	quiz := made.Assignment.ID
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+		"title": "Lab report", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
+		"show_answers": "closed", "show_grades": "automatic", "allow_uploads": true}, &made)
+	lab := made.Assignment.ID
+
+	// The member answers the quiz on paper and hands in the lab report.
+	var started struct {
+		ID string `json:"id"`
+	}
+	f.app(t, f.member, http.MethodPost, "/api/assignments/"+quiz+"/start", map[string]any{"upload": true}, &started)
+	paper := f.handIn(t, f.member, started.ID, "", "answers.pdf")
+	f.app(t, f.member, http.MethodPost, "/api/assignment-attempts/"+started.ID+"/submit", map[string]any{"answers": map[string]any{}}, nil)
+	report := f.handIn(t, f.member, "", lab, "report.pdf")
+	f.app(t, f.member, http.MethodPut, "/api/assignments/"+lab+"/done", map[string]any{"done": true}, nil)
+
+	// The member's get_assignment: details and their own state with ids,
+	// no questions and no files.
+	var details struct {
+		Assignment map[string]any `json:"assignment"`
+	}
+	callMCPTool(t, f.session(t, f.member), "get_assignment", map[string]any{"assignment_id": quiz}, &details)
+	mine, _ := details.Assignment["mine"].(map[string]any)
+	papers, _ := mine["paperFiles"].([]any)
+	if details.Assignment["title"] != "Osmosis" || details.Assignment["dueAt"] == nil || details.Assignment["files"] != nil ||
+		details.Assignment["manage"] != nil || mine["paperHandedIn"] != true || len(papers) != 1 ||
+		papers[0].(map[string]any)["id"] != paper.ID || papers[0].(map[string]any)["attemptId"] != started.ID ||
+		papers[0].(map[string]any)["name"] != "answers.pdf" {
+		t.Fatalf("the member's graded quiz = %+v", details.Assignment)
+	}
+	callMCPTool(t, f.session(t, f.member), "get_assignment", map[string]any{"assignment_id": lab}, &details)
+	mine, _ = details.Assignment["mine"].(map[string]any)
+	if handIn, _ := mine["handIn"].([]any); len(handIn) != 1 || handIn[0].(map[string]any)["id"] != report.ID ||
+		handIn[0].(map[string]any)["name"] != "report.pdf" || len(handIn[0].(map[string]any)) != 3 {
+		t.Fatalf("the member's lab report = %+v", details.Assignment)
+	}
+
+	paperRead := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"get_assignment", map[string]any{"attempt_id": started.ID}},
+		{"get_assignment", map[string]any{"attempt_id": started.ID, "pages": []int{1}}},
+		{"download_file", map[string]any{"file_id": paper.ID, "attempt_id": started.ID}},
+		{"download_file", map[string]any{"file_id": paper.ID}},
+		{"view_pages", map[string]any{"file_id": paper.ID, "attempt_id": started.ID, "pages": []int{1}}},
+		{"fetch", map[string]any{"id": paper.ID}},
+	}
+	reportRead := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"download_file", map[string]any{"file_id": report.ID, "assignment_id": lab}},
+		{"download_file", map[string]any{"file_id": report.ID}},
+		{"view_pages", map[string]any{"file_id": report.ID, "assignment_id": lab, "pages": []int{1}}},
+	}
+	held := func(step string, reads []struct {
+		tool string
+		args map[string]any
+	}) {
+		t.Helper()
+		for _, read := range reads {
+			if text := mcpRefusal(t, f, f.member, read.tool, read.args); !strings.Contains(text, "own submitted work") {
+				t.Fatalf("%s: %s %v = %s", step, read.tool, read.args, text)
+			}
+		}
+	}
+	reads := func(step, user string, reads []struct {
+		tool string
+		args map[string]any
+	}) {
+		t.Helper()
+		for _, read := range reads {
+			if text, isErr := callMCPTool(t, f.session(t, user), read.tool, read.args, nil); isErr {
+				t.Fatalf("%s: %s %v as %s = %s", step, read.tool, read.args, user, text)
+			}
+		}
+	}
+	quizState := func(state string) {
+		t.Helper()
+		callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": quiz, "state": state}, nil)
+	}
+
+	// Staff read both once handed in, through the submission routes; a link
+	// resolves to the bytes.
+	reads("staff", f.user, paperRead[:3])
+	reads("staff", f.editor, append(paperRead[4:5], reportRead[0], reportRead[2]))
+	var link struct {
+		URL  string `json:"url"`
+		Name string `json:"name"`
+	}
+	callMCPTool(t, teacher, "download_file", map[string]any{"file_id": paper.ID, "attempt_id": started.ID}, &link)
+	if rec := f.fetch(link.URL); link.Name != "answers.pdf" || rec.Code != http.StatusFound ||
+		!strings.HasPrefix(rec.Header().Get("Location"), "memory://") {
+		t.Fatalf("staff's paper link %+v = %d %s", link, rec.Code, rec.Body)
+	}
+	// Another member reads neither, by any route.
+	for _, read := range []map[string]any{{"file_id": paper.ID, "attempt_id": started.ID}, {"file_id": report.ID, "assignment_id": lab}} {
+		if text := mcpRefusal(t, f, f.viewer, "download_file", read); text != "not found or not allowed" {
+			t.Fatalf("another member's download %v = %s", read, text)
+		}
+	}
+	// A view of a page names its file by the attempt it belongs to.
+	if last := retrieval.papers[len(retrieval.papers)-1]; len(last) != 1 || last[0]["fileId"] != report.ID || last[0]["name"] != "report.pdf" {
+		t.Fatalf("pages asked for %+v", last)
+	}
+
+	// The member: open, then closed with grades held for release, are held.
+	held("open", paperRead)
+	held("open", reportRead)
+	quizState("close")
+	held("closed, grades held", paperRead)
+	// Released: all three hold, and the member reads their own work.
+	quizState("release_grades")
+	reads("closed and released", f.member, paperRead[:5])
+	var mineLink struct {
+		URL string `json:"url"`
+	}
+	callMCPTool(t, f.session(t, f.member), "download_file", map[string]any{"file_id": paper.ID, "attempt_id": started.ID}, &mineLink)
+	if rec := f.fetch(mineLink.URL); rec.Code != http.StatusFound {
+		t.Fatalf("the member's paper link = %d %s", rec.Code, rec.Body)
+	}
+	// Show answers Never holds a graded quiz's work again, and the link
+	// minted before checks again at its fetch.
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"assignment_id": quiz, "show_answers": "never"}, nil)
+	held("Show answers never", paperRead)
+	if rec := f.fetch(mineLink.URL); rec.Code != http.StatusForbidden || responseCode(rec) != "download_refused" {
+		t.Fatalf("the member's link after Show answers never = %d %s", rec.Code, rec.Body)
+	}
+	// An assignment has no Show answers: closed with grades shown, it reads.
+	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": lab, "state": "close"}, nil)
+	reads("lab closed", f.member, reportRead)
+
+	// Each read of a submission is in the owner's activity, named by its
+	// assignment, a page view with its pages.
+	views := 0
+	for _, row := range f.activity(t, f.user, "/api/workspaces/"+f.class.ID+"/mcp-calls").Items {
+		if row.Kind == "read" && (row.Tool == "view_pages" || row.Tool == "download_file") {
+			if row.ItemKind == nil || *row.ItemKind != store.MCPItemAssignment || row.ItemID == nil ||
+				(*row.ItemID != quiz && *row.ItemID != lab) {
+				t.Fatalf("a submission's read = %+v", row)
+			}
+			if row.Tool == "view_pages" && (len(row.Pages) != 1 || row.Pages[0] != 1) {
+				t.Fatalf("a page view's row = %+v", row)
+			}
+			views++
+		}
+	}
+	if views == 0 {
+		t.Fatal("no submission read in the activity")
+	}
 }

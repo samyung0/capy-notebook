@@ -17,7 +17,8 @@ import (
 // the rows shown, then goes on with the route's cursor: every row once.
 func TestDoneTabPagesAcrossClassesWithoutSkipping(t *testing.T) {
 	pad := strings.Repeat("x", 20_000)
-	row := func(id, ws string) map[string]any { return map[string]any{"id": id, "workspaceId": ws, "pad": pad} }
+	// A member's rows, whose title the member's view keeps.
+	row := func(id, ws string) map[string]any { return map[string]any{"id": id, "workspaceId": ws, "title": pad} }
 	var mu sync.Mutex
 	var cursors []string
 	mux := http.NewServeMux()

@@ -66,9 +66,15 @@ type Store interface {
 	// answers once the attempt route admitted the read (§5 row 23).
 	GetEditorAsset(ctx context.Context, assetID string) (store.EditorAsset, error)
 	AttemptDrawings(ctx context.Context, attemptID string) (map[string]store.Drawing, error)
-	// MCPLiveQuizIDs names the ids that are or belong to a graded quiz live
-	// for the user, which no tool reads for them (heldBack).
-	MCPLiveQuizIDs(ctx context.Context, userID string, ids []string) ([]string, error)
+	// MCPHeldIDs names the ids no tool reads for the user (heldBack): a
+	// graded quiz live for them and what belongs to it, and their own
+	// submitted work before it is released (Epo 2026-12-02).
+	MCPHeldIDs(ctx context.Context, userID string, ids []string) (store.MCPHeld, error)
+	// MCPSubmissionFile names a paper's or hand-in's file once its link route
+	// admitted the read, and MCPPaperFiles a member's own paper files on an
+	// assignment.
+	MCPSubmissionFile(ctx context.Context, fileID, ownerID string, paper bool) (store.MCPSubmissionFile, error)
+	MCPPaperFiles(ctx context.Context, userID, assignmentID string) ([]store.MCPPaperFile, error)
 }
 
 // Options builds the MCP handler.

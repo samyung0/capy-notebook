@@ -66,7 +66,6 @@ const READS = [
   'search',
   'fetch',
   'view_pages',
-  'inspect_office_document',
   'download_file',
   'list_assignments',
   'get_assignment',

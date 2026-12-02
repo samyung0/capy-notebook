@@ -26,7 +26,7 @@ type MCPTool struct {
 	Destructive bool   `json:"destructive"`
 	Idempotent  bool   `json:"idempotent"`
 	// Heavy puts the tool in the mcp heavy rate class (§7, D11): view_pages,
-	// inspect_office_document, create_upload_link and retry_processing.
+	// create_upload_link and retry_processing.
 	Heavy bool `json:"heavy,omitempty"`
 	// HeavyWith names an argument that puts a call giving it in the heavy
 	// class: get_assignment's pages renders paper pages as view_pages does.
@@ -193,7 +193,8 @@ func mcpSearch() *MCPTool {
 		"being edited right now may not be marked, and fetch reads a note as it is now. file_ids " +
 		"limits the search to those items. Quizzes and flashcard sets are not searched: list_files " +
 		"finds them by name. A graded quiz the user has not submitted yet is left out, with its " +
-		"files."
+		"files, and so is the user's own work handed in for an assignment until it is released " +
+		"(get_assignment)."
 	m.InputSchema = obj(map[string]any{
 		"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 2000,
 			"description": "One focused question or phrase."},
@@ -207,11 +208,13 @@ func mcpFetch() *MCPTool {
 	m := readOnly("Read an item")
 	m.Name, m.Pipeline = "fetch", true
 	m.Description = "Read one item by id, a page at a time: next_cursor, when present, reads on. " +
-		"A file: its text as indexed, passage by passage with page numbers (view_pages shows a PDF's " +
-		"or image's pages as images; inspect_office_document reads Word, Excel and PowerPoint " +
-		"structure). A note, as it is now: its blocks as [id] (type) text, the ids an edit names, " +
-		"showing plain text, math as $tex$, diagrams as Mermaid source and an image as " +
-		"![file name](asset:<id>) with its caption apart; format plate returns its " +
+		"A file: its text as indexed, passage by passage with page numbers, Word, Excel and PowerPoint " +
+		"files included. To read a file whole, download_file and reading the bytes yourself is " +
+		"preferred: fetch's text, like view_pages's images, is for a client that cannot download, " +
+		"such as a chat app. A note, as it is now: its blocks as [id] (type) text, the ids an edit " +
+		"names, showing plain text, math as $tex$, diagrams as Mermaid source and an image as " +
+		"![file name](asset:<id>) with its caption apart, an image inside columns or a callout " +
+		"listed under its block the same way; format plate returns its " +
 		"Plate JSON nodes instead. A quiz or flashcard set, as it is now: its questions or cards as " +
 		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
 		"edit it. part comments: a note's comment threads, each with the block it is anchored to, " +
@@ -234,33 +237,24 @@ func mcpFetch() *MCPTool {
 func mcpViewPages() *MCPTool {
 	m := readOnly("View pages")
 	m.Name, m.Pipeline, m.Heavy = "view_pages", true, true
-	m.Description = "Show up to 4 pages of a PDF, or an uploaded image as page 1, as images to read " +
-		"directly: figures, tables, formulas, handwriting, layout. Any page of a file the user can " +
-		"open. Word, Excel and PowerPoint files have no pages here: inspect_office_document reads " +
-		"them, pictures included."
+	m.Description = "Show up to 4 pages of a PDF, or an uploaded image as page 1, as images. Only for " +
+		"a client that cannot download, such as a chat app: wherever a URL can be fetched, " +
+		"download_file and reading the file yourself is preferred. Any page of a file the user can " +
+		"open; with attempt_id or assignment_id, a file handed in for an assignment, as download_file " +
+		"takes them. Word, Excel and PowerPoint files have no pages here: download them, or read " +
+		"their text with fetch."
 	m.InputSchema = obj(map[string]any{
-		"file_id": str("A PDF or image file id, from list_files or search."),
+		"file_id": str("A PDF or image file id, from list_files or search, or a handed-in file's id " +
+			"from get_assignment."),
 		"pages": map[string]any{
 			"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
 			"items":       map[string]any{"type": "integer", "minimum": 1},
 			"description": "Page numbers, from 1; an image has page 1 only.",
 		},
+		"attempt_id": str("For a file of a paper answered by upload: its attempt's id, from " +
+			"get_assignment (the member's paperFiles, or the report)."),
+		"assignment_id": str("For a file handed in for an assignment (handIn): the assignment's id."),
 	}, "file_id", "pages")
-	return &m
-}
-
-// mcpInspectOffice keeps the chat's input schema.
-func mcpInspectOffice() *MCPTool {
-	m := readOnly("Inspect an Office file")
-	m.Pipeline, m.Heavy = true, true
-	m.Description = "Read a Word, Excel or PowerPoint file's structure. XLSX: without range, its " +
-		"sheets (id, name, used range); with sheet and range, each cell's input and shown value, at " +
-		"most 2,000 cells a read. DOCX: count paragraphs from start with their ids, styles, lists " +
-		"and table cells, then the headers', footers' and notes'. PPTX: without slide, count slides " +
-		"from start with their layouts and first shapes; with slide, that slide's shapes and " +
-		"paragraphs and its speaker notes. Reads also list pictures, charts, equations and drawn " +
-		"shapes; with ids copied from a read, pictures come back as images and charts with every " +
-		"point. A read over 16,000 tokens is refused: ask for a smaller range or count."
 	return &m
 }
 
@@ -274,15 +268,26 @@ func mcpOnlyDefinitions() []Definition {
 	return append([]Definition{
 		mcpOnly(Definition{
 			Name: "download_file",
-			Description: "Make a link to download a file's original bytes, good for an hour. Each " +
-				"fetch of the link checks again that this app still has access and that the user can " +
-				"still open the file, then redirects to the bytes. Returns the link, the file's name, " +
-				"kind, size and SHA-256, and a curl command that saves it. Only uploaded files have " +
-				"bytes: read notes, quizzes and flashcard sets with fetch. Clients that cannot fetch a " +
-				"URL (Claude.ai individual plans, ChatGPT) read files with fetch, view_pages or " +
-				"inspect_office_document instead.",
-			InputSchema: obj(map[string]any{"file_id": str("A file id from list_files.")}, "file_id"),
-			MCP:         &download,
+			Description: "Make a link to download a file's original bytes, good for an hour: the " +
+				"preferred way to read any uploaded file. Download it and read it yourself with your " +
+				"own tools (a PDF reader, a Word or spreadsheet library, an image viewer) rather than " +
+				"paging through fetch or view_pages, which are for a client that cannot fetch a URL, " +
+				"such as a chat app (Claude.ai individual plans, ChatGPT). Each fetch of the link " +
+				"checks again that this app still has access and that the user can still open the " +
+				"file, then redirects to the bytes. Returns the link, the file's name, kind, size and " +
+				"SHA-256, and a curl command that saves it. A file handed in for an assignment takes " +
+				"its attempt_id (a paper answered by upload) or assignment_id (an assignment's " +
+				"handed-in files), from get_assignment: the class's owner and editors read it once " +
+				"handed in, a member their own once the assignment has closed with grades shown and, " +
+				"for a graded quiz, answers shown. Only uploaded files have bytes: read notes, quizzes " +
+				"and flashcard sets with fetch.",
+			InputSchema: obj(map[string]any{
+				"file_id": str("A file id from list_files, or a handed-in file's id from get_assignment."),
+				"attempt_id": str("For a file of a paper answered by upload: its attempt's id, from " +
+					"get_assignment (the member's paperFiles, or the report)."),
+				"assignment_id": str("For a file handed in for an assignment (handIn): the assignment's id."),
+			}, "file_id"),
+			MCP: &download,
 		}),
 		mcpOnly(Definition{
 			Name: "browse_bank",

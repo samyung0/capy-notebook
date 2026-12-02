@@ -1397,7 +1397,7 @@ func Definitions() []Definition {
 		// of the request's prefix.
 		chatTool(Definition{
 			Name:      "inspect_office_document",
-			Scopes:    []Scope{ScopeWorkspace, ScopeAccount, ScopeMCP},
+			Scopes:    both,
 			Retention: RetainNone,
 			Description: filesText("Read a Word, Excel or PowerPoint file as editable targets, as the ",
 				"Read a Word, Excel or PowerPoint file, as the ") +
@@ -1429,7 +1429,6 @@ func Definitions() []Definition {
 			}, "file_id"),
 			Concurrency:        "read",
 			RequiredOperations: []Operation{OpSourceRead},
-			MCP:                mcpInspectOffice(),
 		}),
 		chatTool(Definition{
 			Name:      "edit_office_document",

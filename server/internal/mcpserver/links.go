@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -18,27 +17,66 @@ import (
 // linkLifetime is how long a download link may be fetched (§5 Build notes).
 const linkLifetime = time.Hour
 
-// linkSigner makes and checks download links: /dl/{file}.{connection}.{expiry}.{mac},
-// the MAC an HMAC-SHA256 over the three under MCP_LINK_SECRET, which only
-// the gateway holds. No table holds them.
+// linkSigner makes and checks download links: /dl/{file}.{connection}.{expiry}.{mac}
+// for a file, /dl/{kind}.{owner}.{file}.{connection}.{expiry}.{mac} for a
+// submission's file (a paper's, its attempt the owner, or a hand-in's, its
+// assignment), the MAC an HMAC-SHA256 under MCP_LINK_SECRET, which only the
+// gateway holds, with a prefix of each shape's own. No table holds them.
 type linkSigner struct {
 	secret []byte
 	origin string
 	now    func() time.Time
 }
 
-func (l *linkSigner) mac(fileID, connectionID, expiry string) string {
+// The submission kinds a download link names (dlTarget.kind).
+const (
+	dlPaper  = "paper"
+	dlHandIn = "handin"
+)
+
+// dlTarget is what a download link reads: a file, or a submission's file
+// with its owner (kind dlPaper, owner its attempt; dlHandIn, its assignment).
+type dlTarget struct {
+	kind, owner, file string
+}
+
+// route is the app route that admits the read and signs the bytes, run as
+// the user at the mint and at every fetch.
+func (d dlTarget) route() string {
+	switch d.kind {
+	case dlPaper:
+		return pathOf("assignment-attempts", d.owner, "paper", d.file, "links")
+	case dlHandIn:
+		return pathOf("assignments", d.owner, "hand-in", d.file, "links")
+	}
+	return pathOf("files", d.file, "links")
+}
+
+// ids are what heldBack checks for it.
+func (d dlTarget) ids() []string {
+	return []string{d.file, d.owner}
+}
+
+func (l *linkSigner) mac(target dlTarget, connectionID, expiry string) string {
 	sum := hmac.New(sha256.New, l.secret)
-	sum.Write([]byte("mcp-dl:v1:" + fileID + ":" + connectionID + ":" + expiry))
+	if target.kind == "" {
+		sum.Write([]byte("mcp-dl:v1:" + target.file + ":" + connectionID + ":" + expiry))
+	} else {
+		sum.Write([]byte("mcp-dl-submission:v1:" + target.kind + ":" + target.owner + ":" + target.file + ":" +
+			connectionID + ":" + expiry))
+	}
 	return base64.RawURLEncoding.EncodeToString(sum.Sum(nil))
 }
 
-// mint signs a link to fileID for connectionID, good for linkLifetime.
-func (l *linkSigner) mint(fileID, connectionID string) (string, time.Time) {
+// mint signs a link to target for connectionID, good for linkLifetime.
+func (l *linkSigner) mint(target dlTarget, connectionID string) (string, time.Time) {
 	expires := l.now().Add(linkLifetime).Truncate(time.Second)
 	expiry := strconv.FormatInt(expires.Unix(), 10)
-	token := fileID + "." + connectionID + "." + expiry + "." + l.mac(fileID, connectionID, expiry)
-	return l.origin + "/dl/" + token, expires
+	parts := []string{target.file, connectionID, expiry, l.mac(target, connectionID, expiry)}
+	if target.kind != "" {
+		parts = append([]string{target.kind, target.owner}, parts...)
+	}
+	return l.origin + "/dl/" + strings.Join(parts, "."), expires
 }
 
 var (
@@ -46,33 +84,41 @@ var (
 	errLinkExpired = errors.New("download link expired")
 )
 
-// open checks a token's signature, then its expiry, and returns the file and
-// connection it names.
-func (l *linkSigner) open(token string) (fileID, connectionID string, err error) {
+// open checks a token's signature, then its expiry, and returns the target
+// and connection it names.
+func (l *linkSigner) open(token string) (target dlTarget, connectionID string, err error) {
 	parts := strings.Split(token, ".")
-	if len(parts) != 4 {
-		return "", "", errLinkInvalid
+	switch {
+	case len(parts) == 6 && (parts[0] == dlPaper || parts[0] == dlHandIn):
+		target, parts = dlTarget{kind: parts[0], owner: parts[1], file: parts[2]}, parts[2:]
+	case len(parts) == 4:
+		target = dlTarget{file: parts[0]}
+	default:
+		return dlTarget{}, "", errLinkInvalid
 	}
-	if !hmac.Equal([]byte(parts[3]), []byte(l.mac(parts[0], parts[1], parts[2]))) {
-		return "", "", errLinkInvalid
+	if !hmac.Equal([]byte(parts[3]), []byte(l.mac(target, parts[1], parts[2]))) {
+		return dlTarget{}, "", errLinkInvalid
 	}
 	expiry, err := strconv.ParseInt(parts[2], 10, 64)
 	if err != nil {
-		return "", "", errLinkInvalid
+		return dlTarget{}, "", errLinkInvalid
 	}
 	if !l.now().Before(time.Unix(expiry, 0)) {
-		return "", "", errLinkExpired
+		return dlTarget{}, "", errLinkExpired
 	}
-	return parts[0], parts[1], nil
+	return target, parts[1], nil
 }
 
 // downloads serves GET /dl/{token} on the MCP host: the signature and expiry,
-// then that the connection is still live, the account unlocked and the user
-// still able to read the file, as getFileLinks checks it (fileReadOrPayer),
-// then a 302 to a freshly presigned URL (§5 Build notes; the resolve on click
-// of human/authorization-permissions-lifecycles.md). Revoking the connection
-// stops its links. Each fetch is one request of the user's general allowance,
-// which the app router charges.
+// then that the connection is still live, the account unlocked, the target
+// not held back from the user's agent (heldBack: a graded quiz live for
+// them, their own work before its release), and the user still able to read
+// it, as the target's app route checks it (a file's getFileLinks with
+// fileReadOrPayer, a submission's link route), then a 302 to a freshly
+// presigned URL (§5 Build notes; the resolve on click of
+// human/authorization-permissions-lifecycles.md). Revoking the connection
+// stops its links. Each fetch is one request of the user's general
+// allowance, which the app router charges.
 type downloads struct {
 	links *linkSigner
 	store Store
@@ -87,7 +133,7 @@ func (d *downloads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	fileID, connectionID, err := d.links.open(strings.TrimPrefix(r.URL.Path, "/dl/"))
+	target, connectionID, err := d.links.open(strings.TrimPrefix(r.URL.Path, "/dl/"))
 	switch {
 	case errors.Is(err, errLinkExpired):
 		writeJSON(w, http.StatusGone, "link_expired", "This download link has expired: ask for a new one with download_file.")
@@ -114,7 +160,17 @@ func (d *downloads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, code, "account unavailable")
 		return
 	}
-	location, err := d.presign(ctx, userID, fileID)
+	if err := d.tools.heldBack(ctx, &call{userID: userID}, target.ids()...); err != nil {
+		var held refusal
+		if errors.As(err, &held) {
+			writeJSON(w, http.StatusForbidden, "download_refused", string(held))
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, "download_unavailable", "download unavailable")
+		return
+	}
+	var links apimodel.FileLinks
+	err = d.tools.serve(ctx, userID, http.MethodGet, target.route(), nil, nil, &links)
 	var route *routeErr
 	if errors.As(err, &route) {
 		if route.retry > 0 {
@@ -127,17 +183,7 @@ func (d *downloads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, "download_unavailable", "download unavailable")
 		return
 	}
-	http.Redirect(w, r, location, http.StatusFound)
-}
-
-// presign runs GET /api/files/{id}/links as the user and returns its source
-// URL.
-func (d *downloads) presign(ctx context.Context, userID, fileID string) (string, error) {
-	var links apimodel.FileLinks
-	if err := d.tools.serve(ctx, userID, http.MethodGet, pathOf("files", fileID, "links"), nil, nil, &links); err != nil {
-		return "", err
-	}
-	return links.URL, nil
+	http.Redirect(w, r, links.URL, http.StatusFound)
 }
 
 // callLifetime is how long a call token admits a pipeline write at Go's

@@ -1,7 +1,7 @@
 """The MCP tools this service runs for outside agents (todo-mcp.md §1, §4,
-§5 rows 3–6 and 11–14; openwiki/mcp.md): search, fetch's content read,
-view_pages and inspect_office_document, and the writes create_note,
-save_questions, save_flashcards and edit_document.
+§5 rows 3–5 and 11–14; openwiki/mcp.md): search, fetch's content read and
+view_pages, and the writes create_note, save_questions, save_flashcards and
+edit_document.
 
 The gateway's ``POST /tools/call`` names an MCP actor (a connection's user,
 with no conversation), the actor's account scope and the operations its token
@@ -19,7 +19,6 @@ import asyncio
 import base64
 import itertools
 import json
-import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -28,14 +27,11 @@ import requests
 from jsonschema import Draft202012Validator
 
 from ..config import cfg
-from ..prompts.sources import source_block
-from . import capture, contract, limits, questions, store, tools
+from . import capture, contract, questions, store, tools
 from .chunking import strip_carried
 from .scope import AccountScope
 from .search import search_account
 from .tools import ToolContext
-
-log = logging.getLogger("capy.retrieval.mcp")
 
 
 def _definitions() -> dict[str, dict[str, Any]]:
@@ -435,8 +431,9 @@ async def _fetch_file(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
             raise Refused("The cursor is past the file's end.")
         raise Refused(
             "This file has no text to read yet: it may still be processing "
-            "(list_files shows its status) or hold no text. view_pages shows a PDF's "
-            "or an image's pages; inspect_office_document reads Office files."
+            "(list_files shows its status) or hold no text. download_file gets its "
+            "bytes to read yourself; view_pages shows a PDF's or an image's pages to "
+            "a client that cannot download."
         )
     out: dict[str, Any] = {
         "id": rid,
@@ -601,7 +598,10 @@ async def _view_pages(args: dict[str, Any], c: Call) -> dict[str, Any]:
     row, source = await _source(c, rid)
     if capture.is_office(source):
         raise Refused(
-            f"view_pages: {capture.OFFICE_NO_PAGES}", code="unsupported_format"
+            "view_pages: a Word, Excel or PowerPoint file has no page view: "
+            "download it with download_file and read it yourself, or read its "
+            "text with fetch",
+            code="unsupported_format",
         )
     where = row.get("workspaceId") or None
     shown = []
@@ -627,97 +627,6 @@ async def _view_pages(args: dict[str, Any], c: Call) -> dict[str, Any]:
         "kind": source["kind"],
         "pages": shown,
     }
-
-
-# -------------------------------------------------- inspect_office_document
-
-OFFICE_ARGS = ("sheet", "range", "start", "count", "slide", "ids")
-
-
-async def _inspect_office(args: dict[str, Any], c: Call) -> dict[str, Any]:
-    """A Word, Excel or PowerPoint file's structure through the inspect route
-    and collab's Office engine (§5 row 6), rendered as the chat's read; a
-    by-id read's viewable pictures come back as images."""
-    rid = str(args["file_id"])
-    row, source = await _source(c, rid)
-    if not capture.is_office(source):
-        raise Refused(
-            "inspect_office_document reads Word, Excel and PowerPoint files; fetch "
-            "reads this one.",
-            code="unsupported_format",
-        )
-    body = await _inspect(
-        c,
-        rid,
-        kind="source_file",
-        office={k: args[k] for k in OFFICE_ARGS if k in args},
-    )
-    # The route answers an Office read scoped, or refuses it.
-    scoped = body["scoped"]
-    if "items" in scoped:
-        text = await _office_pictures(c, body, scoped)
-    else:
-        text = tools._render_scoped(body, scoped, max(int(args.get("start") or 0), 0))
-    if _cost(text) > TEXT_BUDGET:
-        c.images.clear()
-        raise Refused(
-            "This read is over 16,000 tokens: ask for a smaller range, or a smaller count."
-        )
-    c.touch(row.get("workspaceId"), "file", rid)
-    return {
-        "id": rid,
-        "title": body.get("title") or source["name"],
-        "url": c.url("source_file", rid),
-        "format": body.get("format") or "",
-        "text": text,
-    }
-
-
-async def _office_pictures(
-    c: Call, body: dict[str, Any], answer: dict[str, Any]
-) -> str:
-    """A by-id read: each item's line, and each viewable picture decoded to a
-    JPEG image after the result; one that does not decode is named and the
-    rest of the read stands (Q396)."""
-    lines: list[str] = []
-    for item in answer.get("items") or []:
-        if not isinstance(item, dict):
-            continue
-        line = tools._office_object(item, "")
-        if (
-            item.get("kind") == "picture"
-            and item.get("viewable") is True
-            and item.get("data")
-            and item.get("id")
-        ):
-            line += "; " + await _office_picture(c, item)
-        lines.append(line)
-    # The notice names ids and part paths from the file: fenced with the items.
-    if answer.get("notice"):
-        lines.insert(0, str(answer["notice"]))
-    head = (
-        f"{body.get('title') or ''} format={body.get('format')}\npictures and charts "
-        "by id; a picture shown as image n follows this result:"
-    )
-    return head + "\n" + source_block("\n".join(lines))
-
-
-async def _office_picture(c: Call, item: dict[str, Any]) -> str:
-    try:
-        data = base64.b64decode(str(item["data"]), validate=True)
-        jpeg, _box, _size = await limits.render_thread(
-            capture.picture_jpeg, data, item.get("crop"), cfg.capture_max_edge
-        )
-    except capture.CaptureUnavailable as exc:
-        return f"not shown: {exc}"
-    except ValueError:
-        return "not shown: its stored bytes or crop leave no picture"
-    except Exception:
-        # Whatever else Pillow raises on a damaged picture skips that picture.
-        log.warning("office picture %s did not decode", item.get("id"), exc_info=True)
-        return "not shown: it could not be decoded"
-    c.images.append({"data": base64.b64encode(jpeg).decode(), "mimeType": "image/jpeg"})
-    return f"image {len(c.images)}"
 
 
 # ------------------------------------------------------------------- writes
@@ -1350,7 +1259,6 @@ HANDLERS = {
     "search": _search,
     "fetch": _fetch,
     "view_pages": _view_pages,
-    "inspect_office_document": _inspect_office,
     "create_note": _create_note,
     "save_questions": _save_questions,
     "save_flashcards": _save_flashcards,

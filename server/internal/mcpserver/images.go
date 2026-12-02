@@ -117,52 +117,22 @@ func (t *tools) readBlob(ctx context.Context, path string, max int64) ([]byte, e
 	return data, nil
 }
 
-// paperPages are pages of an attempt answered on paper, rendered in the
-// retrieval service as AI marking renders them (/paper/pages): a PDF's page
-// or an image as an image after the JSON, a text or Office file as its text.
-// The attempt route admitted the read; its paper files are the attempt's.
+// paperPages are pages of an attempt answered on paper (renderPaper). The
+// attempt route admitted the read; its paper files are the attempt's.
 func (t *tools) paperPages(ctx context.Context, c *call, attempt map[string]any, pages []int) (getAssignmentOut, error) {
 	var out getAssignmentOut
 	files, _ := attempt["paperFiles"].([]any)
 	if paper, _ := attempt["paper"].(string); paper == "" || len(files) == 0 {
 		return out, refusal("pages go with an attempt answered on paper")
 	}
-	if t.pipe == nil {
-		return out, errors.New("mcpserver: no retrieval service for a paper's pages")
-	}
 	refs := make([]map[string]any, 0, len(files))
 	for _, raw := range files {
 		f, _ := raw.(map[string]any)
 		refs = append(refs, map[string]any{"fileId": f["id"], "name": f["name"]})
 	}
-	raw, err := t.pipe.PostRaw(ctx, "/paper/pages", map[string]any{"files": refs, "pages": pages})
-	if err != nil {
-		return out, pipelineErr(err)
-	}
-	var answer struct {
-		Pages []struct {
-			paperPage
-			Image string `json:"image"`
-		} `json:"pages"`
-	}
-	if err := json.Unmarshal(raw, &answer); err != nil {
+	var err error
+	if out.Pages, out.Images, err = t.renderPaper(ctx, c, refs, pages); err != nil {
 		return out, err
-	}
-	for _, page := range answer.Pages {
-		out.Pages = append(out.Pages, page.paperPage)
-		if page.Image == "" {
-			continue
-		}
-		mime, data, ok := strings.Cut(strings.TrimPrefix(page.Image, "data:"), ";base64,")
-		if !ok {
-			return out, errors.New("mcpserver: a paper page is not a data URL")
-		}
-		decoded, err := base64.StdEncoding.DecodeString(data)
-		if err != nil {
-			return out, err
-		}
-		c.content = append(c.content, &mcp.ImageContent{Data: decoded, MIMEType: mime})
-		out.Images = append(out.Images, shownImage{Kind: "page", Page: page.Page})
 	}
 	delete(attempt, "questions")
 	delete(attempt, "answers")
@@ -183,4 +153,46 @@ func (t *tools) paperPages(ctx context.Context, c *call, attempt map[string]any,
 		page.Text, page.TextCut = cut(page.Text, max(len(page.Text)-over-16, cutFloor)), true
 	}
 	return out, nil
+}
+
+// renderPaper renders pages of submitted files in the retrieval service as AI
+// marking renders a paper (/paper/pages), numbered across the files in
+// order: a PDF's page or an image as an image after the JSON, a text or
+// Office file as its text. The caller's route admitted the read.
+func (t *tools) renderPaper(ctx context.Context, c *call, files []map[string]any, pages []int) ([]paperPage, []shownImage, error) {
+	if t.pipe == nil {
+		return nil, nil, errors.New("mcpserver: no retrieval service for a paper's pages")
+	}
+	raw, err := t.pipe.PostRaw(ctx, "/paper/pages", map[string]any{"files": files, "pages": pages})
+	if err != nil {
+		return nil, nil, pipelineErr(err)
+	}
+	var answer struct {
+		Pages []struct {
+			paperPage
+			Image string `json:"image"`
+		} `json:"pages"`
+	}
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, nil, err
+	}
+	var shown []paperPage
+	var images []shownImage
+	for _, page := range answer.Pages {
+		shown = append(shown, page.paperPage)
+		if page.Image == "" {
+			continue
+		}
+		mime, data, ok := strings.Cut(strings.TrimPrefix(page.Image, "data:"), ";base64,")
+		if !ok {
+			return nil, nil, errors.New("mcpserver: a paper page is not a data URL")
+		}
+		decoded, err := base64.StdEncoding.DecodeString(data)
+		if err != nil {
+			return nil, nil, err
+		}
+		c.content = append(c.content, &mcp.ImageContent{Data: decoded, MIMEType: mime})
+		images = append(images, shownImage{Kind: "page", Page: page.Page})
+	}
+	return shown, images, nil
 }

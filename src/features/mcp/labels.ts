@@ -91,7 +91,6 @@ const READS: Record<string, () => string> = {
   fetch: m.mcp_activity_read,
   get_assignment: m.mcp_activity_viewed,
   get_study: m.mcp_activity_viewed_study,
-  inspect_office_document: m.mcp_activity_inspected,
   list_assignments: m.mcp_activity_listed_assignments,
   list_attempts: m.mcp_activity_viewed_history,
   list_chats: m.mcp_activity_listed_chats,

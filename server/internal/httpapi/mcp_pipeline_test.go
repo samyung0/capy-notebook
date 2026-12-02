@@ -36,6 +36,9 @@ type fakeRetrieval struct {
 	bodies []toolsCallBody
 	// hits are the item ids a search answers, a passage each.
 	hits []string
+	// papers are the /paper/pages calls' files, each answered with its pages
+	// as images.
+	papers [][]map[string]string
 }
 
 type toolsCallBody struct {
@@ -59,6 +62,23 @@ func (r *fakeRetrieval) internal(path string, body any) *httptest.ResponseRecord
 }
 
 func (r *fakeRetrieval) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if req.URL.Path == "/paper/pages" {
+		var body struct {
+			Files []map[string]string `json:"files"`
+			Pages []int               `json:"pages"`
+		}
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		r.mu.Lock()
+		r.papers = append(r.papers, body.Files)
+		r.mu.Unlock()
+		pages := []any{}
+		for _, n := range body.Pages {
+			pages = append(pages, map[string]any{"page": n, "file_id": body.Files[0]["fileId"], "file_page": n,
+				"image": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString([]byte("jpeg"))})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"pages": pages})
+		return
+	}
 	if req.URL.Path != "/tools/call" || req.Header.Get("X-Pipeline-Secret") != mcpPipeSecret {
 		http.NotFound(w, req)
 		return
@@ -204,7 +224,6 @@ func TestMCPPipelineToolsAuthorizationMatrix(t *testing.T) {
 		}{
 			{"fetch", map[string]any{"id": f.hidden.ID}},
 			{"view_pages", map[string]any{"file_id": f.hidden.ID, "pages": []any{1}}},
-			{"inspect_office_document", map[string]any{"file_id": f.hidden.ID}},
 		} {
 			if text, isErr := callMCPTool(t, s, call.tool, call.args, nil); isErr == tc.hidden ||
 				(isErr && text != "not found or not allowed") {
@@ -259,8 +278,8 @@ func TestMCPPipelineToolsAuthorizationMatrix(t *testing.T) {
 	}
 }
 
-// §7: view_pages and inspect_office_document count in the heavy class, fetch
-// in the read class; a page comes back as an image after the JSON.
+// §7: view_pages counts in the heavy class, fetch in the read class; a page
+// comes back as an image after the JSON.
 func TestMCPPipelineHeavyClass(t *testing.T) {
 	f, _ := newMCPPipelineFixture(t, func(c *Config) {
 		c.RateLimit.MCPHeavy = ratelimit.Rule{Limit: 1, Window: time.Hour}
@@ -274,7 +293,7 @@ func TestMCPPipelineHeavyClass(t *testing.T) {
 	if image, ok := res.Content[1].(*mcp.ImageContent); !ok || !bytes.Equal(image.Data, []byte("jpeg")) {
 		t.Fatalf("view_pages image = %+v", res.Content[1])
 	}
-	text, isErr := callMCPTool(t, s, "inspect_office_document", map[string]any{"file_id": f.shown.ID}, nil)
+	text, isErr := callMCPTool(t, s, "view_pages", map[string]any{"file_id": f.shown.ID, "pages": []any{2}}, nil)
 	if !isErr || !strings.Contains(text, `"code":"rate_limited"`) {
 		t.Fatalf("second heavy call = %s", text)
 	}

@@ -6,7 +6,6 @@ test_mcp_writes.py."""
 from __future__ import annotations
 
 import base64
-import io
 import json
 from typing import Any
 
@@ -158,7 +157,6 @@ def test_every_pipeline_tool_on_mcp_has_its_handler():
         "search",
         "fetch",
         "view_pages",
-        "inspect_office_document",
         "create_note",
         "save_questions",
         "save_flashcards",
@@ -671,73 +669,6 @@ async def test_view_pages_refuses_office_files(monkeypatch):
     with pytest.raises(mcp.Refused, match="has no page view") as refused:
         await mcp._view_pages({"file_id": "f_1", "pages": [1]}, _mcp_call())
     assert refused.value.code == "unsupported_format" and rendered == []
-
-
-# -------------------------------------------------- inspect_office_document
-
-
-async def test_inspect_office_document_reads_a_workbook(monkeypatch):
-    _sources(monkeypatch, {"kind": "sheet", "name": "data.xlsx"})
-    gateway = _gateway(
-        monkeypatch,
-        Gateway(
-            [_row("source_file", "f_x")],
-            {
-                "f_x": {
-                    "format": "xlsx",
-                    "title": "data.xlsx",
-                    "scoped": {
-                        "sheets": [{"id": "s1", "name": "Data", "usedRange": "A1:B2"}]
-                    },
-                }
-            },
-        ),
-    )
-    c = _mcp_call()
-    out = await mcp._inspect_office({"file_id": "f_x", "sheet": "s1"}, c)
-    assert out["format"] == "xlsx" and out["url"] == f"{APP}/files/f_x"
-    assert "[s1] Data A1:B2" in out["text"]
-    assert gateway.posts[-1][1]["office"] == {"sheet": "s1"}
-    assert gateway.posts[-1][1]["target"] == {"kind": "source_file", "id": "f_x"}
-    assert c.reads == [{"workspaceId": "ws_1", "itemKind": "file", "itemId": "f_x"}]
-
-
-async def test_inspect_office_document_shows_pictures_by_id(monkeypatch):
-    from PIL import Image
-
-    png = io.BytesIO()
-    Image.new("RGB", (4, 4), "red").save(png, "PNG")
-    _sources(monkeypatch, {"kind": "doc", "name": "essay.docx"})
-    picture = {
-        "id": "word/media/image1.png",
-        "kind": "picture",
-        "viewable": True,
-        "data": base64.b64encode(png.getvalue()).decode(),
-    }
-    _gateway(
-        monkeypatch,
-        Gateway(
-            [_row("source_file", "f_d")],
-            {
-                "f_d": {
-                    "format": "docx",
-                    "title": "essay.docx",
-                    "scoped": {"items": [picture]},
-                }
-            },
-        ),
-    )
-    c = _mcp_call()
-    out = await mcp._inspect_office({"file_id": "f_d", "ids": [picture["id"]]}, c)
-    assert "[word/media/image1.png] picture" in out["text"] and "image 1" in out["text"]
-    assert len(c.images) == 1 and c.images[0]["mimeType"] == "image/jpeg"
-
-
-async def test_inspect_office_document_refuses_other_files(monkeypatch):
-    _sources(monkeypatch, {"kind": "pdf", "name": "cells.pdf"})
-    _gateway(monkeypatch, Gateway([_row("source_file", "f_1")]))
-    with pytest.raises(mcp.Refused, match="fetch reads this one"):
-        await mcp._inspect_office({"file_id": "f_1"}, _mcp_call())
 
 
 def _mcp_call() -> mcp.Call:

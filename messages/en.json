@@ -564,7 +564,6 @@
   "mcp_activity_viewed_page": "Viewed page {page} of",
   "mcp_activity_viewed_pages_list": "Viewed pages {pages} of",
   "mcp_activity_page_range": "{first}–{last}",
-  "mcp_activity_inspected": "Inspected",
   "mcp_activity_listed_files": "Listed files",
   "mcp_activity_listed_chats": "Listed chats",
   "mcp_activity_searched": "Searched",

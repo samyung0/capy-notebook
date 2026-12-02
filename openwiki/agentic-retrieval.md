@@ -6014,9 +6014,11 @@ for life so the provider prompt cache holds.
 
 ### MCP pipeline tools (`/tools/call`)
 
-Outside agents connected over MCP (`openwiki/mcp.md`) reach four reads that
-run here: `search`, `fetch`'s content read, `view_pages` and
-`inspect_office_document` (`pipeline/pipeline/retrieval/mcp.py`). The Go
+Outside agents connected over MCP (`openwiki/mcp.md`) reach three reads that
+run here: `search`, `fetch`'s content read and `view_pages`
+(`pipeline/pipeline/retrieval/mcp.py`); the chat's `inspect_office_document`
+is not offered on MCP (Epo 2026-12-02), and the pipeline writes run here
+too. The Go
 gateway posts each call to `POST /tools/call` with the pipeline secret, never
 the client's token, naming an MCP actor (the connection's user, a per-call
 id, no conversation), the user's account scope as account chat's turns carry
@@ -6030,8 +6032,7 @@ The handlers reuse account chat's pieces without changing them (D17):
 `search_account` and `label_passages` for search, `store.read_file_range`
 with `strip_carried` for a file's text, the documents access and inspect
 routes for every item check, a note's blocks and a quiz's or set's items,
-`capture.render_file` for pages and the chat's Office rendering
-(`_render_scoped`, `_office_object`, `picture_jpeg`). Each renders its own
+and `capture.render_file` for pages. Each renders its own
 JSON result (ChatGPT's `search` and `fetch` shapes where they apply) within
 the 16,000-token budget, paging with a cursor: a passage number for a file,
 a block or item offset for a note, quiz or set. One query

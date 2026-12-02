@@ -75,7 +75,8 @@ func (b boundTool) classOf(arguments json.RawMessage) ratelimit.MCPClass {
 
 // handlers binds each Go tool's MCP name to its handler, and fetch, whose
 // content read is the pipeline's but whose Plate JSON, comments and
-// annotations are the app's routes.
+// annotations are the app's routes, and view_pages, whose submission files
+// go through the app's submission routes.
 func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server) {
 	return map[string]func(agenttools.MCPEntry) func(*mcp.Server){
 		"list_workspaces":      bind(t, t.listWorkspaces),
@@ -103,6 +104,9 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"list_attempts":        bind(t, t.listAttempts),
 		"fetch": func(entry agenttools.MCPEntry) func(*mcp.Server) {
 			return bind(t, t.fetch(entry))(entry)
+		},
+		"view_pages": func(entry agenttools.MCPEntry) func(*mcp.Server) {
+			return bind(t, t.viewPages(entry))(entry)
 		},
 	}
 }

@@ -34,7 +34,7 @@ type Pipeline interface {
 }
 
 // toolsCallAnswer is /tools/call's answer: the result, the images it shows
-// (view_pages, inspect_office_document's pictures), the workspaces it read
+// (view_pages), the workspaces it read
 // for the read log (with the pages a page view showed), and for a write what
 // it changed, for its activity row.
 type toolsCallAnswer struct {
@@ -79,9 +79,10 @@ func operations(scopes []string) []agenttools.Operation {
 	return ops
 }
 
-// pipelineTool runs entry in the retrieval service. A read naming a graded
-// quiz live for the user, or what belongs to it, is refused (heldBack), and
-// a search leaves out its passages.
+// pipelineTool runs entry in the retrieval service. A read naming what the
+// user's agent may not read (a graded quiz live for them and what belongs to
+// it, their own submitted work before it is released) is refused
+// (heldBack), and a search leaves out its passages.
 func (t *tools) pipelineTool(entry agenttools.MCPEntry) handler[map[string]any, any] {
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
 		if !entry.ReadOnly {
@@ -104,13 +105,12 @@ func (t *tools) pipelineTool(entry agenttools.MCPEntry) handler[map[string]any, 
 		if err != nil || entry.Name != "search" {
 			return result, err
 		}
-		return t.withoutLiveHits(ctx, c, result.(map[string]any))
+		return t.withoutHeldHits(ctx, c, result.(map[string]any))
 	}
 }
 
-// withoutLiveHits drops a search's passages of items that belong to a graded
-// quiz live for the user.
-func (t *tools) withoutLiveHits(ctx context.Context, c *call, result map[string]any) (map[string]any, error) {
+// withoutHeldHits drops a search's passages of items heldBack refuses.
+func (t *tools) withoutHeldHits(ctx context.Context, c *call, result map[string]any) (map[string]any, error) {
 	hits, _ := result["results"].([]any)
 	ids := []string{}
 	for _, raw := range hits {
@@ -119,14 +119,14 @@ func (t *tools) withoutLiveHits(ctx context.Context, c *call, result map[string]
 			ids = append(ids, id)
 		}
 	}
-	live, err := t.store.MCPLiveQuizIDs(ctx, c.userID, slices.Compact(slices.Sorted(slices.Values(ids))))
-	if err != nil || len(live) == 0 {
+	held, err := t.store.MCPHeldIDs(ctx, c.userID, slices.Compact(slices.Sorted(slices.Values(ids))))
+	if err != nil || !held.Any() {
 		return result, err
 	}
 	kept := []any{}
 	for _, raw := range hits {
 		hit, _ := raw.(map[string]any)
-		if id, _ := hit["id"].(string); !slices.Contains(live, id) {
+		if id, _ := hit["id"].(string); !held.Has(id) {
 			kept = append(kept, raw)
 		}
 	}

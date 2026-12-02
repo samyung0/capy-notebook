@@ -33,10 +33,17 @@ func assignmentItem(id string) store.MCPItem {
 const liveQuiz = "Part of a graded quiz the user has not submitted yet: Capy keeps its questions, " +
 	"papers and the user's own answers from agents until they submit it in the app"
 
-// heldBack refuses a read naming any of ids that is, or belongs to, a graded
-// quiz live for the user (store.MCPLiveQuizIDs): the assignment, their
-// attempt at it, its own quiz, its attached files and their answer uploads.
-// Staff, unmarked assignments and practice are not held.
+// unreleased is what a read of a member's own submitted work answers before
+// its assignment releases it (Epo 2026-12-02, "yea sure on the rule").
+const unreleased = "The user's own submitted work: Capy shows it to agents once its assignment has closed, " +
+	"its grades show and, for a graded quiz, its answers are shown; until then get_assignment gives its " +
+	"status and ids only (mine)"
+
+// heldBack refuses a read naming any of ids that the user's agent may not
+// read (store.MCPHeldIDs): a graded quiz live for them or what belongs to it
+// (the assignment, their attempt, its own quiz, its question paper, their
+// answer uploads), and their own submitted work (an attempt, a paper's or a
+// hand-in's file) before it is released. Staff are never held.
 func (t *tools) heldBack(ctx context.Context, c *call, ids ...string) error {
 	named := []string{}
 	for _, id := range ids {
@@ -44,45 +51,67 @@ func (t *tools) heldBack(ctx context.Context, c *call, ids ...string) error {
 			named = append(named, id)
 		}
 	}
-	live, err := t.store.MCPLiveQuizIDs(ctx, c.userID, named)
-	if err != nil {
+	held, err := t.store.MCPHeldIDs(ctx, c.userID, named)
+	switch {
+	case err != nil:
 		return err
-	}
-	if len(live) > 0 {
-		return refusal(liveQuiz + ": " + strings.Join(live, ", ") + ".")
+	case len(held.Live) > 0:
+		return refusal(liveQuiz + ": " + strings.Join(held.Live, ", ") + ".")
+	case len(held.Unreleased) > 0:
+		return refusal(unreleased + ": " + strings.Join(held.Unreleased, ", ") + ".")
 	}
 	return nil
 }
 
-// withoutLivePapers drops the file cards' previews (a question paper's
-// opening text) from the assignment rows that are graded quizzes live for
-// the user.
-func (t *tools) withoutLivePapers(ctx context.Context, c *call, rows ...map[string]any) error {
-	byID := map[string]map[string]any{}
-	ids := []string{}
-	for _, row := range rows {
-		id, _ := row["id"].(string)
-		if files, _ := row["files"].([]any); len(files) > 0 && row["kind"] == "marked" {
-			byID[id] = row
-			ids = append(ids, id)
+// memberFields are what a member's agent reads of an assignment or graded
+// quiz given to them (Epo 2026-12-02, "show both assignments and graded quiz
+// metadata, e.g. due date, name, time etc. but not content"): its details,
+// never its questions or its files; mineFields are their own state, beside
+// which go their submitted files' ids and names (memberView). Picked rather
+// than dropped, so a field the app adds later stays out until chosen.
+var (
+	memberFields = []string{"id", "workspaceId", "workspaceName", "manages", "kind", "title", "postedAt",
+		"postedBy", "dueAt", "closedAt", "closed", "noLate", "latePenaltyPct", "timeLimitMin", "attempts",
+		"questions", "marks", "points", "allowUploads", "uploadOnly", "paperFile", "topicIds", "gradesHidden"}
+	mineFields = []string{"done", "doneAt", "checkedOff", "checkedAt", "runningAttemptId", "countedAttemptId",
+		"attemptsUsed", "paperHandedIn", "late", "latePenaltyPct", "missing", "correct", "mark", "total",
+		"waitingMarks", "waitingAnswers"}
+)
+
+// pick is the keys of m that are present, in a new map.
+func pick(m map[string]any, keys []string) map[string]any {
+	out := map[string]any{}
+	for _, key := range keys {
+		if v, ok := m[key]; ok {
+			out[key] = v
 		}
 	}
-	if len(ids) == 0 {
-		return nil
+	return out
+}
+
+// memberView is an assignment row as a member's agent reads it: staff's
+// (manage present) whole, a member's its details and their own state, a
+// hand-in's files as ids and names (the mark the app shows them once
+// released stays in mine).
+func memberView(row map[string]any) map[string]any {
+	if row["manage"] != nil {
+		return row
 	}
-	live, err := t.store.MCPLiveQuizIDs(ctx, c.userID, ids)
-	if err != nil {
-		return err
-	}
-	for _, id := range live {
-		files, _ := byID[id]["files"].([]any)
-		for _, f := range files {
-			if card, ok := f.(map[string]any); ok {
-				delete(card, "preview")
+	out := pick(row, memberFields)
+	if mine, ok := row["mine"].(map[string]any); ok {
+		own := pick(mine, mineFields)
+		if files, _ := mine["handIn"].([]any); len(files) > 0 {
+			named := make([]any, 0, len(files))
+			for _, f := range files {
+				if file, ok := f.(map[string]any); ok {
+					named = append(named, pick(file, []string{"id", "name", "kind"}))
+				}
 			}
+			own["handIn"] = named
 		}
+		out["mine"] = own
 	}
-	return nil
+	return out
 }
 
 // withoutLinks drops an assignment's file cards' presigned thumbnails.
@@ -220,8 +249,8 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 			return out, err
 		}
 		c.touch(in.WorkspaceID, store.MCPItem{})
-		if err := t.withoutLivePapers(ctx, c, list.Items...); err != nil {
-			return out, err
+		for i, row := range list.Items {
+			list.Items[i] = memberView(row)
 		}
 		out.Members = list.Members
 		out.Assignments, out.NextCursor = pageRoute(list.Items, offset, list.NextCursor, room)
@@ -271,11 +300,8 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 	for _, class := range classes {
 		for _, row := range class.Items {
 			row["workspaceName"], row["manages"] = class.Name, class.Manages
-			rows = append(rows, row)
+			rows = append(rows, memberView(row))
 		}
-	}
-	if err := t.withoutLivePapers(ctx, c, rows...); err != nil {
-		return out, err
 	}
 	if !in.Done {
 		skip = in.Cursor
@@ -307,7 +333,7 @@ type getAssignmentIn struct {
 }
 
 type getAssignmentOut struct {
-	Assignment map[string]any    `json:"assignment,omitempty" jsonschema:"With assignment_id: its settings as the app shows them; manage for staff, mine for whoever it went to"`
+	Assignment map[string]any    `json:"assignment,omitempty" jsonschema:"With assignment_id: for the class's owner and editors its settings as the app shows them (manage); for a member its details and their own state (mine), without its questions or files"`
 	Report     map[string]any    `json:"report,omitempty" jsonschema:"With assignment_id, for the class's owner and editors: members (each one's state and counted attempt), questions (each with its mark scheme and how members did) and answers (each waiting or counted answer with its attempt), paged together"`
 	Attempt    map[string]any    `json:"attempt,omitempty" jsonschema:"With attempt_id: the attempt as the app shows it to the user, its questions apart"`
 	Questions  []attemptQuestion `json:"questions,omitempty" jsonschema:"With attempt_id: its questions, each with the member's answers"`
@@ -379,18 +405,15 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 	if err := t.get(ctx, c, pathOf("assignments", in.AssignmentID), nil, &assignment); err != nil {
 		return out, err
 	}
-	if err := t.withoutLivePapers(ctx, c, assignment); err != nil {
-		return out, err
-	}
-	out.Assignment = withoutLinks(assignment)
 	ws, _ := assignment["workspaceId"].(string)
 	c.touch(ws, assignmentItem(in.AssignmentID))
 	if assignment["manage"] == nil {
 		if in.Cursor != "" {
 			return out, refusal("cursor pages a report, which only the class's owner and editors read")
 		}
-		return out, nil
+		return t.memberAssignment(ctx, c, assignment)
 	}
+	out.Assignment = withoutLinks(assignment)
 	var report map[string]any
 	if err := t.get(ctx, c, pathOf("assignments", in.AssignmentID, "report"), nil, &report); err != nil {
 		return out, err
@@ -398,6 +421,26 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 	next, err := pageLists(report, []string{"members", "questions", "answers"}, in.Cursor, resultBudget-size(out)-512)
 	out.Report, out.NextCursor = report, next
 	return out, err
+}
+
+// memberAssignment is an assignment as a member's agent reads it
+// (memberView), a graded quiz answered on paper also naming their paper's
+// files with their attempts: the ids download_file and view_pages take once
+// the work is released.
+func (t *tools) memberAssignment(ctx context.Context, c *call, assignment map[string]any) (getAssignmentOut, error) {
+	view := memberView(assignment)
+	own, _ := view["mine"].(map[string]any)
+	if uploads, _ := assignment["allowUploads"].(bool); own != nil && uploads && assignment["kind"] == "marked" {
+		id, _ := assignment["id"].(string)
+		files, err := t.store.MCPPaperFiles(ctx, c.userID, id)
+		if err != nil {
+			return getAssignmentOut{}, err
+		}
+		if len(files) > 0 {
+			own["paperFiles"] = files
+		}
+	}
+	return getAssignmentOut{Assignment: view}, nil
 }
 
 // attemptImages is at most how many images one get_assignment result shows,

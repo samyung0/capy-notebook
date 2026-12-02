@@ -45,16 +45,20 @@ func TestMCPCatalog(t *testing.T) {
 	}
 	for _, name := range []string{"list_workspaces", "list_files", "download_file", "browse_bank",
 		"list_chats", "list_notifications", "get_account", "search", "fetch", "view_pages",
-		"inspect_office_document", "create_note", "save_questions", "save_flashcards", "edit_document"} {
+		"create_note", "save_questions", "save_flashcards", "edit_document"} {
 		if !mcpNames[name] {
 			t.Errorf("no MCP tool %s", name)
 		}
 	}
-	// §5 rows 3–6 and 11–14 run in the retrieval service; 5 and 6 are heavy
-	// (§7) and search alone embeds (D10).
+	// Epo 2026-12-02 ("keep view pages and drop instecp office then"): fetch
+	// reads an Office file's text and a local agent downloads it.
+	if mcpNames["inspect_office_document"] {
+		t.Error("inspect_office_document is offered on MCP")
+	}
+	// §5 rows 3–5 and 11–14 run in the retrieval service; view_pages is
+	// heavy (§7) and search alone embeds (D10).
 	for name, heavy := range map[string]bool{"search": false, "fetch": false, "view_pages": true,
-		"inspect_office_document": true, "create_note": false, "save_questions": false,
-		"save_flashcards": false, "edit_document": false} {
+		"create_note": false, "save_questions": false, "save_flashcards": false, "edit_document": false} {
 		tool := byName[name]
 		if !tool.Pipeline || tool.Heavy != heavy || tool.UsesEmbedding != (name == "search") {
 			t.Errorf("%s = %+v", name, tool)
@@ -101,8 +105,7 @@ func TestExportKeepsTheChatDefinitions(t *testing.T) {
 	// The pipeline tools ride on their chat definitions, which the retrieval
 	// service finds by MCP name.
 	for chat, name := range map[string]string{"search_files_content": "search", "read_document": "fetch",
-		"capture_page": "view_pages", "inspect_office_document": "", "create_material": "create_note",
-		"edit_document": ""} {
+		"capture_page": "view_pages", "create_material": "create_note", "edit_document": ""} {
 		block := Lookup(chat).MCP
 		if block == nil || block.Name != name || !block.Pipeline {
 			t.Errorf("%s's MCP block = %+v", chat, block)

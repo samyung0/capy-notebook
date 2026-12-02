@@ -188,14 +188,22 @@ func (f *fakeStore) AttemptDrawings(context.Context, string) (map[string]store.D
 	return f.drawings, nil
 }
 
-func (f *fakeStore) MCPLiveQuizIDs(_ context.Context, _ string, ids []string) ([]string, error) {
-	var live []string
+func (f *fakeStore) MCPHeldIDs(_ context.Context, _ string, ids []string) (store.MCPHeld, error) {
+	var held store.MCPHeld
 	for _, id := range ids {
 		if f.live[id] {
-			live = append(live, id)
+			held.Live = append(held.Live, id)
 		}
 	}
-	return live, nil
+	return held, nil
+}
+
+func (f *fakeStore) MCPSubmissionFile(context.Context, string, string, bool) (store.MCPSubmissionFile, error) {
+	return store.MCPSubmissionFile{}, store.ErrNotFound
+}
+
+func (f *fakeStore) MCPPaperFiles(context.Context, string, string) ([]store.MCPPaperFile, error) {
+	return nil, nil
 }
 
 func (f *fakeStore) RecordMCPReads(_ context.Context, call store.MCPCallRef, reads []store.MCPRead) error {
@@ -254,6 +262,10 @@ func testApp() http.Handler {
 	})
 	mux.HandleFunc("GET /api/files/f_1/links", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"url": "https://bucket.example.test/f_1?signed"})
+	})
+	// A paper's file, through its attempt's own route.
+	mux.HandleFunc("GET /api/assignment-attempts/at_1/paper/f_p/links", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"url": "https://bucket.example.test/f_p?signed"})
 	})
 	// A route that fails, as a database outage would after it may have
 	// written.
@@ -836,22 +848,31 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 }
 
 // §5 Build notes: a download link names its file and connection under an
-// HMAC and an hour's expiry; a changed part, a foreign secret or a passed
-// expiry is refused.
+// HMAC and an hour's expiry, a submission's file its kind and owner too
+// (Epo 2026-12-02); a changed part, a foreign secret, a file link passed off
+// as a submission's or a passed expiry is refused.
 func TestDownloadLinkSignatures(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	links := &linkSigner{secret: testConfig.LinkSecret, origin: "https://mcp.capynotebook.com", now: func() time.Time { return now }}
-	link, expires := links.mint("f_1", "conn_1")
+	file := dlTarget{file: "f_1"}
+	link, expires := links.mint(file, "conn_1")
 	token, ok := strings.CutPrefix(link, "https://mcp.capynotebook.com/dl/")
 	if !ok || !expires.Equal(now.Add(time.Hour)) {
 		t.Fatalf("link %s expiring %s", link, expires)
 	}
-	if file, conn, err := links.open(token); err != nil || file != "f_1" || conn != "conn_1" {
-		t.Fatalf("open = %s %s %v", file, conn, err)
+	if target, conn, err := links.open(token); err != nil || target != file || conn != "conn_1" {
+		t.Fatalf("open = %+v %s %v", target, conn, err)
+	}
+	paper := dlTarget{kind: dlPaper, owner: "at_1", file: "f_1"}
+	paperLink, _ := links.mint(paper, "conn_1")
+	paperToken := strings.TrimPrefix(paperLink, links.origin+"/dl/")
+	if target, conn, err := links.open(paperToken); err != nil || target != paper || conn != "conn_1" {
+		t.Fatalf("open a paper's link = %+v %s %v", target, conn, err)
 	}
 	parts := strings.Split(token, ".")
+	paperParts := strings.Split(paperToken, ".")
 	foreign := &linkSigner{secret: []byte("another-secret-another-secret-xx"), origin: links.origin, now: links.now}
-	foreignLink, _ := foreign.mint("f_1", "conn_1")
+	foreignLink, _ := foreign.mint(file, "conn_1")
 	for name, bad := range map[string]string{
 		"other file":       strings.Join([]string{"f_2", parts[1], parts[2], parts[3]}, "."),
 		"other connection": strings.Join([]string{parts[0], "conn_2", parts[2], parts[3]}, "."),
@@ -859,6 +880,10 @@ func TestDownloadLinkSignatures(t *testing.T) {
 		"bad signature":    strings.Join([]string{parts[0], parts[1], parts[2], "AAAA"}, "."),
 		"foreign secret":   strings.TrimPrefix(foreignLink, links.origin+"/dl/"),
 		"malformed":        "f_1.conn_1",
+		"file as a paper":  strings.Join(append([]string{dlPaper, "at_1"}, parts...), "."),
+		"other attempt":    strings.Join(append([]string{dlPaper, "at_2"}, paperParts[2:]...), "."),
+		"paper as hand-in": strings.Join(append([]string{dlHandIn}, paperParts[1:]...), "."),
+		"unknown kind":     strings.Join(append([]string{"copy"}, paperParts[1:]...), "."),
 	} {
 		if _, _, err := links.open(bad); !errors.Is(err, errLinkInvalid) {
 			t.Errorf("%s: %v, want invalid", name, err)
@@ -907,13 +932,19 @@ func TestDownloadRoute(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, strings.TrimPrefix(link, links.origin), nil))
 		return rec
 	}
-	link, _ := links.mint("f_1", "conn_1")
+	link, _ := links.mint(dlTarget{file: "f_1"}, "conn_1")
 	if rec := get(link); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/f_1?signed" ||
 		rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("live link: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
-	unreadable, _ := links.mint("f_2", "conn_1")
-	unknown, _ := links.mint("f_1", "conn_9")
+	// A paper's file resolves through its attempt's route.
+	paper, _ := links.mint(dlTarget{kind: dlPaper, owner: "at_1", file: "f_p"}, "conn_1")
+	if rec := get(paper); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/f_p?signed" {
+		t.Fatalf("a paper's link: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	unreadable, _ := links.mint(dlTarget{file: "f_2"}, "conn_1")
+	unknown, _ := links.mint(dlTarget{file: "f_1"}, "conn_9")
+	otherPaper, _ := links.mint(dlTarget{kind: dlPaper, owner: "at_2", file: "f_p"}, "conn_1")
 	for name, tc := range map[string]struct {
 		link   string
 		status int
@@ -921,6 +952,7 @@ func TestDownloadRoute(t *testing.T) {
 		"tampered":           {link + "x", http.StatusNotFound},
 		"file not readable":  {unreadable, http.StatusNotFound},
 		"unknown connection": {unknown, http.StatusNotFound},
+		"another attempt":    {otherPaper, http.StatusNotFound},
 	} {
 		if rec := get(tc.link); rec.Code != tc.status {
 			t.Errorf("%s: %d, want %d (%s)", name, rec.Code, tc.status, rec.Body)
@@ -934,7 +966,13 @@ func TestDownloadRoute(t *testing.T) {
 	if rec := get(link); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "connection_revoked") {
 		t.Fatalf("revoked: %d %s", rec.Code, rec.Body)
 	}
-	st.connErr, now = nil, now.Add(time.Hour)
+	// Held back since the mint (a graded quiz gone live), the link is refused
+	// at the fetch.
+	st.connErr, st.live = nil, map[string]bool{"f_1": true}
+	if rec := get(link); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "graded quiz") {
+		t.Fatalf("held back: %d %s", rec.Code, rec.Body)
+	}
+	st.live, now = nil, now.Add(time.Hour)
 	if rec := get(link); rec.Code != http.StatusGone {
 		t.Fatalf("expired: %d %s", rec.Code, rec.Body)
 	}

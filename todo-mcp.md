@@ -127,9 +127,9 @@ MCP client ─HTTPS─▶ Cloudflare ─tunnel─▶ Go gateway
   operations, tool, args, contractVersion}`. The pipeline builds a
   `ToolContext` for an MCP actor and dispatches the handler. The MCP profile
   starts from the account profile, which already takes `workspace_id` and
-  resolves a readable set. Eight v1 tools run here (§5): search, fetch,
-  view_pages, inspect_office_document, create_note, save_questions,
-  save_flashcards and edit_document; save_questions and save_flashcards are
+  resolves a readable set. Seven v1 tools run here (§5): search, fetch,
+  view_pages, create_note, save_questions, save_flashcards and
+  edit_document; save_questions and save_flashcards are
   new handlers, and fetch picks its read by item kind.
 - **Actor binding.** One Go helper replaces the `assistantMessageId` check on
   the two internal write routes v1 uses, `/api/internal/materials` and
@@ -285,17 +285,17 @@ destructive hint. This list comes from `mcp-tool-review.md` (2026-12-01,
 accepted by Epo the same day), which holds each tool's code references, cost
 and the client-support sources.
 
-**v1, 31 tools**
+**v1, 30 tools** (numbered to 31: 6 went on 2026-12-02)
 
 | # | Tool | R/W | What it does | Backed by | Who |
 |---|---|---|---|---|---|
 | 1 | list_workspaces | R | The user's workspaces with kind (class or personal), rights and counts; with `workspace_id`, that workspace's topics, its Dashboard (owner, member count, latest activity) and its members | Go: `GET /api/workspaces`, `GET /api/workspaces/{id}/topics`, `…/dashboard`, `…/members` | any user; members as the route lists them |
 | 2 | list_files | R | One paged list. `workspace_id` (or `"none"` for items outside workspaces), `topic_id`, `kind`, `query` (name), `scope` (default all), `sort`, `limit` ≤100, `cursor`, `trashed`. File rows carry status and indexed | Go: `GET /api/items` with a new `topicId` filter on `ListItems`; `GET /api/trash` when `trashed` | as the routes check |
 | 3 | search | R | Hybrid content search across the user's items, also in ChatGPT's `search` shape. A flag for edits not yet indexed replaces the per-hit change loads | pipeline: `search_files_content` | any member |
-| 4 | fetch | R | One read for every kind: a file's text by range with a cursor; a note's id-tagged blocks (Plate JSON with `format: "plate"`); a quiz's or set's full stored-format JSON, current, keys for editors only; a note's comment threads, each with the block it is anchored to; a PDF's own annotations. Also ChatGPT's `fetch` shape | pipeline: `read_document` for files, the inspect route for materials, `GET /api/materials/{id}` for Plate JSON, `GET /api/materials/{id}/discussions`, `GET /api/files/{id}/annotations` | any member; comments for editors, as the app shows them |
-| 5 | view_pages | R | Images of up to 4 pages of a PDF or image file. Office files have no pages and are refused | pipeline: `capture_page` (PyMuPDF, Pillow; no LibreOffice) | any member · heavy |
-| 6 | inspect_office_document | R | Cells, slides and pictures of Word, Excel and PowerPoint files | pipeline: same handler, collab's Office engine | any member · heavy |
-| 7 | download_file | R | A link to the original file that resolves when fetched, with name, size, type, sha256 and a `curl -L -o` line | Go: new `GET /dl/{token}` on the MCP host, then `getFileLinks` | anyone who can read the file, and its payer |
+| 4 | fetch | R | One read for every kind: a file's text by range with a cursor (an Office file's too); a note's id-tagged blocks (Plate JSON with `format: "plate"`); a quiz's or set's full stored-format JSON, current, keys for editors only; a note's comment threads, each with the block it is anchored to; a PDF's own annotations. Also ChatGPT's `fetch` shape | pipeline: `read_document` for files, the inspect route for materials, `GET /api/materials/{id}` for Plate JSON, `GET /api/materials/{id}/discussions`, `GET /api/files/{id}/annotations` | any member; comments for editors, as the app shows them |
+| 5 | view_pages | R | Images of up to 4 pages of a PDF or image file, or of a submission's uploaded file with `attempt_id` or `assignment_id`; only for a client that cannot download (download_file comes first). Office files have no pages and are refused | pipeline: `capture_page` (PyMuPDF, Pillow; no LibreOffice); Go for a submission's file: its link route, then `/paper/pages` | any member; a submission's file as its link route decides · heavy |
+| 6 | ~~inspect_office_document~~ | | Dropped (Epo 2026-12-02): fetch reads an Office file's text and a local agent downloads the file. The chat's tool stays | | |
+| 7 | download_file | R | A link to the original file that resolves when fetched, with name, size, type, sha256 and a `curl -L -o` line; with `attempt_id` or `assignment_id`, a submission's uploaded file. The first choice for any file | Go: new `GET /dl/{token}` on the MCP host, then `getFileLinks`, or `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, `GET /api/assignments/{id}/hand-in/{fileId}/links` | anyone who can read the file, and its payer; a submission's file as its link route decides |
 | 8 | browse_bank | R | No arguments: the syllabus, with the topics the caller has answered in. `topic_id`: its questions with the caller's latest result on each. `question_ids`: those questions | Go: `/api/bank/*` reads, `GET /api/bank/progress`, `GET /api/bank/topics/{id}/summary` | any signed-in user while the bank is configured |
 | 9 | save_workspace | W | Create a workspace (name, description, kind, tags), or with `workspace_id` change its name, description or tags; kind is set only at create | Go: `POST /api/workspaces`, `PATCH /api/workspaces/{id}` | any user (10 owned, 50 combined); update: as the route checks |
 | 10 | save_topic | W | Create or update a topic (name, description, order), or `delete: true`: the topic goes and its items stay, outside any topic | Go: `POST /api/workspaces/{id}/topics`, `PATCH /api/topics/{id}`, `DELETE /api/topics/{id}` | workspace editor; D when it deletes |
@@ -311,7 +311,7 @@ and the client-support sources.
 | 20 | retry_processing | W | Process a failed file again from its stored bytes, as the app's Retry does | Go: `POST /api/files/{id}/retry-processing` | the file's owner, who pays as for automatic reprocessing · heavy |
 | 21 | copy_item | W | Copy a file or material into a workspace the user edits, or outside workspaces, with a name and topic. A file's copy shares the original's index, so nothing is processed again (`bench/clone`) | Go: `POST /api/files/{id}/clone`, `POST /api/materials/{id}/clone` | owner and editor members; never a class's viewers (`openwiki/authorization-permissions-lifecycles.md` clone rows) |
 | 22 | list_assignments | R | With no `workspace_id`, the caller's To do across their classes (`done: true` for its Done tab). With one, that class's assignments, with the app's filters: `pending` (what waits on staff: answers to mark, grades to release), `closed`, `done`, `topic_id`, `kind` (`marked` graded quizzes or `unmarked` assignments), sort, cursor | Go: `GET /api/todo`, `GET /api/todo/done`, `GET /api/workspaces/{id}/assignments` | any class member; staff see all, a member their own |
-| 23 | get_assignment | R | One assignment's settings. Staff also get the report: questions with mark schemes, each member's state, the answers waiting. With `attempt_id`, one member's answers next to each question, its mark scheme and the marks so far, with pictures, drawings and uploaded pages as images, for the client to mark. A member gets their own attempt and results as the app shows them | Go: `GET /api/assignments/{id}`, `GET /api/assignments/{id}/report`, `GET /api/assignment-attempts/{id}` | class staff; a member for their own · heavy with `pages` |
+| 23 | get_assignment | R | One assignment's settings. Staff also get the report: questions with mark schemes, each member's state, the answers waiting. With `attempt_id`, one member's answers next to each question, its mark scheme and the marks so far, with pictures, drawings and uploaded pages as images, for the client to mark. A member gets the details only (name, due date, time limit, state, settings) and their own state (`mine`, with attempt and submitted file ids), never questions or attached files; their own submitted work reads once it is released (Build notes) | Go: `GET /api/assignments/{id}`, `GET /api/assignments/{id}/report`, `GET /api/assignment-attempts/{id}` | class staff; a member for their own · heavy with `pages` |
 | 24 | save_assignment | W | Create or change an assignment: `kind` `unmarked` (a task on members' To do) or `marked` (a graded quiz); title, due date, who it goes to, attempts, lateness, time limit, points or total marks, marking mode, when answers and grades show, files, `draft`. A graded quiz starts from a practice quiz (`quiz_id`, copied as it is now) or a workspace file as its question paper (`paper_file_id`, answered by upload, marked by hand); its own questions then change through save_questions | Go: `POST /api/workspaces/{id}/assignments`, `POST /api/quizzes/{id}/graded-copy`, `POST /api/files/{id}/graded-quiz`, `PUT /api/assignments/{id}`, `PUT /api/assignments/{id}/paper-file` | class staff (owner and editor members) |
 | 25 | set_assignment_state | W | Staff: `publish` a draft, `republish` an open graded quiz with its quiz's questions as they are now, `close` it to late submissions or `reopen` it, `release_grades`. A member: `done` or `not_done` on an unmarked assignment | Go: `POST /api/assignments/{id}/publish`, `…/republish`, `PUT …/closed`, `POST …/release-grades`, `PUT …/done` | class staff; a member only `done` and `not_done` |
 | 26 | set_marks | W | One question's marks per part and its comment on a member's attempt, or a member's grade on an assignment graded on points. Saved as a teacher's save, with no second approval; the description tells the agent to get its user's approval first | Go: `POST /api/assignment-attempts/{id}/marks`, `PUT /api/assignments/{id}/grades/{userId}` | class staff |
@@ -321,11 +321,11 @@ and the client-support sources.
 | 30 | list_notifications | R | The inbox, newest first, with the unread count. Reading does not mark anything read | Go: `GET /api/notifications`, `GET /api/notifications/unread-count` | the caller's own |
 | 31 | get_account | R | Plan, storage used against the quota, credits and this period's usage, usage events. Changes stay in the app (D7) | Go: `GET /api/me`, `GET /api/billing` (its credits), `GET /api/usage`, `GET /api/usage/events` | the caller's own |
 
-Eight run in the pipeline (3–6, 11–14) and twenty-three are Go tools through the
-router. Only an upload or a retry starts LibreOffice (at ingest, as from the
-app); the heavy class holds view_pages, inspect_office_document,
-create_upload_link, retry_processing and get_assignment with `pages` (it
-renders paper pages as view_pages does). Viewers never get quiz keys or hidden items
+Seven run in the pipeline (3–5, 11–14; view_pages of a submission's file is
+Go's) and twenty-three are Go tools through the router. Only an upload or a
+retry starts LibreOffice (at ingest, as from the app); the heavy class holds
+view_pages, create_upload_link, retry_processing and get_assignment with
+`pages` (it renders paper pages as view_pages does). Viewers never get quiz keys or hidden items
 (`human/authorization-permissions-lifecycles.md:10`).
 
 **Assignments (22–26).** To do has no items of its own: it lists what each
@@ -359,7 +359,7 @@ main 69ae3ab5f (`src/router.ts`), with the read that returns it:
 | Workspaces | workspaces, kind, role | list_workspaces |
 | Workspace Dashboard | owner, members, latest activity, To do, suggestions | list_workspaces with `workspace_id`; list_assignments; get_study |
 | Files view, Files page, Trash | items, status, trash | list_files |
-| A note, quiz, set or file | its content, a note's comments, a PDF's own annotations | fetch, view_pages, inspect_office_document |
+| A note, quiz, set or file | its content, a note's comments, a PDF's own annotations | fetch, download_file, view_pages |
 | Canvas page and tab | canvases, their cards | none for now: no agent reads or edits canvases yet (Epo 2026-12-01) |
 | Chats, account chat | conversations and messages | list_chats |
 | To do, Assignments | assignments, results, reports | list_assignments, get_assignment |
@@ -393,8 +393,13 @@ say who may call them.
   rule asks for (`human/authorization-permissions-lifecycles.md:22`), and
   Revoke kills it. Files only; embedded images and audio later. The
   description names the clients that cannot fetch a URL (Claude.ai individual
-  plans, ChatGPT) and points them to fetch, view_pages and
-  inspect_office_document.
+  plans, ChatGPT) and points them to fetch and view_pages; every read
+  description says download_file comes first (Epo 2026-12-02). Built since:
+  the link resolves through an app route at each fetch, the plain file links
+  route or, for a submission's uploaded file (`attempt_id` or
+  `assignment_id`), its paper or hand-in link route, and re-checks the
+  member holds below, so a hold that starts after minting refuses the link
+  (403 `download_refused`).
 - *create_upload_link* (Epo 2026-12-01: uploads are needed in v1). The tool
   takes `{workspace_id | "none", topic_id?, name, size_bytes, content_type}`
   for a file, or `{material_id, name, size_bytes, content_type}` for a note's
@@ -455,8 +460,22 @@ say who may call them.
   its attached files and their answer uploads are refused by id in every
   read tool, a search drops their passages, and its file cards lose their
   preview (openwiki/mcp.md Classes and study). Staff, unmarked assignments
-  and practice are not held. Missing: the class quiz a graded quiz was
-  copied from.
+  and practice are not held. The class quiz a graded quiz was copied from
+  stays readable: it keeps its own Hidden switch, which the app does not
+  change while the copy is live, so members read it there too. A graded
+  quiz attaches one file, its question paper (any other is refused when the
+  assignment is saved), so the attached files held are the paper only.
+- *A member's view and own work* (Epo 2026-12-02). Built: a member's
+  get_assignment and list_assignments rows keep the details (name, due date,
+  time limit, state, settings) and `mine` (done, checked off, attempt ids,
+  attempts used, paper handed in, late, missing, the mark once shown, and
+  for an upload graded quiz their paper's file ids and names), never the
+  questions or attached files. Their own submitted work (an attempt's
+  answers and feedback, `pages`, the files of their paper or of an unmarked
+  assignment's submission) reads only once the assignment has closed, its
+  grades show (automatic, or manual and released) and, for a graded quiz,
+  Show answers is not Never; until then every read tool refuses those ids
+  and says why. Marked copies are offered by no tool. Staff are unaffected.
 
 **Not in v1** (the review has the reasons in full):
 
@@ -480,6 +499,7 @@ say who may call them.
 | Writing note comments | add_comment, reply_comment, delete_comment (own only) on a note's comment threads (reading is in fetch); editors only; threads are flat and have no resolved state; a new thread anchors to a passage of the note, which `POST /api/materials/{id}/discussions` takes as block id, offsets, version and quote; replies notify | a user asking |
 | Answering assignments | a member answering and submitting through an outside agent | not for now (Epo 2026-12-01) |
 | Studying through an agent | start_review, check_answer, submit_rating | a user asking |
+| Canvas JSON for attempts | send an attempt's canvas JSON so a local agent can render it (Epo 2026-12-02) | longer term |
 | Item banks | item bank tools | a user asking |
 | Office edits; canvas reads and edits | | `FilesEditable`; agent support for canvases (none yet, Epo 2026-12-01) |
 
@@ -556,8 +576,8 @@ operator.
   shared with the app (`user:base`, 300 a minute), and against an `mcp` class
   per user on top, as the app's class buckets sit on top of the general one:
   reads 600/h burst 60, writes 300/h burst 30, heavy (view_pages,
-  inspect_office_document, create_upload_link, retry_processing, and
-  get_assignment with `pages`, which renders pages as view_pages does) 60/h
+  create_upload_link, retry_processing, and get_assignment with `pages`,
+  which renders pages as view_pages does) 60/h
   burst 10 (D11, decided). Tier-3 calls also take their route's existing
   class (uploads, assignments) but not the general allowance a second time.
   Same for Free and Pro (D23, decided). Refused with 503 when Redis is down,
@@ -620,12 +640,13 @@ operator.
   annotations set); auth negatives (session token at `/mcp`, MCP token at
   `/api/*` on both hosts, wrong and missing `aud`, a UAT token on production,
   revoked connection, refresh after expiry); download links (bad signature,
-  expired, revoked connection, read lost since minting); upload links (bad
+  expired, revoked connection, read lost since minting, a member hold since
+  minting, a submission's file under another attempt); upload links (bad
   signature, expired, used twice, body over the declared size or of another
   type, revoked connection, no quota room, editor right lost since minting); host gate both ways; the limiter
   never sees an MCP call as anonymous; an authorization matrix per tool
   (owner, editor, viewer, non-member, a class member given the work or not,
-  frozen, suspended,
+  a member's own work before and after its release, frozen, suspended,
   outside agents; viewers get no keys and no hidden items).
 - Python: `/tools/call` scope and operations checks, MCP actor receipts, the
   stateless edit expectation.
@@ -693,7 +714,7 @@ operator.
   review's decisions: download_file in v1 through a resolve-on-fetch link
   (uploads followed as D19, five more as D24, the class tools as D25,
   the study reads as D8 and the page reads as D26, making 31 tools); fetch, view_pages and inspect_office_document stay
-  for chat clients that cannot download; quiz and set writes in the stored
+  for chat clients that cannot download (inspect_office_document went on 2026-12-02); quiz and set writes in the stored
   format (save_questions, save_flashcards); resolve_source_change dropped;
   list_files on `/api/items`, absorbing search_titles and list_trash, without
   descriptors, with a new `topicId` filter; trash, restore, workspaces and
@@ -772,7 +793,7 @@ operator.
   descriptions and annotations where the harness wording does not fit, tuned
   by the blind tests (§9).
 
-- **D16. v1 = phases 0–3, the 31 tools in §5** (Epo 2026-12-01); the rest
+- **D16. v1 = phases 0–3, the 31 tools in §5** (Epo 2026-12-01; 30 since inspect_office_document went on 2026-12-02); the rest
   waits for a decision or a user asking. The quiz and flashcard players in the
   chat (MCP Apps) come after v1 ("later").
 - **D18. MCP receipts kept 30 days** (Epo 2026-12-01).

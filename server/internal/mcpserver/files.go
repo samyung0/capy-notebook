@@ -2,10 +2,12 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -159,7 +161,9 @@ func trashRow(row store.TrashItem) item {
 }
 
 type downloadFileIn struct {
-	FileID string `json:"file_id"`
+	FileID       string `json:"file_id"`
+	AttemptID    string `json:"attempt_id,omitempty"`
+	AssignmentID string `json:"assignment_id,omitempty"`
 }
 
 type downloadFileOut struct {
@@ -172,26 +176,123 @@ type downloadFileOut struct {
 	Curl      string    `json:"curl" jsonschema:"A shell command that saves the file under its name"`
 }
 
+// submissionTarget is the submission's file a call names with attempt_id (a
+// paper's) or assignment_id (a hand-in's), or a plain file with neither.
+func submissionTarget(fileID, attemptID, assignmentID string) (dlTarget, error) {
+	switch {
+	case attemptID != "" && assignmentID != "":
+		return dlTarget{}, refusal("give attempt_id (a paper's file) or assignment_id (a hand-in's file), not both")
+	case attemptID != "":
+		return dlTarget{kind: dlPaper, owner: attemptID, file: fileID}, nil
+	case assignmentID != "":
+		return dlTarget{kind: dlHandIn, owner: assignmentID, file: fileID}, nil
+	}
+	return dlTarget{file: fileID}, nil
+}
+
+// readSubmission admits the read of a submission's file through its link
+// route as the user (staff once it is handed in, its member), names it, and
+// records the read against its assignment with the pages a page view shows
+// (Epo 2026-12-02, "yes add it"). heldBack has refused a member's own work
+// before its release.
+func (t *tools) readSubmission(ctx context.Context, c *call, target dlTarget, pages ...int) (store.MCPSubmissionFile, error) {
+	var links apimodel.FileLinks
+	if err := t.get(ctx, c, target.route(), nil, &links); err != nil {
+		return store.MCPSubmissionFile{}, err
+	}
+	// Gone since the route admitted it, the file reads as any file gone.
+	file, err := t.store.MCPSubmissionFile(ctx, target.file, target.owner, target.kind == dlPaper)
+	assignmentID := target.owner
+	if err == nil && target.kind == dlPaper {
+		assignmentID, err = t.store.MCPAttemptAssignment(ctx, target.owner)
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return file, refusal("not found or not allowed")
+	}
+	if err != nil {
+		return file, err
+	}
+	c.touch(file.WorkspaceID, assignmentItem(assignmentID), pages...)
+	return file, nil
+}
+
 // downloadFile makes a resolve-on-fetch link to a file's bytes (§5 row 7,
 // Build notes): GET /api/files/{id}/links, which admits the file's readers
-// and its payer (fileReadOrPayer) and names the bytes, then a signed /dl link
-// whose every fetch runs the same route again. So minting and fetching admit
-// the same people.
+// and its payer (fileReadOrPayer) and names the bytes, or for a submission's
+// file its own link route (readSubmission), then a signed /dl link whose
+// every fetch runs the same route again. So minting and fetching admit the
+// same people.
 func (t *tools) downloadFile(ctx context.Context, c *call, in downloadFileIn) (downloadFileOut, error) {
-	if err := t.heldBack(ctx, c, in.FileID); err != nil {
+	target, err := submissionTarget(in.FileID, in.AttemptID, in.AssignmentID)
+	if err != nil {
 		return downloadFileOut{}, err
 	}
-	var links apimodel.FileLinks
-	if err := t.get(ctx, c, pathOf("files", in.FileID, "links"), nil, &links); err != nil {
+	if err := t.heldBack(ctx, c, target.ids()...); err != nil {
 		return downloadFileOut{}, err
 	}
-	link, expires := t.links.mint(in.FileID, c.connectionID)
-	c.touch(links.WorkspaceID, store.MCPItem{Kind: store.MCPItemFile, ID: in.FileID})
-	name := strings.ReplaceAll(links.Name, "/", "_")
-	return downloadFileOut{
-		URL: link, ExpiresAt: expires, Name: links.Name, Kind: string(links.Kind), SizeBytes: links.SizeBytes,
-		SHA256: links.SourceSHA256, Curl: "curl -fL -o " + shellQuote(name) + " " + shellQuote(link),
-	}, nil
+	out := downloadFileOut{}
+	if target.kind != "" {
+		file, err := t.readSubmission(ctx, c, target)
+		if err != nil {
+			return out, err
+		}
+		out.Name, out.Kind, out.SizeBytes, out.SHA256 = file.Name, file.Kind, file.SizeBytes, file.SHA256
+	} else {
+		var links apimodel.FileLinks
+		if err := t.get(ctx, c, target.route(), nil, &links); err != nil {
+			return out, err
+		}
+		c.touch(links.WorkspaceID, store.MCPItem{Kind: store.MCPItemFile, ID: in.FileID})
+		out.Name, out.Kind, out.SizeBytes, out.SHA256 = links.Name, string(links.Kind), links.SizeBytes, links.SourceSHA256
+	}
+	out.URL, out.ExpiresAt = t.links.mint(target, c.connectionID)
+	out.Curl = "curl -fL -o " + shellQuote(strings.ReplaceAll(out.Name, "/", "_")) + " " + shellQuote(out.URL)
+	return out, nil
+}
+
+// viewPages is view_pages: a file's pages through the retrieval service
+// (pipelineTool), or with attempt_id or assignment_id a submission's file,
+// admitted by its link route (readSubmission) and drawn as a paper's pages
+// are (renderPaper). A submission's Word or text file has no pages here.
+func (t *tools) viewPages(entry agenttools.MCPEntry) handler[map[string]any, any] {
+	files := t.pipelineTool(entry)
+	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
+		attemptID, _ := args["attempt_id"].(string)
+		assignmentID, _ := args["assignment_id"].(string)
+		if attemptID == "" && assignmentID == "" {
+			return files(ctx, c, args)
+		}
+		fileID, _ := args["file_id"].(string)
+		target, err := submissionTarget(fileID, attemptID, assignmentID)
+		if err != nil {
+			return nil, err
+		}
+		list, _ := args["pages"].([]any)
+		pages := make([]int, 0, len(list))
+		for _, raw := range list {
+			n, ok := raw.(float64)
+			if !ok || n < 1 || n != float64(int(n)) {
+				return nil, refusal("pages are page numbers, from 1")
+			}
+			pages = append(pages, int(n))
+		}
+		if err := t.heldBack(ctx, c, target.ids()...); err != nil {
+			return nil, err
+		}
+		file, err := t.readSubmission(ctx, c, target, pages...)
+		if err != nil {
+			return nil, err
+		}
+		if file.Kind != string(store.FilePDF) && file.Kind != string(store.FileImage) {
+			return nil, refusal("view_pages shows a PDF's or an image's pages; download this " + file.Kind +
+				" file with download_file and read it yourself")
+		}
+		shown, images, err := t.renderPaper(ctx, c, []map[string]any{{"fileId": fileID, "name": file.Name}}, pages)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"file_id": fileID, "name": file.Name, "pages": shown, "images": images}, nil
+	}
 }
 
 // shellQuote single-quotes s for a POSIX shell.

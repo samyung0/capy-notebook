@@ -288,7 +288,7 @@ const seeds: Seed[] = [
     by: PRIYA,
     item: ['file', 'f_2'],
     minutes: 240,
-    tool: 'inspect_office_document',
+    tool: 'download_file',
   },
   {
     app: 'cursor',
