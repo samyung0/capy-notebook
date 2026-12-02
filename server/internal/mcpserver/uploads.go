@@ -607,7 +607,7 @@ func (u *uploadRoute) record(ctx context.Context, link *uploadLink, made uploade
 		}
 	}
 	ctx, cancel := obs.Detach(ctx, activityTimeout)
-	u.tools.background(func() {
+	u.tools.background(ctx, func() {
 		defer cancel()
 		if logErr := u.store.RecordMCPWrite(ctx, link.call, w, outcome); logErr != nil {
 			obs.Log(ctx).Error("mcp upload activity", "error", logErr)

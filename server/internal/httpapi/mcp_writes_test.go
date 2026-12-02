@@ -75,7 +75,6 @@ func (f *mcpFixture) uploadLink(t *testing.T, user, name string, size int) strin
 // activity reads an activity list as user.
 func (f *mcpFixture) activity(t *testing.T, user, path string) store.MCPWorkspaceCallPage {
 	t.Helper()
-	mcpserver.WaitActivity()
 	rec := f.serve("app.example.test", http.MethodGet, path, f.sessionTokenFor(t, user), nil)
 	var page store.MCPWorkspaceCallPage
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil {
@@ -366,7 +365,6 @@ func TestMCPWriteAuthorizationMatrix(t *testing.T) {
 	}
 	// Refused writes leave no activity row; the made ones do.
 	var refused int
-	mcpserver.WaitActivity()
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity WHERE kind='write' AND user_id = ANY($1)`,
 		[]string{f.viewer, f.stranger, frozen}).Scan(&refused); err != nil || refused != 0 {
 		t.Fatalf("refused writes recorded = %d, %v", refused, err)
@@ -475,7 +473,6 @@ func TestMCPUploadLinks(t *testing.T) {
 		t.Fatalf("uploaded = %v", names)
 	}
 	var uploads int
-	mcpserver.WaitActivity()
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity WHERE user_id=$1 AND operation='upload'`,
 		f.editor).Scan(&uploads); err != nil || uploads != 1 {
 		t.Fatalf("upload rows = %d, %v", uploads, err)
@@ -493,7 +490,6 @@ func TestMCPActivityLists(t *testing.T) {
 	callMCPTool(t, f.writeSession(t, f.user), "save_topic", map[string]any{"workspace_id": f.ws.ID, "name": "Owner's"}, nil)
 	callMCPTool(t, f.writeSession(t, f.editor), "save_topic", map[string]any{"workspace_id": f.ws.ID, "name": "Editor's"}, nil)
 	callMCPTool(t, f.session(t, f.viewer), "list_files", map[string]any{"workspace_id": f.ws.ID}, nil)
-	mcpserver.WaitActivity()
 
 	var filters store.MCPCallFilters
 	if rec := f.serve("app.example.test", http.MethodGet, "/api/workspaces/"+f.ws.ID+"/mcp-calls/filters", f.sessionToken(t), nil); rec.Code != http.StatusOK ||

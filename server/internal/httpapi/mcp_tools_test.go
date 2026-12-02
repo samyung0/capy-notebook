@@ -24,7 +24,6 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/bank"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
-	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -472,7 +471,6 @@ func TestMCPToolsThroughTheGateway(t *testing.T) {
 
 	// D21: the owner's log holds each workspace read, the downloaded file and
 	// the opened chat by id; editors and viewers get 404.
-	mcpserver.WaitActivity()
 	rec := f.serve("app.example.test", http.MethodGet, "/api/workspaces/"+f.ws.ID+"/mcp-calls", f.sessionToken(t), nil)
 	var log store.MCPWorkspaceCallPage
 	if err := json.Unmarshal(rec.Body.Bytes(), &log); err != nil || rec.Code != http.StatusOK {
@@ -499,7 +497,6 @@ func TestMCPToolsThroughTheGateway(t *testing.T) {
 		t.Fatalf("logged items %v", named)
 	}
 	for _, user := range []string{f.editor, f.viewer} {
-		mcpserver.WaitActivity()
 		rec := f.serve("app.example.test", http.MethodGet, "/api/workspaces/"+f.ws.ID+"/mcp-calls", f.sessionTokenFor(t, user), nil)
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("%s reads the log: %d %s", user, rec.Code, rec.Body)

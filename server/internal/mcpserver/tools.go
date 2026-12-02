@@ -41,7 +41,7 @@ type tools struct {
 	attachedHost   func(*url.URL) bool
 	attachedClient *http.Client
 	// background runs a call's activity insert off the response path.
-	background func(func())
+	background func(context.Context, func())
 }
 
 // boundTool is a catalog tool with its handler, the scopes a call needs and
@@ -300,7 +300,7 @@ func (t *tools) record(ctx context.Context, c *call, readOnly bool, err error, a
 		return
 	}
 	ctx, cancel := obs.Detach(ctx, activityTimeout)
-	t.background(func() {
+	t.background(ctx, func() {
 		defer cancel()
 		fail := func(err error) {
 			obs.Log(ctx).Error("mcp activity", "tool", c.tool, "error", err)

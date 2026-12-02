@@ -124,7 +124,7 @@ type loggedWrite struct {
 
 // inline runs a call's activity insert before the call answers, so a test
 // reads the rows the call wrote.
-func inline(f func()) { f() }
+func inline(_ context.Context, f func()) { f() }
 
 type loggedRead struct {
 	tool string
@@ -276,7 +276,7 @@ func testApp() http.Handler {
 }
 
 func newTestHandler(k *testKeys, st Store) http.Handler {
-	return New(Options{background: inline, Config: testConfig, Store: st, App: testApp(), fetch: k.fetch})
+	return New(Options{Background: inline, Config: testConfig, Store: st, App: testApp(), fetch: k.fetch})
 }
 
 func postMCP(h http.Handler, token string) *httptest.ResponseRecorder {
@@ -446,7 +446,7 @@ func TestKeyReadFailuresBackOff(t *testing.T) {
 		}
 		return k.fetch(ctx)
 	}
-	h := New(Options{background: inline,
+	h := New(Options{Background: inline,
 		Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}}, App: testApp(),
 		fetch: fetch, now: func() time.Time { return now },
 	})
@@ -703,7 +703,7 @@ func TestLargeReadsPageUnderTheBudget(t *testing.T) {
 		write(w, map[string]any{"id": "m_1", "kind": "note", "title": "Code", "workspaceId": "ws_1",
 			"content": map[string]any{"schemaVersion": 1, "value": nodes}})
 	})
-	srv := httptest.NewServer(New(Options{background: inline, Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}},
+	srv := httptest.NewServer(New(Options{Background: inline, Config: testConfig, Store: &fakeStore{accounts: map[string]string{"user_mcp": ""}},
 		App: capyauth.Middleware(capyauth.Config{})(mux), fetch: k.fetch}))
 	t.Cleanup(srv.Close)
 	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
@@ -926,7 +926,7 @@ func TestCallTokenSignsOneCall(t *testing.T) {
 func TestDownloadRoute(t *testing.T) {
 	now := time.Now()
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
-	h := New(Options{background: inline, Config: testConfig, Store: st, App: testApp(), fetch: newTestKeys(t).fetch, now: func() time.Time { return now }})
+	h := New(Options{Background: inline, Config: testConfig, Store: st, App: testApp(), fetch: newTestKeys(t).fetch, now: func() time.Time { return now }})
 	links := &linkSigner{secret: testConfig.LinkSecret, origin: "https://mcp.capynotebook.com", now: func() time.Time { return now }}
 	get := func(link string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

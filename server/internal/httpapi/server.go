@@ -95,6 +95,9 @@ type Config struct {
 	// MCP is the MCP endpoint for outside agents (openwiki/mcp.md). The zero
 	// value serves no MCP host; the MCP paths answer 404 on every host.
 	MCP mcpserver.Config
+	// mcpBackground replaces the MCP activity goroutine in tests
+	// (mcpserver.Options.Background).
+	mcpBackground func(context.Context, func())
 }
 
 type api struct {
@@ -359,7 +362,8 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	// but tracing, logging, recovery and Sentry (todo-mcp.md §1).
 	var mcpHandler http.Handler
 	if cfg.MCP.Enabled() {
-		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL, Blob: a.blob}
+		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL, Blob: a.blob,
+			Background: cfg.mcpBackground}
 		if pipe != nil {
 			opts.Pipeline = pipe
 		}

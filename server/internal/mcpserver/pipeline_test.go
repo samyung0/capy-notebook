@@ -45,7 +45,7 @@ func (f *fakePipeline) PostRaw(_ context.Context, path string, body any) (json.R
 func pipelineSession(t *testing.T, st *fakeStore, pipe *fakePipeline) *mcp.ClientSession {
 	t.Helper()
 	k := newTestKeys(t)
-	srv := httptest.NewServer(New(Options{background: inline,
+	srv := httptest.NewServer(New(Options{Background: inline,
 		Config: testConfig, Store: st, App: testApp(), fetch: k.fetch, Pipeline: pipe, AppURL: "https://app.example",
 	}))
 	t.Cleanup(srv.Close)

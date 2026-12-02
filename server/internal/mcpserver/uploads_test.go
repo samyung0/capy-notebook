@@ -149,7 +149,7 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	clock := time.Now()
 	var clockMu sync.Mutex
-	h := New(Options{background: inline, Config: testConfig, Store: st, App: app, fetch: k.fetch,
+	h := New(Options{Background: inline, Config: testConfig, Store: st, App: app, fetch: k.fetch,
 		now: func() time.Time {
 			clockMu.Lock()
 			defer clockMu.Unlock()
@@ -215,7 +215,7 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 func uploadHandler(t *testing.T, app http.Handler, st *fakeStore) (string, *mcp.ClientSession) {
 	t.Helper()
 	k := newTestKeys(t)
-	srv := httptest.NewServer(New(Options{background: inline, Config: testConfig, Store: st, App: app, fetch: k.fetch}))
+	srv := httptest.NewServer(New(Options{Background: inline, Config: testConfig, Store: st, App: app, fetch: k.fetch}))
 	t.Cleanup(srv.Close)
 	return srv.URL, connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
 }
@@ -319,7 +319,7 @@ func TestFailedAttachedFetchLogsNoURL(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	k := newTestKeys(t)
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
-	h := New(Options{background: inline, Config: testConfig, Store: st, App: &uploadApp{}, fetch: k.fetch,
+	h := New(Options{Background: inline, Config: testConfig, Store: st, App: &uploadApp{}, fetch: k.fetch,
 		attachedHost: openAIFileHost,
 		attachedClient: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("connection reset by peer")

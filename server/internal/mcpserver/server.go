@@ -10,11 +10,11 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -94,15 +94,16 @@ type Options struct {
 	// Limiter charges each MCP message to the user's general allowance and
 	// each tool call to its mcp class; nil counts nothing.
 	Limiter *ratelimit.Limiter
+	// Background runs the activity inserts: a goroutine each when nil; a test
+	// that reads the rows a call wrote runs them inline.
+	Background func(context.Context, func())
 	// fetch replaces Clerk's key read in tests, and now the clock of the key
 	// cache and the download, upload and call links; attachedHost and
-	// attachedClient replace OpenAI's file host for an attached file;
-	// background runs the activity inserts (a goroutine each by default).
+	// attachedClient replace OpenAI's file host for an attached file.
 	fetch          fetchKeys
 	now            func() time.Time
 	attachedHost   func(*url.URL) bool
 	attachedClient *http.Client
-	background     func(func())
 }
 
 // New serves an MCP host: POST /mcp, GET /dl/{token}, PUT /ul/{token} and
@@ -128,7 +129,7 @@ func New(opts Options) http.Handler {
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	ul := &uploadLinks{links: map[string]*uploadLink{}, secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, appURL: opts.AppURL,
-		attachedHost: openAIFileHost, attachedClient: attachedClient, background: opts.background}
+		attachedHost: openAIFileHost, attachedClient: attachedClient, background: opts.Background}
 	if opts.attachedHost != nil {
 		t.attachedHost, t.attachedClient = opts.attachedHost, opts.attachedClient
 	}
@@ -176,25 +177,20 @@ func New(opts Options) http.Handler {
 	return mux
 }
 
-// running counts the activity inserts running, for WaitActivity.
-var running atomic.Int64
-
-// background runs f, a call's activity insert, off the response path.
-func background(f func()) {
-	running.Add(1)
+// background runs f, a call's activity insert, off the response path. Nothing
+// above its goroutine catches a panic, which would stop the whole gateway, so
+// one is logged and reported and the row is lost instead.
+func background(ctx context.Context, f func()) {
 	go func() {
-		defer running.Add(-1)
+		defer func() {
+			if r := recover(); r != nil {
+				err := fmt.Errorf("mcp activity panicked: %v\n%s", r, debug.Stack())
+				obs.Log(ctx).Error("mcp activity", "error", err)
+				obs.CaptureErr(ctx, err, map[string]string{"surface": store.SurfaceMCP, "stage": "activity"})
+			}
+		}()
 		f()
 	}()
-}
-
-// WaitActivity returns once no activity insert runs: for a test that reads
-// the rows a call wrote, since a call answers before they are written. The
-// gateway itself never waits on them.
-func WaitActivity() {
-	for running.Load() > 0 {
-		time.Sleep(time.Millisecond)
-	}
 }
 
 func newServer() *mcp.Server {

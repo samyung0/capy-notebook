@@ -124,6 +124,8 @@ func newMCPGatewayConfig(t *testing.T, edit func(*mcpGateway, *Config)) *mcpGate
 			Hosts: []string{mcpTestHost, "127.0.0.1"}, ResourceURL: mcpTestResource, Issuer: mcpTestIssuer,
 			LinkSecret: []byte(mcpTestLinkSecret),
 		},
+		// Activity rows land before a call answers, for the tests that read them.
+		mcpBackground: func(_ context.Context, f func()) { f() },
 	}
 	if edit != nil {
 		edit(g, &cfg)

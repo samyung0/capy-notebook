@@ -101,7 +101,7 @@ func attemptSession(t *testing.T, st *fakeStore, pipe Pipeline, b Blob) *mcp.Cli
 func appSession(t *testing.T, st *fakeStore, app http.Handler, pipe Pipeline, b Blob) *mcp.ClientSession {
 	t.Helper()
 	k := newTestKeys(t)
-	srv := httptest.NewServer(New(Options{background: inline,
+	srv := httptest.NewServer(New(Options{Background: inline,
 		Config: testConfig, Store: st, App: app, fetch: k.fetch, Pipeline: pipe, Blob: b,
 	}))
 	t.Cleanup(srv.Close)
