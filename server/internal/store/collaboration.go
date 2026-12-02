@@ -194,6 +194,12 @@ func (s *Store) RemoveWorkspaceMemberWithResult(ctx context.Context, actorID, ws
 	if err != nil {
 		return nil, false, err
 	}
+	// What members submitted to the leaver's assignments is billed to the class
+	// owner from now on (Epo 2026-12-01, migration 0202).
+	if _, err := tx.Exec(ctx, `UPDATE assignments SET bill_to=$3 WHERE workspace_id=$1 AND bill_to=$2`,
+		wsID, memberID, ownerID); err != nil {
+		return nil, false, err
+	}
 	if err := dropLeaverMarkedDrawingsTx(ctx, tx, wsID, memberID); err != nil {
 		return nil, false, err
 	}

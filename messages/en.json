@@ -3041,6 +3041,8 @@
   "assignment_title_required": "Give it a title",
   "assignment_due_required": "Choose a due date",
   "assignment_save_failed": "Couldn't save the assignment",
+  "assignment_maker_storage_full_title": "Its maker's storage is full",
+  "assignment_maker_storage_full_body": "Students' submitted work counts toward its maker's storage, so it can be published once they free space or upgrade.",
   "assignment_load_failed": "Couldn't load assignments",
   "assignment_start_failed": "Couldn't start the assignment",
   "assignment_show_closed": "Show closed",

@@ -67,6 +67,8 @@ type Row = {
   dueAt?: string;
   postedAt: string;
   closedAt?: string;
+  /** Stamped by its first hand close; never cleared (migration 0202). */
+  billedAt?: string;
   releasedAt?: string;
   /** Its quiz was saved after the last publish. */
   quizChanged?: true;
@@ -1680,8 +1682,20 @@ const closedAtOf = (row: Row) => {
   return row.closedAt;
 };
 
+/** Billed at its due date or first hand close, whichever came first. */
+const billedAtOf = (row: Row) =>
+  [pastDue(row) ? row.dueAt : undefined, row.billedAt]
+    .filter((at) => at !== undefined)
+    .sort()[0];
+
+/** Closed for good 30 days after its bill: Reopen is refused (Epo 2026-12-01). */
+const closedForGoodOf = (row: Row) => {
+  const billed = billedAtOf(row);
+  return !!billed && Date.parse(billed) + 30 * 86_400_000 <= Date.now();
+};
+
 /** Either kind (Epo 2026-11-09, "same rules"). */
-const isClosed = (row: Row) => !!closedAtOf(row);
+const isClosed = (row: Row) => !!closedAtOf(row) || closedForGoodOf(row);
 
 const isLate = (row: Row, submittedAt?: string) =>
   !row.noLate &&
@@ -1907,6 +1921,7 @@ function toAssignment(row: Row, viewer: Viewer): Assignment {
     attempts: row.attempts,
     closed: isClosed(row),
     closedAt: closedAtOf(row),
+    closedForGood: closedForGoodOf(row),
     draft: row.draft,
     dueAt: row.dueAt,
     files: row.files.flatMap((f): Assignment['files'] => {
@@ -1981,6 +1996,8 @@ function toAssignment(row: Row, viewer: Viewer): Assignment {
                   ? graded.reduce((sum, share) => sum + share, 0) /
                     graded.length
                   : undefined,
+            // The mocked owner made every one, so pays for its work.
+            billedToMe: true,
             done: doneCount,
             // Submissions with every mark decided, past members' too.
             graded: [...attempts.values()].filter(
@@ -2834,7 +2851,13 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const row = rowOf(params.id);
       if (!row) return gone();
       const { closed } = (await request.json()) as { closed: boolean };
+      if (!closed && closedForGoodOf(row))
+        return conflict(
+          'assignment_closed_for_good',
+          'this assignment closed for good 30 days after its due date or close'
+        );
       row.closedAt = closed ? new Date().toISOString() : undefined;
+      if (closed) row.billedAt ??= row.closedAt;
       // Under Do not show nothing is released (Epo 2026-11-14).
       if (closed && row.showAnswers !== 'never')
         row.releasedAt ??= new Date().toISOString();

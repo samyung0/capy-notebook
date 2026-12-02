@@ -52,6 +52,9 @@ vi.mock('./MembersRoster', () => ({
     <div data-roster>{header}</div>
   ),
 }));
+vi.mock('@/features/workspace/WorkspaceHealth', () => ({
+  useStorageBlock: () => () => false,
+}));
 vi.mock('../assignments/LazyNewAssignmentDialog', () => ({
   GradedQuizDialog: (props: object) => {
     dialog(props);

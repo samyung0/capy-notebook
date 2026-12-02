@@ -11,9 +11,10 @@ const { document, window } = parseHTML(
 Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
 
 const idle = () => ({ isPending: false, mutate: vi.fn() });
+const publish = vi.fn();
 vi.mock('@/api/hooks', () => ({
   useDeleteAssignment: idle,
-  usePublishAssignment: idle,
+  usePublishAssignment: () => ({ isPending: false, mutate: publish }),
   useRepublishAssignment: idle,
   useSetAssignmentClosed: idle,
   useUpdateAssignment: idle,
@@ -45,6 +46,11 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
 }));
 vi.mock('./NoAnswersWarning', () => ({ NoAnswersWarning: () => null }));
+// The viewer's storage is full (Epo 2026-12-01).
+const blocked = vi.fn(() => true);
+vi.mock('@/features/workspace/WorkspaceHealth', () => ({
+  useStorageBlock: () => blocked,
+}));
 
 const { createRoot } = await import('react-dom/client');
 const { AssignmentSettingsTab } = await import('./AssignmentSettingsTab');
@@ -108,4 +114,43 @@ it('gives an Assignment taking uploads its Points and Show grades, one without n
   } as Assignment);
   expect(host.querySelector(points)).toBeNull();
   expect(host.textContent).not.toContain(m.assignment_field_grades());
+});
+
+// Epo 2026-12-01: 30 days after its bill it is closed for good, R1.
+it('drops Reopen once it is closed for good', async () => {
+  const closed = {
+    ...assignment({}),
+    closed: true,
+    closedAt: '2026-11-02T09:00:00Z',
+  } as Assignment;
+  await show(closed);
+  expect(host.textContent).toContain(m.assignment_settings_reopen());
+  act(() => root.unmount());
+  await show({ ...closed, closedForGood: true });
+  expect(host.textContent).not.toContain(m.assignment_settings_reopen());
+});
+
+// Epo 2026-12-01: its maker pays whoever publishes it, so the viewer's own
+// full storage stops only their own draft; another's goes to the server.
+it("stops Publish on the viewer's full storage only for their own draft", async () => {
+  const draft = (billedToMe: boolean) =>
+    ({
+      ...assignment({ billedToMe }),
+      draft: true,
+      kind: 'unmarked',
+    }) as Assignment;
+  const press = () =>
+    act(async () =>
+      [...host.querySelectorAll('button')]
+        .find((button) => button.textContent === m.assignment_publish())
+        ?.dispatchEvent(new window.Event('click', { bubbles: true }))
+    );
+  await show(draft(true));
+  await press();
+  expect(blocked).toHaveBeenCalledTimes(1);
+  expect(publish).not.toHaveBeenCalled();
+  act(() => root.unmount());
+  await show(draft(false));
+  await press();
+  expect(publish).toHaveBeenCalledTimes(1);
 });

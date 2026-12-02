@@ -589,8 +589,9 @@ practice board stays on the device until Check, which sends the board and its
 image with the answers; an assignment's goes up on Done (`PUT
 /api/assignment-attempts/{id}/drawings/{partId}`). The part's answer is then
 `{"drawing": id}`. The person attempting pays for a practice board (Epo
-2026-11-06), through the storage gate; an assignment's is charged to no one
-(Epo 2026-11-25). The parts answering in one canvas share one drawing
+2026-11-06), through the storage gate; an assignment's never charges the
+member (Epo 2026-11-25) and goes on its maker's storage once submitted and
+billed (Epo 2026-12-01). The parts answering in one canvas share one drawing
 (Epo 2026-11-23), kept and stored once under the first of them in question
 order, their drawing part (`drawingParts` in `drawing/canvasParts.ts`, Go
 `questions.DrawingParts`): a check's answers, Done's `PUT
