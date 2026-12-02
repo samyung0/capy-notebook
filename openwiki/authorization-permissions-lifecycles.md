@@ -1712,7 +1712,7 @@ for any other member, nothing for a link or public visitor. Only owners and
 editors delete, a whole submission's files at once
 (`DELETE /api/workspaces/{id}/submission-files/{assignmentId}/{memberId}`,
 `TrashSubmission`, Epo "staff only"), only submitted work, and not while its
-paper is still being read (409 `paper_reading`; the member's attempts are held
+paper is not read yet, a failed read included (409 `paper_reading`; the member's attempts are held
 `FOR SHARE` from that check to the trash, so none is submitted in between); a
 member still never takes back what they submitted. The files go to the trash (`trashed_at`,
 `purge_after` 30 days on, one `trash_episode_id`, purged by `SweepDueTrash`)

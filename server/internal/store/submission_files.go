@@ -18,7 +18,7 @@ import (
 
 // ErrPaperReading refuses deleting a paper's files while the read still
 // needs them, a failed read waiting to be read again included.
-var ErrPaperReading = fmt.Errorf("%w: this paper is still being read", ErrConflict)
+var ErrPaperReading = fmt.Errorf("%w: this paper hasn't been read yet", ErrConflict)
 
 // Submission is one member's submitted uploads for one assignment, in their
 // order, as the submission file viewer takes them.

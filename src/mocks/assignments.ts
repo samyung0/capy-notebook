@@ -3335,7 +3335,7 @@ export const assignmentHandlers = (viewer: Viewer) => {
             if (a.paper === 'reading')
               return conflict(
                 'paper_reading',
-                'this paper is still being read'
+                "this paper hasn't been read yet"
               );
             a.paperFiles = [];
             a.filesDeleted = true;

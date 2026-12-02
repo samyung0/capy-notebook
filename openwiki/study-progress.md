@@ -1243,8 +1243,11 @@ files, and a file opens in the submission file viewer (`SubmissionFileDialog`);
 staff get their marking tools only on graded work (`graded`), as in Grading.
 Staff alone delete a whole submission's files from its ⋮ (Delete): the confirm
 dialog (`ConfirmDialog`, its red button) reads "Delete <member>'s files?" and
-that the grade stays. A paper still being read refuses it (409
-`paper_reading`), since the read needs its files; once deleted, nothing
+that the grade stays, whenever staff choose (Epo 2026-12-02, "keep any
+time", as Blackboard's Clear Attempt and Moodle's Remove submission). A paper
+not read yet refuses it (409 `paper_reading`, "This paper hasn't been read
+yet", telling staff to read it again from Grading if its read failed), since
+the read needs its files; once deleted, nothing
 regrades the read paper (`markPaper`), so no page shifts under its parts. A
 paper submitted with no files (one timed out empty) still goes to the read,
 which refuses it, so its parts say why they wait. The files leave the tab,
