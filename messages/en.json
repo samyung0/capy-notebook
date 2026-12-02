@@ -472,6 +472,7 @@
   "connection_online_body": "Your changes are syncing again.",
   "connection_reconnecting_title": "Reconnecting",
   "connection_reconnecting_body": "Some live updates are reconnecting…",
+  "connection_slow_network": "The network is slow. Reconnecting may take a moment.",
   "action_close": "Close",
   "action_share": "Share",
   "action_clone": "Clone",
