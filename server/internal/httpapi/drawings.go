@@ -81,7 +81,7 @@ type drawingPicture struct {
 
 type drawingUpload struct {
 	Board []byte `json:"board" doc:"The board's saved document, base64" maxLength:"400000"`
-	Image []byte `json:"image,omitempty" doc:"The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; an assignment keeps it with the attempt" maxLength:"420000"`
+	Image []byte `json:"image,omitempty" doc:"The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt" maxLength:"420000"`
 	// Pictures are every picture on the board, each time: the ones stored
 	// before are replaced.
 	Pictures []drawingPicture `json:"pictures,omitempty" maxItems:"10" doc:"The pictures pasted on the board"`
@@ -356,9 +356,8 @@ type keptImage struct {
 // (drawingParts, questions.DrawingParts): an assignment's, kept with the
 // attempt (Epo 2026-12-02), or a practice part's left Not marked; every part a
 // drawing answers is marked on the one image read. A drawing with no image (a
-// practice one marked already, or one its browser sent none for) is absent
-// and its parts stay as they are, as are one's whose image can't be read: the
-// rest still mark.
+// practice one marked already) is absent and its parts stay as they are, as
+// are one's whose image can't be read: the rest still mark.
 func (a *api) keptDrawingImages(ctx context.Context, attemptID string, drawingParts []string) (map[string]keptImage, error) {
 	if len(drawingParts) == 0 {
 		return nil, nil
@@ -432,6 +431,11 @@ func drawingExtension(contentType string) string {
 func (a *api) saveAssignmentDrawing(ctx context.Context, in *assignmentDrawingInput) (*drawingSavedOutput, error) {
 	if err := a.requireAccountMutate(ctx); err != nil {
 		return nil, err
+	}
+	// The browser sends the picture with every Done, kept with the attempt for
+	// marking, regrades and a teacher's agent (Epo 2026-12-02).
+	if len(in.Body.Image) == 0 {
+		return nil, huma.Error422UnprocessableEntity("an assignment drawing is saved with its picture")
 	}
 	imageType, err := checkedDrawing(in.Body)
 	if err != nil {

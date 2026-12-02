@@ -450,10 +450,9 @@ say who may call them.
   purge a day later.
 - *get_assignment with `attempt_id`.* A drawn answer comes with its picture
   whenever one was stored: the browser makes it on Done under every marking
-  and the attempt keeps it like a paper's files (Epo 2026-12-02). Missing: a
-  server render for a drawing stored with no picture (its browser sent none),
-  and a check of how a paper answered by upload reaches the client
-  (`markPaper`).
+  and the attempt keeps it like a paper's files (Epo 2026-12-02); Done
+  refuses an assignment drawing without it. Missing: a check of how a paper
+  answered by upload reaches the client (`markPaper`).
 - *A live graded quiz* (Epo 2026-12-02). Built: until a member submits a
   graded quiz (while their attempt runs, or while it is open and they have
   submitted none), no tool reads it for them: their attempt, its own quiz,

@@ -497,7 +497,7 @@ fits, ids and strings under 256 bytes kept whole, and it is marked `cut`
 - each drawn answer's picture (`AttemptDrawings`' `image_key`, the marking
   image the member's browser renders on Done, kept with the attempt under any
   marking like a paper's files, Epo 2026-12-02), read from the bucket
-  (`Options.Blob`). A drawing stored with no picture (its browser sent none)
+  (`Options.Blob`). A drawing with no stored picture (Done requires one)
   takes no image slot and says `image: false`: drawings are stored as
   BlockSuite Yjs boards and only the browser renders them, so a server render
   needs a new renderer (a headless browser, the board preview bundled into

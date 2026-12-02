@@ -520,8 +520,6 @@ components:
         awarded:
           format: double
           type: number
-        handMarking:
-          type: boolean
         marking:
           type: boolean
         marks:
@@ -542,7 +540,6 @@ components:
         - aiMarked
         - aiAwarded
         - aiWarning
-        - handMarking
         - awarded
         - marks
       type: object
@@ -3212,7 +3209,7 @@ components:
           maxLength: 400000
           type: string
         image:
-          description: The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; an assignment keeps it with the attempt
+          description: The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt
           format: base64
           maxLength: 420000
           type: string

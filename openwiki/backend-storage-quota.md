@@ -347,9 +347,8 @@ objects for the reaper.
   assignment through the cascade, a republish that drops its canvas, Done on an
   emptied board, a leaver's marked drawings), which queues its object for the
   reaper. Mark with AI and Regrade with AI read it from the bucket
-  (`keptDrawingImages`), as `/paper` reads a paper's files again. A drawing
-  stored with no picture (its browser sent none) is left to staff (Mark by hand
-  in Approve, Q695) and keeps its mark on a regrade. A practice check's picture
+  (`keptDrawingImages`), as `/paper` reads a paper's files again. Done refuses
+  an assignment drawing without its picture. A practice check's picture
   is kept only until its part is marked (a shared drawing's, until every part
   it answers is: `doneDrawings`), then dropped (`DropDrawingImages`, which never
   touches an assignment's row).

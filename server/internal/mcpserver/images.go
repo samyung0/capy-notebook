@@ -53,9 +53,8 @@ type pendingImage struct {
 // out.Images. A figure that is not its assignment's ready image is left out
 // (its JSON names it); one that cannot be read, or a drawing's image that
 // cannot, is left out and named in out.Unreadable, the rest of the read
-// going on. A drawing stored with no picture (its browser sent none) has no
-// pending image: no server render of a drawing exists, so its part says image
-// false.
+// going on. A drawing with no stored picture has no pending image: no server
+// render of a drawing exists, so its part says image false.
 func (t *tools) showImages(ctx context.Context, c *call, out *getAssignmentOut, q *attemptQuestion) error {
 	if len(q.images) > 0 && t.blob == nil {
 		return errors.New("mcpserver: no blob store for an attempt's images")

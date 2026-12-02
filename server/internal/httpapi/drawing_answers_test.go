@@ -134,11 +134,17 @@ func TestADrawingReachesTheBucketOnlyForItsOwnRunningAttempt(t *testing.T) {
 }
 
 // TestManualGradingKeepsTheDrawingsPicture (Epo 2026-12-02): marked by hand,
-// Done still stores the board and its picture, kept with the attempt.
+// Done still stores the board and its picture, kept with the attempt; a Done
+// without its picture is refused with nothing written.
 func TestManualGradingKeepsTheDrawingsPicture(t *testing.T) {
 	h, st, _, mem := openGradingAPIWithBlob(t, "full")
 	id := drawingAssignment(t, h, "manual")
 	attempt := startDrawingAttempt(t, h, id, "u_viewer")
+	expectStatus(t, doReq(t, h, http.MethodPut, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer",
+		map[string]any{"board": drawingDone(t)["board"]}), http.StatusUnprocessableEntity, "Done without its picture")
+	if keys := bucketKeys(t, mem, "drawings/"); len(keys) != 0 {
+		t.Fatalf("a Done without its picture wrote %v", keys)
+	}
 	expectStatus(t, doReq(t, h, http.MethodPut, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer", drawingDone(t)), http.StatusOK, "Done")
 	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 2 {
 		t.Fatalf("manual grading wrote %v, want the board and its picture", keys)

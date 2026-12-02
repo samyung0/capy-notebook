@@ -3362,9 +3362,6 @@ type AssignmentAnswerRow struct {
 	AIAwarded float64 `json:"aiAwarded"`
 	// AIWarning is what the row's warning icon shows: "warning", "error" or empty.
 	AIWarning string `json:"aiWarning"`
-	// HandMarking: a waiting drawing has no picture (its browser sent none), so
-	// only staff mark it, whatever Mark with AI runs (Q695).
-	HandMarking bool `json:"handMarking"`
 	// AIError is why the AI left it unmarked: "credits" (the member has none)
 	// or "error" (the grade failed), shown as No credits or Grade Error (mock T3).
 	AIError string `json:"aiError,omitempty" enum:"credits,error,file"`
@@ -3464,26 +3461,6 @@ func (s *Store) GetAssignmentReport(ctx context.Context, userID, id string, now 
 		return out, err
 	}
 	out.PapersToRead = len(papers)
-	if marking == MarkingManual {
-		return out, nil
-	}
-	// Under manual grading everything waits for staff alike; otherwise a drawing
-	// with no picture is marked out by name (Q695).
-	byID := map[string]reportAttempt{}
-	var ids []string
-	for _, attempt := range append(append([]reportAttempt{}, counted...), waiting...) {
-		byID[attempt.id] = attempt
-		ids = append(ids, attempt.id)
-	}
-	kept, err := keptDrawingImageParts(ctx, s.pool, ids)
-	if err != nil {
-		return out, err
-	}
-	for i, row := range out.Answers {
-		if attempt, ok := byID[row.AttemptID]; ok && row.Waiting && !row.AIMarked {
-			out.Answers[i].HandMarking = needsHandMarking(attempt.graded[row.QuestionID], attempt.answers, attempt.id, kept)
-		}
-	}
 	return out, nil
 }
 

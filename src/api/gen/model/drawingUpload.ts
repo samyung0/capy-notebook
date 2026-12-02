@@ -15,7 +15,7 @@ export interface DrawingUpload {
      */
   board: string;
   /**
-     * The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; an assignment keeps it with the attempt
+     * The drawing's picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt
      * @maxLength 420000
      */
   image?: string;

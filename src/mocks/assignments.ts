@@ -1741,7 +1741,6 @@ const aiRow = (q: AssignmentGradedQuestion) => ({
       ? 'warning'
       : '',
   // The mock keeps every drawing's marking image.
-  handMarking: false,
 });
 
 function submissions(assignmentId: string, userId: string) {

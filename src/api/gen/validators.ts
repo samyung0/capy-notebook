@@ -269,7 +269,7 @@ export const saveAssignmentDrawingBodyPicturesMax = 10;
 
 export const SaveAssignmentDrawingBody = zod.object({
   "board": zod.string().max(saveAssignmentDrawingBodyBoardMax).describe('The board\'s saved document, base64'),
-  "image": zod.string().max(saveAssignmentDrawingBodyImageMax).optional().describe('The drawing\'s picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; an assignment keeps it with the attempt'),
+  "image": zod.string().max(saveAssignmentDrawingBodyImageMax).optional().describe('The drawing\'s picture, the marking image (WebP, or JPEG or PNG where the browser makes no WebP), base64; required for an assignment, which keeps it with the attempt'),
   "pictures": zod.array(zod.object({
   "data": zod.string().max(saveAssignmentDrawingBodyPicturesItemDataMax).describe('The picture as the browser compressed it (WebP, JPEG, PNG or GIF), base64'),
   "sourceId": zod.string().min(1).max(saveAssignmentDrawingBodyPicturesItemSourceIdMax).regex(saveAssignmentDrawingBodyPicturesItemSourceIdRegExp)
@@ -1253,7 +1253,6 @@ export const GetAssignmentReportResponse = zod.object({
   "attemptId": zod.string(),
   "attemptNumber": zod.int(),
   "awarded": zod.number(),
-  "handMarking": zod.boolean(),
   "marking": zod.boolean().optional(),
   "marks": zod.number(),
   "questionId": zod.string(),

@@ -642,50 +642,6 @@ func TestRegradeMarksADrawingAgainOnItsPicture(t *testing.T) {
 	}
 }
 
-// TestADrawingWithoutAnImageNeedsHandMarking (Epo 2026-11-07, Q695): a drawing
-// whose browser sent no picture is left out of Mark with AI and the report
-// names it as needing hand marking, while a drawing saved with its picture
-// goes to the AI.
-func TestADrawingWithoutAnImageNeedsHandMarking(t *testing.T) {
-	f := newAssignmentFixture(t, "drawing-hand-marking")
-	ctx := context.Background()
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	created, withImage := drawingRun(t, f, f.other, MarkingAI, now)
-	run, err := f.s.StartAssignment(ctx, f.viewer, created.ID, false, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	board := DrawingObject{Key: "drawings/" + run.ID + "/board.ydoc.gz", Bytes: 1000, Type: "application/gzip"}
-	if _, err := f.s.SaveAssignmentDrawing(ctx, f.viewer, run.ID, "p4", board, nil, nil, now); err != nil {
-		t.Fatal(err)
-	}
-	for _, member := range []struct{ user, attempt string }{{f.viewer, run.ID}, {f.other, withImage.ID}} {
-		if _, err := f.s.SubmitAssignmentAttempt(ctx, member.user, member.attempt, map[string]any{}, now.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, answers, err := f.s.AnswersToMark(ctx, created.ID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(answers) != 1 || answers[0].AttemptID != withImage.ID || answers[0].DrawingPart != answers[0].PartID {
-		t.Fatalf("to mark = %+v, want the drawing with its image alone", answers)
-	}
-	report, err := f.s.GetAssignmentReport(ctx, f.user, created.ID, now.Add(2*time.Minute))
-	if err != nil {
-		t.Fatal(err)
-	}
-	hand := map[string]bool{}
-	for _, row := range report.Answers {
-		if row.QuestionID == "q4" {
-			hand[row.AttemptID] = row.HandMarking
-		}
-	}
-	if !hand[run.ID] || hand[withImage.ID] {
-		t.Fatalf("hand marking by attempt = %v", hand)
-	}
-}
-
 // TestDeletingADrawingChecksMembershipAndTime: Done on an emptied board forgets
 // a drawing only for a member still in the class, in an attempt still running.
 func TestDeletingADrawingChecksMembershipAndTime(t *testing.T) {

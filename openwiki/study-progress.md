@@ -2038,8 +2038,8 @@ grades the answer again on the assignment's latest copy of the question
 it). Closed parts are scored again at once. Each answered written, drawn or
 paper part goes back to waiting with its marks, AI marks and reason cleared;
 the staff comment stays. A drawing is marked again on the picture kept with
-the attempt (Epo 2026-12-02); one stored with no picture (its browser sent
-none) has nothing to read and keeps its mark. The gateway holds those parts
+the attempt (Epo 2026-12-02); one with no picture has nothing to read and
+keeps its mark. The gateway holds those parts
 and marks only them in the background on the caller's credits, a paper's on
 its pages through `/paper`. Under Approve the AI's mark then waits for
 approval; under AI it is the mark. It is refused with 409 when nothing is
