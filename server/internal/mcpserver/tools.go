@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -512,8 +513,9 @@ func (t *tools) serve(ctx context.Context, userID, method, path string, query ur
 }
 
 // routeErr is a refused route as the tool reports it: 404 and 403 read "not
-// found or not allowed" (§5), others their status and the route's own
-// message. A 5xx keeps the Sentry event the app captured for it.
+// found or not allowed" (§5), except a 403 whose code says why
+// (refusalGuidance); others their status and the route's own message. A 5xx
+// keeps the Sentry event the app captured for it.
 type routeErr struct {
 	status  int
 	retry   time.Duration
@@ -524,21 +526,52 @@ type routeErr struct {
 func (e *routeErr) Error() string         { return e.message }
 func (e *routeErr) SentryEventID() string { return e.eventID }
 
+// refusalGuidance are the 403 codes the app's routes answer that say why a
+// call was refused, as the chat passes them (the chat's no-permission and
+// workspace-limit codes, the plan's storage, file and credit limits, the
+// account's states): their code and message reach the agent with what to do
+// next. retrieval/mcp.py's REFUSAL_GUIDANCE holds the same for the pipeline
+// writes. Any other 403, and every 404, reads "not found or not allowed".
+var refusalGuidance = map[string]string{
+	"permission_denied":        "The user can view this but not edit it. Do not retry; tell the user.",
+	"workspace_limit_exceeded": "The user already has as many workspaces as their plan allows, so none was made. Tell the user.",
+	"storage_quota_exceeded":   "The user's storage is full. Tell the user: they can free space or upgrade.",
+	"files_limit_exceeded":     "The workspace holds as many files as its plan allows. Tell the user.",
+	"llm_credits_exhausted":    "The user's AI credits are used up. Tell the user: they can add credits in Capy or wait for the next period.",
+	"account_over_quota":       "The user's account is over its storage plan, so it is read-only until they free space or upgrade. Tell the user.",
+	"account_suspended":        "The user's account cannot make changes. Tell the user.",
+	"account_deleted":          "The user's account cannot make changes. Tell the user.",
+	"account_deletion_pending": "The user's account cannot make changes. Tell the user.",
+	"account_locked":           "The user's account cannot make changes. Tell the user.",
+}
+
 func newRouteErr(rec *recorder) *routeErr {
 	e := &routeErr{status: rec.status, eventID: rec.header.Get(obs.ErrorEventHeader)}
 	if seconds, err := strconv.Atoi(rec.header.Get("Retry-After")); err == nil {
 		e.retry = time.Duration(seconds) * time.Second
 	}
-	if rec.status == http.StatusNotFound || rec.status == http.StatusForbidden {
-		e.message = "not found or not allowed"
-		return e
-	}
+	// A raw handler answers {code, message}; a huma route {detail, errors:
+	// [{message: code}]}.
 	var body struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 		Detail  string `json:"detail"`
+		Errors  []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
 	_ = json.Unmarshal(rec.body.Bytes(), &body)
+	if body.Code == "" && len(body.Errors) > 0 {
+		body.Code = body.Errors[0].Message
+	}
+	if guidance, ok := refusalGuidance[body.Code]; ok && rec.status == http.StatusForbidden {
+		e.message = body.Code + ": " + cmp.Or(body.Message, body.Detail) + "\n" + guidance
+		return e
+	}
+	if rec.status == http.StatusNotFound || rec.status == http.StatusForbidden {
+		e.message = "not found or not allowed"
+		return e
+	}
 	parts := []string{fmt.Sprintf("status %d", rec.status)}
 	for _, part := range []string{body.Code, body.Message, body.Detail} {
 		if part != "" {

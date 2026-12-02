@@ -294,7 +294,7 @@ reads to the workspaces the user edits and, for a search, the session
 (`accounting.bind`, no embedding pin). It answers `{result, images, reads}`:
 Go adds each read to the activity and each image after the JSON text. Its
 404 reads "not found or not allowed", its 403 and 422 messages are
-refusals, `provider_busy` is `rate_limited` with its wait, and anything
+refusals (a 403 with its code first), `provider_busy` is `rate_limited` with its wait, and anything
 else fails. A write the service runs adds `wrote: {operation, workspaceId,
 itemKind, itemId}` to that answer, which the call's activity row names
 (Activity, below); its internal writes name the MCP actor (Actor binding,
@@ -332,9 +332,25 @@ budget is refused naming the argument that asks for less (`limit`,
 once the write ran: a pipeline write's longest lists are cut until it fits,
 each marked `<list>_cut: true` (`block_ids_cut`, `questions_cut`,
 `cards_cut`; `trimWrite`), and a Go write's result is small. A refusal (bad arguments, or a
-route's 4xx, where 404 and 403 read "not found or not allowed") and a
-failure are `isError` results with text only, since the SDK sets no
-structured content on them. A failure (a route's 5xx, a database error, the
+route's 4xx, where 404 and 403 read "not found or not allowed" unless the
+403 says why, below) and a failure are `isError` results with text only,
+since the SDK sets no structured content on them.
+
+**Refusal reasons** (as the chat's `_gateway_refused` passes them): a 403
+whose code is in `refusalGuidance` (`tools.go`) reads `<code>: <the route's
+message>` and a line of what to do next, from a raw handler's `code` or a
+huma route's `errors[0].message`. The codes are the chat's
+`permission_denied` and `workspace_limit_exceeded`, the plan's
+`storage_quota_exceeded`, `files_limit_exceeded` and
+`llm_credits_exhausted`, and the account's states (`account_over_quota`,
+`account_suspended`, `account_deleted`, `account_deletion_pending`,
+`account_locked`). Any other 403 (a role check, which the app's routes
+mostly answer 404 anyway) and every 404, `moved_out` included, read "not
+found or not allowed". The pipeline writes pass the same codes
+(`REFUSAL_GUIDANCE`, `retrieval/mcp.py`), and the `/ul` PUT's
+`upload_refused` too.
+
+A failure (a route's 5xx, a database error, the
 retrieval service unreachable) reads only
 `<tool> failed; Capy's logs hold the detail (trace <id>)`: its detail, which
 can name an internal host or a SQL state, stays in the log line and Sentry.
@@ -598,10 +614,12 @@ Undo (D14): an undo payload a receipt carries is dropped.
   call with the target as it reads now (`Block b1 (p) now reads: …`, or the
   note's blocks for an id that is gone).
 - **Refusals and failures.** A route's 404 and 403 read "not found or not
-  allowed", except the connection's and account's own 403s
-  (`connection_revoked`, `connection_lapsed`, account locks), which pass with
-  their message; other 4xx are refusals with the route's message (status 422
-  to the gateway). A transient answer (timeout, 429, 5xx) retries the same
+  allowed", except the connection's 403s (`connection_revoked`,
+  `connection_lapsed`) and those that say why (`REFUSAL_GUIDANCE`, the
+  gateway's `refusalGuidance` codes: a viewer's `permission_denied`, the
+  limits, the account's states), which pass with their message and a line of
+  what to do next, and reach the agent as `<code>: <message>`; other 4xx are
+  refusals with the route's message (status 422 to the gateway). A transient answer (timeout, 429, 5xx) retries the same
   call up to three times; when no try answers, `/tools/call` answers 502
   `write_unknown` with `wrote` (the route it aimed at, the workspace and the
   item, an edit's from its access row, a create's from its destination), and
@@ -672,8 +690,8 @@ stays usable), and runs the app's upload route with a multipart body whose
 metadata part is the claim and whose file part streams the PUT's body; the
 route's read deadlines apply to the PUT's own connection (`recorder.Unwrap`).
 The route's refusals pass through (`upload_refused` with its status: 404 and
-403 read not found or not allowed, so losing the right to upload there
-refuses the PUT). It answers 201 `{type, id, name, status}` (`file` or
+403 read not found or not allowed unless the 403 says why, as a tool's
+refusal does, so losing the right to upload there refuses the PUT). It answers 201 `{type, id, name, status}` (`file` or
 `asset`). A link is spent once the upload route has read any of the file
 part's bytes, counted on the route's side of the pipe; a PUT refused before
 that (the metadata part, a refused ticket, the turn wait) leaves it usable.

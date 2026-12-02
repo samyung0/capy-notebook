@@ -166,6 +166,9 @@ func TestPipelineRefusals(t *testing.T) {
 			"The cursor is past the note's end."},
 		{&pipeline.Error{Status: http.StatusServiceUnavailable, Body: []byte(`{"code":"provider_busy","message":"busy","retryAfterSeconds":7}`)},
 			`{"code":"rate_limited","retry_after_seconds":7}`},
+		// A write refused for a reason the service passed on: its code too.
+		{&pipeline.Error{Status: http.StatusForbidden, Body: []byte(`{"code":"permission_denied","message":"You do not have permission"}`)},
+			"permission_denied: You do not have permission"},
 	} {
 		pipe.err = tc.err
 		res := callTool(t, session, "fetch", fetch)

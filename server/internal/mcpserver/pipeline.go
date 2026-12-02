@@ -242,6 +242,9 @@ func pipelineErr(err error) error {
 			message: body.Message}
 	case pe.Status == http.StatusNotFound:
 		return refusal("not found or not allowed")
+	case pe.Status == http.StatusForbidden && body.Code != "" && body.Message != "":
+		// A write's refusal that says why, as a route's reads (refusalGuidance).
+		return refusal(body.Code + ": " + body.Message)
 	case (pe.Status == http.StatusForbidden || pe.Status == http.StatusUnprocessableEntity) && body.Message != "":
 		return refusal(body.Message)
 	}

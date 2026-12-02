@@ -308,12 +308,36 @@ def test_write_refusals_say_what_the_agent_can_change(http, monkeypatch):
     gateway = Gateway([], {})
     args = {"workspace_id": "ws_2", "title": "Cells", "markdown": "x"}
     for answer, want in (
-        # A workspace the user only views: as the app's routes answer it.
+        # A workspace the user only views: the route's reason, with what to
+        # do next, as the chat passes it.
         (
             (
                 403,
                 {"code": "permission_denied", "message": "You do not have permission"},
             ),
+            (
+                403,
+                {
+                    "code": "permission_denied",
+                    "message": "You do not have permission\nThe user can view this but "
+                    "not edit it. Do not retry; tell the user.",
+                },
+            ),
+        ),
+        # A 403 that says nothing the agent can act on, and every 404, stay
+        # not found or not allowed.
+        (
+            (
+                403,
+                {"code": "forbidden", "message": "workspace editor access is required"},
+            ),
+            (
+                404,
+                {"code": "unavailable_target", "message": "not found or not allowed"},
+            ),
+        ),
+        (
+            (404, {"code": "moved_out", "message": "this file was moved"}),
             (
                 404,
                 {"code": "unavailable_target", "message": "not found or not allowed"},

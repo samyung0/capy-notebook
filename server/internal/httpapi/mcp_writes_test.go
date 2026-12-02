@@ -570,8 +570,8 @@ func TestMCPActivityLists(t *testing.T) {
 }
 
 // save_workspace runs the app's workspace cap (10 owned and joined
-// together on Free): past it the tool is refused and nothing is made. The
-// route's 403 reads "not found or not allowed", as every 403 does (§5).
+// together on Free): past it the tool is refused, saying why as the chat
+// does, and nothing is made.
 func TestMCPSaveWorkspaceCap(t *testing.T) {
 	f := newMCPFixture(t, nil)
 	ctx := context.Background()
@@ -590,7 +590,8 @@ func TestMCPSaveWorkspaceCap(t *testing.T) {
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM workspace_members WHERE user_id=$1`, f.editor).Scan(&made); err != nil {
 		t.Fatal(err)
 	}
-	if !isErr || made != limits.OwnedWorkspaces {
+	if !isErr || made != limits.OwnedWorkspaces || !strings.HasPrefix(text, "workspace_limit_exceeded: ") ||
+		!strings.Contains(text, "as many workspaces as their plan allows") {
 		t.Fatalf("past the cap = %q (error %v), %d workspaces", text, isErr, made)
 	}
 }

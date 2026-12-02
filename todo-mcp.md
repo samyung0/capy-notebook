@@ -598,6 +598,12 @@ operator.
   with its user anyway.
 - **Results.** Lists and searches return `structuredContent` plus the same JSON
   as text (the spec asks for both); content reads return markdown.
+- **Refusal reasons.** Built: a route's 403 whose code says why (a viewer's
+  `permission_denied`, the workspace, storage, file and credit limits, the
+  account's states, as the chat's `_gateway_refused` passes them) reaches the
+  agent as `<code>: <message>` with a line of what to do, in the Go tools,
+  the `/ul` PUT and the pipeline writes; any other 403 and every 404 still
+  read "not found or not allowed" (openwiki/mcp.md Tools, Pipeline writes).
 - **Writes stay recoverable.** Trash, not delete; edits go through the room so
   live editors see them land.
 - **Origin check** on `/mcp`: an invalid `Origin` gets 403.

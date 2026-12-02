@@ -723,19 +723,25 @@ async def _office_picture(c: Call, item: dict[str, Any]) -> str:
 
 # How long one try of a write waits, as the chat's do.
 WRITE_TIMEOUT = 10
-# Go's refusals that say why the connection or account may not act: passed on
-# as they read. Any other 403 reads as not found or not allowed.
-ACTOR_REFUSALS = frozenset(
-    {
-        "connection_revoked",
-        "connection_lapsed",
-        "account_suspended",
-        "account_deleted",
-        "account_deletion_pending",
-        "account_locked",
-        "account_over_quota",
-    }
-)
+# Go's 403s that say why a write was refused, as the chat passes them: the
+# connection's, the chat's no-permission and workspace-limit codes, the plan's
+# limits and the account's states. Each passes on as it reads, with what the
+# agent should do next (the gateway's refusalGuidance holds the same for its
+# own tools). Any other 403, and every 404, reads as not found or not allowed.
+REFUSAL_GUIDANCE = {
+    "connection_revoked": "",
+    "connection_lapsed": "",
+    "permission_denied": "The user can view this but not edit it. Do not retry; tell the user.",
+    "workspace_limit_exceeded": "The user already has as many workspaces as their plan allows, so none was made. Tell the user.",
+    "storage_quota_exceeded": "The user's storage is full. Tell the user: they can free space or upgrade.",
+    "files_limit_exceeded": "The workspace holds as many files as its plan allows. Tell the user.",
+    "llm_credits_exhausted": "The user's AI credits are used up. Tell the user: they can add credits in Capy or wait for the next period.",
+    "account_over_quota": "The user's account is over its storage plan, so it is read-only until they free space or upgrade. Tell the user.",
+    "account_suspended": "The user's account cannot make changes. Tell the user.",
+    "account_deleted": "The user's account cannot make changes. Tell the user.",
+    "account_deletion_pending": "The user's account cannot make changes. Tell the user.",
+    "account_locked": "The user's account cannot make changes. Tell the user.",
+}
 
 
 def _actor(c: Call) -> dict[str, Any]:
@@ -806,8 +812,8 @@ async def _write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 def _write_refused(resp: requests.Response) -> Refused:
     """A write route's refusal: 404 and 403 read as not found or not
-    allowed, except the connection's and account's own refusals; a stale edit
-    says what its target holds now."""
+    allowed, except a 403 that says why (REFUSAL_GUIDANCE); a stale edit says
+    what its target holds now."""
     try:
         body = resp.json()
     except ValueError:
@@ -815,8 +821,11 @@ def _write_refused(resp: requests.Response) -> Refused:
     body = body if isinstance(body, dict) else {}
     code = str(body.get("code") or "")
     message = str(body.get("message") or "") or f"status {resp.status_code}"
-    if resp.status_code == 403 and code in ACTOR_REFUSALS:
-        return Refused(message, status=403, code=code)
+    if resp.status_code == 403 and code in REFUSAL_GUIDANCE:
+        guidance = REFUSAL_GUIDANCE[code]
+        return Refused(
+            f"{message}\n{guidance}" if guidance else message, status=403, code=code
+        )
     if resp.status_code in (403, 404):
         return not_found()
     now = _now(body.get("details"))
