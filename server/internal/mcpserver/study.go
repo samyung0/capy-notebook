@@ -101,6 +101,12 @@ func (t *tools) getStudy(ctx context.Context, c *call, in getStudyIn) (map[strin
 		if err := t.get(ctx, c, ws+"/members/"+url.PathEscape(in.MemberID), nil, &body); err != nil {
 			return nil, err
 		}
+		rows, _ := body["assignments"].([]any)
+		for _, row := range rows {
+			if a, ok := row.(map[string]any); ok {
+				appKind(a)
+			}
+		}
 		view, lists = "member", []string{"assignments", "topics", "missed", "activity"}
 	case questions:
 		if err := t.get(ctx, c, ws+"/questions", in.studyList(), &body); err != nil {

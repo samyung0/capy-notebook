@@ -28,6 +28,42 @@ func assignmentItem(id string) store.MCPItem {
 	return store.MCPItem{Kind: store.MCPItemAssignment, ID: id}
 }
 
+// kindNames are the app's words for an assignment's kind (Epo 2026-12-02,
+// "shouldnt the naming conform with graded/ungraded assignments and graded
+// quizzes?"): MCP takes and returns assignment and graded_quiz, and the app's
+// routes keep unmarked and marked.
+var kindNames = map[string]string{"unmarked": "assignment", "marked": "graded_quiz"}
+
+// apiKind is the routes' kind for an MCP kind name, and whether it is one.
+func apiKind(name string) (string, bool) {
+	for kind, n := range kindNames {
+		if n == name {
+			return kind, true
+		}
+	}
+	return "", false
+}
+
+// appKind gives an assignment row or object the app's name for its kind.
+func appKind(a map[string]any) map[string]any {
+	if kind, _ := a["kind"].(string); kindNames[kind] != "" {
+		a["kind"] = kindNames[kind]
+	}
+	return a
+}
+
+// appWording puts the routes' refusals that say marked or unmarked in the
+// app's words, as MCP passes them on (newRouteErr).
+var appWording = strings.NewReplacer(
+	"a marked assignment takes a quiz, not files", "a graded quiz takes a quiz, not files",
+	"an unmarked assignment has no quiz or time limit", "an assignment has no quiz or time limit",
+	"only a marked assignment is upload-only", "only a graded quiz is answered by upload only",
+	"only a published marked assignment can be republished", "only a published graded quiz can be republished",
+	"an upload-only assignment takes uploads", "a graded quiz answered by upload only takes uploads",
+	"an assignment taking uploads only has one attempt", "a graded quiz answered by upload only has one attempt",
+	"this assignment is not graded", "this is not a published graded assignment (one with points)",
+)
+
 // liveQuiz is what a read of a graded quiz live for the user answers (Epo
 // 2026-12-02): before they submit it, no tool returns its questions, figures,
 // papers or their own answers so far.
@@ -120,7 +156,8 @@ func memberView(row map[string]any, released bool) map[string]any {
 }
 
 // memberViews puts rows through memberView in place, reading which of the
-// members' rows have released their work.
+// members' rows have released their work, and gives every row the app's name
+// for its kind (appKind).
 func (t *tools) memberViews(ctx context.Context, rows []map[string]any) error {
 	var ids []string
 	for _, row := range rows {
@@ -134,7 +171,7 @@ func (t *tools) memberViews(ctx context.Context, rows []map[string]any) error {
 	}
 	for i, row := range rows {
 		id, _ := row["id"].(string)
-		rows[i] = memberView(row, released[id])
+		rows[i] = appKind(memberView(row, released[id]))
 	}
 	return nil
 }
@@ -248,6 +285,13 @@ type todoClass struct {
 func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignmentsIn) (listAssignmentsOut, error) {
 	out := listAssignmentsOut{Assignments: []map[string]any{}}
 	room := resultBudget - 512
+	kind := ""
+	if in.Kind != "" {
+		var ok bool
+		if kind, ok = apiKind(in.Kind); !ok {
+			return out, refusal("kind is assignment or graded_quiz")
+		}
+	}
 	if in.WorkspaceID != "" {
 		offset, err := offsetOf(in.Cursor)
 		if err != nil {
@@ -259,7 +303,7 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 				query.Set(name, "true")
 			}
 		}
-		for name, value := range map[string]string{"topic": in.TopicID, "kind": in.Kind, "sort": in.Sort,
+		for name, value := range map[string]string{"topic": in.TopicID, "kind": kind, "sort": in.Sort,
 			"dir": in.Order, "cursor": in.Cursor} {
 			if value != "" {
 				query.Set(name, value)
@@ -301,8 +345,8 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 		if in.Order != "" {
 			query.Set("dir", in.Order)
 		}
-		if kind := map[string]string{"marked": "quiz", "unmarked": "task"}[in.Kind]; kind != "" {
-			query.Set("type", kind)
+		if done := map[string]string{"marked": "quiz", "unmarked": "task"}[kind]; done != "" {
+			query.Set("type", done)
 		}
 		var done struct {
 			Workspaces []todoClass `json:"workspaces"`
@@ -441,7 +485,7 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 		}
 		return t.memberAssignment(ctx, c, assignment)
 	}
-	out.Assignment = withoutLinks(assignment)
+	out.Assignment = appKind(withoutLinks(assignment))
 	var report map[string]any
 	if err := t.get(ctx, c, pathOf("assignments", in.AssignmentID, "report"), nil, &report); err != nil {
 		return out, err
@@ -462,7 +506,7 @@ func (t *tools) memberAssignment(ctx context.Context, c *call, assignment map[st
 	}
 	view := rows[0]
 	own, _ := view["mine"].(map[string]any)
-	if uploads, _ := assignment["allowUploads"].(bool); own != nil && uploads && assignment["kind"] == "marked" {
+	if uploads, _ := assignment["allowUploads"].(bool); own != nil && uploads && view["kind"] == "graded_quiz" {
 		id, _ := assignment["id"].(string)
 		files, err := t.store.MCPPaperFiles(ctx, c.userID, id)
 		if err != nil {
@@ -768,7 +812,7 @@ func (t *tools) saveAssignment(ctx context.Context, c *call, in saveAssignmentIn
 	} else if in.PaperFileID == "" {
 		return out, refusal("give something to change")
 	}
-	out.Assignment = withoutLinks(current)
+	out.Assignment = appKind(withoutLinks(current))
 	return out, nil
 }
 
@@ -777,20 +821,23 @@ func (t *tools) saveAssignment(ctx context.Context, c *call, in saveAssignmentIn
 // setting, so the call names them (no defaults are assumed).
 func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignmentIn) (saveAssignmentOut, error) {
 	var out saveAssignmentOut
+	kind, known := apiKind(in.Kind)
 	switch {
+	case in.Kind != "" && !known:
+		return out, refusal("kind is assignment or graded_quiz")
 	case in.Kind == "" || in.Title == "" || in.Attempts == nil || in.Marking == "" || in.ShowAnswers == "" ||
 		in.ShowGrades == "" || (in.AssignAll == nil && in.Assignees == nil):
 		return out, refusal("creating needs kind, title, attempts, marking, show_answers, show_grades and assign_all or assignees")
-	case in.Kind == "unmarked" && (in.QuizID != "" || in.PaperFileID != ""):
-		return out, refusal("an unmarked assignment takes files, not quiz_id or paper_file_id")
-	case in.Kind == "unmarked" && in.WorkspaceID == "":
-		return out, refusal("an unmarked assignment needs workspace_id")
-	case in.Kind == "marked" && (in.QuizID == "") == (in.PaperFileID == ""):
+	case kind == "unmarked" && (in.QuizID != "" || in.PaperFileID != ""):
+		return out, refusal("an assignment takes files, not quiz_id or paper_file_id")
+	case kind == "unmarked" && in.WorkspaceID == "":
+		return out, refusal("an assignment needs workspace_id")
+	case kind == "marked" && (in.QuizID == "") == (in.PaperFileID == ""):
 		return out, refusal("a graded quiz needs quiz_id or paper_file_id")
-	case in.Kind == "marked" && in.WorkspaceID != "":
+	case kind == "marked" && in.WorkspaceID != "":
 		return out, refusal("a graded quiz is made in its quiz's or file's class: omit workspace_id")
 	}
-	form := map[string]any{"kind": in.Kind, "assignees": []string{}, "files": []any{}, "assignAll": false,
+	form := map[string]any{"kind": kind, "assignees": []string{}, "files": []any{}, "assignAll": false,
 		"noLate": false, "latePenaltyPct": 0, "draft": false, "shuffle": false}
 	if _, err := in.apply(form); err != nil {
 		return out, err
@@ -813,7 +860,7 @@ func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignment
 	id, _ := made["id"].(string)
 	ws, _ := made["workspaceId"].(string)
 	c.wrote("create_assignment", ws, assignmentItem(id))
-	return saveAssignmentOut{Assignment: withoutLinks(made), Created: true}, nil
+	return saveAssignmentOut{Assignment: appKind(withoutLinks(made)), Created: true}, nil
 }
 
 // formOf is the settings form of an assignment as staff read it, as the
@@ -936,8 +983,8 @@ type setAssignmentStateOut struct {
 	Assignment   map[string]any `json:"assignment,omitempty" jsonschema:"The assignment after the change, for a staff change"`
 }
 
-// assignmentStates are each state's route and the operation its activity
-// row names.
+// assignmentStates are each staff state's route and the operation its
+// activity row names; done and not_done are the To do tick (todoTick).
 var assignmentStates = map[string]struct {
 	method, path string
 	body         map[string]any
@@ -948,14 +995,16 @@ var assignmentStates = map[string]struct {
 	"close":          {http.MethodPut, "closed", map[string]any{"closed": true}, "close_assignment"},
 	"reopen":         {http.MethodPut, "closed", map[string]any{"closed": false}, "reopen_assignment"},
 	"release_grades": {http.MethodPost, "release-grades", nil, "release_grades"},
-	"done":           {http.MethodPut, "done", map[string]any{"done": true}, "set_done"},
-	"not_done":       {http.MethodPut, "done", map[string]any{"done": false}, "set_not_done"},
 }
 
 // setAssignmentState runs the state's route (§5 row 25): POST …/publish,
-// …/republish or …/release-grades, PUT …/closed, or a member's PUT …/done.
+// …/republish or …/release-grades, or PUT …/closed; done and not_done are
+// the To do tick (todoTick).
 func (t *tools) setAssignmentState(ctx context.Context, c *call, in setAssignmentStateIn) (setAssignmentStateOut, error) {
 	out := setAssignmentStateOut{AssignmentID: in.AssignmentID, State: in.State}
+	if in.State == "done" || in.State == "not_done" {
+		return out, t.todoTick(ctx, c, in.AssignmentID, in.State == "done")
+	}
 	state, ok := assignmentStates[in.State]
 	if !ok {
 		return out, refusal("state is publish, republish, close, reopen, release_grades, done or not_done")
@@ -970,9 +1019,38 @@ func (t *tools) setAssignmentState(ctx context.Context, c *call, in setAssignmen
 	}
 	t.wroteItem(ctx, c, state.operation, assignmentItem(in.AssignmentID))
 	if assignment != nil {
-		out.Assignment = withoutLinks(assignment)
+		out.Assignment = appKind(withoutLinks(assignment))
 	}
 	return out, nil
+}
+
+// todoTick checks an assignment off the user's To do, or back on, as the
+// app's To do tick does (useTodoTick, Epo 2026-12-02: "do exactly what todo
+// tick does"): a plain assignment, which takes no uploads, is ticked done
+// (PUT …/done); anything else, an assignment taking files or a graded quiz,
+// is checked off (PUT …/todo-check), which submits and hands in nothing.
+// Staff's tick of the answers waiting on them is not offered.
+func (t *tools) todoTick(ctx context.Context, c *call, id string, checked bool) error {
+	var a struct {
+		Kind         string `json:"kind"`
+		AllowUploads bool   `json:"allowUploads"`
+	}
+	if err := t.get(ctx, c, pathOf("assignments", id), nil, &a); err != nil {
+		return err
+	}
+	path, body := "todo-check", map[string]any{"approvals": false, "checked": checked}
+	if a.Kind == "unmarked" && !a.AllowUploads {
+		path, body = "done", map[string]any{"done": checked}
+	}
+	if err := t.send(ctx, c, http.MethodPut, pathOf("assignments", id, path), nil, body, nil); err != nil {
+		return err
+	}
+	operation := "set_done"
+	if !checked {
+		operation = "set_not_done"
+	}
+	t.wroteItem(ctx, c, operation, assignmentItem(id))
+	return nil
 }
 
 type setMarksIn struct {

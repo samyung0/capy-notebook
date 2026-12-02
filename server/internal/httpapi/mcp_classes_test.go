@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -137,7 +138,12 @@ type mcpAssignment struct {
 		} `json:"manage"`
 		Mine *struct {
 			Done             bool    `json:"done"`
+			CheckedOff       bool    `json:"checkedOff"`
+			AttemptsUsed     int     `json:"attemptsUsed"`
+			RunningAttemptID *string `json:"runningAttemptId"`
 			CountedAttemptID *string `json:"countedAttemptId"`
+			PaperHandedIn    bool    `json:"paperHandedIn"`
+			HandIn           []any   `json:"handIn"`
 		} `json:"mine"`
 	} `json:"assignment"`
 	Created bool `json:"created"`
@@ -153,17 +159,17 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 	teacher := f.writeSession(t, f.user)
 
 	// save_assignment names every setting at create: no defaults are taken.
-	if text := mcpRefusal(t, f, f.user, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID,
+	if text := mcpRefusal(t, f, f.user, "save_assignment", map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID,
 		"title": "Osmosis"}); !strings.Contains(text, "creating needs") {
 		t.Fatalf("a create without its settings = %s", text)
 	}
 	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	var made mcpAssignment
-	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "Osmosis",
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID, "title": "Osmosis",
 		"due_at": due, "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "submitted",
 		"show_grades": "manual", "draft": true}, &made)
 	quiz := made.Assignment
-	if !made.Created || quiz.Kind != "marked" || !quiz.Draft || quiz.WorkspaceID != f.class.ID || quiz.Manage == nil ||
+	if !made.Created || quiz.Kind != "graded_quiz" || !quiz.Draft || quiz.WorkspaceID != f.class.ID || quiz.Manage == nil ||
 		quiz.Manage.QuizID == "" || quiz.Manage.QuizID == f.quiz.ID {
 		t.Fatalf("graded quiz made = %+v", made)
 	}
@@ -184,12 +190,12 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 		made.Assignment.Manage.Marking != "manual" {
 		t.Fatalf("renamed = %+v", made)
 	}
-	// An unmarked assignment in the class, for its members to tick.
+	// An assignment in the class, for its members to tick.
 	var task mcpAssignment
-	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "assignment", "workspace_id": f.class.ID,
 		"title": "Read chapter 4", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
 		"show_answers": "closed", "show_grades": "automatic"}, &task)
-	if task.Assignment.Kind != "unmarked" || task.Assignment.Draft || task.Assignment.DueAt == nil {
+	if task.Assignment.Kind != "assignment" || task.Assignment.Draft || task.Assignment.DueAt == nil {
 		t.Fatalf("task made = %+v", task)
 	}
 	// Review finding 2: null clears the due date, and the result says so.
@@ -200,7 +206,7 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 	}
 	// One graded on points, which staff grade per member.
 	var graded mcpAssignment
-	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "assignment", "workspace_id": f.class.ID,
 		"title": "Lab report", "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "closed",
 		"show_grades": "automatic", "allow_uploads": true, "points": 10}, &graded)
 
@@ -337,7 +343,7 @@ func TestMCPClassToolsThroughTheGateway(t *testing.T) {
 		t.Fatalf("graded = %+v", grade)
 	}
 
-	// A member ticks their own unmarked assignment.
+	// A member ticks their own plain assignment: its tick is its done.
 	callMCPTool(t, f.writeSession(t, f.viewer), "set_assignment_state", map[string]any{"assignment_id": task.Assignment.ID,
 		"state": "done"}, nil)
 	var mine mcpAssignment
@@ -392,7 +398,7 @@ func TestMCPClassToolsAuthorizationMatrix(t *testing.T) {
 	f := newMCPClass(t)
 	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	var made mcpAssignment
-	callMCPTool(t, f.writeSession(t, f.editor), "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID,
+	callMCPTool(t, f.writeSession(t, f.editor), "save_assignment", map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID,
 		"title": "Osmosis", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
 		"show_answers": "submitted", "show_grades": "automatic"}, &made)
 	quiz := made.Assignment.ID
@@ -403,9 +409,9 @@ func TestMCPClassToolsAuthorizationMatrix(t *testing.T) {
 		args map[string]any
 	}{
 		{"save_assignment", map[string]any{"assignment_id": quiz, "title": "Mine now"}},
-		{"save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID, "title": "x", "attempts": 1,
+		{"save_assignment", map[string]any{"kind": "assignment", "workspace_id": f.class.ID, "title": "x", "attempts": 1,
 			"assign_all": true, "marking": "manual", "show_answers": "closed", "show_grades": "automatic"}},
-		{"save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "x", "due_at": due, "attempts": 1,
+		{"save_assignment", map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID, "title": "x", "due_at": due, "attempts": 1,
 			"assign_all": true, "marking": "manual", "show_answers": "closed", "show_grades": "automatic"}},
 		{"set_assignment_state", map[string]any{"assignment_id": quiz, "state": "publish"}},
 		{"set_assignment_state", map[string]any{"assignment_id": quiz, "state": "republish"}},
@@ -441,13 +447,13 @@ func TestMCPClassToolsAuthorizationMatrix(t *testing.T) {
 		t.Fatalf("a stranger lists the class = %s", text)
 	}
 	// A personal workspace has no assignments.
-	if text := mcpRefusal(t, f, f.user, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.ws.ID, "title": "x",
+	if text := mcpRefusal(t, f, f.user, "save_assignment", map[string]any{"kind": "assignment", "workspace_id": f.ws.ID, "title": "x",
 		"attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "closed", "show_grades": "automatic"}); text != "not found or not allowed" {
 		t.Fatalf("an assignment in a personal workspace = %s", text)
 	}
-	// A member ticks only an unmarked assignment of theirs.
-	if text := mcpRefusal(t, f, f.member, "set_assignment_state", map[string]any{"assignment_id": quiz, "state": "done"}); text == "" {
-		t.Fatal("a member ticked a graded quiz")
+	// A stranger ticks nothing of the class.
+	if text := mcpRefusal(t, f, f.stranger, "set_assignment_state", map[string]any{"assignment_id": quiz, "state": "done"}); text != "not found or not allowed" {
+		t.Fatalf("a stranger ticks = %s", text)
 	}
 	// The editor marks as the owner does.
 	callMCPTool(t, f.writeSession(t, f.editor), "set_marks", map[string]any{"attempt_id": attempt, "question_id": openQ,
@@ -457,6 +463,64 @@ func TestMCPClassToolsAuthorizationMatrix(t *testing.T) {
 		if row.Kind == "write" && row.UserID != f.editor {
 			t.Fatalf("a refused write left a row: %+v", row)
 		}
+	}
+}
+
+// set_assignment_state's done and not_done are the app's To do tick (Epo
+// 2026-12-02, "do exactly what todo tick does"): a plain assignment's tick
+// is its done; an assignment taking files and a graded quiz are only checked
+// off To do, nothing handed in or submitted, and show on its Done tab.
+func TestMCPTodoTickIsTheAppsTick(t *testing.T) {
+	f := newMCPClass(t)
+	teacher := f.writeSession(t, f.user)
+	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	create := func(args map[string]any) string {
+		t.Helper()
+		maps.Copy(args, map[string]any{"due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
+			"show_answers": "closed", "show_grades": "automatic"})
+		var made mcpAssignment
+		callMCPTool(t, teacher, "save_assignment", args, &made)
+		return made.Assignment.ID
+	}
+	plain := create(map[string]any{"kind": "assignment", "workspace_id": f.class.ID, "title": "Read chapter 4"})
+	files := create(map[string]any{"kind": "assignment", "workspace_id": f.class.ID, "title": "Lab report",
+		"allow_uploads": true})
+	quiz := create(map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID, "title": "Osmosis"})
+	member := f.writeSession(t, f.viewer)
+	tick := func(id, state string) mcpAssignment {
+		t.Helper()
+		callMCPTool(t, member, "set_assignment_state", map[string]any{"assignment_id": id, "state": state}, nil)
+		var read mcpAssignment
+		callMCPTool(t, member, "get_assignment", map[string]any{"assignment_id": id}, &read)
+		if read.Assignment.Mine == nil {
+			t.Fatalf("%s has no mine: %+v", id, read.Assignment)
+		}
+		return read
+	}
+	if mine := tick(plain, "done").Assignment.Mine; !mine.Done || mine.CheckedOff {
+		t.Fatalf("a plain assignment ticked = %+v", mine)
+	}
+	for _, id := range []string{files, quiz} {
+		if mine := tick(id, "done").Assignment.Mine; mine.Done || !mine.CheckedOff || mine.AttemptsUsed != 0 ||
+			mine.RunningAttemptID != nil || mine.PaperHandedIn || len(mine.HandIn) > 0 {
+			t.Fatalf("%s checked off = %+v", id, mine)
+		}
+	}
+	var done struct {
+		Assignments []struct {
+			ID string `json:"id"`
+		} `json:"assignments"`
+	}
+	callMCPTool(t, member, "list_assignments", map[string]any{"done": true}, &done)
+	var ids []string
+	for _, row := range done.Assignments {
+		ids = append(ids, row.ID)
+	}
+	if !slices.Contains(ids, files) || !slices.Contains(ids, quiz) {
+		t.Fatalf("the Done tab = %v", ids)
+	}
+	if mine := tick(quiz, "not_done").Assignment.Mine; mine.CheckedOff {
+		t.Fatalf("a graded quiz put back = %+v", mine)
 	}
 }
 
@@ -595,12 +659,12 @@ func TestMCPLiveGradedQuizIsHeldBack(t *testing.T) {
 	teacher := f.writeSession(t, f.user)
 	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	var made mcpAssignment
-	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "Osmosis",
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID, "title": "Osmosis",
 		"due_at": due, "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "submitted",
 		"show_grades": "automatic"}, &made)
 	quiz := made.Assignment
 	var task mcpAssignment
-	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "assignment", "workspace_id": f.class.ID,
 		"title": "Read", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
 		"show_answers": "closed", "show_grades": "automatic"}, &task)
 	paper := f.uploadTo(t, f.user, f.class.ID, "paper.pdf", false)
@@ -737,11 +801,11 @@ func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 	teacher := f.writeSession(t, f.user)
 	due := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	var made mcpAssignment
-	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "marked", "quiz_id": f.quiz.ID, "title": "Osmosis",
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "graded_quiz", "quiz_id": f.quiz.ID, "title": "Osmosis",
 		"due_at": due, "attempts": 1, "assign_all": true, "marking": "manual", "show_answers": "submitted",
 		"show_grades": "manual", "allow_uploads": true}, &made)
 	quiz := made.Assignment.ID
-	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "unmarked", "workspace_id": f.class.ID,
+	callMCPTool(t, teacher, "save_assignment", map[string]any{"kind": "assignment", "workspace_id": f.class.ID,
 		"title": "Lab report", "due_at": due, "attempts": 1, "assign_all": true, "marking": "manual",
 		"show_answers": "closed", "show_grades": "automatic", "allow_uploads": true}, &made)
 	lab := made.Assignment.ID

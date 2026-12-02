@@ -579,7 +579,7 @@ func newRouteErr(rec *recorder) *routeErr {
 	parts := []string{fmt.Sprintf("status %d", rec.status)}
 	for _, part := range []string{body.Code, body.Message, body.Detail} {
 		if part != "" {
-			parts = append(parts, part)
+			parts = append(parts, appWording.Replace(part))
 		}
 	}
 	if e.retry > 0 {
