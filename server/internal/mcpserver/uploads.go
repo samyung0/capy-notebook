@@ -21,6 +21,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
+	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -70,6 +71,10 @@ type uploadDest struct {
 	workspaceID, topicID, materialID string
 	name, contentType                string
 	size                             int64
+	// duration is an audio file's length in seconds, which the agent
+	// measured from its local copy (Epo 2026-12-02), as the browser reads
+	// it; 0 when not given.
+	duration int
 	// place is the workspace the activity names: the destination's, or the
 	// material's.
 	place string
@@ -106,6 +111,9 @@ func (d uploadDest) metadata(batch string) map[string]any {
 		"batchId": batch, "batchTotal": 1}
 	if d.topicID != "" {
 		meta["topicId"] = d.topicID
+	}
+	if d.duration > 0 {
+		meta["durationSeconds"] = d.duration
 	}
 	return meta
 }
@@ -193,6 +201,7 @@ type uploadIn struct {
 	Name        string        `json:"name"`
 	SizeBytes   int64         `json:"size_bytes,omitempty"`
 	ContentType string        `json:"content_type,omitempty"`
+	Duration    int           `json:"duration_seconds,omitempty"`
 	File        *attachedFile `json:"file,omitempty"`
 }
 
@@ -258,6 +267,11 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 		if dest.contentType == "" {
 			return uploadOut{}, refusal("give content_type: the attached file names no media type")
 		}
+		if audio(dest) && !dest.asset() {
+			return uploadOut{}, refusal("an audio file attached in the chat cannot be uploaded: Capy needs its " +
+				"length, which only a local copy gives (create_upload_link with duration_seconds, then a PUT of " +
+				"the bytes)")
+		}
 	}
 	if dest.asset() && !strings.HasPrefix(dest.contentType, "image/") && !strings.HasPrefix(dest.contentType, "audio/") {
 		return uploadOut{}, refusal("a note's or quiz's upload is an image or an audio clip")
@@ -296,7 +310,10 @@ func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDes
 		return dest, refusal("topic_id goes with workspace_id")
 	case in.File == nil && (in.SizeBytes == 0 || in.ContentType == ""):
 		return dest, refusal("size_bytes and content_type describe the bytes the PUT sends: give both, or attach the file as file")
+	case in.Duration != 0 && (in.MaterialID != "" || in.File != nil):
+		return dest, refusal("duration_seconds goes with a link for an audio file in a workspace or outside workspaces")
 	}
+	dest.duration = in.Duration
 	if in.WorkspaceID != "none" {
 		dest.workspaceID, dest.place = in.WorkspaceID, in.WorkspaceID
 	}
@@ -317,6 +334,12 @@ func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDes
 		}
 	}
 	return dest, nil
+}
+
+// audio says whether dest is an audio file: its type, or the kind its name
+// gives, as the app infers it.
+func audio(dest uploadDest) bool {
+	return strings.HasPrefix(dest.contentType, "audio/") || sourceupload.KindFromName(dest.name) == string(store.FileAudio)
 }
 
 // mediaType is the first of values that parses as a media type, without its

@@ -698,13 +698,18 @@ that (the metadata part, a refused ticket, the turn wait) leaves it usable.
 Each PUT is one request of the user's
 general allowance (its ticket's), the ticket counts in the app's Upload class
 and the mint in the heavy class; processing is billed as an upload from
-the app is. A source upload sends no page count, duration or credit estimate,
+the app is. A source upload sends no page count or credit estimate,
 which the browser reads from the file: the parser enforces its page limit
-after the upload, the credit check runs against a zero estimate (refused
+after the upload, and the credit check runs against a zero estimate (refused
 only once the credits are used up, where the browser's estimate also refuses
-a file that would overrun them), and an audio file is refused, as the route
-requires its duration (the tool's description says so; a note's or quiz's
-audio clip uploads).
+a file that would overrun them). An audio file takes `duration_seconds`
+(1 to the app's two hours, `sourceupload.AudioMaxDurationSeconds`), which
+the agent measures from its local copy (the description gives `ffprobe -v
+error -show_entries format=duration -of csv=p=0 <file>`, rounded up); it
+goes in the ticket check's and the upload's metadata as the browser's
+`durationSeconds` does, and the route refuses audio without it. A note's or
+quiz's audio clip needs none, and `duration_seconds` with `material_id` or
+`file` is refused.
 
 **ChatGPT's attached files.** The tool's `_meta` carries
 `openai/fileParams: ["file"]`, so ChatGPT hands a file the user attached as
@@ -714,6 +719,9 @@ redirect followed; the host is unverified against a live ChatGPT), takes its
 size from `Content-Length` (refused when absent) and its type from
 `content_type`, `mime_type` or the response, runs the same check, then the
 same ticket, turn and upload route within the call, and returns `uploaded`.
+An attached audio file (by its type or name) is refused once fetched, since
+its length needs a local copy: the message says to use a link with
+`duration_seconds` instead.
 
 The access log and Sentry hash an upload link's token as they do a download
 link's (`obs.LogPath`, `tokenPathPattern`).
@@ -873,9 +881,10 @@ metadata, host gate, key read failures, `insufficient_scope`, `Config.Validate`,
 protocol through an in-process go-sdk client, input structs against their
 schemas, link signatures and call tokens, the `/dl` route with fakes),
 `server/internal/mcpserver/uploads_test.go` (upload link tokens, an attached
-file uploaded in the call against a fake app, an expired PUT, a link spent
-only by file bytes, the turn wait's 503, a failed attached fetch logging no
-URL),
+file uploaded in the call against a fake app, an attached audio file
+refused, an audio link's duration in the check and the upload, an expired
+PUT, a link spent only by file bytes, the turn wait's 503, a failed attached
+fetch logging no URL),
 `server/internal/mcpserver/images_test.go` (an attempt's figure and kept
 drawing after the JSON, a drawing with no image, a paper's pages through a
 fake `/paper/pages`, pages refused for an in-app attempt),

@@ -75,6 +75,7 @@ func TestUploadLinkTokens(t *testing.T) {
 type uploadApp struct {
 	mu       sync.Mutex
 	checks   int
+	checked  map[string]any
 	metadata map[string]any
 	file     string
 	fileType string
@@ -90,6 +91,7 @@ func (a *uploadApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/workspaces/ws_1/sources/uploads/tickets":
 		if r.URL.Query().Get("check") == "1" {
 			a.checks++
+			_ = json.NewDecoder(r.Body).Decode(&a.checked)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -176,6 +178,14 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 		t.Fatalf("activity = %+v", last)
 	}
 
+	// An attached audio file has no length to give (Epo 2026-12-02).
+	checks := app.checks
+	res = callTool(t, session, "create_upload_link", map[string]any{"workspace_id": "ws_1", "name": "talk.mp3",
+		"file": map[string]any{"download_url": files.URL + "/file-3", "file_id": "file-3"}})
+	if !res.IsError || !strings.Contains(resultText(res), "an audio file attached in the chat cannot be uploaded") ||
+		app.checks != checks {
+		t.Fatalf("attached audio = %s", resultText(res))
+	}
 	res = callTool(t, session, "create_upload_link", map[string]any{"workspace_id": "ws_1", "name": "x.pdf",
 		"file": map[string]any{"download_url": "https://elsewhere.example.test/file-2", "file_id": "file-2"}})
 	if !res.IsError || resultText(res) != "file.download_url is not a file ChatGPT attached" {
@@ -332,3 +342,29 @@ func TestFailedAttachedFetchLogsNoURL(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Epo 2026-12-02 ("surely agent cna provide the length if the file exist
+// locally"): an audio file's duration_seconds reaches the ticket's check and
+// the upload as the browser's length does; it goes with a file's link only.
+func TestAudioUploadsCarryTheirDuration(t *testing.T) {
+	app := &uploadApp{}
+	server, session := uploadHandler(t, app, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
+	res := callTool(t, session, "create_upload_link", map[string]any{"workspace_id": "ws_1", "name": "talk.mp3",
+		"size_bytes": 3, "content_type": "audio/mpeg", "duration_seconds": 95})
+	var out uploadOut
+	if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil || out.URL == "" {
+		t.Fatalf("link = %s", resultText(res))
+	}
+	if app.checked["durationSeconds"] != float64(95) {
+		t.Fatalf("checked %+v", app.checked)
+	}
+	link, _ := url.Parse(out.URL)
+	if status, _, body := putLink(t, server, link.Path, "abc"); status != http.StatusCreated || app.metadata["durationSeconds"] != float64(95) {
+		t.Fatalf("PUT = %d %s, metadata %+v", status, body, app.metadata)
+	}
+	res = callTool(t, session, "create_upload_link", map[string]any{"material_id": "mat_1", "name": "clip.mp3",
+		"size_bytes": 3, "content_type": "audio/mpeg", "duration_seconds": 5})
+	if !res.IsError || !strings.Contains(resultText(res), "duration_seconds goes with a link") {
+		t.Fatalf("a clip's duration = %s", resultText(res))
+	}
+}

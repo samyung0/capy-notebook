@@ -307,7 +307,7 @@ and the client-support sources.
 | 16 | trash_item | W | Move a file or material to trash | Go: `DELETE /api/files/{id}`, `DELETE /api/materials/{id}`, call id as `requestId` | file or material editor, or the payer; D |
 | 17 | restore_item | W | Restore from trash | Go: `POST /api/trash/{kind}/{id}/restore` with the listing's `episodeId` | the payer or the workspace owner |
 | 18 | copy_bank_questions | W | Copy bank questions into a quiz, or into a new one | Go: `POST /api/bank/copy` | editor of the target workspace |
-| 19 | create_upload_link | W | A one-use link the client PUTs a file to: into a workspace (and topic), outside workspaces, or as an image or audio clip of a note or quiz. Returns the link, a `curl -T` line, and the file or asset id to watch in list_files or to name in markdown and question JSON | Go: the app's upload tickets (`…/sources/uploads/tickets`, `…/editor-assets/uploads/tickets`), then a new `PUT /ul/{token}` on the MCP host into `uploadSource` / `uploadEditorAsset` | workspace editor, or anyone for outside workspaces; material editor for assets · heavy |
+| 19 | create_upload_link | W | A one-use link the client PUTs a file to: into a workspace (and topic), outside workspaces, or as an image or audio clip of a note or quiz; an audio file takes `duration_seconds`, measured locally. Returns the link, a `curl -T` line, and the file or asset id to watch in list_files or to name in markdown and question JSON | Go: the app's upload tickets (`…/sources/uploads/tickets`, `…/editor-assets/uploads/tickets`), then a new `PUT /ul/{token}` on the MCP host into `uploadSource` / `uploadEditorAsset` | workspace editor, or anyone for outside workspaces; material editor for assets · heavy |
 | 20 | retry_processing | W | Process a failed file again from its stored bytes, as the app's Retry does | Go: `POST /api/files/{id}/retry-processing` | the file's owner, who pays as for automatic reprocessing · heavy |
 | 21 | copy_item | W | Copy a file or material into a workspace the user edits, or outside workspaces, with a name and topic. A file's copy shares the original's index, so nothing is processed again (`bench/clone`) | Go: `POST /api/files/{id}/clone`, `POST /api/materials/{id}/clone` | owner and editor members; never a class's viewers (`openwiki/authorization-permissions-lifecycles.md` clone rows) |
 | 22 | list_assignments | R | With no `workspace_id`, the caller's To do across their classes (`done: true` for its Done tab). With one, that class's assignments, with the app's filters: `pending` (what waits on staff: answers to mark, grades to release), `closed`, `done`, `topic_id`, `kind` (`marked` graded quizzes or `unmarked` assignments), sort, cursor | Go: `GET /api/todo`, `GET /api/todo/done`, `GET /api/workspaces/{id}/assignments` | any class member; staff see all, a member their own |
@@ -414,7 +414,12 @@ say who may call them.
   network) need another intake: ChatGPT's `openai/fileParams` hands the
   server a `download_url` for a file the user attached (S12 in the review),
   which the server fetches into the same ticket, from OpenAI's file host
-  only; Claude.ai waits on the files extension (Later).
+  only; Claude.ai waits on the files extension (Later). Built since
+  (Epo 2026-12-02): an audio file takes `duration_seconds`, which the agent
+  measures from its local copy (the description gives the ffprobe line), and
+  goes to the ticket check as the browser's length does; an audio file
+  attached through `openai/fileParams` has no length and is refused with a
+  message saying so.
 - *save_questions.* Without `quiz_id` it creates the quiz (`POST /api/quizzes`
   already takes stored-format questions, or the internal create). With
   `quiz_id`, a question whose `id` exists is replaced and the rest are added,

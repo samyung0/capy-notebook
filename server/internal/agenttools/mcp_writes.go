@@ -1,6 +1,9 @@
 package agenttools
 
-import "github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+import (
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
+)
 
 // The Go write tools (todo-mcp.md §5 rows 9, 10 and 15–21), each running the
 // app's own routes as the user in internal/mcpserver. They need capy:write
@@ -144,8 +147,10 @@ func mcpWriteDefinitions() []Definition {
 			Description: "Upload a file into Capy. Give workspace_id (a workspace the user edits, with " +
 				`topic_id to file it in a topic, or "none" for the user's files outside workspaces) for a ` +
 				"file Capy then processes for search, or material_id for an image or audio clip of a note " +
-				"or quiz. An audio file cannot be uploaded as a file (the app needs its length, which it " +
-				"reads in the browser); a note's or quiz's audio clip can. The checks the app makes run " +
+				"or quiz. An audio file uploaded as a file needs duration_seconds, its length, which the " +
+				"app reads in the browser: measure the local file, for example with ffprobe -v error " +
+				"-show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at most two " +
+				"hours); a note's or quiz's audio clip needs none. The checks the app makes run " +
 				"first: where it goes, its type and size, the user's storage and credits. Returns a link " +
 				"good for 15 minutes and one upload, and a curl command that sends the file with PUT: " +
 				"name, size_bytes and content_type must match the bytes sent. The PUT answers with the new " +
@@ -154,7 +159,8 @@ func mcpWriteDefinitions() []Definition {
 				"upload line answers the PUT 503 with Retry-After; send it again. A link Capy no longer " +
 				"holds (it forgets them when it restarts) answers 404: ask for a new one. In ChatGPT, " +
 				"attach the file as file instead: Capy fetches it and uploads it in this call, and returns " +
-				"its id. Processing is billed as an upload from the app is.",
+				"its id; an attached audio file is refused, as nothing can measure its length. Processing " +
+				"is billed as an upload from the app is.",
 			InputSchema: obj(map[string]any{
 				"workspace_id": str(`A workspace id from list_workspaces, or "none": upload a file there.`),
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),
@@ -162,6 +168,9 @@ func mcpWriteDefinitions() []Definition {
 				"name":         text("The file's name with its extension.", fieldlimits.FileName),
 				"size_bytes":   map[string]any{"type": "integer", "minimum": 1, "description": "The exact size of the bytes the PUT sends; omitted with file."},
 				"content_type": text("The bytes' media type, such as application/pdf; omitted with file.", 255),
+				"duration_seconds": intRange("An audio file's length in whole seconds, measured from the "+
+					"local file; needed for an audio file in a workspace or outside workspaces.", 1,
+					sourceupload.AudioMaxDurationSeconds),
 				"file": map[string]any{
 					"type": "object", "additionalProperties": false,
 					"description": "ChatGPT: a file the user attached, which Capy fetches and uploads now.",
