@@ -9533,9 +9533,6 @@ components:
           minLength: 1
           pattern: ^$|^((sprouts|notionists)-(0[1-9]|1[0-2])|critters-(0[1-9]|1[0-6])|avataaars-(0[1-9]|1[0-9]|2[0-4])|waves-(0[1-9]|1[01]))$
           type: string
-        kind:
-          $ref: "#/components/schemas/WorkspaceKind"
-          description: The owner's alone; nothing is deleted when it changes
         name:
           maxLength: 80
           minLength: 1

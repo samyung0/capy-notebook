@@ -151,7 +151,15 @@ export function equationRuns(
   const key = `${latex}|${box.join()}|${step.join()}`;
   const known = traced.get(key);
   if (known) return known;
-  const runs = trace(read, box, step);
+  const [left, bottom, right, top] = box;
+  const { domain } = read;
+  const runs = traceRuns(
+    read.at,
+    domain
+      ? [Math.max(left, domain[0]), bottom, Math.min(right, domain[1]), top]
+      : box,
+    step
+  );
   if (traced.size >= TRACED_MAX)
     traced.delete(traced.keys().next().value ?? '');
   traced.set(key, runs);
@@ -164,14 +172,13 @@ let known = new Uint8Array(0);
 /** Each edge's crossing: -2 not looked for, -1 a pole's, else its index. */
 let edges = new Int32Array(0);
 
-function trace(
-  { at: F, domain }: Extract<Expression, { kind: 'equation' }>,
-  [left, bottom, right, top]: PlaneBox,
+/** `equationRuns`'s marching squares for F within a box, unkept: a live
+ * film's implicit curve (films/live.ts) traces anew on every slider input. */
+export function traceRuns(
+  F: (x: number, y: number) => number,
+  [x0, bottom, x1, top]: PlaneBox,
   [stepX, stepY]: Vec
 ): Vec[][] {
-  const [x0, x1] = domain
-    ? [Math.max(left, domain[0]), Math.min(right, domain[1])]
-    : [left, right];
   if (!(x1 > x0 && top > bottom && stepX > 0 && stepY > 0)) return [];
   // The coarse grid, then the fine grid of half its cells.
   const nx = Math.min(GRID_MAX, Math.ceil((x1 - x0) / (2 * stepX)));

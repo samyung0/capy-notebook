@@ -27,11 +27,7 @@ func markingAssignment(t *testing.T, h http.Handler, texts ...string) string {
 			"markscheme": []map[string]any{{"text": "Point one", "marks": 2}}, "solution": []any{},
 		}
 	}
-	const ws = "/api/workspaces/ws_e2e_private"
-	if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "class"}); rec.Code != http.StatusOK {
-		t.Fatalf("set kind: status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	t.Cleanup(func() { doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "personal"}) })
+	classForTest(t)
 	form := gradedQuizForm("Marking", "ai_approve")
 	form["latePenaltyPct"] = 20
 	assignmentID, _ := makeGradedQuiz(t, h, "u_owner", []map[string]any{{

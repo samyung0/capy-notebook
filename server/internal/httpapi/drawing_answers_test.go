@@ -50,11 +50,7 @@ func drawingQuiz(t *testing.T, h http.Handler, sample map[string]any) string {
 // members, marked as marking says.
 func drawingAssignment(t *testing.T, h http.Handler, marking string) string {
 	t.Helper()
-	const ws = "/api/workspaces/ws_e2e_private"
-	if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "class"}); rec.Code != http.StatusOK {
-		t.Fatalf("set kind: status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	t.Cleanup(func() { doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "personal"}) })
+	classForTest(t)
 	assignmentID, _ := makeGradedQuiz(t, h, "u_owner", []any{drawingQuestion(nil)}, gradedQuizForm("Drawn", marking))
 	return assignmentID
 }
@@ -362,11 +358,7 @@ func TestASharedCanvasIsMarkedPerPartOnOneDrawing(t *testing.T) {
 // sends once; the canvas they answer in is no figure of theirs.
 func TestASharedCanvasIsMarkedInOneCallOnOneImage(t *testing.T) {
 	h, _, _ := openGradingAPI(t, "full")
-	const ws = "/api/workspaces/ws_e2e_private"
-	if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "class"}); rec.Code != http.StatusOK {
-		t.Fatalf("set kind: status = %d body=%s", rec.Code, rec.Body.String())
-	}
-	t.Cleanup(func() { doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "personal"}) })
+	classForTest(t)
 	shared := func(id, text string) map[string]any {
 		return map[string]any{"id": id, "blocks": []any{map[string]any{"type": "text", "text": text}},
 			"answer": map[string]any{"type": "canvas", "shared": true}, "marks": 1,

@@ -80,9 +80,38 @@ export interface EnginePlayer {
   is3d(): boolean;
   key(key: string, ctrl: boolean, alt: boolean, meta: boolean): boolean;
   leave(): void;
+  /** Colours part `part` of object `id`, drawn from a live path, by subpath:
+   * `fill` and `stroke` RGBA rows, one per subpath in order (NaN: the part's
+   * own; subpaths past the rows take the part's own colours), each subpath a
+   * record of its own. A new `livePath` keeps the rows, new rows keep the
+   * path. Empty rows: one paint again. Until `reset()`. */
+  liveColors(
+    id: number,
+    part: number,
+    fill: Float32Array,
+    stroke: Float32Array
+  ): void;
   /** Hides or shows part `part` of object `id` (a part the live object
    * doesn't use). */
   liveHide(id: number, part: number, hidden: boolean): void;
+  /** Replaces part `part` of tagged object `id` with a mesh in scene units:
+   * f32 x, y, z, normal and uv per vertex; `triangles` indexes them (empty:
+   * the same triangles as last time, the vertices rewritten in place);
+   * `outline`, `block` as a recorded mesh's (0: none); `rows` RGBA per vertex
+   * (empty: the record's own). Keeps the record's paint, texture, light and
+   * draw order. No points: draws nothing. Until `reset()` (live.ts builds
+   * the arrays). */
+  liveMesh(
+    id: number,
+    part: number,
+    points: Float32Array,
+    normals: Float32Array,
+    uvs: Float32Array,
+    triangles: Uint32Array,
+    outline: number,
+    block: number,
+    rows: Float32Array
+  ): number;
   /** Replaces part `part` of tagged object `id` with cubic Béziers in scene
    * units: `points` is x, y, z of 4 control points per cubic; `subpaths` is
    * [first, end, closed, 0] per subpath (cubic indices). Keeps the record's
@@ -93,6 +122,17 @@ export interface EnginePlayer {
     points: Float64Array,
     subpaths: Uint32Array
   ): number;
+  /** Replaces part `part` of tagged object `id`, a point cloud, with points
+   * in scene units: f32 x, y, z each. Keeps the record's paint, point size
+   * and draw order; written in place while the count is the same. Until
+   * `reset()` (live.ts builds the array). Its points. */
+  livePoints(id: number, part: number, points: Float32Array): number;
+  /** Restyles part `part` of object `id`: `values` fill RGBA, stroke RGBA
+   * and stroke width in scene units (nine), each NaN its record's own; a
+   * paint given a colour is one colour, one given an opacity alone keeps its
+   * colours (a gradient too) at that opacity. Empty: its own style again.
+   * The Paper theme turns these colours. Until `reset()`. */
+  liveStyle(id: number, part: number, values: Float32Array): void;
   /** The tagged objects drawn in the frame shown. */
   objects(): FilmObject[];
   /** The viewer's turn of a 3D view (radians), on the scene's own camera. */
@@ -100,6 +140,8 @@ export interface EnginePlayer {
   pause(): void;
   /** The topmost tagged object at (x, y) canvas pixels. */
   pick(x: number, y: number): number | undefined;
+  /** Every tagged object at (x, y) canvas pixels, topmost first. */
+  pickAll(x: number, y: number): Uint32Array;
   play(): void;
   readonly playing: boolean;
   pointer(x: number, y: number): void;
@@ -142,7 +184,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.4';
+export const MANIMGX_VERSION = '0.1.1-capy.8';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {

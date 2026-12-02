@@ -25,10 +25,23 @@ gitignored `.results/`.
 | `scripts/image_track_take.py <film.cmv> [frames]` | What a video film's frames would weigh as take TEXTURE arrays (an image track, as `take.ts` codes one) against their H.264 |
 | `scripts/player/note_films_run.mjs <playwright> <base url> <seconds per film> <film>…` | A note holding several films in the app (dev server with mocks): puts the films from `.results/notefilms/<film>.cmv` in a note, plays each in turn, then waits at the top and forces a collection, sampling each Chrome process's macOS footprint and the engine's WebAssembly heap |
 
+`scripts/preview/` builds Capy's film player as a standalone page for cmv-manim's `cmv-manimgx
+preview` and `inspect` (`bunx vite build -c bench/manim/scripts/preview/vite.config.ts --outDir
+<cmv-manim>/manimgx/src/cmv_manimgx/preview`): `FilmView` and `FilmPlayer`, the film worker, the
+engine frame and the vendored engine, React and the app's Tailwind CSS, English only, its theme
+the system's light or dark. It plays `?film=` and polls `?watch=` (the preview server's
+`{version, error}`); `window.capyFilm` is inspect's hook (`ready`, `show(time, sliders)`, `box`). It
+writes a NOTICE naming the Capy commit; cmv-manim releases the build under its MIT license.
+
 `fixtures/live/` holds the scenes behind the mock workspace's live-slider films
-(`src/mocks/fixtures/films/live_*.cmv`): `live_demo.py` (`LiveDemo`, "Slide a") and
-`live_kinds.py` (`LiveKinds`, a slide per kind and per known limit; `LiveNoSlides`). Export
-one with `cmv-manimgx export fixtures/live/live_kinds.py LiveKinds --form drawn -o live_kinds.cmv`.
+(`src/mocks/fixtures/films/live_*.cmv`): `live_demo.py` (`LiveDemo`, "Slide a"),
+`live_kinds.py` (`LiveKinds`, a slide per kind and per known limit; `LiveNoSlides`) and
+`live_rungs.py` (`LiveRungs`: an implicit curve, a vector field, streamlines; `LiveSurfaces`: a
+surface coloured by height, a parametric surface) and `live_styles.py` (`LiveStyles`: style
+trees and a number showing an area; a field coloured by length) and `live_designs.py`
+(`LiveDesigns`: an L-system tree and Koch snowflake, an IFS fern) and `live_fractals.py`
+(`LiveFractals`: a Julia set, a Mandelbrot zoom, Newton's basins, a colour field). Export one with
+`cmv-manimgx export fixtures/live/live_kinds.py LiveKinds --form drawn -o live_kinds.cmv`.
 
 The pages need `bench/manim` served on port 8765
 (`python3 -m http.server 8765 --directory bench/manim`). The `playback` page also needs

@@ -212,17 +212,9 @@ async def test_an_agent_note_and_its_quiz_edit_reach_the_next_turn(stack, turn):
     }
 
 
-async def test_a_hidden_items_unindexed_edits_reach_only_those_who_edit(stack, turn):
-    """T10 (security regression): a hidden note and file with unindexed edits. A
-    viewer's turn whose message and search name words of those edits gets no hints
-    and no search tail, and its model never sees the items' ids; an editor's gets
-    both."""
-    ws = stack.workspace()
-    stack.sql(
-        "INSERT INTO workspace_members (workspace_id, user_id, role)"
-        " VALUES (%s, 'u_viewer', 'viewer')",
-        (ws,),
-    )
+async def _hidden_note(stack, ws: str, hinted: str, searched: str) -> str:
+    """A note an editor changed to name `hinted` and `searched` since its index,
+    then hidden."""
     note = stack.call(
         "u_owner",
         "POST",
@@ -244,11 +236,6 @@ async def test_a_hidden_items_unindexed_edits_reach_only_those_who_edit(stack, t
         },
     )["id"]
     await stack.index_note(ws, note)
-    text = "# Dunes\n\nDunes hold sand.\n\nGrass binds them.\n"
-    file_id = stack.upload("u_owner", ws, f"{stack.marker()}.md", text.encode())
-    await stack.index_file(ws, file_id, text)
-    hinted = f"{stack.marker()} {stack.marker()}"
-    searched = f"{stack.marker()} {stack.marker()}"
     stack.edit(
         "u_editor",
         ws,
@@ -268,6 +255,15 @@ async def test_a_hidden_items_unindexed_edits_reach_only_those_who_edit(stack, t
             },
         ],
     )
+    stack.call("u_owner", "PUT", f"/api/materials/{note}/hidden", json={"hidden": True})
+    return note
+
+
+async def _hidden_file(stack, ws: str, hinted: str, searched: str) -> str:
+    """The same for a file, which only an editable file can be (Q853 A)."""
+    text = "# Dunes\n\nDunes hold sand.\n\nGrass binds them.\n"
+    file_id = stack.upload("u_owner", ws, f"{stack.marker()}.md", text.encode())
+    await stack.index_file(ws, file_id, text)
     stack.edit(
         "u_editor",
         ws,
@@ -285,8 +281,33 @@ async def test_a_hidden_items_unindexed_edits_reach_only_those_who_edit(stack, t
             },
         ],
     )
-    stack.call("u_owner", "PUT", f"/api/materials/{note}/hidden", json={"hidden": True})
     stack.call("u_owner", "PUT", f"/api/files/{file_id}/hidden", json={"hidden": True})
+    return file_id
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        pytest.param(_hidden_note, id="note"),
+        pytest.param(_hidden_file, id="file", marks=pytest.mark.files_view_only),
+    ],
+)
+async def test_a_hidden_items_unindexed_edits_reach_only_those_who_edit(
+    stack, turn, hidden
+):
+    """T10 (security regression): a hidden note or file with unindexed edits. A
+    viewer's turn whose message and search name words of those edits gets no hints
+    and no search tail, and its model never sees the item's id; an editor's gets
+    both."""
+    ws = stack.workspace()
+    stack.sql(
+        "INSERT INTO workspace_members (workspace_id, user_id, role)"
+        " VALUES (%s, 'u_viewer', 'viewer')",
+        (ws,),
+    )
+    hinted = f"{stack.marker()} {stack.marker()}"
+    searched = f"{stack.marker()} {stack.marker()}"
+    item = await hidden(stack, ws, hinted, searched)
 
     async def turn_of(user: str, readers: list[str]):
         """`user`'s turn, with the hidden readers service.py binds for their role."""
@@ -305,9 +326,8 @@ async def test_a_hidden_items_unindexed_edits_reach_only_those_who_edit(stack, t
 
     assert not viewer.hints()
     assert pending_hints.SEARCH_HEADING not in viewer.result("search")
-    for item in (note, file_id):
-        assert item not in str(viewer.requests)
-        assert item in editor.hints() and item in editor.result("search")
+    assert item not in str(viewer.requests)
+    assert item in editor.hints() and item in editor.result("search")
     assert hinted.split()[0] in editor.hints()
     assert pending_hints.SEARCH_HEADING in editor.result("search")
     assert searched.split()[0] in editor.result("search")

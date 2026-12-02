@@ -127,8 +127,7 @@ func TestWorkspacePractice(t *testing.T) {
 	if got.Members != nil || got.Items[0].TriedBy != nil || got.Items[0].Average != nil {
 		t.Fatalf("personal practice shows members: %+v", got)
 	}
-	class := WorkspaceClass
-	if _, err := f.s.UpdateWorkspace(ctx, f.user, f.ws.ID, WorkspacePatch{Kind: &class}); err != nil {
+	if _, err := f.s.pool.Exec(ctx, `UPDATE workspaces SET kind='class' WHERE id=$1`, f.ws.ID); err != nil {
 		t.Fatal(err)
 	}
 	got, err = f.s.WorkspacePractice(ctx, f.user, f.ws.ID, true, time.Now())

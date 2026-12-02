@@ -30,10 +30,10 @@ export function TwoWaySwitch<T extends string>({
         <button
           aria-pressed={value === option.value}
           className={cn(
-            'h-[calc(var(--control-h)-2px)] whitespace-nowrap not-first:border-line not-first:border-l px-5 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset disabled:cursor-default',
+            'h-[calc(var(--control-h)-2px)] whitespace-nowrap not-first:border-line not-first:border-l px-5 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset disabled:cursor-default disabled:opacity-50',
             value === option.value
               ? 'bg-action text-action-fg'
-              : 'text-fg-secondary hover:bg-surface-hover-bg'
+              : 'text-fg-secondary enabled:hover:bg-surface-hover-bg'
           )}
           disabled={disabled}
           key={option.value}
