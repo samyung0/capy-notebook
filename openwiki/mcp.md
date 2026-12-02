@@ -419,7 +419,8 @@ uploaded as answers, in `download_file`, `fetch` (every part and format),
 `view_pages`, `search`'s `file_ids` and `copy_item`. `list_attempts` never
 reached a graded quiz's attempt: the History and `GET /api/attempts/{id}`
 leave them out. Staff (owner, editors), unmarked assignments and practice
-are not held. The class quiz a graded quiz was copied from stays readable:
+are not held. The class quiz a graded quiz was copied from stays readable
+(Epo 2026-12-02, "then allow both": it is its own material with its own id):
 it keeps its own Hidden switch, which the app leaves as it is while the copy
 is live, so a member reads it in the app as practice when it is visible.
 

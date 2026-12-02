@@ -190,9 +190,10 @@ func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, p
 // SaveAssignmentDrawing stores the board, its picture and its pasted pictures
 // a member sent with Done for one part of their running attempt, replacing
 // what that part held, under any marking: the picture stays with the attempt
-// for staff, Regrade with AI and a teacher's agent (Epo 2026-12-02). It is
-// free until the assignment is billed, then on its maker's bill with the
-// board and pictures (Epo 2026-12-01). The objects are already in the bucket,
+// for staff, Regrade with AI and a teacher's agent (Epo 2026-12-02). The
+// picture is charged to no one (Epo 2026-12-02, "not billed for now"); the
+// board and pasted pictures are free until the assignment is billed, then on
+// its maker's bill (Epo 2026-12-01). The objects are already in the bucket,
 // after CheckAssignmentDrawing; a refusal here (a race) leaves them to the
 // orphan sweep.
 func (s *Store) SaveAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, board DrawingObject, image *DrawingObject, pictures []DrawingPicture, now time.Time) (Drawing, error) {
@@ -264,7 +265,8 @@ func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, 
 	}
 	// An assignment's drawing is charged to no one until its attempt is
 	// submitted and the assignment billed, then to the assignment's maker (Epo
-	// 2026-12-01, migration 0202).
+	// 2026-12-01, migration 0202), its kept picture never (Epo 2026-12-02,
+	// migration 0206).
 	saved, err := scanDrawing(tx.QueryRow(ctx, `INSERT INTO drawings
 		(id, user_id, attempt_id, part_id, board_key, board_bytes, image_key, image_type, image_bytes, picture_bytes, assignment)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,

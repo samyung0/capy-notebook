@@ -562,11 +562,12 @@ func TestAnAssignmentDrawingKeepsItsPicture(t *testing.T) {
 	}
 }
 
-// TestAKeptPictureIsBilledToTheMakerAndGoesWithItsAttempt (Epo 2026-12-02,
-// 2026-12-01): an assignment drawing's picture outlives its AI marking, free
-// until the assignment is billed and then on its maker's bill with the board,
-// and goes with the attempt, its object queued for the reaper.
-func TestAKeptPictureIsBilledToTheMakerAndGoesWithItsAttempt(t *testing.T) {
+// TestAKeptPictureIsChargedToNoOneAndGoesWithItsAttempt (Epo 2026-12-02,
+// "picture: 420kb seems quite large, i guess not billed for now"): an
+// assignment drawing's picture outlives its AI marking and adds nothing to the
+// maker's bill, which takes the board once the assignment is billed (Epo
+// 2026-12-01); it goes with the attempt, its object queued for the reaper.
+func TestAKeptPictureIsChargedToNoOneAndGoesWithItsAttempt(t *testing.T) {
 	f := newAssignmentFixture(t, "drawing-picture-kept")
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -598,8 +599,8 @@ func TestAKeptPictureIsBilledToTheMakerAndGoesWithItsAttempt(t *testing.T) {
 	if _, err := f.s.SetAssignmentClosed(ctx, f.user, created.ID, true, now.Add(3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if billedBytes(t, f, f.user) != 1500 || storageUsed(t, f, f.user) != maker+1500 || storageUsed(t, f, f.viewer) != member {
-		t.Fatalf("billed %d to the maker, whose meter moved %d; want the board and its picture, 1500",
+	if billedBytes(t, f, f.user) != 1000 || storageUsed(t, f, f.user) != maker+1000 || storageUsed(t, f, f.viewer) != member {
+		t.Fatalf("billed %d to the maker, whose meter moved %d; want the board alone, 1000",
 			billedBytes(t, f, f.user), storageUsed(t, f, f.user)-maker)
 	}
 	if err := f.s.DeleteAssignment(ctx, f.user, created.ID); err != nil {

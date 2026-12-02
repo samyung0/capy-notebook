@@ -461,8 +461,9 @@ say who may call them.
   no attached file at all, as for any member (openwiki/mcp.md Classes and
   study). Staff, unmarked assignments
   and practice are not held. The class quiz a graded quiz was copied from
-  stays readable: it keeps its own Hidden switch, which the app does not
-  change while the copy is live, so members read it there too. A graded
+  stays readable (Epo 2026-12-02: two materials with two ids, "then allow
+  both"): it keeps its own Hidden switch, which the app does not change while
+  the copy is live, so members read it there too. A graded
   quiz attaches one file, its question paper (any other is refused when the
   assignment is saved), so the attached files held are the paper only.
 - *A member's view and own work* (Epo 2026-12-02). Built: a member's
