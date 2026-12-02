@@ -1,8 +1,9 @@
 # Films addendum 5: fractals from the film's own formula
 
-Status: plan, 2026-12-02, reviewed once (reviewer subagent; findings folded in). Nothing built.
+Status: plan, 2026-12-02, reviewed once (reviewer subagent; findings folded in). D1–D6 decided as recommended
+(Epo 2026-12-03, human/films.md). Building.
 Branch `claude/films-iterate` (from main 3defa5624, which has films-bar-2 fd16bd24f).
-Decisions marked **D** wait for Epo.
+Decisions marked **D** were Epo's; all taken as recommended.
 
 ## Why
 
@@ -191,7 +192,7 @@ which shows as a visible jump. **D4.**
    Capy branch to the coordinator. After it lands, rebuild cmv-manim's preview bundle from the
    landed commit and push cmv-manim with Epo's yes.
 
-## Decisions for Epo
+## Decisions (Epo 2026-12-03: all as recommended)
 
 - **D1 Powers.** Recommendation: whole-number exponents 0–16, from a number or a slider
   (rounded), and nothing else. Option: allow real exponents through the principal branch for a
@@ -204,9 +205,9 @@ which shows as a visible jump. **D4.**
 - **D4 The jump between frame and live picture.** Recommendation: measure it on the mock film
   (step 6) and decide after.
   - If it is small, nothing more is needed.
-  - If some formulas jump, the exporter also draws its picture in complex64 (close to the GPU's
-    f32) and warns when that differs from the float64 frame by more than addendum 4's rule. The
-    author then zooms out or lowers iterations.
+  - If some formulas jump, the exporter draws the frame itself in complex64 (close to the GPU's
+    f32), so the frame already looks like the live picture and there is nothing to jump from.
+    Chosen over a warning, which would only ask the author to work around it.
 - **D5 Smooth colouring without a degree.** Recommendation: plain step counts (visible bands)
   when `degree` is missing. The exporter doesn't guess it.
 - **D6 Built-ins.** Recommendation: keep Mandelbrot, Julia and Newton as they are. They are
