@@ -3482,7 +3482,11 @@ milliseconds. Now:
   with the page's early requests, ends as the provider attaches, when no JOIN
   follows (recovery, a refused token) or when the open ends, and after 8 s at
   most. A note's page holds it from its token request (`MaterialContentBody`)
-  while the editor's chunk loads.
+  while the editor's chunk loads. A hold that runs its 8 s out, or a socket the
+  server closes for joining no room within its 10 s (`1008 no room joined`)
+  while a room still wants it, shows one toast, "The network is slow.
+  Reconnecting may take a moment." (none in a hidden tab; Epo 2026-12-02): the
+  room connects again as it attaches, or at once.
 - **The JOIN** goes once the token is in and the drafts are decided: the token's
   room says which stored rows are current, and stored steps the room never
   accepted hold it (`beforeJoin`, Q327).

@@ -1,3 +1,5 @@
+import { userToast } from '@/components/ui/userToast';
+import { m } from '@/i18n';
 import { Allowance, tabAllowance } from './allowance';
 import { type HeartbeatClock, onHeartbeat } from './heartbeat';
 import { setHeld } from './held';
@@ -32,6 +34,25 @@ const IDLE_CLOSE_MS = 5000;
  * the server's 10 s deadline for a socket that joins no room
  * (`JOIN_DEADLINE`, collaboration-rs/crates/server/src/socket.rs). */
 const WARM_MS = 8000;
+/** The server's close for a socket that joined no room within its deadline
+ * (`JOIN_DEADLINE`, collaboration-rs/crates/server/src/socket.rs). */
+const NO_ROOM_JOINED = { code: 1008, reason: 'no room joined' };
+
+/** Says the network is slow (Epo 2026-12-02: "show like a simple toast that
+ * the network is slow and reconnection may occur ... lets start here"): a
+ * room's open took past `warm`'s hold, so its early socket goes and the room
+ * connects again once it attaches; or its JOIN reached the server past the
+ * deadline, so the socket connects again now. One toast, counted up when it
+ * fires again; none for a hidden tab, whose timers run late. */
+function toastSlowNetwork() {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible')
+    return;
+  userToast({
+    id: 'collaboration-slow-network',
+    title: m.connection_slow_network(),
+  });
+}
+
 /** The largest frame a socket may send before any of its rooms joined; the
  * server closes it on a larger one (`PRE_JOIN_MAX_FRAME`, same file). */
 export const PRE_JOIN_MAX_FRAME = 16 * 1024;
@@ -89,7 +110,8 @@ export class CollabSocket {
   /** Opens the tab's socket now for a room about to join on it (its token
    * just arrived), so the join does not wait for the connection. The hold
    * ends as a room attaches (it holds the socket from then on), at the
-   * returned release (the open ended), or after WARM_MS. */
+   * returned release (the open ended), or after WARM_MS, which says the
+   * network is slow. */
   static warm(url: string) {
     const socket = CollabSocket.for(url);
     const holder: ChannelHandler = {
@@ -104,7 +126,10 @@ export class CollabSocket {
       if (!socket.warmers.delete(holder)) return;
       socket.detach(holder);
     };
-    const timer = setTimeout(release, WARM_MS);
+    const timer = setTimeout(() => {
+      toastSlowNetwork();
+      release();
+    }, WARM_MS);
     socket.warmers.set(holder, release);
     socket.attach(holder);
     return release;
@@ -516,7 +541,7 @@ export class CollabSocket {
         this.channels.get(message.channel)?.onMessage(message);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = ({ code, reason }) => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.status = 'disconnected';
@@ -524,7 +549,10 @@ export class CollabSocket {
       this.forgetJoins();
       this.dropOutbox();
       for (const handler of [...this.handlers]) handler.onSocketClose();
-      if (this.handlers.size > 0) this.scheduleRetry();
+      if (this.handlers.size === 0) return;
+      if (code === NO_ROOM_JOINED.code && reason === NO_ROOM_JOINED.reason)
+        toastSlowNetwork();
+      this.scheduleRetry();
     };
   }
 
