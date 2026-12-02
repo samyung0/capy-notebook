@@ -45,6 +45,7 @@ import {
 import { emitSyncedCustomization } from '@/theme/customizationEvents';
 import { USE_MSW } from './auth';
 import { api, isApiError, qk } from './client';
+import { sourceClientUploadId, uploadDirect } from './directUpload';
 import {
   type IngestEvent,
   type NotificationStreamEvent,
@@ -197,7 +198,6 @@ import type {
   WorkspaceRecent,
   WorkspaceStats,
 } from './types';
-import { uploadWithTicket } from './uploadTurn';
 
 export interface QueryUiOptions {
   errorBoundary?: false | 'unlessMissing';
@@ -2207,8 +2207,9 @@ async function simulateMswUploadProgress(
   }
 }
 
-/** Stream the file through the gateway, which stores it, records its SHA-256
- * and queues its processing in the same request (Epo 2026-10-22). */
+/** Upload the file straight to the bucket; the complete call verifies it,
+ * records its SHA-256 when it reads it back and queues its processing (Epo
+ * 2026-12-02). */
 export function useUploadSource(wsId: string | null) {
   const qc = useQueryClient();
   return useMutation({
@@ -2227,11 +2228,18 @@ export function useUploadSource(wsId: string | null) {
       hidden,
       attemptId,
       handInId,
-      onQueued,
+      onStarted,
       onUploadProgress,
+      onWaiting,
+      picked,
       signal,
     }: {
+      /** What is sent: the picked file, or its compressed copy. */
       file: File;
+      /** The file as the user picked it, whose name, size and last-modified
+       * time name the upload, so adding it again after a lost answer finds
+       * the first upload (Epo 2026-12-02). */
+      picked: File;
       kind: SourceFile['kind'];
       /** The submission this file belongs to and its file count; the server
        * sends one notification once every file of the batch settles. */
@@ -2262,16 +2270,22 @@ export function useUploadSource(wsId: string | null) {
       /** An audio file's length as the browser read it, in whole seconds;
        * the gateway refuses one past the policy's audioMaxDurationSeconds. */
       durationSeconds?: number;
-      /** The upload's place in the gateway's line while it waits, 0 once
-       * its turn comes (uploadWithTicket). */
-      onQueued?: (position: number) => void;
+      /** Once the server holds the upload (uploadDirect). */
+      onStarted?: () => void;
       onUploadProgress?: (pct: number) => void;
+      /** While an upload past the upload rate class waits until it may be
+       * sent (uploadDirect). */
+      onWaiting?: (waiting: boolean) => void;
       signal?: AbortSignal;
     }) => {
       const metadata = {
         attemptId,
         batchId,
         batchTotal,
+        clientUploadId: await sourceClientUploadId(
+          [wsId, attemptId, handInId],
+          picked
+        ),
         handInId,
         // A standalone file has no topic or members: the fields stay out.
         ...(wsId
@@ -2290,20 +2304,20 @@ export function useUploadSource(wsId: string | null) {
         parseMode,
         sizeBytes: file.size,
       };
-      return uploadWithTicket(
+      return uploadDirect<SourceFile>(
         `${sourcesPath(wsId)}/uploads`,
         metadata,
-        async (path) => {
-          if (USE_MSW)
-            await simulateMswUploadProgress(onUploadProgress, signal);
-          // The metadata part comes first: the gateway reserves storage from
-          // it before it reads the file part.
-          const form = new FormData();
-          form.append('metadata', JSON.stringify(metadata));
-          form.append('file', file);
-          return api.upload<SourceFile>(path, form, onUploadProgress, signal);
-        },
-        { onQueued, signal }
+        file,
+        {
+          onProgress: onUploadProgress,
+          onStarted: async () => {
+            onStarted?.();
+            if (USE_MSW)
+              await simulateMswUploadProgress(onUploadProgress, signal);
+          },
+          onWaiting,
+          signal,
+        }
       );
     },
     onSuccess: (file, vars) => {

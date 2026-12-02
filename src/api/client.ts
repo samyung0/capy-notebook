@@ -170,6 +170,23 @@ function failedTraceId(
   return body?.traceId ?? requestId ?? sent.traceparent?.split('-')[1] ?? null;
 }
 
+/** A failed fetch's ApiError. */
+async function fetchError(res: Response, sent: Record<string, string>) {
+  let body: ApiErrorBody | null = null;
+  try {
+    body = parseErrorBody(await res.json());
+  } catch {
+    /* ignore */
+  }
+  return new ApiError(
+    res.status,
+    res.statusText,
+    errorDetail(body),
+    body,
+    failedTraceId(body, res.headers.get('X-Request-Id'), sent)
+  );
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const auth = await authHeaders();
   const res = await fetch(`${API_BASE}${path}`, {
@@ -180,66 +197,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  if (!res.ok) {
-    let body: ApiErrorBody | null = null;
-    try {
-      body = parseErrorBody(await res.json());
-    } catch {
-      /* ignore */
-    }
-    throw new ApiError(
-      res.status,
-      res.statusText,
-      errorDetail(body),
-      body,
-      failedTraceId(body, res.headers.get('X-Request-Id'), auth)
-    );
-  }
+  if (!res.ok) throw await fetchError(res, auth);
   if (res.status === 204) return undefined as T;
   const body = await res.text();
   return (body ? JSON.parse(body) : undefined) as T;
 }
 
-/** Multipart upload (real file bytes). XHR is used so callers can report
- * byte-level progress and cancel an in-flight request. */
-async function upload<T>(
-  path: string,
-  form: FormData,
+/** Sends a body over XHR so callers can report byte-level progress and
+ * cancel the request in flight. */
+function sendWithProgress<T>(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: XMLHttpRequestBodyInit,
   onProgress?: (pct: number) => void,
   signal?: AbortSignal
 ): Promise<T> {
-  const auth = await authHeaders();
-  // Service workers can intercept fetch uploads reliably, while Chromium can
-  // leave an MSW-intercepted multipart XHR pending forever. Mock uploads are
-  // tiny local fixtures, so report coarse progress and keep XHR for real bytes.
-  if (USE_MSW) {
-    onProgress?.(0);
-    const res = await fetch(`${API_BASE}${path}`, {
-      body: form,
-      headers: auth,
-      method: 'POST',
-      signal,
-    });
-    if (!res.ok) {
-      let body: ApiErrorBody | null = null;
-      try {
-        body = parseErrorBody(await res.json());
-      } catch {
-        /* ignore */
-      }
-      throw new ApiError(
-        res.status,
-        res.statusText,
-        errorDetail(body),
-        body,
-        failedTraceId(body, res.headers.get('X-Request-Id'), auth)
-      );
-    }
-    onProgress?.(100);
-    if (res.status === 204) return undefined as T;
-    const body = await res.text();
-    return (body ? JSON.parse(body) : undefined) as T;
-  }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
@@ -254,8 +227,8 @@ async function upload<T>(
       resolve(value);
     };
 
-    xhr.open('POST', `${API_BASE}${path}`);
-    for (const [name, value] of Object.entries(auth))
+    xhr.open(method, url);
+    for (const [name, value] of Object.entries(headers))
       xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable)
@@ -275,7 +248,7 @@ async function upload<T>(
             xhr.statusText,
             errorDetail(body),
             body,
-            failedTraceId(body, xhr.getResponseHeader('X-Request-Id'), auth)
+            failedTraceId(body, xhr.getResponseHeader('X-Request-Id'), headers)
           )
         );
         return;
@@ -302,8 +275,93 @@ async function upload<T>(
       }
       signal.addEventListener('abort', abort, { once: true });
     }
-    xhr.send(form);
+    xhr.send(body);
   });
+}
+
+/** Multipart upload (real file bytes), with progress and cancel. */
+async function upload<T>(
+  path: string,
+  form: FormData,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal
+): Promise<T> {
+  const auth = await authHeaders();
+  // Service workers can intercept fetch uploads reliably, while Chromium can
+  // leave an MSW-intercepted multipart XHR pending forever. Mock uploads are
+  // tiny local fixtures, so report coarse progress and keep XHR for real bytes.
+  if (USE_MSW) {
+    onProgress?.(0);
+    const res = await fetch(`${API_BASE}${path}`, {
+      body: form,
+      headers: auth,
+      method: 'POST',
+      signal,
+    });
+    if (!res.ok) throw await fetchError(res, auth);
+    onProgress?.(100);
+    if (res.status === 204) return undefined as T;
+    const body = await res.text();
+    return (body ? JSON.parse(body) : undefined) as T;
+  }
+  return sendWithProgress<T>(
+    'POST',
+    `${API_BASE}${path}`,
+    auth,
+    form,
+    onProgress,
+    signal
+  );
+}
+
+/** A presigned bucket PUT: its link and the headers it signs. */
+export interface BucketPut {
+  headers: Record<string, string>;
+  url: string;
+}
+
+/** A bucket's refusal of an upload's bytes: the bucket answers in its own
+ * shape, so the refusal is named as an upload that did not finish. */
+function bucketRefusal(status: number, statusText: string) {
+  return new ApiError(status, statusText, undefined, {
+    code: 'upload_incomplete',
+  });
+}
+
+/** PUTs a file to a presigned bucket link (Epo 2026-12-02) with only the
+ * headers the link signs: the session's auth headers never reach the bucket.
+ * Under MSW it goes by fetch, as mock uploads do. */
+export async function putToBucket(
+  link: BucketPut,
+  body: Blob,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  if (USE_MSW) {
+    onProgress?.(0);
+    const res = await fetch(link.url, {
+      body,
+      headers: link.headers,
+      method: 'PUT',
+      signal,
+    });
+    if (!res.ok) throw bucketRefusal(res.status, res.statusText);
+    onProgress?.(100);
+    return;
+  }
+  try {
+    await sendWithProgress<void>(
+      'PUT',
+      link.url,
+      link.headers,
+      body,
+      onProgress,
+      signal
+    );
+  } catch (error) {
+    if (isApiError(error)) throw bucketRefusal(error.status, error.statusText);
+    throw error;
+  }
 }
 
 type RequestOptions = Pick<RequestInit, 'signal'>;

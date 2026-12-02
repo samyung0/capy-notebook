@@ -10,8 +10,8 @@ import type { SourceTransfer } from './sourceTransfers';
 export type TransferStatus =
   | { kind: 'progress'; label: string; value: number }
   | { kind: 'indeterminate'; label: string }
-  /** A label too long for the progress row, on the whole line: a place in
-   * the gateway's line, or a legacy Office file being converted. */
+  /** A label too long for the progress row, on the whole line: an upload
+   * waiting until it may be sent, or a legacy Office file being converted. */
   | { kind: 'queued'; label: string }
   | {
       detail?: string;
@@ -35,13 +35,8 @@ export function transferStatus(
         value: transfer.uploadPct,
       };
     case 'uploading':
-      if (transfer.queuePosition) {
-        return {
-          kind: 'queued',
-          label: m.source_transfer_upload_queued({
-            position: transfer.queuePosition,
-          }),
-        };
+      if (transfer.sendWaiting) {
+        return { kind: 'queued', label: m.source_transfer_upload_waiting() };
       }
       return {
         kind: 'progress',

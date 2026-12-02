@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
+import { uploadDirect } from '@/api/directUpload';
 import type { SourceFile } from '@/api/types';
-import { uploadWithTicket } from '@/api/uploadTurn';
 import { m } from '@/i18n';
 import { CopyError } from '@/lib/copyError';
 import {
@@ -15,6 +15,8 @@ import {
 } from './sourceTransfers';
 import { SOURCE_UPLOAD_CONCURRENCY } from './sourceUpload';
 import { transferStatus } from './transferStatus';
+
+const removedPath = /^\/workspaces\/ws_1\/sources\/batches\/.+\/removed$/;
 
 const { del, get, post } = vi.hoisted(() => ({
   del: vi.fn(),
@@ -306,9 +308,9 @@ describe('a standalone transfer', () => {
   });
 });
 
-// An upload past the upload rate class waits in the gateway's line; one the
-// gateway still refuses 429 fails its row without a browser retry (security
-// regression: rate-limit audit Q282).
+// An upload past the upload rate class waits until it may be sent; one the
+// gateway refuses 429 otherwise fails its row without a browser retry
+// (security regression: rate-limit audit Q282).
 describe('a limited upload', () => {
   it('fails an upload answered 429 without retrying it', async () => {
     const uploadSource = vi.fn(() =>
@@ -334,63 +336,61 @@ describe('a limited upload', () => {
 });
 
 describe('removing a row', () => {
-  // Each row's remove cancels its upload and gives up its place in the
-  // gateway's line, and its batch counts it as removed at once (Epo
-  // 2026-10-22).
-  it('gives back the ticket of a file waiting in line as removed', async () => {
-    post.mockResolvedValueOnce({ position: 2, ticketId: 'utk_wait' });
-    get.mockImplementation(
-      (_path: string, options: { signal: AbortSignal }) =>
-        new Promise((_, reject) =>
-          options.signal.addEventListener('abort', () =>
-            reject(options.signal.reason)
+  // Each row's remove cancels its upload, and its batch counts it as removed
+  // at once (Epo 2026-10-22): one waiting until it may be sent holds nothing
+  // on the server, so the browser counts it.
+  it('counts a file waiting to be sent as removed', async () => {
+    post.mockImplementation((path: string) =>
+      path.endsWith('/uploads')
+        ? Promise.reject(
+            new ApiError(429, 'Too Many Requests', undefined, {
+              code: 'upload_wait',
+              notBefore: new Date(Date.now() + 60_000).toISOString(),
+            })
           )
-        )
+        : Promise.resolve(undefined)
     );
-    del.mockResolvedValue(undefined);
-    const send = vi.fn();
     startSourceTransfer({
       importSources: vi.fn(),
       limits,
       local: [request('waiting.pdf')],
       uploadSource: (({
-        onQueued,
+        onStarted,
+        onWaiting,
         signal,
       }: {
-        onQueued: (position: number) => void;
+        onStarted: () => void;
+        onWaiting: (waiting: boolean) => void;
         signal: AbortSignal;
       }) =>
-        uploadWithTicket('/workspaces/ws_1/sources/uploads', {}, send, {
-          onQueued,
+        uploadDirect('/workspaces/ws_1/sources/uploads', {}, new Blob(), {
+          onStarted,
+          onWaiting,
           signal,
         })) as never,
       workspaceId: 'ws_1',
     });
     await vi.waitFor(() =>
-      expect(useSourceTransfers.getState().transfers[0]?.queuePosition).toBe(2)
+      expect(useSourceTransfers.getState().transfers[0]?.sendWaiting).toBe(true)
     );
     removeSourceTransfer('waiting.pdf');
     await vi.waitFor(() =>
-      expect(del).toHaveBeenCalledWith(
-        '/uploads/tickets/utk_wait?reason=removed'
-      )
+      expect(post).toHaveBeenCalledWith(expect.stringMatching(removedPath), {
+        source: 'upload',
+        total: 1,
+      })
     );
     expect(useSourceTransfers.getState().transfers).toEqual([]);
-    expect(send).not.toHaveBeenCalled();
-    // The ticket's give-back counts it; nothing else does.
-    expect(post).toHaveBeenCalledTimes(1);
+    expect(del).not.toHaveBeenCalled();
     expect(userToast).not.toHaveBeenCalled();
   });
 
   it('counts a file removed before it was sent as removed in its batch', async () => {
     post.mockResolvedValue(undefined);
-    // Each started upload holds a ticket, whose give-back counts it.
+    // Each started upload is held by the server, whose cancel counts it.
     const uploadSource = vi.fn(
-      (upload: {
-        onQueued: (position: number) => void;
-        signal: AbortSignal;
-      }) => {
-        upload.onQueued(1);
+      (upload: { onStarted: () => void; signal: AbortSignal }) => {
+        upload.onStarted();
         return runUntilAborted(upload);
       }
     );
@@ -424,20 +424,16 @@ describe('removing a row', () => {
     expect(userToast).not.toHaveBeenCalled();
   });
 
-  // Upload-limits review r2 L1: the ticket request is not aborted, so a file
-  // removed while it is out is counted once, by its ticket's give-back.
-  it('counts a removal during its ticket request once', async () => {
+  // Upload-limits review r2 L1: the create is not aborted, so a file
+  // removed while it is out is counted once, by its upload's cancel.
+  it('counts a removal during its create once', async () => {
     let answer = (_: unknown) => undefined as void;
-    post.mockImplementation(
-      (path: string, _body: unknown, options?: { signal?: AbortSignal }) =>
-        path.endsWith('/tickets')
-          ? new Promise((resolve, reject) => {
-              options?.signal?.addEventListener('abort', () =>
-                reject(options.signal?.reason)
-              );
-              answer = resolve;
-            })
-          : Promise.resolve(undefined)
+    post.mockImplementation((path: string) =>
+      path.endsWith('/uploads')
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve(undefined)
     );
     del.mockResolvedValue(undefined);
     startSourceTransfer({
@@ -445,26 +441,26 @@ describe('removing a row', () => {
       limits,
       local: [request('late.pdf')],
       uploadSource: (({
-        onQueued,
+        onStarted,
         signal,
       }: {
-        onQueued: (position: number) => void;
+        onStarted: () => void;
         signal: AbortSignal;
       }) =>
-        uploadWithTicket('/workspaces/ws_1/sources/uploads', {}, vi.fn(), {
-          onQueued,
+        uploadDirect('/workspaces/ws_1/sources/uploads', {}, new Blob(), {
+          onStarted,
           signal,
         })) as never,
       workspaceId: 'ws_1',
     });
     await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     removeSourceTransfer('late.pdf');
-    answer({ position: 1, ticketId: 'utk_late' });
+    answer({ headers: {}, method: 'PUT', uploadId: 'up_late', url: '/b' });
     await vi.waitFor(() =>
       expect(useSourceTransfers.getState().unsent).toBe(0)
     );
     expect(del).toHaveBeenCalledWith(
-      '/uploads/tickets/utk_late?reason=removed'
+      '/workspaces/ws_1/sources/uploads/up_late?reason=removed'
     );
     expect(post).toHaveBeenCalledTimes(1);
   });
@@ -654,20 +650,17 @@ describe('transfer status', () => {
     expect(
       transferStatus({ ...transfer, stage: 'importing' }, undefined).kind
     ).toBe('indeterminate');
-    // Waiting in the gateway's line, then uploading once its turn comes.
+    // Waiting until it may be sent, then uploading.
     const uploading: SourceTransfer = {
       ...transfer,
       stage: 'uploading',
       uploadPct: 0,
     };
     expect(
-      transferStatus({ ...uploading, queuePosition: 3 }, undefined)
-    ).toEqual({
-      kind: 'queued',
-      label: m.source_transfer_upload_queued({ position: 3 }),
-    });
+      transferStatus({ ...uploading, sendWaiting: true }, undefined)
+    ).toEqual({ kind: 'queued', label: m.source_transfer_upload_waiting() });
     expect(
-      transferStatus({ ...uploading, queuePosition: 0 }, undefined)
+      transferStatus({ ...uploading, sendWaiting: false }, undefined)
     ).toMatchObject({ label: m.source_transfer_uploading() });
     expect(
       transferStatus(

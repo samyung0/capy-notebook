@@ -845,7 +845,7 @@ export async function runJourney(
     case 'upload-failed':
     case 'upload-file-cap':
     case 'upload-batch-cap':
-    case 'upload-queue-full':
+    case 'upload-open-cap':
     case 'ingest-slots':
     case 'storage-quota':
     case 'account-locked':

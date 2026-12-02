@@ -2,10 +2,10 @@ import { m } from '@/i18n';
 import { CopyError } from '@/lib/errors';
 import { fitImageOffThread } from '@/lib/fitImageOffThread';
 import { api } from './client';
+import { uploadDirect } from './directUpload';
 import { materialQuery } from './hooks';
 import { DRAWING_BOARD_MAX } from './limits.generated';
 import { queryClient } from './queryClient';
-import { uploadWithTicket } from './uploadTurn';
 
 /** A note's media are images and audio only (Epo 2026-10-15). */
 export type EditorAssetPurpose = 'image' | 'audio';
@@ -58,14 +58,14 @@ async function editorAssetMaxBytes(materialId: string, purpose: UploadPurpose) {
   return purpose === 'image' ? imageMaxBytes : audioMaxBytes;
 }
 
-// Streams the file through the gateway once its ticket's turn comes, and the
-// gateway stores it and returns only stable metadata (Epo 2026-10-22). Plate
-// documents should persist assetId, never a resolved short-lived URL. An
-// image is compressed first, off the main thread; a file still over the cap is refused
-// before anything is sent (Epo 2026-10-22), naming the limit. The gateway
-// checks the cap again. The stored file takes the compressor's extension, but
-// the asset comes back with the name the user picked, which a note's image
-// shows as its alt text (Q371).
+// Uploads the file straight to the bucket, and the complete call verifies it
+// and returns only stable metadata (Epo 2026-12-02). Plate documents should
+// persist assetId, never a resolved short-lived URL. An image is compressed
+// first, off the main thread; a file still over the cap is refused before
+// anything is sent (Epo 2026-10-22), naming the limit. The server checks the
+// cap again. The stored file takes the compressor's extension, but the asset
+// comes back with the name the user picked, which a note's image shows as
+// its alt text (Q371).
 export async function uploadEditorAsset(
   materialId: string,
   picked: File,
@@ -85,23 +85,11 @@ export async function uploadEditorAsset(
     purpose,
     sizeBytes: file.size,
   };
-  const asset = await uploadWithTicket(
+  const asset = await uploadDirect<EditorAsset>(
     uploadsPath(materialId),
     metadata,
-    (path) => {
-      // The metadata part comes first: the gateway reserves storage from it
-      // before it reads the file part.
-      const form = new FormData();
-      form.append('metadata', JSON.stringify(metadata));
-      form.append('file', file);
-      return api.upload<EditorAsset>(
-        path,
-        form,
-        options.onProgress,
-        options.signal
-      );
-    },
-    { signal: options.signal }
+    file,
+    { onProgress: options.onProgress, signal: options.signal }
   );
   return { ...asset, name: picked.name };
 }
