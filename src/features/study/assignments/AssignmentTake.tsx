@@ -256,17 +256,16 @@ export function AssignmentTake({
     }
   }, [attempt.id, reread]);
 
-  // Done stores a drawing part's board at once (Epo 2026-11-06); saves name it.
-  // Marked by hand, it makes no marking image (Q693).
+  // Done stores a drawing part's board and picture at once (Epo 2026-11-06,
+  // 2026-12-02); saves name it.
   const storeDrawing = useMemo(
     () => ({
       store: (partId: string, value: DrawingValue | null) =>
         value
           ? saveAssignmentDrawing(attempt.id, partId, value)
           : deleteAssignmentDrawing(attempt.id, partId).then(() => null),
-      withImage: attempt.drawingImages,
     }),
-    [attempt.id, attempt.drawingImages]
+    [attempt.id]
   );
   const change = (partId: string, value: Answer) => {
     // Read at once by a submit that follows (a board finished at zero).

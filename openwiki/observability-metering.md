@@ -2004,7 +2004,7 @@ call its 120 s retry budget, after which the job re-pends as before. Past the
 bound the call fails as `provider_busy` (`accounting.GateFull`); an
 interactive call, chat included, is not tried again. Waiting in line is not a retry: the line
 holds the call before anything is sent. The Go
-gateway's pipeline client allows a synchronous call 90 s (`syncTimeout`: the
+gateway's pipeline client allows a synchronous call 90 s (`SyncTimeout`: the
 line's 60 s plus the 30 s it had before), so a generate or ghost-text request
 that waited out the line answers `provider_busy` instead of a timeout. A call
 with no deadline (an audio transcription task) is busy at once when it cannot
@@ -2299,6 +2299,7 @@ the likelihood grew every time the registry was reconfigured.
 | `LOG_LEVEL` | all | default `info` |
 | `CORS_ALLOWED_ORIGINS` | gateway | comma separated exact origins; never `*`: empty answers no cross-origin request, and outside development and e2e the gateway refuses to boot when it is empty or contains a `*` |
 | `COLLABORATION_ALLOWED_ORIGINS` | gateway, collaboration | the gateway accepts a Clerk session token only when its `azp` is one of these; with Clerk on outside development and e2e it refuses to boot when the list is empty |
+| `MCP_HOSTS` / `MCP_RESOURCE_URL` / `MCP_CLERK_ISSUER` / `MCP_LINK_SECRET` | gateway | the MCP endpoint's hosts, resource URL and Clerk issuer (`openwiki/mcp.md`): all three or none, else the gateway refuses to boot, and with them the download links' signing key (at least 32 characters); `/mcp` runs outside the global limiter |
 | `RATE_LIMIT_DISABLED` | gateway | forced true under `APP_ENV=e2e` |
 | `RATE_LIMIT_AI_PER_HOUR` | gateway | overrides the default 200; 15/min burst and editor 120/min are code-only |
 | `CAPY_INTERACTIVE_PROVIDER_TIMEOUT_S` | retrieval | wait for an interactive stream's first event, whole-call bound for non-streaming interactive calls other than query embeddings (30 s, code-only); default 15 |

@@ -126,6 +126,10 @@ import type {
   MaterialPage,
   MaterialRef,
   MaterialUpdateResult,
+  MCPCallFilterOptions,
+  MCPCallFilters,
+  MCPConnection,
+  MCPWorkspaceCallPage,
   MemberAnswer,
   MemberProfile,
   MembersProgress,
@@ -1290,6 +1294,90 @@ export const workspaceStatsQuery = (id: string) =>
   });
 export const useWorkspaceStats = (id: string, options?: QueryUiOptions) =>
   useQuery({ ...workspaceStatsQuery(id), meta: queryMeta(options) });
+
+/** Workspace settings → Agent activity: every outside agent's MCP call in the
+ * workspace, newest first, kept 30 days; the owner's alone. `filters` narrow
+ * it on the server to one member or one app. */
+export const useWorkspaceMCPCalls = (
+  wsId: string,
+  filters: MCPCallFilters,
+  options?: QueryUiOptions
+) =>
+  useInfiniteQuery({
+    enabled: wsId !== '',
+    getNextPageParam: (page: MCPWorkspaceCallPage) =>
+      page.nextCursor || undefined,
+    initialPageParam: '',
+    meta: queryMeta(options),
+    queryFn: ({ pageParam }) =>
+      api.get<MCPWorkspaceCallPage>(
+        `/workspaces/${wsId}/mcp-calls${listSearch(filters, pageParam)}`
+      ),
+    queryKey: qk.workspaceMCPCalls(wsId, filters),
+    select: (data) => data.pages.flatMap((page) => page.items),
+  });
+
+/** Agent activity's Member and App options: everyone and every app with a
+ * call in the workspace in the last 30 days; the owner's alone. */
+export const useWorkspaceMCPCallFilters = (
+  wsId: string,
+  options?: QueryUiOptions
+) =>
+  useQuery({
+    meta: queryMeta(options),
+    queryFn: () =>
+      api.get<MCPCallFilterOptions>(`/workspaces/${wsId}/mcp-calls/filters`),
+    queryKey: qk.workspaceMCPCallFilters(wsId),
+  });
+
+/** Settings → Connected apps → Recent activity: the caller's own calls
+ * through the app of one of their connections, across every connection of
+ * theirs to it (a reconnect keeps the history), in every workspace and
+ * outside them, newest first, kept 30 days. */
+export const useMCPConnectionCalls = (
+  connectionId: string,
+  options?: QueryUiOptions
+) =>
+  useInfiniteQuery({
+    getNextPageParam: (page: MCPWorkspaceCallPage) =>
+      page.nextCursor || undefined,
+    initialPageParam: '',
+    meta: queryMeta(options),
+    queryFn: ({ pageParam }) =>
+      api.get<MCPWorkspaceCallPage>(
+        `/mcp-connections/${encodeURIComponent(connectionId)}/calls${listSearch({}, pageParam)}`
+      ),
+    queryKey: qk.mcpConnectionCalls(connectionId),
+    select: (data) => data.pages.flatMap((page) => page.items),
+  });
+
+/** Settings → Connected apps: the outside agents connected to the account,
+ * newest first, revoked and lapsed ones included. */
+export const useMCPConnections = (options?: QueryUiOptions) =>
+  useQuery({
+    meta: queryMeta(options),
+    queryFn: () => api.get<MCPConnection[]>('/mcp-connections'),
+    queryKey: qk.mcpConnections,
+  });
+
+/** Revoke refuses the app's next call; Reconnect starts a new connection for
+ * a revoked or lapsed app. Either way the list refetches. */
+export function useMCPConnectionAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      action,
+      id,
+    }: {
+      action: 'revoke' | 'reconnect';
+      id: string;
+    }) =>
+      api.post<MCPConnection>(
+        `/mcp-connections/${encodeURIComponent(id)}/${action}`
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.mcpConnections }),
+  });
+}
 
 export function useCreateWorkspace() {
   const qc = useQueryClient();

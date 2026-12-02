@@ -83,7 +83,7 @@ Storage is charged once per logical row owned by a user:
 | Editor assets | `editor_assets.size_bytes` | `status = 'ready'` only       |
 | Materials     | `materials.size_bytes`     | always; set from content JSON |
 | An assignment's frozen questions | `assignments.frozen_bytes` | once published, to `frozen_by` |
-| Drawing answers | `drawings.board_bytes + image_bytes + picture_bytes` | a practice drawing, to the person attempting; an assignment's (`drawings.assignment`) to no one |
+| Drawing answers | `drawings.board_bytes + image_bytes + picture_bytes` | a practice drawing, to the person attempting; an assignment's (`drawings.assignment`) to its maker once billed, without its kept picture (`image_bytes`), which is charged to no one |
 | Trashed rows  | same as above              | until the 30-day purge        |
 | Chat Undo     | none                       | never: the browser keeps its payload, the server stores only the receipt (Epo 2026-10-21) |
 
@@ -285,8 +285,11 @@ check the recipient plan's workspace-file cap. The workspace payload reports `fi
 
 ### Drawing answers
 
-A drawing part's answer (migration 0156) is its saved board, gzipped, and a
-marking image kept only while its part waits on the AI. The person attempting
+A drawing part's answer (migration 0156) is its saved board, gzipped, and its
+picture, the marking image the browser makes from the board: an assignment's
+is kept with the attempt under any marking, like a paper's files (Epo
+2026-12-02, "sure keep then i guess"), a practice check's only while its part
+waits on the AI. The person attempting
 pays for a practice drawing (Epo 2026-11-06), through the
 `drawings_storage_after` deltas. An assignment's drawing is kept as handed in
 for good, like a submission's files, so its member could never free its bytes
@@ -294,9 +297,13 @@ and never pays for it (Epo 2026-11-25, migration `0197_free_submissions.sql`).
 It is free until its attempt is submitted and the assignment billed, then on
 the maker's storage ([Submissions billed at the close](#submissions-billed-at-the-close),
 Epo 2026-12-01, superseding 2026-11-25's "charged to no one").
-`drawings.assignment`, set from the attempt's kind at insert, makes
-`account_drawing_storage` charge it to its `billed_to` (null until billed)
-through every cascade, a practice one to its `user_id`. The board and image are counted blob
+Its kept picture is charged to no one, not to the maker (Epo 2026-12-02,
+"picture: 420kb seems quite large, i guess not billed for now"; migration
+`0207_kept_picture_unbilled.sql`, which also gave back pictures 0202 had
+billed). `drawings.assignment`, set from the attempt's kind at insert, makes
+`account_drawing_storage` charge its board and pictures to its `billed_to`
+(null until billed) through every cascade, a practice one whole to its
+`user_id`. The board and image are counted blob
 references, so a replaced board, a dropped image and every cascade queue their
 objects for the reaper.
 
@@ -341,12 +348,20 @@ objects for the reaper.
   2026-11-24), which no storage or blob trigger watches, so the charge is
   unchanged; a drawing whose canvas no part answers in any more is deleted,
   which ends its charge and queues its objects for the reaper.
-- **The marking image.** Kept only until its part is marked (a shared
-  drawing's, until every part it answers is: `doneDrawings`): the AI's marking
-  landing (practice Check again, Mark with AI), a part marked by hand, or the
-  assignment switched to manual grading drops it. Under manual grading none is
-  made or written; a drawing saved so has no image, and Mark with AI leaves it
-  to staff (it reads as Mark by hand in Approve, Q695).
+- **The picture.** An assignment's Done sends it under every marking,
+  manual included, and it stays with the attempt as a paper's files do (Epo
+  2026-12-02): charged to no one, left off the maker's bill that takes its
+  board (Epo 2026-12-02, "not billed for now"; migration 0207), never dropped
+  by marking (AI, by hand, or a switch to manual grading), and
+  gone only with its drawing (the attempt and its
+  assignment through the cascade, a republish that drops its canvas, Done on an
+  emptied board, a leaver's marked drawings), which queues its object for the
+  reaper. Mark with AI and Regrade with AI read it from the bucket
+  (`keptDrawingImages`), as `/paper` reads a paper's files again. Done refuses
+  an assignment drawing without its picture. A practice check's picture
+  is kept only until its part is marked (a shared drawing's, until every part
+  it answers is: `doneDrawings`), then dropped (`DropDrawingImages`, which never
+  touches an assignment's row).
 - **Caps.** A board is at most `DrawingBoardBytes` (400 KiB, Epo 2026-11-23;
   250 KiB before) before gzip, an image at most `DrawingImageBytes` (300 KiB)
   and 1,568 px on its longer side. A student's canvas answer is a copy of the
@@ -370,11 +385,13 @@ objects for the reaper.
   after it wrote objects deletes them again (`dropDrawingWrites`), and a Done's
   two attempt checks read one clock, so its bucket writes don't run a time
   limit's grace out.
-- **Seen and deleted.** Billing's breakdown shows them as Canvas; Files ›
-  Canvas lists the payer's marked drawings, an assignment's once it has closed
-  with its grades released. Only practice drawings may be deleted; an
-  assignment's stays as handed in (Epo 2026-11-25), free, until its assignment
-  goes. The tab's size counts the practice drawings alone.
+- **Seen and deleted.** Billing's breakdown shows practice drawings as
+  Canvas; Files › Canvas lists the payer's marked practice drawings, and an
+  assignment's shows only on its assignment's page and in Grading (Epo
+  2026-11-26). Only practice drawings may be deleted; an assignment's stays as
+  handed in (Epo 2026-11-25), on its maker's bill once billed (its picture
+  excepted), until its assignment goes. The tab's size
+  counts the practice drawings alone.
 
 
 ### Submissions billed at the close
@@ -382,8 +399,9 @@ objects for the reaper.
 What members submit to a class's Assignment or graded quiz goes as a whole onto
 its maker's storage once the assignment is billed, at its due date or at a hand
 close if earlier (Epo 2026-12-01, migration `0202_assignment_bill.sql`).
-Submitted means a paper's files and an attempt's canvas answers once the
-attempt is submitted, and a hand-in's files once its member handed in
+Submitted means a paper's files and an attempt's canvas answers (their
+boards and pasted pictures; the kept marking picture is charged to no one,
+Epo 2026-12-02, migration 0207) once the attempt is submitted, and a hand-in's files once its member handed in
 (`assignment_done`). Typed answers, staff's marked copies and work not yet
 submitted stay free. Moodle and Canvas charge a course's files to the course
 rather than to students; the bill gives the class's work the same payer, its
@@ -424,7 +442,8 @@ maker.
   maker's storage then refuses the maker's own writes as any full account's
   does.
 - **Recount and breakdown.** `storageRecountSQL` adds the files and drawings
-  billed to the user (and locks them in the reconcile); `storageBreakdown`
+  billed to the user, a drawing's board and pictures without its picture (and
+  locks them in the reconcile); `storageBreakdown`
   counts billed files under Files and billed drawings under Canvas.
 - **Deleted by staff.** Submitted files staff delete from the Submission
   files tab stop counting at the delete (Claude's pick, left to it by Epo

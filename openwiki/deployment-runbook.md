@@ -73,6 +73,17 @@ pinned to 1017's new version fail (ghost text, Make a quiz, page reads), a resta
 of the old registry fails, and old Ops refuses the row. Deploying UAT and then
 ingest at the same commit leaves those failures for the minutes between the two.
 
+The release that brings MCP's `asset:` note images (Epo 2026-12-02,
+`openwiki/mcp.md` Pipeline writes) changes the markdown converter that the
+collaboration image bundles (`src/features/notes/markdownConvert.ts`, built by
+`collaboration-rs/crates/notes/markdown/build.mjs` at image build): deploy the
+gateway first and rebuild the collaboration service in the same release. A
+gateway ahead of the converter takes an MCP `![x](asset:<id>)` back as a link
+paragraph, so the edit succeeds with no image; a converter ahead of the
+gateway hands a chat write's `asset:` image to an older gateway as an image
+whose `assetId` is `asset:<id>`, which it stores (`validateMedia` only checks
+that it is set), leaving a broken image in the note.
+
 Where the two must be split (a manual rollout, a partial rollback), the
 gateway goes first or with the collaboration service, never after it. A text
 checkpoint now carries `preview` (2026-10-13, `thumbnails.md`): a gateway
@@ -126,6 +137,7 @@ operator hostname before traffic reaches its origin.
 | `www.capynotebook.com`     | future redirect to apex                                   | yes        | yes                  |
 | `api.capynotebook.com`     | Go gateway (`server`, :8080)                       | yes        | yes                  |
 | `collab.capynotebook.com`  | capy-sync WebSocket (`collaboration`, :1234)       | yes        | yes                  |
+| `mcp.capynotebook.com`     | Go gateway's MCP endpoint (`server`, :8080, host-gated, §2.5) | yes | yes            |
 | `ops.capynotebook.com` | Go ops API + static dashboard (`ops`, :8082)       | yes        | yes, Access required |
 | retrieval :8001    | Python chat/generate                               | **no**     | —                    |
 | ingest host        | parser + ingest worker + embed                     | **no**     | —                    |
@@ -333,8 +345,9 @@ summary renders keep using the existing `capy-notebook-uat` deployment.
 | More-specific Worker Route | `uat.capynotebook.com/assets/*` → `capy-notebook-assets-uat` (from `wrangler.assets.jsonc`) |
 | Tunnel ingress | Host `uat.capynotebook.com`, path `^/api/`, service `http://127.0.0.1:8080` |
 
-The ingress goes straight to the gateway's loopback port; Go never reads the
-Host header, so no `httpHostHeader` override is needed. Keep this ingress
+The ingress goes straight to the gateway's loopback port; Go reads the Host
+header only to tell the MCP hosts apart (§2.5), so no `httpHostHeader`
+override is needed, and none may name an MCP host. Keep this ingress
 before the tunnel's final `http_status:404` entry and preserve every other
 ingress. There is no public VM port. Keep `uat-api.capynotebook.com` for local
 Vite, server-rendered summary fetches, and Clerk/Stripe webhooks.
@@ -687,6 +700,7 @@ Compose does not bind:
 | `uat-collab` / `collab` | `http://127.0.0.1:1234` |
 | `uat-ops` / `ops` (Access, §2.1) | `http://127.0.0.1:8082` |
 | `uat` / `app`, path `^/api/` (§1.0.1) | `http://127.0.0.1:8080` |
+| `mcp-uat` / `mcp` (§2.5, no `httpHostHeader`) | `http://127.0.0.1:8080` |
 | `uat-deploy` / `deploy` (Access, service token only) | `ssh://127.0.0.1:22` |
 | anything else | `http_status:404` |
 
@@ -1281,7 +1295,7 @@ and the managed WAF rulesets stay off until they are tested on chosen routes
 
 **WAF custom rules.** `capy_block_internal_paths` blocks `/api/internal/` and
 `/internal/` on every public host of both environments (`api`, `uat-api`,
-`app`, `uat`, `collab`, `uat-collab`). Nothing legitimate reaches
+`app`, `uat`, `collab`, `uat-collab`, `mcp`, `mcp-uat`). Nothing legitimate reaches
 them through Cloudflare: retrieval and collaboration call the gateway on the
 Docker network, the ingest hosts over WireGuard (`GATEWAY_URL` on the private
 address), and the local lane over its private routes. A caller that needs an
@@ -1667,6 +1681,83 @@ it; a new script or frame host on a public page goes into `scriptSources` or
 `capy-web` security report. The HTML embed frame, the Office runtime and Ops
 keep their own policies (§2.3, `workers/office/_headers`, the Ops application
 below).
+
+### 2.5 MCP hosts and Clerk OAuth
+
+The MCP endpoint for outside agents (`openwiki/mcp.md`) runs in the gateway
+process on its own hosts: `mcp-uat.capynotebook.com` for UAT and
+`mcp.capynotebook.com` for production (D4). Nothing in this section is done by
+a deploy; do it once per environment, UAT first, in this order.
+
+1. **Clerk: OAuth applications** (the environment's Clerk instance, Dashboard
+   → OAuth applications → Settings; Clerk's names, checked against its docs
+   on 2026-12-01, not against the dashboard):
+   - Under **Client onboarding**, turn on **Publish CIMD support** (Client ID
+     Metadata Documents; Claude and ChatGPT use them) and **Publish DCR
+     support** (dynamic client registration; Cursor and VS Code register only
+     this way). Both are open to any client, with no allowlist (D20). Keep **Require PKCE** on (S256)
+     and the consent screen on; Clerk keeps it on for CIMD and DCR clients.
+   - Keep JWT access tokens on ("Generate access tokens as JWTs"): the
+     gateway verifies tokens itself and cannot read opaque ones.
+   - Add the custom scopes `capy:read` (read the user's Capy content) and
+     `capy:write` (change it), and no others (D5).
+   - Check afterwards that the instance's
+     `https://<frontend api>/.well-known/oauth-authorization-server` lists
+     `"client_id_metadata_document_supported": true`, a `registration_endpoint`,
+     `"none"` in `token_endpoint_auth_methods_supported` (Claude needs both
+     CIMD values or it falls back to DCR) and the two scopes in
+     `scopes_supported`. On 2026-12-01 the dev and UAT instances listed
+     `"none"` and `authorization_response_iss_parameter_supported: true`, but
+     neither CIMD, a registration endpoint nor the scopes.
+2. **Clerk: the MCP server entry** (Dashboard → Agents → MCP servers): add
+   the server with resource URL `https://mcp-uat.capynotebook.com/mcp`
+   (production `https://mcp.capynotebook.com/mcp`), exactly as users will
+   type it, with no trailing slash. Clerk then puts it in each token's `aud`;
+   the gateway compares it byte for byte with `MCP_RESOURCE_URL`.
+3. **Environment.** Generate the download links' key first: add the `app`
+   secret `MCP_LINK_SECRET` (`openssl rand -hex 32`, one value per
+   environment, held by the gateway alone and never given to the site Worker)
+   to `deploy/.env.<env>` and push it (`pnpm env:push`, secret-rotation.md).
+   Then set the three `app` variables in the GitHub environment
+   (`deploy/.env.uat.example` and `.env.prod.example` hold the values):
+   `MCP_HOSTS` (the MCP host name), `MCP_RESOURCE_URL` (the URL from step 2)
+   and `MCP_CLERK_ISSUER` (the instance's Frontend API origin,
+   `https://clerk.uat.capynotebook.com` or `https://clerk.capynotebook.com`).
+   All three or none; with them the gateway refuses to start without a
+   `MCP_LINK_SECRET` of at least 32 characters, and needs `CLERK_SECRET_KEY`,
+   through which it reads the instance's signing keys.
+4. **DNS and tunnel.** Add a public hostname `mcp-uat` (`mcp`) on the
+   environment's tunnel with service `http://127.0.0.1:8080`, like the API
+   host (§1.1 Tunnel ingress); Cloudflare creates the proxied CNAME. Set no
+   `httpHostHeader`: the gateway sends a request to the MCP handler only when
+   its `Host` is an MCP host, and every other host answers 404 to `/mcp`,
+   `/dl/*`, `/ul/*` and `/.well-known/*`; `/healthz` answers on every host.
+   The gateway must keep running in its container (not host networking): the
+   MCP SDK refuses a non-loopback `Host` on a connection that arrives on a
+   loopback address. One gateway process serves the MCP hosts: an upload
+   link's claim lives in that process's memory (`openwiki/mcp.md`, Upload
+   links), so a restart forgets the links of the last 15 minutes (their PUT
+   answers 404 asking the agent for a new link), and a second gateway replica
+   behind the tunnel would answer 404 to the links the other minted. Moving to
+   replicas needs the claims in a shared store first.
+5. **Edge rules.** `capy_block_internal_paths` in `deploy/cloudflare/rules.json`
+   lists both MCP hosts; apply the file and run `--check` (§2). The MCP hosts
+   are not in `capy_backend_hosts_bypass_cache`: none of their responses has a
+   cacheable extension.
+6. **Claude's egress.** Claude's requests, OAuth discovery included, come from
+   `160.79.104.0/21`. No rule may challenge or block that range on the MCP
+   hosts or on the Clerk Frontend API host (Bot Fight Mode, a WAF rule, a
+   challenge), and the `Mcp-Method`, `Mcp-Name` and `MCP-Protocol-Version`
+   request headers must reach the origin unchanged. Claude allows 10 s for
+   discovery, registration and token calls.
+7. **Check** (UAT): `curl -si https://mcp-uat.capynotebook.com/mcp -X POST`
+   answers 401 with `WWW-Authenticate: Bearer resource_metadata="https://mcp-uat.capynotebook.com/.well-known/oauth-protected-resource"`;
+   that URL answers the metadata naming the Clerk issuer;
+   `https://uat.capynotebook.com/mcp` answers 404. Then connect Claude.ai,
+   ChatGPT, Claude Code and Cursor with a test account, call
+   `list_workspaces`, revoke the connection (`POST
+   /api/mcp-connections/{id}/revoke`) and confirm the next call fails
+   (phase 0's done-when, `todo-mcp.md`).
 
 ---
 

@@ -133,23 +133,47 @@ func TestADrawingReachesTheBucketOnlyForItsOwnRunningAttempt(t *testing.T) {
 	expectStatus(t, doReq(t, h, http.MethodDelete, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer", nil), http.StatusNoContent, "the member's delete")
 }
 
-// TestManualGradingWritesNoMarkingImage: marked by hand, nothing reads a marking
-// image, so the member's page makes none and the server writes none (Q693).
-func TestManualGradingWritesNoMarkingImage(t *testing.T) {
-	h, _, _, mem := openGradingAPIWithBlob(t, "full")
+// TestManualGradingKeepsTheDrawingsPicture (Epo 2026-12-02): marked by hand,
+// Done still stores the board and its picture, kept with the attempt; a Done
+// without its picture is refused with nothing written.
+func TestManualGradingKeepsTheDrawingsPicture(t *testing.T) {
+	h, st, _, mem := openGradingAPIWithBlob(t, "full")
 	id := drawingAssignment(t, h, "manual")
 	attempt := startDrawingAttempt(t, h, id, "u_viewer")
-	var view struct {
-		DrawingImages bool `json:"drawingImages"`
-	}
-	_ = json.Unmarshal(doReq(t, h, http.MethodGet, "/api/assignment-attempts/"+attempt, "u_viewer", nil).Body.Bytes(), &view)
-	if view.DrawingImages {
-		t.Fatal("a manually graded attempt asks for marking images")
+	expectStatus(t, doReq(t, h, http.MethodPut, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer",
+		map[string]any{"board": drawingDone(t)["board"]}), http.StatusUnprocessableEntity, "Done without its picture")
+	if keys := bucketKeys(t, mem, "drawings/"); len(keys) != 0 {
+		t.Fatalf("a Done without its picture wrote %v", keys)
 	}
 	expectStatus(t, doReq(t, h, http.MethodPut, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer", drawingDone(t)), http.StatusOK, "Done")
-	keys := bucketKeys(t, mem, "drawings/"+attempt+"/")
-	if len(keys) != 1 || !strings.HasSuffix(keys[0], ".ydoc.gz") {
-		t.Fatalf("manual grading wrote %v, want the board alone", keys)
+	if keys := bucketKeys(t, mem, "drawings/"+attempt+"/"); len(keys) != 2 {
+		t.Fatalf("manual grading wrote %v, want the board and its picture", keys)
+	}
+	held, err := st.AttemptDrawings(context.Background(), attempt)
+	if err != nil || held["draw-a"].ImageKey == "" {
+		t.Fatalf("stored drawing = %+v, err %v", held["draw-a"], err)
+	}
+}
+
+// TestRegradeSendsADrawingsKeptPictureAgain (Epo 2026-12-02): AI marking keeps
+// an assignment drawing's picture, so Regrade with AI marks it again on it.
+func TestRegradeSendsADrawingsKeptPictureAgain(t *testing.T) {
+	h, st, _ := openGradingAPI(t, "full")
+	id := drawingAssignment(t, h, "ai_approve")
+	attempt := startDrawingAttempt(t, h, id, "u_viewer")
+	expectStatus(t, doReq(t, h, http.MethodPut, "/api/assignment-attempts/"+attempt+"/drawings/draw-a", "u_viewer", drawingDone(t)), http.StatusOK, "Done")
+	before := gradedImages.Load()
+	expectStatus(t, doReq(t, h, http.MethodPost, "/api/assignment-attempts/"+attempt+"/submit", "u_viewer", map[string]any{"answers": map[string]any{}}), http.StatusOK, "submit")
+	waitForMarks(t, h, attempt, "draw-a")
+	expectStatus(t, doReq(t, h, http.MethodPost, "/api/assignments/"+id+"/approve-ai-marks", "u_owner", map[string]any{"questionId": "q1"}), http.StatusOK, "approve")
+	expectStatus(t, doReq(t, h, http.MethodPost, "/api/assignment-attempts/"+attempt+"/regrade", "u_owner", map[string]any{"questionId": "q1"}), http.StatusOK, "regrade")
+	waitForMarks(t, h, attempt, "draw-a")
+	if sent := gradedImages.Load() - before; sent != 2 {
+		t.Fatalf("grading calls with the picture = %d, want the marking and the regrade", sent)
+	}
+	held, err := st.AttemptDrawings(context.Background(), attempt)
+	if err != nil || held["draw-a"].ImageKey == "" {
+		t.Fatalf("after the regrade the drawing = %+v, err %v", held["draw-a"], err)
 	}
 }
 
@@ -355,9 +379,10 @@ func TestASharedCanvasIsMarkedPerPartOnOneDrawing(t *testing.T) {
 // TestASharedCanvasIsMarkedInOneCallOnOneImage (Epo 2026-11-23): an
 // assignment's parts answering in the stem's canvas go to one marking call,
 // each with the one drawing's image, byte for byte, which the pipeline then
-// sends once; the canvas they answer in is no figure of theirs.
+// sends once; the canvas they answer in is no figure of theirs. The picture
+// stays with the attempt once both are marked (Epo 2026-12-02).
 func TestASharedCanvasIsMarkedInOneCallOnOneImage(t *testing.T) {
-	h, _, _ := openGradingAPI(t, "full")
+	h, st, _ := openGradingAPI(t, "full")
 	classForTest(t)
 	shared := func(id, text string) map[string]any {
 		return map[string]any{"id": id, "blocks": []any{map[string]any{"type": "text", "text": text}},
@@ -391,6 +416,10 @@ func TestASharedCanvasIsMarkedInOneCallOnOneImage(t *testing.T) {
 	}
 	if strings.Contains(a.Question, "[Figure") || strings.Contains(b.Question, "[Figure") {
 		t.Fatalf("the answer canvas is a figure: %q / %q", a.Question, b.Question)
+	}
+	held, err := st.AttemptDrawings(context.Background(), attempt)
+	if err != nil || held["s1"].ImageKey == "" {
+		t.Fatalf("after marking the drawing = %+v, err %v", held["s1"], err)
 	}
 }
 

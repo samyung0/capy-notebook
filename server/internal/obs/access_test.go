@@ -21,6 +21,8 @@ func TestLogPathHashesTokenSegments(t *testing.T) {
 		"/api/public/notes/" + token + "/quizzes/q1/grade",
 		"/api/public/workspaces/" + token + "/summary",
 		"/api/workspace-invites/" + token + "/accept",
+		"/dl/" + token,
+		"/ul/" + token,
 	} {
 		got := LogPath(path)
 		if strings.Contains(got, token) || !strings.Contains(got, "/h_") || LogPath(path) != got {
@@ -36,12 +38,20 @@ func TestLogPathHashesTokenSegments(t *testing.T) {
 		Message:     "GET /api/public/quizzes/" + token + ": HTTP 500",
 		Transaction: "GET /api/workspace-invites/" + token + "/accept",
 		Request:     &sentry.Request{URL: "https://api.example.test/api/public/notes/" + token + "?x=1", QueryString: "token=secret"},
-		Exception:   []sentry.Exception{{Value: "POST /api/public/quizzes/" + token + "/grade: HTTP 502"}},
+		Exception: []sentry.Exception{{Value: "POST /api/public/quizzes/" + token + "/grade: HTTP 502"},
+			{Value: `Get "https://mcp.example.test/dl/` + token + `": EOF`},
+			{Value: `Put "https://mcp.example.test/ul/` + token + `": EOF`},
+			{Value: `Get "https://files.oaiusercontent.com/file-1?se=2026&sig=secret": EOF`}},
 	})
-	for _, text := range []string{event.Message, event.Transaction, event.Request.URL, event.Request.QueryString, event.Exception[0].Value} {
+	for _, text := range []string{event.Message, event.Transaction, event.Request.URL, event.Request.QueryString,
+		event.Exception[0].Value, event.Exception[1].Value, event.Exception[2].Value, event.Exception[3].Value} {
 		if strings.Contains(text, token) || strings.Contains(text, "secret") {
 			t.Fatalf("scrubbed event still holds a token: %q", text)
 		}
+	}
+	if got := ScrubText(`fetch "https://files.oaiusercontent.com/file-1?sig=secret": EOF`); got !=
+		`fetch "https://files.oaiusercontent.com/...": EOF` {
+		t.Fatalf("ScrubText = %q", got)
 	}
 }
 

@@ -605,6 +605,7 @@ func registerRoutes(api huma.API, a *api) {
 	a.registerModels(api)
 	a.registerAccountLifecycle(api)
 	a.registerWorkspaces(api)
+	a.registerMCPConnections(api)
 	a.registerTags(api)
 	a.registerChat(api)
 	a.registerContent(api)

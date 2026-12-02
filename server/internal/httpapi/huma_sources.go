@@ -175,8 +175,19 @@ type sourceImportStatusOutput struct {
 // uploader already sent returns its upload: the file it made, or a fresh link
 // for one still open. An upload past the upload rate class is told when to
 // send (uploadWait); every other refusal is a failed file of its batch at
-// once, and the browser never retries a create itself (Q282).
+// once, and the browser never retries a create itself (Q282). With ?check=1
+// it runs the metadata and admission checks alone and answers 204: no batch,
+// upload or class token is taken (an MCP upload link's checks when it is
+// made; its PUT makes the upload, todo-mcp.md §5 row 19).
 func (a *api) createSourceUpload(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("check") == "1" {
+		if err := a.checkSourceUpload(w, r); err != nil {
+			answerError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	var batch string
 	start, status, err := a.startSourceUpload(w, r, &batch)
 	if err != nil {
@@ -225,6 +236,9 @@ func (a *api) startSourceUpload(w http.ResponseWriter, r *http.Request, batch *s
 	if err := a.admitSourceUpload(ctx, wsID, uid(r), &body, topicName); err != nil {
 		return uploadStart{}, 0, err
 	}
+	if err := a.s.AssertOpenUploadRoom(ctx, uid(r)); err != nil {
+		return uploadStart{}, 0, err
+	}
 	if err := a.takeUploadClass(ctx, uid(r)); err != nil {
 		return uploadStart{}, 0, err
 	}
@@ -255,6 +269,30 @@ func (a *api) startSourceUpload(w http.ResponseWriter, r *http.Request, batch *s
 		return uploadStart{}, 0, err
 	}
 	return start, http.StatusCreated, nil
+}
+
+// checkSourceUpload runs a create's checks with nothing opened: the metadata
+// (no batch) and the admission, but not the open-upload cap, which the
+// upload's own create counts when it is made.
+func (a *api) checkSourceUpload(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	wsID := id(r)
+	if err := a.assertSourceDestination(ctx, wsID); err != nil {
+		return err
+	}
+	limits, err := a.s.PayerPlanLimits(ctx, uid(r))
+	if err != nil {
+		return err
+	}
+	var body apimodel.CreateSourceUploadReq
+	if err := readUploadRequest(w, r, &body); err != nil {
+		return err
+	}
+	_, topicName, err := a.checkSourceMetadata(ctx, wsID, limits, &body, nil)
+	if err != nil {
+		return err
+	}
+	return a.admitSourceUpload(ctx, wsID, uid(r), &body, topicName)
 }
 
 // reuseSourceUpload answers a create whose client id names an earlier upload
@@ -491,7 +529,7 @@ func standaloneHidden() error {
 // checkSourceMetadata checks a source upload's metadata and opens its batch,
 // filling in the inferred kind and parse mode and the default content type,
 // and returns the trimmed file and topic names. batch names the upload's
-// batch once it is open.
+// batch once it is open; a nil batch (a check) opens none.
 func (a *api) checkSourceMetadata(
 	ctx context.Context, wsID string, limits planlimits.Limits, body *apimodel.CreateSourceUploadReq, batch *string,
 ) (name, topicName string, err error) {
@@ -506,12 +544,14 @@ func (a *api) checkSourceMetadata(
 	if !fieldlimits.ValidFileName(string(body.Name)) {
 		return "", "", invalidFileName()
 	}
-	if err := a.openSourceBatch(ctx, wsID, "upload", body.BatchID, body.BatchTotal); err != nil {
-		return "", "", err
+	if batch != nil {
+		if err := a.openSourceBatch(ctx, wsID, "upload", body.BatchID, body.BatchTotal); err != nil {
+			return "", "", err
+		}
+		*batch = body.BatchID
 	}
-	*batch = body.BatchID
 	submission := body.AttemptID != "" || body.HandInID != ""
-	if submission {
+	if submission && batch != nil {
 		if err := a.s.MarkPaperBatch(ctx, body.BatchID, userID(ctx)); err != nil {
 			return "", "", err
 		}
@@ -576,8 +616,8 @@ func (a *api) checkSourceMetadata(
 
 // admitSourceUpload runs a new upload's admission checks before it waits for
 // its upload rate class, so a refused upload never waits: the credits its
-// parse needs, its topic, the reservation's gates (rolled back; the
-// reservation gates again) and the uploader's open uploads.
+// parse needs, its topic and the reservation's gates (rolled back; the
+// reservation gates again).
 func (a *api) admitSourceUpload(ctx context.Context, wsID, actor string, body *apimodel.CreateSourceUploadReq, topicName string) error {
 	name := strings.TrimSpace(string(body.Name))
 	submission := body.AttemptID != "" || body.HandInID != ""
@@ -608,7 +648,7 @@ func (a *api) admitSourceUpload(ctx context.Context, wsID, actor string, body *a
 			return err
 		}
 	}
-	return a.s.AssertOpenUploadRoom(ctx, actor)
+	return nil
 }
 
 var errStoredSourceChanged = errors.New("uploaded object changed during completion")

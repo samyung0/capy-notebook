@@ -136,10 +136,19 @@ func (a *api) editorAssetScopeFor(w http.ResponseWriter, r *http.Request) (edito
 // material (Epo 2026-12-02; see uploads.go): it checks the metadata, reserves
 // the uploader's storage (M16) and answers the presigned PUT to the upload's
 // pending key. An upload past the upload rate class is told when to send
-// (uploadWait).
+// (uploadWait). With ?check=1 it runs the checks alone and answers 204, as a
+// source's create does.
 func (a *api) createEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
 	scope, ok := a.editorAssetScopeFor(w, r)
 	if !ok {
+		return
+	}
+	if r.URL.Query().Get("check") == "1" {
+		if err := a.checkEditorAssetUpload(w, r, scope); err != nil {
+			answerError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	start, err := a.startEditorAssetUpload(w, r, scope)
@@ -189,6 +198,19 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 		return uploadStart{}, err
 	}
 	return start, nil
+}
+
+// checkEditorAssetUpload runs a create's checks with nothing opened: the
+// metadata and the uploader's room, not the open-upload cap.
+func (a *api) checkEditorAssetUpload(w http.ResponseWriter, r *http.Request, scope editorAssetScope) error {
+	var in reserveEditorAssetRequest
+	if err := readUploadRequest(w, r, &in); err != nil {
+		return err
+	}
+	if _, _, _, err := a.checkEditorAsset(in, scope); err != nil {
+		return err
+	}
+	return a.s.AssertEditorAssetRoom(r.Context(), scope.workspaceID, scope.materialID, uid(r), in.SizeBytes)
 }
 
 // checkEditorAsset checks an editor asset's metadata.

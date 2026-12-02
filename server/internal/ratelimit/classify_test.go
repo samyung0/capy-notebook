@@ -105,4 +105,17 @@ func TestDefaultConfigRaisesAIAndAddsBurst(t *testing.T) {
 	if cfg.Review.Limit != 60 || cfg.Review.Window != time.Hour || cfg.Review.burst() != 10 {
 		t.Fatalf("review = %+v", cfg.Review)
 	}
+	// The mcp classes (todo-mcp.md §7, D11), on top of the general allowance.
+	for name, tc := range map[string]struct {
+		rule         Rule
+		limit, burst int
+	}{
+		"mcp read":  {cfg.MCPRead, 600, 60},
+		"mcp write": {cfg.MCPWrite, 300, 30},
+		"mcp heavy": {cfg.MCPHeavy, 60, 10},
+	} {
+		if tc.rule.Limit != tc.limit || tc.rule.Window != time.Hour || tc.rule.burst() != tc.burst {
+			t.Fatalf("%s = %+v", name, tc.rule)
+		}
+	}
 }

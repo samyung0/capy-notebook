@@ -22,6 +22,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/mail"
+	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/pipeline"
@@ -307,6 +308,20 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// The MCP endpoint for outside agents (openwiki/mcp.md): all three or
+	// none, and with them the download links' own secret.
+	mcpConfig := mcpserver.Config{
+		Hosts:       envList("MCP_HOSTS"),
+		ResourceURL: env("MCP_RESOURCE_URL", ""),
+		Issuer:      env("MCP_CLERK_ISSUER", ""),
+		LinkSecret:  []byte(os.Getenv("MCP_LINK_SECRET")),
+	}
+	if err := mcpConfig.Validate(); err != nil {
+		log.Fatal(err)
+	}
+	if mcpConfig.Enabled() && strings.TrimSpace(clerkSecret) == "" {
+		log.Fatal("MCP_HOSTS requires CLERK_SECRET_KEY: MCP tokens are checked against the Clerk instance's keys")
+	}
 	parseMaxPages, err := requiredPageCap("CAPY_PARSE_MAX_PAGES")
 	if err != nil {
 		log.Fatal(err)
@@ -463,6 +478,9 @@ func main() {
 			if err := st.PruneBankCommentNotices(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("prune bank comment notices: %v", err)
 			}
+			if err := st.PruneMCPActivity(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("prune MCP activity: %v", err)
+			}
 		}
 		sweep()
 		ticker := time.NewTicker(time.Minute)
@@ -531,6 +549,7 @@ func main() {
 		RateLimit:              rateLimitConfig(appEnv, shareLinkSecret),
 		ModelRegistry:          modelReg,
 		Voice:                  voice,
+		MCP:                    mcpConfig,
 	}
 	if mailRecorder != nil {
 		cfg.MailRecorder = mailRecorder

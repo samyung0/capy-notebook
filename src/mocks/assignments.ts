@@ -1760,7 +1760,6 @@ const aiRow = (q: AssignmentGradedQuestion) => ({
       ? 'warning'
       : '',
   // The mock keeps every drawing's marking image.
-  handMarking: false,
 });
 
 function submissions(assignmentId: string, userId: string) {
@@ -2106,8 +2105,6 @@ function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
     autoSubmitted: attempt.autoSubmitted,
     closesAt: row.noLate ? row.dueAt : undefined,
     deadlineAt: attempt.deadlineAt,
-    // Manual grading makes no marking images (Q693).
-    drawingImages: row.marking !== 'manual',
     filesDeleted: attempt.filesDeleted,
     id: attempt.id,
     late: isLate(row, attempt.submittedAt),
@@ -2452,6 +2449,18 @@ export function assignmentActivity(workspaceId: string): WorkspaceActivity[] {
       kind: 'assigned' as const,
       title: row.title,
     }));
+}
+
+/** An assignment's title, as Agent activity names it; null once gone. */
+export function assignmentTitle(id: string): string | null {
+  seed();
+  return rows.get(id)?.title ?? null;
+}
+
+/** An assignment's kind beside its title in Agent activity; null once gone. */
+export function assignmentKind(id: string) {
+  seed();
+  return rows.get(id)?.kind ?? null;
 }
 
 /** GET /api/recent: a graded quiz's own quiz lists nowhere (migration 0174). */

@@ -18,7 +18,9 @@ import (
 // Security regression (human authorization 2026-10-21): the Ops API accepts a
 // Clerk session token only when its azp is the Ops page's own origin; a token
 // minted for another origin (the main app) is refused, and one without azp
-// (Backend API) stays accepted, as on the gateway.
+// (Backend API) stays accepted, as on the gateway. An OAuth access token the
+// same instance signs for an MCP client (todo-mcp.md §2) is refused, with or
+// without the Ops origin as its azp.
 func TestClerkVerifierChecksTheTokensOrigin(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -48,21 +50,24 @@ func TestClerkVerifierChecksTheTokensOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := func(azp string) string {
+	sign := func(extra map[string]any) string {
 		now := time.Now()
-		builder := jwt.Signed(signer).Claims(jwt.Claims{
+		raw, err := jwt.Signed(signer).Claims(jwt.Claims{
 			Subject: "user_ops", Issuer: "https://clerk.example.test",
 			IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now.Add(-time.Minute)),
 			Expiry: jwt.NewNumericDate(now.Add(time.Hour)),
-		})
-		if azp != "" {
-			builder = builder.Claims(map[string]any{"azp": azp})
-		}
-		raw, err := builder.Serialize()
+		}).Claims(extra).Serialize()
 		if err != nil {
 			t.Fatal(err)
 		}
 		return raw
+	}
+	token := func(azp string) string {
+		claims := map[string]any{"sid": "sess_ops"}
+		if azp != "" {
+			claims["azp"] = azp
+		}
+		return sign(claims)
 	}
 
 	verifier, err := NewClerkVerifier("sk_test_fake", "https://ops.example.test")
@@ -80,6 +85,17 @@ func TestClerkVerifierChecksTheTokensOrigin(t *testing.T) {
 		userID, err := verifier.Verify(context.Background(), token(test.azp))
 		if (err == nil) != test.ok || (test.ok && userID != "user_ops") {
 			t.Errorf("azp %q: user %q, err %v, want ok=%v", test.azp, userID, err, test.ok)
+		}
+	}
+	mcp := map[string]any{"aud": "https://mcp.example.test/mcp", "scope": "capy:read", "client_id": "https://client.example.test/meta"}
+	for name, claims := range map[string]map[string]any{
+		"MCP token":              mcp,
+		"MCP token, Ops azp":     {"aud": mcp["aud"], "scope": mcp["scope"], "client_id": mcp["client_id"], "azp": "https://ops.example.test"},
+		"session token with aud": {"sid": "sess_ops", "aud": mcp["aud"]},
+		"no sid":                 {"azp": "https://ops.example.test"},
+	} {
+		if userID, err := verifier.Verify(context.Background(), sign(claims)); err == nil {
+			t.Errorf("%s: accepted as %q", name, userID)
 		}
 	}
 }

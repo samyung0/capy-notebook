@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { Tabs } from '@/components/ui/Tabs';
+import { ConnectedAppsTab } from '@/features/mcp/ConnectedAppsTab';
 import { AccountTab } from '@/features/settings/AccountTab';
 import { ChatSection } from '@/features/settings/ChatSection';
 import { DeleteAccountDialog } from '@/features/settings/DeleteAccountDialog';
@@ -251,6 +252,12 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
       value: 'llm',
     },
     {
+      icon: 'link',
+      label: m.settings_tab_connected_apps(),
+      terms: [m.mcp_revoke(), m.mcp_reconnect()],
+      value: 'connected-apps',
+    },
+    {
       icon: 'alert',
       label: m.workspace_tab_danger(),
       terms: [m.settings_danger_zone_title()],
@@ -344,6 +351,8 @@ export default function Settings() {
             <NotificationsTab />
           ) : tab === 'llm' ? (
             <LlmTab />
+          ) : tab === 'connected-apps' ? (
+            <ConnectedAppsTab />
           ) : tab === 'danger' ? (
             <DangerTab />
           ) : (

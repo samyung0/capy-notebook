@@ -279,3 +279,39 @@ def test_a_canvas_parts_sample_follows_its_figures():
     i = shown.index("Sample answer:")
     assert shown[i - 1].endswith("Rg==") and shown[i + 1].endswith("Uw==")
     assert shown[i + 2] == "</part>"
+
+
+def test_the_pages_route_shows_a_papers_pages(monkeypatch, pdf):
+    """todo-mcp.md §5 row 23: an outside agent marking a paper sees its pages,
+    numbered across its files, drawn as grading draws them; a page past the
+    end is a 422 the agent reads."""
+    from fastapi.testclient import TestClient
+
+    from pipeline.retrieve import service
+
+    secret = "s" * 32
+    monkeypatch.setattr(service.cfg, "pipeline_secret", secret)
+    http = TestClient(service.app)  # no lifespan: no database
+    headers = {"X-Pipeline-Secret": secret}
+    shown = http.post(
+        "/paper/pages", json={"files": FILES, "pages": [4, 1]}, headers=headers
+    )
+    assert shown.status_code == 200
+    assert [
+        (p["page"], p["file_id"], p["file_page"]) for p in shown.json()["pages"]
+    ] == [
+        (4, "f2", 1),
+        (1, "f1", 1),
+    ]
+    assert all(
+        p["image"] == "data:image/jpeg;base64,anBlZw==" for p in shown.json()["pages"]
+    )
+    assert sorted(pdf.rendered) == [
+        ("f1", 1, paper.GRADE_EDGE),
+        ("f2", 1, paper.GRADE_EDGE),
+    ]
+    past = http.post(
+        "/paper/pages", json={"files": FILES, "pages": [7]}, headers=headers
+    )
+    assert past.status_code == 422
+    assert past.json()["detail"]["code"] == "page_out_of_range"

@@ -110,6 +110,7 @@ import {
 import { editorAssetHandlers, embeds } from './editorAssets';
 import { extractionHandlers, seedExtractionFiles } from './extraction';
 import { itemBankHandlers } from './itemBanks';
+import { mcpHandlers } from './mcp';
 import { membersHandlers } from './members';
 import { convertMockLegacyFile, mockConvertedEvent } from './officeFixtures';
 import { mockPage } from './paging';
@@ -3776,6 +3777,8 @@ export const handlers = [
       ? HttpResponse.json(db.cardsFromMaterial(mt))
       : new HttpResponse(null, { status: 404 });
   }),
+  /* ---------------- outside agents (MCP) ---------------- */
+  ...mcpHandlers,
   /* ---------------- study progress and review ---------------- */
   ...membersHandlers,
   ...studyHandlers,

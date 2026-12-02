@@ -516,13 +516,7 @@ async def _run_turn(
     # Changes reach the agent only for the documents it reads (Epo 2026-10-20).
     ctx.pending_sources.read_ids = set()
     prior = await evidence.history_turns(history, ctx)
-    schemas = profile.schemas(ctx)
-    # Before the tools a skill read offers, where the turn appends them.
-    fixed = sum(
-        s["function"]["name"] not in tools.EDIT_TOOLS + tools.OFFICE_TOOLS
-        for s in schemas
-    )
-    schemas = [*schemas[:fixed], ASK_USER_SCHEMA, *schemas[fixed:]]
+    schemas = offered_tools(profile, ctx)
     # A viewer is offered no write tool, and told so.
     can_write = any(s["function"]["name"] in WRITE_TOOLS for s in schemas)
     # Account chat lists its workspaces once, with the conversation's first
@@ -1325,6 +1319,17 @@ ASK_USER_SCHEMA = {
 
 # The answer format's limit on questions (prompts/answer_markdown.txt).
 ASK_USER_MAX = 3
+
+
+def offered_tools(profile: profiles.Profile, ctx: ToolContext) -> list[dict[str, Any]]:
+    """The tool list a turn sends: the profile's tools with AskUser before the
+    ones a skill read offers, where the turn appends them."""
+    schemas = profile.schemas(ctx)
+    fixed = sum(
+        s["function"]["name"] not in tools.EDIT_TOOLS + tools.OFFICE_TOOLS
+        for s in schemas
+    )
+    return [*schemas[:fixed], ASK_USER_SCHEMA, *schemas[fixed:]]
 
 
 def _send_back(

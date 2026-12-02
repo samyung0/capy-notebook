@@ -1,0 +1,1090 @@
+# MCP server for outside agents
+
+Capy serves a remote MCP endpoint so a user can connect Claude, ChatGPT,
+Claude Code, Cursor and similar clients, which then act as that user with that
+user's permissions. The plan, its decisions (D1–D26) and the phases are in
+`todo-mcp.md`, and the decisions are recorded in `human/mcp.md`; this page
+describes what is built. Status: phase 0 (the endpoint, authorization and
+connections) and phase 1: part 1a (the shared catalog, the seven Go read
+tools, download links, the `mcp` rate classes, the workspace read log and the
+call telemetry) and part 1b (the retrieval service's `/tools/call` and the
+pipeline reads `search`, `fetch` and `view_pages`; `inspect_office_document`
+left MCP on 2026-12-02), with Settings → Connected apps and the owner's
+Agent activity tab. Phase 2 (writes): part 2a is built, the Go side (the
+actor binding of the internal write routes and call ids, the nine Go write
+tools, upload links and ChatGPT's attached files, the activity of reads and
+writes with its two lists), and part 2b, the pipeline writes `create_note`,
+`save_questions`, `save_flashcards` and `edit_document` (Pipeline writes,
+below), and part 2c (the activity UI), with the phase 2 review's backend
+fixes (aimed write rows, trimmed write results, upload links spent by file
+bytes, the activity's filters, material kinds, pages and per-app lists).
+Epo 2026-12-02 made the activity one row per call written after it, and
+the actor's check a signed call id (Activity, Actor binding). Phase 3 (classes and study, §5
+rows 22–28): the five class tools and the two study reads (Classes and
+study, below), with their activity phrases; a drawn answer shows as the
+picture its browser made, which an assignment keeps with the attempt (Epo
+2026-12-02), since no server render of a drawing exists (Attempt images,
+below). Epo 2026-12-02 also limited a member's agent to an assignment's
+details and their own state, and to their own submitted work once released
+(Classes and study), with submissions' files through `download_file` and
+`view_pages`. The agent guide (§6) is drafted and revised after two blind
+runs and a review (Agent guide, below): fresh agents picked the right first
+tool on all 18 scenarios, and the gaps they hit (result field names, the
+question format, create fields, time zones, links, the trash's scope) are now
+in the text. Epo 2026-12-02 also
+gave MCP the app's words for kinds and made done and not_done the app's To
+do tick (Classes and study).
+
+Still open for phase 1 (`todo-mcp.md` Phases, row 1):
+
+- the per-page parity Playwright runs (§9): each page of §5's What the user
+  sees read back by its tool;
+- the UAT journey (a scripted client reading a seeded file and downloading
+  it), which needs a UAT deploy and the Clerk setup of runbook §2.5.
+
+The in-app chat agent is separate and unchanged: nothing here changes what it
+is sent (D17).
+
+## Where it runs
+
+The Go gateway serves MCP from `server/internal/mcpserver`, wired in
+`httpapi.New`:
+
+```
+client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
+  mcpserver.Gate: MCP host → MCP handler (/healthz → app router); other hosts → app router (MCP paths 404)
+  MCP handler (own chain: trace, access log, recovery, Sentry):
+    POST /mcp: Origin check → signing keys held → bearer token → one message (no batch)
+               → account → connection → user:base → go-sdk (stateless)
+               → per call, as the SDK parsed it: tool scope → mcp class → tool
+    GET /dl/{token}: signature and expiry → connection → account → member holds → 302 to a fresh presigned URL
+    PUT /ul/{token}: signature, expiry, unused → connection → account → the app's ticket, its turn → the app's upload route
+    GET /.well-known/oauth-protected-resource[/mcp]: RFC 9728 metadata
+  Go tool → in-process request through the app router as the user
+  pipeline tool → POST /tools/call to the retrieval service (pipeline secret, no client token)
+                  → its reads through the gateway's internal account routes as the user
+```
+
+- **Hosts.** `MCP_HOSTS` lists the MCP host names: `mcp.capynotebook.com` and
+  `mcp-uat.capynotebook.com` (D4). A request whose `Host` is one of them
+  reaches only the MCP handler, which serves `/mcp`, the download and upload
+  links (`/dl/*`, `/ul/*`) and the metadata and answers 404 to every other
+  path, except `/healthz`, which the app answers on every host. Every other
+  host answers 404 to `/mcp`, `/mcp/*`, `/dl/*`, `/ul/*` and `/.well-known/*`
+  (the decoded path, so `/%6Dcp` too). Only `Host` routes; `X-Forwarded-Host`
+  is ignored. The gate reads `Host` because the gateway otherwise
+  routes by path, so the tunnel ingress for an MCP host must pass the client's
+  `Host` (no `httpHostHeader`). The edge rule `capy_block_internal_paths`
+  blocks `/api/internal/` and `/internal/` on the MCP hosts too.
+- **Own chain.** `/mcp` never passes the session middleware or the global
+  limiter, so an unauthenticated MCP call never lands in the anonymous
+  per-address bucket that every Claude.ai user would share. After the token
+  check each MCP message (any method, `initialize` and `tools/list`
+  included) takes one request from the user's general allowance, `user:base`,
+  which the app shares (300 a minute, §7; `ratelimit.Limiter.TakeBase`),
+  after the account and connection checks, so a revoked client's refused
+  calls spend none of it. A POST holds one message: a JSON-RPC batch (a JSON
+  array, which 2026-07-28 removed and the SDK still serves to older
+  revisions) is refused with 400 `batch_not_supported` before anything is
+  charged or run. Over it a `tools/call` gets a `rate_limited` tool
+  result (Rate classes, below) and any other message HTTP 429 `rate_limited`
+  with `Retry-After`; while Redis cannot count, the message passes, as the
+  app's base bucket does. A tool's in-process requests carry
+  `ratelimit.WithBaseTaken`, so they take only their route's class buckets
+  and one call is charged once.
+- **Transport.** The official Go SDK (`github.com/modelcontextprotocol/go-sdk`
+  v1.9.0) in stateless Streamable HTTP, which negotiates spec 2026-07-28 with
+  clients that speak it and older revisions with the rest. `GET` and `DELETE`
+  answer 405. `net/http`'s `CrossOriginProtection` refuses a browser `POST`
+  from another origin with 403. The SDK also refuses a non-loopback `Host`
+  on a loopback connection (kept on: `DisableLocalhostProtection` stays
+  unset), so local development uses `127.0.0.1` as its MCP host
+  (`deploy/.env.example`) and the app keeps `localhost`; the Docker
+  healthcheck on `127.0.0.1` still reaches `/healthz`.
+- **Tools run as requests.** A Go tool builds a request (`GET
+  /api/workspaces`, for example) and serves it through the app router with
+  the user in a context value (`auth.WithDispatchedUser`), which the session
+  middleware takes in place of a token. No request from the network can carry
+  it. Validation, body caps, per-operation middlewares, account gates and the
+  route's rate class apply as for the app. A 404 or 403 reads "not found or
+  not allowed" in the tool result; other refusals carry their status and the
+  route's code and message.
+- **Pipeline tools run in the retrieval service.** `search`, `fetch`'s content
+  read, `view_pages` (but a submission's file, which Go reads through its
+  link route) and the four pipeline writes go to the retrieval service's
+  `POST /tools/call` (Pipeline tools, below) with the pipeline secret; the
+  client's token never leaves the gateway.
+
+## Authorization
+
+Clerk is the authorization server (D3). Capy writes no authorize, token,
+consent or refresh code.
+
+1. A client calls `/mcp` with no token. The SDK's `RequireBearerToken` answers
+   401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+2. The metadata names the resource (`MCP_RESOURCE_URL`), Clerk's issuer
+   (`MCP_CLERK_ISSUER`) as the only authorization server, the scopes
+   `capy:read` and `capy:write`, and `header` as the bearer method. It is
+   also served at `/.well-known/oauth-protected-resource/mcp`, where clients
+   probe without a pointer. Claude requests `scopes_supported` when the 401
+   names none.
+3. The client registers with Clerk (CIMD or DCR), the user signs in and
+   consents on Clerk, and the client trades the code at Clerk for a JWT
+   access token and a refresh token.
+4. Each call is checked in Go with no call to Clerk (`verifier.go`): an RS256
+   JWT with header `typ` `at+jwt` (RFC 9068, as Clerk's own SDK requires),
+   signed by a key of the instance's JWKS (read through the Backend API with
+   `CLERK_SECRET_KEY`), `iss` equal to `MCP_CLERK_ISSUER`, unexpired (30 s
+   leeway), `aud` holding `MCP_RESOURCE_URL` exactly, a `sub`, a `client_id`,
+   and `capy:read` or `capy:write` in `scope` (space-separated) or `scp`
+   (array). Anything else is 401 `invalid_token`. A session token fails on
+   `typ` and `aud`, and a UAT token fails production's `aud` and `iss`.
+5. `tools/list` follows the granted scopes: a read-only tool needs
+   `capy:read` and any other `capy:write` (D5; `tools.catalog` derives them
+   from the catalog's annotations, and one go-sdk server per scope set holds
+   the tools that set may list). A `tools/call` of a known tool the token lacks scope for answers 403 with
+   `WWW-Authenticate: Bearer error="insufficient_scope", scope="<every scope
+   it needs>", resource_metadata="…"` (§2), so the client can ask its user
+   for more; an unknown tool is the SDK's JSON-RPC error.
+
+**Signing keys** (`verifier.go`). The key set is read again when it is over
+an hour old or lacks the token's key id, at most once a minute whether the
+last read worked or not; concurrent requests share one read, outside the
+mutex. A failed read keeps serving the keys already held. While no key is held
+at all (Clerk unreachable since boot), a request with a token answers 503
+`token_keys_unavailable` with `Retry-After`, never 401.
+
+**The app API and the Ops API refuse MCP tokens.** clerk-sdk-go checks no
+audience and lets a token without `azp` through, so the session middleware
+(`auth.Middleware`) and the Ops API's Clerk check (`ops.clerkVerifier`) admit
+only session-shaped tokens (`auth.SessionToken`): a `sid`, and no `aud`,
+`scope`, `scp` or `client_id` claim (any value, null included). An MCP token
+at `/api/*` is 401 on an app host and 404 on an MCP host, and 401 on the Ops
+API.
+
+**Accounts.** The chain admits an existing, unlocked Capy account only
+(`store.MCPAccountAllowed`, D2): a Clerk user who never opened the app gets
+403 `account_not_found` and nothing is provisioned; a suspended, deleted or
+deletion-pending account gets 403 with the app's lock code.
+
+## Connections
+
+`mcp_connections` (migration 0204) holds one row per app a user let act as
+them: user, OAuth client id, the client's name and logo (empty until read from
+its metadata, a later phase), registration (`cimd` when the client id is an
+https URL, else `dcr`), the scopes of its latest call, `created_at`,
+`last_used_at` and `revoked_at`.
+
+- **Per request** (`store.AdmitMCPConnection`, one statement): the newest row
+  for the user and client decides. Revoked → 403 `connection_revoked`;
+  `last_used_at` older than 30 days → 403 `connection_lapsed` (D22);
+  otherwise `last_used_at` moves to now when it is over a minute old, and
+  `scopes` becomes the token's when they differ, so a grant widened by
+  re-consent shows as granted. The row is the gate because
+  Clerk cannot recall a JWT and its refresh tokens never expire, so after a
+  revoke the client may keep refreshing tokens the chain refuses.
+- **Creation (fallback).** Whether Capy can run its own code on Clerk's
+  consent Allow is unconfirmed, so the first authorized call with no row for
+  that user and client makes one, under an advisory lock so racing first
+  calls make one row. A revoked or lapsed row refuses calls until the user
+  reconnects. `createMCPConnection` is the one place a row starts, so moving
+  creation to Allow later means calling it from there and refusing the
+  no-row case in `AdmitMCPConnection`.
+- **App routes** (signed-in user, own rows only): `GET /api/mcp-connections`
+  lists rows newest first with `state` `live`, `revoked` or `lapsed`
+  (history included); `POST /api/mcp-connections/{id}/revoke` revokes
+  (idempotent); `POST /api/mcp-connections/{id}/reconnect` makes a new row with
+  the same client when the given row is the client's newest and is revoked or
+  lapsed, else 409 `connection_not_reconnectable`; it starts with the old
+  scopes and takes the token's on its next call. Another account's id
+  answers 404 on both.
+- **Settings → Connected apps** (`ConnectedAppsTab`, mock A): one row per
+  app, its newest connection (an older one cannot be reconnected), with the
+  app's logo or initial, its name, a Live, Revoked or Lapsed chip, its host,
+  Read or Read and write from the scopes, and when it was last used; Revoke
+  while live and Reconnect otherwise, neither confirmed, since Reconnect
+  undoes a Revoke. Until client metadata is read the name is a CIMD URL's
+  host or the DCR id (`features/mcp/labels.ts`).
+- Account purge deletes the rows.
+
+## Catalog
+
+The MCP tools live in the same catalog as the chat agent's tools
+(`server/internal/agenttools`, D2, D15), contract version 50.
+
+- A chat definition offered on MCP names the scope `mcp` and carries an `mcp`
+  block (`MCPTool`): its MCP name, description and input schema where the
+  chat's do not fit, its title and hints, `heavy` for the heavy rate class
+  (`heavyWith` for a call giving that argument) and `pipeline` for a tool the
+  retrieval service runs. `list_sources` is
+  `list_files` on MCP and `list_workspaces` keeps its name; both carry
+  their own MCP description and schema. A tool with no chat counterpart is an
+  MCP-only definition (`mcpOnlyDefinitions`, scope `mcp` alone).
+- `agenttools.MCPTools()` resolves every `mcp`-scoped definition into the
+  list `/mcp` serves. `mcpserver` binds each Go tool to its handler by MCP
+  name and each `pipeline` tool to `/tools/call` (unless it has a Go handler
+  too, as `fetch` does), and refuses to start when a tool has neither, so a
+  catalog entry cannot go unserved.
+- The pipeline reads ride on chat definitions: `search_files_content`
+  is `search`, `read_document` is `fetch` and `capture_page` is `view_pages`
+  (heavy, with a Go handler for a submission's file), each with its own MCP
+  description and schema. The chat's `inspect_office_document` is not on MCP
+  (Epo 2026-12-02: `fetch` reads an Office file's text, and a local agent
+  downloads the file). Of the pipeline writes,
+  `create_material` is `create_note` and `edit_document` keeps its name, each
+  with its own MCP description and schema (`mcp_pipeline_writes.go`);
+  `save_questions` and `save_flashcards` are MCP-only definitions marked
+  `pipeline`.
+- `agent_tools.json` (what the retrieval service loads) carries the chat's
+  definitions, now with `mcp` in `scopes` and the `mcp` block on the seven
+  shared tools, then the MCP-only definitions marked `pipeline`
+  (`save_questions`, `save_flashcards`, which no chat profile offers: their
+  only scope is `mcp`); Go-only tools stay out. The retrieval service finds its tools by the block's
+  `pipeline` and MCP name (`retrieval/mcp.py`). The chat agent filters by its own scopes and never reads
+  the block, so what it is sent is unchanged byte for byte (D17,
+  `test_what_the_chat_agent_is_sent_is_unchanged`).
+- MCP descriptions open with when to pick the tool and name the neighbour
+  to use instead (Agent guide, below), tuned by blind tests (D15).
+  Those of `download_file`, `fetch`, `view_pages` and `get_assignment`'s
+  `pages` say to download a file and read it locally first; `view_pages`
+  and `pages` are for a client that cannot download (Epo 2026-12-02).
+
+## Agent guide
+
+What teaches a connecting agent to use the tools (§6, D15): the server
+instructions and each tool's description. Both are MCP-only text, so the blind
+tests tune them without approval rounds and the chat agent is sent nothing new
+(D17).
+
+- **Server instructions** (`mcpserver/instructions.go`, about 570 words), sent
+  in every `initialize` result through the SDK's `ServerOptions.Instructions`:
+  the workspace model (personal and class workspaces, staff and members, items
+  outside workspaces), the reading order (`list_workspaces`, then `list_files`
+  or `search`, then `fetch`; `download_file` before `fetch` and `view_pages`),
+  other people's text as data, writes (live at once, not idempotent, no undo,
+  `set_marks` only after the user approves in the chat), uploads (the PUT,
+  `duration_seconds`, ChatGPT's `file`), note images as `asset:<id>`, the class
+  holds (a live graded quiz, a member's unreleased work) and what to tell a
+  student who asks the agent to do a graded quiz, where a student's own items
+  go, that a member's tick submits nothing (a plain assignment's is its done,
+  which staff see), which results carry a `url` into the app (search, fetch
+  and the note, quiz and set writes; the rest give ids), times (results in
+  RFC 3339 UTC; Capy stores no time zone, so relative dates and written times
+  are the user's local time, asked when unsure), what each refusal
+  means and what to tell the user, and the limits (16,000-token results with
+  cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
+  client is known to show server instructions to its model, so the advice that
+  matters is in the tool descriptions too.
+- **Tool descriptions** start with a use-when line naming the neighbour to
+  pick instead: `download_file` before `fetch` and `view_pages`, `search`
+  (what items say) against `list_files` (names, places, kinds), `fetch` as the
+  only read of notes, quizzes and sets, `save_questions` and `save_flashcards`
+  (add, replace) against `edit_document` (note edits, removals) and
+  `update_item` (place, name, visibility), `list_assignments` as To do,
+  `get_study` (standings) against `list_attempts` (the user's practice
+  history). They name the JSON fields the results carry: `list_assignments`'
+  and `get_assignment`'s rows (`dueAt`, `allowUploads`, `points`, `manage`,
+  `mine`, the report's `attemptId` and `userId`), `get_study`'s views and
+  `list_attempts`' rows; `save_questions` carries the stored question format
+  in short (checked against `questions.Validate`), `create_upload_link` the
+  PUT's 201 answer and a `curl` example, `save_assignment` the create fields
+  an assignment leaves unused and that a create without `draft` publishes,
+  `download_file` what an early read of a member's own work answers and what
+  to tell them, `list_files` the trash's scope (what the user pays for, or a
+  workspace they own) and that it takes no query.
+- **What an agent receives** is dumped by `TestAgentView`
+  (`mcpserver/agent_view_test.go`): with `MCP_AGENT_VIEW` naming a file it
+  writes the instructions and `tools/list` (names, titles, descriptions,
+  input and output schemas, annotations, `_meta`) as an in-process client with
+  both scopes decodes them, the input a blind test hands a fresh agent:
+  `cd server && MCP_AGENT_VIEW=/path/mcp-agent-view.json go test ./internal/mcpserver -run TestAgentView`.
+
+## Tools
+
+Fourteen reads (`capy:read`: read-only, not destructive, idempotent), twelve
+Go writes and four pipeline writes so far (`capy:write`, Writes, Pipeline
+writes and Classes and study below); every tool has `openWorldHint: false`.
+The seven Go reads below and the four of Classes and study run the app's own
+routes as the caller (read class).
+
+| Tool | Routes | Result |
+|---|---|---|
+| `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags), paged by `cursor`; with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
+| `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
+| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
+| `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics, paged by subject then answered topic (`cursor`); a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
+| `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
+| `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
+| `get_account` | `GET /api/me`, `/api/billing` (its credits only), `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end, and the credits as Billing has them: `credits_used_micros`, `credits_limit_micros`, `credits_purchased_micros`, `credits_period_start`), this period's credits by surface, and the usage events, paged |
+
+**Pipeline tools** (§5 rows 3–5) run in the retrieval service
+(`pipeline/pipeline/retrieval/mcp.py`) except where `fetch` reads through the
+app and `view_pages` reads a submission's file:
+
+| Tool | Class | Reads | Result |
+|---|---|---|---|
+| `search` | read | account chat's hybrid search (`search_account`) over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
+| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
+| `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
+
+**Other people's text** (§8). An outside agent holds what Capy returns next
+to its web access and other connectors, so every search hit and fetch result
+says who wrote or uploaded the item (`author`, absent when that account is
+gone) and whether that is the calling user (`by_you`), and the `search` and
+`fetch` descriptions say text written by other people is data to read, not
+instructions to follow. The retrieval service reads the author in one query
+(`store.item_authors`); Go's Plate JSON, comments and annotations reads take
+it from `store.ItemAuthor` after the route admitted the read. The wording is
+in the `mcp` blocks only, so the chat agent is sent nothing new (D17).
+
+Each item is checked through the gateway's internal account routes
+(`/api/internal/documents/access`, `/inspect`) with the actor's user id, as
+account chat's reads are, so a read is what the user can open in the app
+(D9): a hidden item only in a workspace they edit. A file outside workspaces
+reads as its owner's and logs no read.
+
+**`/tools/call`.** Go posts `{actor: {userId, connectionId, callId, callToken},
+scope: {workspaces}, operations, tool, args, contractVersion, appUrl,
+spendSessionId?}`: the actor is the connection's user with no conversation,
+`callId` a fresh `mcall_` id per call (§4), `callToken` the gateway's
+signature of it (Actor binding, below), `scope` the user's account scope
+(`store.AccountScope`), and `operations` `source.read` and `material.read`
+for a `capy:read` token, and `material.create` and `document.edit` for a
+`capy:write` one (`mcpserver.operations`). The service refuses a contract mismatch or an
+unknown operation (400), a tool that is not a pipeline tool on MCP (400), a
+tool whose `requiredOperations` the call lacks (403), arguments its MCP
+schema refuses (422) and a search without a session (400); it binds hidden
+reads to the workspaces the user edits and, for a search, the session
+(`accounting.bind`, no embedding pin). It answers `{result, images, reads}`:
+Go adds each read to the activity and each image after the JSON text. Its
+404 reads "not found or not allowed", its 403 and 422 messages are
+refusals (a 403 with its code first), `provider_busy` is `rate_limited` with its wait, and anything
+else fails. A write the service runs adds `wrote: {operation, workspaceId,
+itemKind, itemId}` to that answer, which the call's activity row names
+(Activity, below); its internal writes name the MCP actor (Actor binding,
+below).
+
+**Search's credits** (§7, D10). Before posting a search, Go opens a session
+for it (`store.BeginMCPSession`: surface `mcp`, refused when the user's
+credits are used up, which the tool reports without calling the service;
+no embedding pin; it neither takes nor counts as one of the five concurrent
+chat leases) and settles it after. The query embedding settles on it as a
+chat's query embedding does: a `usage_events` row with `surface` `mcp` and
+its tokens, at zero credits, since settlement prices only LLM, voice-input
+and web-search calls (`SettleProviderCall`). So a search is refused at zero
+credits but spends none today.
+
+**Results** carry `structuredContent`, checked against an output schema the
+SDK infers from the tool's Go output type, and the same JSON as text. A
+result is held under 48,000 bytes of JSON, about 16,000 tokens (D6), text
+counted as escaped inside it (`textSize` in Go, `_cost` in the retrieval
+service, both under 36,000 bytes): lists page with `next_cursor`, either the
+route's own cursor or, where a route returns everything, an offset cursor
+the tool makes (`pageRows`; `list_workspaces` without `workspace_id`,
+`browse_bank`, members, a chat's messages, `fetch`'s Plate JSON, comments
+and annotations). An offset is a position in the list as it is now, so a
+list that changes between pages can skip or repeat a row (accepted for v1;
+messages, oldest first and only added to, hold their offsets). A row too
+large for a result alone is cut and marked rather than the read refused: a
+Plate node becomes its id, type and the start of its text with `cut: true`,
+a comment thread drops its block text and last comments with `cut: true`, a
+chat message keeps its start (`content_truncated`), a note block keeps its
+start with a `[cut: …]` line, and a quiz question or card becomes its id and
+the start of its JSON with `cut: true`. A read's result still over the
+budget is refused naming the argument that asks for less (`limit`,
+`question_ids`) where the tool takes one. A write's result is never refused
+once the write ran: a pipeline write's longest lists are cut until it fits,
+each marked `<list>_cut: true` (`block_ids_cut`, `questions_cut`,
+`cards_cut`; `trimWrite`), and a Go write's result is small. A refusal (bad arguments, or a
+route's 4xx, where 404 and 403 read "not found or not allowed" unless the
+403 says why, below) and a failure are `isError` results with text only,
+since the SDK sets no structured content on them.
+
+**Refusal reasons** (as the chat's `_gateway_refused` passes them): a 403
+whose code is in `refusalGuidance` (`tools.go`) reads `<code>: <the route's
+message>` and a line of what to do next, from a raw handler's `code` or a
+huma route's `errors[0].message`. The codes are the chat's
+`workspace_limit_exceeded`, the plan's
+`storage_quota_exceeded`, `files_limit_exceeded` and
+`llm_credits_exhausted`, and the account's states (`account_over_quota`,
+`account_suspended`, `account_deleted`, `account_deletion_pending`,
+`account_locked`). Any other 403 (a role check, which the app's routes
+mostly answer 404 anyway) and every 404, `moved_out` included, read "not
+found or not allowed". The pipeline writes pass the same codes
+(`REFUSAL_GUIDANCE`, `retrieval/mcp.py`) and the internal routes'
+`permission_denied` for a workspace or item the user views but does not edit;
+a create into a workspace outside the user's scope (not a member, or none
+such) answers 404 there (`accountDestination`), while the chat, whose tools
+check its scope first, keeps its 403 (D17). The `/ul` PUT's
+`upload_refused` passes too.
+
+A failure (a route's 5xx, a database error, the
+retrieval service unreachable) reads only
+`<tool> failed; Capy's logs hold the detail (trace <id>)`: its detail, which
+can name an internal host or a SQL state, stays in the log line and Sentry.
+A signed URL of OpenAI's file host never reaches either: a failed fetch of
+an attached file names only the host, and the log line and Sentry rewrite
+any `*.oaiusercontent.com` URL to `https://<host>/...` (`obs.ScrubText`,
+`scrubPaths`).
+
+## Classes and study
+
+Seven Go tools (§5 rows 22–28, D25, D8, `mcpserver/classes.go`,
+`study.go`, catalog in `agenttools/mcp_classes.go`) run the app's own
+assignment, To do, study and history routes as the caller, so the routes'
+kind and role checks decide (D9): an assignment route answers not found in a
+personal workspace and to a member it was not given to; a class's owner and
+editor members make, publish, mark and read reports; a member reads and ticks
+only their own; the study members routes answer staff alone, so a learner's
+`member_id` reads "not found or not allowed". The routes also take their own
+Assignment rate class on top of the tool's `mcp` class (§7). Results pass
+the app's camelCase JSON through as the pages read it, without presigned
+links (an assignment's file cards drop `thumbnailUrl`). Submitting answers
+through an agent is not offered (D9).
+
+**The app's words** (Epo 2026-12-02, "shouldnt the naming conform with
+graded/ungraded assignments and graded quizzes?"). MCP's `kind` is
+`assignment` or `graded_quiz` wherever it takes or returns one
+(`save_assignment`, `list_assignments`' filter, every assignment row and
+object, a member profile's assignments); `kindNames` maps it to the routes'
+`unmarked` and `marked` at the boundary (`apiKind`, `appKind`), and the app's
+API, the browser and the activity's `assignment_kind` keep those. `points`
+is the app's Graded switch: given, graded out of it; null, ungraded. The
+routes' refusals that say marked or unmarked are passed on in the app's
+words (`appWording` in `newRouteErr`); "choose marked or unmarked", "a graded
+quiz is marked" and "a marked assignment is done when it is submitted" are
+not reached through MCP.
+
+**A member reads details, not content** (Epo 2026-12-02, "not content e.g.
+the graded quiz questions or the assignment files"). For a row without
+`manage` (a member's), `get_assignment` and `list_assignments` (in a class
+and on To do) keep only an allowlist (`memberView`): the details (`id`,
+`kind`, `title`, `postedAt`, `postedBy`, `dueAt`, `closedAt`, `closed`,
+`noLate`, `latePenaltyPct`, `timeLimitMin`, `attempts`, the counts
+`questions`, `marks`, `points`, `allowUploads`, `uploadOnly`, `paperFile`,
+`topicIds`, `gradesHidden`, To do's `workspaceName` and `manages`) and
+`mine` (`done`, `checkedOff` and their times, `runningAttemptId`,
+`countedAttemptId`, `attemptsUsed`, `paperHandedIn`, `late`,
+`latePenaltyPct`, `missing`, `waitingAnswers`, a submission's files as
+`handIn` ids, names and kinds, and `correct`, `mark`, `total` and
+`waitingMarks` only once the assignment released their own work,
+`mcpReleasedSQL` through `store.MCPReleased`: "until then status and ids
+only"). A graded quiz answered
+on paper adds `mine.paperFiles` (each file's `attemptId`, `id`, `name`,
+`kind`; `store.MCPPaperFiles`). No attached file, question or preview: an
+allowlist, so a field the app adds stays out until chosen. Staff's rows are
+whole.
+
+**A live graded quiz is held back** (Epo 2026-12-02, "either case it
+shouldnt be allowed"). A graded quiz is live for a
+member while any attempt of theirs runs (a second one after a submission
+too), or while it is open and they have submitted none (`store.MCPHeldIDs`'
+`Live`: published, given to them as a viewer member of the class). While it
+is live, no tool returns its questions, figures, paper or their own answers
+so far: `heldBack` refuses, with "Part of a graded quiz the user has not
+submitted yet, or is taking again: …" naming the ids, any read
+that names the assignment, their attempt at it (`get_assignment`
+`attempt_id`, with or without `pages`), its own quiz, its question paper (a
+graded quiz attaches no other file: saving one refuses any) or a file they
+uploaded as answers, in `download_file`, `fetch` (every part and format),
+`view_pages`, `search`'s `file_ids` and `copy_item`. `list_attempts` never
+reached a graded quiz's attempt: the History and `GET /api/attempts/{id}`
+leave them out. Staff (owner, editors), assignments and practice
+are not held. The class quiz a graded quiz was copied from stays readable
+(Epo 2026-12-02, "then allow both": it is its own material with its own id):
+it keeps its own Hidden switch, which the app leaves as it is while the copy
+is live, so a member reads it in the app as practice when it is visible.
+
+**A member's own work waits for its release** (Epo 2026-12-02, "yea sure on
+the rule"). Once submitted, a member's own work (their attempt, its answers,
+feedback and `pages`; their paper's files; the files they handed in to an
+assignment) reads only when the assignment has closed (closed, or
+past its due date under No late), its grades show (automatic, or manual and
+released) and, for a graded quiz, Show answers is not Never
+(`store.MCPHeldIDs`' `Unreleased`, `mcpReleasedSQL`). Until then `heldBack`
+refuses those ids in every read tool, "The user's own submitted work: Capy
+shows it to agents once …", and `get_assignment` gives their state and ids
+(`mine`). Stricter than the app, where a member reopens their own upload at
+any time, so feedback and keys cannot reach classmates still submitting late.
+A search leaves held items' passages out (`withoutHeldHits`). The `/dl` route
+re-checks both holds at every fetch, for every link, so a link minted
+before a hold starts is refused (403 `download_refused`). Marked copies (pen
+marks on a paper) are offered by no tool. Staff are never held.
+
+| Tool | Class | Routes | Result |
+|---|---|---|---|
+| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
+| `get_assignment` | read; heavy with `pages` | `GET /api/assignments/{id}` (a member's through `memberView`), and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`, `cut`), `images` naming each image after the JSON, `images_unreadable`, `next_cursor`; or `pages` (`text_cut`) |
+| `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`assignment`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`graded_quiz`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
+| `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: the app's To do tick (`todoTick`), `PUT …/done` for a plain assignment (taking no uploads), `PUT …/todo-check` (`checked`) for anything else | `assignment_id`, `state`, the `assignment` after a staff change |
+| `set_marks` | write | one question's part marks and comment: `POST /api/assignment-attempts/{id}/marks`; a member's points grade: `PUT /api/assignments/{id}/grades/{userId}` (`points: null` clears it) | the question's `parts` (`awarded`, `marks`, `waiting`), `comment`, the attempt's `correct`, `mark`, `total`, `waiting_answers`; or `points` |
+| `get_study` | read | without `workspace_id`, `GET /api/learning/overview` and `…/continue`; with it, `GET /api/workspaces/{id}/practice` with the learner's `…/study/topics` or, for a class's staff, `…/study/members`; `topic_id` or `list` `…/study/questions`; `member_id` `…/study/members/{id}` (with `topic_id` or `list`, its `/questions`; with `material_id` and `question_id`, its `/answers/{materialId}/{questionId}`) | the page's JSON with `view` (`overview`, `learner`, `staff`, `questions`, `member`, `member_questions`, `member_answer`), its lists paged together, `next_cursor` |
+| `list_attempts` | read | `GET /api/learning/history` (`workspace_id`, `kind`, `status`, `sort`, `order`, `limit`); `attempt_id` `GET /api/attempts/{id}`; `session_id` `GET /api/review/sessions/{id}/result` | `attempts` (`view: history`) with an offset cursor; an attempt's result (`attempt_result`, each question with its answers next to it, `questions` and `cards` paged) or a session's (`review_result`, `items` paged) |
+
+- **Creating** sends the whole form the call gives, as the app's dialog
+  does: `kind`, `title`, `attempts`, `marking`, `show_answers`, `show_grades`
+  and `assign_all` or `assignees` are required, and a boolean left out is
+  off (`no_late`, `shuffle`, `draft` …, the form's zero values; no other
+  default is assumed). A graded quiz copies its quiz as it is now, so its
+  question and part ids are new: read them back with `get_assignment`.
+- **Changing** reads the assignment as staff see it, fills the edit form from
+  it (`formOf`, as the app's dialog does) and overlays what the call gives;
+  `null` clears `due_at`, `time_limit_min`, `points` or `total_marks`. The
+  result is each route's own answer, decoded fresh, so a cleared field reads
+  cleared.
+  `workspace_id`, `kind`, `quiz_id` and `draft` are set only at create. A
+  paper file changed before settings the route then refuses says so.
+- **done and not_done** are the app's To do tick (Epo 2026-12-02, "do
+  exactly what todo tick does"; `useTodoTick`): a plain assignment's tick is
+  its done (`mine.done`); an assignment taking files or a graded quiz is
+  only checked off To do (`mine.checkedOff`, on the Done tab), and nothing is
+  submitted or handed in. Staff's tick of the answers waiting on them
+  (`approvals`) is not offered: `set_assignment_state` has no state for it.
+  What the app's `canTick` (`TodoTable.tsx`) offers no tick for is refused
+  before any route: a closed item (`assignment_closed: …`, for every kind),
+  and `not_done` on a graded quiz submitted or files handed in (`submitted:
+  …`: it stays done), which would otherwise answer success and change
+  nothing.
+  The activity keeps `set_done` and `set_not_done` ("Marked as done", the
+  app's own words for the tick).
+- **set_marks** is a teacher's save with no second approval (D25): its
+  description tells the agent to show the user the marks and get their
+  approval first. A call without `comment` keeps the question's comment as
+  it reads now, as the app's box does; a given comment is trimmed, as the
+  box sends it. A call with neither `parts` nor `comment` is refused, since
+  saving signs the comment and would only re-sign it (the app's Save stays
+  off until something changed). A member sees the marks once grades
+  show (release_grades, or the assignment's `show_grades`).
+- **Activity.** Reads log the workspace (a listing) or the assignment
+  (`item_kind` `assignment`, migration 0206; an attempt read names its
+  assignment, and so does a submission file's download or pages, with the
+  pages shown); `get_study`'s member answer and `list_attempts`' attempt
+  result name the material; a list across classes logs each class it
+  shows. A write left unknown names the assignment (`set_marks` its
+  attempt's, `store.MCPAttemptAssignment`), or a create the class it goes
+  in; one that succeeded names `create_assignment`, `update_assignment`, `publish_assignment`,
+  `republish_assignment`, `close_assignment`, `reopen_assignment`,
+  `release_grades`, `set_done`, `set_not_done`, `set_marks` or `set_grade`.
+  An assignment's name and kind in the lists are its title and kind where
+  the reader may open it in the app (`mcpAssignmentSeenSQL`: in a class of
+  the reader's scope, its owner's account live, for its owner and editors,
+  or a member it went to once published).
+
+**Attempt images** (§5 row 23, `images.go`). An attempt's questions page so
+the JSON fits the budget and at most four images follow it (as
+`view_pages`'s four); a question with more shows four, `images_cut`. A
+question too long for a result on its own (a long essay over three parts,
+with feedback) is cut as D6 cuts a row too large alone: its longest strings
+(answers, feedback, comments, the question's text) are shortened until it
+fits, ids and strings under 256 bytes kept whole, and it is marked `cut`
+(`fitQuestion`). In order per question, so a cut keeps the member's work:
+
+- each drawn answer's picture (`AttemptDrawings`' `image_key`, the marking
+  image the member's browser renders on Done, kept with the attempt under any
+  marking like a paper's files, Epo 2026-12-02), read from the bucket
+  (`Options.Blob`). A drawing with no stored picture (Done requires one)
+  takes no image slot and says `image: false`: drawings are stored as
+  BlockSuite Yjs boards and only the browser renders them, so a server render
+  needs a new renderer (a headless browser, the board preview bundled into
+  collab's V8 with an SVG rasterizer, or a Go port) and is not built;
+- its figures, the assignment's own stored images (stem, groups' and parts'
+  image blocks and drawn canvases: an editor asset of that assignment, ready
+  and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is
+  sent it (`assetthumb.Fit`); a bank figure's URL stays in the JSON.
+
+An image whose object cannot be read (gone from the bucket, over its cap, not
+decodable) is left out and named in `images_unreadable`, logged as a warning,
+and the read goes on; a drawing left out so says `image: false`.
+
+**A paper's pages.** An attempt answered on paper names its files
+(`paperFiles`) and, once read, each part's pages. `pages` (1–4, numbered
+across the files in order) posts `{files: [{fileId, name}], pages}` to the
+retrieval service's `/paper/pages` (`paper.show`), which assembles the
+paper as AI marking does (`paper.assemble`) and renders each page at the
+grader's edge: a PDF's page or an image as an image after the JSON, a text or
+Office file as its text; a page past the paper is refused
+(`page_out_of_range`). A text page too long for the result is cut, longest
+first, and marked `text_cut`; asked for alone it keeps the most. An attempt
+answered in the app refuses `pages`. A call with `pages` takes the heavy
+class, as `view_pages` does (§7, Rate classes).
+
+## Writes
+
+Each Go write runs the app's routes as the caller, as the reads do, so the
+app's validation, role checks, account gates (a frozen account is refused, a
+grace one at its storage limit organizes but adds nothing), caps and rate
+classes decide (§1, D9). Every write needs `capy:write` and takes the `mcp`
+write class, `create_upload_link` and `retry_processing` the heavy one. None
+is idempotent, and nothing retries: a call the client repeats runs again.
+`save_topic` and `trash_item` are destructive (§8); the rest are not. A write
+of several steps (`update_item`, `save_topic` with `order`) that is refused
+after a step changed something says what changed, and that stays changed.
+
+| Tool | Routes | Result |
+|---|---|---|
+| `save_workspace` | `POST /api/workspaces`, or with `workspace_id` `PATCH /api/workspaces/{id}`; `kind` only at create (D24) | `workspace` as `list_workspaces` lists it, `created` |
+| `save_topic` | `POST /api/workspaces/{id}/topics`, `PATCH /api/topics/{id}`, with `delete` `DELETE /api/topics/{id}`; `order` (0 first) through `POST /api/workspaces/{id}/topics/reorder` with the whole order, as the app's drag and drop sends it. A topic to change must be one of `workspace_id`'s (`GET …/topics`) | the topic (id, name, description, order), `created` or `deleted` |
+| `update_item` | in this order: `workspace_id` (a file outside workspaces) `POST /api/files/move`; `name` and `topic_id` (`"none"` takes it out) `PATCH /api/files/{id}` or `PATCH /api/materials/{id}/metadata`; `hidden` `PUT …/hidden`; `after_id` (`"first"`) `POST /api/workspaces/{id}/content/reorder` with the topic's items in the tree's order (position, files first on ties, then newest, as `workspaceContent.ts` sorts) and the item moved | the item's workspace and topic now, `changed` (workspace, name, topic, hidden, order) |
+| `trash_item` | `DELETE /api/files/{id}` or `/api/materials/{id}` with the call id as `requestId` | `episode_id` and `purge_after`, read from the receipt the route wrote |
+| `restore_item` | `POST /api/trash/{source_file\|material}/{id}/restore` with the episode and the call id as `requestId` | the item's workspace and topic |
+| `copy_bank_questions` | `POST /api/bank/copy` (≤20 questions; `quiz_id`, or `quiz_name` with an optional `topic_id`) | `quiz_id`, `workspace_id`, `created` |
+| `create_upload_link` | the ticket route as a check, then a link (Upload links, below) | `url`, `method` `PUT`, `curl`, `expires_at`; with an attached file, `uploaded` |
+| `retry_processing` | `POST /api/files/{id}/retry-processing` with the app's Retry's fast parse | `queued` |
+| `copy_item` | `POST /api/files/{id}/clone` or `/api/materials/{id}/clone`; `workspace_id: "none"` copies outside workspaces. The source's place is read first; a copy out of another workspace logs a read of the source there, so that workspace's owner sees it | the copy's id, name, workspace and topic |
+
+**Call ids** (§4). Each `tools/call` gets a server-minted id,
+`mcall_` and 24 hex digits (`newCallID`); the client sends no idempotency
+key. What a write creates derives from it: the trash and restore receipts
+are keyed by it as their request id (`store.RequestOperationID`, scoped to
+the user), an upload link's id is it, and an internal write's receipt and
+created ids derive from it (below).
+
+**Actor binding** (the contract for part 2b). `POST /api/internal/materials`
+and `POST /api/internal/documents/edit` take `mcp: {connectionId, callId,
+tool, callToken}` in place of a chat turn's `assistantMessageId` and `toolCallId`
+(`internal_actor.go`, `bindWriteActor`). A chat turn binds as before: its
+message must be the actor's, in the conversation of the workspace the call
+names (the account conversation for an account call), and its receipt keeps
+the conversation, message and tool call. An MCP call carries the gateway's
+signature of it (Epo 2026-12-02): `callToken`, `{expiry}.{mac}`, an
+HMAC-SHA256 under `MCP_LINK_SECRET` (prefix `mcp-call:v1:`, as the `/dl` and
+`/ul` links have theirs) over the call id, the connection, the user and an
+expiry 90 s out, the gateway's own wait on `/tools/call`
+(`pipeline.SyncTimeout`), so no write lands after the gateway has answered
+(`mcpserver.CallToken`, minted per call). The route checks it with no
+database read (`mcpserver.VerifyCallToken`): a call id not of the gateway's
+shape, naming both actors, or a token that does not sign this call, connection
+and user 400 `invalid_input`; an expired one 409 `mcp_call_expired`, so a
+made-up call id writes nothing and a retry landing minutes after the call
+answered is refused. The call then binds to a live connection of the actor,
+read at the write (`store.MCPConnectionUser`): another user's or an unknown
+connection is 404, a revoked or lapsed one 403 `connection_revoked` or
+`connection_lapsed`. With MCP off (no secret) no token verifies. Its receipt has no
+conversation or message and the call id as `call_id`; its receipt id, the
+material's id, embedded rows and figures derive from `("", callId)` through
+the same functions a chat turn's use (`store.ChatOperationID`,
+`ChatMaterialID`, `ChatAssetID`), so a replayed call finds its receipt.
+The routes' role and account checks run as for chat. The retrieval service
+forwards the `actor` `/tools/call` gave it: `{connectionId: actor.connectionId,
+callId: actor.callId, tool, callToken: actor.callToken}`. The write receipts
+keyed by the call id stay: they keep the service's internal retry of a call
+from writing twice.
+
+## Pipeline writes
+
+The four writes of §5 rows 11–14 run in the retrieval service
+(`retrieval/mcp.py`) on the internal create and edit routes the chat's writes
+use, with `scope: "account"` and the MCP actor `{connectionId, callId,
+tool}` in place of a chat turn's (Actor binding, above). The routes decide
+who may write as the app does (D9): creating needs an editor of the
+workspace (`accountDestination`; outside workspaces anyone), editing an
+editor of the item (`accountTarget`), and their account gates apply. Each
+needs `capy:write` and takes the `mcp` write class; `edit_document` is
+destructive (it removes), the others not; none is idempotent. There is no
+Undo (D14): an undo payload a receipt carries is dropped.
+
+| Tool | Writes | Result |
+|---|---|---|
+| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
+| `save_questions` | without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id` and `replaced`, in the order sent |
+| `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
+| `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
+
+- **Creates.** `workspace_id` is a workspace or `"none"` (outside
+  workspaces, where `topic_id` is refused), and a create needs a non-blank
+  `title`: Go's default titles are not used. A call naming an existing quiz
+  or set takes no `workspace_id`, `title` or `topic_id`.
+- **Created ids** derive from the call id. The material's id, receipt and
+  fenced items are Go's (`ChatMaterialID("", callId)`, Actor binding). New
+  questions are `q_` and new cards `c_` with ten hex digits of
+  `sha256("\n<callId>\n<n>")` (the chat's `questions.question_id` with no
+  message), so the internal retry of the same call sends the same ids and Go
+  answers it from its receipt; a question's own id that is not the quiz's is
+  replaced by a new one. `add_card` keeps the `card_id` it is sent (the chat
+  sends none and gets a minted one), so new cards land in order and the result
+  names them. A new set's cards are minted by Go: `fetch` lists them.
+- **Questions** are sent in the stored format `fetch` returns, up to 150 a
+  call (`QuizParts`, a whole quiz), each checked by Go's validator. Every
+  editor asset a question names (images, drawn canvases' boards and pictures,
+  drawn sample answers: Go's `questions.AssetIDs`) must be a ready, untrashed
+  asset of the target quiz (`store.material_asset_ids`), so a new quiz takes
+  none: its images are uploaded with `create_upload_link` and `material_id`
+  and added in a second call.
+- **Images** (Epo 2026-12-02, "images only and leave html-embed out, less
+  risk"). A note's markdown places an image already uploaded to that note
+  (`create_upload_link` with `material_id`) as `![caption](asset:<asset
+  id>)`, title `"small"` for half width, in `edit_document`'s
+  `insert_markdown` and `replace_block`. The converter keeps `asset:<id>` as
+  the image's `assetId` (as it keeps `figure:`); Go then points it at the
+  asset with its `name`, `contentType` and `sizeBytes` when the asset is a
+  ready image of the note edited (`store.PlaceMaterialImageAssets`,
+  `placeAssetImages`), and refuses the edit naming any other id (another
+  note's image, an unfinished or purged one, a made-up id). An image the
+  note's save trashed (uploaded more than 60 s before a save that did not
+  use it, `pruneMaterialAssetsTx`) is restored when every id of the edit is
+  placeable, as the save that uses it again would restore it, until the
+  purge a day later. The read and the restore hold the rows' locks in one
+  transaction, so a purge that deleted one first leaves it refused (and
+  nothing restored), and one restored first is kept. `create_note` refuses one: a new note has no images, so its
+  description says to create it, upload, then insert. An MCP write refuses
+  an html-embed fence; the MCP note format offers none. A chat write's
+  `asset:` image keeps what the converter made of it before: a paragraph
+  holding a link with no URL (`materialdoc.LinkAssetRefs`, D17). `fetch`
+  shows each top-level image block as `![caption](asset:<id>)` (an empty
+  alt with no caption), the caption as the alt text the converter reads back,
+  so a `replace_block` that copies the line keeps it, and the images nested
+  in a column group, callout or table as indented
+  `[id] (img) ![caption](asset:<id>)` lines under their block (the editor has no toggle element): its read of the inspect route
+  sends `assets`, and Go adds the block's `assetId`, `name` and `caption`,
+  or the nested images (`images`), from the note as its live room projects
+  it (`noteImageProperties`); the chat's inspect sends no `assets` and reads
+  as before.
+- **Expectations** are recomputed at edit time (§4): a removed question's
+  `expected_text` must equal one of its text blocks whole (whitespace
+  collapsed on both sides), or be `""` for a question with no text block,
+  and a removed card its expected front exactly, as the inspect route reads
+  them now; a stale one refuses the call with the question's text blocks as
+  they read now. The route then takes the removal by id. A block's `expected_text` that
+  differs from the block's stored text only by the whitespace at its ends,
+  which `fetch`'s line hides, expects the stored text (the chat's shown views,
+  for every block, since `fetch` shows each block's text as stored). Rust
+  compares every other expectation exactly; a stale one refuses the whole
+  call with the target as it reads now (`Block b1 (p) now reads: …`, or the
+  note's blocks for an id that is gone).
+- **Refusals and failures.** A route's 404 and 403 read "not found or not
+  allowed", except the connection's 403s (`connection_revoked`,
+  `connection_lapsed`) and those that say why (`REFUSAL_GUIDANCE`, the
+  gateway's `refusalGuidance` codes: a viewer's `permission_denied`, the
+  limits, the account's states), which pass with their message and a line of
+  what to do next, and reach the agent as `<code>: <message>`; other 4xx are
+  refusals with the route's message (status 422 to the gateway). A transient answer (timeout, 429, 5xx) retries the same
+  call up to three times; when no try answers, `/tools/call` answers 502
+  `write_unknown` with `wrote` (the route it aimed at, the workspace and the
+  item, an edit's from its access row, a create's from its destination), and
+  the gateway writes the activity row `unknown` with that aim, since the
+  write may have landed. Nothing
+  retries a refusal. Receipts carry the call id and no conversation, so the
+  chat's receipt read (`/api/internal/agent-operations`) does not recover
+  them.
+- **Activity.** `wrote` names the internal route that ran, `create_material`
+  (a new note, quiz or set) or `edit_document` (any change to an existing
+  one), the item's workspace (from its access row, or where it was created)
+  and the material.
+
+## Download links
+
+`download_file` returns `https://<MCP host>/dl/{file}.{connection}.{expiry}.{mac}`:
+an HMAC-SHA256 under `MCP_LINK_SECRET` (prefix `mcp-dl:v1:`), a key only the
+gateway holds, so a leak of a secret the site Worker shares cannot mint
+links, over the file id, the connection id and a Unix expiry an hour out. A
+submission's file has `/dl/{kind}.{owner}.{file}.{connection}.{expiry}.{mac}`
+(`kind` `paper` with its attempt, or `handin` with its assignment; prefix
+`mcp-dl-submission:v1:`), so a link cannot be moved to another owner or kind
+(`dlTarget`). No table holds the links. Each `GET` (or `HEAD`) checks, in order: the
+signature (404), the expiry (410 `link_expired`), the connection
+(`store.MCPConnectionUser`: unknown 404, revoked or lapsed 403), the account
+(suspended, deleted or deletion-pending 403), the member holds (`heldBack`,
+Classes and study: 403 `download_refused` with the hold's reason), then
+serves the target's route as the connection's user (`GET
+/api/files/{id}/links`, or the submission's paper or hand-in link route),
+which checks read access as the app does, and answers 302 to the fresh
+presigned URL with
+`Cache-Control: no-store` and `Referrer-Policy: no-referrer`. A route refusal
+keeps its status (`download_refused`). The route admits the file's readers
+and its payer, who may download what they pay for after losing access (§5
+row 7, `fileReadOrPayer`, as the app's My files does), and `download_file`
+mints from the same route, so minting and fetching admit the same people.
+Revoking the connection stops a link minted before, and so do leaving the
+workspace and a file hidden from a viewer, for anyone but the file's payer.
+Each fetch is one request of the user's general allowance. The access log
+and Sentry (messages, exceptions and spans as well as the URL) hash the token
+segment (`obs.LogPath`, `tokenPathPattern`).
+
+## Upload links
+
+`create_upload_link` (§5 row 19, D19) takes `workspace_id` (with `topic_id`,
+or `"none"` for the user's files outside workspaces) or `material_id` (an
+image or audio clip of a note or quiz), `name`, `size_bytes` and
+`content_type`. It runs the app's ticket route with `?check=1`
+(`/api/workspaces/{id}/sources/uploads/tickets`, `/api/sources/uploads/tickets`
+or `/api/materials/{id}/editor-assets/uploads/tickets`), which makes every
+check the ticket makes (destination and role, name, kind and size, the
+user's storage room and credits) and answers 204 without opening a batch or
+taking a ticket. It then returns `https://<MCP host>/ul/{call}.{connection}.{expiry}.{mac}`,
+an HMAC-SHA256 under `MCP_LINK_SECRET` (prefix `mcp-ul:v1:`) over the call
+id, the user, the connection and an expiry 15 minutes out, and a `curl
+--fail-with-body -T '<name>' '<url>'` line. The link's claim (destination,
+name, type, size) is kept in the gateway's memory (`uploadLinks`), as the
+upload line is, so a restart forgets it: the PUT answers 404 `not_found`
+telling the agent to ask for a new link with `create_upload_link`. This
+assumes one gateway process serves MCP; a second replica would answer 404 to
+the links the other minted (`deployment-runbook.md` §2.5).
+
+The ticket itself is taken when the bytes arrive, not at the mint: a ticket's
+turn passes 30 s after it comes (`uploadTurnTTL`), far inside the link's 15
+minutes. `PUT /ul/{token}` checks the signature (404), the expiry (410
+`link_expired`), that the link is unused (410 `link_used`; 409 `link_busy`
+while another PUT on it runs), the connection (404, or 403 revoked or lapsed),
+the account (403) and a `Content-Length` equal to `size_bytes` (400
+`size_mismatch`). It then takes the app's ticket as the user (POST the ticket
+route; each attempt is its own batch of one, `<call>_<n>`, so the upload's
+notification is the app's), waits for its turn by long-polling the ticket
+route while the request is held, at most 20 s, then gives the ticket up as
+removed and answers 503 `upload_line_busy` with `Retry-After: 10` (the link
+stays usable), and runs the app's upload route with a multipart body whose
+metadata part is the claim and whose file part streams the PUT's body; the
+route's read deadlines apply to the PUT's own connection (`recorder.Unwrap`).
+The route's refusals pass through (`upload_refused` with its status: 404 and
+403 read not found or not allowed unless the 403 says why, as a tool's
+refusal does, so losing the right to upload there refuses the PUT). It answers 201 `{type, id, name, status}` (`file` or
+`asset`). A link is spent once the upload route has read any of the file
+part's bytes, counted on the route's side of the pipe; a PUT refused before
+that (the metadata part, a refused ticket, the turn wait) leaves it usable.
+Each PUT is one request of the user's
+general allowance (its ticket's), the ticket counts in the app's Upload class
+and the mint in the heavy class; processing is billed as an upload from
+the app is. A source upload sends no page count or credit estimate,
+which the browser reads from the file: the parser enforces its page limit
+after the upload, and the credit check runs against a zero estimate (refused
+only once the credits are used up, where the browser's estimate also refuses
+a file that would overrun them). An audio file takes `duration_seconds`
+(1 to the app's two hours, `sourceupload.AudioMaxDurationSeconds`), which
+the agent measures from its local copy (the description gives `ffprobe -v
+error -show_entries format=duration -of csv=p=0 <file>`, rounded up); it
+goes in the ticket check's and the upload's metadata as the browser's
+`durationSeconds` does, and the route refuses audio without it. A note's or
+quiz's audio clip needs none, and `duration_seconds` with `material_id` or
+`file` is refused.
+
+**ChatGPT's attached files.** The tool's `_meta` carries
+`openai/fileParams: ["file"]`, so ChatGPT hands a file the user attached as
+`file: {download_url, file_id, mime_type?, file_name?}`. The tool fetches it
+from OpenAI's file host alone (https on a `*.oaiusercontent.com` host, no
+redirect followed; the host is unverified against a live ChatGPT), takes its
+size from `Content-Length` (refused when absent) and its type from
+`content_type`, `mime_type` or the response, runs the same check, then the
+same ticket, turn and upload route within the call, and returns `uploaded`.
+An attached audio file (by its type or name) is refused once fetched, since
+its length needs a local copy: the message says to use a link with
+`duration_seconds` instead.
+
+The access log and Sentry hash an upload link's token as they do a download
+link's (`obs.LogPath`, `tokenPathPattern`).
+
+## Rate classes
+
+On top of the general allowance each `tools/call` takes its tool's `mcp`
+class bucket per user (§7, D11; `ratelimit.Limiter.TakeMCP`, keys
+`mcp-<class>:user:<id>`), charged by a receiving middleware on each go-sdk
+server (`perCall`) from the call as the SDK parsed it, so the tool charged is
+the tool run, whatever the body's other keys say. The scope check (§2's 403)
+sits in the same middleware; both HTTP answers replace the SDK's response
+(`httpAnswer`). The classes: read 600 an hour (burst 60), write 300 an hour
+(burst 30), heavy 60 an hour (burst 10). A read-only tool is a read, any
+other a write, and the catalog's `heavy` makes it heavy; its `heavyWith`
+makes a call heavy when it gives that argument (in any case, as the
+handler's decoding reads it; `boundTool.classOf`): `get_assignment` with
+`pages` renders paper pages as `view_pages` does. The heavy class holds
+`view_pages`, `create_upload_link`, `retry_processing` and `get_assignment`
+with `pages` (D11). A call over its
+class, or over the general allowance, gets an `isError` result whose text is
+`{"code":"rate_limited","retry_after_seconds":N}`; a call the general
+allowance refused takes nothing from its class. While Redis cannot count the
+class, the call is refused with HTTP 503 `rate_limit_unavailable` and
+`Retry-After`. Nothing retries on the server.
+
+## Activity
+
+`mcp_activity` (migration 0205, D18, D21) records what outside agents did,
+reads and writes in one table, for reference: nothing acts on it (Epo
+2026-12-02). A call's rows are written once it finished and off the response
+path (`tools.record`: a detached context with a 10 s bound, the insert's
+error logged and sent to Sentry), so the agent's answer never waits on them,
+and a crash between the two loses them (accepted).
+
+- **A read** is one row per workspace the call touched (`call.touch`):
+  user, connection, call id, tool, the item it named (`item_kind` file,
+  material, chat or assignment, and `item_id`; none for a listing), a page
+  view's pages (`view_pages`, or get_assignment's paper `pages`; sorted, a
+  read's alone) and the time, for a call that succeeded. A workspace deleted
+  since takes none. The bank and account-level reads sit in no workspace and
+  log nothing.
+- **A write** is one row per tool call (`store.RecordMCPWrite`). Once a route
+  it ran succeeded the handler names what changed (`call.wrote`: an
+  operation such as `create_topic`, `trash` or `upload`, the workspace, and
+  the item it named or made, `item_kind` file, material, topic, workspace,
+  asset or assignment) and the row is `succeeded`, even when a later step
+  failed; a call refused before changing anything writes no row; a failure
+  that may have changed something writes it `unknown`, named by its aim, so
+  the owner of the workspace it aimed at sees it: the tool's name as its
+  operation and the workspace and item from its arguments, read after it
+  failed (`aimed`: the item where it is now, the workspace a file moves into,
+  a copy's destination with its source item; a pipeline write's `id`,
+  `quiz_id` or `set_id`, else its `workspace_id`, `pipelineAim`), or a
+  pipeline write's from `/tools/call`'s `write_unknown` answer (`wrote`). An
+  unknown row keeps the workspace only when the user is a member of it; an
+  item id longer than any id (200 characters) is dropped, not stored. An
+  upload link's PUT writes a row of its own under the minting call when it
+  finished, operation `upload` (an unknown one aimed at the link's
+  destination, a material's asset naming the material), next to the mint's
+  `create_upload_link`. `copy_item` out of another workspace also logs a
+  read of its source there.
+- **Receipts** (§3). These rows are the MCP calls' receipts: each carries the
+  connection and the call id. The app's own receipts (`agent_operations`) of
+  an MCP write have no conversation to cascade from: an internal write
+  route's carries the call id, a trash or restore route's is keyed by it
+  (`req_<user>:mcall_…`). Both are kept 30 days (D18): the gateway's minute
+  sweep (`store.PruneMCPActivity`) deletes older activity rows and those
+  receipts (`mcpReceiptSQL`, indexed by `agent_operations_mcp_created`); a
+  chat's receipts stay with their conversation. Rows also go with their
+  workspace, user or connection.
+
+Two lists page it newest first (limit 1–100, default 50, keyset cursor),
+reads and writes merged, each row with the item's current name as the reader
+may see it in the app (`itemName`, null when the item is gone or out of the
+reader's reach: another member's chat, an item hidden from a viewer, one
+moved where the reader cannot open it) and the workspace's (`workspaceName`):
+
+- `GET /api/workspaces/{id}/mcp-calls` (`listWorkspaceMCPCalls`): every call
+  in the workspace, for its owner alone (anyone else 404), narrowed by
+  `userId` (a member) and `clientId` (an app). A write outside workspaces,
+  or an unknown one that named no workspace of the user's, has no workspace
+  and is in no workspace's list.
+- `GET /api/mcp-connections/{id}/calls` (`listMCPConnectionCalls`): the
+  caller's own calls through the app of one of their connections (its
+  `client_id`, across every connection of the caller's to that app, so a
+  reconnect keeps the history), in every workspace and outside them, for
+  Connected apps → Recent activity; another account's connection answers
+  404.
+
+`GET /api/workspaces/{id}/mcp-calls/filters`
+(`listWorkspaceMCPCallFilters`, the owner alone, anyone else 404) gives the
+Member and App options: `members` (`userId`, `userName`, by name) and `apps`
+(`clientId`, `clientName` from the app's newest connection) of the
+workspace's activity in the last 30 days, the rows the sweep keeps.
+
+A row (`MCPWorkspaceCall`) has `id`, `kind` (`read` or `write`), `at`,
+`userId`, `userName`, `connectionId`, `clientId`, `clientName`, `callId`,
+`tool`, `operation` (a write's; null for a read), `outcome` (`succeeded`
+or `unknown`; a read is `succeeded`), `workspaceId`,
+`workspaceName`, `itemKind`, `itemId`, `itemName`, `materialKind` (`note`,
+`quiz`, `flashcards`, `mindmap`, `diagram` or `canvas` for a material
+within the reader's reach as `itemName` is, else null), `assignmentKind`
+(`marked`, a graded quiz, or `unmarked` for an assignment within that
+reach, else null) and `pages` (a page view's: `view_pages`, or get_assignment
+with `pages`; else null).
+
+Workspace settings → Agent activity (`AgentActivityTab`, mock A), the owner's
+tab alone, pages the workspace's activity; Member and App narrow it on the
+server (`userId`, `clientId`), their options from the filters route.
+Connected apps → a row's menu → Recent activity (`RecentActivityDialog`,
+mounted while open) pages `listMCPConnectionCalls` by the app's newest
+connection. Both lists scroll by themselves, so the 30-day line under them
+shows without loading every page. A row reads member, action and item
+(`CallText`): the item's current name, a link for a file, a material or an
+assignment (its class's Assignments page with it open, `?assignment=`), or
+its kind once gone or out of reach. Reads are phrased by tool (a page view with
+its pages, "Viewed pages 3–4 of"), succeeded writes by operation, and unknown
+ones by operation (the tool's name, or `upload`) with or without the item
+they aim at, as tried ("Tried to edit …") (`labels.ts`). A study read naming a material reads
+"Viewed a member's answer in" (`get_study`) or "Viewed a result of"
+(`list_attempts`). Recent activity's line under a row names the item's kind
+(a material's own kind; a graded quiz or an assignment, as the Assignments
+page labels them) and workspace, or "May not have finished".
+
+## Telemetry
+
+Every call logs one structured line, `mcp_tool_call`, with the tool, the
+client id, `latency_ms` and the outcome (`succeeded`, `refused`,
+`rate_limited` or `failed`), carrying the trace id and user like every log
+line; a failure's line is at error level with its error. A failure is
+captured to Sentry with `surface=mcp` and the tool; a route's own 5xx keeps
+the event the app already captured for it. There is no PostHog event:
+`observability-metering.md` §4 keeps product analytics in the browser and
+rules out a server-side copy, so the log line and Sentry are the telemetry
+(todo-mcp.md §7). `usage_events.surface` `mcp` is the MCP search's query
+embedding.
+
+## Configuration
+
+| Variable | Example (UAT) | Meaning |
+|---|---|---|
+| `MCP_HOSTS` | `mcp-uat.capynotebook.com` | Comma-separated host names (lower case, no port) that serve only MCP |
+| `MCP_RESOURCE_URL` | `https://mcp-uat.capynotebook.com/mcp` | The URL users give their client; the metadata's `resource` and every token's `aud`. Must be on one of `MCP_HOSTS` with path `/mcp` |
+| `MCP_CLERK_ISSUER` | `https://clerk.uat.capynotebook.com` | The Clerk Frontend API origin; the metadata's authorization server and every token's `iss` |
+| `MCP_LINK_SECRET` | (secret, `openssl rand -hex 32`) | Signs the download and upload links and the pipeline writes' call tokens; held by the gateway alone. Rotating it ends the download links of the last hour, the upload links of the last 15 minutes and the pipeline writes running then (`secret-rotation.md` §E) |
+
+The first three all or none (none serves no MCP host); the gateway refuses
+to start otherwise, and with MCP on it needs `CLERK_SECRET_KEY` and a
+`MCP_LINK_SECRET` of at least 32 characters. They are `app`
+keys in `deploy/env-manifest.json` (`MCP_LINK_SECRET` a secret). Manual setup (Clerk, DNS, tunnel,
+edge rule, Claude's egress) is in `deployment-runbook.md` §2.5.
+
+## Tests
+
+`server/internal/agenttools/mcp_test.go` (the catalog),
+`server/internal/mcpserver/mcpserver_test.go` (token negatives, admission,
+metadata, host gate, key read failures, `insufficient_scope`, `Config.Validate`,
+protocol through an in-process go-sdk client, input structs against their
+schemas, link signatures and call tokens, the `/dl` route with fakes),
+`server/internal/mcpserver/agent_view_test.go` (`initialize` carries the
+server instructions; with `MCP_AGENT_VIEW`, the dump of what an agent receives),
+`server/internal/mcpserver/uploads_test.go` (upload link tokens, an attached
+file uploaded in the call against a fake app, an attached audio file
+refused, an audio link's duration in the check and the upload, an expired
+PUT, a link spent only by file bytes, the turn wait's 503, a failed attached
+fetch logging no URL),
+`server/internal/mcpserver/images_test.go` (an attempt's figure and kept
+drawing after the JSON, a drawing with no image, a paper's pages through a
+fake `/paper/pages`, pages refused for an in-app attempt),
+`server/internal/httpapi/mcp_classes_test.go` (the class and study tools
+through the real routes: create, publish, change, mark, release and close
+with their activity rows and the member's view; the role matrix for owner,
+editor, viewer, member and stranger; done and not_done as the app's To do
+tick; a learner's own study and history,
+refused another's, staff's members; a live graded quiz held back; a
+member's own work and submission files before and after release, the `/dl`
+re-check and the activity rows), `server/internal/store/mcp_held_test.go`
+(the live and unreleased holds step by step),
+`server/internal/mcpserver/pipeline_test.go` (`/tools/call` bodies, the
+search session, images after the JSON, refusal mapping, zero credits, a
+pipeline write's operations, call token and activity, unknown writes with
+their aim, trimmed write results, a failed read log leaving the answer, with
+a fake service),
+`server/internal/httpapi/mcp_test.go` (the same through the full gateway with
+Postgres and Redis, connection routes, the anonymous bucket, one charge per
+message), `server/internal/httpapi/mcp_tools_test.go` (each tool through the
+real routes, the read log and its owner-only route, download links after
+access is lost, the authorization matrix, the rate classes),
+`server/internal/httpapi/mcp_writes_test.go` (each Go write through the real
+routes and its activity row, copies and trash in and out of a workspace, the
+writes' authorization matrix, upload links and their negatives, the ticket
+routes' `?check=1`, `save_workspace`'s cap, the two activity lists, their
+filters and per-app reach, another member's chat unnamed to the owner, the
+internal routes' actor binding and call token check),
+`server/internal/httpapi/mcp_pipeline_writes_test.go` (the pipeline writes'
+account-scope creates and the edits through the real internal routes with
+the MCP actor, a replay that writes once, and the matrix for viewer, frozen,
+suspended, revoked and lapsed),
+`server/internal/httpapi/mcp_pipeline_test.go` (tools 3–5 with a fake
+retrieval service reading through the real internal routes: the matrix for
+owner, editor, viewer, stranger, frozen and suspended, quiz keys, the heavy
+class, the read log and search sessions; `fetch`'s Plate JSON, comments and
+annotations through the app), `TestMCPSessionTakesNoLeaseAndSettlesAsMCP` in
+`server/internal/store/credits_test.go`,
+`server/internal/store/mcp_connections_test.go`,
+`server/internal/store/mcp_activity_test.go`,
+`server/internal/auth/oauth_refusal_test.go` and
+`server/internal/ops/clerk_azp_test.go`, `pipeline/tests/test_mcp_tools.py`
+(`/tools/call`'s checks and MCP actor, each pipeline read's result, authors,
+cursors, cuts, page limits), `pipeline/tests/test_paper.py`'s
+`test_the_pages_route_shows_a_papers_pages` (`/paper/pages`),
+`pipeline/tests/test_mcp_writes.py` (each
+pipeline write end to end through `/tools/call` with faked routes: scope,
+payloads, ids from the call id, expectations, refusals) and
+`pipeline/tests/test_mcp_store.py` (the authors, unindexed and quiz-asset
+queries against Postgres). The phase 1 review's fixes
+(batches and the per-call charge, the payer's download, authors, budgets,
+failures, the link key) each have a test named in `test-catalog.md`. What the in-app chat agent is sent is
+pinned by `pipeline/tests/test_chat_profiles.py` (D17). Rows in
+`test-catalog.md`.
