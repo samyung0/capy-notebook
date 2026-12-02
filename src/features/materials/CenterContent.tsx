@@ -737,7 +737,8 @@ function MaterialContentBody({
         release();
         release = warmSocket(url);
       },
-      () => undefined
+      // No room follows a refused token (the read says what shows).
+      () => release()
     );
     // A read token nothing took goes with the note: an editor mounted later, this
     // person raised meanwhile, would start from it.
