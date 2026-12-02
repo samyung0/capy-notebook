@@ -101,6 +101,10 @@ func TestPresignPutSignsDeclaredSizeAndType(t *testing.T) {
 	if _, ok := signed.Headers["Content-Length"]; ok || signed.Headers["Content-Type"] != "application/pdf" {
 		t.Errorf("headers for the browser = %v, want Content-Type alone", signed.Headers)
 	}
+	// SigV4 never signs a Content-Length of 0, so no link bounds an empty body.
+	if _, err := store.PresignPut(context.Background(), "incoming/up/empty.txt", "text/plain", 0); err == nil {
+		t.Error("PresignPut signed an empty upload's link, which no length bounds")
+	}
 }
 
 func testB2(t *testing.T, pathStyle bool) *B2 {

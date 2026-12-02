@@ -9,3 +9,9 @@ CREATE UNIQUE INDEX upload_sessions_client_upload_uidx
 -- The open-upload cap counts an uploader's pending sessions.
 CREATE INDEX upload_sessions_open_by_uploader_idx
   ON upload_sessions(created_by) WHERE status = 'pending';
+-- A complete claims its upload before its bucket steps, so one complete of an
+-- upload runs at a time; a crashed one's claim lapses at complete_claim_until.
+-- A failed complete releases the upload only while it holds the claim.
+ALTER TABLE upload_sessions
+  ADD COLUMN complete_claim text,
+  ADD COLUMN complete_claim_until timestamptz;

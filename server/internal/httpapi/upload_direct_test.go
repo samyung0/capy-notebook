@@ -3,10 +3,16 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,20 +96,20 @@ func openUploads(t *testing.T, th thumbnailHarness, user string) int {
 	return open
 }
 
-// notBefore is the time an upload_wait refusal names.
-func notBefore(t *testing.T, body []byte) time.Time {
+// waitFor is the wait an upload_wait refusal names.
+func waitFor(t *testing.T, body []byte) time.Duration {
 	t.Helper()
 	var answer struct {
 		Errors []struct {
 			Value struct {
-				NotBefore time.Time `json:"notBefore"`
+				WaitMS int64 `json:"waitMs"`
 			} `json:"value"`
 		} `json:"errors"`
 	}
 	if err := json.Unmarshal(body, &answer); err != nil || len(answer.Errors) != 1 {
-		t.Fatalf("refusal %s names no time (%v)", body, err)
+		t.Fatalf("refusal %s names no wait (%v)", body, err)
 	}
-	return answer.Errors[0].Value.NotBefore
+	return time.Duration(answer.Errors[0].Value.WaitMS) * time.Millisecond
 }
 
 // reapDue deletes every queued object due now, as the API's reaper does,
@@ -138,8 +144,9 @@ func reapDue(t *testing.T, th thumbnailHarness, bucket blob.Store) {
 
 // An upload past the uploader's upload class is told when to send (Q282,
 // amended by Epo 2026-12-02: "wait until T"): its create answers 429
-// upload_wait with notBefore and holds nothing, and its batch still waits for
-// it.
+// upload_wait with a relative wait (waitMs and Retry-After, since the
+// browser's clock need not match) and holds nothing, and its batch still
+// waits for it.
 func TestUploadPastItsClassWaitsUntilT(t *testing.T) {
 	rdb := uploadRedis(t, "capy:rl:upload:user:u_owner")
 	bucket := blob.NewServedMemory()
@@ -151,11 +158,13 @@ func TestUploadPastItsClassWaitsUntilT(t *testing.T) {
 	rec, _ := createUpload(t, th.h, sourceUploads(ws), "u_owner", sourceMeta("one.pdf", "application/pdf", 8))
 	expectStatus(t, rec, http.StatusCreated, "the first create")
 	meta := sourceMeta("two.pdf", "application/pdf", 8)
-	sent := time.Now()
 	rec, _ = createUpload(t, th.h, sourceUploads(ws), "u_owner", meta)
 	expectStatus(t, rec, http.StatusTooManyRequests, "a create past the class")
-	if errorCode(t, rec) != "upload_wait" || notBefore(t, rec.Body.Bytes()).Before(sent.Add(time.Minute)) {
-		t.Fatalf("create past the class: %s, want upload_wait with a notBefore about an hour away", rec.Body.String())
+	if errorCode(t, rec) != "upload_wait" || waitFor(t, rec.Body.Bytes()) < time.Minute {
+		t.Fatalf("create past the class: %s, want upload_wait with a wait of about an hour", rec.Body.String())
+	}
+	if after, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || after < 60 {
+		t.Fatalf("create past the class: Retry-After %q, want about an hour in seconds", rec.Header().Get("Retry-After"))
 	}
 	if open := openUploads(t, th, "u_owner"); open != before+1 {
 		t.Fatalf("%d uploads open, want only the first beside %d", open, before)
@@ -449,4 +458,233 @@ func TestDirectUploadThroughAnS3Bucket(t *testing.T) {
 	if keys := s3.Keys(); len(keys) != 1 || keys[0] != kept {
 		t.Fatalf("the bucket holds %q, want only %s", keys, kept)
 	}
+}
+
+// The destination a client id names is the workspace and its topic too (read
+// so for Epo 2026-12-02's "same place"): the same id for another topic is
+// refused, and a file moved out of its topic since is no longer where the
+// user adds it again, so a new upload starts.
+func TestReaddedFileElsewhereStartsAnew(t *testing.T) {
+	bucket := blob.NewServedMemory()
+	th := openUploadHarness(t, bucket, nil, ratelimit.Config{})
+	ws := uploadWorkspace(t, th)
+	body := []byte("%PDF-1.7")
+	meta := func(topic string) map[string]any {
+		m := sourceMeta("notes.pdf", "application/pdf", len(body))
+		m["clientUploadId"] = "c_topic_notes_pdf_8_1733097600000"
+		m["topicName"] = topic
+		return m
+	}
+	rec := postUpload(t, th.h, sourceUploads(ws), "u_owner", meta("Week 1"), "application/pdf", body)
+	expectStatus(t, rec, http.StatusCreated, "the first upload")
+	var file struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil {
+		t.Fatal(err)
+	}
+	rec, again := createUpload(t, th.h, sourceUploads(ws), "u_owner", meta("week 1"))
+	expectStatus(t, rec, http.StatusOK, "the create again for the same topic")
+	if again.File == nil || again.File.ID != file.ID {
+		t.Fatalf("the create again for the same topic answered %s, want file %s", rec.Body.String(), file.ID)
+	}
+	rec, _ = createUpload(t, th.h, sourceUploads(ws), "u_owner", meta("Week 2"))
+	expectStatus(t, rec, http.StatusConflict, "the id for another topic")
+	if errorCode(t, rec) != "upload_client_conflict" {
+		t.Fatalf("the id for another topic: %s", rec.Body.String())
+	}
+
+	if _, err := th.st.Pool().Exec(context.Background(), `UPDATE files SET topic_id=NULL WHERE id=$1`, file.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec, fresh := createUpload(t, th.h, sourceUploads(ws), "u_owner", meta("Week 1"))
+	expectStatus(t, rec, http.StatusCreated, "the create again once the file moved")
+	if fresh.UploadID == "" || fresh.File != nil {
+		t.Fatalf("the create again once the file moved answered %s, want a new upload", rec.Body.String())
+	}
+}
+
+// Creates of one file sent together all get its one upload: one that loses
+// the race for the client id is answered as a reuse, never a conflict.
+func TestConcurrentCreatesOfOneFileShareItsUpload(t *testing.T) {
+	bucket := blob.NewServedMemory()
+	th := openUploadHarness(t, bucket, nil, ratelimit.Config{})
+	ws := uploadWorkspace(t, th)
+	recs := make([]*httptest.ResponseRecorder, 4)
+	var wg sync.WaitGroup
+	for i := range recs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m := sourceMeta("notes.pdf", "application/pdf", 8)
+			m["clientUploadId"] = "c_race_notes_pdf_8_1733097600000"
+			recs[i] = sendJSON(t, th.h, http.MethodPost, sourceUploads(ws), "u_owner", m)
+		}()
+	}
+	wg.Wait()
+	uploads := map[string]bool{}
+	for _, rec := range recs {
+		expectStatus(t, rec, http.StatusCreated, "a create of the same file")
+		var start uploadStartJSON
+		if err := json.Unmarshal(rec.Body.Bytes(), &start); err != nil {
+			t.Fatal(err)
+		}
+		uploads[start.UploadID] = true
+	}
+	if len(uploads) != 1 {
+		t.Fatalf("the creates opened %d uploads, want one", len(uploads))
+	}
+}
+
+// An empty file gets no PUT link, which no length would bound (SigV4 never
+// signs a Content-Length of 0): its create writes the empty object and
+// answers the upload alone, and its complete opens the file.
+func TestEmptyFileUploadsWithoutALink(t *testing.T) {
+	bucket := blob.NewServedMemory()
+	th := openUploadHarness(t, bucket, nil, ratelimit.Config{})
+	ws := uploadWorkspace(t, th)
+	rec, start := createUpload(t, th.h, sourceUploads(ws), "u_owner", sourceMeta("empty.txt", "text/plain", 0))
+	expectStatus(t, rec, http.StatusCreated, "an empty file's create")
+	if start.UploadID == "" || start.URL != "" || start.Method != "" {
+		t.Fatalf("an empty file's create answered %s, want its upload with no link", rec.Body.String())
+	}
+	rec = completeUpload(t, th.h, sourceUploads(ws), "u_owner", start.UploadID)
+	expectStatus(t, rec, http.StatusCreated, "an empty file's complete")
+	var file struct {
+		SizeBytes int64 `json:"sizeBytes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil || file.SizeBytes != 0 {
+		t.Fatalf("an empty file's complete answered %s", rec.Body.String())
+	}
+}
+
+// rePuttingBucket writes body to an upload's pending key during its complete,
+// as a PUT link used again would: just before the move to the final key, or
+// just after it.
+type rePuttingBucket struct {
+	*blob.Memory
+	body   []byte
+	before bool
+}
+
+func (b *rePuttingBucket) Promote(ctx context.Context, from, to string) error {
+	rePut := func() error {
+		_, err := b.Memory.PutObjectOnce(ctx, from, bytes.NewReader(b.body), "image/png", "")
+		return err
+	}
+	if b.before {
+		if err := rePut(); err != nil {
+			return err
+		}
+		return b.Memory.Promote(ctx, from, to)
+	}
+	if err := b.Memory.Promote(ctx, from, to); err != nil {
+		return err
+	}
+	return rePut()
+}
+
+// A PUT link can be used again until it lapses, so a complete checks the
+// object at its final key, which no link can write: bytes swapped in before
+// the move are the bytes checked (and refused), and bytes sent after it never
+// reach the file, whose SHA-256 and stored bytes are those checked.
+func TestCompleteChecksTheBytesItStores(t *testing.T) {
+	good, bomb := pngSized(2500, 2000), pngSized(2610, 1955)
+	ctx := context.Background()
+
+	before := &rePuttingBucket{Memory: blob.NewMemory(), body: bomb, before: true}
+	th := openThumbnailHarnessWith(t, before)
+	ws := uploadWorkspace(t, th)
+	rec := uploadThrough(t, th.h, before.Memory, sourceUploads(ws), sourceMeta("photo.png", "image/png", len(good)), "image/png", good)
+	expectStatus(t, rec, http.StatusBadRequest, "a complete whose pending key was swapped before the move")
+	if errorCode(t, rec) != "source_image_too_large" {
+		t.Fatalf("a complete whose pending key was swapped before the move: %s", rec.Body.String())
+	}
+
+	after := &rePuttingBucket{Memory: blob.NewMemory(), body: bomb}
+	th = openThumbnailHarnessWith(t, after)
+	ws = uploadWorkspace(t, th)
+	rec = uploadThrough(t, th.h, after.Memory, sourceUploads(ws), sourceMeta("photo.png", "image/png", len(good)), "image/png", good)
+	expectStatus(t, rec, http.StatusCreated, "a complete whose pending key was written again after the move")
+	var file struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &file); err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	if err := th.st.Pool().QueryRow(ctx, `SELECT blob_path FROM files WHERE id=$1`, file.ID).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := after.Memory.ReadPrefix(ctx, key, int64(len(good))+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(good)
+	if !bytes.Equal(stored, good) || fileSourceSHA(t, th, file.ID) != hex.EncodeToString(sum[:]) {
+		t.Fatal("the stored bytes or their SHA-256 are not the bytes the complete checked")
+	}
+}
+
+// gatedPromote holds each move to the final key until the test answers it.
+type gatedPromote struct {
+	*blob.Memory
+	calls chan chan error
+}
+
+func (b *gatedPromote) Promote(ctx context.Context, from, to string) error {
+	answer := make(chan error)
+	b.calls <- answer
+	if err := <-answer; err != nil {
+		return err
+	}
+	return b.Memory.Promote(ctx, from, to)
+}
+
+// One complete of an upload runs at a time: another meanwhile, and a cancel,
+// are 409 upload_completing and leave it be. A failed complete whose claim
+// lapsed and passed to another complete leaves the upload to that one, which
+// opens the file.
+func TestCompleteRunsOnceAtATime(t *testing.T) {
+	bucket := &gatedPromote{Memory: blob.NewMemory(), calls: make(chan chan error)}
+	th := openThumbnailHarnessWith(t, bucket)
+	ws := uploadWorkspace(t, th)
+	ctx := context.Background()
+	body := []byte("%PDF-1.7")
+	rec, start := createUpload(t, th.h, sourceUploads(ws), "u_owner", sourceMeta("notes.pdf", "application/pdf", len(body)))
+	expectStatus(t, rec, http.StatusCreated, "the create")
+	putMemory(t, bucket.Memory, start, "application/pdf", body)
+	complete := func() <-chan *httptest.ResponseRecorder {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- completeUpload(t, th.h, sourceUploads(ws), "u_owner", start.UploadID) }()
+		return done
+	}
+
+	first := complete()
+	firstMove := <-bucket.calls
+	rec = completeUpload(t, th.h, sourceUploads(ws), "u_owner", start.UploadID)
+	expectStatus(t, rec, http.StatusConflict, "a complete while another runs")
+	if errorCode(t, rec) != "upload_completing" {
+		t.Fatalf("a complete while another runs: %s", rec.Body.String())
+	}
+	rec = sendJSON(t, th.h, http.MethodDelete, sourceUploads(ws)+"/"+start.UploadID, "u_owner", nil)
+	expectStatus(t, rec, http.StatusConflict, "a cancel while a complete runs")
+
+	if _, err := th.st.Pool().Exec(ctx, `UPDATE upload_sessions SET complete_claim_until=now() - interval '1 second'
+		WHERE id=$1`, start.UploadID); err != nil {
+		t.Fatal(err)
+	}
+	second := complete()
+	secondMove := <-bucket.calls
+	firstMove <- errors.New("the bucket failed")
+	expectStatus(t, <-first, http.StatusInternalServerError, "the complete whose claim lapsed")
+	var status string
+	if err := th.st.Pool().QueryRow(ctx, `SELECT status FROM upload_sessions WHERE id=$1`, start.UploadID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" {
+		t.Fatalf("the failed complete left the upload %s, want it pending for the complete holding it", status)
+	}
+	secondMove <- nil
+	expectStatus(t, <-second, http.StatusCreated, "the complete holding the claim")
 }

@@ -304,7 +304,19 @@ func (s *Store) FinalizeEditorAssetUpload(ctx context.Context, uploadID, etag st
 //
 // Unlike a source upload, the destination row here exists before any bytes
 // arrive, so a destination that never received bytes is not an audit record.
+// An upload a complete holds is ErrUploadCompleting (ClaimUploadCompletion).
 func (s *Store) MarkEditorAssetUploadExpired(ctx context.Context, uploadID string) error {
+	return s.expireEditorAssetUpload(ctx, uploadID, "")
+}
+
+// ReleaseFailedEditorAssetUpload discards an upload as
+// MarkEditorAssetUploadExpired does after the complete holding claim failed,
+// unless another complete took the claim over (ClaimUploadCompletion).
+func (s *Store) ReleaseFailedEditorAssetUpload(ctx context.Context, uploadID, claim string) error {
+	return s.expireEditorAssetUpload(ctx, uploadID, claim)
+}
+
+func (s *Store) expireEditorAssetUpload(ctx context.Context, uploadID, claim string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -318,6 +330,9 @@ func (s *Store) MarkEditorAssetUploadExpired(ctx context.Context, uploadID strin
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if mine, err := claimHeldTx(ctx, tx, uploadID, claim); err != nil || !mine {
 		return err
 	}
 	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {

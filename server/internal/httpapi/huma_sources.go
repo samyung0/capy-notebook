@@ -213,20 +213,13 @@ func (a *api) startSourceUpload(w http.ResponseWriter, r *http.Request, batch *s
 	if err != nil {
 		return uploadStart{}, 0, err
 	}
+	dest := store.UploadDestination{
+		WorkspaceID: wsID, AttemptID: body.AttemptID, HandInID: body.HandInID,
+		TopicID: body.TopicID, TopicName: topicName,
+	}
 	if body.ClientUploadID != "" {
-		reused, err := a.s.ReuseClientUpload(ctx, uid(r), body.ClientUploadID,
-			store.UploadDestination{WorkspaceID: wsID, AttemptID: body.AttemptID, HandInID: body.HandInID}, body.BatchID)
-		if err != nil {
-			return uploadStart{}, 0, err
-		}
-		if reused.File != nil {
-			*batch = ""
-			return uploadStart{File: reused.File}, http.StatusOK, nil
-		}
-		if u := reused.Session; u != nil {
-			*batch = ""
-			start, err := a.presignUpload(ctx, u.ID, u.ObjectPath, u.ContentType, u.DeclaredSize)
-			return start, http.StatusCreated, err
+		if start, status, ok, err := a.reuseSourceUpload(ctx, uid(r), body, dest, batch); ok || err != nil {
+			return start, status, err
 		}
 	}
 	if err := a.admitSourceUpload(ctx, wsID, uid(r), &body, topicName); err != nil {
@@ -246,10 +239,17 @@ func (a *api) startSourceUpload(w http.ResponseWriter, r *http.Request, batch *s
 		ExpiresAt: time.Now().UTC().Add(uploadSessionTTL), BatchID: body.BatchID,
 		AttemptID: body.AttemptID, HandInID: body.HandInID, ClientUploadID: body.ClientUploadID,
 	}); err != nil {
+		// Another create of the same file took its client id first: answered
+		// as a reuse of that upload.
+		if errors.Is(err, store.ErrUploadClientConflict) {
+			if start, status, ok, err := a.reuseSourceUpload(ctx, uid(r), body, dest, batch); ok || err != nil {
+				return start, status, err
+			}
+		}
 		return uploadStart{}, 0, err
 	}
 	*batch = ""
-	start, err := a.presignUpload(ctx, uploadID, incoming, body.ContentType, body.SizeBytes)
+	start, err := a.openUploadLink(ctx, uploadID, incoming, body.ContentType, body.SizeBytes)
 	if err != nil {
 		a.releaseUpload(ctx, uploadID)
 		return uploadStart{}, 0, err
@@ -257,16 +257,40 @@ func (a *api) startSourceUpload(w http.ResponseWriter, r *http.Request, batch *s
 	return start, http.StatusCreated, nil
 }
 
-// completeSourceUpload verifies an uploaded source and opens its file: the
-// object must be the declared size and type, the checks that read bytes
-// (Office, images, films) run on a read-back of it, which also gives the
-// SHA-256 the file records (Epo 2026-12-02: only what complete reads; ingest
-// records the rest), and the object moves to its final key before the file
-// and its first job open in one transaction. A refused upload is released at
-// once and its keys queued for the reaper, so no file row is made. A
-// complete runs to its end once started, even if the browser leaves, so a
-// committed file is never reported (and released) as failed; another
-// complete of the same upload returns the same file.
+// reuseSourceUpload answers a create whose client id names an earlier upload
+// of the same file to the same place (store.ReuseClientUpload): its file, or a
+// fresh link for one still open (ok); with none, the create goes on.
+func (a *api) reuseSourceUpload(
+	ctx context.Context, actor string, body apimodel.CreateSourceUploadReq, dest store.UploadDestination, batch *string,
+) (start uploadStart, status int, ok bool, err error) {
+	reused, err := a.s.ReuseClientUpload(ctx, actor, body.ClientUploadID, dest, body.BatchID)
+	switch {
+	case err != nil:
+		return uploadStart{}, 0, false, err
+	case reused.File != nil:
+		*batch = ""
+		return uploadStart{File: reused.File}, http.StatusOK, true, nil
+	case reused.Session != nil:
+		*batch = ""
+		u := reused.Session
+		start, err := a.openUploadLink(ctx, u.ID, u.ObjectPath, u.ContentType, u.DeclaredSize)
+		return start, http.StatusCreated, true, err
+	}
+	return uploadStart{}, 0, false, nil
+}
+
+// completeSourceUpload verifies an uploaded source and opens its file. It
+// claims the upload first, so one complete of it runs at a time (another
+// meanwhile is answered upload_completing); the object moves to its final key,
+// where it must be the declared size and type, the checks that read bytes
+// (Office, images, films) run on a read-back of it there, which also gives
+// the SHA-256 the file records (Epo 2026-12-02: only what complete reads;
+// ingest records the rest), and the file and its first job open in one
+// transaction. A refused upload is released at once and its keys queued for
+// the reaper, so no file row is made. A complete runs to its end once
+// started, even if the browser leaves, so a committed file is never reported
+// (and released) as failed; a later complete of the same upload returns the
+// same file.
 func (a *api) completeSourceUpload(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	file, err := a.finishSourceUpload(ctx, id(r), chi.URLParam(r, "uploadId"))
@@ -286,18 +310,25 @@ func (a *api) finishSourceUpload(ctx context.Context, wsID, uploadID string) (st
 	if u.WorkspaceID != wsID {
 		return store.File{}, store.ErrNotFound
 	}
-	if u.Status == "completed" {
-		return a.s.FinalizeUploadSession(ctx, actor, uploadID, "", "", a.parser)
-	}
 	if u.Status != "pending" {
-		return store.File{}, store.ErrUploadState
+		// A completed upload replays its file; any other is ErrUploadState.
+		return a.s.FinalizeUploadSession(ctx, actor, uploadID, "", "", a.parser)
 	}
 	if a.blob == nil {
 		return store.File{}, errors.New("blob store not configured")
 	}
+	claim, err := a.s.ClaimUploadCompletion(ctx, uploadID, uploadCompleteLease())
+	if errors.Is(err, store.ErrUploadState) {
+		return a.s.FinalizeUploadSession(ctx, actor, uploadID, "", "", a.parser)
+	}
+	if err != nil {
+		return store.File{}, err
+	}
 	file, err := a.verifySourceUpload(ctx, u)
 	if err != nil {
-		a.releaseUpload(ctx, uploadID)
+		if err := a.s.ReleaseFailedUpload(context.WithoutCancel(ctx), uploadID, claim); err != nil {
+			log.Printf("release failed upload %s: %v", uploadID, err)
+		}
 		return store.File{}, err
 	}
 	log.Printf("source upload stored upload=%s workspace=%s file=%s bytes=%d",
@@ -313,17 +344,13 @@ func (a *api) verifySourceUpload(ctx context.Context, u store.UploadSession) (st
 	if err != nil {
 		return store.File{}, err
 	}
-	info, promoted, err := landedUpload(ctx, a.blob, u.ID, u.ObjectPath, u.FinalPath, u.DeclaredSize, u.ContentType)
+	info, err := storeUpload(ctx, a.blob, u.ID, u.ObjectPath, u.FinalPath, u.DeclaredSize, u.ContentType)
 	if err != nil {
 		return store.File{}, err
 	}
-	key := u.ObjectPath
-	if promoted {
-		key = u.FinalPath
-	}
 	var sha string
 	if sourceReadBack(u.Name, u.Kind) {
-		spool, sum, err := readBackUpload(ctx, a.blob, u.ID, key, u.DeclaredSize)
+		spool, sum, err := readBackUpload(ctx, a.blob, u.ID, u.FinalPath, u.DeclaredSize)
 		if err != nil {
 			return store.File{}, err
 		}
@@ -332,11 +359,6 @@ func (a *api) verifySourceUpload(ctx context.Context, u store.UploadSession) (st
 			return store.File{}, err
 		}
 		sha = sum
-	}
-	if !promoted {
-		if info, err = promoteUpload(ctx, a.blob, u.ID, u.ObjectPath, u.FinalPath, u.DeclaredSize, u.ContentType, info); err != nil {
-			return store.File{}, err
-		}
 	}
 	return a.s.FinalizeUploadSession(ctx, userID(ctx), u.ID, info.ETag, sha, a.parser)
 }

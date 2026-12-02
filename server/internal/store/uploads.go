@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,9 @@ var (
 	// ErrUploadClientConflict refuses a client upload id that names another
 	// destination, or that a concurrent upload took first.
 	ErrUploadClientConflict = errors.New("the client upload id belongs to another upload")
+	// ErrUploadCompleting refuses a complete or a cancel of an upload another
+	// complete holds (ClaimUploadCompletion).
+	ErrUploadCompleting = errors.New("another complete is finishing the upload")
 )
 
 // OpenUploadsPerUser caps an uploader's pending browser uploads, source files
@@ -263,10 +267,26 @@ func (s *Store) AssertOpenUploadRoom(ctx context.Context, uploaderID string) err
 	return nil
 }
 
-// UploadDestination is where a source upload lands: a workspace, or with
-// none a standalone file, a paper attempt's file or a hand-in's.
+// UploadDestination is where a source upload lands: a workspace and its
+// topic (an existing one, or one named to be made), or with no workspace a
+// standalone file, a paper attempt's file or a hand-in's.
 type UploadDestination struct {
 	WorkspaceID, AttemptID, HandInID string
+	TopicID                          *string
+	TopicName                        string
+}
+
+// same compares topic names as a topic is found by name: ignoring case.
+func (d UploadDestination) same(o UploadDestination) bool {
+	return d.WorkspaceID == o.WorkspaceID && d.AttemptID == o.AttemptID && d.HandInID == o.HandInID &&
+		ptrValue(d.TopicID) == ptrValue(o.TopicID) && strings.EqualFold(d.TopicName, o.TopicName)
+}
+
+func ptrValue(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 // ClientUploadReused is what an earlier upload of the same client id left: a
@@ -277,35 +297,47 @@ type ClientUploadReused struct {
 }
 
 // ReuseClientUpload finds the uploader's earlier upload of clientID (Epo
-// 2026-12-02): one still pending returns its session, one completed within
-// ClientUploadReuse whose file is live returns the file, and either moves to
-// batchID, the submission the user added the file to again; the batch it
-// leaves counts it as failed, as its row showed. Anything else frees the id
-// and returns nothing. An id naming another destination is
-// ErrUploadClientConflict.
+// 2026-12-02; its destination read as the workspace and topic too): one still
+// pending returns its session, one completed within ClientUploadReuse whose
+// file is live and still in that workspace and topic returns the file, and
+// either moves to batchID, the submission the user added the file to again;
+// the batch it leaves counts it as failed, as its row showed. Anything else
+// frees the id and returns nothing, so a new upload starts. An id naming
+// another destination is ErrUploadClientConflict.
 func (s *Store) ReuseClientUpload(ctx context.Context, uploaderID, clientID string, dest UploadDestination, batchID string) (ClientUploadReused, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return ClientUploadReused{}, err
 	}
 	defer tx.Rollback(ctx)
+	// The workspace first, as a create or a complete takes it before the
+	// session: a batch this settles may notify, which takes the workspace's
+	// key, and taking it while holding the session would deadlock with a
+	// create of the same id waiting on the session under the workspace lock.
+	if dest.WorkspaceID != "" {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM workspaces WHERE id=$1 FOR KEY SHARE`, dest.WorkspaceID); err != nil {
+			return ClientUploadReused{}, err
+		}
+	}
 	var (
-		id, status, workspaceID, attemptID, handInID, oldBatch string
-		fileID                                                 *string
-		expiresAt                                              time.Time
-		completedAt                                            *time.Time
+		id, status, oldBatch string
+		was                  UploadDestination
+		fileID               *string
+		expiresAt            time.Time
+		completedAt          *time.Time
 	)
 	err = tx.QueryRow(ctx, `SELECT id, status, COALESCE(workspace_id,''), COALESCE(attempt_id,''),
-			COALESCE(hand_in_assignment_id,''), COALESCE(batch_id,''), file_id, expires_at, completed_at
+			COALESCE(hand_in_assignment_id,''), topic_id, topic_name, COALESCE(batch_id,''), file_id, expires_at, completed_at
 		FROM upload_sessions WHERE target='source' AND created_by=$1 AND client_upload_id=$2 FOR UPDATE`,
-		uploaderID, clientID).Scan(&id, &status, &workspaceID, &attemptID, &handInID, &oldBatch, &fileID, &expiresAt, &completedAt)
+		uploaderID, clientID).Scan(&id, &status, &was.WorkspaceID, &was.AttemptID, &was.HandInID, &was.TopicID, &was.TopicName,
+		&oldBatch, &fileID, &expiresAt, &completedAt)
 	if isNoRows(err) {
 		return ClientUploadReused{}, nil
 	}
 	if err != nil {
 		return ClientUploadReused{}, err
 	}
-	if (UploadDestination{workspaceID, attemptID, handInID}) != dest {
+	if !was.same(dest) {
 		return ClientUploadReused{}, ErrUploadClientConflict
 	}
 	var reused ClientUploadReused
@@ -325,7 +357,7 @@ func (s *Store) ReuseClientUpload(ctx context.Context, uploaderID, clientID stri
 		}
 		reused.Session = &session
 	case status == "completed" && fileID != nil && completedAt != nil && time.Since(*completedAt) < ClientUploadReuse:
-		file, fileBatch, err := liveUploadedFileTx(ctx, tx, *fileID)
+		file, fileBatch, err := liveUploadedFileTx(ctx, tx, *fileID, dest)
 		if err != nil {
 			return ClientUploadReused{}, err
 		}
@@ -345,14 +377,21 @@ func (s *Store) ReuseClientUpload(ctx context.Context, uploaderID, clientID stri
 	return reused, tx.Commit(ctx)
 }
 
-// liveUploadedFileTx is an upload's file while it is not trashed, with the
-// batch it still settles ("" once settled).
-func liveUploadedFileTx(ctx context.Context, tx pgx.Tx, fileID string) (*File, string, error) {
-	var trashed bool
+// liveUploadedFileTx is an upload's file while it is not trashed and still
+// in dest's workspace and topic (moved, it is no longer where the user adds
+// the file again), with the batch it still settles ("" once settled).
+func liveUploadedFileTx(ctx context.Context, tx pgx.Tx, fileID string, dest UploadDestination) (*File, string, error) {
+	var live bool
 	var batch string
-	err := tx.QueryRow(ctx, `SELECT trashed_at IS NOT NULL, COALESCE(batch_id,'') FROM files WHERE id=$1`, fileID).
-		Scan(&trashed, &batch)
-	if isNoRows(err) || trashed {
+	err := tx.QueryRow(ctx, `SELECT f.trashed_at IS NULL
+			AND f.workspace_id IS NOT DISTINCT FROM NULLIF($2,'')
+			AND CASE WHEN $3::text IS NOT NULL THEN f.topic_id IS NOT DISTINCT FROM $3
+				WHEN $4 <> '' THEN lower(t.name) IS NOT DISTINCT FROM lower($4)
+				ELSE f.topic_id IS NULL END,
+			COALESCE(f.batch_id,'')
+		FROM files f LEFT JOIN topics t ON t.id=f.topic_id WHERE f.id=$1`,
+		fileID, dest.WorkspaceID, dest.TopicID, dest.TopicName).Scan(&live, &batch)
+	if isNoRows(err) || (err == nil && !live) {
 		return nil, "", nil
 	}
 	if err != nil {
@@ -633,6 +672,7 @@ func (s *Store) finalizeUploadSessionTx(
 func (s *Store) SweepExpiredUploads(ctx context.Context, limit int) (int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, target FROM upload_sessions
 		WHERE status='pending' AND expires_at < now()
+			AND (complete_claim_until IS NULL OR complete_claim_until <= now())
 		ORDER BY expires_at LIMIT $1`, limit)
 	if err != nil {
 		return 0, err
@@ -661,6 +701,10 @@ func (s *Store) SweepExpiredUploads(ctx context.Context, limit int) (int, error)
 		} else {
 			err = s.MarkUploadExpired(ctx, item.id)
 		}
+		// A complete claimed it since: a later sweep takes it if it fails.
+		if errors.Is(err, ErrUploadCompleting) {
+			continue
+		}
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -672,21 +716,78 @@ func (s *Store) SweepExpiredUploads(ctx context.Context, limit int) (int, error)
 	return swept, firstErr
 }
 
+// ClaimUploadCompletion claims a pending upload of either target for one
+// complete until lease passes, so two completes of one upload never run their
+// bucket steps together; a crashed complete's claim lapses. It answers the
+// claim, which releasing the upload after a failed complete names. An upload
+// another complete holds is ErrUploadCompleting, and one no longer pending
+// ErrUploadState.
+func (s *Store) ClaimUploadCompletion(ctx context.Context, id string, lease time.Duration) (string, error) {
+	claim := uid("claim")
+	err := s.pool.QueryRow(ctx, `UPDATE upload_sessions
+		SET complete_claim=$2, complete_claim_until=now() + make_interval(secs => $3)
+		WHERE id=$1 AND status='pending' AND (complete_claim_until IS NULL OR complete_claim_until <= now())
+		RETURNING id`, id, claim, lease.Seconds()).Scan(&id)
+	if !isNoRows(err) {
+		return claim, err
+	}
+	var pending bool
+	err = s.pool.QueryRow(ctx, `SELECT status='pending' FROM upload_sessions WHERE id=$1`, id).Scan(&pending)
+	switch {
+	case isNoRows(err):
+		return "", ErrNotFound
+	case err != nil:
+		return "", err
+	case pending:
+		return "", ErrUploadCompleting
+	}
+	return "", ErrUploadState
+}
+
+// claimHeldTx is whether a pending upload may be released by the caller
+// holding claim ("" for a cancel or the sweeper): the claim's holder may,
+// whether or not it lapsed, unless another complete took it over, and anyone
+// else only while no complete holds it. A refused one is ErrUploadCompleting,
+// except for a failed complete whose claim another took, which leaves it to
+// that complete (nil, false).
+func claimHeldTx(ctx context.Context, tx pgx.Tx, id, claim string) (bool, error) {
+	var holder string
+	var held bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(complete_claim,''), COALESCE(complete_claim_until > now(), false)
+		FROM upload_sessions WHERE id=$1 FOR UPDATE`, id).Scan(&holder, &held); err != nil {
+		return false, err
+	}
+	switch {
+	case claim != "":
+		return holder == claim, nil
+	case held:
+		return false, ErrUploadCompleting
+	}
+	return true, nil
+}
+
 // MarkUploadExpired releases a source reservation and queues both of its object
 // paths in the same transaction, so the accounting change and the cleanup that
-// pays for it commit together; its batch counts it as failed.
+// pays for it commit together; its batch counts it as failed. An upload a
+// complete holds is ErrUploadCompleting.
 func (s *Store) MarkUploadExpired(ctx context.Context, id string) error {
-	return s.expireUpload(ctx, id, false)
+	return s.expireUpload(ctx, id, false, "")
+}
+
+// ReleaseFailedUpload releases an upload as MarkUploadExpired does after the
+// complete holding claim failed, unless another complete took the claim over.
+func (s *Store) ReleaseFailedUpload(ctx context.Context, id, claim string) error {
+	return s.expireUpload(ctx, id, false, claim)
 }
 
 // CancelUpload releases an upload its uploader gave up as MarkUploadExpired
 // does, except that one the user removed from the transfer panel counts as
 // removed in its batch (Epo 2026-10-22), not failed.
 func (s *Store) CancelUpload(ctx context.Context, id string, removed bool) error {
-	return s.expireUpload(ctx, id, removed)
+	return s.expireUpload(ctx, id, removed, "")
 }
 
-func (s *Store) expireUpload(ctx context.Context, id string, removed bool) error {
+func (s *Store) expireUpload(ctx context.Context, id string, removed bool, claim string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -699,6 +800,9 @@ func (s *Store) expireUpload(ctx context.Context, id string, removed bool) error
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if mine, err := claimHeldTx(ctx, tx, id, claim); err != nil || !mine {
 		return err
 	}
 	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {

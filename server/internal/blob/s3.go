@@ -268,15 +268,24 @@ func (s *B2) PresignStableGet(ctx context.Context, path string) (string, error) 
 var stableExpiresQuery = "X-Amz-Expires=" + strconv.Itoa(int(StableLinkTTL/time.Second))
 
 func (s *B2) PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error) {
-	expiresAt := time.Now().UTC().Add(s.presignTTL)
-	in := &s3.PutObjectInput{
-		Bucket:      aws.String(s.bucket),
-		Key:         aws.String(path),
-		ContentType: aws.String(contentType),
+	if size <= 0 {
+		return PresignedPut{}, errors.New("blob: a browser upload's PUT needs a positive size")
 	}
+	return s.presignPut(ctx, path, contentType, aws.Int64(size))
+}
+
+func (s *B2) PresignOpenPut(ctx context.Context, path, contentType string) (PresignedPut, error) {
+	return s.presignPut(ctx, path, contentType, nil)
+}
+
+func (s *B2) presignPut(ctx context.Context, path, contentType string, size *int64) (PresignedPut, error) {
+	expiresAt := time.Now().UTC().Add(s.presignTTL)
 	// The browser sets Content-Length from the body itself; it is only signed.
-	if size > 0 {
-		in.ContentLength = aws.Int64(size)
+	in := &s3.PutObjectInput{
+		Bucket:        aws.String(s.bucket),
+		Key:           aws.String(path),
+		ContentType:   aws.String(contentType),
+		ContentLength: size,
 	}
 	req, err := s.presign.PresignPutObject(ctx, in, s3.WithPresignExpires(s.presignTTL))
 	if err != nil {

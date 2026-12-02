@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,10 +9,12 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,12 +63,14 @@ var keyExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,11}$`)
 // Uploads go from the browser straight to the bucket (Epo 2026-12-02). A
 // create call checks the upload's metadata, reserves the uploader's storage
 // and answers a presigned PUT to the upload's pending key under incoming/; the
-// browser PUTs the bytes and calls complete, which verifies the object, reads
-// back what its checks need, promotes it to its final key and opens the file
-// (or asset) with its first job in the existing transaction. A refused,
-// cancelled or abandoned upload releases its reservation and queues both keys
-// for the reaper (store.MarkUploadExpired); the incoming/ lifecycle rule
-// backs that up.
+// browser PUTs the bytes and calls complete, which claims the upload, moves
+// the object to its final key (which no link can write, while the PUT link
+// can overwrite the pending key until it lapses), verifies it there, reads
+// back what its checks need and opens the file (or asset) with its first job
+// in the existing transaction. A refused, cancelled or abandoned upload
+// releases its reservation and queues both keys for the reaper
+// (store.MarkUploadExpired). The incoming/ lifecycle rule is required: it
+// takes a pending key a link wrote again after its upload was done with.
 
 // uploadMetadataMaxBytes bounds a create call's JSON body.
 const uploadMetadataMaxBytes = 64 << 10
@@ -79,11 +84,17 @@ const uploadSessionTTL = time.Hour
 // read-back and the promotion; Epo 2026-10-21); tests shorten it.
 var uploadBucketBound = 60 * time.Second
 
+// uploadCompleteLease is how long a complete's claim on its upload lasts
+// (store.ClaimUploadCompletion): past its bounded bucket steps, so a claim
+// lapses only for a complete that died.
+func uploadCompleteLease() time.Duration { return 5 * uploadBucketBound }
+
 // uploadRequestReadBound is how long a create call has to send its JSON body.
 var uploadRequestReadBound = 10 * time.Second
 
 // uploadStart answers a create call: the presigned PUT to send the bytes
-// with, or, for a source whose client id already made its file, that file.
+// with, or, for a source whose client id already made its file, that file. An
+// empty file's upload has no PUT (openUploadLink).
 type uploadStart struct {
 	UploadID  string            `json:"uploadId,omitempty"`
 	URL       string            `json:"url,omitempty"`
@@ -93,9 +104,15 @@ type uploadStart struct {
 	File      *store.File       `json:"file,omitempty"`
 }
 
-// presignUpload signs the PUT of an upload's pending key, with its type and
-// size.
-func (a *api) presignUpload(ctx context.Context, uploadID, key, contentType string, size int64) (uploadStart, error) {
+// openUploadLink signs the PUT of an upload's pending key, with its type and
+// size. SigV4 never signs a Content-Length of 0, so an empty file gets no
+// link, which no size would bound: its empty object is written here, and the
+// browser goes straight to complete.
+func (a *api) openUploadLink(ctx context.Context, uploadID, key, contentType string, size int64) (uploadStart, error) {
+	if size == 0 {
+		_, err := a.blob.PutObjectOnce(ctx, key, bytes.NewReader(nil), contentType, "")
+		return uploadStart{UploadID: uploadID}, err
+	}
 	signed, err := a.blob.PresignPut(ctx, key, contentType, size)
 	if err != nil {
 		return uploadStart{}, err
@@ -140,23 +157,24 @@ func (a *api) takeUploadClass(ctx context.Context, user string) error {
 		}
 	}
 	if retry > 0 {
-		return uploadWait(time.Now().Add(retry))
+		return uploadWait(retry)
 	}
 	return nil
 }
 
-// uploadWait tells the browser to send the upload at notBefore; it holds
-// nothing on the server meanwhile.
-func uploadWait(notBefore time.Time) error {
-	return &huma.ErrorModel{
+// uploadWait tells the browser to send the upload again after wait, as a
+// relative wait (waitMs, and Retry-After in whole seconds) since the browser's
+// clock need not match the server's; it holds nothing on the server meanwhile.
+func uploadWait(wait time.Duration) error {
+	return huma.ErrorWithHeaders(&huma.ErrorModel{
 		Status: http.StatusTooManyRequests,
 		Title:  http.StatusText(http.StatusTooManyRequests),
-		Detail: "send this upload again at notBefore",
+		Detail: "send this upload again after waitMs",
 		Errors: []*huma.ErrorDetail{{
 			Message: "upload_wait",
-			Value:   map[string]any{"notBefore": notBefore.UTC().Format(time.RFC3339Nano)},
+			Value:   map[string]any{"waitMs": max(wait.Milliseconds(), 1)},
 		}},
-	}
+	}, http.Header{"Retry-After": {strconv.FormatInt(int64(math.Ceil(wait.Seconds())), 10)}})
 }
 
 // isUploadWait is whether err tells the browser to wait, which is no refusal.
@@ -196,49 +214,51 @@ func bucketStep(ctx context.Context, uploadID, step string, call func(context.Co
 	return err
 }
 
-// landedUpload heads an upload's object: at its final key once an earlier
-// complete promoted it, else at its pending key. An object of another size or
-// type is refused; none is uploadIncomplete.
-func landedUpload(ctx context.Context, objects blob.Store, uploadID, pending, final string, size int64, contentType string) (info blob.ObjectInfo, promoted bool, err error) {
-	err = bucketStep(ctx, uploadID, "head", func(ctx context.Context) error {
-		info, err = objects.Head(ctx, final)
-		if err == nil {
-			promoted = true
-			return nil
-		}
-		if !errors.Is(err, blob.ErrNotFound) {
+// uploadCompleting answers a complete of an upload another complete is
+// finishing: the browser treats it as still finishing, not failed.
+func uploadCompleting() error {
+	return conflictError("upload_completing", "another complete is finishing this upload")
+}
+
+// storeUpload moves an upload's object from its pending key to its final key,
+// unless an earlier complete of it already did, and heads it there. The
+// checks, the ETag and the SHA-256 all describe the final object, which no
+// link can write: the PUT link can overwrite the pending key until it lapses,
+// so bytes checked there could differ from the bytes moved. An object of
+// another size or type is refused; none is uploadIncomplete.
+func storeUpload(ctx context.Context, objects blob.Store, uploadID, pending, final string, size int64, contentType string) (blob.ObjectInfo, error) {
+	err := bucketStep(ctx, uploadID, "promote", func(ctx context.Context) error {
+		if _, err := objects.Head(ctx, final); !errors.Is(err, blob.ErrNotFound) {
 			return err
 		}
-		info, err = objects.Head(ctx, pending)
-		return err
+		if _, err := objects.Head(ctx, pending); err != nil {
+			return err
+		}
+		return objects.Promote(ctx, pending, final)
 	})
 	if errors.Is(err, blob.ErrNotFound) {
-		return blob.ObjectInfo{}, false, uploadIncomplete()
+		return blob.ObjectInfo{}, uploadIncomplete()
 	}
 	if err != nil {
-		return blob.ObjectInfo{}, false, err
+		return blob.ObjectInfo{}, err
+	}
+	var info blob.ObjectInfo
+	err = bucketStep(ctx, uploadID, "head", func(ctx context.Context) error {
+		info, err = objects.Head(ctx, final)
+		return err
+	})
+	if err != nil {
+		return blob.ObjectInfo{}, err
 	}
 	if info.Size != size {
-		return blob.ObjectInfo{}, false, huma.Error400BadRequest("uploaded size does not match the upload's metadata")
+		return blob.ObjectInfo{}, huma.Error400BadRequest("uploaded size does not match the upload's metadata")
 	}
 	got, err := normalizeMediaType(info.ContentType)
 	want, _ := normalizeMediaType(contentType)
 	if err != nil || got != want {
-		return blob.ObjectInfo{}, false, huma.Error400BadRequest("uploaded content type does not match the upload's metadata")
+		return blob.ObjectInfo{}, huma.Error400BadRequest("uploaded content type does not match the upload's metadata")
 	}
-	return info, promoted, nil
-}
-
-// promoteUpload moves a verified upload from its pending key to its final
-// one; a concurrent complete that moved it first counts.
-func promoteUpload(ctx context.Context, objects blob.Store, uploadID, pending, final string, size int64, contentType string, info blob.ObjectInfo) (blob.ObjectInfo, error) {
-	var stable blob.ObjectInfo
-	err := bucketStep(ctx, uploadID, "promote", func(ctx context.Context) error {
-		var err error
-		stable, err = promoteMatchingObject(ctx, objects, pending, final, size, contentType, info)
-		return err
-	})
-	return stable, err
+	return info, nil
 }
 
 // uploadSpoolPattern names a read-back spool in the temp directory.
@@ -297,8 +317,19 @@ func dropSpool(spool *os.File) {
 }
 
 // answerError answers err as the JSON operations answer errors
-// (reportHandlerError).
+// (reportHandlerError), with the headers an error carries
+// (huma.ErrorWithHeaders).
 func answerError(w http.ResponseWriter, r *http.Request, err error) {
+	var withHeaders huma.HeadersError
+	if errors.As(err, &withHeaders) {
+		for name, values := range withHeaders.GetHeaders() {
+			w.Header()[name] = values
+		}
+		var model *huma.ErrorModel
+		if errors.As(err, &model) {
+			err = model
+		}
+	}
 	var status huma.StatusError
 	if !errors.As(err, &status) {
 		err = hErr(err)

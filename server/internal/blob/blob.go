@@ -60,11 +60,15 @@ type Store interface {
 	// UTC hour and lasts StableLinkTTL from that hour, for list thumbnails the
 	// browser should cache. It signs without checking that the object exists.
 	PresignStableGet(ctx context.Context, path string) (string, error)
-	// PresignPut signs an upload of path: a browser upload's pending key (Epo
-	// 2026-12-02) or a collaboration service's source refresh candidate. The
-	// content type is signed, and a positive size is signed as its
-	// Content-Length, so the bucket refuses a body of another type or size.
+	// PresignPut signs a browser upload of path, its pending key (Epo
+	// 2026-12-02): the content type and size (Content-Length) are signed, so
+	// the bucket refuses a body of another type or size. The size must be
+	// positive, since SigV4 never signs a Content-Length of 0.
 	PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error)
+	// PresignOpenPut signs a PUT of path whose size is not known when it is
+	// signed: only the collaboration service's source refresh candidate, from
+	// a service-only route. Only the content type is signed.
+	PresignOpenPut(ctx context.Context, path, contentType string) (PresignedPut, error)
 	// Head answers ErrNotFound for a key nothing wrote.
 	Head(ctx context.Context, path string) (ObjectInfo, error)
 	// ReadPrefix returns at most maxBytes from the start of an object, for a

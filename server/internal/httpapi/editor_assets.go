@@ -183,7 +183,7 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 	}); err != nil {
 		return uploadStart{}, err
 	}
-	start, err := a.presignUpload(ctx, uploadID, incoming, contentType, in.SizeBytes)
+	start, err := a.openUploadLink(ctx, uploadID, incoming, contentType, in.SizeBytes)
 	if err != nil {
 		a.releaseEditorAssetUpload(ctx, uploadID)
 		return uploadStart{}, err
@@ -210,12 +210,12 @@ func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetSc
 }
 
 // completeEditorAssetUpload verifies an uploaded editor asset and marks it
-// ready: the object must be the declared size and type and open with its
-// type's signature, an image's header passes its checks (Q286) on a
-// read-back that also makes its thumbnail, and the object moves to its final
-// key first. A refused upload discards its pending asset at once, which
-// releases the reservation and queues its keys for the reaper. Like a
-// source's, a complete runs to its end once started.
+// ready. Like a source's complete it claims the upload and moves the object
+// to its final key first, where it must be the declared size and type and
+// open with its type's signature, and an image's header passes its checks
+// (Q286) on a read-back that also makes its thumbnail. A refused upload
+// discards its pending asset at once, which releases the reservation and
+// queues its keys for the reaper. A complete runs to its end once started.
 func (a *api) completeEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
 	scope, ok := a.editorAssetScopeFor(w, r)
 	if !ok {
@@ -246,9 +246,18 @@ func (a *api) finishEditorAssetUpload(ctx context.Context, scope editorAssetScop
 	if a.blob == nil {
 		return store.EditorAsset{}, errors.New("blob store not configured")
 	}
+	claim, err := a.s.ClaimUploadCompletion(ctx, uploadID, uploadCompleteLease())
+	if errors.Is(err, store.ErrUploadState) {
+		return a.s.FinalizeEditorAssetUpload(ctx, uploadID, "")
+	}
+	if err != nil {
+		return store.EditorAsset{}, err
+	}
 	asset, image, err := a.verifyEditorAssetUpload(ctx, upload)
 	if err != nil {
-		a.releaseEditorAssetUpload(ctx, uploadID)
+		if err := a.s.ReleaseFailedEditorAssetUpload(context.WithoutCancel(ctx), uploadID, claim); err != nil {
+			log.Printf("release failed editor asset upload %s: %v", uploadID, err)
+		}
 		return store.EditorAsset{}, err
 	}
 	if image != nil {
@@ -264,14 +273,11 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 	if err != nil {
 		return store.EditorAsset{}, nil, err
 	}
-	info, promoted, err := landedUpload(ctx, a.blob, upload.ID, upload.ObjectPath, upload.FinalPath, upload.DeclaredSize, upload.ContentType)
+	info, err := storeUpload(ctx, a.blob, upload.ID, upload.ObjectPath, upload.FinalPath, upload.DeclaredSize, upload.ContentType)
 	if err != nil {
 		return store.EditorAsset{}, nil, err
 	}
-	key := upload.ObjectPath
-	if promoted {
-		key = upload.FinalPath
-	}
+	key := upload.FinalPath
 	ext := strings.ToLower(filepath.Ext(upload.FinalPath))
 	var image []byte
 	if asset.Purpose == "image" {
@@ -303,11 +309,6 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 	}
 	if image != nil {
 		if err := imageRefusal(imagecheck.CheckEditorImage(bytes.NewReader(image))); err != nil {
-			return store.EditorAsset{}, nil, err
-		}
-	}
-	if !promoted {
-		if info, err = promoteUpload(ctx, a.blob, upload.ID, upload.ObjectPath, upload.FinalPath, upload.DeclaredSize, upload.ContentType, info); err != nil {
 			return store.EditorAsset{}, nil, err
 		}
 	}

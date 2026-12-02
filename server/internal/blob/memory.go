@@ -110,7 +110,14 @@ func (s *Memory) PresignStableGet(_ context.Context, path string) (string, error
 	return s.url("memory://", path), nil
 }
 
-func (s *Memory) PresignPut(_ context.Context, path, contentType string, _ int64) (PresignedPut, error) {
+func (s *Memory) PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error) {
+	if size <= 0 {
+		return PresignedPut{}, errors.New("blob: a browser upload's PUT needs a positive size")
+	}
+	return s.PresignOpenPut(ctx, path, contentType)
+}
+
+func (s *Memory) PresignOpenPut(_ context.Context, path, contentType string) (PresignedPut, error) {
 	return PresignedPut{
 		URL:       s.url("memory-put://", path),
 		Headers:   map[string]string{"Content-Type": contentType},
@@ -323,7 +330,14 @@ func (s *Disk) PresignStableGet(_ context.Context, path string) (string, error) 
 	return "file://" + full, nil
 }
 
-func (s *Disk) PresignPut(_ context.Context, path, contentType string, _ int64) (PresignedPut, error) {
+func (s *Disk) PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error) {
+	if size <= 0 {
+		return PresignedPut{}, errors.New("blob: a browser upload's PUT needs a positive size")
+	}
+	return s.PresignOpenPut(ctx, path, contentType)
+}
+
+func (s *Disk) PresignOpenPut(_ context.Context, path, contentType string) (PresignedPut, error) {
 	return PresignedPut{
 		URL:       "file-put://" + path,
 		Headers:   map[string]string{"Content-Type": contentType},

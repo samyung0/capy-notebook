@@ -151,6 +151,10 @@ func mapHTTPError(err error) error {
 	if errors.Is(err, store.ErrUploadClientConflict) {
 		return conflictError("upload_client_conflict", err.Error())
 	}
+	// Another complete of the upload is finishing it (store.ClaimUploadCompletion).
+	if errors.Is(err, store.ErrUploadCompleting) {
+		return uploadCompleting()
+	}
 	var spending *store.SpendingLimitError
 	if errors.As(err, &spending) {
 		return &huma.ErrorModel{
