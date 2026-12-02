@@ -439,8 +439,8 @@ say who may call them.
   description steers agents to `replace_text`, and the lab runs check it.
 - *A note's images* (Epo 2026-12-02, "images only and leave html-embed out").
   Built: `![caption](asset:<id>)` in edit_document's markdown places an image
-  uploaded to that note with create_upload_link, checked in Go as a ready,
-  untrashed image of the note; fetch shows an image block the same way, its
+  uploaded to that note with create_upload_link, checked in Go as a ready
+  image of the note (one a save trashed is restored); fetch shows an image block the same way, its
   caption as the alt text; create_note refuses one (a new note has none); an MCP
   write refuses html-embed fences; a chat write's `asset:` image stays the
   link it was (D17) (openwiki/mcp.md Pipeline writes). Built since: fetch
@@ -457,8 +457,9 @@ say who may call them.
   graded quiz (while their attempt runs, or while it is open and they have
   submitted none), no tool reads it for them: their attempt, its own quiz,
   its attached files and their answer uploads are refused by id in every
-  read tool, a search drops their passages, and its file cards lose their
-  preview (openwiki/mcp.md Classes and study). Staff, unmarked assignments
+  read tool, a search drops their passages, and their get_assignment names
+  no attached file at all, as for any member (openwiki/mcp.md Classes and
+  study). Staff, unmarked assignments
   and practice are not held. The class quiz a graded quiz was copied from
   stays readable: it keeps its own Hidden switch, which the app does not
   change while the copy is live, so members read it there too. A graded

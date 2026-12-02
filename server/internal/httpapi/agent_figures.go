@@ -89,10 +89,11 @@ func (f *agentFigures) resolve(content string) (string, error) {
 
 // placeAssetImages points a converted note's `asset:<id>` images at the
 // note's own uploaded images for an MCP write (Epo 2026-12-02, "images only
-// and leave html-embed out"): each a ready, untrashed image of materialID
-// ("" for a note not made yet, which has none), else the write is refused
-// naming it; an html-embed block is refused. A chat write keeps what the
-// converter made of such an image before (materialdoc.LinkAssetRefs, D17).
+// and leave html-embed out"): each a ready image of materialID, one a save
+// trashed restored ("" for a note not made yet, which has none), else the
+// write is refused naming it; an html-embed block is refused. A chat write
+// keeps what the converter made of such an image before
+// (materialdoc.LinkAssetRefs, D17).
 func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID, content string) (string, error) {
 	if actor.mcp {
 		doc, err := materialdoc.Parse(content)
