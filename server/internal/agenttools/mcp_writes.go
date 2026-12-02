@@ -149,7 +149,8 @@ func mcpWriteDefinitions() []Definition {
 				"first: where it goes, its type and size, the user's storage and credits. Returns a link " +
 				"good for 15 minutes and one upload, and a curl command that sends the file with PUT: " +
 				"name, size_bytes and content_type must match the bytes sent. The PUT answers with the new " +
-				"file's or asset's id; a file's processing then shows in list_files as its status. A busy " +
+				"file's or asset's id; a file's processing then shows in list_files as its status, and a " +
+				"note's image is placed in it with edit_document's markdown ![caption](asset:<id>). A busy " +
 				"upload line answers the PUT 503 with Retry-After; send it again. A link Capy no longer " +
 				"holds (it forgets them when it restarts) answers 404: ask for a new one. In ChatGPT, " +
 				"attach the file as file instead: Capy fetches it and uploads it in this call, and returns " +

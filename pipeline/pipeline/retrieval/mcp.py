@@ -454,12 +454,15 @@ async def _fetch_file(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
 def _block(block: dict[str, Any]) -> str:
     """A note block as fetch shows it: ``[id] (type) text``, its children
     indented, a figure's JSON (summed up past 5,000 characters, as the chat's
-    inspect does), its caption, an embedded quiz's or set's id."""
+    inspect does), its caption, an embedded quiz's or set's id. An image shows
+    as the markdown that places it, ``![name](asset:<id>)`` (Epo
+    2026-12-02)."""
     props = block.get("properties") or {}
     flags = " [media]" if props.get("media") else ""
-    lines = [
-        f"[{block.get('id')}] ({block.get('type')}){flags} {block.get('text') or ''}"
-    ]
+    text = block.get("text") or ""
+    if block.get("type") == "img" and props.get("assetId"):
+        flags, text = "", f"![{props.get('name') or ''}](asset:{props['assetId']})"
+    lines = [f"[{block.get('id')}] ({block.get('type')}){flags} {text}"]
     for child in block.get("children") or []:
         lines.append(
             f"    [{child.get('id')}] ({child.get('type')}) {child.get('text') or ''}"
@@ -480,7 +483,7 @@ def _block(block: dict[str, Any]) -> str:
 
 async def _fetch_note(c: Call, row: dict[str, Any], start: int) -> dict[str, Any]:
     rid = row["id"]
-    body = await _inspect(c, rid, start=start, count=INSPECT_PAGE)
+    body = await _inspect(c, rid, start=start, count=INSPECT_PAGE, assets=True)
     blocks = body.get("blocks") or []
     if not blocks and start:
         raise Refused("The cursor is past the note's end.")

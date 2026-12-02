@@ -411,3 +411,58 @@ func TestRoomUnavailableEditIsNotReported(t *testing.T) {
 		}
 	}
 }
+
+// MCP's fetch of a note (assets) reads each image block's asset, name and
+// caption from the note, which the inspection leaves out, so fetch shows the
+// markdown that places it (Epo 2026-12-02); the chat's inspect, without
+// assets, reads as before.
+func TestInspectNamesImageAssetsForMCP(t *testing.T) {
+	h, st := openInternalHTTP(t)
+	authority := httptest.NewServer(withConverter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/documents/inspect" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"roomSchema":1,"blocks":[{"id":"img1","type":"img","text":"","properties":{"media":"true"}},` +
+			`{"id":"p1","type":"p","text":"Body"}]}`))
+	})))
+	t.Cleanup(authority.Close)
+	st.ConfigureCollaboration(authority.URL, "collab-test-secret")
+	msgID := seedAssistantMessage(t, st, "u_editor", "ws_e2e_private")
+	rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret,
+		noteBody(msgID, "call_image_note", "Images", "Body"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	noteID := decodeReceipt(t, rec).Effect.Resource.ID
+	cleanupMaterial(t, st, noteID)
+	if _, err := st.Pool().Exec(context.Background(), `UPDATE materials SET content=$2 WHERE id=$1`, noteID,
+		`{"schemaVersion":1,"value":[{"type":"img","id":"img1","assetId":"ea_cell","name":"cell.png","contentType":"image/png",`+
+			`"sizeBytes":10,"caption":[{"text":"A cell"}],"children":[{"text":""}]},{"type":"p","id":"p1","children":[{"text":"Body"}]}]}`); err != nil {
+		t.Fatal(err)
+	}
+	inspect := func(assets bool) map[string]string {
+		t.Helper()
+		rec := doInternal(t, h, http.MethodPost, "/api/internal/documents/inspect", pipeSecret, map[string]any{
+			"workspaceId": "ws_e2e_private", "userId": "u_editor", "assets": assets,
+			"target": map[string]any{"kind": "material", "id": noteID},
+		})
+		var out struct {
+			Blocks []struct {
+				Properties map[string]string `json:"properties"`
+			} `json:"blocks"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out.Blocks) != 2 {
+			t.Fatalf("inspect = %d %s", rec.Code, rec.Body.String())
+		}
+		return out.Blocks[0].Properties
+	}
+	if props := inspect(true); props["assetId"] != "ea_cell" || props["name"] != "cell.png" || props["caption"] != "A cell" ||
+		props["media"] != "true" {
+		t.Fatalf("MCP's image block = %v", props)
+	}
+	if props := inspect(false); len(props) != 1 || props["media"] != "true" {
+		t.Fatalf("the chat's image block = %v", props)
+	}
+}

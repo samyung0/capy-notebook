@@ -87,6 +87,58 @@ func (f *agentFigures) resolve(content string) (string, error) {
 	return materialdoc.ResolveFigureRefs(content, f.assets)
 }
 
+// placeAssetImages points a converted note's `asset:<id>` images at the
+// note's own uploaded images for an MCP write (Epo 2026-12-02, "images only
+// and leave html-embed out"): each a ready, untrashed image of materialID
+// ("" for a note not made yet, which has none), else the write is refused
+// naming it; an html-embed block is refused. A chat write keeps what the
+// converter made of such an image before (materialdoc.LinkAssetRefs, D17).
+func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID, content string) (string, error) {
+	if actor.mcp {
+		doc, err := materialdoc.Parse(content)
+		if err != nil {
+			return "", err
+		}
+		for _, node := range doc.Value {
+			if node["type"] == materialdoc.HTMLEmbedType {
+				return "", refusal(agenttools.ErrInvalidInput, "html-embed fences are not offered over MCP: write "+
+					"the content as markdown")
+			}
+		}
+	}
+	refs, err := materialdoc.AssetRefs(content)
+	if err != nil || len(refs) == 0 {
+		return content, err
+	}
+	if !actor.mcp {
+		return materialdoc.LinkAssetRefs(content)
+	}
+	if materialID == "" {
+		return "", refusal(agenttools.ErrInvalidInput, "a new note has no images yet: create it, upload each image "+
+			"with create_upload_link and the note's id as material_id, then place it with edit_document")
+	}
+	assets, err := a.s.MaterialImageAssets(ctx, materialID, refs)
+	if err != nil {
+		return "", err
+	}
+	resolved := map[string]materialdoc.FigureAsset{}
+	var missing []string
+	for _, ref := range refs {
+		asset, ok := assets[ref]
+		if !ok {
+			missing = append(missing, ref)
+			continue
+		}
+		resolved[ref] = materialdoc.FigureAsset{ID: asset.ID, Name: asset.Name, ContentType: asset.ContentType,
+			SizeBytes: asset.SizeBytes}
+	}
+	if len(missing) > 0 {
+		return "", refusal(agenttools.ErrInvalidInput, "%s: not an image uploaded to this note (create_upload_link "+
+			"with its material_id; the PUT answers the asset's id once it lands)", strings.Join(missing, ", "))
+	}
+	return materialdoc.ResolveAssetRefs(content, resolved)
+}
+
 // resolveQuizCommands points the figure images (assetId `figure:<id>`, from
 // add_question_media) in a quiz edit's questions at their assets, the quiz's
 // own like an uploaded quiz image, and records which figures they use. A

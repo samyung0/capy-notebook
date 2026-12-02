@@ -32,6 +32,9 @@ type writeActor struct {
 	// creates: a chat turn's assistant message and tool call, or "" and the
 	// MCP call's id, so what an MCP call creates derives from its call id.
 	messageID, callID string
+	// mcp: an MCP call's write, whose note markdown places the note's own
+	// images by `asset:<id>` and holds no html-embed (Epo 2026-12-02).
+	mcp bool
 }
 
 // operationID is the write's receipt id.
@@ -103,7 +106,7 @@ func (a *api) bindWriteActor(
 	case err != nil:
 		a.fail(w, err)
 	default:
-		return writeActor{callID: mcp.CallID}, true
+		return writeActor{callID: mcp.CallID, mcp: true}, true
 	}
 	return writeActor{}, false
 }

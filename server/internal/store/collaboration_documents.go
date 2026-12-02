@@ -76,14 +76,17 @@ type OfficeQuery struct {
 
 // MaterialInspection is the authority's editable view of a material.
 type MaterialInspection struct {
-	Blocks []struct {
-		ID         string            `json:"id"`
-		Type       string            `json:"type"`
-		Text       string            `json:"text"`
-		Children   []json.RawMessage `json:"children,omitempty"`
-		Properties map[string]string `json:"properties,omitempty"`
-	} `json:"blocks"`
-	RoomSchema int64 `json:"roomSchema"`
+	Blocks     []InspectedBlock `json:"blocks"`
+	RoomSchema int64            `json:"roomSchema"`
+}
+
+// InspectedBlock is one top-level block of a material's inspection.
+type InspectedBlock struct {
+	ID         string            `json:"id"`
+	Type       string            `json:"type"`
+	Text       string            `json:"text"`
+	Children   []json.RawMessage `json:"children,omitempty"`
+	Properties map[string]string `json:"properties,omitempty"`
 }
 
 // SourceInspection is the authority's editable view of a source.

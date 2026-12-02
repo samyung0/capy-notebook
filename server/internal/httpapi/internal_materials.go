@@ -506,6 +506,9 @@ func (a *api) convertAgentNote(
 	if err == nil {
 		content, err = figures.resolve(content)
 	}
+	if err == nil {
+		content, err = a.placeAssetImages(r.Context(), actor, "", content)
+	}
 	if errors.As(err, &refusal) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": string(refusal.Code), "message": refusal.Message})
 		return "", nil, false

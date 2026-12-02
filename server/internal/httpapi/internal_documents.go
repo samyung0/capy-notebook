@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -192,6 +193,10 @@ type internalDocumentsInspectReq struct {
 	// Office is inspect_office_document's read of an Office file; without it
 	// an Office file is refused (inspect_document's call).
 	Office *officeInspectQuery `json:"office"`
+	// Assets: MCP's fetch of a note, whose image blocks also name the asset
+	// each shows and its caption (noteImageProperties), which MCP's markdown
+	// places by `asset:<id>` (Epo 2026-12-02). The chat never sends it.
+	Assets bool `json:"assets"`
 }
 
 // officeInspectQuery is inspect_office_document's arguments: an XLSX sheet
@@ -340,6 +345,12 @@ func (a *api) internalInspectDocument(w http.ResponseWriter, r *http.Request) {
 		total := len(inspection.Blocks)
 		end := min(req.Start+req.Count, total)
 		blocks := inspection.Blocks[min(req.Start, total):end]
+		if req.Assets && mt.Kind == store.MaterialNote {
+			if err := a.noteImageProperties(ctx, req.Target.ID, blocks); err != nil {
+				a.fail(w, err)
+				return
+			}
+		}
 		// The agent reads a quiz's keys only for a user who may edit it.
 		if mt.Kind == "quiz" {
 			err := a.s.AssertMaterialEditor(ctx, req.UserID, req.Target.ID)
@@ -720,7 +731,7 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 		}
 		written, markdownCommands := 0, 0
 		normalized, err = normalizeMaterialCommands(string(mt.Kind), commands, func(i int, markdown string) ([]any, error) {
-			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, actor, i, markdown, figures)
+			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, actor, req.Target.ID, i, markdown, figures)
 			drafts = append(drafts, fences...)
 			written += len(blocks)
 			markdownCommands++
@@ -873,12 +884,61 @@ func (a *api) checkFooterLicence(ctx context.Context, mt store.Material, merged,
 	return "", nil
 }
 
+// noteImageProperties adds to the image blocks of a note's inspected page the
+// asset each shows (assetId, name) and its caption, which the inspection
+// leaves out: read from the note as its live room projects it, so a block
+// the projection does not hold yet keeps none.
+func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store.InspectedBlock) error {
+	if !slices.ContainsFunc(blocks, func(b store.InspectedBlock) bool { return b.Type == "img" }) {
+		return nil
+	}
+	a.projectLive(ctx, id)
+	mt, err := a.s.GetMaterial(ctx, id)
+	if err != nil {
+		return err
+	}
+	doc, err := materialdoc.Parse(mt.Content)
+	if err != nil {
+		return err
+	}
+	images := map[string]map[string]any{}
+	for _, node := range doc.Value {
+		if id, _ := node["id"].(string); node["type"] == "img" {
+			images[id] = node
+		}
+	}
+	for i := range blocks {
+		node := images[blocks[i].ID]
+		assetID, _ := node["assetId"].(string)
+		if blocks[i].Type != "img" || assetID == "" {
+			continue
+		}
+		if blocks[i].Properties == nil {
+			blocks[i].Properties = map[string]string{}
+		}
+		name, _ := node["name"].(string)
+		blocks[i].Properties["assetId"], blocks[i].Properties["name"] = assetID, name
+		caption, _ := node["caption"].([]any)
+		text := ""
+		for _, leaf := range caption {
+			if s, ok := leaf.(map[string]any)["text"].(string); ok {
+				text += s
+			}
+		}
+		if text != "" {
+			blocks[i].Properties["caption"] = text
+		}
+	}
+	return nil
+}
+
 // noteBlocksFromMarkdown converts an insert_markdown command through the
 // collaboration service. Its quiz and flashcards fences come back as drafts
 // with ids derived from the tool call and command, so a retried edit finds
 // their rows instead of creating them again; the caller creates the rows
-// before the reference blocks are inserted, the order the editor uses.
-func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, command int, markdown string, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
+// before the reference blocks are inserted, the order the editor uses. An MCP
+// write's `asset:<id>` images are the images of materialID, the note edited.
+func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, materialID string, command int, markdown string, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
 	converted, err := a.s.ConvertAgentMarkdown(ctx, markdown)
 	if err != nil {
 		return nil, nil, err
@@ -892,6 +952,9 @@ func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, comm
 		return nil, nil, refusal(agenttools.ErrInvalidInput, "%s", strings.TrimPrefix(err.Error(), materialdoc.ErrInvalid.Error()+": "))
 	}
 	if content, err = figures.resolve(content); err != nil {
+		return nil, nil, documentRefusal(err)
+	}
+	if content, err = a.placeAssetImages(ctx, actor, materialID, content); err != nil {
 		return nil, nil, documentRefusal(err)
 	}
 	// An agent's blocks: figures strictly, as from outside a room.

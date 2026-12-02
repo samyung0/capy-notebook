@@ -210,7 +210,8 @@ func mcpFetch() *MCPTool {
 		"A file: its text as indexed, passage by passage with page numbers (view_pages shows a PDF's " +
 		"or image's pages as images; inspect_office_document reads Word, Excel and PowerPoint " +
 		"structure). A note, as it is now: its blocks as [id] (type) text, the ids an edit names, " +
-		"showing plain text, math as $tex$ and diagrams as Mermaid source; format plate returns its " +
+		"showing plain text, math as $tex$, diagrams as Mermaid source and an image as " +
+		"![file name](asset:<id>) with its caption apart; format plate returns its " +
 		"Plate JSON nodes instead. A quiz or flashcard set, as it is now: its questions or cards as " +
 		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
 		"edit it. part comments: a note's comment threads, each with the block it is anchored to, " +

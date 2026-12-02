@@ -19,11 +19,15 @@ func pipelineWrite(title string, destructive bool) MCPTool {
 }
 
 // noteMarkdown is the markdown a note is written in on MCP: the editor's
-// import, with quiz fences in the stored question format.
+// import, with quiz fences in the stored question format, and the note's own
+// uploaded images by asset id, with no html-embed (Epo 2026-12-02).
 var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold " +
 	noteFigureFences + "```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
 	"format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), " +
-	"each becoming a quiz or flashcard set embedded in the note. An image with a URL becomes a link."
+	"each becoming a quiz or flashcard set embedded in the note. An image uploaded to the note " +
+	"(create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), the id " +
+	`its PUT answered (title "small" for half width); any other image becomes a link. No html-embed ` +
+	"fences."
 
 // creating is the create arguments of save_questions and save_flashcards: the
 // retrieval service needs workspace_id and title to create, and refuses them
@@ -41,7 +45,9 @@ func mcpCreateNote() *MCPTool {
 	m := pipelineWrite("Create a note", false)
 	m.Name = "create_note"
 	m.Description = "Create a note from markdown, in a workspace the user edits (filed in topic_id when " +
-		`given) or outside workspaces with workspace_id "none". ` + noteMarkdown + " Returns the note's id " +
+		`given) or outside workspaces with workspace_id "none". ` + noteMarkdown + " A new note has no " +
+		"images yet: create it, upload each image with create_upload_link and the note's id as " +
+		"material_id, then place it with edit_document. Returns the note's id " +
 		"and the ids of its top-level blocks, which edit_document and fetch name (block_ids_cut: true when " +
 		"they are too many for one result; fetch lists them all)."
 	m.InputSchema = obj(map[string]any{

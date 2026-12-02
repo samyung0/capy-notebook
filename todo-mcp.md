@@ -427,6 +427,16 @@ say who may call them.
 - *fetch of a note.* Blocks show plain text, math as `$tex$` and Mermaid as its
   source, not bold or links, so a `replace_block` rewrite can drop them; the
   description steers agents to `replace_text`, and the lab runs check it.
+- *A note's images* (Epo 2026-12-02, "images only and leave html-embed out").
+  Built: `![caption](asset:<id>)` in edit_document's markdown places an image
+  uploaded to that note with create_upload_link, checked in Go as a ready,
+  untrashed image of the note; fetch shows an image block the same way, with
+  its caption apart; create_note refuses one (a new note has none); an MCP
+  write refuses html-embed fences; a chat write's `asset:` image stays the
+  link it was (D17) (openwiki/mcp.md Pipeline writes). Missing: images nested
+  inside another block (a column, a toggle) show no asset id in fetch; an
+  image unused for 60 s is trashed by the note's next save and no longer
+  places.
 - *get_assignment with `attempt_id`.* A drawn answer comes with its picture
   whenever one was stored: the browser makes it on Done under every marking
   and the attempt keeps it like a paper's files (Epo 2026-12-02). Missing: a

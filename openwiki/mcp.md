@@ -538,7 +538,7 @@ Undo (D14): an undo payload a receipt carries is dropped.
 
 | Tool | Writes | Result |
 |---|---|---|
-| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, an image URL a link; a library `figure:` is refused, D13) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
+| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
 | `save_questions` | without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id` and `replaced`, in the order sent |
 | `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
 | `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
@@ -563,6 +563,28 @@ Undo (D14): an undo payload a receipt carries is dropped.
   asset of the target quiz (`store.material_asset_ids`), so a new quiz takes
   none: its images are uploaded with `create_upload_link` and `material_id`
   and added in a second call.
+- **Images** (Epo 2026-12-02, "images only and leave html-embed out, less
+  risk"). A note's markdown places an image already uploaded to that note
+  (`create_upload_link` with `material_id`) as `![caption](asset:<asset
+  id>)`, title `"small"` for half width, in `edit_document`'s
+  `insert_markdown` and `replace_block`. The converter keeps `asset:<id>` as
+  the image's `assetId` (as it keeps `figure:`); Go then points it at the
+  asset with its `name`, `contentType` and `sizeBytes` when the asset is an
+  image of the note edited, ready and untrashed
+  (`store.MaterialImageAssets`, `placeAssetImages`), and refuses the edit
+  naming any other id (another note's image, a trashed or unfinished one, a
+  made-up id). `create_note` refuses one: a new note has no images, so its
+  description says to create it, upload, then insert. An MCP write refuses
+  an html-embed fence; the MCP note format offers none. A chat write's
+  `asset:` image keeps what the converter made of it before: a paragraph
+  holding a link with no URL (`materialdoc.LinkAssetRefs`, D17). `fetch`
+  shows each top-level image block as `![file name](asset:<id>)` with its
+  caption on its own line: its read of the inspect route sends `assets`,
+  and Go adds the block's `assetId`, `name` and `caption` from the note as
+  its live room projects it (`noteImageProperties`); the chat's inspect sends
+  no `assets` and reads as before. An image uploaded more than 60 s before
+  any save of the note that does not use it is trashed by that save
+  (`pruneMaterialAssetsTx`), so it no longer places.
 - **Expectations** are recomputed at edit time (§4): a removed question's
   `expected_text` must equal one of its text blocks whole (whitespace
   collapsed on both sides), or be `""` for a question with no text block,

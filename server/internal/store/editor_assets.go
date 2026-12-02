@@ -864,6 +864,27 @@ func (s *Store) DeleteEditorAsset(ctx context.Context, payerID, assetID string) 
 	})
 }
 
+// MaterialImageAssets are the ones of ids that are images uploaded to
+// material, ready and not trashed: what an MCP agent may place in it by
+// `asset:<id>` (materialdoc.AssetRefPrefix).
+func (s *Store) MaterialImageAssets(ctx context.Context, materialID string, ids []string) (map[string]EditorAsset, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
+		WHERE material_id=$1 AND id = ANY($2) AND purpose='image' AND status='ready' AND trashed_at IS NULL`, materialID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	assets := map[string]EditorAsset{}
+	for rows.Next() {
+		asset, err := scanEditorAsset(rows)
+		if err != nil {
+			return nil, err
+		}
+		assets[asset.ID] = asset
+	}
+	return assets, rows.Err()
+}
+
 // MaterialRemovedAssetIDs is MissingEditorAssetIDs for the images and audio a
 // material's stored content references.
 func (s *Store) MaterialRemovedAssetIDs(ctx context.Context, materialID string) ([]string, error) {

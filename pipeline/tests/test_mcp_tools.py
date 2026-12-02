@@ -192,8 +192,19 @@ NOTE = {
             "text": "",
             "properties": {"refKind": "quiz", "materialId": "m_quiz"},
         },
+        {
+            "id": "b4",
+            "type": "img",
+            "text": "",
+            "properties": {
+                "media": "true",
+                "assetId": "ea_1",
+                "name": "cell.png",
+                "caption": "A cell",
+            },
+        },
     ],
-    "total": 3,
+    "total": 4,
     "nextStart": None,
 }
 
@@ -218,10 +229,12 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
             '    block: {"type":"chart","kind":"bar"}\n'
             "    caption: Sizes\n"
             "[b3] (embed) \n"
-            "    embedded quiz id=m_quiz: fetch reads it",
+            "    embedded quiz id=m_quiz: fetch reads it\n"
+            "[b4] (img) ![cell.png](asset:ea_1)\n"
+            "    caption: A cell",
             "metadata": {
                 "format": "blocks",
-                "blocks": 3,
+                "blocks": 4,
                 "workspace_id": "ws_1",
                 "workspace_name": "Biology",
                 "can_edit": True,
@@ -252,6 +265,7 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
         "target": {"kind": "material", "id": "m_1"},
         "start": 0,
         "count": 200,
+        "assets": True,
     }
     assert gateway.hidden == [["ws_1"], ["ws_1"]]
 
