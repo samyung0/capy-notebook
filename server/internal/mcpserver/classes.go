@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -67,15 +68,17 @@ func (t *tools) heldBack(ctx context.Context, c *call, ids ...string) error {
 // quiz given to them (Epo 2026-12-02, "show both assignments and graded quiz
 // metadata, e.g. due date, name, time etc. but not content"): its details,
 // never its questions or its files; mineFields are their own state, beside
-// which go their submitted files' ids and names (memberView). Picked rather
-// than dropped, so a field the app adds later stays out until chosen.
+// which go their submitted files' ids and names (memberView), and markFields
+// their marks, kept only once the assignment released their own work
+// ("until then status and ids only"). Picked rather than dropped, so a field
+// the app adds later stays out until chosen.
 var (
 	memberFields = []string{"id", "workspaceId", "workspaceName", "manages", "kind", "title", "postedAt",
 		"postedBy", "dueAt", "closedAt", "closed", "noLate", "latePenaltyPct", "timeLimitMin", "attempts",
 		"questions", "marks", "points", "allowUploads", "uploadOnly", "paperFile", "topicIds", "gradesHidden"}
 	mineFields = []string{"done", "doneAt", "checkedOff", "checkedAt", "runningAttemptId", "countedAttemptId",
-		"attemptsUsed", "paperHandedIn", "late", "latePenaltyPct", "missing", "correct", "mark", "total",
-		"waitingMarks", "waitingAnswers"}
+		"attemptsUsed", "paperHandedIn", "late", "latePenaltyPct", "missing", "waitingAnswers"}
+	markFields = []string{"correct", "mark", "total", "waitingMarks"}
 )
 
 // pick is the keys of m that are present, in a new map.
@@ -91,15 +94,17 @@ func pick(m map[string]any, keys []string) map[string]any {
 
 // memberView is an assignment row as a member's agent reads it: staff's
 // (manage present) whole, a member's its details and their own state, a
-// hand-in's files as ids and names (the mark the app shows them once
-// released stays in mine).
-func memberView(row map[string]any) map[string]any {
+// hand-in's files as ids and names, and their marks once released.
+func memberView(row map[string]any, released bool) map[string]any {
 	if row["manage"] != nil {
 		return row
 	}
 	out := pick(row, memberFields)
 	if mine, ok := row["mine"].(map[string]any); ok {
 		own := pick(mine, mineFields)
+		if released {
+			maps.Copy(own, pick(mine, markFields))
+		}
 		if files, _ := mine["handIn"].([]any); len(files) > 0 {
 			named := make([]any, 0, len(files))
 			for _, f := range files {
@@ -112,6 +117,26 @@ func memberView(row map[string]any) map[string]any {
 		out["mine"] = own
 	}
 	return out
+}
+
+// memberViews puts rows through memberView in place, reading which of the
+// members' rows have released their work.
+func (t *tools) memberViews(ctx context.Context, rows []map[string]any) error {
+	var ids []string
+	for _, row := range rows {
+		if id, _ := row["id"].(string); row["manage"] == nil && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	released, err := t.store.MCPReleased(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i, row := range rows {
+		id, _ := row["id"].(string)
+		rows[i] = memberView(row, released[id])
+	}
+	return nil
 }
 
 // withoutLinks drops an assignment's file cards' presigned thumbnails.
@@ -249,8 +274,8 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 			return out, err
 		}
 		c.touch(in.WorkspaceID, store.MCPItem{})
-		for i, row := range list.Items {
-			list.Items[i] = memberView(row)
+		if err := t.memberViews(ctx, list.Items); err != nil {
+			return out, err
 		}
 		out.Members = list.Members
 		out.Assignments, out.NextCursor = pageRoute(list.Items, offset, list.NextCursor, room)
@@ -300,8 +325,11 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 	for _, class := range classes {
 		for _, row := range class.Items {
 			row["workspaceName"], row["manages"] = class.Name, class.Manages
-			rows = append(rows, memberView(row))
+			rows = append(rows, row)
 		}
+	}
+	if err := t.memberViews(ctx, rows); err != nil {
+		return out, err
 	}
 	if !in.Done {
 		skip = in.Cursor
@@ -428,7 +456,11 @@ func (t *tools) getAssignment(ctx context.Context, c *call, in getAssignmentIn) 
 // files with their attempts: the ids download_file and view_pages take once
 // the work is released.
 func (t *tools) memberAssignment(ctx context.Context, c *call, assignment map[string]any) (getAssignmentOut, error) {
-	view := memberView(assignment)
+	rows := []map[string]any{assignment}
+	if err := t.memberViews(ctx, rows); err != nil {
+		return getAssignmentOut{}, err
+	}
+	view := rows[0]
 	own, _ := view["mine"].(map[string]any)
 	if uploads, _ := assignment["allowUploads"].(bool); own != nil && uploads && assignment["kind"] == "marked" {
 		id, _ := assignment["id"].(string)

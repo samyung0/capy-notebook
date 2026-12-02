@@ -391,9 +391,11 @@ and on To do) keep only an allowlist (`memberView`): the details (`id`,
 `topicIds`, `gradesHidden`, To do's `workspaceName` and `manages`) and
 `mine` (`done`, `checkedOff` and their times, `runningAttemptId`,
 `countedAttemptId`, `attemptsUsed`, `paperHandedIn`, `late`,
-`latePenaltyPct`, `missing`, `correct`, `mark` and `total` as the route
-shows them once grades show, `waitingMarks`, `waitingAnswers`, and a
-submission's files as `handIn` ids, names and kinds). A graded quiz answered
+`latePenaltyPct`, `missing`, `waitingAnswers`, a submission's files as
+`handIn` ids, names and kinds, and `correct`, `mark`, `total` and
+`waitingMarks` only once the assignment released their own work,
+`mcpReleasedSQL` through `store.MCPReleased`: "until then status and ids
+only"). A graded quiz answered
 on paper adds `mine.paperFiles` (each file's `attemptId`, `id`, `name`,
 `kind`; `store.MCPPaperFiles`). No attached file, question or preview: an
 allowlist, so a field the app adds stays out until chosen. Staff's rows are

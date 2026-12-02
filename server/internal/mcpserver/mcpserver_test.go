@@ -198,6 +198,10 @@ func (f *fakeStore) MCPHeldIDs(_ context.Context, _ string, ids []string) (store
 	return held, nil
 }
 
+func (f *fakeStore) MCPReleased(context.Context, []string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+
 func (f *fakeStore) MCPSubmissionFile(context.Context, string, string, bool) (store.MCPSubmissionFile, error) {
 	return store.MCPSubmissionFile{}, store.ErrNotFound
 }

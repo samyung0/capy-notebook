@@ -113,6 +113,28 @@ func (s *Store) MCPHeldIDs(ctx context.Context, userID string, ids []string) (MC
 	return held, nil
 }
 
+// MCPReleased names which of assignment ids have released a member's own
+// work to their agent (mcpReleasedSQL), so their marks show beside it.
+func (s *Store) MCPReleased(ctx context.Context, ids []string) (map[string]bool, error) {
+	released := map[string]bool{}
+	if len(ids) == 0 {
+		return released, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT a.id FROM assignments a WHERE a.id = ANY($1) AND `+mcpReleasedSQL, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		released[id] = true
+	}
+	return released, rows.Err()
+}
+
 // MCPSubmissionFile is a paper's or hand-in's file as download_file names
 // it, with the class it was handed in to.
 type MCPSubmissionFile struct {

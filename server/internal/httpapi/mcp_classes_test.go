@@ -730,7 +730,7 @@ func (f *mcpClass) handIn(t *testing.T, user, attemptID, assignmentID, name stri
 // graded quiz, Show answers is not Never, and before that sees their ids in
 // get_assignment, which names neither its questions nor its files. A link
 // checks again at every fetch, and each read is in the owner's activity,
-// named by the assignment.
+// named by the assignment. Their marks join their state at the release too.
 func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 	pipelined, retrieval := newMCPPipelineFixture(t, nil)
 	f := addMCPClass(t, pipelined)
@@ -775,6 +775,20 @@ func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 	if handIn, _ := mine["handIn"].([]any); len(handIn) != 1 || handIn[0].(map[string]any)["id"] != report.ID ||
 		handIn[0].(map[string]any)["name"] != "report.pdf" || len(handIn[0].(map[string]any)) != 3 {
 		t.Fatalf("the member's lab report = %+v", details.Assignment)
+	}
+	// Status and ids only until released: no marks, though its grades show.
+	marks := func(assignmentID string) bool {
+		t.Helper()
+		var got struct {
+			Assignment map[string]any `json:"assignment"`
+		}
+		callMCPTool(t, f.session(t, f.member), "get_assignment", map[string]any{"assignment_id": assignmentID}, &got)
+		own, _ := got.Assignment["mine"].(map[string]any)
+		_, ok := own["waitingMarks"]
+		return ok
+	}
+	if marks(quiz) || marks(lab) {
+		t.Fatal("the member's marks show before release")
 	}
 
 	paperRead := []struct {
@@ -872,6 +886,9 @@ func TestMCPSubmissionsReadOnceReleased(t *testing.T) {
 	// An assignment has no Show answers: closed with grades shown, it reads.
 	callMCPTool(t, teacher, "set_assignment_state", map[string]any{"assignment_id": lab, "state": "close"}, nil)
 	reads("lab closed", f.member, reportRead)
+	if !marks(lab) {
+		t.Fatal("the member's marks are missing once the lab is released")
+	}
 
 	// Each read of a submission is in the owner's activity, named by its
 	// assignment, a page view with its pages.

@@ -70,6 +70,9 @@ type Store interface {
 	// graded quiz live for them and what belongs to it, and their own
 	// submitted work before it is released (Epo 2026-12-02).
 	MCPHeldIDs(ctx context.Context, userID string, ids []string) (store.MCPHeld, error)
+	// MCPReleased names the assignments whose members' marks show to their
+	// agents: those that released their own work (Epo 2026-12-02).
+	MCPReleased(ctx context.Context, ids []string) (map[string]bool, error)
 	// MCPSubmissionFile names a paper's or hand-in's file once its link route
 	// admitted the read, and MCPPaperFiles a member's own paper files on an
 	// assignment.

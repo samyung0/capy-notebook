@@ -468,7 +468,8 @@ say who may call them.
 - *A member's view and own work* (Epo 2026-12-02). Built: a member's
   get_assignment and list_assignments rows keep the details (name, due date,
   time limit, state, settings) and `mine` (done, checked off, attempt ids,
-  attempts used, paper handed in, late, missing, the mark once shown, and
+  attempts used, paper handed in, late, missing, the marks once their own
+  work is released (status and ids only until then), and
   for an upload graded quiz their paper's file ids and names), never the
   questions or attached files. Their own submitted work (an attempt's
   answers and feedback, `pages`, the files of their paper or of an unmarked
