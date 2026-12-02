@@ -3,10 +3,10 @@
 Status 2026-12-02: phases 0–3 are built on `claude/mcp-server`
 (`openwiki/mcp.md` says what is built and what phase 1 still lacks: the
 per-page parity runs and the UAT journey). The agent guide (§6) is drafted
-and revised after the first blind run (all 18 scenarios picked the right
-first tool; the gaps went into the text). Epo 2026-12-02: MCP's assignment
+and revised after two blind runs and a review (all 18 scenarios picked the
+right first tool; the gaps went into the text). Epo 2026-12-02: MCP's assignment
 kinds are `assignment` and `graded_quiz`, and done/not_done are the app's To
-do tick. Epo settled every decision on
+do tick, refusing what the app offers no tick for. Epo settled every decision on
 2026-12-01 (Decisions → Decided), D17 the last; none is open. Reviewed
 by Fable 5.2 the same day (3 blockers, 9 major, 3 minor, all folded in; map at
 the end). The plan is on `claude/mcp-plan`; the build is on `claude/mcp-server` from
@@ -571,7 +571,11 @@ operator.
   which tune both. Round 1 (two Sonnet agents, 18 scenarios): every first
   pick right; the text then gained result field names, the question format,
   create fields, time zones and the student cases (a graded quiz asked of
-  the agent, where their own items go, the upload PUT's answer). The advice that matters goes in the tool descriptions,
+  the agent, where their own items go, the upload PUT's answer). Round 2
+  and a review: the exact live-quiz hold, the tick refusals the app's
+  `canTick` implies, times returned in UTC and relative dates in the user's
+  local time, which results carry an app `url`, the trash's scope, and an
+  early read of a member's own work. The advice that matters goes in the tool descriptions,
   which every client shows its model; not every client is known to use server
   instructions.
 - **Prompts.** The `editing` skill text, and Capy's study routines once their

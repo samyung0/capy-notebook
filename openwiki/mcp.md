@@ -27,10 +27,11 @@ picture its browser made, which an assignment keeps with the attempt (Epo
 below). Epo 2026-12-02 also limited a member's agent to an assignment's
 details and their own state, and to their own submitted work once released
 (Classes and study), with submissions' files through `download_file` and
-`view_pages`. The agent guide (§6) is drafted and revised after a first
-blind run (Agent guide, below): two fresh agents picked the right first tool
-on all 18 scenarios, and the gaps they hit (result field names, the question
-format, create fields, time zones) are now in the text. Epo 2026-12-02 also
+`view_pages`. The agent guide (§6) is drafted and revised after two blind
+runs and a review (Agent guide, below): fresh agents picked the right first
+tool on all 18 scenarios, and the gaps they hit (result field names, the
+question format, create fields, time zones, links, the trash's scope) are now
+in the text. Epo 2026-12-02 also
 gave MCP the app's words for kinds and made done and not_done the app's To
 do tick (Classes and study).
 
@@ -255,7 +256,7 @@ instructions and each tool's description. Both are MCP-only text, so the blind
 tests tune them without approval rounds and the chat agent is sent nothing new
 (D17).
 
-- **Server instructions** (`mcpserver/instructions.go`, about 550 words), sent
+- **Server instructions** (`mcpserver/instructions.go`, about 570 words), sent
   in every `initialize` result through the SDK's `ServerOptions.Instructions`:
   the workspace model (personal and class workspaces, staff and members, items
   outside workspaces), the reading order (`list_workspaces`, then `list_files`
@@ -265,8 +266,11 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   `duration_seconds`, ChatGPT's `file`), note images as `asset:<id>`, the class
   holds (a live graded quiz, a member's unreleased work) and what to tell a
   student who asks the agent to do a graded quiz, where a student's own items
-  go, that a member's tick submits nothing, that Capy stores no time zone
-  (RFC 3339 with the client's offset), what each refusal
+  go, that a member's tick submits nothing (a plain assignment's is its done,
+  which staff see), which results carry a `url` into the app (search, fetch
+  and the note, quiz and set writes; the rest give ids), times (results in
+  RFC 3339 UTC; Capy stores no time zone, so relative dates and written times
+  are the user's local time, asked when unsure), what each refusal
   means and what to tell the user, and the limits (16,000-token results with
   cursors, the hourly read, write and heavy budgets, `rate_limited`). Not every
   client is known to show server instructions to its model, so the advice that
@@ -284,7 +288,10 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   `list_attempts`' rows; `save_questions` carries the stored question format
   in short (checked against `questions.Validate`), `create_upload_link` the
   PUT's 201 answer and a `curl` example, `save_assignment` the create fields
-  an assignment leaves unused and that a create without `draft` publishes.
+  an assignment leaves unused and that a create without `draft` publishes,
+  `download_file` what an early read of a member's own work answers and what
+  to tell them, `list_files` the trash's scope (what the user pays for, or a
+  workspace they own) and that it takes no query.
 - **What an agent receives** is dumped by `TestAgentView`
   (`mcpserver/agent_view_test.go`): with `MCP_AGENT_VIEW` naming a file it
   writes the instructions and `tools/list` (names, titles, descriptions,
@@ -470,11 +477,12 @@ whole.
 
 **A live graded quiz is held back** (Epo 2026-12-02, "either case it
 shouldnt be allowed"). A graded quiz is live for a
-member while their attempt runs, or while it is open and they have submitted
-none (`store.MCPHeldIDs`' `Live`: published, given to them as a viewer
-member of the class). Before they submit, no tool returns its questions,
-figures, paper or their own answers so far: `heldBack` refuses, with "Part
-of a graded quiz the user has not submitted yet: …" naming the ids, any read
+member while any attempt of theirs runs (a second one after a submission
+too), or while it is open and they have submitted none (`store.MCPHeldIDs`'
+`Live`: published, given to them as a viewer member of the class). While it
+is live, no tool returns its questions, figures, paper or their own answers
+so far: `heldBack` refuses, with "Part of a graded quiz the user has not
+submitted yet, or is taking again: …" naming the ids, any read
 that names the assignment, their attempt at it (`get_assignment`
 `attempt_id`, with or without `pages`), its own quiz, its question paper (a
 graded quiz attaches no other file: saving one refuses any) or a file they
@@ -532,6 +540,11 @@ marks on a paper) are offered by no tool. Staff are never held.
   only checked off To do (`mine.checkedOff`, on the Done tab), and nothing is
   submitted or handed in. Staff's tick of the answers waiting on them
   (`approvals`) is not offered: `set_assignment_state` has no state for it.
+  What the app's `canTick` (`TodoTable.tsx`) offers no tick for is refused
+  before any route: a closed item (`assignment_closed: …`, for every kind),
+  and `not_done` on a graded quiz submitted or files handed in (`submitted:
+  …`: it stays done), which would otherwise answer success and change
+  nothing.
   The activity keeps `set_done` and `set_not_done` ("Marked as done", the
   app's own words for the tick).
 - **set_marks** is a teacher's save with no second approval (D25): its
