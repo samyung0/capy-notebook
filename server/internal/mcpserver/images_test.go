@@ -122,10 +122,9 @@ func readAttempt(t *testing.T, session *mcp.ClientSession, args map[string]any) 
 	return out, res
 }
 
-// §5 row 23: each drawn answer whose marking image Capy keeps follows an
-// attempt's JSON, then the question's figure as the grader is sent it
-// (JPEG); a drawing with no kept image says image false, since no server
-// render of a drawing exists.
+// §5 row 23: each drawn answer's kept picture follows an attempt's JSON, then
+// the question's figure as the grader is sent it (JPEG); a drawing stored with
+// no picture says image false, since no server render of a drawing exists.
 func TestGetAssignmentShowsAnAttemptsImages(t *testing.T) {
 	figure, drawn := pngOf(t), pngOf(t)
 	st := &fakeStore{
@@ -156,7 +155,7 @@ func TestGetAssignmentShowsAnAttemptsImages(t *testing.T) {
 		t.Fatalf("content %d, want the JSON and two images", len(res.Content))
 	}
 	if got := res.Content[1].(*mcp.ImageContent); got.MIMEType != "image/png" || !bytes.Equal(got.Data, drawn) {
-		t.Fatalf("drawing %s, want the kept marking image", got.MIMEType)
+		t.Fatalf("drawing %s, want the kept picture", got.MIMEType)
 	}
 	if got := res.Content[2].(*mcp.ImageContent); got.MIMEType != "image/jpeg" {
 		t.Fatalf("figure %s, want image/jpeg", got.MIMEType)

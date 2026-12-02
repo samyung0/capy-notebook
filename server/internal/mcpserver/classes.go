@@ -266,9 +266,9 @@ type attemptQuestion struct {
 	images []pendingImage
 }
 
-// drawnAnswer is a part answered by drawing: its image follows while Capy
-// keeps the drawing's marking image, which it keeps only until AI marking
-// lands; no server render of a drawing exists yet.
+// drawnAnswer is a part answered by drawing: its image follows when the
+// drawing was stored with its picture, which an assignment keeps with the
+// attempt (Epo 2026-12-02); no server render of a drawing exists yet.
 type drawnAnswer struct {
 	PartID string `json:"part_id"`
 	Image  bool   `json:"image" jsonschema:"Its image follows the JSON; false when Capy keeps no image of it"`
@@ -410,8 +410,8 @@ func drawn(answers map[string]any) bool {
 }
 
 // questionWithAnswers is q with the member's answers to its parts and the
-// images that show it: its drawn answers whose marking image Capy keeps
-// (drawings, by part), then its figures.
+// images that show it: its drawn answers' kept pictures (drawings, by part),
+// then its figures.
 func questionWithAnswers(assignmentID string, q, answers map[string]any, drawings map[string]store.Drawing) attemptQuestion {
 	row := attemptQuestion{Question: q, Answers: map[string]any{}}
 	id, _ := q["id"].(string)

@@ -422,10 +422,12 @@ say who may call them.
 - *fetch of a note.* Blocks show plain text, math as `$tex$` and Mermaid as its
   source, not bold or links, so a `replace_block` rewrite can drop them; the
   description steers agents to `replace_text`, and the lab runs check it.
-- *get_assignment with `attempt_id`.* A drawn answer has an image only while
-  AI marking keeps one (`assignment_marking.go:357-417` drops it once marked).
-  Missing: a server render of a drawn answer when no image is kept, and a
-  check of how a paper answered by upload reaches the client (`markPaper`).
+- *get_assignment with `attempt_id`.* A drawn answer comes with its picture
+  whenever one was stored: the browser makes it on Done under every marking
+  and the attempt keeps it like a paper's files (Epo 2026-12-02). Missing: a
+  server render for a drawing stored with no picture (its browser sent none),
+  and a check of how a paper answered by upload reaches the client
+  (`markPaper`).
 
 **Not in v1** (the review has the reasons in full):
 

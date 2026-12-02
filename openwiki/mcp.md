@@ -20,9 +20,10 @@ fixes (running and aimed write rows, the actor's running-row check, trimmed
 write results, upload links spent by file bytes, the activity's filters,
 material kinds, pages and per-app lists). Phase 3 (classes and study, §5
 rows 22–28): the five class tools and the two study reads (Classes and
-study, below), with their activity phrases; a drawn answer shows as an image
-only while Capy keeps its marking image, since no server render of a drawing
-exists (Attempt images, below).
+study, below), with their activity phrases; a drawn answer shows as the
+picture its browser made, which an assignment keeps with the attempt (Epo
+2026-12-02), since no server render of a drawing exists (Attempt images,
+below).
 
 Still open for phase 1 (`todo-mcp.md` Phases, row 1):
 
@@ -409,14 +410,14 @@ with feedback) is cut as D6 cuts a row too large alone: its longest strings
 fits, ids and strings under 256 bytes kept whole, and it is marked `cut`
 (`fitQuestion`). In order per question, so a cut keeps the member's work:
 
-- each drawn answer whose marking image Capy still keeps (`AttemptDrawings`'
-  `image_key`, the browser-rendered PNG/JPEG kept until AI marking lands),
-  read from the bucket (`Options.Blob`). A drawing with no kept image (marked
-  already, or saved under manual marking) takes no image slot and says
-  `image: false`: drawings are stored as BlockSuite Yjs boards and only the
-  browser renders them, so a server render needs a new renderer (a headless
-  browser, the board preview bundled into collab's V8 with an SVG
-  rasterizer, or a Go port) and is not built;
+- each drawn answer's picture (`AttemptDrawings`' `image_key`, the marking
+  image the member's browser renders on Done, kept with the attempt under any
+  marking like a paper's files, Epo 2026-12-02), read from the bucket
+  (`Options.Blob`). A drawing stored with no picture (its browser sent none)
+  takes no image slot and says `image: false`: drawings are stored as
+  BlockSuite Yjs boards and only the browser renders them, so a server render
+  needs a new renderer (a headless browser, the board preview bundled into
+  collab's V8 with an SVG rasterizer, or a Go port) and is not built;
 - its figures, the assignment's own stored images (stem, groups' and parts'
   image blocks and drawn canvases: an editor asset of that assignment, ready
   and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is

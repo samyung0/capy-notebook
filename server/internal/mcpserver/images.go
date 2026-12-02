@@ -17,8 +17,9 @@ import (
 )
 
 // An attempt's images (todo-mcp.md §5 row 23 and its Build notes): the
-// question's figures as AI marking sends them, a drawn answer's marking image
-// while Capy keeps it, and a paper's pages rendered as /paper renders them.
+// question's figures as AI marking sends them, a drawn answer's picture (the
+// marking image its browser made, kept with the attempt under any marking, Epo
+// 2026-12-02), and a paper's pages rendered as /paper renders them.
 // The attempt route admitted the read first; these are its own objects only:
 // a figure must be its assignment's stored image, a drawing its attempt's.
 
@@ -41,8 +42,8 @@ const (
 type pendingImage struct {
 	shown shownImage
 	// assignmentID is a figure's assignment, whose stored image it must be;
-	// key and mime are a drawing's kept marking image, which drawing says
-	// follows once read.
+	// key and mime are a drawing's kept picture, which drawing says follows
+	// once read.
 	assignmentID string
 	key, mime    string
 	drawing      *drawnAnswer
@@ -52,9 +53,9 @@ type pendingImage struct {
 // out.Images. A figure that is not its assignment's ready image is left out
 // (its JSON names it); one that cannot be read, or a drawing's image that
 // cannot, is left out and named in out.Unreadable, the rest of the read
-// going on. A drawing whose marking image is gone (marked already, or saved
-// under manual marking) has no pending image: no server render of a drawing
-// exists, so its part says image false.
+// going on. A drawing stored with no picture (its browser sent none) has no
+// pending image: no server render of a drawing exists, so its part says image
+// false.
 func (t *tools) showImages(ctx context.Context, c *call, out *getAssignmentOut, q *attemptQuestion) error {
 	if len(q.images) > 0 && t.blob == nil {
 		return errors.New("mcpserver: no blob store for an attempt's images")
