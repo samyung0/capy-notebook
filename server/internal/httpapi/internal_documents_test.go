@@ -415,8 +415,8 @@ func TestRoomUnavailableEditIsNotReported(t *testing.T) {
 
 // MCP's fetch of a note (assets) reads each image block's asset, name and
 // caption from the note, which the inspection leaves out, so fetch shows the
-// markdown that places it (Epo 2026-12-02), and the images inside columns;
-// the chat's inspect, without assets, reads as before.
+// markdown that places it (Epo 2026-12-02), and the images inside columns,
+// a callout and a table; the chat's inspect, without assets, reads as before.
 func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 	h, st := openInternalHTTP(t)
 	authority := httptest.NewServer(withConverter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -426,7 +426,8 @@ func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"roomSchema":1,"blocks":[{"id":"img1","type":"img","text":"","properties":{"media":"true"}},` +
-			`{"id":"p1","type":"p","text":"Body"},{"id":"cols","type":"column_group","text":"Left"}]}`))
+			`{"id":"p1","type":"p","text":"Body"},{"id":"cols","type":"column_group","text":"Left"},` +
+			`{"id":"call","type":"callout","text":"Note"},{"id":"tbl","type":"table","text":""}]}`))
 	})))
 	t.Cleanup(authority.Close)
 	st.ConfigureCollaboration(authority.URL, "collab-test-secret")
@@ -444,7 +445,11 @@ func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 			`{"type":"column_group","id":"cols","children":[{"type":"column","id":"c1","children":[{"type":"p","id":"c1p",`+
 			`"children":[{"text":"Left"}]},{"type":"img","id":"img2","assetId":"ea_left","name":"left.png","children":[{"text":""}]}]},`+
 			`{"type":"column","id":"c2","children":[{"type":"img","id":"img3","assetId":"ea_right","name":"right.png",`+
-			`"caption":[{"text":"Right"}],"children":[{"text":""}]}]}]}]}`); err != nil {
+			`"caption":[{"text":"Right"}],"children":[{"text":""}]}]}]},`+
+			`{"type":"callout","id":"call","children":[{"type":"p","id":"callp","children":[{"text":"Note"}]},`+
+			`{"type":"img","id":"img4","assetId":"ea_callout","name":"callout.png","caption":[{"text":"Inside"}],"children":[{"text":""}]}]},`+
+			`{"type":"table","id":"tbl","children":[{"type":"tr","id":"tr1","children":[{"type":"td","id":"td1","children":[`+
+			`{"type":"img","id":"img5","assetId":"ea_cell2","name":"cell2.png","children":[{"text":""}]}]}]}]}]}`); err != nil {
 		t.Fatal(err)
 	}
 	type block struct {
@@ -460,7 +465,7 @@ func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 		var out struct {
 			Blocks []block `json:"blocks"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out.Blocks) != 3 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || len(out.Blocks) != 5 {
 			t.Fatalf("inspect = %d %s", rec.Code, rec.Body.String())
 		}
 		return out.Blocks
@@ -473,6 +478,12 @@ func TestInspectNamesImageAssetsForMCP(t *testing.T) {
 	if want := []store.InspectedImage{{ID: "img2", AssetID: "ea_left", Name: "left.png"},
 		{ID: "img3", AssetID: "ea_right", Name: "right.png", Caption: "Right"}}; !slices.Equal(mcp[2].Images, want) {
 		t.Fatalf("MCP's column images = %+v", mcp[2].Images)
+	}
+	if want := []store.InspectedImage{{ID: "img4", AssetID: "ea_callout", Name: "callout.png", Caption: "Inside"}}; !slices.Equal(mcp[3].Images, want) {
+		t.Fatalf("MCP's callout images = %+v", mcp[3].Images)
+	}
+	if want := []store.InspectedImage{{ID: "img5", AssetID: "ea_cell2", Name: "cell2.png"}}; !slices.Equal(mcp[4].Images, want) {
+		t.Fatalf("MCP's table images = %+v", mcp[4].Images)
 	}
 	chat := inspect(false)
 	if props := chat[0].Properties; len(props) != 1 || props["media"] != "true" || chat[2].Images != nil {
