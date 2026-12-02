@@ -73,6 +73,17 @@ pinned to 1017's new version fail (ghost text, Make a quiz, page reads), a resta
 of the old registry fails, and old Ops refuses the row. Deploying UAT and then
 ingest at the same commit leaves those failures for the minutes between the two.
 
+The release that brings MCP's `asset:` note images (Epo 2026-12-02,
+`openwiki/mcp.md` Pipeline writes) changes the markdown converter that the
+collaboration image bundles (`src/features/notes/markdownConvert.ts`, built by
+`collaboration-rs/crates/notes/markdown/build.mjs` at image build): deploy the
+gateway first and rebuild the collaboration service in the same release. A
+gateway ahead of the converter takes an MCP `![x](asset:<id>)` back as a link
+paragraph, so the edit succeeds with no image; a converter ahead of the
+gateway hands a chat write's `asset:` image to an older gateway as an image
+whose `assetId` is `asset:<id>`, which it stores (`validateMedia` only checks
+that it is set), leaving a broken image in the note.
+
 Where the two must be split (a manual rollout, a partial rollback), the
 gateway goes first or with the collaboration service, never after it. A text
 checkpoint now carries `preview` (2026-10-13, `thumbnails.md`): a gateway

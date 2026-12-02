@@ -670,6 +670,11 @@ operator.
 - Docs: `openwiki/mcp.md` with a row in AGENTS.md; `human/mcp.md` for the
   decisions; test catalog; deployment runbook (DNS, tunnel, edge rule, Clerk
   OAuth settings, allowed egress); ROADMAP un-parked.
+- Release: the `asset:` note images change the converter collaboration-rs
+  bundles, so the release deploys Go first and rebuilds collaboration-rs in
+  the same release (deployment-runbook.md §0): either alone loses or breaks
+  the image (an MCP edit lands without it, or a chat write's stays
+  `asset:<id>`).
 
 ## Phases
 
