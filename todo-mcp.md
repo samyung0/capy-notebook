@@ -745,7 +745,8 @@ operator.
 
 - **D19. Uploads in v1** (Epo 2026-12-01: "upload is definitely needed"):
   create_upload_link with the `/ul` route, and ChatGPT's `openai/fileParams`
-  intake, both into the app's upload tickets (§5). Claude's file-transfer
+  intake, both through the app's direct upload (create, bucket PUT,
+  complete; §5). Claude's file-transfer
   extension stays Later. upload_text_file (a text file from the tool's
   arguments, for clients that cannot reach an upload link) is dropped: a
   `.txt` uploads like any file, and create_note covers text for the rest.
@@ -891,7 +892,7 @@ and where they landed:
    scope (D5).
 10. Major: upload and download links are new capability surfaces → moved later
     behind a security review (D19); uploads came into v1 by D19 on 2026-12-01
-    with a ticket-bound link (§5).
+    with a single-use link bound to its user and destination (§5).
 11. Major: connection identity and revocation → no cache on the row (the
     "unverified" marking was later dropped by D20), Clerk-side revoke in the
     spike list, §3.
