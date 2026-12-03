@@ -5110,7 +5110,10 @@ only takes new order keys, and anything else changes the middle by position:
 new items come between their neighbours, missing ones go, a block of another
 type takes a fresh entry. So an editor typing in the same question, even in a
 block after one the write inserted, keeps their characters. The agent's
-commands' Undo is the durable Undo of every agent edit.
+commands' Undo is the durable Undo of every agent edit. An agent's
+`replace_child` or `insert_child` naming a part id another question holds is
+refused (`refuse_claimed_parts`): the keys document is held by part id, so it
+would overwrite that question's answer key (MCP testing on UAT, 2026-12-03).
 
 Item rooms (`ItemRoom`, `src/features/collaboration/itemRoom.ts`) keep an
 editor's unsent edits on the device as notes do (`editDrafts`, Epo
