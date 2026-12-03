@@ -288,6 +288,22 @@ type todoClass struct {
 	Items       []map[string]any `json:"items"`
 }
 
+// onTodoTab is whether the app's To do tab lists a GET /api/todo row
+// (todoRows.ts): answers or submissions waiting on the user that they have not
+// ticked off, or work given to them that is open, published, and neither done
+// nor ticked. The route also sends the rest, which the app shows elsewhere.
+func onTodoTab(row map[string]any) bool {
+	if manage, ok := row["manage"].(map[string]any); ok && manage["approvalsCheckedOff"] != true {
+		toApprove, _ := manage["toApprove"].(float64)
+		toGrade, _ := manage["toGrade"].(float64)
+		if toApprove > 0 || toGrade > 0 {
+			return true
+		}
+	}
+	mine, ok := row["mine"].(map[string]any)
+	return ok && row["draft"] != true && row["closedAt"] == nil && mine["done"] != true && mine["checkedOff"] != true
+}
+
 // listAssignments reads the To do (GET /api/todo, or GET /api/todo/done for
 // its Done tab) across the user's classes, or one class's GET
 // /api/workspaces/{id}/assignments with the page's filters (§5 row 22).
@@ -371,6 +387,9 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 	rows := []map[string]any{}
 	for _, class := range classes {
 		for _, row := range class.Items {
+			if !in.Done && !onTodoTab(row) {
+				continue
+			}
 			row["workspaceName"], row["manages"] = class.Name, class.Manages
 			rows = append(rows, row)
 		}

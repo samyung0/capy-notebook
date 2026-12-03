@@ -340,7 +340,23 @@ func mcpOnlyDefinitions() []Definition {
 			Name: "list_notifications",
 			Description: "Read the user's Capy notifications, newest first, with the unread count: what the app told " +
 				"them, such as class invites and role changes, grades released or marks changed, and account " +
-				"notices. Listing marks nothing as read.",
+				"notices. Listing marks nothing as read. Each has a kind and data, which the app turns into its " +
+				"sentence: workspace_invite (an invite to workspace_name), workspace_role_changed (data.role " +
+				"editor or viewer, in a class a teaching assistant or a member), workspace_member_removed " +
+				"(removed from workspace_name). Kind system names its event in data.code: source_batch (an " +
+				"upload, or with data.source import an import, into workspace_name finished: data.done files " +
+				"added, data.failed failed, data.removed taken out by the user), grades_released and " +
+				"grade_ready (the user's grade for data.title is ready), mark_changed (their mark for " +
+				"data.title changed), workspace_invite_accepted (data.memberName joined workspace_name), " +
+				"pending_edits_too_large (data.fileName has too many unprocessed edits for AI to know of), " +
+				"model_deprecated (the chat model data.fromName was retired for data.toName), " +
+				"office_maintenance (Office files cannot be edited for about data.hours hours from " +
+				"data.startsAt), over_quota_started (a lapsed subscription left storage over the free plan, " +
+				"and a grace period began), over_quota_t7 and over_quota_t3 (the account turns read-only on " +
+				"data.graceEndsAt), over_quota_frozen " +
+				"(the account is read-only until space is freed or it resubscribes), " +
+				"account_deletion_requested (the account will be deleted after its grace period) and " +
+				"account_deletion_cancelled (support called that deletion off).",
 			InputSchema: obj(map[string]any{
 				"limit":  intRange("Notifications per page, 50 when omitted.", 1, 100),
 				"cursor": cursor("next_cursor from the previous page."),

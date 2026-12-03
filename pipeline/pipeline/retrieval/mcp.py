@@ -160,6 +160,11 @@ async def run(tool: str, args: dict[str, Any], c: Call) -> dict[str, Any]:
     what it changed; Refused when the agent can change the call, WriteUnknown
     when a write failed after it was sent."""
     c.tool = tool
+    # Read before the call, so a write that lands never fails on it.
+    target = next(
+        (str(args[k]) for k in ("id", "quiz_id", "set_id") if args.get(k)), ""
+    )
+    parents = await store.embedded_parents([target]) if target else {}
     try:
         result = await HANDLERS[tool](args, c)
     except Refused:
@@ -168,10 +173,22 @@ async def run(tool: str, args: dict[str, Any], c: Call) -> dict[str, Any]:
         if c.aim is not None:
             raise WriteUnknown(c.aim) from exc
         raise
+    if isinstance(result, dict) and result.get("id") in parents:
+        _name_embedded(result, parents[result["id"]])
     answer = {"result": result, "images": c.images, "reads": c.reads}
     if c.wrote is not None:
         answer["wrote"] = c.wrote
     return answer
+
+
+def _name_embedded(result: dict[str, Any], note: dict[str, str]) -> None:
+    """A quiz or set embedded in a note goes by its note (its stored name is a
+    UUID the app never shows), with embedded_in naming the note: in fetch's
+    metadata, else beside the title."""
+    kind = "Quiz" if result.get("kind") == "quiz" else "Flashcards"
+    result["title"] = f"{kind} in {note['title']}" if note["title"] else kind
+    where = result["metadata"] if isinstance(result.get("metadata"), dict) else result
+    where["embedded_in"] = {"id": note["id"], "title": note["title"]}
 
 
 # ------------------------------------------------------------------ gateway

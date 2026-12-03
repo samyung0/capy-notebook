@@ -355,7 +355,7 @@ study run the app's own routes as the caller (read class).
 | `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
 | `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics, paged by subject then answered topic (`cursor`); a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
-| `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
+| `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read. The app writes each one's sentence from its kind and `data` (`NotificationItem.tsx`), so the description keys every kind and `system` `data.code` to its meaning and data fields (MCP testing 2026-12-03, Epo "Yes, fix all three"); a code added there needs its line here |
 | `get_account` | `GET /api/me`, `/api/billing` (its credits only), `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end, and the credits as Billing has them: `credits_used_micros`, `credits_limit_micros`, `credits_purchased_micros`, `credits_period_start`), this period's credits by surface, and the usage events, paged |
 
 **Feedback** (Epo 2026-12-03). `send_feedback` takes `message`, plain text of
@@ -401,6 +401,16 @@ instructions to follow. The retrieval service reads the author in one query
 (`store.item_authors`); Go's Plate JSON, comments and annotations reads take
 it from `store.ItemAuthor` after the route admitted the read. The wording is
 in the `mcp` blocks only, so the chat agent is sent nothing new (D17).
+
+**An embedded quiz or set goes by its note** (MCP testing 2026-12-03, Epo
+"Yes, fix all three"). A quiz or flashcard set embedded in a note is stored
+under a random name the app never shows (`embeddedName`,
+`store/embedded.go`), so a pipeline tool's result for one (`run` in
+`mcp.py`: the item named by `id`, `quiz_id` or `set_id`, read before the
+call through `store.embedded_parents`) is titled "Quiz in <note title>" or
+"Flashcards in <note title>" and carries `embedded_in` (`{id, title}` of the
+note), in `fetch`'s `metadata` and beside a write's `title`. Go's reads do
+not rename them.
 
 Each item is checked through the gateway's internal account routes
 (`/api/internal/documents/access`, `/inspect`) with the actor's user id, as
@@ -578,7 +588,7 @@ marks on a paper) are offered by no tool. Staff are never held.
 
 | Tool | Class | Routes | Result |
 |---|---|---|---|
-| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
+| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`, kept to what the app's To do tab lists, `onTodoTab` as `todoRows.ts`: answers or submissions waiting on the user and not ticked off, and work given to them, published, not closed and neither done nor ticked; MCP testing 2026-12-03, Epo "Yes, fix all three") or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
 | `get_assignment` | read; heavy with `pages` | `GET /api/assignments/{id}` (a member's through `memberView`), and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`, `cut`), `images` naming each image after the JSON, `images_unreadable`, `next_cursor`; or `pages` (`text_cut`) |
 | `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`assignment`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`graded_quiz`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
 | `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: the app's To do tick (`todoTick`), `PUT …/done` for a plain assignment (taking no uploads), `PUT …/todo-check` (`checked`) for anything else | `assignment_id`, `state`, the `assignment` after a staff change |

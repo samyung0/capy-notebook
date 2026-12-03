@@ -34,11 +34,14 @@ func mcpClassDefinitions() []Definition {
 		mcpOnly(Definition{
 			Name: "list_assignments",
 			Description: "The user's To do, or one class's assignments and graded quizzes; get_assignment reads one. " +
-				"Without workspace_id: the user's To do across their classes: what was given to them and is " +
-				"still open, with mine saying whether they did or ticked it (the app moves those to Done), " +
-				"and for a class's owner and editors the answers and submissions waiting on them; with done, " +
-				"the Done tab. With workspace_id (a class): its Assignments page, every one for its owner and " +
-				"editors, a member's own otherwise, with the page's filters. There is no name or date filter: " +
+				"Without workspace_id: the user's To do tab across their classes, as the app lists it: what " +
+				"was given to them that they have neither done nor ticked off and that has not closed, and " +
+				"for a class's owner and editors the answers and submissions waiting on them that they have " +
+				"not ticked off. Work past its dueAt stays until it closes, since a class can take late " +
+				"work; closed means it stopped taking work. With done, the Done tab: what they finished or " +
+				"ticked off, and what closed. With workspace_id (a class): its Assignments page, every one " +
+				"for its owner and editors, a member's own otherwise, with the page's filters. There is no " +
+				"name or date filter: " +
 				"find one by its title among the rows (with workspace_id, sort by title) and compare dueAt " +
 				"yourself. Each row: id, workspaceId, kind (assignment or graded_quiz), title, dueAt and " +
 				"closedAt (RFC 3339), closed, allowUploads (it takes uploaded work), points (an assignment " +
