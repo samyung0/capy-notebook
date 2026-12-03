@@ -4273,7 +4273,12 @@ else `invalid_document`, no eviction id), then closes that channel only: the
 socket stays, the client swaps to a new editor on a fresh Y.Doc and a new
 channel ([room swap](#room-swap); its old Y.Doc holds the refused structs, so
 no later edit of it could be placed) and keeps its unsaved edits as a refused
-draft, and co-editors and the room are untouched. Right after an admitted update goes in, the room
+draft, and co-editors and the room are untouched. Two shapes no editor writes,
+a struct or deleted range past `ydoc::MAX_CLOCK` and a client's deleted ranges
+out of clock order or overlapping, are refused before anything reads the
+update, in every room, as malformed (`room::decoded`): the channel closes with
+the reason and the writer hears no `document-rejected` (Epo 2026-12-03, "keep
+whatever we have is fine"). Right after an admitted update goes in, the room
 repairs what a canonical form fixes cheaply, in one server transaction every
 editor gets in the same flush (`Model::repair_on_entry`,
 `notes::repair::on_entry`, `items::flashcards::repair`): an element's `text`

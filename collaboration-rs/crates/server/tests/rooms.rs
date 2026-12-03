@@ -19584,7 +19584,10 @@ async fn a_board_refuses_a_write_to_another_root() {
 /// clocks in eleven bytes, and two of them (4,000,000,000 then 400,000,000
 /// clocks) wrapped their writer's clock in a release build and left a canvas
 /// whose stored state no longer loaded. A struct ending past
-/// `ydoc::MAX_CLOCK` is refused on entry. Fails if the room takes it.
+/// `ydoc::MAX_CLOCK` is refused before anything reads it, as malformed: the
+/// channel closes with the reason, and no `document-rejected` notice comes
+/// (Epo 2026-12-03, "keep whatever we have is fine"). Fails if the room
+/// takes it.
 #[tokio::test]
 async fn a_board_refuses_a_clock_past_the_ceiling() {
     let Some(env) = env() else { return };
@@ -19601,8 +19604,8 @@ async fn a_board_refuses_a_clock_past_the_ceiling() {
     var(&mut collected, u64::from(ydoc::MAX_CLOCK) + 1);
     var(&mut collected, 0);
     writer.send(5, &sync(2, &collected)).await;
-    let (notice, reason) = writer.rejected().await;
-    assert_eq!(notice["code"], "invalid_document", "{notice}");
+    let closed = writer.until(4).await.expect("the channel closes");
+    let reason = String::from_utf8_lossy(&closed);
     assert!(reason.contains("past clock"), "{reason}");
     let reader = Client::at_board(server.port, &room, &user).await;
     assert_eq!(reader.board_blocks(), ["page", "surface"]);
