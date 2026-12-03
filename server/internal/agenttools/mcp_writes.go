@@ -110,8 +110,11 @@ func mcpWriteDefinitions() []Definition {
 			Name: "trash_item",
 			Description: "Delete a file, note, quiz or flashcard set by moving it to the trash. It " +
 				"can be restored with restore_item until the trash deletes it for good (purge_after). Its workspace's members " +
-				"no longer see it. Allowed to an editor of the item and to the user who pays for it. " +
-				"Returns the trash episode restore_item names.",
+				"no longer see it, and assignments listing it among their files leave it out until it is " +
+				"restored (hidden_from_assignments names them). Allowed to an editor of the item and to the " +
+				"user who pays for it. A graded quiz's own quiz (its manage.quizId) is not trashed on its " +
+				"own: delete_assignment deletes it with its graded quiz. Returns the trash episode " +
+				"restore_item names.",
 			InputSchema: obj(map[string]any{
 				"type": itemType(),
 				"id":   str("The item's id, from list_files."),

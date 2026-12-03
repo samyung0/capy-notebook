@@ -499,6 +499,9 @@ type trashItemOut struct {
 	ID         string     `json:"id"`
 	EpisodeID  string     `json:"episode_id" jsonschema:"The trash episode restore_item names"`
 	PurgeAfter *time.Time `json:"purge_after,omitempty" jsonschema:"When the trash deletes it for good"`
+	// Epo 2026-12-03 ("Yes, make them"): a trashed item leaves the
+	// assignments listing it until restored, so the result says which.
+	HiddenFrom []store.MCPAssignmentRef `json:"hidden_from_assignments,omitempty" jsonschema:"Assignments that list it among their files: they leave it out while it is in the trash, and restore_item puts it back in them"`
 }
 
 // trashItem moves an item to the trash: DELETE /api/files/{id} or
@@ -511,6 +514,14 @@ func (t *tools) trashItem(ctx context.Context, c *call, in itemIn) (trashItemOut
 	}
 	place, _ := t.store.MCPItemPlace(ctx, item)
 	if err := t.send(ctx, c, http.MethodDelete, itemPath(item), url.Values{"requestId": {c.callID}}, nil, nil); err != nil {
+		// A graded quiz's own quiz goes only with its graded quiz; its
+		// class's staff, who see it as manage.quizId, are told so.
+		if item.Kind == store.MCPItemMaterial {
+			if owner, ownerErr := t.store.MCPGradedQuizOf(ctx, c.userID, item.ID); ownerErr == nil && owner != "" {
+				return trashItemOut{}, refusal("quiz " + item.ID + " is graded quiz " + owner + "'s own quiz, " +
+					"which is not trashed on its own: delete_assignment deletes it with its graded quiz")
+			}
+		}
 		return trashItemOut{}, err
 	}
 	c.wrote("trash", place.WorkspaceID, item)
@@ -519,6 +530,9 @@ func (t *tools) trashItem(ctx context.Context, c *call, in itemIn) (trashItemOut
 		return trashItemOut{}, err
 	}
 	out := trashItemOut{Type: in.Type, ID: in.ID}
+	if out.HiddenFrom, err = t.store.MCPAssignmentsHolding(ctx, item); err != nil {
+		return out, err
+	}
 	if receipt.Effect != nil {
 		out.EpisodeID, out.PurgeAfter = receipt.Effect.TrashEpisodeID, receipt.Effect.PurgeAfter
 	}
@@ -593,6 +607,14 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 		QuizID      string `json:"quizId"`
 	}
 	if err := t.send(ctx, c, http.MethodPost, "/api/bank/copy", nil, body, &copied); err != nil {
+		var route *routeErr
+		if errors.As(err, &route) && route.code == "stale_target" {
+			_, last, _ := strings.Cut(route.message, "stale_target: ")
+			if id, ok := strings.CutSuffix(last, " already exists"); ok {
+				return copyBankOut{}, refusal("bank question " + id + " is already in quiz " + in.QuizID +
+					": a bank question goes in a quiz once, so nothing was copied")
+			}
+		}
 		return copyBankOut{}, err
 	}
 	c.wrote("copy_bank_questions", copied.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: copied.QuizID})
@@ -618,6 +640,11 @@ func (t *tools) retryProcessing(ctx context.Context, c *call, in retryIn) (retry
 	item := store.MCPItem{Kind: store.MCPItemFile, ID: in.FileID}
 	if err := t.send(ctx, c, http.MethodPost, itemPath(item, "retry-processing"), nil,
 		map[string]any{"parseMode": "fast"}, nil); err != nil {
+		var route *routeErr
+		if errors.As(err, &route) && route.status == http.StatusConflict {
+			return retryOut{}, refusal("file " + in.FileID + " was not retried: only a file whose processing " +
+				"failed is, and not while it is already queued; list_files shows its status")
+		}
 		return retryOut{}, err
 	}
 	t.wroteItem(ctx, c, "retry_processing", item)

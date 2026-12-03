@@ -609,6 +609,7 @@
   "mcp_activity_tried_create_topic": "Tried to create a topic",
   "mcp_activity_tried_update": "Tried to update",
   "mcp_activity_tried_trash": "Tried to move to trash",
+  "mcp_activity_tried_delete": "Tried to delete",
   "mcp_activity_tried_restore": "Tried to restore",
   "mcp_activity_tried_add_questions": "Tried to add bank questions to",
   "mcp_activity_tried_copy_questions": "Tried to copy bank questions",

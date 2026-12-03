@@ -211,6 +211,11 @@ def _question(qid: str, text: str, **extra: Any) -> dict[str, Any]:
     }
 
 
+def _renamed(question: dict[str, Any], qid: str, pid: str) -> dict[str, Any]:
+    """An added one-part question under its new question and part ids."""
+    return {**question, "id": qid, "parts": [{**question["parts"][0], "id": pid}]}
+
+
 def _ids(prefix: str, call: str, n: int) -> list[str]:
     return [
         questions.question_id("", call, i).replace("q_", prefix, 1) for i in range(n)
@@ -460,10 +465,13 @@ def test_save_questions_creates_a_quiz_with_ids_from_the_call(http, monkeypatch)
     writes = Writes(_receipt("mat_q", "quiz", "Osmosis"))
     _fakes(monkeypatch, Gateway([], {}), writes)
     sent = [_question("mine", "Water moves in?"), _question("", "Cells burst?")]
+    # Part ids may repeat across the questions sent: each gets a fresh one.
+    for question in sent:
+        question["parts"][0]["id"] = "a"
     args = {"workspace_id": "ws_1", "title": "Osmosis", "questions": sent}
     status, body = _post(http, "save_questions", args)
     assert status == 200
-    ids = _ids("q_", CALL, 2)
+    ids, parts = _ids("q_", CALL, 2), _ids("p_", CALL, 2)
     assert body["result"] == {
         "id": "mat_q",
         "title": "Osmosis",
@@ -472,8 +480,8 @@ def test_save_questions_creates_a_quiz_with_ids_from_the_call(http, monkeypatch)
         "workspace_id": "ws_1",
         "created": True,
         "questions": [
-            {"id": ids[0], "replaced": False},
-            {"id": ids[1], "replaced": False},
+            {"id": ids[0], "parts": [parts[0]], "replaced": False},
+            {"id": ids[1], "parts": [parts[1]], "replaced": False},
         ],
     }
     assert body["wrote"]["operation"] == "create_material"
@@ -485,7 +493,10 @@ def test_save_questions_creates_a_quiz_with_ids_from_the_call(http, monkeypatch)
         "topicId": "",
         "kind": "quiz",
         "title": "Osmosis",
-        "questions": [{**sent[0], "id": ids[0]}, {**sent[1], "id": ids[1]}],
+        "questions": [
+            _renamed(sent[0], ids[0], parts[0]),
+            _renamed(sent[1], ids[1], parts[1]),
+        ],
         "sources": [],
     }
     # The same call id sends the same ids (a retried call creates nothing
@@ -524,11 +535,12 @@ def test_save_questions_replaces_by_id_and_adds_the_rest_in_order(http, monkeypa
         },
     )
     assert status == 200
-    fresh = _ids("q_", CALL, 2)
+    fresh, parts = _ids("q_", CALL, 2), _ids("p_", CALL, 2)
+    # A replacement keeps the part ids it is sent with.
     assert body["result"]["questions"] == [
-        {"id": fresh[0], "replaced": False},
-        {"id": "q_a", "replaced": True},
-        {"id": fresh[1], "replaced": False},
+        {"id": fresh[0], "parts": [parts[0]], "replaced": False},
+        {"id": "q_a", "parts": ["q_a:part:1"], "replaced": True},
+        {"id": fresh[1], "parts": [parts[1]], "replaced": False},
     ]
     assert body["wrote"] == {
         "operation": "edit_document",
@@ -545,7 +557,7 @@ def test_save_questions_replaces_by_id_and_adds_the_rest_in_order(http, monkeypa
                 "commands": [
                     {
                         "type": "add_question",
-                        "question": {**added[0], "id": fresh[0]},
+                        "question": _renamed(added[0], fresh[0], parts[0]),
                         "after_question_id": "q_a",
                     },
                     {
@@ -555,7 +567,7 @@ def test_save_questions_replaces_by_id_and_adds_the_rest_in_order(http, monkeypa
                     },
                     {
                         "type": "add_question",
-                        "question": {**added[1], "id": fresh[1]},
+                        "question": _renamed(added[1], fresh[1], parts[1]),
                         "after_question_id": fresh[0],
                     },
                 ],

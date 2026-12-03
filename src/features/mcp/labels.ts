@@ -159,6 +159,7 @@ const WRITES: Record<string, () => string> = {
   create_topic: m.mcp_activity_created,
   create_upload_link: m.mcp_activity_upload_link,
   create_workspace: m.mcp_activity_created,
+  delete_assignment: m.mcp_activity_deleted,
   delete_topic: m.mcp_activity_deleted,
   edit_document: m.mcp_activity_edited,
   publish_assignment: m.mcp_activity_published,
@@ -198,6 +199,7 @@ const UNFINISHED: Record<string, Unfinished> = {
     item: m.mcp_activity_tried_upload_link_for,
     none: m.mcp_activity_tried_upload_link,
   },
+  delete_assignment: { item: m.mcp_activity_tried_delete },
   edit_document: {
     item: m.mcp_activity_tried_edit,
     none: m.mcp_activity_tried_edit_document,

@@ -1317,7 +1317,7 @@ unique.
 
 | Table or column | Holds |
 | --- | --- |
-| `assignments` | Kind, title, `source_quiz_id`, the frozen `questions` with their keys, `question_count`, `total_marks`, `due_at`, `time_limit_min`, `attempts_allowed`, `no_late`, `late_penalty_pct`, `assign_all`, `draft`, `marking` (`ai_approve`, `ai` or `manual`, migration 0157), `answers_shown` (`closed`, `submitted` or `never`, migration 0159), `shuffle`, `posted_at`, `closed_at` (closed by hand; a No late submissions one closes from its due date without it), `released_at` (its answers joined reviews, once) |
+| `assignments` | Kind, title, `source_quiz_id`, the frozen `questions` with their keys, `question_count`, `total_marks` (a draft graded quiz reads both, and its report its questions, from its quiz as it stands, `draftCountsSQL`, so it does not read empty before publishing: Epo 2026-12-03, "Count from its quiz"), `due_at`, `time_limit_min`, `attempts_allowed`, `no_late`, `late_penalty_pct`, `assign_all`, `draft`, `marking` (`ai_approve`, `ai` or `manual`, migration 0157), `answers_shown` (`closed`, `submitted` or `never`, migration 0159), `shuffle`, `posted_at`, `closed_at` (closed by hand; a No late submissions one closes from its due date without it), `released_at` (its answers joined reviews, once) |
 | `materials.assignment_id` | The marked assignment that owns this quiz (migration 0174, unique, cascades on delete) |
 | `question_extractions.graded_quiz` | A Convert run started there, whose quiz is saved waiting |
 | `assignment_assignees` | Picked names and a staff member's own "You" |

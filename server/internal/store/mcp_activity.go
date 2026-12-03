@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // MCPLogDays is how long MCP activity is kept: the workspace read log, the
@@ -400,6 +403,55 @@ func (s *Store) MCPItemPlace(ctx context.Context, item MCPItem) (MCPPlace, error
 		return MCPPlace{}, ErrNotFound
 	}
 	return place, err
+}
+
+// MCPAssignmentRef names an assignment or graded quiz.
+type MCPAssignmentRef struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// MCPAssignmentsHolding lists the assignments that list a file or material
+// among their files, in the order posted. They leave it out while it is in
+// the trash and show it again once restored (fillAssignmentFiles), so
+// trash_item names them. It admits nothing: trash_item reads it once the
+// route trashed the item for its editor.
+func (s *Store) MCPAssignmentsHolding(ctx context.Context, item MCPItem) ([]MCPAssignmentRef, error) {
+	column := map[string]string{MCPItemFile: "file_id", MCPItemMaterial: "material_id"}[item.Kind]
+	if column == "" {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT a.id, a.title FROM assignment_files af
+		JOIN assignments a ON a.id=af.assignment_id WHERE af.`+column+`=$1
+		ORDER BY a.posted_at, a.id`, item.ID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (MCPAssignmentRef, error) {
+		var ref MCPAssignmentRef
+		return ref, row.Scan(&ref.ID, &ref.Title)
+	})
+}
+
+// MCPGradedQuizOf names the graded quiz whose own quiz materialID is, to its
+// class's owner and editors, who read it as manage.quizId; "" to anyone else
+// and for any other material. trash_item reads it when the route refused the
+// quiz, which goes only with its graded quiz.
+func (s *Store) MCPGradedQuizOf(ctx context.Context, userID, materialID string) (string, error) {
+	var assignmentID, wsID string
+	err := s.pool.QueryRow(ctx, `SELECT a.id, a.workspace_id FROM materials m
+		JOIN assignments a ON a.id=m.assignment_id WHERE m.id=$1`, materialID).Scan(&assignmentID, &wsID)
+	if isNoRows(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	staff, err := s.assignmentStaff(ctx, s.pool, userID, wsID)
+	if errors.Is(err, ErrNotFound) || err == nil && !staff {
+		return "", nil
+	}
+	return assignmentID, err
 }
 
 // MCPAttemptAssignment names the assignment of an assignment attempt, for an

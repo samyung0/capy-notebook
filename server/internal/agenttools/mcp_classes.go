@@ -27,6 +27,7 @@ func mcpClassDefinitions() []Definition {
 	getAssignment.HeavyWith = "pages"
 	saveAssignment := write("Create or change an assignment", false)
 	setState := write("Publish, close or release an assignment", false)
+	deleteAssignment := write("Delete an assignment", true)
 	setMarks := write("Mark a member's answers", false)
 	getStudy := readOnly("Read study progress")
 	listAttempts := readOnly("List practice attempts")
@@ -209,6 +210,17 @@ func mcpClassDefinitions() []Definition {
 			MCP: &setState,
 		}),
 		mcpOnly(Definition{
+			Name: "delete_assignment",
+			Description: "Delete an assignment or graded quiz for good, as Delete in its settings does in the " +
+				"app: its members' submissions, answers, marks and grades go with it, and so does a graded " +
+				"quiz's own quiz (the quiz it was copied from stays). Nothing restores it, so first ask the " +
+				"user, naming it and what goes with it. Only the class's owner and editors delete.",
+			InputSchema: obj(map[string]any{
+				"assignment_id": str("The assignment or graded quiz id, from list_assignments."),
+			}, "assignment_id"),
+			MCP: &deleteAssignment,
+		}),
+		mcpOnly(Definition{
 			Name: "set_marks",
 			Description: "Save marks as the class's owner or an editor, exactly as a teacher's save in the app: with " +
 				"attempt_id and question_id, that question's marks per part and its comment on a member's " +
@@ -277,7 +289,9 @@ func mcpClassDefinitions() []Definition {
 				"session; quiz; flashcards), at (RFC 3339), name, workspaceName, materialId, correct and " +
 				"total (the score), answered and items, and status (done, partial, or open: it can go on). " +
 				"With attempt_id (a quiz or flashcards row's id): its result, each question with the user's " +
-				"answers beside it; with session_id (a revision row's id): a review session's result.",
+				"answers beside it (a drawn answer is {drawing: id}: Capy keeps a picture of a drawing only " +
+				"for an assignment, so a practice drawing has none to show); with session_id (a revision " +
+				"row's id): a review session's result.",
 			InputSchema: obj(map[string]any{
 				"workspace_id": str("Only attempts whose quiz or set is in this workspace."),
 				"kind": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true,

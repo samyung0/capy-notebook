@@ -173,7 +173,9 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"paper or split, labels: letters or numbers}; a new question's id is Capy's (give any, or one " +
 				"of the quiz's to replace it). The stem is text shared by every part, often empty; each " +
 				"part's blocks hold its own question. layout paper is the usual one (split is the app's Split " +
-				"view). A part: {id (unique in its question, such as \"a\"), blocks (at least one), answer, " +
+				"view). A part: {id (give any for an added question, whose parts get Capy's ids; a " +
+				"replaced question keeps the part ids sent, which no other question of the quiz may " +
+				"use), blocks (at least one), answer, " +
 				"marks (whole, 1 to 20), solution: blocks}; an open or canvas part adds markscheme: [{text, " +
 				"marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", " +
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
@@ -185,8 +187,8 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"{items, in the right order}; gaps {accepted: one list per gap, the part's text numbering " +
 				"them (1) ______, (2) ______}; canvas (drawn; it needs no more). An image block names an " +
 				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
-				"quiz takes its images in a second call. Returns the quiz's id and each question's id in the " +
-				"order sent.",
+				"quiz takes its images in a second call. Returns the quiz's id and each question's id and " +
+				"part ids in the order sent.",
 			InputSchema:        obj(questionProps, "questions"),
 			Mutates:            true,
 			Concurrency:        "mutate",

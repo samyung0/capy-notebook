@@ -1044,6 +1044,34 @@ func (t *tools) setAssignmentState(ctx context.Context, c *call, in setAssignmen
 	return out, nil
 }
 
+type deleteAssignmentIn struct {
+	AssignmentID string `json:"assignment_id"`
+}
+
+func (in deleteAssignmentIn) aim(ctx context.Context, s Store) store.MCPWrite {
+	return aimAt(ctx, s, assignmentItem(in.AssignmentID))
+}
+
+type deleteAssignmentOut struct {
+	AssignmentID string `json:"assignment_id"`
+	Deleted      bool   `json:"deleted"`
+}
+
+// deleteAssignment deletes an assignment or graded quiz with its results as
+// the app's Delete does, DELETE /api/assignments/{id} (Epo 2026-12-03,
+// "Delete any, like Canvas"): its attempts, marks and grades, and a graded
+// quiz's own quiz. Nothing restores it. Its place is read first: the row
+// is gone after.
+func (t *tools) deleteAssignment(ctx context.Context, c *call, in deleteAssignmentIn) (deleteAssignmentOut, error) {
+	item := assignmentItem(in.AssignmentID)
+	place, _ := t.store.MCPItemPlace(ctx, item)
+	if err := t.send(ctx, c, http.MethodDelete, pathOf("assignments", in.AssignmentID), nil, nil, nil); err != nil {
+		return deleteAssignmentOut{}, err
+	}
+	c.wrote("delete_assignment", place.WorkspaceID, item)
+	return deleteAssignmentOut{AssignmentID: in.AssignmentID, Deleted: true}, nil
+}
+
 // todoTick checks an assignment off the user's To do, or back on, as the
 // app's To do tick does (useTodoTick, Epo 2026-12-02: "do exactly what todo
 // tick does"): a plain assignment, which takes no uploads, is ticked done
