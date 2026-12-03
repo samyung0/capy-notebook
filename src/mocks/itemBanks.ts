@@ -18,7 +18,8 @@ import { biologyQuizQuestions } from './biologyQuiz';
 /** Item banks (todo-question-banks.md), as the gateway keeps them: each has
  * an owner; its owner shares it with workspaces, whose owner and editors may
  * view or edit it, and by link, whose holders may view it. The caller's own
- * are `owner: 'me'`; two of others' reach them through Biology 101. */
+ * are `owner: 'me'`; three of others' reach them through Biology 101 (a link
+ * bank of theirs only once its link is redeemed). */
 interface MockBank {
   description: string;
   id: string;
@@ -110,6 +111,18 @@ const banks: MockBank[] = [
     updatedAt: at(24 * 6),
   },
   {
+    // Another person's default bank: it reads "Ms Lee’s bank".
+    description: '',
+    id: 'bk_lee',
+    isDefault: true,
+    name: '',
+    owner: { name: 'Ms Lee' },
+    privacy: 'private',
+    questions: seeded('bk_lee', 4),
+    shares: [{ role: 'viewer', workspaceId: 'ws_bio' }],
+    updatedAt: at(24 * 8),
+  },
+  {
     description: '',
     id: 'bk_science',
     isDefault: false,
@@ -122,10 +135,20 @@ const banks: MockBank[] = [
   },
 ];
 let made = 0;
+/** Banks whose link the caller redeemed: viewers while the bank is `link`. */
+const grants = new Set<string>();
 
-/** A share link's bank, for /api/share/redeem. */
-export const isMockBank = (id: string) =>
-  banks.some((bank) => bank.id === id && bank.privacy === 'link');
+/** /api/share/redeem: a link bank's token records the caller's grant. */
+export function redeemMockBank(id: string) {
+  const bank = banks.find((row) => row.id === id && row.privacy === 'link');
+  if (bank && bank.owner !== 'me') grants.add(bank.id);
+  return !!bank;
+}
+
+/** The server's caps (store/item_banks.go). */
+const BANKS_PER_USER = 50;
+const SHARES_PER_BANK = 20;
+const QUESTIONS_PER_BANK = 2000;
 
 /** The words a bank question's Search reads: its text and answers. */
 const searchText = (question: Question) =>
@@ -164,7 +187,7 @@ export const itemBankHandlers = (
     const roles: ItemBankRole[] = bank.shares
       .filter((share) => staff(share.workspaceId))
       .map((share) => share.role);
-    if (bank.privacy === 'link') roles.push('viewer');
+    if (bank.privacy === 'link' && grants.has(bank.id)) roles.push('viewer');
     return roles.sort((a, b) => rank[b] - rank[a])[0];
   };
   const view = (bank: MockBank, workspaceId?: string): ItemBank => {
@@ -212,6 +235,13 @@ export const itemBankHandlers = (
     HttpResponse.json({ detail: 'not found', status: 404 }, { status: 404 });
   const forbidden = () =>
     HttpResponse.json({ detail: 'forbidden', status: 403 }, { status: 403 });
+  const unprocessable = (detail: string) =>
+    HttpResponse.json({ detail, status: 422 }, { status: 422 });
+  /** A cap the server answers 409 with its code. */
+  const capped = (code: string) =>
+    HttpResponse.json({ code, message: code }, { status: 409 });
+  const ownedFull = () =>
+    banks.filter((bank) => bank.owner === 'me').length >= BANKS_PER_USER;
   /** The bank by its path id, when the caller reaches it at `least`. */
   const find = (id: unknown, least: ItemBankRole = 'viewer') => {
     const bank = banks.find((row) => row.id === id);
@@ -284,6 +314,7 @@ export const itemBankHandlers = (
         name: string;
         workspaceId?: string;
       };
+      if (ownedFull()) return capped('item_bank_limit');
       const bank = newBank(body.name.trim(), body.description);
       if (body.workspaceId)
         bank.shares.push({ role: 'editor', workspaceId: body.workspaceId });
@@ -313,17 +344,23 @@ export const itemBankHandlers = (
         name?: string;
         privacy?: ItemBankPrivacy;
       };
-      if (body.name !== undefined && !bank.isDefault) bank.name = body.name;
+      if (body.name !== undefined && bank.isDefault)
+        return unprocessable('the default bank cannot be renamed or deleted');
+      if (body.name !== undefined) bank.name = body.name;
       if (body.description !== undefined) bank.description = body.description;
       if (body.privacy) bank.privacy = body.privacy;
+      // Back to private, its link stops admitting anyone.
+      if (bank.privacy === 'private') grants.delete(bank.id);
       touch(bank);
       return HttpResponse.json(view(bank));
     }),
     http.delete('/api/item-banks/:bankId', ({ params }) => {
       const { bank, error } = find(params.bankId, 'owner');
       if (error) return error;
-      if (bank.isDefault) return forbidden();
+      if (bank.isDefault)
+        return unprocessable('the default bank cannot be renamed or deleted');
       banks.splice(banks.indexOf(bank), 1);
+      grants.delete(bank.id);
       return new HttpResponse(null, { status: 204 });
     }),
     http.post(
@@ -332,8 +369,15 @@ export const itemBankHandlers = (
         const { bank, error } = find(params.bankId);
         if (error) return error;
         const { name } = (await request.json()) as { name?: string };
+        if (ownedFull()) return capped('item_bank_limit');
+        // As the server's duplicateBankName: another's default is theirs.
+        const source = bank.isDefault
+          ? bank.owner === 'me'
+            ? 'My bank'
+            : `${bank.owner.name}’s bank`
+          : bank.name;
         const copy = newBank(
-          name || `${bank.isDefault ? 'My bank' : bank.name} copy`,
+          name || `${source} copy`.slice(0, 80).trim(),
           bank.description
         );
         copy.questions = bank.questions.map(fresh);
@@ -352,6 +396,8 @@ export const itemBankHandlers = (
           (row) => row.workspaceId === workspaceId
         );
         if (share) share.role = role;
+        else if (bank.shares.length >= SHARES_PER_BANK)
+          return capped('item_bank_share_limit');
         else bank.shares.push({ role, workspaceId });
         return HttpResponse.json(view(bank));
       }
@@ -405,6 +451,8 @@ export const itemBankHandlers = (
           question: Question;
           tags: string[];
         };
+        if (bank.questions.length >= QUESTIONS_PER_BANK)
+          return capped('bank_question_limit');
         made += 1;
         const now = new Date().toISOString();
         const item: ItemBankQuestion = {
@@ -459,11 +507,15 @@ export const itemBankHandlers = (
         };
         const source = find(params.bankId, body.move ? 'editor' : 'viewer');
         if (source.error) return source.error;
+        if (body.targetBankId === source.bank.id)
+          return unprocessable('pick another bank to copy into');
         const target = find(body.targetBankId, 'editor');
         if (target.error) return target.error;
         const picked = source.bank.questions.filter((item) =>
           body.questionIds.includes(item.id)
         );
+        if (target.bank.questions.length + picked.length > QUESTIONS_PER_BANK)
+          return capped('bank_question_limit');
         target.bank.questions.unshift(...picked.map(fresh));
         touch(target.bank);
         if (body.move) {

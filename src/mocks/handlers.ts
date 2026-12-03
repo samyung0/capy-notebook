@@ -109,7 +109,7 @@ import {
 } from './directUploads';
 import { editorAssetHandlers, embeds } from './editorAssets';
 import { extractionHandlers, seedExtractionFiles } from './extraction';
-import { isMockBank, itemBankHandlers } from './itemBanks';
+import { itemBankHandlers, redeemMockBank } from './itemBanks';
 import { mcpHandlers } from './mcp';
 import { membersHandlers } from './members';
 import { convertMockLegacyFile, mockConvertedEvent } from './officeFixtures';
@@ -2129,7 +2129,7 @@ export const handlers = [
       db.publicWorkspaces.some((row) => row.id === id)
     )
       return HttpResponse.json({ id, kind: 'workspace' });
-    if (isMockBank(id)) return HttpResponse.json({ id, kind: 'bank' });
+    if (redeemMockBank(id)) return HttpResponse.json({ id, kind: 'bank' });
     const material = db.materials.find(
       (row) => row.id === id && !row.workspaceId
     );

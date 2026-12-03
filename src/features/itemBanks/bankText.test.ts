@@ -3,7 +3,7 @@ import type { ItemBank } from '@/api/types';
 import { m } from '@/i18n';
 import { bankFieldsSchema } from './BankFormDialog';
 import { sortBanks } from './BankRows';
-import { bankNote, writableBanks } from './bankText';
+import { bankName, bankNote, writableBanks } from './bankText';
 
 const bank = (id: string, role: ItemBank['role'], extra = {}): ItemBank => ({
   count: 0,
@@ -32,6 +32,17 @@ it('groups the banks the caller may add to', () => {
     mine: [banks[0]],
     shared: [banks[2]],
   });
+});
+
+// A default bank has no name: the caller's own is My bank, anyone else's is
+// named by its owner.
+it('names default banks by whose they are', () => {
+  expect(bankName(bank('d', 'owner', { isDefault: true, name: '' }))).toBe(
+    m.bank_my_bank()
+  );
+  expect(bankName(bank('d', 'viewer', { isDefault: true, name: '' }))).toBe(
+    m.bank_default_of({ name: 'Ms Lee' })
+  );
 });
 
 // The list names whom an owner's bank reaches, and what anyone else may do.

@@ -22,7 +22,6 @@ import { PageBody } from '@/components/app/layout';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog, SimpleDialog } from '@/components/ui/Dialog';
 import { SkeletonList } from '@/components/ui/feedback';
-import { Menu } from '@/components/ui/Menu';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { userToast } from '@/components/ui/userToast';
 import {
@@ -133,25 +132,10 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
     );
     await refreshItemBanks(qc);
   };
-  const actionsFor = canEdit
-    ? (item: ItemBankQuestion) => (
-        <Menu
-          items={[
-            {
-              icon: 'pencil',
-              label: m.action_edit(),
-              onClick: () => setOpened(item),
-            },
-            {
-              danger: true,
-              icon: 'trash',
-              label: m.action_delete(),
-              onClick: () => setDeleting([item]),
-            },
-          ]}
-        />
-      )
-    : undefined;
+  const remove = useCallback(
+    (item: ItemBankQuestion) => setDeleting([item]),
+    []
+  );
   const filtered = !!q || tags.length > 0;
   const search = (className: string) => (
     <SearchInput
@@ -267,7 +251,6 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
           <div className="flex flex-col gap-3" ref={revealRef}>
             <ItemPick.Provider value={selection.pickContext}>
               <BankQuestionItems
-                actionsFor={actionsFor}
                 header={
                   <BankQuestionHeader
                     sorting={{
@@ -280,6 +263,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
                 }
                 isSelected={selection.isSelected}
                 items={items}
+                onDelete={canEdit ? remove : undefined}
                 onOpen={open}
                 view={view}
               />

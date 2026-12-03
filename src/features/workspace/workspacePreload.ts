@@ -16,7 +16,7 @@ import {
   workspaceQuery,
   workspaceRecentQuery,
 } from '@/api/hooks';
-import { itemBankQuestionsQuery, itemBankTagsQuery } from '@/api/itemBanks';
+import { workspaceItemBanksQuery } from '@/api/itemBanks';
 import type { Workspace } from '@/api/types';
 import type { WorkspaceOpenSearch } from '@/features/materials/openItem';
 import { studyView } from '@/features/study/practice/studyView';
@@ -114,11 +114,8 @@ export function prefetchStudy(
     return;
   }
   if (tab === 'bank') {
-    qc.prefetchInfiniteQuery({
-      ...itemBankQuestionsQuery(workspaceId),
-      ...optional,
-    });
-    qc.prefetchQuery(itemBankTagsQuery(workspaceId));
+    // The banks shared with the class (Epo 2026-12-03).
+    qc.prefetchQuery({ ...workspaceItemBanksQuery(workspaceId), ...optional });
     return;
   }
   withWorkspace(qc, workspaceId, (workspace) => {

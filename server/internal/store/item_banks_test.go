@@ -233,7 +233,18 @@ func TestItemBankDuplicateCopyAndMove(t *testing.T) {
 		t.Fatalf("the copy's image = %+v, err %v", asset, err)
 	}
 
+	// A default bank's duplicate is named for whose it is.
+	mine := defaultBank(t, f.s, f.user)
 	theirs := defaultBank(t, f.s, reader)
+	if _, err := f.s.ShareItemBank(ctx, f.user, mine, f.ws.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	for bankID, want := range map[string]string{mine: "Blob Test’s bank copy", theirs: "My bank copy"} {
+		if dup, err := f.s.DuplicateItemBank(ctx, reader, bankID, ""); err != nil || dup.Name != want {
+			t.Fatalf("duplicate of a default = %+v, err %v; want %q", dup, err, want)
+		}
+	}
+
 	if n, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, false); err != nil || n != 1 {
 		t.Fatalf("copy picks = %d, err %v", n, err)
 	}
@@ -243,7 +254,6 @@ func TestItemBankDuplicateCopyAndMove(t *testing.T) {
 	if _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, bank.ID, []string{plain.ID}, false); !errors.Is(err, ErrSameItemBank) {
 		t.Fatalf("copy into the same bank: err %v", err)
 	}
-	mine := defaultBank(t, f.s, f.user)
 	if n, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID, plain.ID}, true); err != nil || n != 2 {
 		t.Fatalf("move = %d, err %v", n, err)
 	}
@@ -266,6 +276,212 @@ func TestItemBankCap(t *testing.T) {
 	}
 	if _, err := f.s.CreateItemBank(ctx, f.user, "One more", "", ""); !errors.Is(err, ErrTooManyItemBanks) {
 		t.Fatalf("past the cap: err %v", err)
+	}
+}
+
+// A bank holds at most BankQuestionsPerBank questions: a copy into a full
+// bank is refused.
+func TestItemBankCopyIntoAFullBank(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-full")
+	ctx := context.Background()
+	full := defaultBank(t, f.s, f.user)
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question)
+		SELECT 'bq_full' || n || $1, $1, '{}' FROM generate_series(1, $2) n`, full, BankQuestionsPerBank); err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.s.CreateItemBank(ctx, f.user, "Other", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := f.s.CreateItemBankQuestion(ctx, f.user, other.ID, bankQuestion(t, "q1", "One more"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, full, []string{q.ID}, false); !errors.Is(err, ErrTooManyBankQuestions) {
+		t.Fatalf("copy into a full bank: err %v", err)
+	}
+}
+
+// A copy reads its questions bankCopyBatchBytes at a time and keeps their
+// newest-first order across batches.
+func TestItemBankCopyInBatches(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-batches")
+	ctx := context.Background()
+	bank, err := f.s.CreateItemBank(ctx, f.user, "Passages", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three questions of 0.6 batches each: three batches.
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question, created_at)
+		SELECT 'bq_batch' || n || $1, $1, jsonb_build_object('id', 'q' || n, 'pad', repeat('x', $2)),
+			now() - make_interval(mins => n) FROM generate_series(1, 3) n`, bank.ID, bankCopyBatchBytes*6/10); err != nil {
+		t.Fatal(err)
+	}
+	copy, err := f.s.DuplicateItemBank(ctx, f.user, bank.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := f.s.ListItemBankQuestions(ctx, f.user, copy.ID, ItemBankFilter{})
+	if err != nil || !slices.Equal(bankQuestionIDs(copied), []string{"q1", "q2", "q3"}) {
+		t.Fatalf("the copy = %v, err %v", bankQuestionIDs(copied), err)
+	}
+}
+
+// A bank is shared with at most ItemBankSharesPerBank workspaces; a share
+// already there still changes its role.
+func TestItemBankShareCap(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-shares")
+	ctx := context.Background()
+	bank, err := f.s.CreateItemBank(ctx, f.user, "Cells", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `WITH made AS (INSERT INTO workspaces (id, user_id, name)
+			SELECT 'ws_share' || n || $2, $1, 'Class ' || n FROM generate_series(1, $3) n RETURNING id)
+		INSERT INTO item_bank_shares (bank_id, workspace_id, role) SELECT $2, id, 'viewer' FROM made`,
+		f.user, bank.ID, ItemBankSharesPerBank); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.ShareItemBank(ctx, f.user, bank.ID, f.ws.ID, "viewer"); !errors.Is(err, ErrTooManyItemBankShares) {
+		t.Fatalf("past the cap: err %v", err)
+	}
+	if got, err := f.s.ShareItemBank(ctx, f.user, bank.ID, "ws_share1"+bank.ID, "editor"); err != nil || len(got.Shares) != ItemBankSharesPerBank {
+		t.Fatalf("a role change at the cap = %d shares, err %v", len(got.Shares), err)
+	}
+}
+
+// A frozen account keeps the removals and narrowing (delete a bank or a
+// question, unshare, make private) but adds nothing (share, add a question).
+func TestItemBankFrozenAccountKeepsRemovals(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-frozen")
+	ctx := context.Background()
+	bank, err := f.s.CreateItemBank(ctx, f.user, "Cells", "", f.ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, bankQuestion(t, "q1", "Define osmosis"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := BankLink
+	if _, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &link}); err != nil {
+		t.Fatal(err)
+	}
+	pushFrozen(t, f.s, f.user, f.ws.ID)
+
+	_, err = f.s.ShareItemBank(ctx, f.user, bank.ID, f.ws.ID, "viewer")
+	wantOverQuotaLock(t, "share", err)
+	_, err = f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, bankQuestion(t, "q2", "One more"), nil)
+	wantOverQuotaLock(t, "add a question", err)
+
+	private := BankPrivate
+	if got, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &private}); err != nil || got.Privacy != BankPrivate {
+		t.Fatalf("make private = %+v, err %v", got, err)
+	}
+	if err := f.s.UnshareItemBank(ctx, f.user, bank.ID, f.ws.ID); err != nil {
+		t.Fatalf("unshare: %v", err)
+	}
+	if err := f.s.DeleteItemBankQuestion(ctx, f.user, bank.ID, q.ID); err != nil {
+		t.Fatalf("delete a question: %v", err)
+	}
+	if err := f.s.DeleteItemBank(ctx, f.user, bank.ID); err != nil {
+		t.Fatalf("delete the bank: %v", err)
+	}
+}
+
+// A suspended owner's bank reaches only them; a deletion-pending or deleted
+// owner's reaches nobody. A suspended workspace owner's bank list keeps only
+// the banks they still reach (their own).
+func TestItemBankOwnerLifecycle(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-owner")
+	ctx := context.Background()
+	editor := newBlobTestUser(t, f.s, "item-bank-owner-editor")
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role)
+		VALUES ($1,$2,'editor')`, f.ws.ID, editor); err != nil {
+		t.Fatal(err)
+	}
+	ours, err := f.s.CreateItemBank(ctx, f.user, "Ours", "", f.ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CreateItemBank(ctx, editor, "Theirs", "", f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	reaches := func(who string) bool {
+		t.Helper()
+		_, err := f.s.GetItemBank(ctx, who, ours.ID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+		return err == nil
+	}
+	if !reaches(editor) {
+		t.Fatal("the shared editor does not reach the bank")
+	}
+
+	if _, err := f.s.pool.Exec(ctx, `UPDATE users SET suspended_at=now(), suspended_reason='test' WHERE id=$1`, f.user); err != nil {
+		t.Fatal(err)
+	}
+	if reaches(editor) || !reaches(f.user) {
+		t.Fatalf("suspended: the editor reaches it %v, the owner %v", reaches(editor), reaches(f.user))
+	}
+	if listed, err := f.s.WorkspaceItemBanks(ctx, f.user, f.ws.ID); err != nil || len(listed) != 1 || listed[0].ID != ours.ID {
+		t.Fatalf("a suspended workspace owner's bank list = %+v, err %v", listed, err)
+	}
+	for _, sql := range []string{
+		`UPDATE users SET suspended_at=NULL, suspended_reason=NULL,
+			deletion_requested_at=now(), purge_after=now()+interval '30 days' WHERE id=$1`,
+		`UPDATE users SET deleted_at=now() WHERE id=$1`,
+	} {
+		if _, err := f.s.pool.Exec(ctx, sql, f.user); err != nil {
+			t.Fatal(err)
+		}
+		if reaches(editor) {
+			t.Fatalf("after %q the editor reaches it", sql)
+		}
+		if banks, err := f.s.ItemBanks(ctx, editor); err != nil || len(banks) != 2 {
+			t.Fatalf("after %q the editor's banks = %+v, err %v", sql, banks, err)
+		}
+	}
+}
+
+// A move is refused rather than lose an image it cannot copy; a copy drops
+// it, as before.
+func TestItemBankMoveKeepsImages(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-move-images")
+	ctx := context.Background()
+	quiz, err := f.s.CreateQuiz(ctx, Quiz{UserID: f.user, Name: "Paper", WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Questions: json.RawMessage(`[]`), Privacy: PrivacyPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := map[string]any{"type": "image", "image": map[string]any{"assetId": readyAsset(t, f.s, quiz.ID, f.user, "image")},
+		"width": 10.0, "height": 10.0}
+	bank, err := f.s.CreateItemBank(ctx, f.user, "Cells", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pictured, err := f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, bankQuestion(t, "q1", "Label it", image), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE editor_assets SET status='pending', completed_at=NULL
+		WHERE bank_question_id=$1`, pictured.ID); err != nil {
+		t.Fatal(err)
+	}
+	mine := defaultBank(t, f.s, f.user)
+	if _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, true); !errors.Is(err, ErrBankQuestionAssets) {
+		t.Fatalf("move with an image it cannot copy: err %v", err)
+	}
+	if n, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, false); err != nil || n != 1 {
+		t.Fatalf("copy = %d, err %v", n, err)
+	}
+	copied, err := f.s.ListItemBankQuestions(ctx, f.user, mine, ItemBankFilter{})
+	if err != nil || len(copied.Items) != 1 || len(copied.Items[0].Question["stem"].([]any)) != 0 {
+		t.Fatalf("the copy = %+v, err %v", copied.Items, err)
+	}
+	if left, err := f.s.GetItemBank(ctx, f.user, bank.ID); err != nil || left.Count != 1 {
+		t.Fatalf("the source after the refused move = %+v, err %v", left, err)
 	}
 }
 

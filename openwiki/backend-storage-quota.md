@@ -170,8 +170,8 @@ question copied or moved into another bank, a whole bank duplicated (refused
 whole when it would pass the copier's quota), and a pick copied into a quiz;
 copying someone else's bank never bills its owner. Deleting the question, its
 bank or the payer's account releases them, and the payer deletes one from
-their Files page (Epo 2026-11-14, listed with the bank's name even after they
-lose access to it). The question JSON itself is not charged: an account owns
+their Files page (Epo 2026-11-14, titled Question bank, with nothing to
+open, even after they lose access to it). The question JSON itself is not charged: an account owns
 at most 50 banks of at most 2,000 questions each, each within the quiz bounds.
 
 A graded quiz's own quiz (study-progress.md, The owned quiz) is charged to

@@ -17,6 +17,7 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
+	"github.com/samyung0/capy-notebook/server/internal/planlimits"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
@@ -38,18 +39,30 @@ const (
 	ItemBanksPerUser = 50
 	// ItemBankSharesPerBank bounds the workspaces one bank is shared with.
 	ItemBankSharesPerBank = 20
+	// BankCopyMaxBytes bounds the stored question JSON one copy, move or
+	// duplicate moves in its one transaction: 2,000 questions of 32 KiB each,
+	// where a question with a long passage runs to about 10 KiB. A bigger
+	// copy goes in parts (pick fewer questions).
+	BankCopyMaxBytes = 64 << 20
+	// bankCopyBatchBytes is how much stored question JSON a copy reads at a
+	// time; each read question is decoded one at a time, so a copy holds about
+	// this much (or one question past it) whatever its size.
+	bankCopyBatchBytes = 1 << 20
 )
 
 var (
 	ErrTooManyBankQuestions  = errors.New("this bank holds the most questions it can")
 	ErrTooManyItemBanks      = errors.New("this account holds the most banks it can")
 	ErrTooManyItemBankShares = errors.New("this bank is shared with the most workspaces it can")
+	// ErrBankCopyTooLarge: the picked questions hold more than BankCopyMaxBytes.
+	ErrBankCopyTooLarge = errors.New("these questions are too large to copy at once; copy fewer at a time")
 	// ErrDefaultItemBank: My bank keeps its name and cannot be deleted.
 	ErrDefaultItemBank = errors.New("the default bank cannot be renamed or deleted")
 	// ErrSameItemBank: a copy or move names its source as its target.
 	ErrSameItemBank = errors.New("pick another bank to copy into")
 	// ErrBankQuestionAssets: copying the question left a part with nothing in
-	// it, because its only figure could not be copied.
+	// it, because its only figure could not be copied; or a move would lose an
+	// image it could not copy.
 	ErrBankQuestionAssets = errors.New("an image of this question could not be copied")
 )
 
@@ -132,6 +145,13 @@ type ItemBankPatch struct {
 	Name        *string
 	Description *string
 	Privacy     *ItemBankPrivacy
+}
+
+// Adds is true when the patch adds content or exposure (a name, a
+// description, the link), which needs an editable account; making the bank
+// private only narrows it, which a frozen account keeps (requireAccountMutate).
+func (p ItemBankPatch) Adds() bool {
+	return p.Name != nil || p.Description != nil || (p.Privacy != nil && *p.Privacy != BankPrivate)
 }
 
 // ItemBankQuestion is one question of a bank, keys and all: a bank's readers
@@ -247,23 +267,30 @@ func (s *Store) withOwnerDetails(ctx context.Context, q rowsQueryer, banks []Ite
 
 // bankAccess is a bank as one call admits the caller to it.
 type bankAccess struct {
-	ID, OwnerID, Name string
-	IsDefault         bool
-	Role              ItemBankRole
+	ID, Name  string
+	IsDefault bool
+	Role      ItemBankRole
 }
+
+// bankLock is the row lock itemBankRole takes on a bank. Every write to a
+// bank or its questions takes bankForUpdate, so a copy's source held
+// bankForShare stays as it was read while other copies read it too.
+type bankLock string
+
+const (
+	bankNoLock    bankLock = ""
+	bankForShare  bankLock = " FOR SHARE OF b"
+	bankForUpdate bankLock = " FOR UPDATE OF b"
+)
 
 // itemBankRole admits the caller to a bank with at least role need: one they
 // do not read is not found, one they read without the role is forbidden.
-// lock takes the bank's row for a write.
-func (s *Store) itemBankRole(ctx context.Context, q rowQueryer, actorID, bankID string, need ItemBankRole, lock bool) (bankAccess, error) {
-	query := `SELECT b.id, b.user_id, b.name, b.is_default, ` + bankRoleSQL("b", "$2") + `
+func (s *Store) itemBankRole(ctx context.Context, q rowQueryer, actorID, bankID string, need ItemBankRole, lock bankLock) (bankAccess, error) {
+	query := `SELECT b.id, b.name, b.is_default, ` + bankRoleSQL("b", "$2") + `
 		FROM item_banks b JOIN users owner ON owner.id=b.user_id
-		WHERE b.id=$1 AND ` + liveBankOwnerSQL("$2")
-	if lock {
-		query += ` FOR UPDATE OF b`
-	}
+		WHERE b.id=$1 AND ` + liveBankOwnerSQL("$2") + string(lock)
 	var access bankAccess
-	err := q.QueryRow(ctx, query, bankID, actorID).Scan(&access.ID, &access.OwnerID, &access.Name, &access.IsDefault, &access.Role)
+	err := q.QueryRow(ctx, query, bankID, actorID).Scan(&access.ID, &access.Name, &access.IsDefault, &access.Role)
 	if isNoRows(err) || (err == nil && access.Role == "") {
 		return bankAccess{}, ErrNotFound
 	}
@@ -276,17 +303,31 @@ func (s *Store) itemBankRole(ctx context.Context, q rowQueryer, actorID, bankID 
 	return access, nil
 }
 
-// lockItemBankTx admits a write to a bank: the caller's live, editable
-// account (they pay for what they add), then the bank's row, their role
-// read under it.
-func (s *Store) lockItemBankTx(ctx context.Context, tx pgx.Tx, actorID, bankID string, need ItemBankRole) (bankAccess, error) {
+// lockItemBankTx admits a write to a bank: the caller's live account, then
+// the bank's row, their role read under it. A write that adds content or
+// exposure (adds) also needs an editable account, as they pay for what they
+// add; a removal or narrowing is a recovery action a frozen account keeps,
+// as for workspaces and quizzes (requireAccountMutate).
+func (s *Store) lockItemBankTx(ctx context.Context, tx pgx.Tx, actorID, bankID string, need ItemBankRole, adds bool) (bankAccess, error) {
 	if err := s.lockAccountSessionsTx(ctx, tx, actorID); err != nil {
 		return bankAccess{}, err
 	}
-	if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
-		return bankAccess{}, err
+	if adds {
+		if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
+			return bankAccess{}, err
+		}
 	}
-	return s.itemBankRole(ctx, tx, actorID, bankID, need, true)
+	return s.itemBankRole(ctx, tx, actorID, bankID, need, bankForUpdate)
+}
+
+// planLimitsTx is the account's plan limits, read on the transaction's own
+// connection.
+func (s *Store) planLimitsTx(ctx context.Context, q rowQueryer, userID string) (planlimits.Limits, error) {
+	tier, err := s.effectivePlanTierForUser(ctx, q, userID)
+	if err != nil {
+		return planlimits.Limits{}, err
+	}
+	return s.PlanLimits(tier)
 }
 
 func touchItemBankTx(ctx context.Context, tx pgx.Tx, bankID string) error {
@@ -337,10 +378,13 @@ func (s *Store) WorkspaceItemBanks(ctx context.Context, actorID, wsID string) ([
 	if err := workspaceStaff(ctx, s.pool, actorID, wsID); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+itemBankCols+`, s.role
-		FROM item_bank_shares s JOIN item_banks b ON b.id=s.bank_id JOIN users owner ON owner.id=b.user_id
-		WHERE s.workspace_id=$2 AND `+liveBankOwnerSQL("$1")+`
-		ORDER BY lower(b.name), b.id`, actorID, wsID)
+	// A row the caller has no role on (the workspace's own staff admission
+	// lapsed, as for a suspended owner) is left out.
+	rows, err := s.pool.Query(ctx, `SELECT * FROM (SELECT `+itemBankCols+` AS role, s.role AS workspace_role
+			FROM item_bank_shares s JOIN item_banks b ON b.id=s.bank_id JOIN users owner ON owner.id=b.user_id
+			WHERE s.workspace_id=$2 AND `+liveBankOwnerSQL("$1")+`) x
+		WHERE role <> ''
+		ORDER BY lower(name), id`, actorID, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +479,7 @@ func (s *Store) CreateItemBank(ctx context.Context, actorID, name, description, 
 func (s *Store) UpdateItemBank(ctx context.Context, actorID, bankID string, patch ItemBankPatch) (ItemBank, error) {
 	var bank ItemBank
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner)
+		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner, patch.Adds())
 		if err != nil {
 			return err
 		}
@@ -458,7 +502,7 @@ func (s *Store) UpdateItemBank(ctx context.Context, actorID, bankID string, patc
 // The default bank stays.
 func (s *Store) DeleteItemBank(ctx context.Context, actorID, bankID string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner)
+		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner, false)
 		if err != nil {
 			return err
 		}
@@ -475,7 +519,7 @@ func (s *Store) DeleteItemBank(ctx context.Context, actorID, bankID string) erro
 func (s *Store) ShareItemBank(ctx context.Context, actorID, bankID, wsID string, role ItemBankShareRole) (ItemBank, error) {
 	var bank ItemBank
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner); err != nil {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner, true); err != nil {
 			return err
 		}
 		if err := workspaceStaff(ctx, tx, actorID, wsID); err != nil {
@@ -504,7 +548,7 @@ func (s *Store) ShareItemBank(ctx context.Context, actorID, bankID, wsID string,
 // its people copied stays theirs.
 func (s *Store) UnshareItemBank(ctx context.Context, actorID, bankID, wsID string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner); err != nil {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner, false); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `DELETE FROM item_bank_shares WHERE bank_id=$1 AND workspace_id=$2`, bankID, wsID)
@@ -527,22 +571,24 @@ func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name str
 		if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
 			return err
 		}
-		source, err := s.itemBankRole(ctx, tx, actorID, bankID, BankViewer, false)
+		// Held still while it is read (bankForShare).
+		source, err := s.itemBankRole(ctx, tx, actorID, bankID, BankViewer, bankForShare)
 		if err != nil {
 			return err
 		}
-		var description string
-		if err := tx.QueryRow(ctx, `SELECT description FROM item_banks WHERE id=$1`, bankID).Scan(&description); err != nil {
+		var description, ownerName string
+		if err := tx.QueryRow(ctx, `SELECT b.description, owner.name FROM item_banks b JOIN users owner ON owner.id=b.user_id
+			WHERE b.id=$1`, bankID).Scan(&description, &ownerName); err != nil {
 			return err
 		}
 		if name == "" {
-			name = DuplicateBankName(source.Name)
+			name = duplicateBankName(source, ownerName)
 		}
 		id, err := newItemBankTx(ctx, tx, actorID, name, description)
 		if err != nil {
 			return err
 		}
-		if _, err := s.copyBankQuestionsTx(ctx, tx, actorID, bankID, id, nil); err != nil {
+		if _, err := s.copyBankQuestionsTx(ctx, tx, actorID, bankID, id, nil, false); err != nil {
 			return err
 		}
 		bank, err = s.getItemBank(ctx, tx, actorID, id)
@@ -551,11 +597,16 @@ func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name str
 	return bank, err
 }
 
-// DuplicateBankName is a duplicate's default name: "<name> copy", the default
-// bank's "My bank copy", cut to the name's limit.
-func DuplicateBankName(name string) string {
-	if name == "" {
+// duplicateBankName is a duplicate's default name: "<name> copy"; for a
+// default bank, the caller's own "My bank copy" and someone else's
+// "<owner>’s bank copy"; cut to the name's limit.
+func duplicateBankName(source bankAccess, ownerName string) string {
+	name := source.Name
+	if source.IsDefault {
 		name = "My bank"
+		if source.Role != BankOwner {
+			name = ownerName + "’s bank"
+		}
 	}
 	out := []rune(name + " copy")
 	if len(out) > fieldlimits.ItemBankName {
@@ -566,8 +617,8 @@ func DuplicateBankName(name string) string {
 
 // CopyItemBankQuestions copies picked questions of a bank the caller reads
 // into one they edit, images and all, charged to the caller; move also
-// deletes them from the source, which the caller must edit. It returns how
-// many were copied.
+// deletes them from the source, which the caller must edit, and is refused
+// rather than lose an image it cannot copy. It returns how many were copied.
 func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, targetID string, questionIDs []string, move bool) (int, error) {
 	if sourceID == targetID {
 		return 0, ErrSameItemBank
@@ -580,19 +631,23 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 		if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
 			return err
 		}
-		sourceNeed := BankViewer
+		// A copy's source is held still (bankForShare); a move writes it.
+		type admit struct {
+			need ItemBankRole
+			lock bankLock
+		}
+		admits := map[string]admit{sourceID: {BankViewer, bankForShare}, targetID: {BankEditor, bankForUpdate}}
 		if move {
-			sourceNeed = BankEditor
+			admits[sourceID] = admit{BankEditor, bankForUpdate}
 		}
 		// Both rows in id order, so crossing copies cannot deadlock.
-		needs := map[string]ItemBankRole{sourceID: sourceNeed, targetID: BankEditor}
-		for _, id := range slices.Sorted(maps.Keys(needs)) {
-			if _, err := s.itemBankRole(ctx, tx, actorID, id, needs[id], true); err != nil {
+		for _, id := range slices.Sorted(maps.Keys(admits)) {
+			if _, err := s.itemBankRole(ctx, tx, actorID, id, admits[id].need, admits[id].lock); err != nil {
 				return err
 			}
 		}
 		var err error
-		if n, err = s.copyBankQuestionsTx(ctx, tx, actorID, sourceID, targetID, questionIDs); err != nil {
+		if n, err = s.copyBankQuestionsTx(ctx, tx, actorID, sourceID, targetID, questionIDs, move); err != nil {
 			return err
 		}
 		if !move {
@@ -608,11 +663,14 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 }
 
 // copyBankQuestionsTx copies the source bank's questions ids (every one when
-// nil) into the target, within its BankQuestionsPerBank, keeping their
-// newest-first order; writeBankQuestionTx copies their images for the caller.
-// The caller holds both banks' admission.
-func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sourceID, targetID string, ids []string) (int, error) {
-	query := `SELECT question, tags FROM item_bank_questions WHERE bank_id=$1`
+// nil) into the target, within its BankQuestionsPerBank and BankCopyMaxBytes,
+// keeping their newest-first order. It reads them bankCopyBatchBytes at a
+// time and decodes one at a time, so a copy's memory stays bounded whatever
+// it moves. writeBankQuestionTx copies their images for the caller; strict
+// (a move) refuses an image it cannot copy rather than drop it. The caller
+// holds both banks' admission, the source's still.
+func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sourceID, targetID string, ids []string, strict bool) (int, error) {
+	query := `SELECT id, octet_length(question::text) FROM item_bank_questions WHERE bank_id=$1`
 	args := []any{sourceID}
 	if ids != nil {
 		query += ` AND id = ANY($2::text[])`
@@ -622,55 +680,107 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 	if err != nil {
 		return 0, err
 	}
-	type source struct {
-		question map[string]any
-		tags     []string
+	type sized struct {
+		id    string
+		bytes int64
 	}
-	sources, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (source, error) {
-		var raw []byte
-		var out source
-		if err := row.Scan(&raw, &out.tags); err != nil {
-			return out, err
-		}
-		return out, json.Unmarshal(raw, &out.question)
+	order, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sized, error) {
+		var out sized
+		return out, row.Scan(&out.id, &out.bytes)
 	})
 	if err != nil {
 		return 0, err
 	}
-	if ids != nil && len(sources) != len(ids) {
+	if ids != nil && len(order) != len(ids) {
 		return 0, ErrNotFound
+	}
+	var total int64
+	for _, q := range order {
+		total += q.bytes
+	}
+	if total > BankCopyMaxBytes {
+		return 0, ErrBankCopyTooLarge
 	}
 	var held int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, targetID).Scan(&held); err != nil {
 		return 0, err
 	}
-	if held+len(sources) > BankQuestionsPerBank {
+	if held+len(order) > BankQuestionsPerBank {
 		return 0, ErrTooManyBankQuestions
 	}
-	for i, q := range sources {
-		id := uid("bq")
-		// A microsecond apart, newest first, so the copies list in order.
-		if _, err := tx.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question, created_by, created_at)
-			VALUES ($1, $2, '{}', $3, now() - make_interval(secs => $4::double precision / 1e6))`,
-			id, targetID, actorID, i); err != nil {
-			return 0, err
-		}
-		if _, err := s.writeBankQuestionTx(ctx, tx, actorID, id, q.question, q.tags); err != nil {
-			return 0, err
-		}
+	if len(order) == 0 {
+		return 0, nil
 	}
-	if len(sources) > 0 {
-		if err := touchItemBankTx(ctx, tx, targetID); err != nil {
+	limits, err := s.planLimitsTx(ctx, tx, actorID)
+	if err != nil {
+		return 0, err
+	}
+	type source struct {
+		raw  []byte
+		tags []string
+	}
+	for start := 0; start < len(order); {
+		end, size := start, int64(0)
+		for end < len(order) && (end == start || size+order[end].bytes <= bankCopyBatchBytes) {
+			size += order[end].bytes
+			end++
+		}
+		batch := make([]string, 0, end-start)
+		for _, q := range order[start:end] {
+			batch = append(batch, q.id)
+		}
+		rows, err := tx.Query(ctx, `SELECT id, question, tags FROM item_bank_questions WHERE id = ANY($1::text[])`, batch)
+		if err != nil {
 			return 0, err
 		}
+		read := map[string]source{}
+		for rows.Next() {
+			var id string
+			var q source
+			if err := rows.Scan(&id, &q.raw, &q.tags); err != nil {
+				rows.Close()
+				return 0, err
+			}
+			read[id] = q
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+		for i, from := range batch {
+			q, ok := read[from]
+			if !ok {
+				return 0, ErrNotFound
+			}
+			delete(read, from)
+			var question map[string]any
+			if err := json.Unmarshal(q.raw, &question); err != nil {
+				return 0, err
+			}
+			id := uid("bq")
+			// A microsecond apart, newest first, so the copies list in order.
+			if _, err := tx.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question, created_by, created_at)
+				VALUES ($1, $2, '{}', $3, now() - make_interval(secs => $4::double precision / 1e6))`,
+				id, targetID, actorID, start+i); err != nil {
+				return 0, err
+			}
+			if _, err := s.writeBankQuestionTx(ctx, tx, actorID, id, question, q.tags,
+				bankAssetSource{limits: limits, from: from, strict: strict}); err != nil {
+				return 0, err
+			}
+		}
+		start = end
 	}
-	return len(sources), nil
+	if err := touchItemBankTx(ctx, tx, targetID); err != nil {
+		return 0, err
+	}
+	return len(order), nil
 }
 
 // ListItemBankQuestions pages through a bank, newest first (oldest with
 // Ascending); a search pages through its hits by relevance (listBankSearch).
 func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bankID string, f ItemBankFilter) (ItemBankPage, error) {
-	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, false); err != nil {
+	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, bankNoLock); err != nil {
 		return ItemBankPage{}, err
 	}
 	limit := f.Limit
@@ -792,7 +902,7 @@ func scanBankQuestion(row pgx.CollectableRow) (ItemBankQuestion, error) {
 // ItemBankTags is every tag a bank's questions hold, in name order, for its
 // Tags filter.
 func (s *Store) ItemBankTags(ctx context.Context, actorID, bankID string) ([]string, error) {
-	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, false); err != nil {
+	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, bankNoLock); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT t FROM item_bank_questions, unnest(tags) t
@@ -809,7 +919,7 @@ func (s *Store) ItemBankTags(ctx context.Context, actorID, bankID string) ([]str
 func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bankID string, question map[string]any, tags []string) (ItemBankQuestion, error) {
 	var item ItemBankQuestion
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor); err != nil {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor, true); err != nil {
 			return err
 		}
 		var held int
@@ -824,8 +934,11 @@ func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bankID stri
 			VALUES ($1, $2, '{}', $3)`, id, bankID, actorID); err != nil {
 			return err
 		}
-		var err error
-		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags); err != nil {
+		limits, err := s.planLimitsTx(ctx, tx, actorID)
+		if err != nil {
+			return err
+		}
+		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags, bankAssetSource{limits: limits}); err != nil {
 			return err
 		}
 		return touchItemBankTx(ctx, tx, bankID)
@@ -838,7 +951,7 @@ func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bankID stri
 func (s *Store) UpdateItemBankQuestion(ctx context.Context, actorID, bankID, id string, question map[string]any, tags []string) (ItemBankQuestion, error) {
 	var item ItemBankQuestion
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor); err != nil {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor, true); err != nil {
 			return err
 		}
 		var found bool
@@ -849,8 +962,11 @@ func (s *Store) UpdateItemBankQuestion(ctx context.Context, actorID, bankID, id 
 		if !found {
 			return ErrNotFound
 		}
-		var err error
-		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags); err != nil {
+		limits, err := s.planLimitsTx(ctx, tx, actorID)
+		if err != nil {
+			return err
+		}
+		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags, bankAssetSource{limits: limits}); err != nil {
 			return err
 		}
 		return touchItemBankTx(ctx, tx, bankID)
@@ -861,7 +977,7 @@ func (s *Store) UpdateItemBankQuestion(ctx context.Context, actorID, bankID, id 
 // DeleteItemBankQuestion deletes a bank question; its images go with it.
 func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bankID, id string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor); err != nil {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor, false); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `DELETE FROM item_bank_questions WHERE id=$1 AND bank_id=$2`, id, bankID)
@@ -876,13 +992,13 @@ func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bankID, id 
 }
 
 // writeBankQuestionTx stores an admitted question on row id: it keeps the
-// row's own images, copies the others the caller may read, drops the rest
-// (RewriteAssetIDs), deletes the row's images it no longer names, then saves
-// the content, tags and search text.
-func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id string, question map[string]any, tags []string) (ItemBankQuestion, error) {
+// row's own images, copies the others the caller may read (adoptBankAssetsTx),
+// drops the rest (RewriteAssetIDs), deletes the row's images it no longer
+// names, then saves the content, tags and search text.
+func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id string, question map[string]any, tags []string, from bankAssetSource) (ItemBankQuestion, error) {
 	// Topics are a workspace's, and a bank belongs to no workspace.
 	delete(question, "topicIds")
-	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, questions.AssetIDs(question))
+	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, questions.AssetIDs(question), from)
 	if err != nil {
 		return ItemBankQuestion{}, err
 	}
@@ -913,19 +1029,29 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	return pgx.CollectExactlyOneRow(rows, scanBankQuestion)
 }
 
+// bankAssetSource is where a bank question's images come from, as
+// adoptBankAssetsTx admits them.
+type bankAssetSource struct {
+	// limits are the caller's plan limits, read once per write.
+	limits planlimits.Limits
+	// from is the bank question copied, in a bank the caller was admitted to
+	// read: its own images need no read check, and no other is taken. Empty
+	// for a question the caller sent, whose images are checked one by one.
+	from string
+	// strict refuses the write when an image still there cannot be copied
+	// (a move, which would lose it); otherwise it is dropped.
+	strict bool
+}
+
 // adoptBankAssetsTx maps each asset id the question names to the bank
 // question's own: its own keeps its id; another the caller may read (the
-// resolve rule), ready and under the caller's plan cap becomes a new ready
-// row sharing the stored object, charged to the caller after the storage gate.
-// Anything else maps to nothing.
-func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, ids []string) (map[string]string, error) {
+// resolve rule, or from's own), ready and under the caller's plan cap becomes
+// a new ready row sharing the stored object, charged to the caller after the
+// storage gate. Anything else maps to nothing, or refuses a strict write.
+func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, ids []string, from bankAssetSource) (map[string]string, error) {
 	idMap := map[string]string{}
 	if len(ids) == 0 {
 		return idMap, nil
-	}
-	limits, err := s.PayerPlanLimits(ctx, actorID)
-	if err != nil {
-		return nil, err
 	}
 	// Share-locking the sources holds off their deletion, so each copied path
 	// still has a blob reference when the copies add theirs.
@@ -946,14 +1072,19 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 			idMap[asset.ID] = asset.ID
 			continue
 		}
-		if asset.Status != "ready" || asset.SizeBytes > limits.EditorAssetBytes(asset.Purpose) {
-			continue
+		ok := asset.Status == "ready" && asset.SizeBytes <= from.limits.EditorAssetBytes(asset.Purpose)
+		if ok && from.from != "" {
+			ok = asset.BankQuestionID == from.from
+		} else if ok {
+			var err error
+			if ok, err = s.editorAssetReadable(ctx, tx, actorID, asset); err != nil {
+				return nil, err
+			}
 		}
-		readable, err := s.editorAssetReadable(ctx, tx, actorID, asset)
-		if err != nil {
-			return nil, err
-		}
-		if !readable {
+		if !ok {
+			if from.strict {
+				return nil, ErrBankQuestionAssets
+			}
 			continue
 		}
 		copies = append(copies, asset)
@@ -996,7 +1127,7 @@ func (s *Store) bankAssetReadable(ctx context.Context, q rowQueryer, actorID str
 		}
 		return false, err
 	}
-	_, err = s.itemBankRole(ctx, q, actorID, bankID, BankViewer, false)
+	_, err = s.itemBankRole(ctx, q, actorID, bankID, BankViewer, bankNoLock)
 	if errors.Is(err, ErrNotFound) {
 		return false, nil
 	}
@@ -1171,7 +1302,7 @@ type quizCopies struct {
 // them (uploader pays). An image no longer there is one whose payer's account
 // was purged. A copy follows its quiz's topic.
 func (s *Store) readBankCopies(ctx context.Context, actorID, bankID string, questionIDs []string) (quizCopies, error) {
-	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, false); err != nil {
+	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, bankNoLock); err != nil {
 		return quizCopies{}, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT id, question FROM item_bank_questions

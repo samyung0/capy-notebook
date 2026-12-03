@@ -331,6 +331,21 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_event_limit_body(),
         title: m.error_event_limit_title(),
       };
+    case 'item_bank_limit':
+      return {
+        description: m.error_item_bank_limit_body(),
+        title: m.error_item_bank_limit_title(),
+      };
+    case 'item_bank_share_limit':
+      return {
+        description: m.error_item_bank_share_limit_body(),
+        title: m.error_item_bank_share_limit_title(),
+      };
+    case 'bank_question_limit':
+      return {
+        description: m.error_bank_question_limit_body(),
+        title: m.error_bank_question_limit_title(),
+      };
     case 'assignment_limit':
       return {
         description: m.error_assignment_limit_body(),

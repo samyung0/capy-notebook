@@ -1481,11 +1481,14 @@ who pays for copies is in
 [backend-storage-quota.md](backend-storage-quota.md).
 
 - **My bank**: every account has one default bank (`is_default`, made by a
-  trigger on `users`, its name empty and shown as "My bank"). It cannot be
-  renamed or deleted (422) but shares like any other.
+  trigger on `users`, its name empty: its owner sees "My bank", anyone it is
+  shared with "<owner>’s bank", `bankName`). It cannot be renamed or deleted
+  (422) but shares like any other.
 - **Caps**: 50 banks an account owns, 20 workspace shares a bank, 2,000
   questions a bank (`ItemBanksPerUser`, `ItemBankSharesPerBank`,
-  `BankQuestionsPerBank`).
+  `BankQuestionsPerBank`), refused with 409 `item_bank_limit`,
+  `item_bank_share_limit` and `bank_question_limit` (also on copy, move and
+  Add to bank), each with its own toast (`codeCopy`).
 - **Routes** name a bank by its id (`/api/item-banks/{bankId}/…`).
   `GET /api/item-banks` lists every bank the caller reaches with its count,
   role, owner and `updatedAt`: My bank, their own A–Z, then the others A–Z; an
@@ -1538,7 +1541,8 @@ https://claude.ai/artifact/N3S2cW94gVQ21xvLWqEAJS):
   card, as a note's preview, once near the screen (`QuestionPreview` in
   `BankQuestionItems.tsx`), titled by the answer type's icon and its first
   words, then tags · marks (marks alone on phones). The list (no Type column)
-  draws the question whole up to 240px with a fade and Show all, then Marks,
+  draws the question whole up to 240px, once its row comes near the screen,
+  with a fade and Show all, then Marks,
   Tags and Added; phones put the facts under it. Items pick as Files' do
   (`useFileSelection`, `ItemPick`): the selection bar copies picks to a bank
   (`BankTargetMenu`: the caller's banks, then those shared with them to edit,

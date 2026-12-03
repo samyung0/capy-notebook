@@ -1,18 +1,6 @@
-import {
-  memo,
-  type ReactNode,
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { memo, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import type { ItemBankQuestion } from '@/api/types';
-import {
-  ItemCard,
-  ItemGrid,
-  ItemPick,
-  PickOverlay,
-} from '@/components/app/ItemCard';
+import { ItemCard, ItemGrid, PickOverlay } from '@/components/app/ItemCard';
 import type { ListView } from '@/components/app/ListToolbar';
 import {
   ariaSort,
@@ -23,6 +11,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { Menu } from '@/components/ui/Menu';
 import { answerKind, kindIcons } from '@/features/questions/editorFields';
 import { QuestionView } from '@/features/questions/QuestionView';
 import { questionMarks } from '@/features/questions/types';
@@ -76,22 +65,54 @@ const QuestionPreview = memo(function QuestionPreview({
   );
 });
 
+/** A question's ⋮ for the bank's editors: Edit, Delete. */
+function ItemMenu({
+  item,
+  onDelete,
+  onOpen,
+}: {
+  item: ItemBankQuestion;
+  onDelete: (item: ItemBankQuestion) => void;
+  onOpen: (item: ItemBankQuestion) => void;
+}) {
+  return (
+    <Menu
+      items={[
+        { icon: 'pencil', label: m.action_edit(), onClick: () => onOpen(item) },
+        {
+          danger: true,
+          icon: 'trash',
+          label: m.action_delete(),
+          onClick: () => onDelete(item),
+        },
+      ]}
+    />
+  );
+}
+
+/** What a grid card and a list row take. Every prop stays the same object
+ * across a pick, so a pick re-renders only the items it changes. */
+interface ItemProps {
+  item: ItemBankQuestion;
+  /** The bank's editors' Delete; without it the item has no ⋮. */
+  onDelete?: (item: ItemBankQuestion) => void;
+  onOpen: (item: ItemBankQuestion) => void;
+  selected: boolean;
+}
+
 /** A bank question in the grid: its picture, its answer type and first
  * words, then its tags and marks (marks alone on phones). */
 export const BankQuestionCard = memo(function BankQuestionCard({
-  actions,
   item,
+  onDelete,
   onOpen,
   selected,
-}: {
-  actions?: ReactNode;
-  item: ItemBankQuestion;
-  onOpen: (item: ItemBankQuestion) => void;
-  selected: boolean;
-}) {
+}: ItemProps) {
   return (
     <ItemCard
-      actions={actions}
+      actions={
+        onDelete && <ItemMenu item={item} onDelete={onDelete} onOpen={onOpen} />
+      }
       icon={<TypeIcon question={item.question} />}
       meta={markCount(questionMarks(item.question))}
       onOpen={() => onOpen(item)}
@@ -105,23 +126,15 @@ export const BankQuestionCard = memo(function BankQuestionCard({
   );
 });
 
-/** The list's columns from md: question, marks, tags, added, actions. */
-const COLUMNS =
-  'md:grid-cols-[minmax(0,1fr)_80px_minmax(140px,220px)_96px_40px]';
-
-/** The list's header, in ItemList's style; Added sorts it. */
+/** The list's header, in ItemList's style; Added sorts it. Its columns from
+ * md, as every row's: question, marks, tags, added, actions. */
 export function BankQuestionHeader({
   sorting,
 }: {
   sorting: ColumnSort<'added'>;
 }) {
   return (
-    <div
-      className={cn(
-        't-meta hidden border-divider border-b py-1.5 font-semibold text-fg-muted md:grid md:items-center md:gap-3',
-        COLUMNS
-      )}
-    >
+    <div className="t-meta hidden border-divider border-b py-1.5 font-semibold text-fg-muted md:grid md:grid-cols-[minmax(0,1fr)_80px_minmax(140px,220px)_96px_40px] md:items-center md:gap-3">
       <div>{m.editor_export_question()}</div>
       <div>{m.question_ui_part_marks()}</div>
       <div>{m.common_tags()}</div>
@@ -141,42 +154,40 @@ export function BankQuestionHeader({
  * A bank question in the list (Epo 2026-12-03, board List): the question
  * drawn whole up to 240px, a fade and Show all past that; then its marks,
  * tags and when it was added. Phones put the facts under it. It picks and
- * opens as a Files row does.
+ * opens as a Files row does. The question draws once the row comes near the
+ * screen, so Select all over a whole bank draws only what is seen.
  */
 export const BankQuestionRow = memo(function BankQuestionRow({
-  actions,
   item,
+  onDelete,
   onOpen,
   selected,
-}: {
-  actions?: ReactNode;
-  item: ItemBankQuestion;
-  onOpen: (item: ItemBankQuestion) => void;
-  selected: boolean;
-}) {
-  const pick = useContext(ItemPick);
+}: ItemProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const near = useNear(ref, '600px');
+  const [seen, setSeen] = useState(false);
+  if (near && !seen) setSeen(true);
   const marks = questionMarks(item.question);
   const tags = item.tags.join(', ');
   return (
     <div
       className={cn(
-        'relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-divider border-b py-3 text-sm hover:bg-surface-hover-bg md:gap-3',
-        COLUMNS,
+        'relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-divider border-b py-3 text-sm hover:bg-surface-hover-bg md:grid-cols-[minmax(0,1fr)_80px_minmax(140px,220px)_96px_40px] md:gap-3',
         selected &&
           'bg-tint-accent-1/60 frosted:bg-solid-accent-1/25 frosted:hover:bg-solid-accent-1/25 hover:bg-tint-accent-1/60'
       )}
       data-item
+      ref={ref}
     >
-      {pick && (
-        <PickOverlay
-          label={m.files_select_item({ name: questionSummary(item.question) })}
-          onOpen={() => onOpen(item)}
-          pickKey={item.id}
-          selected={selected}
-        />
-      )}
+      <PickOverlay
+        label={m.files_select_item({ name: questionSummary(item.question) })}
+        onOpen={() => onOpen(item)}
+        pickKey={item.id}
+        selected={selected}
+      />
       <div className="flex min-w-0 flex-col gap-1.5 md:contents">
-        <CappedQuestion item={item} />
+        {/* Until then a question-sized space, so the scrollbar holds. */}
+        {seen ? <CappedQuestion item={item} /> : <div className="h-40" />}
         <p className="t-meta text-fg-muted md:hidden">
           {[markCount(marks), tags, dayMonth(item.createdAt)]
             .filter(Boolean)
@@ -194,7 +205,11 @@ export const BankQuestionRow = memo(function BankQuestionRow({
           {dayMonth(item.createdAt)}
         </p>
       </div>
-      <div className="relative z-10 -my-1 flex justify-self-end">{actions}</div>
+      <div className="relative z-10 -my-1 flex justify-self-end">
+        {onDelete && (
+          <ItemMenu item={item} onDelete={onDelete} onOpen={onOpen} />
+        )}
+      </div>
     </div>
   );
 });
@@ -246,18 +261,19 @@ function CappedQuestion({ item }: { item: ItemBankQuestion }) {
 
 /** A bank's questions in its grid or list. */
 export function BankQuestionItems({
-  actionsFor,
   header,
   isSelected,
   items,
+  onDelete,
   onOpen,
   view,
 }: {
-  actionsFor?: (item: ItemBankQuestion) => ReactNode;
   /** The list's header row. */
   header: ReactNode;
   isSelected: (item: ItemBankQuestion) => boolean;
   items: ItemBankQuestion[];
+  /** Stable, as `onOpen`: see ItemProps. */
+  onDelete?: (item: ItemBankQuestion) => void;
   onOpen: (item: ItemBankQuestion) => void;
   view: ListView;
 }) {
@@ -267,9 +283,9 @@ export function BankQuestionItems({
         {header}
         {items.map((item) => (
           <BankQuestionRow
-            actions={actionsFor?.(item)}
             item={item}
             key={item.id}
+            onDelete={onDelete}
             onOpen={onOpen}
             selected={isSelected(item)}
           />
@@ -280,9 +296,9 @@ export function BankQuestionItems({
     <ItemGrid>
       {items.map((item) => (
         <BankQuestionCard
-          actions={actionsFor?.(item)}
           item={item}
           key={item.id}
+          onDelete={onDelete}
           onOpen={onOpen}
           selected={isSelected(item)}
         />

@@ -1,9 +1,16 @@
 import type { ItemBank } from '@/api/types';
 import { m } from '@/i18n';
 
-/** A bank's name; the default bank's is My bank. */
-export const bankName = (bank: Pick<ItemBank, 'isDefault' | 'name'>) =>
-  bank.isDefault ? m.bank_my_bank() : bank.name;
+/** A bank's name. A default bank has none: the caller's own reads My bank,
+ * anyone else's "{owner}’s bank". */
+export const bankName = (
+  bank: Pick<ItemBank, 'isDefault' | 'name' | 'owner' | 'role'>
+) =>
+  bank.isDefault
+    ? bank.role === 'owner'
+      ? m.bank_my_bank()
+      : m.bank_default_of({ name: bank.owner.name })
+    : bank.name;
 
 /** "1 question" or "{n} questions". */
 export const questionCount = (count: number) =>

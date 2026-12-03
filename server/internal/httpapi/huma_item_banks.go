@@ -284,7 +284,12 @@ func (a *api) updateItemBank(ctx context.Context, in *updateItemBankInput) (*ite
 		patch.Description = &description
 	}
 	patch.Privacy = in.Body.Privacy
-	if err := a.requireAccountEdit(ctx); err != nil {
+	// Making it private only narrows it, which a frozen account keeps.
+	gate := a.requireAccountMutate
+	if patch.Adds() {
+		gate = a.requireAccountEdit
+	}
+	if err := gate(ctx); err != nil {
 		return nil, err
 	}
 	bank, err := a.s.UpdateItemBank(ctx, userID(ctx), in.BankID, patch)
@@ -497,7 +502,7 @@ func bankError(err error) error {
 	case errors.Is(err, store.ErrTooManyItemBankShares):
 		return conflictError("item_bank_share_limit", err.Error())
 	case errors.Is(err, store.ErrBankQuestionAssets), errors.Is(err, store.ErrDefaultItemBank),
-		errors.Is(err, store.ErrSameItemBank):
+		errors.Is(err, store.ErrSameItemBank), errors.Is(err, store.ErrBankCopyTooLarge):
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
 	return assignmentError(err)
