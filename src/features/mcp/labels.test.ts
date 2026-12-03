@@ -113,6 +113,7 @@ const OPERATIONS = [
   'set_marks',
   'set_grade',
   'send_feedback',
+  'delete_assignment',
 ];
 // A write whose outcome is unknown: the tool's name as its operation (upload
 // for an upload link's upload), aimed at an item or at none (a create, or a
@@ -135,6 +136,7 @@ const UNKNOWN: [string, MCPWorkspaceCall['itemKind'][]][] = [
   ['save_assignment', ['assignment', null]],
   ['set_assignment_state', ['assignment']],
   ['set_marks', ['assignment', null]],
+  ['delete_assignment', ['assignment']],
 ];
 
 it('gives every tool that records activity a phrase of its own', () => {

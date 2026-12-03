@@ -102,6 +102,7 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"get_assignment":       bind(t, t.getAssignment),
 		"save_assignment":      bind(t, t.saveAssignment),
 		"set_assignment_state": bind(t, t.setAssignmentState),
+		"delete_assignment":    bind(t, t.deleteAssignment),
 		"set_marks":            bind(t, t.setMarks),
 		"get_study":            bind(t, t.getStudy),
 		"list_attempts":        bind(t, t.listAttempts),

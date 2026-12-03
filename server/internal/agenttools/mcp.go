@@ -196,7 +196,7 @@ func mcpSearch() *MCPTool {
 		"matching one focused query, by meaning and exact words, in every workspace they belong to " +
 		"and outside workspaces. To find items by name, kind or place, use list_files; to read on " +
 		"from a passage, fetch its item (a file's cursor starts at that passage). Each result is a passage with its item's id, title and link, its workspace and " +
-		"topic, its pages, and its author: who uploaded the file or wrote the note, with by_you " +
+		"topic, its pages as [first, last], and its author: who uploaded the file or wrote the note, with by_you " +
 		"saying whether that is the user. Results come best first. score (0 to 1) is the reranker's " +
 		"judgement of how relevant the passage is to the query; a low score on every result means " +
 		"nothing matched well. A result without one was ranked by matching alone (the reranker was " +

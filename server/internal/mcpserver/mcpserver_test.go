@@ -123,6 +123,12 @@ type fakeStore struct {
 	clients map[string]savedClient
 	// feedback are send_feedback's stored messages.
 	feedback []string
+	// holding are the assignments listing a trashed item, gradedQuizOf a
+	// graded quiz's own quiz's graded quiz by material id, and operation the
+	// receipt a write reads back.
+	holding      []store.MCPAssignmentRef
+	gradedQuizOf map[string]string
+	operation    *store.AgentOperation
 }
 
 type savedClient struct{ name, logo, app *string }
@@ -253,7 +259,18 @@ func (f *fakeStore) MCPItemPlace(context.Context, store.MCPItem) (store.MCPPlace
 	return store.MCPPlace{WorkspaceID: "ws_1"}, nil
 }
 
+func (f *fakeStore) MCPAssignmentsHolding(context.Context, store.MCPItem) ([]store.MCPAssignmentRef, error) {
+	return f.holding, nil
+}
+
+func (f *fakeStore) MCPGradedQuizOf(_ context.Context, _, materialID string) (string, error) {
+	return f.gradedQuizOf[materialID], nil
+}
+
 func (f *fakeStore) GetAgentOperation(context.Context, string) (*store.AgentOperation, error) {
+	if f.operation != nil {
+		return f.operation, nil
+	}
 	return nil, store.ErrNotFound
 }
 
@@ -840,6 +857,7 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"get_assignment":       reflect.TypeFor[getAssignmentIn](),
 		"save_assignment":      reflect.TypeFor[saveAssignmentIn](),
 		"set_assignment_state": reflect.TypeFor[setAssignmentStateIn](),
+		"delete_assignment":    reflect.TypeFor[deleteAssignmentIn](),
 		"set_marks":            reflect.TypeFor[setMarksIn](),
 		"get_study":            reflect.TypeFor[getStudyIn](),
 		"list_attempts":        reflect.TypeFor[listAttemptsIn](),

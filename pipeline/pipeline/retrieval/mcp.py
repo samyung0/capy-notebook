@@ -963,9 +963,17 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
     """Create a quiz, or add and replace questions of one (§5 row 12), in
     the stored format: a question naming one of the quiz's ids replaces it,
     the rest are added with ids from the call id, in order after
-    after_question_id or at the end."""
+    after_question_id or at the end. An added question's parts get fresh ids
+    too: answers are keyed by part id, so part ids are unique across a quiz
+    (Epo 2026-12-03, "Tool renames them")."""
     sent = [dict(q) for q in args["questions"]]
     new_id = _new_ids(c, "q_")
+    new_part = _new_ids(c, "p_")
+
+    def added(question: dict[str, Any]) -> dict[str, Any]:
+        parts = [{**p, "id": new_part()} for p in question.get("parts") or []]
+        return {**question, "id": new_id(), "parts": parts}
+
     quiz_id = args.get("quiz_id")
     if not quiz_id:
         if "after_question_id" in args:
@@ -973,7 +981,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         place = _destination(args, "a quiz")
         title = _title(args, "a quiz")
         await _quiz_assets(None, sent)
-        written = [{**q, "id": new_id()} for q in sent]
+        written = [added(q) for q in sent]
         c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
         body = await _write(
             "/api/internal/materials",
@@ -987,7 +995,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
             },
         )
         out = _made(c, body, "quiz", place.get("workspaceId", ""))
-        out["questions"] = [{"id": q["id"], "replaced": False} for q in written]
+        out["questions"] = [_shown(q, replaced=False) for q in written]
         c.wrote = _wrote("create_material", out["workspace_id"], out["id"])
         return out
     _existing(args, "quiz_id", "a quiz")
@@ -1010,18 +1018,14 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
             commands.append(
                 {"type": "replace_question", "question_id": qid, "question": question}
             )
-            shown.append({"id": qid, "replaced": True})
+            shown.append(_shown(question, replaced=True))
             continue
-        fresh = new_id()
+        fresh = added(question)
         commands.append(
-            {
-                "type": "add_question",
-                "question": {**question, "id": fresh},
-                "after_question_id": anchor,
-            }
+            {"type": "add_question", "question": fresh, "after_question_id": anchor}
         )
-        anchor = fresh
-        shown.append({"id": fresh, "replaced": False})
+        anchor = fresh["id"]
+        shown.append(_shown(fresh, replaced=False))
     await _quiz_assets(quiz_id, sent)
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", quiz_id)
     body = await _write(
@@ -1044,6 +1048,13 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         "created": False,
         "questions": shown,
     }
+
+
+def _shown(question: dict[str, Any], *, replaced: bool) -> dict[str, Any]:
+    """A saved question as the result names it: its id, its parts' ids in
+    order, and whether it replaced one."""
+    parts = [str(p.get("id")) for p in question.get("parts") or []]
+    return {"id": question["id"], "parts": parts, "replaced": replaced}
 
 
 async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
