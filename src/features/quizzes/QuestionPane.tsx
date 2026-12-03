@@ -15,6 +15,7 @@ import { Separator } from '@/components/ui/Separator';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { AddToBankItem } from '@/features/itemBanks/AddToBankItem';
 import type { UploadQuestionAsset } from '@/features/questions/BlockEditor';
+import { ChoiceMarker } from '@/features/questions/ChoiceMarker';
 import { GapChip, MenuItem } from '@/features/questions/editorFields';
 import { issueMessages, questionIssues } from '@/features/questions/issues';
 import { MatchingGrid } from '@/features/questions/MatchingGrid';
@@ -22,7 +23,7 @@ import {
   QuestionCard,
   QuestionCardView,
 } from '@/features/questions/QuestionCard';
-import { ChoiceMarker, CorrectTag } from '@/features/questions/QuestionView';
+import { CorrectTag } from '@/features/questions/QuestionView';
 import type { FigureRoom } from '@/features/questions/questionEdits';
 import { TextView } from '@/features/questions/TextView';
 import { TopicField, withTopics } from '@/features/questions/TopicField';

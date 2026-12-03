@@ -1,12 +1,17 @@
-import { ClerkProvider, Show, useAuth } from '@clerk/react';
+import { useAuth } from '@clerk/react';
+// The provider that takes clerk-js's version; the same component as the
+// public ClerkProvider, whose type omits it.
+import { InternalClerkProvider as ClerkProvider } from '@clerk/react/internal';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { setAuthTokenGetter, USE_MSW } from '@/api/auth';
+import { lastAccount } from '@/api/bootCache';
 import { api } from '@/api/client';
 import { queryClient } from '@/api/queryClient';
 import { startQueryPersistence } from '@/api/queryPersistence';
 import type { User } from '@/api/types';
 import { signInHref } from '@/features/auth/clerk';
+import { CLERK_JS_VERSION } from '@/features/auth/clerkVersion';
 import { forgetMadeMaterials } from '@/features/canvas/useCanvasMaterials';
 import { forgetAssetLinks } from '@/features/materials/resolvedAssetLinks';
 import { claimAccountData } from '@/lib/accountData';
@@ -26,7 +31,17 @@ type AuthProviderProps = {
 function AuthTokenBridge({ children, pending }: AuthProviderProps) {
   const { getToken, isLoaded, isSignedIn, userId } = useAuth();
   const identity = isLoaded ? (userId ?? null) : undefined;
-  const [readyIdentity, setReadyIdentity] = useState<string | null | undefined>(
+  // The account that wrote the stored cache, read at boot (bootCache.ts):
+  // a signed-in page draws from it while Clerk confirms the session, which
+  // then keeps it or clears it (2026-10-18).
+  const [last, setLast] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    void lastAccount.then(setLast);
+  }, []);
+  // Whose data the tab holds: Clerk's answer, or until then the last account.
+  const account = identity === undefined ? last || undefined : identity;
+  const confirmed = identity !== undefined;
+  const [readyAccount, setReadyAccount] = useState<string | null | undefined>(
     undefined
   );
   const previousIdentity = useRef<string | null | undefined>(undefined);
@@ -43,11 +58,18 @@ function AuthTokenBridge({ children, pending }: AuthProviderProps) {
   // loaders run; signing out deletes it, as it deletes the source bytes and
   // agent Undo payloads kept on the device and the record of sent opens
   // (another account signing in does too, r1 M1) and drops an Office open
-  // started for the previous account.
+  // started for the previous account. Nothing moves before the boot's read
+  // of the store, which may fill the client.
   useEffect(() => {
-    if (identity === undefined) return;
-    if (previousIdentity.current !== identity) {
-      queryClient.clear();
+    if (account === undefined || last === undefined) return;
+    if (previousIdentity.current !== account) {
+      // The boot filled the client for the last account; for any other
+      // account what it holds is someone else's.
+      const bootFilled =
+        previousIdentity.current === undefined &&
+        account !== null &&
+        account === last;
+      if (!bootFilled) queryClient.clear();
       forgetMadeMaterials();
       forgetAssetLinks();
       // An Office open can only be pending after a page started one, so
@@ -57,24 +79,27 @@ function AuthTokenBridge({ children, pending }: AuthProviderProps) {
         import('@/features/files/sourceOpen')
           .then(({ dropSourceOpens }) => dropSourceOpens())
           .catch(() => undefined);
-      claimSentOpens(identity);
-      previousIdentity.current = identity;
+      claimSentOpens(account);
+      previousIdentity.current = account;
     }
     let cancelled = false;
     let stop: (() => void) | undefined;
     void Promise.all([
-      startQueryPersistence(queryClient, identity),
-      claimAccountData(identity),
+      // The store is written only for an account Clerk confirmed.
+      confirmed
+        ? startQueryPersistence(queryClient, account, account === last)
+        : undefined,
+      claimAccountData(account),
     ]).then(([stopPersistence]) => {
-      if (cancelled) return stopPersistence();
+      if (cancelled) return stopPersistence?.();
       stop = stopPersistence;
-      setReadyIdentity(identity);
+      setReadyAccount(account);
     });
     return () => {
       cancelled = true;
       stop?.();
     };
-  }, [identity]);
+  }, [account, confirmed, last]);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -84,11 +109,12 @@ function AuthTokenBridge({ children, pending }: AuthProviderProps) {
     };
   }, [getToken, isLoaded, isSignedIn]);
 
-  // Route loaders must not run until the matching token getter is installed;
-  // the auth forms drawn early have none. Early is the first wait only: a
-  // later sign-out waits like any change of account.
-  if (!isLoaded || readyIdentity !== identity) {
-    if (early && !identity && readyIdentity === undefined)
+  // Pages draw once the account they read for is claimed; before Clerk
+  // answers, their requests wait for its token (src/api/auth.ts). The auth
+  // forms drawn early have none. Early is the first wait only: a later
+  // sign-out waits like any change of account.
+  if (account === undefined || readyAccount !== account) {
+    if (early && !identity && readyAccount === undefined)
       return <>{children}</>;
     if (pending !== undefined) return <>{pending}</>;
     return <BootLoader />;
@@ -131,6 +157,9 @@ export function AppAuthProvider({ children, pending }: AuthProviderProps) {
   }
   return (
     <ClerkProvider
+      // The exact build index.html starts for a visitor with a session, so
+      // no visit pays the major tag's redirect (2026-12-03).
+      __internal_clerkJSVersion={CLERK_JS_VERSION}
       afterSignOutUrl="/sign-in"
       // Capy draws its own auth forms: Clerk's prebuilt UI never loads
       // (2026-10-18, Q905).
@@ -158,12 +187,13 @@ function RedirectToSignIn() {
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   if (USE_MSW || !PUBLISHABLE_KEY) return <>{children}</>;
-  return (
-    <>
-      <Show when="signed-in">{children}</Show>
-      <Show when="signed-out">
-        <RedirectToSignIn />
-      </Show>
-    </>
-  );
+  return <ClerkAuthGate>{children}</ClerkAuthGate>;
+}
+
+/** Before Clerk answers, only a page drawn from the last account's stored
+ * cache reaches here (AuthTokenBridge). */
+function ClerkAuthGate({ children }: { children: React.ReactNode }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded || isSignedIn) return <>{children}</>;
+  return <RedirectToSignIn />;
 }

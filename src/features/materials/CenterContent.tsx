@@ -52,9 +52,7 @@ import { PageButton } from '@/components/ui/Button';
 import { FloatingBarContext } from '@/components/ui/floatingBarContext';
 import { Icon } from '@/components/ui/Icon';
 import type { MenuItem } from '@/components/ui/Menu';
-import { Menu } from '@/components/ui/Menu';
 import { ProgressBar } from '@/components/ui/ProgressBar';
-import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import {
   isAccessRefused,
   isRefusedRead,
@@ -120,26 +118,20 @@ import {
   QuizReadSplit,
 } from '@/features/quizzes/QuizEditor';
 import { QuizPreviewButton } from '@/features/study/assignments/PreviewButton';
-import {
-  OfflineStatus,
-  WorkspaceStatusButton,
-} from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
-import { iconUrl } from '@/lib/icon-catalog';
 import { useOnlineStatus } from '@/lib/online';
 import { dropDeviceCopies } from '@/lib/sourceCache';
 import { useFullscreenSearch } from '@/lib/useFullscreenSearch';
-import { useMediaQuery } from '@/lib/useMediaQuery';
 import {
   createEditorStatusStore,
   EditorStatusStoreContext,
   Header,
   type OneColumnChrome,
-  OneColumnTitle,
 } from './CenterContentHeader';
 import type { MaterialDocument } from './document';
+import { EmptyCenter } from './EmptyCenter';
 import { HeavyMaterialGate } from './HeavyMaterialGate';
 import { type HeavyMaterialChoice, heavyMaterial } from './heavyDocument';
 import { SourcesLine } from './MaterialAttributionFooter';
@@ -1238,100 +1230,6 @@ function PracticeButton({
 /** No file open: the header row keeps the workspace picker, then the offline
  * and workspace status icons. No strip renders, since strips belong to a file.
  * `leading` null leaves the row's start empty (the rail carries Home). */
-function EmptyCenter({
-  leading,
-  oneColumn,
-  page,
-  workspaceId,
-}: {
-  leading?: ReactNode;
-  oneColumn?: OneColumnChrome;
-  page?: ReactNode;
-  workspaceId: string;
-}) {
-  const sm = useMediaQuery('(min-width: 640px)');
-  const menuItems = oneColumn
-    ? [...oneColumn.addItems, ...oneColumn.settingsItems]
-    : [];
-  return (
-    <>
-      <div
-        className={cn(
-          // A tall page under it must not squeeze it (the Files view did).
-          'flex h-12 shrink-0 items-center gap-1 border-divider border-b sm:h-15',
-          // Workspace buttons at the edges sit as far in as a file header's.
-          leading ? 'px-3' : 'px-2 sm:px-4',
-          // As in a file header: the title pill's padding spaces it.
-          !(leading && oneColumn) && 'sm:gap-2'
-        )}
-        data-center-header=""
-        data-slot="center-header"
-      >
-        {leading === undefined ? (
-          <>
-            <Icon className="size-5.5" name="files" />
-            <h2 className="t-subtitle translate-y-px truncate">--</h2>
-          </>
-        ) : (
-          leading
-        )}
-        {oneColumn && (
-          // Pulled in to a 10px ink gap after the back arrow, as in a file's.
-          <h2
-            className={cn('t-body min-w-0 font-semibold', leading && '-ml-2')}
-          >
-            <OneColumnTitle>
-              {/* Sized as an open file's icon in the same spot. */}
-              <img
-                alt=""
-                className="size-4.5 shrink-0 rounded-[4px] md:size-5"
-                src={iconUrl(oneColumn.workspaceIconId)}
-              />
-              <span className="min-w-0 truncate">
-                {oneColumn.workspaceName}
-              </span>
-            </OneColumnTitle>
-          </h2>
-        )}
-        {!(oneColumn && !sm) && (
-          <>
-            <OfflineStatus />
-            <WorkspaceStatusButton />
-          </>
-        )}
-        {menuItems.length > 0 && (
-          <div className="ml-auto flex items-center">
-            <Menu
-              items={menuItems}
-              trigger={
-                <ToolbarButton label={m.a11y_open_menu()}>
-                  <Icon name="moreVertical" />
-                </ToolbarButton>
-              }
-            />
-          </div>
-        )}
-      </div>
-      {page && workspaceId ? (
-        page
-      ) : (
-        <div className="grid flex-1 place-items-center p-4 sm:p-6">
-          <PickAFile />
-        </div>
-      )}
-    </>
-  );
-}
-
-function PickAFile() {
-  return (
-    <div className="flex flex-col items-center gap-3">
-      <Icon className="non-scaling-svg size-8" name="files" />
-      <p>{m.material_select()}</p>
-    </div>
-  );
-}
-
 /** An open file's body: its viewer, or what its read says instead. */
 export function FileBody({
   fileId,

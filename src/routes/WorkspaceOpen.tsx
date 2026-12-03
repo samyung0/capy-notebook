@@ -44,13 +44,13 @@ import { LoadingLarge } from '@/components/app/LoadingLarge';
 import { Panel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { WorkspaceError } from '@/components/app/WorkspaceError';
+import { PaneLoading } from '@/components/ui/feedback';
 import {
   FloatingBarContext,
   OfficeInsetContext,
 } from '@/components/ui/floatingBarContext';
 import { Icon } from '@/components/ui/Icon';
 import type { MenuItem } from '@/components/ui/Menu';
-import { NameFormDialog } from '@/components/ui/NameFormDialog';
 import {
   ResizableHandle,
   ResizablePanel,
@@ -69,8 +69,9 @@ import type {
   MakeQuizSteps,
 } from '@/features/makeQuiz/MakeQuizDialog';
 import { addQuizRun, useQuizDialogKey } from '@/features/makeQuiz/quizRuns';
-import { CenterContent } from '@/features/materials/CenterContent';
 import type { OneColumnChrome } from '@/features/materials/CenterContentHeader';
+import { EmptyCenter } from '@/features/materials/EmptyCenter';
+import { loadCenterContent } from '@/features/materials/loadCenterContent';
 import {
   type NoteCitationTarget,
   type OpenItem,
@@ -86,23 +87,17 @@ import {
   studyTabPage,
 } from '@/features/study/studyRoutes';
 import { VoiceFooterButton } from '@/features/voice/VoiceCard';
-import {
-  AddSourceDialog,
-  type AddSourceMode,
-} from '@/features/workspace/AddSourceDialog';
+import type { AddSourceMode } from '@/features/workspace/AddSourceDialog';
 import {
   canManageWorkspaceSettings,
   hasWorkspaceSettings,
   isWorkspaceReadOnly,
 } from '@/features/workspace/access';
-import { ChatPanel, type ChatRequest } from '@/features/workspace/ChatPanel';
-import { CloneWorkspaceDialog } from '@/features/workspace/CloneWorkspaceDialog';
-import { ArchivedChatsDialog } from '@/features/workspace/chat/ArchivedChatsDialog';
+import type { ChatRequest } from '@/features/workspace/ChatPanel';
 import { preloadProseWhenIdle } from '@/features/workspace/chat/blocks/text';
 import { ConversationList } from '@/features/workspace/chat/ConversationList';
 import { resumedConnect } from '@/features/workspace/connectResume';
 import { FilesHome } from '@/features/workspace/FilesHome';
-import { FilesPanel } from '@/features/workspace/FilesPanel';
 import type { TabAction } from '@/features/workspace/PanelTabRow';
 import type { SettingsView } from '@/features/workspace/settingsTabs';
 import { WorkspaceDashboard } from '@/features/workspace/WorkspaceDashboard';
@@ -115,14 +110,55 @@ import {
   type WorkspaceSection,
   workspaceSections,
 } from '@/features/workspace/WorkspaceRail';
-import { WorkspaceSettingsDialog } from '@/features/workspace/WorkspaceSettingsDialog';
 import { prefetchDashboard } from '@/features/workspace/workspacePreload';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { PREF_KEYS, readPref, removePref, writePref } from '@/lib/localPrefs';
 import { waitsForConnection } from '@/lib/online';
 import { useMediaQuery } from '@/lib/useMediaQuery';
+import { useOpenedOnce } from '@/lib/useOpenedOnce';
 
+// What a workspace loads when it opens rather than with its first page
+// (2026-12-03): the open file's pane, the chat, the Files tree and the
+// dialogs.
+const CenterContent = lazy(() =>
+  loadCenterContent().then((mod) => ({ default: mod.CenterContent }))
+);
+const ChatPanel = lazy(() =>
+  import('@/features/workspace/ChatPanel').then((mod) => ({
+    default: mod.ChatPanel,
+  }))
+);
+const FilesPanel = lazy(() =>
+  import('@/features/workspace/FilesPanel').then((mod) => ({
+    default: mod.FilesPanel,
+  }))
+);
+const AddSourceDialog = lazy(() =>
+  import('@/features/workspace/AddSourceDialog').then((mod) => ({
+    default: mod.AddSourceDialog,
+  }))
+);
+const ArchivedChatsDialog = lazy(() =>
+  import('@/features/workspace/chat/ArchivedChatsDialog').then((mod) => ({
+    default: mod.ArchivedChatsDialog,
+  }))
+);
+const CloneWorkspaceDialog = lazy(() =>
+  import('@/features/workspace/CloneWorkspaceDialog').then((mod) => ({
+    default: mod.CloneWorkspaceDialog,
+  }))
+);
+const NameFormDialog = lazy(() =>
+  import('@/components/ui/NameFormDialog').then((mod) => ({
+    default: mod.NameFormDialog,
+  }))
+);
+const WorkspaceSettingsDialog = lazy(() =>
+  import('@/features/workspace/WorkspaceSettingsDialog').then((mod) => ({
+    default: mod.WorkspaceSettingsDialog,
+  }))
+);
 // The board's code, which the rail's Canvas starts on hover.
 const loadCanvas = () => import('@/routes/WorkspaceCanvas');
 const WorkspaceCanvas = lazy(loadCanvas);
@@ -443,6 +479,15 @@ function WorkspaceOpen() {
   // The chat list drives the chat, which reports back the thread it shows.
   const [chatRequest, setChatRequest] = useState<ChatRequest>();
   const [activeChat, setActiveChat] = useState<string | null>(null);
+  // Loaded the first time they are wanted, then kept mounted (2026-12-03):
+  // the chat once a page shows it or a thread is asked for, the dialogs once
+  // opened.
+  const chatMounted = useOpenedOnce(
+    page === 'files' || page === 'agent' || chatRequest !== undefined
+  );
+  const archivedMounted = useOpenedOnce(archivedOpen);
+  const settingsMounted = useOpenedOnce(!!search.settings);
+  const cloneMounted = useOpenedOnce(cloneOpen);
   /** The chat opens that thread, or with a null id a new chat. */
   function requestChat(id: string | null, prompt?: string) {
     setChatRequest((previous) => ({
@@ -909,26 +954,28 @@ function WorkspaceOpen() {
   // Files' tree with its add menu: the Files page's side panel from lg, the
   // page itself below.
   const filesTree = (
-    <FilesPanel
-      onAddSource={readOnly ? undefined : setAddSource}
-      onAddTopic={readOnly ? undefined : () => setTopicForm({ mode: 'add' })}
-      onNavigate={() => setCitationTarget(null)}
-      onOpenItem={setOpenItem}
-      onRenameTopic={(ch) =>
-        setTopicForm({ id: ch.id, mode: 'rename', name: ch.name })
-      }
-      openItem={openItem}
-      readOnly={readOnly}
-      renderTabRow={(actions) => (
-        <SectionTitle
-          actions={tabButtons(actions)}
-          title={m.workspace_tab_files()}
-        />
-      )}
-      searchable
-      uploadTopic={addSource ? openTopicId : undefined}
-      workspaceId={workspaceId}
-    />
+    <Suspense fallback={<PaneLoading message={m.common_loading()} />}>
+      <FilesPanel
+        onAddSource={readOnly ? undefined : setAddSource}
+        onAddTopic={readOnly ? undefined : () => setTopicForm({ mode: 'add' })}
+        onNavigate={() => setCitationTarget(null)}
+        onOpenItem={setOpenItem}
+        onRenameTopic={(ch) =>
+          setTopicForm({ id: ch.id, mode: 'rename', name: ch.name })
+        }
+        openItem={openItem}
+        readOnly={readOnly}
+        renderTabRow={(actions) => (
+          <SectionTitle
+            actions={tabButtons(actions)}
+            title={m.workspace_tab_files()}
+          />
+        )}
+        searchable
+        uploadTopic={addSource ? openTopicId : undefined}
+        workspaceId={workspaceId}
+      />
+    </Suspense>
   );
   // The chats: the Chat page's side panel from lg, a phone's Chat page.
   const chatList = (
@@ -1070,6 +1117,24 @@ function WorkspaceOpen() {
     page === 'dashboard' ||
     openMaterialKind === 'quiz' ||
     openMaterialKind === 'flashcards';
+  // From 768px the rail carries Home and Files. A phone's file leads back to
+  // the tree; its list pages leave the workspace.
+  const centerLeading = railShown ? null : openItem ? (
+    // The arrow alone (Epo 2026-11-16), named for screen readers.
+    <ToolbarButton
+      label={m.workspace_tab_files()}
+      onClick={() => void navigate({ ...home, search: { view: 'files' } })}
+    >
+      <Icon name="navigationBack" />
+    </ToolbarButton>
+  ) : (
+    <ToolbarButton
+      label={m.workspace_back_to()}
+      onClick={() => navigate({ to: '/' })}
+    >
+      <Icon name="navigationBack" />
+    </ToolbarButton>
+  );
   const viewer = (
     <Panel className="w-full" frost="center" sectionClassName="h-full gap-0">
       {!headsItself && <h1 className="sr-only">{ws.name}</h1>}
@@ -1108,47 +1173,37 @@ function WorkspaceOpen() {
           // holds Add file and Add topic; the rail has the rest (Epo
           // 2026-11-17). Phones keep theirs for its ⋮ and Back.
           pageContent
+        ) : openItem ? (
+          <Suspense
+            fallback={<PaneLoading message={m.files_loading_preview()} />}
+          >
+            <CenterContent
+              color="purple"
+              item={openItem}
+              leading={centerLeading}
+              onDeleted={() => setOpenItem(null)}
+              oneColumn={oneColumn}
+              onModeChange={(mode) => {
+                void navigate({
+                  // The viewer has already completed its save/export checks.
+                  ignoreBlocker: true,
+                  replace: true,
+                  search: (previous) => ({ ...previous, mode }),
+                  to: '.',
+                });
+              }}
+              page={pageContent || undefined}
+              readOnly={readOnly}
+              requestedMode={search.mode ?? null}
+              topics={topics ?? []}
+              workspaceId={workspaceId}
+            />
+          </Suspense>
         ) : (
-          <CenterContent
-            color="purple"
-            item={openItem}
-            // From 768px the rail carries Home and Files. A phone's file leads
-            // back to the tree; its list pages leave the workspace.
-            leading={
-              railShown ? null : openItem ? (
-                // The arrow alone (Epo 2026-11-16), named for screen readers.
-                <ToolbarButton
-                  label={m.workspace_tab_files()}
-                  onClick={() =>
-                    void navigate({ ...home, search: { view: 'files' } })
-                  }
-                >
-                  <Icon name="navigationBack" />
-                </ToolbarButton>
-              ) : (
-                <ToolbarButton
-                  label={m.workspace_back_to()}
-                  onClick={() => navigate({ to: '/' })}
-                >
-                  <Icon name="navigationBack" />
-                </ToolbarButton>
-              )
-            }
-            onDeleted={() => setOpenItem(null)}
+          <EmptyCenter
+            leading={centerLeading}
             oneColumn={oneColumn}
-            onModeChange={(mode) => {
-              void navigate({
-                // The viewer has already completed its save/export checks.
-                ignoreBlocker: true,
-                replace: true,
-                search: (previous) => ({ ...previous, mode }),
-                to: '.',
-              });
-            }}
             page={pageContent || undefined}
-            readOnly={readOnly}
-            requestedMode={search.mode ?? null}
-            topics={topics ?? []}
             workspaceId={workspaceId}
           />
         )}
@@ -1253,83 +1308,101 @@ function WorkspaceOpen() {
                   file from lg (a sheet below), and the Chat page. Hidden, it
                   keeps its thread, draft and stream. */}
               <AppErrorBoundary resetKeys={[workspaceId]}>
-                <ChatPanel
-                  canReprocess={ws.isOwner}
-                  color="purple"
-                  dock={{
-                    backLabel:
-                      !lg && page === 'agent' ? m.chat_chats() : undefined,
-                    layout: lg
-                      ? page === 'agent'
-                        ? 'page'
-                        : 'window'
-                      : 'overlay',
-                    // The chat page's ⋮: back leads to the rest (Epo 2026-11-05).
-                    menuItems: settingsEntry,
-                    off: page !== 'files',
-                    office: officeOpen,
-                    onExpand: () =>
-                      void navigate({ ...home, search: { view: 'chat' } }),
-                    onPageOpen: setChatPageOpen,
-                    pageOpen: chatOpen,
-                  }}
-                  // The dialog and the canvas take the screen; hidden, the chat
-                  // keeps its draft and stream.
-                  hidden={making || page === 'canvas'}
-                  onActiveChange={setActiveChat}
-                  onOpenCitation={openCitation}
-                  onOpenResource={openChatResource}
-                  openResource={openItem}
-                  request={chatRequest}
-                  workspaceId={workspaceId}
-                />
+                {chatMounted && (
+                  <Suspense fallback={null}>
+                    <ChatPanel
+                      canReprocess={ws.isOwner}
+                      color="purple"
+                      dock={{
+                        backLabel:
+                          !lg && page === 'agent' ? m.chat_chats() : undefined,
+                        layout: lg
+                          ? page === 'agent'
+                            ? 'page'
+                            : 'window'
+                          : 'overlay',
+                        // The chat page's ⋮: back leads to the rest (Epo 2026-11-05).
+                        menuItems: settingsEntry,
+                        off: page !== 'files',
+                        office: officeOpen,
+                        onExpand: () =>
+                          void navigate({ ...home, search: { view: 'chat' } }),
+                        onPageOpen: setChatPageOpen,
+                        pageOpen: chatOpen,
+                      }}
+                      // The dialog and the canvas take the screen; hidden, the chat
+                      // keeps its draft and stream.
+                      hidden={making || page === 'canvas'}
+                      onActiveChange={setActiveChat}
+                      onOpenCitation={openCitation}
+                      onOpenResource={openChatResource}
+                      openResource={openItem}
+                      request={chatRequest}
+                      workspaceId={workspaceId}
+                    />
+                  </Suspense>
+                )}
               </AppErrorBoundary>
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
       </div>
-      <ArchivedChatsDialog
-        onClose={() => setArchivedOpen(false)}
-        open={archivedOpen}
-        workspaceId={workspaceId}
-      />
-      <WorkspaceSettingsDialog
-        onClose={() => setSettingsTab(undefined)}
-        onQueryChange={setSettingsQuery}
-        onTabChange={setSettingsTab}
-        open={!!search.settings}
-        query={search.settingsQuery}
-        tab={search.settings}
-        workspace={ws}
-      />
-      {canClone && (
-        <CloneWorkspaceDialog
-          open={cloneOpen}
-          setOpen={setCloneOpen}
-          workspace={ws}
-        />
+      {archivedMounted && (
+        <Suspense fallback={null}>
+          <ArchivedChatsDialog
+            onClose={() => setArchivedOpen(false)}
+            open={archivedOpen}
+            workspaceId={workspaceId}
+          />
+        </Suspense>
+      )}
+      {settingsMounted && (
+        <Suspense fallback={null}>
+          <WorkspaceSettingsDialog
+            onClose={() => setSettingsTab(undefined)}
+            onQueryChange={setSettingsQuery}
+            onTabChange={setSettingsTab}
+            open={!!search.settings}
+            query={search.settingsQuery}
+            tab={search.settings}
+            workspace={ws}
+          />
+        </Suspense>
+      )}
+      {canClone && cloneMounted && (
+        <Suspense fallback={null}>
+          <CloneWorkspaceDialog
+            open={cloneOpen}
+            setOpen={setCloneOpen}
+            workspace={ws}
+          />
+        </Suspense>
       )}
       {topicForm && (
-        <NameFormDialog
-          defaultName={topicForm.mode === 'rename' ? topicForm.name : ''}
-          key={
-            topicForm.mode === 'rename' ? `rename-${topicForm.id}` : 'add-topic'
-          }
-          maxLength={addTopicBodyNameMax}
-          onClose={() => setTopicForm(null)}
-          onSubmit={async (name) => {
-            if (topicForm.mode === 'rename') {
-              await updateTopic({ id: topicForm.id, name });
-            } else {
-              await addTopic(name);
+        <Suspense fallback={null}>
+          <NameFormDialog
+            defaultName={topicForm.mode === 'rename' ? topicForm.name : ''}
+            key={
+              topicForm.mode === 'rename'
+                ? `rename-${topicForm.id}`
+                : 'add-topic'
             }
-          }}
-          open
-          submitLabel={
-            topicForm.mode === 'add' ? m.action_create() : m.action_save()
-          }
-          title={topicForm.mode === 'add' ? m.topic_new() : m.topic_rename()}
-        />
+            maxLength={addTopicBodyNameMax}
+            onClose={() => setTopicForm(null)}
+            onSubmit={async (name) => {
+              if (topicForm.mode === 'rename') {
+                await updateTopic({ id: topicForm.id, name });
+              } else {
+                await addTopic(name);
+              }
+            }}
+            open
+            submitLabel={
+              topicForm.mode === 'add' ? m.action_create() : m.action_save()
+            }
+            title={topicForm.mode === 'add' ? m.topic_new() : m.topic_rename()}
+          />
+        </Suspense>
       )}
       {making && search.make && (
         <Suspense fallback={null}>
@@ -1345,15 +1418,17 @@ function WorkspaceOpen() {
         </Suspense>
       )}
       {addSource && (
-        <AddSourceDialog
-          defaultTopicId={openTopicId}
-          initialMode={addSource}
-          onClose={() => setAddSource(null)}
-          onOpenItem={setOpenItem}
-          open
-          resumeProvider={resumeProvider}
-          workspaceId={workspaceId}
-        />
+        <Suspense fallback={null}>
+          <AddSourceDialog
+            defaultTopicId={openTopicId}
+            initialMode={addSource}
+            onClose={() => setAddSource(null)}
+            onOpenItem={setOpenItem}
+            open
+            resumeProvider={resumeProvider}
+            workspaceId={workspaceId}
+          />
+        </Suspense>
       )}
     </>
   );

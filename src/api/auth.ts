@@ -11,9 +11,28 @@ export const USE_MSW =
 type TokenGetter = () => Promise<string | null>;
 
 let getTokenFn: TokenGetter | null = null;
+/** While a page draws before Clerk answers (bootCache.ts), its requests wait
+ * here for Clerk's token getter instead of going out without a token. */
+let held: Promise<TokenGetter> | null = null;
+let releaseHeld: ((fn: TokenGetter) => void) | undefined;
+
+export function holdAuthTokens() {
+  held ??= new Promise((resolve) => {
+    releaseHeld = resolve;
+  });
+}
+
+const never: TokenGetter = () => new Promise<never>(() => undefined);
 
 export function setAuthTokenGetter(fn: TokenGetter | null) {
   getTokenFn = fn;
+  if (!releaseHeld) return;
+  // The held requests go with Clerk's token. Signed out they never go: the
+  // page they were for moves to sign-in (AuthGate), and later requests go
+  // without a token as before.
+  releaseHeld(fn ?? never);
+  releaseHeld = undefined;
+  held = null;
 }
 
 /**
@@ -23,8 +42,10 @@ export function setAuthTokenGetter(fn: TokenGetter | null) {
  */
 export async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = traceHeaders();
-  if (USE_MSW || !getTokenFn) return headers;
-  const token = await getTokenFn();
+  if (USE_MSW) return headers;
+  const getter = getTokenFn ?? (held && (await held));
+  if (!getter) return headers;
+  const token = await getter();
   if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }

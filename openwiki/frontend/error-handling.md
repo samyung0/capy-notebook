@@ -294,6 +294,14 @@ A page paints from the signed-in account's last visit while it refetches
 (`src/api/queryPersistence.ts`, 2026-10-11). It is for speed on a page visit,
 not offline use: without a service worker the app itself does not load offline.
 
+- Read at boot, before Clerk answers (2026-10-18): on a signed-in page whose
+  Clerk cookies show a session, `restoreLastAccount` (`src/api/bootCache.ts`)
+  restores the store when it is this release's and fresh and names the account
+  that wrote it; the page draws for that account while its requests wait for
+  Clerk's token. Clerk confirming the account keeps the data and starts the
+  writes; another account or none clears the client (authorization §
+  sign-in). A browser with no store waits for Clerk as before.
+
 - Opt-in per query: a definition spreads `persisted`, whose 7-day `gcTime` keeps
   a restored query until it is used and marks it for storage. Query `meta` cannot
   carry the mark, because hooks replace it with `queryMeta(options)`.

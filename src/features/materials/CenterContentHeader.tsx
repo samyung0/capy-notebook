@@ -61,6 +61,7 @@ import { cn } from '@/lib/cn';
 import { fileIconName, materialIconName } from '@/lib/fileIcons';
 import { useOnlineStatus } from '@/lib/online';
 import { useMediaQuery } from '@/lib/useMediaQuery';
+import { OneColumnTitle } from './EmptyCenter';
 import { MaterialShareDialog } from './MaterialShareDialog';
 import type { OpenItem } from './openItem';
 import { RoomPresence } from './RoomPresence';
@@ -119,16 +120,6 @@ export interface OneColumnChrome {
   /** The title when no file is open, after the workspace's icon. */
   workspaceIconId: string;
   workspaceName: string;
-}
-
-/** The one-column title: an icon and a name 10px apart, padded as the menu
- * buttons beside it. */
-export function OneColumnTitle({ children }: { children: ReactNode }) {
-  return (
-    <span className="flex min-w-0 max-w-full items-center gap-2.5 px-1 py-1">
-      {children}
-    </span>
-  );
 }
 
 /** The open editor's save status. A store rather than `CenterContent` state:

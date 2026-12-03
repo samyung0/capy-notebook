@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { userToast } from '@/components/ui/userToast';
-import { ChoiceMarker } from '@/features/questions/QuestionView';
+import { ChoiceMarker } from '@/features/questions/ChoiceMarker';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { errorCopy, unexpectedErrorId } from '@/lib/errors';

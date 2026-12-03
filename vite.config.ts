@@ -9,6 +9,7 @@ import { defineConfig, loadEnv } from 'vite';
 import { DEV_SHARE_LINK_SECRET } from './src/lib/shareLink';
 import { summaryVitePlugin } from './src/summary/vite';
 import { canvasFiles } from './vite-canvas-files';
+import { clerkScript } from './vite-clerk-script';
 import { embedFrame } from './vite-embed';
 import { bucketOrigin, policyHeaders } from './vite-image-policy';
 import { mathliveFonts } from './vite-mathlive';
@@ -301,6 +302,10 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
         },
         name: 'release-file',
       },
+      // clerk-js starts with the document for a visitor with a session.
+      !isSsrBuild &&
+        !useMsw &&
+        clerkScript(env.VITE_CLERK_PUBLISHABLE_KEY || undefined),
       // The Office open's connections start while the app boots: the
       // runtime's origin (its frame, with credentials) and the bucket (the
       // source bytes, fetched without). Only the app page opens files.

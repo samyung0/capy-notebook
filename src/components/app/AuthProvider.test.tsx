@@ -6,12 +6,21 @@ type Auth = { isLoaded: boolean; isSignedIn?: boolean; userId?: string | null };
 const clerk = vi.hoisted(() => ({
   auth: { isLoaded: false } as Auth,
   claim: (_owner: string | null) => Promise.resolve(),
+  // The account whose stored cache the boot restored (bootCache.ts).
+  last: null as string | null,
 }));
 
 vi.mock('@clerk/react', () => ({
-  ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
-  Show: () => null,
   useAuth: () => ({ ...clerk.auth, getToken: () => Promise.resolve('t') }),
+}));
+vi.mock('@clerk/react/internal', () => ({
+  InternalClerkProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));
+vi.mock('@/api/bootCache', () => ({
+  get lastAccount() {
+    return Promise.resolve(clerk.last);
+  },
 }));
 vi.mock('@/api/queryPersistence', () => ({
   startQueryPersistence: () => Promise.resolve(() => undefined),
@@ -78,6 +87,8 @@ afterEach(async () => {
   await act(async () => root.render(null));
   mounts = 0;
   clerk.claim = () => Promise.resolve();
+  clerk.last = null;
+  window.location.pathname = '/sign-in';
 });
 
 // Q905: the form draws before Clerk loads and stays mounted when Clerk
@@ -105,4 +116,17 @@ it('waits for a session Clerk does find, and for a later sign-out', async () => 
   expect(drawn()).toBe('loader');
   await act(async () => claimed.resolve());
   expect(drawn()).toBe('form');
+});
+
+// 2026-10-18: a signed-in page draws from the last account's stored cache
+// while Clerk confirms the session, and stays mounted when it does.
+it('draws a signed-in page for the last account before Clerk answers', async () => {
+  window.location.pathname = '/workspaces/ws_1';
+  clerk.last = 'user_1';
+  await show({ isLoaded: false });
+  await act(async () => undefined);
+  expect(drawn()).toBe('form');
+  await show({ isLoaded: true, isSignedIn: true, userId: 'user_1' });
+  expect(drawn()).toBe('form');
+  expect(mounts).toBe(1);
 });
