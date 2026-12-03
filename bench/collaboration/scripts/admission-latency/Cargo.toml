@@ -1,0 +1,30 @@
+# What admission costs a room per update, before the apply (bench/README.md,
+# collaboration). Standalone: not a member of collaboration-rs, so the bench
+# never ships. Run: bench/collaboration/scripts/admission-latency/run.sh
+[package]
+name = "admission-latency"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+# The capacity run's Office cases (`run.sh capacity`), seeded by the native
+# engine.
+office = ["dep:office-service"]
+
+[dependencies]
+items = { path = "../../../../collaboration-rs/crates/items" }
+notes = { path = "../../../../collaboration-rs/crates/notes" }
+office-service = { package = "betteroffice-office-service", path = "../../../../vendor/betteroffice/crates/office-service", optional = true }
+serde_json = { version = "1", features = ["preserve_order"] }
+ydoc = { path = "../../../../collaboration-rs/crates/ydoc" }
+yrs = { path = "../../../../vendor/betteroffice/third_party/yrs" }
+
+[patch.crates-io]
+yrs = { path = "../../../../vendor/betteroffice/third_party/yrs" }
+
+[profile.release]
+debug = "line-tables-only"
+panic = "unwind"

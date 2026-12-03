@@ -4106,6 +4106,30 @@ is refused at admit, before it can cost the room time or memory
 - structs of one client that overlap or go back in clock order (two sections
   for one client): fork yrs places an overlapping struct a second time and
   frees the first while the sequence still links it, a crash the fuzz found;
+- a client's deleted ranges out of clock order or overlapping
+  (`ydoc::within_clocks`, every room, before the marker check and anything
+  else reads them; admission audit 2026-12-01). Every honest writer sends
+  them ascending and apart: Yjs sorts and merges a transaction's delete set
+  before writing it (`sortAndMergeDeleteSet`) and builds a state's from its
+  structs in clock order, `Y.mergeUpdates` sorts the merged set, the client's
+  `splitUpdate` keeps each piece's ranges in the order Yjs wrote, and fork yrs
+  writes a transaction's set sorted (it appends deleted ids and sorts them
+  once, where upstream inserted each in place, quadratic for ids out of
+  order). yrs's decoder keeps ranges as written and its lookups search them
+  as sorted, so an unsorted set read as deleting a marker as none;
+- a type nested more than 64 deep below its root (`ydoc::MAX_DEPTH`, read by
+  `nesting` before the trial, the measure or the apply recurses through
+  nested types; every room since the admission audit, a canvas's board
+  before). yrs restores a parent in Undo and reads a value's JSON by
+  recursion, and a crafted chain of 8,000 maps overflowed a worker's 2 MiB
+  stack, which aborts the process (the fork now deletes and collects nested
+  content from an explicit stack). Editors' deepest, measured 2026-12-02
+  (`admission-latency capacity`): a note at Plate's own limit 17, a quiz
+  room 7 (the TS parity corpus), a board 5, a flashcard set 2, every seeded
+  DOCX, XLSX and PPTX fixture 2. A note refuses it as its own depth limit
+  (`document_depth_exceeded` with the room's metrics, so the editor shows
+  the depth message as before; the update is never applied), other rooms
+  as malformed;
 - structs of the update that wait on each other (a cycle across clients): they
   would stay pending in the room. A struct referring to a unit neither the room
   nor the update holds is a missing dependency, not a cycle: the update is
@@ -4120,14 +4144,24 @@ is refused at admit, before it can cost the room time or memory
   or merge moves in a client's list, and one plus one per 64 blocks the struct
   picker scans on its stack (each about 85 ns of work in release); past the
   budget yrs stops before the next struct and the copy is dropped. The copy
-  then serves the exact limit check. A small edit applies directly: one
+  then serves the exact limit check. A small edit applies directly (on the
+  server's async workers when it is at most 64 KiB and 16 structs and deletes
+  no held type that holds content, `ydoc::applies_inline`: a seven-byte
+  deletion of a held list of 100,000 values held a worker for the whole
+  cascade, admission audit 2026-12-01; on the blocking pool otherwise): one
   client, at most 16 structs and 16 delete ranges counting only what the room
   lacks (structs it does not hold, ranges it does not hold deleted; Epo,
-  2026-10-08), so a reconnect's catch-up, which repeats the document's whole
+  2026-10-08; the ranges as written, as yrs splits at each, so touching ranges
+  count apart), so a reconnect's catch-up, which repeats the document's whole
   delete set (1,786 ranges on a 248-page DOCX), applies directly in about
   0.3 ms instead of a 160-205 ms, +59 MiB trial. Checking a range walks the
   room's blocks it covers, a step each; past 1,000,000 such steps (a crafted
   update of held deletions near the 4 MiB cap) the update takes the trial.
+  `ydoc::applies_inline` and the room's inspection read one rule
+  (`small_edit`; the inspection gets it from its own walk of the ranges), so
+  an edit applied inline never takes a trial on an async worker (17 touching
+  one-unit deletions had, a copy of a 2M-character room in 20 to 25 ms,
+  review 2026-12-02).
   Each struct of a small edit is placed where its
   conflict scan can pass only the edit's own items (next to its origin as the
   room holds it, into an empty sequence or key, into a type the edit creates,
@@ -4142,6 +4176,51 @@ is refused at admit, before it can cost the room time or memory
   steps and a 300-paragraph paste 0; copying that room takes 15 to 19 ms and
   admitting either update 32 to 46 ms. A class of 100 typing into one empty
   block at once is never refused (the earlier per-spot cap is dropped);
+- an update whose work passes `ydoc::ROOM_WORK`, 17,000,000 steps, in a
+  note, item or source room ("Cap at 2 s", Epo 2026-12-02; a canvas's board
+  keeps its own budget, below). yrs counts a split as one step, but it
+  copies both halves of a long string item and walks it from the start of
+  the piece, so a replace-all in one long text costs places × text length:
+  20,000 places in a 4 MB text held a room 35 s before yrs's count refused
+  it. These rooms now count an update's work as a board does
+  (`SPLIT_COPY`: the content each split copies and walks, the walk from each
+  new struct to its root, the deleted ids that content deleted unnamed may
+  move) before anything copies or applies it, and refuse past the cap there
+  (that replace-all in 3 ms); yrs's own steps in the trial take the rest at
+  three each, still at most `MAX_WORK`. A small edit's rule is unchanged (a
+  keystroke in a long text applies inline). yrs places an update's clients
+  in its own dependency order, not the order the count walks them, so a
+  split is priced against the earlier cuts of its own client alone, a piece
+  never smaller than the one yrs splits in any order: an update holding k
+  client ids could interleave its cuts across one text so each client's
+  rising cuts split the whole text, which the shared count had priced at
+  about 1/k (8 clients: 2.25 million steps for 386 ms on the M1, now 16
+  million); several clients cutting one long text are counted up to once
+  each. Calibrated in release on the
+  M1 (bench/collaboration/reports/2026-12-02-admission-checks.md): the
+  trial and the apply together took 27 to 38 ns a step, the most for text
+  that is not ASCII. The host is taken as 3 times slower (UAT's 2 vCPUs
+  under QEMU; assumed from the Mac's 2 to 3 times over the CI runner, not
+  measured there), about 115 ns a step, so the cap is about 2 s there and
+  0.65 s on the M1. Honest edits it refuses that were taken before, with
+  their trial and apply on the M1: a replace-all of 1,000 places in a 1 MB
+  text (0.9 s; 2.8 s on the host at 3 times, 1.8 s at 2), of 5,000 in one
+  200 KB note paragraph (1.0 s), of 1,000 in a 4 MB text (3.9 s). The count
+  adds 0.1 to 0.2 µs to a small edit and walks a deletion's held content
+  once (20 of 300 slides +24 µs). A run of new items typed one after
+  another in one update merged at commit uncounted: yrs merged it right to
+  left, copying the run so far at every item, so 160,000 one-character items
+  in 1.1 MB (10,003 steps counted) held the trial 8.4 s and the apply 8.4 s.
+  The fork merges left to right (`ClientBlockList::squash_forward`, the
+  same blocks): 167 ms and 48 ms. The
+  refusal is each room's for a costly update: a note's and a set's or
+  quiz's `document-rejected` `invalid_document` (the editor swaps rooms and
+  keeps the edit as a refused draft), and a source room's unrecoverable
+  `source-checkpoint-failed` (`sources::Refusal::Costly`, incident
+  `save_refused/costly_update`; the tab resets to the last saved version
+  with its edits in recovery), from the inspection and from the measure
+  near the size cap alike. A text room had refused a costly update as
+  malformed, which closed the channel and let the tab resend it;
 - an item that names as its parent an item holding no type: yrs fails to
   integrate it (`InvalidParent`; Yjs collects it) after the structs before it
   went into the room's document. Under an item of the same update it is
@@ -4194,7 +4273,12 @@ else `invalid_document`, no eviction id), then closes that channel only: the
 socket stays, the client swaps to a new editor on a fresh Y.Doc and a new
 channel ([room swap](#room-swap); its old Y.Doc holds the refused structs, so
 no later edit of it could be placed) and keeps its unsaved edits as a refused
-draft, and co-editors and the room are untouched. Right after an admitted update goes in, the room
+draft, and co-editors and the room are untouched. Two shapes no editor writes,
+a struct or deleted range past `ydoc::MAX_CLOCK` and a client's deleted ranges
+out of clock order or overlapping, are refused before anything reads the
+update, in every room, as malformed (`room::decoded`): the channel closes with
+the reason and the writer hears no `document-rejected` (Epo 2026-12-03, "keep
+whatever we have is fine"). Right after an admitted update goes in, the room
 repairs what a canonical form fixes cheaply, in one server transaction every
 editor gets in the same flush (`Model::repair_on_entry`,
 `notes::repair::on_entry`, `items::flashcards::repair`): an element's `text`
@@ -6799,10 +6883,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
         build: two 11-byte GC structs wrapped a client's clock in a release build and
         left a stored document that no longer loaded; note, flashcard and source
         rooms took the same input and refuse it now);
-      - nests no type more than 64 deep below the root (`BOARD_DEPTH`; the editor's
-        deepest is 5). yrs deletes nested types by recursion, and a chain of 8,000
-        maps with one deletion of its top overflowed a worker's 2 MiB stack, which
-        aborts the process;
+      - nests no type more than 64 deep below the root (`BOARD_DEPTH`, every
+        room's `ydoc::MAX_DEPTH`; the editor's deepest is 5). yrs deleted nested
+        types by recursion, and a chain of 8,000 maps with one deletion of its top
+        overflowed a worker's 2 MiB stack, which aborts the process;
       - stays within one work budget of `ydoc::MAX_WORK` (1,000,000) steps that
         counts what yrs's own count misses: the content copied and walked at every
         split of an item, conflict scans, the walk from each new struct to its root
@@ -6810,7 +6894,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
         board admits by those costs held the room 48 to 66 ms on an M1 in a release
         build (the builder's measurements, 2026-11-18); an update's own size is not
         counted (100,000 map entries took 144 ms there).
-        Only a board counts splits; the other rooms inspect as before;
+        Every other room counts the same work against `ydoc::ROOM_WORK`
+        (17,000,000 steps, "Cap at 2 s", Epo 2026-12-02);
       - writes only the `blocks` root (`BOARD_ROOT`) besides the room's own
         contributor markers;
       - puts each new item it names a parent for under a type, never under other
@@ -6841,10 +6926,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       request or agent path: an agent inspect or edit, a replace-block command and the
       live read of a loaded board answer 409 `unsupported_operation`, unreported
       (`CANVAS_REFUSED`); the live read of a board this process has not loaded answers
-      none, as for any room it does not hold. Known and left open, here as in every
-      room: named deletions written out of order hold a room about 1.7 to 3.4 s per
-      MB (the second Rust review's probe), and note, item and source rooms are still exposed to the split stall and the
-      depth abort a board now refuses (follow-ups for Epo, the second Rust review).
+      none, as for any room it does not hold. What the second Rust review left open
+      in every room is closed since the admission audit (2026-12-01): named
+      deletions written out of order (which held a room about 1.7 to 3.4 s per MB)
+      are refused by `ydoc::within_clocks`, a type nested past `ydoc::MAX_DEPTH` by
+      every room, and the split stall is held to `ydoc::ROOM_WORK` in note, item and
+      source rooms ("Cap at 2 s", Epo 2026-12-02).
     - **Unknown content is kept (Epo 2026-11-18, "reject nothing, dont just delete
       stuff without user acknowledgement", mock A, Artifact FFzLp8Zwcen678YfTEn88s).**
       Nothing a peer or the stored state brought is refused or removed for its shape,

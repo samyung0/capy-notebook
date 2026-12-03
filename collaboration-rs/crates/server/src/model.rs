@@ -30,14 +30,12 @@ const SPLIT_HEADER: u64 = 36;
 /// for it (the value its map key held, or the struct itself under a deleted
 /// parent): a deleted range under a client the delete set may not name yet.
 const REPLACED: u64 = 25;
-/// The deepest a board nests a type below its root (`ydoc::Bounds`), so
-/// yrs's recursion through nested types stays shallow: a chain of 8,000
-/// maps and the deletion of its top overflowed a worker's 2 MiB stack. A
-/// resource bound like the size cap, no rule on what the content is. The
-/// editor's deepest today is 5 (blocks, the surface block, its elements'
-/// holder and map, an element, the element's own text or map), measured on
-/// the first state (3) and a saved board with a plane card (5).
-pub(crate) const BOARD_DEPTH: u32 = 64;
+/// The deepest a board nests a type below its root: every room's
+/// ([ydoc::MAX_DEPTH]), which the board's depth index reads before the
+/// trial. The editor's deepest today is 5 (blocks, the surface block, its
+/// elements' holder and map, an element, the element's own text or map),
+/// measured on the first state (3) and a saved board with a plane card (5).
+pub(crate) const BOARD_DEPTH: u32 = ydoc::MAX_DEPTH;
 
 // A joiner takes a board's whole state in one sync message.
 const _: () = assert!(CANVAS_BOARD_MAX <= crate::room::NOTE_MAX_SYNC_BYTES);
@@ -459,8 +457,7 @@ fn admit_board(
     let cap = CANVAS_BOARD_MAX as u64;
     let txn = doc.transact();
     let incoming = ydoc::Incoming::new(update);
-    let bounds = ydoc::Bounds { depth: BOARD_DEPTH };
-    let inspection = match ydoc::inspect_bounded(&txn, &incoming, bounds) {
+    let inspection = match ydoc::inspect_bounded(&txn, &incoming) {
         Ok(inspection) => inspection,
         Err(error) => return (Admitted::Refused(error.to_string()), None),
     };
@@ -1410,14 +1407,13 @@ mod tests {
         );
     }
 
-    /// Board review 2.2, scoped to the board: yrs copies an item's content at
-    /// every split and counts none of it, and only a board's admission
-    /// counts it for now (`ydoc::inspect_bounded`). 5,000 scattered
-    /// deletions out of one text of 100,000 characters are refused by a
-    /// board and taken by a note room, as before the count existed: whether
-    /// the other rooms should count is undecided.
+    /// Board review 2.2: yrs copies an item's content at every split and
+    /// counts none of it. Every room counts it, a board within its budget
+    /// (`ydoc::inspect_bounded`), a note within `ydoc::ROOM_WORK` ("Cap at
+    /// 2 s", Epo 2026-12-02): 5,000 scattered deletions out of one text of
+    /// 100,000 characters are refused by a board and taken by a note room.
     #[test]
-    fn only_a_board_counts_what_its_splits_cost() {
+    fn a_board_refuses_splits_a_note_room_takes_under_its_cap() {
         // The longest item of an update: its client and first clock.
         let longest = |bytes: &[u8]| {
             let update = Update::decode_v1(bytes).unwrap();
@@ -1471,8 +1467,71 @@ mod tests {
         ));
     }
 
+    /// 10,000 three-unit deletions spread over the longest text item `room`
+    /// holds, a replace-all's: past `ydoc::ROOM_WORK` in a text of 1,000,000.
+    fn scattered_over_longest(room: &yrs::Doc) -> Vec<u8> {
+        let state = whole(room);
+        let update = Update::decode_v1(&state).unwrap();
+        let (_, client, clock) = update
+            .blocks()
+            .filter_map(|block| match block {
+                yrs::UpdateBlock::Item(item) => {
+                    Some((item.len(), item.id().client.get(), item.id().clock))
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap();
+        let ranges: Vec<(u32, u32)> = (0..10_000).map(|k| (clock + 100 * k + 1, 3)).collect();
+        deleting(client, &ranges)
+    }
+
+    /// "Cap at 2 s" (Epo 2026-12-02): a note room and an item room refuse an
+    /// update past `ydoc::ROOM_WORK` on entry with the reason yrs's cost
+    /// gives, which the room answers as any refusal on entry, with
+    /// `document-rejected` `invalid_document` (`room::invalid_document`).
+    /// A replace-all's 10,000 deletions over a note paragraph and over a
+    /// card's back, each of 1,000,000 characters.
+    #[test]
+    fn note_and_item_rooms_refuse_an_update_past_the_room_cap() {
+        let long = "x".repeat(1_000_000);
+        let body = json!({ "type": "p", "id": "body", "children": [{ "text": long }] });
+        let note = yrs::Doc::with_options(ydoc::doc_options(900));
+        ydoc::replay(
+            &note,
+            &Model::Note.state_from_value(&[body]),
+            &[] as &[Vec<u8>],
+        )
+        .unwrap();
+
+        let set = yrs::Doc::with_options(ydoc::doc_options(900));
+        set.get_or_insert_map(items::flashcards::ROOT).insert(
+            &mut set.transact_mut(),
+            "c1",
+            MapPrelim::from([
+                ("order", yrs::In::from("a0")),
+                ("front", yrs::In::from(TextPrelim::new("f"))),
+                ("back", yrs::In::from(TextPrelim::new(long.as_str()))),
+            ]),
+        );
+        let costly = ydoc::UpdateError::Costly.to_string();
+        for (model, kind, room) in [
+            (Model::Note, "note", note),
+            (Model::Item(items::Kind::Flashcards), "flashcards", set),
+        ] {
+            let metrics = model.measure(&room.transact()).unwrap();
+            let mut validator = model.validator(kind, metrics);
+            let update = Update::decode_v1(&scattered_over_longest(&room)).unwrap();
+            let admitted = validator.admit(&room, &update, false);
+            assert!(
+                matches!(&admitted, Admitted::Refused(reason) if *reason == costly),
+                "{kind}"
+            );
+        }
+    }
+
     /// Security regression (board review 2, finding 1): a board has no rule
-    /// on what its content is, and yrs deletes and collects nested types by
+    /// on what its content is, and yrs deleted and collected nested types by
     /// recursion, which overflowed a worker's stack at 8,000 levels. A board
     /// takes a type [super::BOARD_DEPTH] deep below its root (the editor's
     /// deepest is 5), what such a type holds, and no type deeper.

@@ -3037,7 +3037,22 @@ last measure (`MEASURE_GROWTH`, the allowance's byte burst: a large action's
 pieces over existing cells near the cap are measured, not refused; at most one
 measure per 4 s per writer); an update past the estimate otherwise is refused
 by it alone, with the update's apply to the measured copy limited to
-`ydoc::MAX_WORK` steps (Epo 2026-10-19); an update over the cap gets an
+`ydoc::MAX_WORK` steps (Epo 2026-10-19), and taken only after the update's
+inspection (its clocks, delete ranges, depth, roots and work), so nothing
+applies an update the inspection would refuse. Its work is counted as a
+canvas board counts it (what each split copies and walks, which yrs's own
+steps miss) and held to `ydoc::ROOM_WORK`, 17,000,000 steps, about 2 s on
+the host ("Cap at 2 s", Epo 2026-12-02; calibration in
+[plate-editor](plate-editor.md)): past it the update is refused before any
+copy applies it, in a text room as in an Office one, as `Refusal::Costly`
+(an unrecoverable `source-checkpoint-failed`, incident
+`save_refused/costly_update`; a text room had refused it as malformed, which
+closed the channel and let the tab resend it). The measure answers its own
+work limit the same way (`fits_room`, which had answered it as malformed).
+A replace-all of 1,000
+places in a 1 MB text is refused so (0.9 s on an M1 before). Near the size
+cap an update the inspection tried on a copy is applied a third time by
+this measure, at most the trial's work again. An update over the cap gets an
 unrecoverable
 `source-checkpoint-failed` message, so the client resets to the last saved
 version instead of reconnecting and resending. The exact limit at save still

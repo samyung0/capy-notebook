@@ -23,8 +23,13 @@ pub const CONTRIBUTORS_ROOT: &str = "__capy_pending_contributors";
 pub enum UpdateError {
     #[error("malformed yjs update: {0}")]
     Decode(String),
-    /// Placing the update would cost yrs more than [MAX_WORK] steps.
-    #[error("update would take yrs more than {MAX_WORK} steps to place")]
+    /// A type nested more than this deep below its root ([MAX_DEPTH],
+    /// [nesting]): a note refuses it as its own depth limit.
+    #[error("malformed yjs update: a type nested more than {0} deep")]
+    Nested(u32),
+    /// Placing the update would cost its room more than its work allows: a
+    /// board's [MAX_WORK], another room's [ROOM_WORK].
+    #[error("update would take more steps to place than its room allows")]
     Costly,
 }
 
@@ -47,7 +52,8 @@ pub mod steps {
     /// whose step went missing then fails it (REVIEW3 N1).
     #[derive(Clone, Copy, Debug)]
     pub enum Walk {
-        /// `inspect`'s pass over the update's structs.
+        /// `inspect`'s passes over the update's structs ([crate::within_clocks]
+        /// and its order check).
         Structs,
         /// [crate::applies_inline]'s count of the update's structs.
         Inline,
@@ -117,6 +123,17 @@ pub mod steps {
 /// The most structs, and delete ranges, of a small edit.
 pub const SMALL_EDIT: usize = 16;
 
+/// The deepest any room nests a type (a root's own content is 1), refused
+/// past that before anything recurses through nested types ([nesting]). yrs
+/// and the room's own reads walk nested types by recursion in places (Undo's
+/// restore of a parent, a value's JSON); a crafted chain of thousands
+/// overflowed a worker's 2 MiB stack, which aborts the process. A resource
+/// bound like the size caps, no rule on content. Editors' deepest, measured
+/// 2026-12-02 (`bench/collaboration/scripts/admission-latency capacity`): a
+/// note 17 (Plate's own limit 16, under its root), a quiz room 7, a board 5,
+/// a flashcard set 2, a seeded DOCX, XLSX or PPTX file 2.
+pub const MAX_DEPTH: u32 = 64;
+
 /// The largest single update any room takes, from a socket, a draft send or
 /// an agent or content-API write (Epo 2026-10-18): the byte burst of a
 /// user's allowance. Clients send in pieces of at most 2 MiB; a 5 MiB Pro
@@ -154,9 +171,15 @@ fn item_end(item: &Item) -> u32 {
     item.id().clock.saturating_add(item.len())
 }
 
-/// Refuses a struct or a deleted range of `update` ending past [MAX_CLOCK].
+/// Refuses a struct or a deleted range of `update` ending past [MAX_CLOCK],
+/// and a client's deleted ranges out of clock order or overlapping. Every
+/// honest writer sends them ascending and disjoint (Yjs sorts and merges a
+/// delete set before it writes one, yrs keeps its sets so); yrs's decoder
+/// keeps them as written, and its lookups search them as sorted: an
+/// unsorted set would read as deleting less than yrs then deletes.
 pub fn within_clocks(update: &Update) -> Result<(), UpdateError> {
     for block in update.blocks() {
+        steps::step(steps::Walk::Structs);
         let (client, clock, len) = span(&block);
         if clock.checked_add(len).is_none_or(|end| end > MAX_CLOCK) {
             return Err(UpdateError::Decode(format!(
@@ -165,15 +188,21 @@ pub fn within_clocks(update: &Update) -> Result<(), UpdateError> {
         }
     }
     for (client, ranges) in update.delete_set().iter() {
-        // A range whose end yrs's decoder wrapped ends before its start.
-        if let Some(range) = ranges
-            .iter()
-            .find(|range| range.end < range.start || range.end > MAX_CLOCK)
-        {
-            return Err(UpdateError::Decode(format!(
-                "a deletion from {} of client {client} ends past clock {MAX_CLOCK}",
-                range.start
-            )));
+        let mut end = 0;
+        for range in ranges.iter() {
+            // A range whose end yrs's decoder wrapped ends before its start.
+            if range.end < range.start || range.end > MAX_CLOCK {
+                return Err(UpdateError::Decode(format!(
+                    "a deletion from {} of client {client} ends past clock {MAX_CLOCK}",
+                    range.start
+                )));
+            }
+            if range.start < end {
+                return Err(UpdateError::Decode(format!(
+                    "the deletions of client {client} overlap or go back in clock order"
+                )));
+            }
+            end = range.end;
         }
     }
     Ok(())
@@ -281,9 +310,10 @@ pub const INLINE_BYTES: usize = 64 * 1024;
 
 /// Whether a server may admit and apply `incoming` inline on its async
 /// workers: at most [INLINE_BYTES], at most [SMALL_EDIT] structs counting
-/// the ones the room holds (a step each it looks at), and a small edit, so
-/// no trial on a copy. Anything else goes to the blocking pool while the room
-/// waits.
+/// the ones the room holds (a step each it looks at), a small edit, so no
+/// trial on a copy, and no held type with content deleted
+/// ([deletes_held_content]). Anything else goes to the blocking pool while
+/// the room waits.
 pub fn applies_inline<T: ReadTxn>(txn: &T, incoming: &Incoming, bytes: usize) -> bool {
     if bytes > INLINE_BYTES {
         return false;
@@ -296,46 +326,115 @@ pub fn applies_inline<T: ReadTxn>(txn: &T, incoming: &Incoming, bytes: usize) ->
             return false;
         }
     }
-    // The few structs of an inline edit walk few holders: none counted.
-    tried(txn, &txn.state_vector(), incoming, None).is_ok_and(|tried| tried.budget.is_none())
+    let state = txn.state_vector();
+    small_edit(txn, incoming) && !deletes_held_content(txn, &state, incoming)
 }
 
-/// Whether at most [SMALL_EDIT] of the update's delete ranges delete
-/// something the room does not hold deleted already (or collected). Each
-/// room block a range covers is a step; past [MAX_WORK] steps the answer is
-/// no, and the update takes the trial, as any large one does.
-fn few_new_deletions<T: ReadTxn>(txn: &T, state: &StateVector, incoming: &Incoming) -> bool {
+/// Whether `incoming` deletes a held type that holds content, by a deleted
+/// range or by writing its map key again: yrs deletes all of that content
+/// with it, however much the update names. An editor deleting a block, a
+/// slide or a cell's map does so; a crafted update deletes a type holding a
+/// whole document in a few bytes. Each room block a range covers is a step;
+/// past [MAX_WORK] of them the answer is yes, as [few_new_deletions] stops.
+fn deletes_held_content<T: ReadTxn>(txn: &T, state: &StateVector, incoming: &Incoming) -> bool {
+    let holds_content = |item: yrs::block::ItemPtr| match item.content() {
+        ItemContent::Type(branch) if !item.is_deleted() => {
+            let branch = yrs::branch::BranchPtr::from(&**branch);
+            branch.start().is_some() || branch.map_items().next().is_some()
+        }
+        _ => false,
+    };
     let store = txn.store();
-    let (mut fresh, mut spent) = (0, 0u64);
+    let mut walked = 0u64;
     for (client, ranges) in incoming.delete_ranges() {
+        let held = state.get(client);
         for &(from, to) in ranges {
-            let mut clock = from;
-            let held = to <= state.get(client)
-                && loop {
-                    if clock >= to {
-                        break true;
-                    }
-                    steps::step(steps::Walk::Deletions);
-                    spent += 1;
-                    if spent > MAX_WORK {
-                        return false;
-                    }
-                    match store.get_block_range(&ID::new(*client, clock)) {
-                        Some((range, item)) if item.is_none_or(|item| item.is_deleted()) => {
-                            clock = range.clock + range.len;
-                        }
-                        _ => break false,
-                    }
-                };
-            if !held {
-                fresh += 1;
-                if fresh > SMALL_EDIT {
-                    return false;
+            if from >= held {
+                continue;
+            }
+            for (_, item) in store.blocks_in(client, from..to.min(held)) {
+                steps::step(steps::Walk::Deletions);
+                walked += 1;
+                if walked > MAX_WORK || item.is_some_and(holds_content) {
+                    return true;
                 }
             }
         }
     }
+    incoming.items().any(|item| {
+        item_end(item) > state.get(&item.id().client)
+            && replaced(txn, state, item).is_some_and(holds_content)
+    })
+}
+
+/// Whether at most [SMALL_EDIT] of the update's delete ranges delete
+/// something the room does not hold deleted already (or collected), each
+/// read by [covered]: past [MAX_WORK] steps the answer is no, and the update
+/// takes the trial, as any large one does. The ranges as written, as yrs
+/// applies them (each splits the room where it starts and ends): touching
+/// ranges count apart, though an editor never writes them. [placing] reads
+/// the same in its own walk.
+fn few_new_deletions<T: ReadTxn>(txn: &T, state: &StateVector, incoming: &Incoming) -> bool {
+    let store = txn.store();
+    let (mut fresh, mut spent) = (0, 0u64);
+    for (client, ranges) in incoming.update().delete_set().iter() {
+        for range in ranges.iter() {
+            match covered(store, state.get(client), client, range, &mut spent) {
+                Covered::Deleted => {}
+                Covered::Fresh(..) => {
+                    fresh += 1;
+                    if fresh > SMALL_EDIT {
+                        return false;
+                    }
+                }
+                Covered::Unread => return false,
+            }
+        }
+    }
     true
+}
+
+/// How far the walk of one deleted range over the room got.
+enum Covered {
+    /// The room holds all of it deleted (or collected): it deletes nothing.
+    Deleted,
+    /// It deletes something from this clock on: the live item the room
+    /// holds there, or nothing read (the range runs past what the room
+    /// holds).
+    Fresh(u32, Option<(yrs::block::BlockRange, yrs::block::ItemPtr)>),
+    /// `spent` reached [MAX_WORK] first.
+    Unread,
+}
+
+/// Walks a deleted range of `client` (the room holding its clocks below
+/// `held`) up to the first block the room does not hold deleted, a step of
+/// `spent` per room block.
+fn covered(
+    store: &Store,
+    held: u32,
+    client: &ClientID,
+    range: &std::ops::Range<u32>,
+    spent: &mut u64,
+) -> Covered {
+    if range.end > held {
+        return Covered::Fresh(range.start, None);
+    }
+    let mut clock = range.start;
+    while clock < range.end {
+        if *spent >= MAX_WORK {
+            return Covered::Unread;
+        }
+        steps::step(steps::Walk::Deletions);
+        *spent += 1;
+        match store.get_block_range(&ID::new(*client, clock)) {
+            Some((block, Some(item))) if !item.is_deleted() => {
+                return Covered::Fresh(clock, Some((block, item)));
+            }
+            Some((block, _)) => clock = block.clock + block.len,
+            None => return Covered::Fresh(clock, None),
+        }
+    }
+    Covered::Deleted
 }
 
 /// Whether the room holds nothing at a map key of `branch` (or, without a
@@ -362,15 +461,14 @@ fn pending_ids<T: ReadTxn>(txn: &T) -> Vec<ID> {
         .collect()
 }
 
-/// What [inspect_bounded] counts and [inspect] does not (a canvas's board
-/// counts it; whether every room should is undecided, as it lowers how many
-/// scattered deletions one update may make in a large text). A bounded room
-/// holds all of an update's work to one budget, [MAX_WORK] steps of about
-/// 50 ns each: what its splits copy and walk, the hops of the walk from
-/// each new struct to its root ([HOPS]), the deleted ids that content it
-/// deletes unnamed may move ([MOVES]), and yrs's own steps ([YRS_STEP]
-/// each). Uncounted: what an update costs by its own size, and the deleted
-/// ids that named deletions move.
+/// What every room counts of an update's work, in one budget of steps: what
+/// its splits copy and walk, the hops of the walk from each new struct to its
+/// root ([HOPS]), the deleted ids that content it deletes unnamed may move
+/// ([MOVES]), and yrs's own steps ([YRS_STEP] each). A canvas's board holds
+/// it to [MAX_WORK] ([inspect_bounded]); every other room to [ROOM_WORK]
+/// ([inspect]), with yrs's own steps still at most [MAX_WORK]. Uncounted:
+/// what an update costs by its own size, the room's copy for the trial, and
+/// the deleted ids that named deletions move.
 ///
 /// Units of a held text one step of [MAX_WORK] pays yrs to copy when it
 /// splits the text's item, and to walk to the cut. yrs counts a split as one
@@ -404,22 +502,70 @@ const HOPS: u64 = 16;
 /// again when the room applies the update.
 const MOVES: u64 = 256;
 
-/// The cuts an update makes in the items it splits, per client, and what
-/// they cost in steps of [MAX_WORK].
-#[derive(Default)]
+/// The work a note, item or source room lets one update cost it, in steps of
+/// the board's count ([SPLIT_COPY]): about 2 s of a server's time for the
+/// trial and the apply ("Cap at 2 s", Epo 2026-12-02). Calibrated in release
+/// on an M1 (`admission-latency capacity`, 2026-12-02): updates whose cost
+/// the count carries took 27 to 38 ns a step for both, the most for text
+/// that is not ASCII. A host taken as 3 times slower (UAT's 2 vCPUs under
+/// QEMU, assumed from the Mac's 2 to 3 times over the CI runner, not
+/// measured there) spends about 115 ns a step, so 17 million steps are
+/// about 2 s there and 0.65 s on the M1. Past it an update is refused
+/// before its trial, or when yrs's count reaches the rest during the trial,
+/// as one past [MAX_WORK] is.
+pub const ROOM_WORK: u64 = 17_000_000;
+
+/// How [inspected] holds an update's work.
+#[derive(Clone, Copy)]
+enum Bound {
+    /// A canvas's board: [MAX_WORK] in all, and an edit whose splits pass
+    /// [SMALL_SPLITS] or that deletes content unnamed is no small edit.
+    Board,
+    /// Any other room: this many steps in all ([ROOM_WORK]), yrs's own at
+    /// most [MAX_WORK] as before, and a small edit as [small_edit] reads it.
+    Room(u64),
+}
+
+impl Bound {
+    fn cap(self) -> u64 {
+        match self {
+            Bound::Board => MAX_WORK,
+            Bound::Room(cap) => cap,
+        }
+    }
+}
+
+/// The cuts an update makes in the items it splits, per client of the item
+/// cut, and what they cost in steps of [MAX_WORK].
+///
+/// yrs integrates a client's structs in clock order, but another client's
+/// may come between them in an order of its own: a struct that refers to
+/// another client's goes right after it, so an update can interleave its
+/// clients' cuts across one text in rising order, each copying the rest of
+/// the text. A struct's cut is therefore priced against the earlier cuts
+/// of its own client's structs alone, a piece never smaller than the one
+/// yrs splits in any order (an update whose clients cut the same long
+/// text is priced up to once per client). Its deleted ranges, which yrs
+/// applies after every struct, see every cut.
 struct Cuts {
-    at: HashMap<ClientID, BTreeSet<u32>>,
-    /// Per item cut, read once: a text's [SPLIT_WIDE] or 1, the bytes of a
-    /// legacy JSON item.
+    /// The steps past which the update is refused.
+    cap: u64,
+    /// Per client of the update's structs, the cuts they made.
+    by: HashMap<ClientID, HashMap<ClientID, BTreeSet<u32>>>,
+    /// Every cut so far.
+    all: HashMap<ClientID, BTreeSet<u32>>,
+    /// Per item cut, read once: the bytes of a legacy JSON item.
     read: HashMap<ID, u64>,
     steps: u64,
 }
 
 impl Cuts {
     /// yrs splits the live item over `[start, end)` of `client` at `at`, the
-    /// piece its earlier cuts left around that clock.
+    /// piece earlier cuts left around that clock: those of the structs of
+    /// client `by`, or every cut for a deleted range (`None`).
     fn cut(
         &mut self,
+        by: Option<ClientID>,
         client: ClientID,
         (start, end): (u32, u32),
         content: &ItemContent,
@@ -428,54 +574,56 @@ impl Cuts {
         if at <= start || at >= end {
             return Ok(());
         }
-        let cuts = self.at.entry(client).or_default();
+        let cuts = match by {
+            Some(by) => self.by.entry(by).or_default().entry(client).or_default(),
+            None => self.all.entry(client).or_default(),
+        };
         let from = cuts.range(start..=at).next_back().copied().unwrap_or(start);
         if from == at {
             return Ok(());
         }
         let to = cuts.range(at..end).next().copied().unwrap_or(end);
         cuts.insert(at);
+        if by.is_some() {
+            self.all.entry(client).or_default().insert(at);
+        }
         let (walk, copy) = (u64::from(at - from), u64::from(to - from));
-        let mut read =
-            |of: &dyn Fn() -> u64| *self.read.entry(ID::new(client, start)).or_insert_with(of);
         self.steps += match content {
             ItemContent::String(text) => {
-                let wide = read(&|| {
-                    if text.as_str().is_ascii() {
-                        1
-                    } else {
-                        SPLIT_WIDE
-                    }
-                });
+                // ASCII when its bytes are its UTF-16 units (the item's
+                // length): no read of the text, which may be megabytes.
+                let ascii = text.as_str().len() as u64 == u64::from(end - start);
+                let wide = if ascii { 1 } else { SPLIT_WIDE };
                 walk / SPLIT_WALK + wide * copy / SPLIT_COPY
             }
             ItemContent::Any(_) => copy / SPLIT_VALUES,
             // Its strings are cloned whole; no editor writes this content.
             ItemContent::JSON(values) => {
-                let bytes = read(&|| values.iter().map(|value| value.len() as u64).sum());
+                let bytes = *self
+                    .read
+                    .entry(ID::new(client, start))
+                    .or_insert_with(|| values.iter().map(|value| value.len() as u64).sum());
                 copy / SPLIT_VALUES + bytes / SPLIT_COPY
             }
             // A deleted run splits in place; every other content is one unit.
             _ => 0,
         };
-        if self.steps > MAX_WORK {
+        if self.steps > self.cap {
             return Err(UpdateError::Costly);
         }
         Ok(())
     }
 }
 
-/// What placing an update costs that yrs's own count misses, and how many
-/// of its deleted ranges are new to the room.
+/// What placing an update costs that yrs's own count misses.
 struct Placing {
     /// Steps of [MAX_WORK]: the content of each live item the update splits
     /// ([SPLIT_COPY]), one the room holds or one of the update's own.
     splits: u64,
-    /// The deleted ranges that delete something the room does not hold
-    /// deleted already (or collected).
-    deletions: usize,
     cascade: Cascade,
-    /// The walk of the deleted ranges stopped at its budget: what the update
+    /// [few_new_deletions] of the update, read in this walk.
+    few_deletions: bool,
+    /// A walk of the deleted ranges stopped at its budget: what the update
     /// deletes past that is unknown.
     unread: bool,
 }
@@ -553,12 +701,12 @@ fn replaced<T: ReadTxn>(txn: &T, state: &StateVector, item: &Item) -> Option<yrs
 }
 
 /// yrs splits the live item holding `at` of `client`, if `at` is not its
-/// first unit: one the room holds, else one of the update's.
+/// first unit: one the room holds, else one of the update's. `by`: as
+/// [Cuts::cut].
 fn cut_at(
     cuts: &mut Cuts,
-    store: &Store,
-    state: &StateVector,
-    incoming: &Incoming,
+    (store, state, incoming): (&Store, &StateVector, &Incoming),
+    by: Option<ClientID>,
     client: ClientID,
     at: u32,
 ) -> Result<(), UpdateError> {
@@ -566,6 +714,7 @@ fn cut_at(
     if at < state.get(&client) {
         return match store.get_block_range(&id) {
             Some((block, Some(item))) if !item.is_deleted() => cuts.cut(
+                by,
                 client,
                 (block.clock, block.clock + block.len),
                 item.content(),
@@ -576,6 +725,7 @@ fn cut_at(
     }
     match incoming.item_at(&id) {
         Some(item) => cuts.cut(
+            by,
             client,
             (item.id().clock, item_end(item)),
             item.content(),
@@ -588,24 +738,31 @@ fn cut_at(
 /// [Placing] of `incoming` against the room, in one walk over its structs
 /// and its deleted ranges. yrs cuts an item where a new struct is typed
 /// inside it (after its origin, before its right origin) and at each end of
-/// a deleted range that falls inside it, in the update's order. Past
-/// [MAX_WORK] steps of splits the update is refused, before anything applies
-/// it.
+/// a deleted range that falls inside it ([Cuts] prices each). Past `cap`
+/// steps of splits the update is refused, before anything applies it.
 ///
 /// A range the room holds deleted cuts nothing (yrs splits no deleted item):
-/// each room block it covers is a step of the walk, as in
-/// [few_new_deletions], whose count this walk gives too so a resync's step
-/// 2, which carries its whole delete set, is walked once. Past [MAX_WORK]
-/// of those steps the remaining ranges count as new unwalked and the update
-/// takes the trial, as any large one does.
+/// each range is read by [covered], so this walk gives [few_new_deletions]
+/// too and a reconnect's catch-up, which repeats the whole delete set, is
+/// walked once. Past [MAX_WORK] steps of either walk (the ranges', or the
+/// live content they delete) what the update deletes is left unread, which
+/// keeps it from being a small edit on a board.
 fn placing<T: ReadTxn>(
     txn: &T,
     state: &StateVector,
     incoming: &Incoming,
+    cap: u64,
 ) -> Result<Placing, UpdateError> {
     let store = txn.store();
-    let mut cuts = Cuts::default();
-    let (mut deletions, mut walked) = (0, 0u64);
+    let mut cuts = Cuts {
+        cap,
+        by: HashMap::new(),
+        all: HashMap::new(),
+        read: HashMap::new(),
+        steps: 0,
+    };
+    let room = (store, state, incoming);
+    let mut walked = 0u64;
     let mut cascade = Cascade::default();
     for item in incoming.items() {
         if item_end(item) <= state.get(&item.id().client) {
@@ -618,43 +775,33 @@ fn placing<T: ReadTxn>(
         }) {
             cascade.count(value, incoming, &mut walked);
         }
+        let by = Some(item.id().client);
         if let Some(origin) = item.origin() {
             let after = origin.clock.saturating_add(1);
-            cut_at(&mut cuts, store, state, incoming, origin.client, after)?;
+            cut_at(&mut cuts, room, by, origin.client, after)?;
         }
         if let Some(right) = item.right_origin() {
-            cut_at(&mut cuts, store, state, incoming, right.client, right.clock)?;
+            cut_at(&mut cuts, room, by, right.client, right.clock)?;
         }
     }
+    // The walk [few_new_deletions] takes, with its own budget, so both read
+    // the same small edit.
+    let (mut fresh, mut spent, mut unread) = (0, 0u64, false);
     for (client, ranges) in incoming.update().delete_set().iter() {
         let held = state.get(client);
         for range in ranges.iter() {
-            // The first block of the range the room does not hold deleted:
-            // none, a live item, or unknown (past what the room holds, or
-            // past the walk's budget).
-            let mut clock = range.start;
-            let live = loop {
-                if clock >= range.end {
-                    break None;
-                }
-                if clock >= held || walked > MAX_WORK {
-                    break Some(None);
-                }
-                steps::step(steps::Walk::Deletions);
-                walked += 1;
-                match store.get_block_range(&ID::new(*client, clock)) {
-                    Some((block, item)) if item.is_none_or(|item| item.is_deleted()) => {
-                        clock = block.clock + block.len;
-                    }
-                    found => break Some(found),
-                }
+            // Past the walk's budget the range is unread: the types it
+            // deletes are not walked either.
+            let (clock, live) = match covered(store, held, client, range, &mut spent) {
+                Covered::Deleted => continue,
+                Covered::Fresh(clock, live) => (Some(clock), live),
+                Covered::Unread => (None, None),
             };
-            let Some(live) = live else {
-                continue;
-            };
-            deletions += 1;
+            unread |= clock.is_none();
+            fresh += 1;
             // The types the range deletes, from its first live block on.
-            for (_, item) in store.blocks_in(client, clock..range.end.min(held)) {
+            let blocks = clock.map(|clock| store.blocks_in(client, clock..range.end.min(held)));
+            for (_, item) in blocks.into_iter().flatten() {
                 if walked > MAX_WORK {
                     break;
                 }
@@ -665,42 +812,37 @@ fn placing<T: ReadTxn>(
                 }
             }
             match live {
-                Some((block, Some(item))) => {
+                Some((block, item)) => {
                     let span = (block.clock, block.clock + block.len);
-                    cuts.cut(*client, span, item.content(), range.start)?;
+                    cuts.cut(None, *client, span, item.content(), range.start)?;
                     if range.end <= span.1 {
-                        cuts.cut(*client, span, item.content(), range.end)?;
+                        cuts.cut(None, *client, span, item.content(), range.end)?;
                     } else {
-                        cut_at(&mut cuts, store, state, incoming, *client, range.end)?;
+                        cut_at(&mut cuts, room, None, *client, range.end)?;
                     }
                 }
-                _ => {
-                    cut_at(&mut cuts, store, state, incoming, *client, range.start)?;
-                    cut_at(&mut cuts, store, state, incoming, *client, range.end)?;
+                None => {
+                    cut_at(&mut cuts, room, None, *client, range.start)?;
+                    cut_at(&mut cuts, room, None, *client, range.end)?;
                 }
             }
         }
     }
-    // Past the walk's budget nothing more was read: no small edit.
-    let unread = walked > MAX_WORK;
     Ok(Placing {
         splits: cuts.steps,
-        deletions: if unread { usize::MAX } else { deletions },
         cascade,
-        unread,
+        few_deletions: !unread && fresh <= SMALL_EDIT,
+        unread: unread || walked > MAX_WORK,
     })
 }
 
 /// The hops of [inspect]'s walks from each new struct's place up to its
 /// root, for a bounded room's budget, refusing a type the update would nest
-/// more than `limit` deep (a root's own content is 1 deep). yrs deletes and
-/// collects nested types by recursion: a chain of 8,000 nested maps and the
-/// deletion of its top overflowed a worker's 2 MiB stack, which aborts the
-/// process. With every admitted type within the limit, no held chain is
-/// longer, so the walk from a held item is at most `limit` holders.
+/// more than `limit` deep (a root's own content is 1 deep; [MAX_DEPTH]).
+/// With every admitted type within the limit, no held chain is longer, so
+/// the walk from a held item is at most `limit` holders.
 ///
-/// Read before the trial, which would recurse already. Iterative: an update
-/// may chain its own structs to any length.
+/// Iterative: an update may chain its own structs to any length.
 fn nesting<T: ReadTxn>(
     txn: &T,
     state: &StateVector,
@@ -709,7 +851,7 @@ fn nesting<T: ReadTxn>(
 ) -> Result<u64, UpdateError> {
     let store = txn.store();
     let held = |id: &ID| id.clock < state.get(&id.client);
-    let too_deep = || UpdateError::Decode(format!("a type nested more than {limit} deep"));
+    let too_deep = || UpdateError::Nested(limit);
     // The depth of the content of each held type, by its item: asked once.
     let mut holders: HashMap<ID, u32> = HashMap::new();
     // How deep a held item sits (none: the room collected its place).
@@ -806,29 +948,26 @@ struct Tried {
     /// The steps of yrs's count the trial may take; none for a small edit,
     /// which takes no trial.
     budget: Option<u64>,
+    /// The steps counted before the trial: splits, walks to the roots and
+    /// unnamed deletions.
+    spent: u64,
     /// [Inspection::unnamed].
     unnamed: bool,
 }
 
-/// [Tried] of `incoming`. In a bounded room (`hops`: those of [nesting]),
-/// what the update's splits, walks and unnamed deletions cost comes off the
-/// budget, the rest of which yrs's own steps share at [YRS_STEP] each; past
-/// [MAX_WORK] the update is refused untried. Splits past [SMALL_SPLITS], or
-/// a deleted type whose content the update does not name, keep an edit from
-/// being small.
+/// [Tried] of `incoming` (`hops`: those of [nesting]). What the update's
+/// splits, walks and unnamed deletions cost comes off the room's budget
+/// ([Bound]), the rest of which yrs's own steps share at [YRS_STEP] each;
+/// past it the update is refused untried.
 fn tried<T: ReadTxn>(
     txn: &T,
     state: &StateVector,
     incoming: &Incoming,
-    hops: Option<u64>,
+    hops: u64,
+    bound: Bound,
 ) -> Result<Tried, UpdateError> {
-    let Some(hops) = hops else {
-        return Ok(Tried {
-            budget: (!small_edit(txn, incoming)).then_some(MAX_WORK),
-            unnamed: false,
-        });
-    };
-    let placing = placing(txn, state, incoming)?;
+    let cap = bound.cap();
+    let placing = placing(txn, state, incoming, cap)?;
     // Each id yrs deletes unnamed may land before every id the transaction
     // deleted so far: at most those the update names and those yrs deletes
     // with them.
@@ -839,16 +978,23 @@ fn tried<T: ReadTxn>(
         .sum();
     let moved = unnamed.saturating_mul(ranges as u64 + named + unnamed) / MOVES;
     let spent = (placing.splits + hops / HOPS).saturating_add(moved);
-    if spent > MAX_WORK {
+    if spent > cap {
         return Err(UpdateError::Costly);
     }
     let unnamed = unnamed > 0 || placing.unread;
-    let small = placing.splits <= SMALL_SPLITS
-        && placing.deletions <= SMALL_EDIT
-        && !unnamed
-        && few_placed_structs(txn, state, incoming);
+    // [small_edit], the rule [applies_inline] reads too: an edit it applies
+    // inline takes no trial.
+    let few = placing.few_deletions && few_placed_structs(txn, state, incoming);
+    let (small, steps) = match bound {
+        Bound::Board => (
+            few && placing.splits <= SMALL_SPLITS && !unnamed,
+            (cap - spent) / YRS_STEP,
+        ),
+        Bound::Room(_) => (few, ((cap - spent) / YRS_STEP).min(MAX_WORK)),
+    };
     Ok(Tried {
-        budget: (!small).then_some((MAX_WORK - spent) / YRS_STEP),
+        budget: (!small).then_some(steps),
+        spent,
         unnamed,
     })
 }
@@ -857,16 +1003,16 @@ fn tried<T: ReadTxn>(
 /// past a small edit: for a caller that reads a small edit's result too (a
 /// board measured at its cap). A small edit's walks are too few to count.
 pub fn placed<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Doc, UpdateError> {
-    let splits = placing(txn, &txn.state_vector(), incoming)?.splits;
-    trial(txn, incoming, (MAX_WORK - splits) / YRS_STEP)
+    let splits = placing(txn, &txn.state_vector(), incoming, MAX_WORK)?.splits;
+    trial(txn, incoming, (MAX_WORK - splits) / YRS_STEP).map(|(doc, _)| doc)
 }
 
 /// The room copied and the update applied to the copy, with yrs counting its
-/// work: past `budget` ([tried]), or with
+/// work (returned with it): past `budget` ([tried]), or with
 /// structs of the update the copy still leaves pending (the references
 /// [inspect] checked are all held by the room or the update, so they wait on
 /// each other in a cycle), the update is refused.
-fn trial<T: ReadTxn>(txn: &T, incoming: &Incoming, budget: u64) -> Result<Doc, UpdateError> {
+fn trial<T: ReadTxn>(txn: &T, incoming: &Incoming, budget: u64) -> Result<(Doc, u64), UpdateError> {
     use yrs::error::UpdateError as Refused;
     let update = incoming.update();
     let doc = scratch_doc();
@@ -886,7 +1032,8 @@ fn trial<T: ReadTxn>(txn: &T, incoming: &Incoming, budget: u64) -> Result<Doc, U
         Err(error) => return Err(UpdateError::Decode(error.to_string())),
     }
     copy.commit();
-    if copy.work() > budget {
+    let work = copy.work();
+    if work > budget {
         return Err(UpdateError::Costly);
     }
     let cycle = pending_ids(&copy)
@@ -898,7 +1045,7 @@ fn trial<T: ReadTxn>(txn: &T, incoming: &Incoming, budget: u64) -> Result<Doc, U
         ));
     }
     drop(copy);
-    Ok(doc)
+    Ok((doc, work))
 }
 
 /// Decodes a v1 update once, for every check that reads it.
@@ -958,17 +1105,13 @@ pub struct Inspection {
     /// map key again) that holds live content its own deleted ranges do not
     /// name. yrs deletes that content too, and each isolated piece may end
     /// larger than it was: a room that bounds its state by what an update
-    /// names measures instead. Read by [inspect_bounded] alone; an update
-    /// tried on a copy either way.
+    /// names measures instead. Told by every room, read by the board alone
+    /// (which tries such an update on a copy).
     pub unnamed: bool,
-}
-
-/// What a bounded room ([inspect_bounded]) holds an update to beyond its
-/// work.
-#[derive(Clone, Copy)]
-pub struct Bounds {
-    /// The deepest a type may nest: a root's own content is 1.
-    pub depth: u32,
+    /// The steps of its room's budget the update was counted: splits, walks
+    /// and unnamed deletions, and yrs's own steps in the trial at
+    /// [YRS_STEP] each (none for a small edit, which takes no trial).
+    pub work: u64,
 }
 
 enum Found {
@@ -1145,35 +1288,47 @@ pub fn inspect_update<T: ReadTxn>(txn: &T, update: &Update) -> Result<Inspection
 /// second time and free the first while the sequence still links it. These
 /// are shapes no real editor writes.
 ///
-/// A struct or a deleted range past [MAX_CLOCK] is refused.
+/// A struct or a deleted range past [MAX_CLOCK] is refused, and so is a
+/// type nested deeper than [MAX_DEPTH], before anything recurses ([nesting]).
 ///
-/// Past a small edit ([small_edit]), an update the room can place is applied
-/// to a copy of the room first ([trial]): refused if yrs counts more than
-/// [MAX_WORK] steps placing it, or if its structs wait on each other.
+/// The update's work is counted as a board counts it ([SPLIT_COPY]) and
+/// held to [ROOM_WORK]: what yrs's steps miss comes off it before anything
+/// applies the update. Past a small edit ([small_edit]), an update the room
+/// can place is applied to a copy of the room first ([trial]): refused if yrs
+/// counts more than [MAX_WORK] steps placing it or the rest of the budget at
+/// [YRS_STEP] each, or if its structs wait on each other.
 pub fn inspect<T: ReadTxn>(txn: &T, incoming: &Incoming) -> Result<Inspection, UpdateError> {
-    inspected(txn, incoming, None)
+    inspected(txn, incoming, Bound::Room(ROOM_WORK))
+}
+
+/// [inspect] with `work` steps in place of [ROOM_WORK], for a bench that
+/// reads what another cap would refuse.
+pub fn inspect_within<T: ReadTxn>(
+    txn: &T,
+    incoming: &Incoming,
+    work: u64,
+) -> Result<Inspection, UpdateError> {
+    inspected(txn, incoming, Bound::Room(work))
 }
 
 /// [inspect] for a room that bounds what one update may cost it (a canvas's
-/// board, which has no rule of its own on what its content is). A type
-/// nested deeper than `bounds.depth` is refused before anything recurses
-/// ([nesting]). The update's work is held to one budget ([SPLIT_COPY]): what
-/// yrs's steps miss, the content it copies and walks at every split, the
-/// ids it deletes unnamed ([placing]) and this inspection's own walks to the
-/// roots, come off [MAX_WORK] before the trial, which shares the rest. Past
-/// it the update is refused.
+/// board, which has no rule of its own on what its content is). The
+/// update's work is held to one budget ([SPLIT_COPY]): what yrs's steps
+/// miss, the content it copies and walks at every split, the ids it deletes
+/// unnamed ([placing]) and this inspection's own walks to the roots, come
+/// off [MAX_WORK] before the trial, which shares the rest. Past it the update
+/// is refused.
 pub fn inspect_bounded<T: ReadTxn>(
     txn: &T,
     incoming: &Incoming,
-    bounds: Bounds,
 ) -> Result<Inspection, UpdateError> {
-    inspected(txn, incoming, Some(bounds))
+    inspected(txn, incoming, Bound::Board)
 }
 
 fn inspected<T: ReadTxn>(
     txn: &T,
     incoming: &Incoming,
-    bounds: Option<Bounds>,
+    bound: Bound,
 ) -> Result<Inspection, UpdateError> {
     // First, so no sum below of a clock and a length of the update wraps.
     within_clocks(incoming.update())?;
@@ -1209,6 +1364,10 @@ fn inspected<T: ReadTxn>(
     }
     let update = incoming.update();
     let state = txn.state_vector();
+    // Before the trial, the apply and what reads the room after it walk
+    // nested types (some by recursion), and before the walks below to the
+    // roots.
+    let hops = nesting(txn, &state, incoming, MAX_DEPTH)?;
     let held = |client: &ClientID| state.get(client);
     let store = txn.store();
     let incoming_at = |id: &ID| incoming.item_at(id);
@@ -1354,19 +1513,19 @@ fn inspected<T: ReadTxn>(
     }
     // The trial before the containers: a costly update is refused before
     // that pass. One the pass then finds unheld drops its trial.
-    let mut unnamed = false;
+    let (mut unnamed, mut work) = (false, 0);
     let mut trial = if unheld {
         None
     } else {
-        // The depths before the trial, which recurses through nested types.
-        let hops = match bounds {
-            Some(bounds) => Some(nesting(txn, &state, incoming, bounds.depth)?),
-            None => None,
-        };
-        let tried = tried(txn, &state, incoming, hops)?;
+        let tried = tried(txn, &state, incoming, hops, bound)?;
         unnamed = tried.unnamed;
+        work = tried.spent;
         match tried.budget {
-            Some(budget) => Some(trial(txn, incoming, budget)?),
+            Some(budget) => {
+                let (doc, steps) = trial(txn, incoming, budget)?;
+                work += steps * YRS_STEP;
+                Some(doc)
+            }
             None => None,
         }
     };
@@ -1401,6 +1560,7 @@ fn inspected<T: ReadTxn>(
         trial,
         hidden_units,
         unnamed,
+        work,
     })
 }
 

@@ -610,9 +610,8 @@ impl Keys {
 }
 
 /// Each held type's depth below its root: 0 in a root, one more than its
-/// parent type's. With every admitted type under [BOARD_DEPTH], yrs's
-/// recursion through nested types stays shallow (a chain of 8,000 maps and
-/// the deletion of its top overflowed a worker's stack). The base's in one
+/// parent type's. With every admitted type under [BOARD_DEPTH], what walks
+/// nested types by recursion stays shallow ([ydoc::MAX_DEPTH]). The base's in one
 /// sorted array, those taken since in a map. A type under an implicit
 /// parent among held items has none until a fold's index names it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1915,21 +1914,11 @@ impl Board {
 
 /// Refuses what no editor sends and the indexes cannot read: a struct or a
 /// deleted range past [ydoc::MAX_CLOCK], a client's delete ranges out of
-/// clock order or overlapping, an item naming itself or a later unit of its
-/// client. yrs's decoder refuses a client's structs that overlap.
+/// clock order or overlapping ([ydoc::within_clocks]), an item naming itself
+/// or a later unit of its client. yrs's decoder refuses a client's structs
+/// that overlap.
 fn refuse_malformed(update: &Update) -> Result<(), BoardError> {
     ydoc::within_clocks(update).map_err(|error| BoardError::Refused(error.to_string()))?;
-    for (client, ranges) in update.delete_set().iter() {
-        let mut end = 0;
-        for range in ranges.iter() {
-            if range.start < end {
-                return Err(BoardError::Refused(format!(
-                    "the deletions of client {client} overlap or go back in clock order"
-                )));
-            }
-            end = range.end;
-        }
-    }
     for block in update.blocks() {
         if let UpdateBlock::Item(item) = block {
             let ID { client, clock } = *item.id();
