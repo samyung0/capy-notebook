@@ -743,7 +743,11 @@ also creates a Plate note, then `STRESS_PEERS` peers (20) per room, with API
 tokens, type
 unique markers for `STRESS_MINUTES` (3), about one per `STRESS_EDIT_MS`
 (1500); each drops offline for 1 to 5 s at `STRESS_DROP_PER_SECOND` (0.02) and
-keeps typing, sending on reconnect. A watching peer that never drops times
+keeps typing, sending on reconnect. A reconnect asks for its token with the
+peer's previous one (`previousToken`), as the app does, so the peer keeps its
+client id: under a fresh id, a peer that typed offline before its first
+accepted edit would be refused as unassigned and its edits lost (Epo
+2026-12-03, "Yes, fix and rerun"). A watching peer that never drops times
 each marker typed while its peer was connected and synced, scanning only the
 text each change inserts, so the client's own cost stays flat. Then:
 

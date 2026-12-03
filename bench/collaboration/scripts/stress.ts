@@ -173,8 +173,10 @@ interface Room {
   /** Text sources: where markers go, set once the peers joined (see
    * insertMarker). */
   anchors?: Y.RelativePosition[];
-  /** A fresh room token, as the app asks for one on every (re)connect. */
-  token: () => Promise<RoomToken>;
+  /** A fresh room token, as the app asks for one on every (re)connect;
+   * `previous`, the last one the peer used, asks for its client ids again
+   * (Q236), as the app's reconnect does. */
+  token: (previous?: string) => Promise<RoomToken>;
   /** Markers typed into this room: when, and whether the peer was online. */
   typed: Map<string, { at: number; online: boolean }>;
   /** When the watching peer first saw each marker. */
@@ -343,7 +345,13 @@ async function createWorkspaceRooms(
       format,
       kind,
       seen: new Map(),
-      token: async () => (await call('POST', tokenPath)) as unknown as RoomToken,
+      token: async (previous) =>
+        (await call(
+          'POST',
+          tokenPath,
+          undefined,
+          previous ? { previousToken: previous } : undefined
+        )) as unknown as RoomToken,
       typed: new Map(),
     });
   }
@@ -952,10 +960,14 @@ async function join(room: Room, name: string): Promise<Peer> {
       if (state) synced();
     },
     socket,
-    // A reconnect asks the API for a fresh token, as the app does.
-    token: async () => {
+    // A reconnect asks the API for a fresh token with its previous one, as
+    // the app does, so the peer keeps its client id (Epo 2026-12-03, "Yes,
+    // fix and rerun"): a fresh id would leave a peer that typed offline
+    // before its first accepted edit refused as unassigned, its edits lost.
+    // The first join takes the token fetched for it.
+    token: async (previous) => {
       try {
-        const value = token ?? (await room.token()).token;
+        const value = token ?? (await room.token(previous)).token;
         token = null;
         return value;
       } catch (error) {
