@@ -113,6 +113,7 @@ describe('the embed catalog', () => {
       'question',
       'item',
       'table_view',
+      'equation',
     ];
     for (const element of EMBED_CATALOG.elements)
       expect(rules, element.type).toContain(element.index);

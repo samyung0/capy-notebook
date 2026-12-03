@@ -329,7 +329,7 @@ export const EMBED_CATALOG = {
     },
     {
       "type": "equation",
-      "index": "none",
+      "index": "equation",
       "void": true,
       "forbidden": [
         "color",
@@ -347,7 +347,7 @@ export const EMBED_CATALOG = {
     },
     {
       "type": "inline_equation",
-      "index": "none",
+      "index": "equation",
       "void": true,
       "inline": true,
       "forbidden": [

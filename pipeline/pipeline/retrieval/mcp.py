@@ -363,6 +363,8 @@ async def _search(args: dict[str, Any], c: Call) -> dict[str, Any]:
         }
         if p.page_start:
             hit["pages"] = [p.page_start, p.page_end or p.page_start]
+        if p.rerank_score is not None:
+            hit["score"] = round(p.rerank_score, 2)
         if kind == "file":
             # fetch reads on from this passage.
             hit["cursor"] = str(p.chunk_idx)

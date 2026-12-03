@@ -2493,6 +2493,9 @@ always point at document passages.
    query, without the embedding instruct prefix, in one request with the 20
    candidates in fused order: its scores move slightly with the other
    documents in a request. Candidates 21 to 40 follow in fused order.
+   Each scored row keeps its score (`rerank_score`, 0 to 1, on
+   `Passage.rerank_score`), which MCP's `search` shows as `score`
+   (Epo 2026-12-03); chat's passage lines leave it out.
    The 5-second bound (`models.RERANK_TIMEOUT_S`) covers the whole wait a
    search sees: admission and the provider request, busy retry included; the
    zero-credit `rerank` settlement finishes in the background once the

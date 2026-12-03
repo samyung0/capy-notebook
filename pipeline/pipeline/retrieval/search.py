@@ -59,6 +59,9 @@ class Passage:
     vec_rank: int | None = None
     vec_dist: float | None = None
     lex_rank: int | None = None
+    # The reranker's relevance of the passage to the query, 0 to 1; None when
+    # the search was not reranked or the hit was past the candidates it scored.
+    rerank_score: float | None = None
     # In the returned set only because the exact tier raised its lexical weight.
     tier_only: bool = False
     # Extraction confidence stored at ingest (retrieval/confidence.py); None
@@ -99,6 +102,7 @@ class Passage:
             vec_rank=row.get("vec_rank"),
             vec_dist=None if dist is None else float(dist),
             lex_rank=row.get("lex_rank"),
+            rerank_score=row.get("rerank_score"),
             confidence=None if confidence is None else float(confidence),
             confidence_reasons=list(row.get("confidence_reasons") or []),
         )
@@ -474,7 +478,7 @@ async def rerank(
     query; rows past :data:`RERANK_CANDIDATES` follow in fused order. Returns
     the rows and whether they were reranked. A search never fails because of
     the reranker: an error, a busy provider or the call's bound keeps fused
-    order and logs a warning.
+    order and logs a warning. A reranked row carries its ``rerank_score``.
     """
     head = rows[:RERANK_CANDIDATES]
     spec = _rerank_spec() if len(head) > 1 else None
@@ -487,8 +491,11 @@ async def rerank(
     except Exception:  # any failure keeps the fused order
         log.warning("rerank failed; keeping fused order", exc_info=True)
         return rows, False
+    scored = [
+        row | {"rerank_score": score} for row, score in zip(head, scores, strict=True)
+    ]
     order = sorted(range(len(head)), key=lambda index: -scores[index])
-    return [head[index] for index in order] + rows[RERANK_CANDIDATES:], True
+    return [scored[index] for index in order] + rows[RERANK_CANDIDATES:], True
 
 
 def _cap_per_file(passages: list[Passage], cap: int) -> list[Passage]:

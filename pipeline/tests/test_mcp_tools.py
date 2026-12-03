@@ -539,7 +539,9 @@ async def test_fetch_reads_a_files_passages_by_cursor(monkeypatch):
 # ------------------------------------------------------------------- search
 
 
-def _hit(file_id: str, kind: str, idx: int) -> Passage:
+def _hit(
+    file_id: str, kind: str, idx: int, rerank_score: float | None = None
+) -> Passage:
     return Passage(
         chunk_id=f"c_{file_id}",
         file_id=file_id,
@@ -550,6 +552,7 @@ def _hit(file_id: str, kind: str, idx: int) -> Passage:
         page_start=4 if kind == "file" else None,
         page_end=5 if kind == "file" else None,
         kind=kind,
+        rerank_score=rerank_score,
     )
 
 
@@ -569,7 +572,7 @@ def test_search_runs_on_the_session_go_opened_and_flags_unindexed_edits(
             pinned=state.embedding_pinned,
         )
         return [
-            _hit("f_1", "file", 7),
+            _hit("f_1", "file", 7, rerank_score=0.8765),
             _hit("m_1", "material", 0),
             _hit("f_gone", "file", 0),
         ]
@@ -627,6 +630,7 @@ def test_search_runs_on_the_session_go_opened_and_flags_unindexed_edits(
                     **place,
                     "section": "Intro",
                     "pages": [4, 5],
+                    "score": 0.88,
                     "cursor": "7",
                     "by_you": False,
                     "author": BEN,

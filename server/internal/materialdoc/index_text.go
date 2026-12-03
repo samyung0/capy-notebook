@@ -139,6 +139,9 @@ func writeIndexBlock(node map[string]any, items map[string]string, out *[]string
 		id, _ := node["materialId"].(string)
 		add(items[id])
 		return
+	case embeds.IndexEquation:
+		add(equationText(node))
+		return
 	}
 	switch {
 	case indexContainers[typ]:
@@ -216,14 +219,30 @@ func indexNodeText(node map[string]any) string {
 	if text, ok := node["text"].(string); ok {
 		return text
 	}
-	if indexRule(node) == embeds.IndexNone {
+	switch indexRule(node) {
+	case embeds.IndexNone:
 		return ""
+	case embeds.IndexEquation:
+		return equationText(node)
 	}
 	var result strings.Builder
 	for _, child := range children(node) {
 		result.WriteString(indexNodeText(child))
 	}
 	return result.String()
+}
+
+// equationText is an equation's TeX, `$…$` inline and `$$…$$` a block; a
+// blank one gives nothing.
+func equationText(node map[string]any) string {
+	tex, _ := node["texExpression"].(string)
+	switch {
+	case blank(tex):
+		return ""
+	case node["type"] == "inline_equation":
+		return "$" + tex + "$"
+	}
+	return "$$" + tex + "$$"
 }
 
 func tableRow(cells []string) string {

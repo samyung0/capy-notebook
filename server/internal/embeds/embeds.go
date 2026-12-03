@@ -107,7 +107,8 @@ const (
 type Index string
 
 const (
-	// IndexNone gives nothing (media, equations, inline voids, html_embed).
+	// IndexNone gives nothing (media, mentions and other inline voids,
+	// html_embed).
 	IndexNone Index = "none"
 	// IndexText renders its children markdown-like: headings keep their level,
 	// list items their bullets, tables their rows, code its fence, and
@@ -124,10 +125,14 @@ const (
 	// IndexTableView gives a table view's title, then its first view's rows
 	// as a Markdown table.
 	IndexTableView Index = "table_view"
+	// IndexEquation gives an equation's TeX (texExpression), `$…$` inline and
+	// `$$…$$` a block, as the note's edit tools show it (Epo 2026-12-03).
+	IndexEquation Index = "equation"
 )
 
 // IndexRules lists every index rule.
-var IndexRules = []Index{IndexNone, IndexText, IndexFigure, IndexMermaid, IndexQuestion, IndexItem, IndexTableView}
+var IndexRules = []Index{IndexNone, IndexText, IndexFigure, IndexMermaid, IndexQuestion, IndexItem, IndexTableView,
+	IndexEquation}
 
 // Element is one element type a material document may hold.
 type Element struct {
@@ -396,11 +401,11 @@ func elementTypes() []Element {
 		void("toc", IndexNone),
 		plain("callout", IndexText),
 		plain("column_group", IndexText), plain("column", IndexText),
-		void("equation", IndexNone),
-		// Inline voids hold no text of their own: an equation's TeX, a
-		// mention's name and the transient inputs stay out, as before.
-		inline("inline_equation", true, IndexNone),
+		void("equation", IndexEquation),
+		inline("inline_equation", true, IndexEquation),
 		inline("a", false, IndexText),
+		// The other inline voids hold no text of their own: a mention's name
+		// and the transient inputs stay out.
 		inline("mention", true, IndexNone),
 		inline("mention_input", true, IndexNone),
 		inline("slash_input", true, IndexNone),
