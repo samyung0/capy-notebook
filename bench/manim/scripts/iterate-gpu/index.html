@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>iterate gpu bench</title><pre id="out">running</pre>
+<script type="module">
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += '\n' + s; };
+const shaders = await (await fetch('shaders.json')).json();
+const adapter = await navigator.gpu.requestAdapter();
+const info = adapter.info || {};
+log('adapter ' + JSON.stringify({vendor: info.vendor, architecture: info.architecture, description: info.description}));
+const t0 = performance.now();
+const device = await adapter.requestDevice();
+log('device ms ' + (performance.now() - t0).toFixed(1));
+const results = {};
+const sizes = [[1920, 1080], [1440, 900], [390, 220]];
+for (const [name, { code }] of Object.entries(shaders)) {
+  const a = performance.now();
+  const module = device.createShaderModule({ code });
+  const pipeline = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
+  const pipeMs = performance.now() - a;
+  const uniforms = device.createBuffer({ size: 32 + 80, usage: 0x40 | 0x08 });
+  const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniforms } }] });
+  const row = { pipeMs: +pipeMs.toFixed(1) };
+  for (const [w, h] of sizes) {
+    const tex = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: 0x10 | 0x01 });
+    const run = async (iters) => {
+      device.queue.writeBuffer(uniforms, 0, new Float32Array([w, h, iters, 0, -0.01, 0.01, -0.01, 0.01]));
+      const enc = device.createCommandEncoder();
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: tex.createView(), loadOp: 'clear', storeOp: 'store' }] });
+      pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end();
+      const s = performance.now();
+      device.queue.submit([enc.finish()]);
+      await device.queue.onSubmittedWorkDone();
+      return performance.now() - s;
+    };
+    await run(100);
+    const times = [];
+    for (let k = 0; k < 3; k++) times.push(await run(2000));
+    times.sort((x, y) => x - y);
+    const ms = times[1];
+    row[`${w}x${h}`] = +ms.toFixed(1);
+    tex.destroy();
+  }
+  results[name] = row;
+  log(name + ' ' + JSON.stringify(row));
+}
+window.results = results;
+log('done');
+</script>
