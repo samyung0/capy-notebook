@@ -200,11 +200,19 @@ const WorkspaceExploreCard = memo(function WorkspaceExploreCard({
         />
       </div>
       {/* Phones' cards have no frame, wider ones a 6px one: the cover takes
-          the thumbnails' edges. Covers look the same in every theme, so the
-          text stays white. */}
+          the thumbnails' edges. Covers look the same in every theme, so text
+          over one follows `paint.light` (white on dark art, near-black on
+          paper and shelves); without a cover it takes the theme's. */}
       <Link
         {...exploreLink(item)}
-        className="group/cover absolute inset-0 overflow-hidden rounded-card bg-page-hover text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2 sm:inset-1.5"
+        className={cn(
+          'group/cover absolute inset-0 overflow-hidden rounded-card bg-page-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-offset-2 sm:inset-1.5',
+          paint
+            ? paint.light
+              ? 'text-[#1d1d1f]'
+              : 'text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.35)]'
+            : 'text-fg'
+        )}
       >
         {paint && (
           <span
@@ -213,12 +221,20 @@ const WorkspaceExploreCard = memo(function WorkspaceExploreCard({
             style={coverBackground(paint)}
           />
         )}
-        {/* The mock's fade: darker at the top under the author, clear
-            through the middle, darkest at the foot under the title. */}
-        <span
-          aria-hidden
-          className="absolute inset-0 bg-[linear-gradient(to_bottom,rgb(0_0_0/0.42)_0,transparent_30%,transparent_38%,rgb(0_0_0/0.5)_62%,rgb(0_0_0/0.78)_100%)]"
-        />
+        {/* The mock's fade on dark art: darker at the top under the author,
+            clear through the middle, darkest at the foot under the title. A
+            light cover pales its foot instead. */}
+        {paint && (
+          <span
+            aria-hidden
+            className={cn(
+              'absolute inset-0',
+              paint.light
+                ? 'bg-linear-to-t from-white/80 to-55% to-transparent'
+                : 'bg-[linear-gradient(to_bottom,rgb(0_0_0/0.42)_0,transparent_30%,transparent_38%,rgb(0_0_0/0.5)_62%,rgb(0_0_0/0.78)_100%)]'
+            )}
+          />
+        )}
         <span className="absolute @min-[200px]:inset-x-3 inset-x-2.5 @min-[200px]:top-2.75 top-2.25 flex items-center @min-[200px]:gap-1.75 gap-1.5 whitespace-nowrap font-semibold @min-[200px]:text-[13.5px] text-[12.5px]">
           <ExploreAuthorLine
             author={item.author}

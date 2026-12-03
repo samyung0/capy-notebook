@@ -4,26 +4,27 @@ import {
   materialPreview,
   materials,
   publicMaterialAuthors,
-  publicWorkspaceAuthors,
+  publicWorkspaceExtras,
   publicWorkspaces,
 } from './db';
 
 /** GET /api/explore as the gateway answers it (store/explore.go): every
  * public workspace, bank, quiz and flashcard set, one kind or all; `q`
- * matches names case-folded (the server also tolerates typos), with every
+ * matches names case-folded or within a few typos (`typos`), with every
  * kind's hit count; newest, last updated, A–Z or best match; one author's;
- * offset pages for a cursor. */
+ * offset pages for a cursor. Unlike the server it keeps every typo'd hit, not
+ * only while fewer than three of its kind are closer. */
 
 const workspaceItems = (): ExploreItem[] =>
   publicWorkspaces.map((ws) => ({
-    author: publicWorkspaceAuthors[ws.id],
+    author: publicWorkspaceExtras[ws.id].author,
     createdAt: ws.createdAt,
     fileCount: ws.fileCount,
     iconId: ws.iconId,
     id: ws.id,
     kind: 'workspace',
     name: ws.name,
-    updatedAt: ws.createdAt,
+    updatedAt: publicWorkspaceExtras[ws.id].updatedAt,
     ...(ws.cover ? { cover: ws.cover } : {}),
   }));
 
@@ -63,6 +64,45 @@ const searchName = (item: ExploreItem) =>
     : item.name
   ).toLowerCase();
 
+/** Edits between two words (Levenshtein). */
+function distance(a: string, b: string) {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(
+        previous[j] + 1,
+        row[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    previous = row;
+  }
+  return previous[b.length];
+}
+
+const words = (value: string) => value.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The edits `name` needs to hold every word of `q`, as the server's
+ * search_typos: a word the name holds costs none; else its nearest name word
+ * (or that word's start) may be off by one edit from 5 letters, two from 9;
+ * undefined when a word is further off. */
+function typos(name: string, q: string) {
+  let sum = 0;
+  for (const word of words(q)) {
+    const allowed = word.length >= 9 ? 2 : word.length >= 5 ? 1 : 0;
+    const off = name.includes(word)
+      ? 0
+      : Math.min(
+          ...words(name).map((w) =>
+            Math.min(distance(w, word), distance(w.slice(0, word.length), word))
+          )
+        );
+    if (off > allowed) return;
+    sum += off;
+  }
+  return sum;
+}
+
 const unprocessable = (detail: string) =>
   HttpResponse.json({ detail, status: 422 }, { status: 422 });
 
@@ -79,7 +119,7 @@ export const exploreHandlers = (banks: () => ExploreItem[]) => [
       (item) => !author || item.author.id === author
     );
     const hits = q
-      ? every.filter((item) => searchName(item).includes(q))
+      ? every.filter((item) => typos(searchName(item), q) !== undefined)
       : every;
     const counted = (of: ExploreItemKind) =>
       hits.filter((item) => item.kind === of).length;
@@ -95,10 +135,14 @@ export const exploreHandlers = (banks: () => ExploreItem[]) => [
       .sort((a, b) => {
         if (sort === 'name') return searchName(a).localeCompare(searchName(b));
         if (sort === 'updated') return b.updatedAt.localeCompare(a.updatedAt);
-        // Best match: where the query starts in the name, then newest.
+        // Best match: the query as typed, then fewer typos, then newest.
         if (sort === 'match') {
-          const at = searchName(a).indexOf(q) - searchName(b).indexOf(q);
-          if (at !== 0) return at;
+          const asTyped =
+            Number(searchName(b).includes(q)) -
+            Number(searchName(a).includes(q));
+          const closer =
+            (typos(searchName(a), q) ?? 0) - (typos(searchName(b), q) ?? 0);
+          if (asTyped || closer) return asTyped || closer;
         }
         return b.createdAt.localeCompare(a.createdAt);
       });

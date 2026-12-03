@@ -1734,9 +1734,17 @@ states are the list pages' (`common_no_matches` / `common_nothing_yet`).
 `ExploreCard` draws a bank, quiz or set as an `ItemCard` with its author over
 a two-line title (the query marked), the kind and its count below, and a
 bank's newest question as a stacked page (`QuestionPreview stacked`) or a
-material's stored preview; a workspace as a cover card (its cover with a dark
-fade, the author top-left, the title and "Workspace · N files" in white
-bottom-left) of the same height. Cards open the item in the app:
+material's stored preview; a workspace as a cover card (its cover, the
+author top-left, the title and "Workspace · N files" bottom-left) of the same
+height: white text over a dark fade on dark art, near-black over a pale foot
+on light art (paper, shelf; `paint.light`, as covers elsewhere), and the
+theme's text on the plain fallback of a workspace with no cover. MSW's demo
+set (`src/mocks/publicMaterials.ts`, `db.ts`, `itemBanks.ts`, `explore.ts`)
+holds ten workspaces (personal and class, every cover style and two without,
+names from "Ethics" to one past two lines, 0 to 46 files), ten banks (a
+default one, 1 to 120 questions, each led by another question type), six
+quizzes and six flashcard sets, each opening to its content; its search
+tolerates typos as the server's `search_typos` does. Cards open the item in the app:
 `/workspaces/$id`, `/question-banks/$bankId`, `/materials/$id`,
 `/flashcards/$id`. There is no Filter (subject and level wait for the data)
 and no verified badge.

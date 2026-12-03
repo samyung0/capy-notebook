@@ -18,6 +18,13 @@ import type { Question } from '@/features/questions/types';
 import { learnerView } from './answerKeys';
 import { addMockGradedQuiz } from './assignments';
 import { biologyQuizQuestions } from './biologyQuiz';
+import {
+  exploreAuthors,
+  heartQuestions,
+  mitosisQuestions,
+  physicsQuestions,
+  quadraticQuestions,
+} from './publicMaterials';
 
 /** Item banks (todo-question-banks.md), as the gateway keeps them: each has
  * an owner; its owner shares it with workspaces, whose owner and editors may
@@ -61,6 +68,8 @@ const transportTags = [
   ['osmosis', 'practical'],
 ];
 
+const quadTags = [['quadratics'], ['discriminant'], ['roots']];
+const heartTags = [['heart', 'diagrams'], ['heart'], ['circulation']];
 const plantTags = [
   ['photosynthesis', 'limiting factors'],
   ['light intensity'],
@@ -68,18 +77,20 @@ const plantTags = [
   ['carbon dioxide'],
 ];
 
-/** `count` of the Biology quiz's questions, round again past its end, each
- * with fresh ids, its topics dropped and tags of its own. */
+/** `count` of the pool's questions (the Biology quiz's by default), round
+ * again past its end, each with fresh ids, its topics dropped and tags of its
+ * own; the first is the newest. */
 function seeded(
   bank: string,
   count: number,
   tags = seedTags,
-  /** The quiz question it starts from, so banks lead with different ones. */
-  start = 0
+  /** The pool question it starts from, so banks lead with different ones. */
+  start = 0,
+  pool: Question[] = biologyQuizQuestions
 ): ItemBankQuestion[] {
   return Array.from({ length: count }, (_, i) => {
     const { topicIds: _topics, ...question } = structuredClone(
-      biologyQuizQuestions[(start + i) % biologyQuizQuestions.length]
+      pool[(start + i) % pool.length]
     );
     return {
       createdAt: at(24 * (i + 1)),
@@ -164,94 +175,134 @@ const banks: MockBank[] = [
     updatedAt: at(24 * 9),
   },
   {
-    // The caller's own on Explore.
+    // The caller's own on Explore: a gaps question leads it.
     description: 'Short checks on aerobic and anaerobic respiration.',
     id: 'bk_resp',
     isDefault: false,
     name: 'Respiration check-ins',
     owner: 'me',
     privacy: 'public',
-    questions: seeded('bk_resp', 7, seedTags, 0),
+    questions: seeded('bk_resp', 7, seedTags, 10),
     shares: [],
     updatedAt: at(30),
   },
-  // Others' public banks, reached only through Explore.
+  // Others' public banks, reached only through Explore (Epo 2026-12-03): a
+  // default bank, named ones with and without a description, one question
+  // to 120, each led by another kind of question.
   {
+    // A graph and a single choice.
     description:
       'Diffusion, osmosis and active transport, with every required practical. Marked to the AQA scheme.',
     id: 'bk_pub_osmosis',
     isDefault: false,
     name: 'GCSE Biology: Osmosis & Diffusion',
-    owner: {
-      avatarUrl: '/icons/avataaars-03.svg',
-      id: 'u_mrslee',
-      name: 'mrslee',
-    },
+    owner: exploreAuthors.lee,
     privacy: 'public',
     questions: seeded('bk_pub_osmosis', 16, transportTags, 6),
     shares: [],
     updatedAt: at(4),
   },
   {
+    // A chart over a multi-part open question.
     description: 'Light, carbon dioxide and temperature as limiting factors.',
     id: 'bk_pub_plants',
     isDefault: false,
     name: 'IGCSE Biology: Photosynthesis and its limiting factors',
-    owner: {
-      avatarUrl: '/icons/avataaars-03.svg',
-      id: 'u_mrslee',
-      name: 'mrslee',
-    },
+    owner: exploreAuthors.lee,
     privacy: 'public',
     questions: seeded('bk_pub_plants', 11, plantTags, 9),
     shares: [],
     updatedAt: at(24 * 3),
   },
   {
+    // A short answer under a stem with LaTeX units.
     description: 'Water potential calculations and their practicals.',
     id: 'bk_pub_water',
     isDefault: false,
     name: 'A-level Biology: Water potential',
-    owner: {
-      avatarUrl: '/icons/notionists-08.svg',
-      id: 'u_okafor',
-      name: 'Ms Okafor',
-    },
+    owner: exploreAuthors.okafor,
     privacy: 'public',
     questions: seeded('bk_pub_water', 9, transportTags, 3),
     shares: [],
     updatedAt: at(24 * 2),
   },
   {
-    // A default bank made public: it reads "Ms Okafor’s bank".
+    // A default bank made public: it reads "Ms Okafor’s bank". Multi-select.
     description: '',
     id: 'bk_pub_okafor',
     isDefault: true,
     name: '',
-    owner: {
-      avatarUrl: '/icons/notionists-08.svg',
-      id: 'u_okafor',
-      name: 'Ms Okafor',
-    },
+    owner: exploreAuthors.okafor,
     privacy: 'public',
     questions: seeded('bk_pub_okafor', 5, seedTags, 2),
     shares: [],
     updatedAt: at(24 * 11),
   },
   {
+    // An image: one diagram, three questions.
+    description: 'Chambers, valves and vessels from one labelled diagram.',
+    id: 'bk_pub_heart',
+    isDefault: false,
+    name: 'The human heart: labelled diagrams',
+    owner: exploreAuthors.okafor,
+    privacy: 'public',
+    questions: seeded('bk_pub_heart', 3, heartTags, 0, heartQuestions),
+    shares: [],
+    updatedAt: at(9),
+  },
+  {
+    // Matching, and 120 questions.
     description: 'Cell structure and function for AP Biology Unit 2.',
     id: 'bk_pub_ap',
     isDefault: false,
     name: 'AP Biology Unit 2: Cell structure and function',
-    owner: {
-      avatarUrl: '/icons/sprouts-02.svg',
-      id: 'u_prep',
-      name: 'testprep.lab',
-    },
+    owner: exploreAuthors.prep,
     privacy: 'public',
-    questions: seeded('bk_pub_ap', 14, seedTags, 5),
+    questions: seeded('bk_pub_ap', 120, seedTags, 5),
     shares: [],
     updatedAt: at(24 * 7),
+  },
+  {
+    // LaTeX, and no description.
+    description: '',
+    id: 'bk_pub_quad',
+    isDefault: false,
+    name: 'HKDSE Maths: Quadratics and the discriminant',
+    owner: exploreAuthors.chan,
+    privacy: 'public',
+    questions: seeded('bk_pub_quad', 5, quadTags, 1, quadraticQuestions),
+    shares: [],
+    updatedAt: at(24 * 15),
+  },
+  {
+    // True or false, two questions.
+    description: 'Quick checks on sound and light.',
+    id: 'bk_pub_tf',
+    isDefault: false,
+    name: 'Physics myths: true or false?',
+    owner: exploreAuthors.nguyen,
+    privacy: 'public',
+    questions: seeded(
+      'bk_pub_tf',
+      2,
+      [['sound'], ['light']],
+      0,
+      physicsQuestions
+    ),
+    shares: [],
+    updatedAt: at(1),
+  },
+  {
+    // Ordering, one question, no description.
+    description: '',
+    id: 'bk_pub_mitosis',
+    isDefault: false,
+    name: 'Mitosis in order',
+    owner: exploreAuthors.rivera,
+    privacy: 'public',
+    questions: seeded('bk_pub_mitosis', 1, [['mitosis']], 0, mitosisQuestions),
+    shares: [],
+    updatedAt: at(24 * 20),
   },
 ];
 let made = 0;
