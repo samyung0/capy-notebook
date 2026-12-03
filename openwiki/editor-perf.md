@@ -187,6 +187,11 @@ them too, 196 ms in dev, 23 once it answered as the service does
 
 ## Office runtime (`pnpm bench:office`)
 
+While files are view-only (Q853 A) the cases that open a file in Edit (View
+to Edit and typing, the co-editor, large paste and row insert, typing while a
+peer pastes, open to Edit and scrolling) skip with `skipWhileFilesViewOnly`;
+the view-mode heap cases still run (Epo 2026-12-03, "Skip file rooms, rerun").
+
 [`bench/editor/scripts/runtime.office.ts`](../bench/editor/scripts/runtime.office.ts)
 runs against a production build ([`playwright.office.config.ts`](../bench/editor/scripts/playwright.office.config.ts)
 builds in Vite's production mode with `NODE_ENV=production`, the benches' switch
@@ -712,6 +717,13 @@ near-limit flowchart past the 30 s render limit there. No budget gates it.
 Numbers: [2026-10-22-mermaid-worker.md](../bench/editor/reports/2026-10-22-mermaid-worker.md).
 
 ## Collaboration stress (`pnpm bench:stress`)
+
+While files are view-only (Q853 A) every phase leaves out the Office and text
+rooms, which refuse edit tokens then: the first phase runs Plate rooms only,
+the near-limit phase the ~2 MB note only, the cost windows `plate` and
+`note-limit`, so the note rooms still time the server's admission end to end
+(Epo 2026-12-03, "Skip file rooms, rerun"). The switch is the one the e2e
+tests read (`FILES_EDITABLE`, `e2e/helpers/filesEditable.ts`).
 
 [`bench/collaboration/scripts/stress.ts`](../bench/collaboration/scripts/stress.ts)
 starts the e2e Docker stack through `e2e/global-setup.ts` with
