@@ -17,10 +17,9 @@ q?: string;
  */
 tags?: string;
 /**
- * Comma-separated topic ids: a class bank's questions with any of these as a topic of their own
- * @maxLength 2000
+ * Oldest first; a search ranks by relevance
  */
-topics?: string;
+ascending?: boolean;
 /**
  * @minimum 1
  * @maximum 100

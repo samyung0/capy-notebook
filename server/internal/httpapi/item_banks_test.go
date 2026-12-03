@@ -11,11 +11,21 @@ import (
 )
 
 // The quiz editor's From the bank (Epo 2026-11-15): an editor of the quiz who
-// reads the class bank gets the picked questions back as copies with fresh
-// ids; a viewer of the quiz is answered not found.
+// reads a bank shared with the class (Epo 2026-12-03) gets the picked
+// questions back as copies with fresh ids; a viewer of the quiz is answered
+// not found.
 func TestCopyBankQuestionsToQuiz(t *testing.T) {
 	h := openShareAPI(t, pipeline.New("http://127.0.0.1:1", ""))
 	classForTest(t)
+	made := doReq(t, h, http.MethodPost, "/api/item-banks", "u_owner", map[string]any{
+		"name": fmt.Sprintf("Class bank %d", time.Now().UnixNano()), "description": "", "workspaceId": "ws_e2e_private",
+	})
+	if made.Code != http.StatusCreated {
+		t.Fatalf("make a bank: status = %d body=%s", made.Code, made.Body.String())
+	}
+	var bank struct{ ID string }
+	_ = json.Unmarshal(made.Body.Bytes(), &bank)
+	t.Cleanup(func() { doReq(t, h, http.MethodDelete, "/api/item-banks/"+bank.ID, "u_owner", nil) })
 	question := map[string]any{
 		"id": "q1", "stem": []any{}, "layout": "paper", "labels": "letters",
 		"parts": []map[string]any{{
@@ -23,7 +33,7 @@ func TestCopyBankQuestionsToQuiz(t *testing.T) {
 			"answer": map[string]any{"type": "short", "accepted": []string{"osmosis"}}, "marks": 1, "solution": []any{},
 		}},
 	}
-	banked := doReq(t, h, http.MethodPost, "/api/item-banks/ws_e2e_private/questions", "u_owner", map[string]any{
+	banked := doReq(t, h, http.MethodPost, "/api/item-banks/"+bank.ID+"/questions", "u_owner", map[string]any{
 		"question": question, "tags": []string{},
 	})
 	if banked.Code != http.StatusCreated {
@@ -38,12 +48,12 @@ func TestCopyBankQuestionsToQuiz(t *testing.T) {
 	if quiz.Code != http.StatusCreated {
 		t.Fatalf("create quiz: status = %d body=%s", quiz.Code, quiz.Body.String())
 	}
-	var made struct{ ID string }
-	_ = json.Unmarshal(quiz.Body.Bytes(), &made)
-	t.Cleanup(func() { doReq(t, h, http.MethodDelete, "/api/quizzes/"+made.ID, "u_owner", nil) })
+	var paper struct{ ID string }
+	_ = json.Unmarshal(quiz.Body.Bytes(), &paper)
+	t.Cleanup(func() { doReq(t, h, http.MethodDelete, "/api/quizzes/"+paper.ID, "u_owner", nil) })
 
-	path := "/api/quizzes/" + made.ID + "/bank-questions"
-	body := map[string]any{"bank": "ws_e2e_private", "questionIds": []string{item.ID}}
+	path := "/api/quizzes/" + paper.ID + "/bank-questions"
+	body := map[string]any{"bankId": bank.ID, "questionIds": []string{item.ID}}
 	rec := doReq(t, h, http.MethodPost, path, "u_editor", body)
 	var out struct {
 		Questions []map[string]any `json:"questions"`

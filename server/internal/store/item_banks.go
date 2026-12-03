@@ -5,51 +5,137 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
-// Item banks (Epo 2026-11-14, todo-graded-quizzes.md): questions in the shared
-// question format with free-text tags, kept for reuse. There are two: the
-// caller's own ("me"), which nobody else sees, and a class workspace's, which
-// its owner and editor members see and edit; anyone else is answered not
-// found. A question comes in as a copy and goes into a quiz as a copy, so a
-// bank edit never reaches a quiz. Its images and drawn samples are copies
-// too, charged to whoever put them there (uploader pays).
+// Item banks (Epo 2026-11-14, todo-graded-quizzes.md; reworked 2026-12-03,
+// todo-question-banks.md): questions in the shared question format with
+// free-text tags, kept for reuse. Banks belong to people, as Canvas's do:
+// every account has one default bank (My bank, no stored name, never renamed
+// or deleted) and makes and deletes others. A workspace reaches a bank only
+// through a share, which admits its owner and editor members as viewers or
+// editors; a link bank admits whoever redeemed its signed link as a viewer.
+// Anyone else is answered not found. A question comes in as a copy and goes
+// out as a copy, so a bank edit never reaches a quiz. Its images and drawn
+// samples are copies too, charged to whoever put them there (uploader pays).
 
-// PersonalBank names the caller's own bank in a bank route; any other value
-// is a class workspace's id.
-const PersonalBank = "me"
-
-// BankQuestionsPerBank bounds one bank: its page reads a filtered count.
-const BankQuestionsPerBank = 2_000
+const (
+	// BankQuestionsPerBank bounds one bank: its page reads a filtered count.
+	BankQuestionsPerBank = 2_000
+	// ItemBanksPerUser bounds the banks an account owns, its default included.
+	ItemBanksPerUser = 50
+	// ItemBankSharesPerBank bounds the workspaces one bank is shared with.
+	ItemBankSharesPerBank = 20
+)
 
 var (
-	ErrTooManyBankQuestions = errors.New("this bank holds the most questions it can")
+	ErrTooManyBankQuestions  = errors.New("this bank holds the most questions it can")
+	ErrTooManyItemBanks      = errors.New("this account holds the most banks it can")
+	ErrTooManyItemBankShares = errors.New("this bank is shared with the most workspaces it can")
+	// ErrDefaultItemBank: My bank keeps its name and cannot be deleted.
+	ErrDefaultItemBank = errors.New("the default bank cannot be renamed or deleted")
+	// ErrSameItemBank: a copy or move names its source as its target.
+	ErrSameItemBank = errors.New("pick another bank to copy into")
 	// ErrBankQuestionAssets: copying the question left a part with nothing in
 	// it, because its only figure could not be copied.
 	ErrBankQuestionAssets = errors.New("an image of this question could not be copied")
 )
 
-// ItemBank is one bank the caller may use.
-type ItemBank struct {
-	ID    string `json:"id" doc:"me for the caller's own bank, else the class workspace's id"`
-	Kind  string `json:"kind" enum:"personal,workspace"`
-	Name  string `json:"name" doc:"The workspace's name; empty for the caller's own bank"`
-	Count int    `json:"count" doc:"Questions in it"`
+// ItemBankRole is what the caller may do with a bank: its owner manages it
+// (name, sharing, deletion), an editor changes its questions, a viewer reads
+// and copies them.
+type ItemBankRole string
+
+const (
+	BankOwner  ItemBankRole = "owner"
+	BankEditor ItemBankRole = "editor"
+	BankViewer ItemBankRole = "viewer"
+)
+
+func (ItemBankRole) Schema(r huma.Registry) *huma.Schema {
+	return enumRef(r, "ItemBankRole", "owner", "editor", "viewer")
 }
 
-// ItemBankQuestion is one question of a bank, keys and all: only its editors
-// read a bank. A class bank's question may carry topics of its own
-// (`topicIds`, the workspace's topics; Epo 2026-11-15); My bank's carry none.
+func bankRank(role ItemBankRole) int {
+	switch role {
+	case BankOwner:
+		return 3
+	case BankEditor:
+		return 2
+	case BankViewer:
+		return 1
+	}
+	return 0
+}
+
+// ItemBankShareRole is what a workspace share admits its staff to.
+type ItemBankShareRole string
+
+func (ItemBankShareRole) Schema(r huma.Registry) *huma.Schema {
+	return enumRef(r, "ItemBankShareRole", "viewer", "editor")
+}
+
+// ItemBankPrivacy is private (its owner and the workspaces it is shared with)
+// or link (also whoever redeemed its signed link). Public waits for Explore.
+type ItemBankPrivacy string
+
+const (
+	BankPrivate ItemBankPrivacy = "private"
+	BankLink    ItemBankPrivacy = "link"
+)
+
+func (ItemBankPrivacy) Schema(r huma.Registry) *huma.Schema {
+	return enumRef(r, "ItemBankPrivacy", "private", "link")
+}
+
+// ItemBank is one bank the caller reaches.
+type ItemBank struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name" doc:"Empty for the default bank, which the app calls My bank"`
+	Description string          `json:"description"`
+	IsDefault   bool            `json:"isDefault"`
+	Role        ItemBankRole    `json:"role"`
+	Privacy     ItemBankPrivacy `json:"privacy"`
+	Count       int             `json:"count" doc:"Questions in it"`
+	Owner       MaterialAuthor  `json:"owner"`
+	UpdatedAt   time.Time       `json:"updatedAt" doc:"When it or one of its questions last changed"`
+	// SharePath and Shares are filled for its owner only.
+	SharePath string          `json:"sharePath,omitempty" doc:"Its signed link, /open/{token}, while privacy is link; its owner only"`
+	Shares    []ItemBankShare `json:"shares" nullable:"false" doc:"The workspaces it is shared with; its owner only"`
+	// WorkspaceRole is what the workspace asked about may do with it (a
+	// workspace's bank list only).
+	WorkspaceRole ItemBankShareRole `json:"workspaceRole,omitempty"`
+}
+
+// ItemBankShare is one workspace a bank is shared with.
+type ItemBankShare struct {
+	WorkspaceID string            `json:"workspaceId"`
+	Name        string            `json:"name"`
+	IconID      string            `json:"iconId"`
+	Role        ItemBankShareRole `json:"role"`
+}
+
+// ItemBankPatch changes a bank's settings; nil leaves a field as it is.
+type ItemBankPatch struct {
+	Name        *string
+	Description *string
+	Privacy     *ItemBankPrivacy
+}
+
+// ItemBankQuestion is one question of a bank, keys and all: a bank's readers
+// are teachers and the people it was shared with.
 type ItemBankQuestion struct {
 	ID        string         `json:"id"`
 	Question  map[string]any `json:"question"`
@@ -66,128 +152,536 @@ type ItemBankPage struct {
 }
 
 // ItemBankFilter narrows a bank's list: Query matches its words (SearchText),
-// Tags keeps questions holding any of them, Topics those with any of them as
-// a topic of their own.
+// Tags keeps questions holding any of them. Ascending lists the oldest first.
 type ItemBankFilter struct {
-	Query  string
-	Tags   []string
-	Topics []string
-	Limit  int
-	Cursor string
-}
-
-// bankScope is a bank's rows: user_id for a personal bank, workspace_id for a
-// class's.
-type bankScope struct {
-	column, value string
+	Query     string
+	Tags      []string
+	Ascending bool
+	Limit     int
+	Cursor    string
 }
 
 var bankQuestionSort = listSort{column: "created_at", kind: "time"}
 
-// bankQuestionRead is a bank question (aliased q) as read: a topic its bank's
-// workspace does not hold (deleted since, or any in My bank) is left out, as a
-// quiz question's is ignored, and the list with it once empty.
-const bankQuestionRead = `CASE WHEN q.question ? 'topicIds' THEN (
-		SELECT CASE WHEN count(t.id) = 0 THEN q.question - 'topicIds'
-			ELSE jsonb_set(q.question, '{topicIds}', jsonb_agg(t.id ORDER BY o.n)) END
-		FROM jsonb_array_elements_text(q.question->'topicIds') WITH ORDINALITY o(id, n)
-		JOIN topics t ON t.id = o.id AND t.workspace_id = q.workspace_id)
-	ELSE q.question END`
+// bankStaffShareSQL is true when bank alias b is shared with a workspace that
+// user is staff of (its owner, or an owner or editor member by persisted
+// membership) under a live owner; cond narrows the share (bs).
+func bankStaffShareSQL(b, user, cond string) string {
+	return `EXISTS (SELECT 1 FROM item_bank_shares bs JOIN workspaces bw ON bw.id=bs.workspace_id
+		WHERE bs.bank_id=` + b + `.id` + cond + `
+			AND (bw.user_id=` + user + ` OR EXISTS (SELECT 1 FROM workspace_members bm
+				WHERE bm.workspace_id=bw.id AND bm.user_id=` + user + ` AND bm.role IN ('owner','editor')))
+			AND ` + liveWorkspaceSQL("bw.id") + `)`
+}
 
-// itemBankScope admits the caller to a bank: their own, or a class's they are
-// an owner or editor member of (assignmentStaff); anything else is not found.
-func (s *Store) itemBankScope(ctx context.Context, q rowQueryer, actorID, bank string) (bankScope, error) {
-	if bank == PersonalBank {
-		return bankScope{"user_id", actorID}, nil
+// bankRoleSQL is user's role on bank alias b (” for none): its owner, else
+// the highest role a workspace share admits them to, else a viewer of a link
+// bank whose link they redeemed. The bank owner's lifecycle is the caller's
+// to check (liveBankOwnerSQL).
+func bankRoleSQL(b, user string) string {
+	return `CASE WHEN ` + b + `.user_id=` + user + ` THEN 'owner'
+		WHEN ` + bankStaffShareSQL(b, user, ` AND bs.role='editor'`) + ` THEN 'editor'
+		WHEN ` + bankStaffShareSQL(b, user, "") + ` OR (` + b + `.privacy='link' AND EXISTS (SELECT 1
+			FROM item_bank_link_grants bg WHERE bg.bank_id=` + b + `.id AND bg.user_id=` + user + `)) THEN 'viewer'
+		ELSE '' END`
+}
+
+// liveBankOwnerSQL is true when the bank's owner (alias owner) is live: a
+// deleted or deletion-pending owner's banks reach nobody, a suspended
+// owner's only themself.
+func liveBankOwnerSQL(user string) string {
+	return `owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL
+		AND (owner.suspended_at IS NULL OR owner.id=` + user + `)`
+}
+
+// bankReadableSQL is true when user reads the bank whose id is idExpr.
+func bankReadableSQL(idExpr, user string) string {
+	return `EXISTS (SELECT 1 FROM item_banks rb JOIN users owner ON owner.id=rb.user_id
+		WHERE rb.id=` + idExpr + ` AND ` + liveBankOwnerSQL(user) + ` AND (` + bankRoleSQL("rb", user) + `) <> '')`
+}
+
+// itemBankCols reads bank alias b for the caller $1, owner alias owner.
+var itemBankCols = `b.id, b.name, b.description, b.is_default, b.privacy, b.updated_at,
+	(SELECT count(*) FROM item_bank_questions q WHERE q.bank_id=b.id), ` + authorCols + `, ` + bankRoleSQL("b", "$1")
+
+func scanItemBank(row pgx.CollectableRow) (ItemBank, error) {
+	bank := ItemBank{Shares: []ItemBankShare{}}
+	return bank, row.Scan(&bank.ID, &bank.Name, &bank.Description, &bank.IsDefault, &bank.Privacy,
+		&bank.UpdatedAt, &bank.Count, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role)
+}
+
+// withOwnerDetails fills the owner-only fields of the banks the caller owns.
+func (s *Store) withOwnerDetails(ctx context.Context, q rowsQueryer, banks []ItemBank) error {
+	var owned []string
+	at := map[string]int{}
+	for i, bank := range banks {
+		if bank.Role != BankOwner {
+			continue
+		}
+		owned = append(owned, bank.ID)
+		at[bank.ID] = i
+		if bank.Privacy == BankLink {
+			banks[i].SharePath = "/open/" + ShareToken(s.shareLinkSecret, bank.ID)
+		}
 	}
-	staff, err := s.assignmentStaff(ctx, q, actorID, bank)
+	if len(owned) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `SELECT s.bank_id, s.workspace_id, w.name, COALESCE(w.icon_id,''), s.role
+		FROM item_bank_shares s JOIN workspaces w ON w.id=s.workspace_id
+		WHERE s.bank_id = ANY($1::text[]) ORDER BY lower(w.name), w.id`, owned)
 	if err != nil {
-		return bankScope{}, err
+		return err
 	}
-	if !staff {
-		return bankScope{}, ErrNotFound
+	defer rows.Close()
+	for rows.Next() {
+		var bankID string
+		var share ItemBankShare
+		if err := rows.Scan(&bankID, &share.WorkspaceID, &share.Name, &share.IconID, &share.Role); err != nil {
+			return err
+		}
+		banks[at[bankID]].Shares = append(banks[at[bankID]].Shares, share)
 	}
-	return bankScope{"workspace_id", bank}, nil
+	return rows.Err()
 }
 
-// lockItemBankTx admits a write to a bank: the caller's live, editable account
-// for their own; for a class's, its workspace's editor lock and the caller
-// still staff once it is held.
-func (s *Store) lockItemBankTx(ctx context.Context, tx pgx.Tx, actorID, bank string) (bankScope, error) {
-	if bank == PersonalBank {
-		if err := s.lockAccountSessionsTx(ctx, tx, actorID); err != nil {
-			return bankScope{}, err
-		}
-		if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
-			return bankScope{}, err
-		}
-		return bankScope{"user_id", actorID}, nil
-	}
-	if _, err := s.lockWorkspaceEditorMutationTx(ctx, tx, bank, actorID); err != nil {
-		if errors.Is(err, ErrForbidden) {
-			return bankScope{}, ErrNotFound
-		}
-		return bankScope{}, err
-	}
-	return s.itemBankScope(ctx, tx, actorID, bank)
+// bankAccess is a bank as one call admits the caller to it.
+type bankAccess struct {
+	ID, OwnerID, Name string
+	IsDefault         bool
+	Role              ItemBankRole
 }
 
-// ItemBanks lists every bank the caller reaches (Epo 2026-11-21): the class
-// they are in first when they are its staff, then their own, then every other
-// class they own or edit (itemBankScope), A–Z.
-func (s *Store) ItemBanks(ctx context.Context, actorID, workspaceID string) ([]ItemBank, error) {
-	rows, err := s.pool.Query(ctx, `SELECT w.id, w.name,
-			(SELECT count(*) FROM item_bank_questions q WHERE q.workspace_id=w.id)
-		FROM workspaces w
-		JOIN users owner ON owner.id=w.user_id
-		WHERE w.kind='class'
-			AND w.id IN (SELECT id FROM workspaces WHERE user_id=$1
-				UNION ALL SELECT workspace_id FROM workspace_members WHERE user_id=$1 AND role IN ('owner','editor'))
-			AND owner.deleted_at IS NULL AND owner.deletion_requested_at IS NULL
-			AND (owner.suspended_at IS NULL OR owner.id=$1)
-		ORDER BY w.id=$2 DESC, w.name, w.id`, actorID, workspaceID)
+// itemBankRole admits the caller to a bank with at least role need: one they
+// do not read is not found, one they read without the role is forbidden.
+// lock takes the bank's row for a write.
+func (s *Store) itemBankRole(ctx context.Context, q rowQueryer, actorID, bankID string, need ItemBankRole, lock bool) (bankAccess, error) {
+	query := `SELECT b.id, b.user_id, b.name, b.is_default, ` + bankRoleSQL("b", "$2") + `
+		FROM item_banks b JOIN users owner ON owner.id=b.user_id
+		WHERE b.id=$1 AND ` + liveBankOwnerSQL("$2")
+	if lock {
+		query += ` FOR UPDATE OF b`
+	}
+	var access bankAccess
+	err := q.QueryRow(ctx, query, bankID, actorID).Scan(&access.ID, &access.OwnerID, &access.Name, &access.IsDefault, &access.Role)
+	if isNoRows(err) || (err == nil && access.Role == "") {
+		return bankAccess{}, ErrNotFound
+	}
+	if err != nil {
+		return bankAccess{}, err
+	}
+	if bankRank(access.Role) < bankRank(need) {
+		return bankAccess{}, ErrForbidden
+	}
+	return access, nil
+}
+
+// lockItemBankTx admits a write to a bank: the caller's live, editable
+// account (they pay for what they add), then the bank's row, their role
+// read under it.
+func (s *Store) lockItemBankTx(ctx context.Context, tx pgx.Tx, actorID, bankID string, need ItemBankRole) (bankAccess, error) {
+	if err := s.lockAccountSessionsTx(ctx, tx, actorID); err != nil {
+		return bankAccess{}, err
+	}
+	if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
+		return bankAccess{}, err
+	}
+	return s.itemBankRole(ctx, tx, actorID, bankID, need, true)
+}
+
+func touchItemBankTx(ctx context.Context, tx pgx.Tx, bankID string) error {
+	_, err := tx.Exec(ctx, `UPDATE item_banks SET updated_at=now() WHERE id=$1`, bankID)
+	return err
+}
+
+// workspaceStaff admits the caller as a workspace's owner or owner or editor
+// member by persisted membership; anyone else is not found.
+func workspaceStaff(ctx context.Context, q rowQueryer, actorID, wsID string) error {
+	member, _, err := workspaceRoles(ctx, q, actorID, wsID)
+	if err != nil {
+		return err
+	}
+	if !RoleCanEdit(member) {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ItemBanks lists every bank the caller reaches: their default first, then
+// their own A–Z, then the others A–Z.
+func (s *Store) ItemBanks(ctx context.Context, actorID string) ([]ItemBank, error) {
+	rows, err := s.pool.Query(ctx, `WITH reach AS (
+			SELECT id FROM item_banks WHERE user_id=$1
+			UNION SELECT bs.bank_id FROM item_bank_shares bs JOIN workspaces bw ON bw.id=bs.workspace_id
+				WHERE bw.user_id=$1 OR EXISTS (SELECT 1 FROM workspace_members bm
+					WHERE bm.workspace_id=bw.id AND bm.user_id=$1 AND bm.role IN ('owner','editor'))
+			UNION SELECT bank_id FROM item_bank_link_grants WHERE user_id=$1)
+		SELECT * FROM (SELECT `+itemBankCols+` AS role
+			FROM item_banks b JOIN reach r ON r.id=b.id JOIN users owner ON owner.id=b.user_id
+			WHERE `+liveBankOwnerSQL("$1")+`) x
+		WHERE role <> ''
+		ORDER BY (role='owner' AND is_default) DESC, role='owner' DESC, lower(name), id`, actorID)
 	if err != nil {
 		return nil, err
 	}
-	classes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ItemBank, error) {
-		bank := ItemBank{Kind: "workspace"}
-		return bank, row.Scan(&bank.ID, &bank.Name, &bank.Count)
+	banks, err := pgx.CollectRows(rows, scanItemBank)
+	if err != nil {
+		return nil, err
+	}
+	return banks, s.withOwnerDetails(ctx, s.pool, banks)
+}
+
+// WorkspaceItemBanks lists the banks shared with a workspace, A–Z, for its
+// staff (workspaceStaff), each with what the workspace may do with it.
+func (s *Store) WorkspaceItemBanks(ctx context.Context, actorID, wsID string) ([]ItemBank, error) {
+	if err := workspaceStaff(ctx, s.pool, actorID, wsID); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+itemBankCols+`, s.role
+		FROM item_bank_shares s JOIN item_banks b ON b.id=s.bank_id JOIN users owner ON owner.id=b.user_id
+		WHERE s.workspace_id=$2 AND `+liveBankOwnerSQL("$1")+`
+		ORDER BY lower(b.name), b.id`, actorID, wsID)
+	if err != nil {
+		return nil, err
+	}
+	banks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ItemBank, error) {
+		bank := ItemBank{Shares: []ItemBankShare{}}
+		return bank, row.Scan(&bank.ID, &bank.Name, &bank.Description, &bank.IsDefault, &bank.Privacy,
+			&bank.UpdatedAt, &bank.Count, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role, &bank.WorkspaceRole)
 	})
 	if err != nil {
 		return nil, err
 	}
-	own := ItemBank{ID: PersonalBank, Kind: "personal"}
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE user_id=$1`, actorID).Scan(&own.Count); err != nil {
-		return nil, err
-	}
-	at := 0
-	if len(classes) > 0 && classes[0].ID == workspaceID {
-		at = 1
-	}
-	return slices.Concat(classes[:at], []ItemBank{own}, classes[at:]), nil
+	return banks, s.withOwnerDetails(ctx, s.pool, banks)
 }
 
-// ListItemBankQuestions pages through a bank, newest first; a search pages
-// through its hits by relevance (listBankSearch).
-func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bank string, f ItemBankFilter) (ItemBankPage, error) {
-	scope, err := s.itemBankScope(ctx, s.pool, actorID, bank)
+// GetItemBank reads one bank the caller reaches.
+func (s *Store) GetItemBank(ctx context.Context, actorID, bankID string) (ItemBank, error) {
+	return s.getItemBank(ctx, s.pool, actorID, bankID)
+}
+
+func (s *Store) getItemBank(ctx context.Context, q rowsQueryer, actorID, bankID string) (ItemBank, error) {
+	rows, err := q.Query(ctx, `SELECT `+itemBankCols+`
+		FROM item_banks b JOIN users owner ON owner.id=b.user_id
+		WHERE b.id=$2 AND `+liveBankOwnerSQL("$1"), actorID, bankID)
 	if err != nil {
+		return ItemBank{}, err
+	}
+	bank, err := pgx.CollectExactlyOneRow(rows, scanItemBank)
+	if isNoRows(err) || (err == nil && bank.Role == "") {
+		return ItemBank{}, ErrNotFound
+	}
+	if err != nil {
+		return ItemBank{}, err
+	}
+	banks := []ItemBank{bank}
+	if err := s.withOwnerDetails(ctx, q, banks); err != nil {
+		return ItemBank{}, err
+	}
+	return banks[0], nil
+}
+
+// newItemBankTx makes a bank of the caller's after the account lock, within
+// ItemBanksPerUser.
+func newItemBankTx(ctx context.Context, tx pgx.Tx, actorID, name, description string) (string, error) {
+	var owned int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_banks WHERE user_id=$1`, actorID).Scan(&owned); err != nil {
+		return "", err
+	}
+	if owned >= ItemBanksPerUser {
+		return "", ErrTooManyItemBanks
+	}
+	id := uid("ib")
+	_, err := tx.Exec(ctx, `INSERT INTO item_banks (id, user_id, name, description) VALUES ($1,$2,$3,$4)`,
+		id, actorID, name, description)
+	return id, err
+}
+
+// CreateItemBank makes a bank of the caller's (New bank). With workspaceID,
+// made from a workspace's bank list, it is shared with that workspace to edit;
+// the caller must be its staff.
+func (s *Store) CreateItemBank(ctx context.Context, actorID, name, description, workspaceID string) (ItemBank, error) {
+	var bank ItemBank
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := s.lockAccountSessionsTx(ctx, tx, actorID); err != nil {
+			return err
+		}
+		if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
+			return err
+		}
+		if workspaceID != "" {
+			if err := workspaceStaff(ctx, tx, actorID, workspaceID); err != nil {
+				return err
+			}
+		}
+		id, err := newItemBankTx(ctx, tx, actorID, name, description)
+		if err != nil {
+			return err
+		}
+		if workspaceID != "" {
+			if _, err := tx.Exec(ctx, `INSERT INTO item_bank_shares (bank_id, workspace_id, role)
+				VALUES ($1,$2,'editor')`, id, workspaceID); err != nil {
+				return err
+			}
+		}
+		bank, err = s.getItemBank(ctx, tx, actorID, id)
+		return err
+	})
+	return bank, err
+}
+
+// UpdateItemBank changes a bank's name, description or privacy (its owner).
+// The default bank keeps its empty name.
+func (s *Store) UpdateItemBank(ctx context.Context, actorID, bankID string, patch ItemBankPatch) (ItemBank, error) {
+	var bank ItemBank
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner)
+		if err != nil {
+			return err
+		}
+		if patch.Name != nil && access.IsDefault {
+			return ErrDefaultItemBank
+		}
+		if _, err := tx.Exec(ctx, `UPDATE item_banks SET name=COALESCE($2,name),
+				description=COALESCE($3,description), privacy=COALESCE($4,privacy), updated_at=now()
+			WHERE id=$1`, bankID, patch.Name, patch.Description, patch.Privacy); err != nil {
+			return err
+		}
+		bank, err = s.getItemBank(ctx, tx, actorID, bankID)
+		return err
+	})
+	return bank, err
+}
+
+// DeleteItemBank deletes a bank of the caller's for good, with its questions
+// and their images, which releases their charges. Quizzes keep their copies.
+// The default bank stays.
+func (s *Store) DeleteItemBank(ctx context.Context, actorID, bankID string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner)
+		if err != nil {
+			return err
+		}
+		if access.IsDefault {
+			return ErrDefaultItemBank
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM item_banks WHERE id=$1`, bankID)
+		return err
+	})
+}
+
+// ShareItemBank shares a bank of the caller's with a workspace they are staff
+// of, or changes that share's role, within ItemBankSharesPerBank.
+func (s *Store) ShareItemBank(ctx context.Context, actorID, bankID, wsID string, role ItemBankShareRole) (ItemBank, error) {
+	var bank ItemBank
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner); err != nil {
+			return err
+		}
+		if err := workspaceStaff(ctx, tx, actorID, wsID); err != nil {
+			return err
+		}
+		var others int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_bank_shares WHERE bank_id=$1 AND workspace_id<>$2`,
+			bankID, wsID).Scan(&others); err != nil {
+			return err
+		}
+		if others >= ItemBankSharesPerBank {
+			return ErrTooManyItemBankShares
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO item_bank_shares (bank_id, workspace_id, role) VALUES ($1,$2,$3)
+			ON CONFLICT (bank_id, workspace_id) DO UPDATE SET role=EXCLUDED.role`, bankID, wsID, role); err != nil {
+			return err
+		}
+		var err error
+		bank, err = s.getItemBank(ctx, tx, actorID, bankID)
+		return err
+	})
+	return bank, err
+}
+
+// UnshareItemBank takes a workspace's share off a bank of the caller's. What
+// its people copied stays theirs.
+func (s *Store) UnshareItemBank(ctx context.Context, actorID, bankID, wsID string) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM item_bank_shares WHERE bank_id=$1 AND workspace_id=$2`, bankID, wsID)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = ErrNotFound
+		}
+		return err
+	})
+}
+
+// DuplicateItemBank copies a bank the caller reads, every question with its
+// images (charged to the caller), into a new bank of theirs named name, or
+// "<name> copy". Over the caller's storage or bank cap nothing is made.
+func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name string) (ItemBank, error) {
+	var bank ItemBank
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := s.lockAccountSessionsTx(ctx, tx, actorID); err != nil {
+			return err
+		}
+		if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
+			return err
+		}
+		source, err := s.itemBankRole(ctx, tx, actorID, bankID, BankViewer, false)
+		if err != nil {
+			return err
+		}
+		var description string
+		if err := tx.QueryRow(ctx, `SELECT description FROM item_banks WHERE id=$1`, bankID).Scan(&description); err != nil {
+			return err
+		}
+		if name == "" {
+			name = DuplicateBankName(source.Name)
+		}
+		id, err := newItemBankTx(ctx, tx, actorID, name, description)
+		if err != nil {
+			return err
+		}
+		if _, err := s.copyBankQuestionsTx(ctx, tx, actorID, bankID, id, nil); err != nil {
+			return err
+		}
+		bank, err = s.getItemBank(ctx, tx, actorID, id)
+		return err
+	})
+	return bank, err
+}
+
+// DuplicateBankName is a duplicate's default name: "<name> copy", the default
+// bank's "My bank copy", cut to the name's limit.
+func DuplicateBankName(name string) string {
+	if name == "" {
+		name = "My bank"
+	}
+	out := []rune(name + " copy")
+	if len(out) > fieldlimits.ItemBankName {
+		out = out[:fieldlimits.ItemBankName]
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// CopyItemBankQuestions copies picked questions of a bank the caller reads
+// into one they edit, images and all, charged to the caller; move also
+// deletes them from the source, which the caller must edit. It returns how
+// many were copied.
+func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, targetID string, questionIDs []string, move bool) (int, error) {
+	if sourceID == targetID {
+		return 0, ErrSameItemBank
+	}
+	var n int
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := s.lockAccountSessionsTx(ctx, tx, actorID); err != nil {
+			return err
+		}
+		if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
+			return err
+		}
+		sourceNeed := BankViewer
+		if move {
+			sourceNeed = BankEditor
+		}
+		// Both rows in id order, so crossing copies cannot deadlock.
+		needs := map[string]ItemBankRole{sourceID: sourceNeed, targetID: BankEditor}
+		for _, id := range slices.Sorted(maps.Keys(needs)) {
+			if _, err := s.itemBankRole(ctx, tx, actorID, id, needs[id], true); err != nil {
+				return err
+			}
+		}
+		var err error
+		if n, err = s.copyBankQuestionsTx(ctx, tx, actorID, sourceID, targetID, questionIDs); err != nil {
+			return err
+		}
+		if !move {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM item_bank_questions WHERE bank_id=$1 AND id = ANY($2::text[])`,
+			sourceID, questionIDs); err != nil {
+			return err
+		}
+		return touchItemBankTx(ctx, tx, sourceID)
+	})
+	return n, err
+}
+
+// copyBankQuestionsTx copies the source bank's questions ids (every one when
+// nil) into the target, within its BankQuestionsPerBank, keeping their
+// newest-first order; writeBankQuestionTx copies their images for the caller.
+// The caller holds both banks' admission.
+func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sourceID, targetID string, ids []string) (int, error) {
+	query := `SELECT question, tags FROM item_bank_questions WHERE bank_id=$1`
+	args := []any{sourceID}
+	if ids != nil {
+		query += ` AND id = ANY($2::text[])`
+		args = append(args, ids)
+	}
+	rows, err := tx.Query(ctx, query+` ORDER BY created_at DESC, id DESC`, args...)
+	if err != nil {
+		return 0, err
+	}
+	type source struct {
+		question map[string]any
+		tags     []string
+	}
+	sources, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (source, error) {
+		var raw []byte
+		var out source
+		if err := row.Scan(&raw, &out.tags); err != nil {
+			return out, err
+		}
+		return out, json.Unmarshal(raw, &out.question)
+	})
+	if err != nil {
+		return 0, err
+	}
+	if ids != nil && len(sources) != len(ids) {
+		return 0, ErrNotFound
+	}
+	var held int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, targetID).Scan(&held); err != nil {
+		return 0, err
+	}
+	if held+len(sources) > BankQuestionsPerBank {
+		return 0, ErrTooManyBankQuestions
+	}
+	for i, q := range sources {
+		id := uid("bq")
+		// A microsecond apart, newest first, so the copies list in order.
+		if _, err := tx.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question, created_by, created_at)
+			VALUES ($1, $2, '{}', $3, now() - make_interval(secs => $4::double precision / 1e6))`,
+			id, targetID, actorID, i); err != nil {
+			return 0, err
+		}
+		if _, err := s.writeBankQuestionTx(ctx, tx, actorID, id, q.question, q.tags); err != nil {
+			return 0, err
+		}
+	}
+	if len(sources) > 0 {
+		if err := touchItemBankTx(ctx, tx, targetID); err != nil {
+			return 0, err
+		}
+	}
+	return len(sources), nil
+}
+
+// ListItemBankQuestions pages through a bank, newest first (oldest with
+// Ascending); a search pages through its hits by relevance (listBankSearch).
+func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bankID string, f ItemBankFilter) (ItemBankPage, error) {
+	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, false); err != nil {
 		return ItemBankPage{}, err
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > listPageMax {
 		limit = listPageMax
 	}
-	where := scope.column + `=$1`
-	args := []any{scope.value}
+	where := `q.bank_id=$1`
+	args := []any{bankID}
 	if len(f.Tags) > 0 {
 		args = append(args, f.Tags)
 		where += fmt.Sprintf(` AND tags && $%d::text[]`, len(args))
-	}
-	if len(f.Topics) > 0 {
-		args = append(args, f.Topics)
-		where += fmt.Sprintf(` AND EXISTS (SELECT 1 FROM topics t
-			WHERE t.workspace_id = q.workspace_id AND t.id = ANY($%d::text[]) AND q.question->'topicIds' ? t.id)`, len(args))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		return s.listBankSearch(ctx, where, args, q, limit, f.Cursor)
@@ -196,14 +690,14 @@ func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bank string,
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions q WHERE `+where, args...).Scan(&page.Total); err != nil {
 		return ItemBankPage{}, err
 	}
-	clause, cursorArgs, err := cursorClause(bankQuestionSort, "id", false, f.Cursor, len(args)+1)
+	clause, cursorArgs, err := cursorClause(bankQuestionSort, "id", f.Ascending, f.Cursor, len(args)+1)
 	if err != nil {
 		return ItemBankPage{}, err
 	}
 	args = append(args, cursorArgs...)
 	args = append(args, limit+1)
-	rows, err := s.pool.Query(ctx, `SELECT id, `+bankQuestionRead+`, tags, created_at, updated_at
-		FROM item_bank_questions q WHERE `+where+clause+orderClause(bankQuestionSort, "id", false)+
+	rows, err := s.pool.Query(ctx, `SELECT id, question, tags, created_at, updated_at
+		FROM item_bank_questions q WHERE `+where+clause+orderClause(bankQuestionSort, "id", f.Ascending)+
 		fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return ItemBankPage{}, err
@@ -257,7 +751,7 @@ func (s *Store) listBankSearch(ctx context.Context, where string, args []any, qu
 			WHERE typos IS NOT NULL),
 		ranked AS (SELECT *, count(*) OVER (ORDER BY typos RANGE BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS closer
 			FROM matched)
-		SELECT id, `+bankQuestionRead+`, tags, created_at, updated_at, count(*) OVER ()
+		SELECT id, question, tags, created_at, updated_at, count(*) OVER ()
 		FROM ranked q WHERE closer < $%[3]d
 		ORDER BY phrase DESC, typos, created_at DESC, id DESC LIMIT $%[4]d OFFSET $%[5]d`,
 		n-4, n-3, n-2, n-1, n, where), args...)
@@ -297,83 +791,87 @@ func scanBankQuestion(row pgx.CollectableRow) (ItemBankQuestion, error) {
 
 // ItemBankTags is every tag a bank's questions hold, in name order, for its
 // Tags filter.
-func (s *Store) ItemBankTags(ctx context.Context, actorID, bank string) ([]string, error) {
-	scope, err := s.itemBankScope(ctx, s.pool, actorID, bank)
-	if err != nil {
+func (s *Store) ItemBankTags(ctx context.Context, actorID, bankID string) ([]string, error) {
+	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, false); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT t FROM item_bank_questions, unnest(tags) t
-		WHERE `+scope.column+`=$1 ORDER BY t`, scope.value)
+		WHERE bank_id=$1 ORDER BY t`, bankID)
 	if err != nil {
 		return nil, err
 	}
 	return scanIDs(rows)
 }
 
-// CreateItemBankQuestion copies a question into a bank (New question, Add to
-// bank). The images and drawn samples it names that the caller may read are
-// copied for it, charged to the caller.
-func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bank string, question map[string]any, tags []string) (ItemBankQuestion, error) {
+// CreateItemBankQuestion copies a question into a bank the caller edits (New
+// question, Add to bank). The images and drawn samples it names that the
+// caller may read are copied for it, charged to the caller.
+func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bankID string, question map[string]any, tags []string) (ItemBankQuestion, error) {
 	var item ItemBankQuestion
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		scope, err := s.lockItemBankTx(ctx, tx, actorID, bank)
-		if err != nil {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor); err != nil {
 			return err
 		}
 		var held int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE `+scope.column+`=$1`, scope.value).Scan(&held); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, bankID).Scan(&held); err != nil {
 			return err
 		}
 		if held >= BankQuestionsPerBank {
 			return ErrTooManyBankQuestions
 		}
 		id := uid("bq")
-		column := scope.column
-		if _, err := tx.Exec(ctx, `INSERT INTO item_bank_questions (id, `+column+`, question, created_by)
-			VALUES ($1, $2, '{}', $3)`, id, scope.value, actorID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question, created_by)
+			VALUES ($1, $2, '{}', $3)`, id, bankID, actorID); err != nil {
 			return err
 		}
-		item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags)
-		return err
+		var err error
+		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags); err != nil {
+			return err
+		}
+		return touchItemBankTx(ctx, tx, bankID)
 	})
 	return item, err
 }
 
 // UpdateItemBankQuestion replaces a bank question and its tags. Images it no
 // longer names are deleted; new ones are copied as on create.
-func (s *Store) UpdateItemBankQuestion(ctx context.Context, actorID, bank, id string, question map[string]any, tags []string) (ItemBankQuestion, error) {
+func (s *Store) UpdateItemBankQuestion(ctx context.Context, actorID, bankID, id string, question map[string]any, tags []string) (ItemBankQuestion, error) {
 	var item ItemBankQuestion
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		scope, err := s.lockItemBankTx(ctx, tx, actorID, bank)
-		if err != nil {
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor); err != nil {
 			return err
 		}
 		var found bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM item_bank_questions
-			WHERE id=$1 AND `+scope.column+`=$2)`, id, scope.value).Scan(&found); err != nil {
+			WHERE id=$1 AND bank_id=$2)`, id, bankID).Scan(&found); err != nil {
 			return err
 		}
 		if !found {
 			return ErrNotFound
 		}
-		item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags)
-		return err
+		var err error
+		if item, err = s.writeBankQuestionTx(ctx, tx, actorID, id, question, tags); err != nil {
+			return err
+		}
+		return touchItemBankTx(ctx, tx, bankID)
 	})
 	return item, err
 }
 
 // DeleteItemBankQuestion deletes a bank question; its images go with it.
-func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bank, id string) error {
+func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bankID, id string) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		scope, err := s.lockItemBankTx(ctx, tx, actorID, bank)
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM item_bank_questions WHERE id=$1 AND bank_id=$2`, id, bankID)
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM item_bank_questions WHERE id=$1 AND `+scope.column+`=$2`, id, scope.value)
-		if err == nil && tag.RowsAffected() == 0 {
-			err = ErrNotFound
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
 		}
-		return err
+		return touchItemBankTx(ctx, tx, bankID)
 	})
 }
 
@@ -382,6 +880,8 @@ func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bank, id st
 // (RewriteAssetIDs), deletes the row's images it no longer names, then saves
 // the content, tags and search text.
 func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id string, question map[string]any, tags []string) (ItemBankQuestion, error) {
+	// Topics are a workspace's, and a bank belongs to no workspace.
+	delete(question, "topicIds")
 	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, questions.AssetIDs(question))
 	if err != nil {
 		return ItemBankQuestion{}, err
@@ -405,7 +905,7 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	}
 	rows, err := tx.Query(ctx, `UPDATE item_bank_questions q
 		SET question=$2, tags=$3, search_text=$4, updated_at=now()
-		WHERE id=$1 RETURNING id, `+bankQuestionRead+`, tags, created_at, updated_at`,
+		WHERE id=$1 RETURNING id, question, tags, created_at, updated_at`,
 		id, content, tags, questions.SearchText(question))
 	if err != nil {
 		return ItemBankQuestion{}, err
@@ -486,21 +986,17 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 }
 
 // bankAssetReadable admits who may read the bank question's images: the
-// bank's own readers (itemBankScope).
+// bank's readers, viewers included (itemBankRole).
 func (s *Store) bankAssetReadable(ctx context.Context, q rowQueryer, actorID string, asset EditorAsset) (bool, error) {
-	var userID, workspaceID string
-	err := q.QueryRow(ctx, `SELECT COALESCE(user_id,''), COALESCE(workspace_id,'')
-		FROM item_bank_questions WHERE id=$1`, asset.BankQuestionID).Scan(&userID, &workspaceID)
+	var bankID string
+	err := q.QueryRow(ctx, `SELECT bank_id FROM item_bank_questions WHERE id=$1`, asset.BankQuestionID).Scan(&bankID)
 	if err != nil {
 		if isNoRows(err) {
 			return false, ErrNotFound
 		}
 		return false, err
 	}
-	if userID != "" {
-		return userID == actorID, nil
-	}
-	_, err = s.itemBankScope(ctx, q, actorID, workspaceID)
+	_, err = s.itemBankRole(ctx, q, actorID, bankID, BankViewer, false)
 	if errors.Is(err, ErrNotFound) {
 		return false, nil
 	}
@@ -510,7 +1006,7 @@ func (s *Store) bankAssetReadable(ctx context.Context, q rowQueryer, actorID str
 // BankQuiz is a quiz made from picked bank questions (Add quiz's From the
 // bank) in workspace WorkspaceID.
 type BankQuiz struct {
-	ActorID, Bank              string
+	ActorID, BankID            string
 	WorkspaceID, WorkspaceName string
 	QuestionIDs                []string
 	Title                      string
@@ -523,7 +1019,7 @@ type BankQuiz struct {
 // CreateQuizFromBank copies the picked questions, in the order given, into a
 // new quiz material in the workspace (readBankCopies, createQuizCopyTx).
 func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, error) {
-	picked, err := s.readBankCopies(ctx, in.ActorID, in.Bank, in.QuestionIDs, in.WorkspaceID)
+	picked, err := s.readBankCopies(ctx, in.ActorID, in.BankID, in.QuestionIDs)
 	if err != nil {
 		return Material{}, err
 	}
@@ -632,7 +1128,7 @@ func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, pi
 // nothing here writes it. An image copy the editor never inserts is trashed
 // by the quiz's next save that does not name it (pruneMaterialAssetsTx), as an
 // uploaded image left out is. The caller edits the quiz (the handler's check).
-func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, bank string, questionIDs []string) ([]map[string]any, error) {
+func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, bankID string, questionIDs []string) ([]map[string]any, error) {
 	quiz, err := s.GetMaterial(ctx, quizID)
 	if err != nil {
 		return nil, err
@@ -640,7 +1136,7 @@ func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, ba
 	if quiz.Kind != MaterialQuiz {
 		return nil, ErrNotFound
 	}
-	picked, err := s.readBankCopies(ctx, actorID, bank, questionIDs, quiz.WorkspaceID)
+	picked, err := s.readBankCopies(ctx, actorID, bankID, questionIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -669,20 +1165,17 @@ type quizCopies struct {
 	fromQuiz bool
 }
 
-// readBankCopies reads the picked questions, in the order given, for a quiz in
-// workspace workspaceID ("" for none), rewritten by copyQuestions: one
-// question may sit in a bank twice, and each copy gets fresh ids. The caller
-// must read the bank; the image copies are charged to them (uploader pays). An
-// image no longer there is one whose payer's account was purged. A question
-// keeps its topics only in its class's own workspace; elsewhere it follows the
-// quiz's.
-func (s *Store) readBankCopies(ctx context.Context, actorID, bank string, questionIDs []string, workspaceID string) (quizCopies, error) {
-	scope, err := s.itemBankScope(ctx, s.pool, actorID, bank)
-	if err != nil {
+// readBankCopies reads the picked questions, in the order given, rewritten by
+// copyQuestions: one question may sit in a bank twice, and each copy gets
+// fresh ids. The caller must read the bank; the image copies are charged to
+// them (uploader pays). An image no longer there is one whose payer's account
+// was purged. A copy follows its quiz's topic.
+func (s *Store) readBankCopies(ctx context.Context, actorID, bankID string, questionIDs []string) (quizCopies, error) {
+	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, false); err != nil {
 		return quizCopies{}, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, `+bankQuestionRead+` FROM item_bank_questions q
-		WHERE id = ANY($1::text[]) AND `+scope.column+`=$2`, questionIDs, scope.value)
+	rows, err := s.pool.Query(ctx, `SELECT id, question FROM item_bank_questions
+		WHERE id = ANY($1::text[]) AND bank_id=$2`, questionIDs, bankID)
 	if err != nil {
 		return quizCopies{}, err
 	}
@@ -736,7 +1229,7 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bank string, questi
 		}
 		picked[i] = q
 	}
-	return copyQuestions(picked, questionIDs, present, scope.column == "workspace_id" && scope.value == workspaceID, false)
+	return copyQuestions(picked, questionIDs, present, false, false)
 }
 
 // copyQuestions rewrites questions for a new quiz: each gets fresh question and

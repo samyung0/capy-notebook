@@ -332,7 +332,8 @@ link once (`/w/{id}.{signature}`, the summary's Open going through
 page's Clone, which carries the token as `?clone=<kind>:<token>`). `POST
 /api/share/redeem` verifies the token, checks the resource is link or public
 now, and records the grant (`workspace_link_grants`, `material_link_grants`,
-migration 0096); later calls use the bare id. Members and owners never need it.
+migration 0096; an item bank's `item_bank_link_grants`, migration 0209, see
+Item banks); later calls use the bare id. Members and owners never need it.
 Making the workspace or material private deletes every grant, so sharing it
 again needs the link again; so does filing a standalone material into a
 workspace, which turns it private from a BEFORE trigger (the clearing triggers
@@ -1436,21 +1437,41 @@ Sources: [study routes](../server/internal/httpapi/huma_study.go) and
 
 ### Item banks
 
-Details live in [question-bank.md](question-bank.md#item-banks).
+Details live in [question-bank.md](question-bank.md#item-banks). Banks belong to
+people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
 
-- My bank (`/api/item-banks/me/…`) is its owner's alone. A class's bank (the
-  workspace id in place of `me`) is read and written by the class's owner and
-  editor members by persisted membership (`assignmentStaff`); viewer members,
-  share-role editors, link and public visitors, and any personal workspace get
-  404 (`itemBankScope`).
-- Writes need an editable account (`requireAccountEdit`; delete takes
-  `requireAccountMutate`), and a class bank write takes the workspace's editor
-  lock first (`lockItemBankTx`).
-- Its images are charged to whoever added them (Who pays, below), listed in
-  their Files page (`bank` rows, unreachable once they are no longer the
-  class's staff), and resolve for the bank's readers only (`bankAssetReadable`).
-  A class's bank and its images go with the workspace; `PurgeUser` deletes My
-  bank and clears `created_by` on class questions the account added, whose
+- **Roles** (`itemBankRole`, `bankRoleSQL`): `owner` is the bank's `user_id`;
+  `editor` or `viewer` comes from a workspace share (`item_bank_shares`) when
+  the caller is that workspace's staff (its owner, or an owner or editor
+  member by persisted membership, in any workspace kind; never viewer members,
+  share-role editors, link or public visitors); `viewer` also comes from a
+  link grant while the bank's privacy is `link`. The highest wins. A caller
+  with none gets 404; one without the role a route needs gets 403.
+- **What each role may do.** Viewers read the bank, answer keys included,
+  copy its questions into quizzes and into banks they edit, and duplicate it.
+  Editors also add, edit, delete and move out questions. The owner alone
+  renames and describes it, changes its privacy and shares, and deletes it.
+  Every account has one default bank (My bank), made by a trigger on `users`,
+  which cannot be renamed or deleted (422) but shares like any other.
+- **Sharing with a workspace** needs the owner to be that workspace's staff
+  when sharing (`workspaceStaff`); the share then stands until the owner
+  removes it or the workspace goes. A workspace's Study › Question bank tab
+  (`GET /api/workspaces/{id}/item-banks`) is for its staff only.
+- **Link.** A bank's signed link is `/open/{ib_id}.{signature}` (`ShareToken`).
+  Redeeming it (`POST /api/share/redeem`, kind `bank`) records an
+  `item_bank_link_grants` row while the bank is `link`; going back to
+  `private` clears the grants (trigger, as migration 0096). There is no public
+  bank yet: Public and Explore's bank tab wait for the Explore redesign.
+- **Owner lifecycle** (`liveBankOwnerSQL`): a deleted or deletion-pending
+  owner's banks reach nobody; a suspended owner's reach only the owner.
+- **Writes** need an editable account (`requireAccountEdit`; deletes take
+  `requireAccountMutate`), take the caller's account lock, then lock the bank
+  row and re-read the role under it (`lockItemBankTx`).
+- **Images** are charged to whoever added or copied them (Who pays, below),
+  listed in their Files page, and resolve for the bank's viewers and up
+  (`bankAssetReadable`). Deleting a bank deletes its questions and their image
+  rows. `PurgeUser` deletes the account's banks, shares and link grants and
+  clears `created_by` on questions it added to other people's banks, whose
   images go with everything else it pays for; a quiz copied from such a
   question afterwards drops the missing image (`CreateQuizFromBank`).
 
@@ -2230,7 +2251,7 @@ Sources: [lifecycle states and gate methods](../server/internal/store/account_st
   quiz or set row is the exception: it is charged to its note's payer.
 - A member who leaves or is removed keeps paying for those images and audio
   and deletes them from its Files page, where they are listed under a note it
-  can no longer open, or under a class's item bank it no longer reads (Epo
+  can no longer open, or under an item bank it no longer edits (Epo
   2026-11-14); deleting its account deletes them. The
   note, and study screens, then show each as removed by its uploader.
 - Nobody adds bytes to another user's bill, except the embedded quiz or set

@@ -165,11 +165,14 @@ the workspace (`materialEffectiveAccess`, `live_access`).
 An item bank question's images and drawn samples (question-bank.md, Item banks)
 are `editor_assets` rows with a `bank_question_id` and no workspace or material,
 charged to whoever added or copied them in and checked by `gateStorageTx` as a
-clone's are; deleting the question, the class workspace or the owner's account
-releases them, and the payer deletes one from their Files page (Epo 2026-11-14,
-listed with the bank's name even after they leave the class). The question
-JSON itself is not charged: a bank holds at most 2,000 questions, each within
-the quiz bounds.
+clone's are. Every copy charges the copier and shares the stored object: a
+question copied or moved into another bank, a whole bank duplicated (refused
+whole when it would pass the copier's quota), and a pick copied into a quiz;
+copying someone else's bank never bills its owner. Deleting the question, its
+bank or the payer's account releases them, and the payer deletes one from
+their Files page (Epo 2026-11-14, listed with the bank's name even after they
+lose access to it). The question JSON itself is not charged: an account owns
+at most 50 banks of at most 2,000 questions each, each within the quiz bounds.
 
 A graded quiz's own quiz (study-progress.md, The owned quiz) is charged to
 whoever made it, as any material is, and goes with their account purge (Epo

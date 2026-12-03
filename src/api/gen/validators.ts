@@ -4927,43 +4927,234 @@ export const DeleteIntegrationResponse = zod.void()
 
 
 /**
- * @summary Every bank the caller reaches: the class they are in first when they are its staff, then their own, then every other class they own or edit, A–Z
+ * @summary Every bank the caller reaches: their default, their own A–Z, then the others A–Z
  */
-export const listItemBanksQueryWorkspaceIdMax = 64;
-
-
-
-export const ListItemBanksQueryParams = zod.object({
-  "workspaceId": zod.string().max(listItemBanksQueryWorkspaceIdMax).optional().describe('The workspace the caller is in: its class bank comes first when they are its staff')
-})
-
 export const ListItemBanksResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "items": zod.array(zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "count": zod.int().describe('Questions in it'),
-  "id": zod.string().describe('me for the caller\'s own bank, else the class workspace\'s id'),
-  "kind": zod.enum(['personal', 'workspace']),
-  "name": zod.string().describe('The workspace\'s name; empty for the caller\'s own bank')
+  "description": zod.string(),
+  "id": zod.string(),
+  "isDefault": zod.boolean(),
+  "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
+  "owner": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}),
+  "privacy": zod.enum(['private', 'link']),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "shares": zod.array(zod.object({
+  "iconId": zod.string(),
+  "name": zod.string(),
+  "role": zod.enum(['viewer', 'editor']),
+  "workspaceId": zod.string()
+})).describe('The workspaces it is shared with; its owner only'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or one of its questions last changed'),
+  "workspaceRole": zod.enum(['viewer', 'editor']).optional()
 }))
+})
+
+
+/**
+ * @summary Make a bank of the caller's, optionally shared with a workspace to edit
+ */
+export const createItemBankBodyDescriptionMax = 500;
+
+export const createItemBankBodyNameMax = 80;
+
+export const createItemBankBodyWorkspaceIdMax = 64;
+
+
+
+export const CreateItemBankBody = zod.object({
+  "description": zod.string().max(createItemBankBodyDescriptionMax),
+  "name": zod.string().min(1).max(createItemBankBodyNameMax),
+  "workspaceId": zod.string().max(createItemBankBodyWorkspaceIdMax).optional().describe('Also share it with this workspace to edit; the caller owns or edits it as a member')
+})
+
+export const CreateItemBankResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "count": zod.int().describe('Questions in it'),
+  "description": zod.string(),
+  "id": zod.string(),
+  "isDefault": zod.boolean(),
+  "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
+  "owner": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}),
+  "privacy": zod.enum(['private', 'link']),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "shares": zod.array(zod.object({
+  "iconId": zod.string(),
+  "name": zod.string(),
+  "role": zod.enum(['viewer', 'editor']),
+  "workspaceId": zod.string()
+})).describe('The workspaces it is shared with; its owner only'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or one of its questions last changed'),
+  "workspaceRole": zod.enum(['viewer', 'editor']).optional()
+})
+
+
+/**
+ * @summary Delete a bank of the caller's for good; the default bank stays (422)
+ */
+export const deleteItemBankPathBankIdMax = 64;
+
+
+
+export const DeleteItemBankParams = zod.object({
+  "bankId": zod.string().max(deleteItemBankPathBankIdMax)
+})
+
+export const DeleteItemBankResponse = zod.void()
+
+
+/**
+ * @summary One bank the caller reaches
+ */
+export const getItemBankPathBankIdMax = 64;
+
+
+
+export const GetItemBankParams = zod.object({
+  "bankId": zod.string().max(getItemBankPathBankIdMax)
+})
+
+export const GetItemBankResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "count": zod.int().describe('Questions in it'),
+  "description": zod.string(),
+  "id": zod.string(),
+  "isDefault": zod.boolean(),
+  "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
+  "owner": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}),
+  "privacy": zod.enum(['private', 'link']),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "shares": zod.array(zod.object({
+  "iconId": zod.string(),
+  "name": zod.string(),
+  "role": zod.enum(['viewer', 'editor']),
+  "workspaceId": zod.string()
+})).describe('The workspaces it is shared with; its owner only'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or one of its questions last changed'),
+  "workspaceRole": zod.enum(['viewer', 'editor']).optional()
+})
+
+
+/**
+ * @summary Rename, describe or change the privacy of a bank of the caller's
+ */
+export const updateItemBankPathBankIdMax = 64;
+
+
+
+export const UpdateItemBankParams = zod.object({
+  "bankId": zod.string().max(updateItemBankPathBankIdMax)
+})
+
+export const updateItemBankBodyDescriptionMax = 500;
+
+export const updateItemBankBodyNameMax = 80;
+
+
+
+export const UpdateItemBankBody = zod.object({
+  "description": zod.string().max(updateItemBankBodyDescriptionMax).optional(),
+  "name": zod.string().min(1).max(updateItemBankBodyNameMax).optional().describe('Not for the default bank'),
+  "privacy": zod.enum(['private', 'link']).optional()
+})
+
+export const UpdateItemBankResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "count": zod.int().describe('Questions in it'),
+  "description": zod.string(),
+  "id": zod.string(),
+  "isDefault": zod.boolean(),
+  "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
+  "owner": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}),
+  "privacy": zod.enum(['private', 'link']),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "shares": zod.array(zod.object({
+  "iconId": zod.string(),
+  "name": zod.string(),
+  "role": zod.enum(['viewer', 'editor']),
+  "workspaceId": zod.string()
+})).describe('The workspaces it is shared with; its owner only'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or one of its questions last changed'),
+  "workspaceRole": zod.enum(['viewer', 'editor']).optional()
+})
+
+
+/**
+ * @summary Copy a bank the caller reads, images and all, into a new bank of theirs
+ */
+export const duplicateItemBankPathBankIdMax = 64;
+
+
+
+export const DuplicateItemBankParams = zod.object({
+  "bankId": zod.string().max(duplicateItemBankPathBankIdMax)
+})
+
+export const duplicateItemBankBodyNameMax = 80;
+
+
+
+export const DuplicateItemBankBody = zod.object({
+  "name": zod.string().max(duplicateItemBankBodyNameMax).optional()
+})
+
+export const DuplicateItemBankResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "count": zod.int().describe('Questions in it'),
+  "description": zod.string(),
+  "id": zod.string(),
+  "isDefault": zod.boolean(),
+  "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
+  "owner": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}),
+  "privacy": zod.enum(['private', 'link']),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "shares": zod.array(zod.object({
+  "iconId": zod.string(),
+  "name": zod.string(),
+  "role": zod.enum(['viewer', 'editor']),
+  "workspaceId": zod.string()
+})).describe('The workspaces it is shared with; its owner only'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or one of its questions last changed'),
+  "workspaceRole": zod.enum(['viewer', 'editor']).optional()
 })
 
 
 /**
  * @summary A bank's questions, newest first, a page at a time, with the filtered count
  */
-export const listItemBankQuestionsPathBankMax = 64;
+export const listItemBankQuestionsPathBankIdMax = 64;
 
 
 
 export const ListItemBankQuestionsParams = zod.object({
-  "bank": zod.string().max(listItemBankQuestionsPathBankMax).describe('me, or a class workspace\'s id')
+  "bankId": zod.string().max(listItemBankQuestionsPathBankIdMax)
 })
 
 export const listItemBankQuestionsQueryQMax = 200;
 
 export const listItemBankQuestionsQueryTagsMax = 2000;
-
-export const listItemBankQuestionsQueryTopicsMax = 2000;
 
 export const listItemBankQuestionsQueryLimitDefault = 50;
 export const listItemBankQuestionsQueryLimitMax = 100;
@@ -4973,7 +5164,7 @@ export const listItemBankQuestionsQueryLimitMax = 100;
 export const ListItemBankQuestionsQueryParams = zod.object({
   "q": zod.string().max(listItemBankQuestionsQueryQMax).optional().describe('Words the question\'s text or answers hold'),
   "tags": zod.string().max(listItemBankQuestionsQueryTagsMax).optional().describe('Comma-separated: questions holding any of these tags'),
-  "topics": zod.string().max(listItemBankQuestionsQueryTopicsMax).optional().describe('Comma-separated topic ids: a class bank\'s questions with any of these as a topic of their own'),
+  "ascending": zod.boolean().optional().describe('Oldest first; a search ranks by relevance'),
   "limit": zod.int().min(1).max(listItemBankQuestionsQueryLimitMax).default(listItemBankQuestionsQueryLimitDefault),
   "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
 })
@@ -4994,14 +5185,14 @@ export const ListItemBankQuestionsResponse = zod.object({
 
 
 /**
- * @summary Copy a question into a bank
+ * @summary Copy a question into a bank the caller edits
  */
-export const createItemBankQuestionPathBankMax = 64;
+export const createItemBankQuestionPathBankIdMax = 64;
 
 
 
 export const CreateItemBankQuestionParams = zod.object({
-  "bank": zod.string().max(createItemBankQuestionPathBankMax).describe('me, or a class workspace\'s id')
+  "bankId": zod.string().max(createItemBankQuestionPathBankIdMax)
 })
 
 export const createItemBankQuestionBodyTagsItemMax = 35;
@@ -5026,16 +5217,45 @@ export const CreateItemBankQuestionResponse = zod.object({
 
 
 /**
+ * @summary Copy or move picked questions into another bank the caller edits
+ */
+export const copyItemBankQuestionsPathBankIdMax = 64;
+
+
+
+export const CopyItemBankQuestionsParams = zod.object({
+  "bankId": zod.string().max(copyItemBankQuestionsPathBankIdMax)
+})
+
+export const copyItemBankQuestionsBodyQuestionIdsMax = 2000;
+
+export const copyItemBankQuestionsBodyTargetBankIdMax = 64;
+
+
+
+export const CopyItemBankQuestionsBody = zod.object({
+  "move": zod.boolean().optional().describe('Also delete them from this bank, which the caller edits'),
+  "questionIds": zod.array(zod.string()).min(1).max(copyItemBankQuestionsBodyQuestionIdsMax),
+  "targetBankId": zod.string().min(1).max(copyItemBankQuestionsBodyTargetBankIdMax).describe('A bank the caller edits')
+})
+
+export const CopyItemBankQuestionsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "count": zod.int().describe('Questions copied')
+})
+
+
+/**
  * @summary Delete a bank question
  */
-export const deleteItemBankQuestionPathBankMax = 64;
+export const deleteItemBankQuestionPathBankIdMax = 64;
 
 export const deleteItemBankQuestionPathIdMax = 64;
 
 
 
 export const DeleteItemBankQuestionParams = zod.object({
-  "bank": zod.string().max(deleteItemBankQuestionPathBankMax).describe('me, or a class workspace\'s id'),
+  "bankId": zod.string().max(deleteItemBankQuestionPathBankIdMax),
   "id": zod.string().max(deleteItemBankQuestionPathIdMax)
 })
 
@@ -5045,14 +5265,14 @@ export const DeleteItemBankQuestionResponse = zod.void()
 /**
  * @summary Replace a bank question and its tags
  */
-export const updateItemBankQuestionPathBankMax = 64;
+export const updateItemBankQuestionPathBankIdMax = 64;
 
 export const updateItemBankQuestionPathIdMax = 64;
 
 
 
 export const UpdateItemBankQuestionParams = zod.object({
-  "bank": zod.string().max(updateItemBankQuestionPathBankMax).describe('me, or a class workspace\'s id'),
+  "bankId": zod.string().max(updateItemBankQuestionPathBankIdMax),
   "id": zod.string().max(updateItemBankQuestionPathIdMax)
 })
 
@@ -5080,12 +5300,12 @@ export const UpdateItemBankQuestionResponse = zod.object({
 /**
  * @summary Copy picked bank questions, images and all, into a new quiz in a workspace the caller edits
  */
-export const createBankQuizPathBankMax = 64;
+export const createBankQuizPathBankIdMax = 64;
 
 
 
 export const CreateBankQuizParams = zod.object({
-  "bank": zod.string().max(createBankQuizPathBankMax).describe('me, or a class workspace\'s id')
+  "bankId": zod.string().max(createBankQuizPathBankIdMax)
 })
 
 export const createBankQuizBodyGradedQuizAssigneesMax = 500;
@@ -5285,14 +5505,74 @@ export const CreateBankQuizResponse = zod.object({
 
 
 /**
+ * @summary Stop sharing a bank of the caller's with a workspace
+ */
+export const unshareItemBankPathBankIdMax = 64;
+
+export const unshareItemBankPathWorkspaceIdMax = 64;
+
+
+
+export const UnshareItemBankParams = zod.object({
+  "bankId": zod.string().max(unshareItemBankPathBankIdMax),
+  "workspaceId": zod.string().max(unshareItemBankPathWorkspaceIdMax)
+})
+
+export const UnshareItemBankResponse = zod.void()
+
+
+/**
+ * @summary Share a bank of the caller's with a workspace they own or edit, or change the share's role
+ */
+export const shareItemBankPathBankIdMax = 64;
+
+export const shareItemBankPathWorkspaceIdMax = 64;
+
+
+
+export const ShareItemBankParams = zod.object({
+  "bankId": zod.string().max(shareItemBankPathBankIdMax),
+  "workspaceId": zod.string().max(shareItemBankPathWorkspaceIdMax)
+})
+
+export const ShareItemBankBody = zod.object({
+  "role": zod.enum(['viewer', 'editor'])
+})
+
+export const ShareItemBankResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "count": zod.int().describe('Questions in it'),
+  "description": zod.string(),
+  "id": zod.string(),
+  "isDefault": zod.boolean(),
+  "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
+  "owner": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}),
+  "privacy": zod.enum(['private', 'link']),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "shares": zod.array(zod.object({
+  "iconId": zod.string(),
+  "name": zod.string(),
+  "role": zod.enum(['viewer', 'editor']),
+  "workspaceId": zod.string()
+})).describe('The workspaces it is shared with; its owner only'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or one of its questions last changed'),
+  "workspaceRole": zod.enum(['viewer', 'editor']).optional()
+})
+
+
+/**
  * @summary Every tag a bank's questions hold
  */
-export const listItemBankTagsPathBankMax = 64;
+export const listItemBankTagsPathBankIdMax = 64;
 
 
 
 export const ListItemBankTagsParams = zod.object({
-  "bank": zod.string().max(listItemBankTagsPathBankMax).describe('me, or a class workspace\'s id')
+  "bankId": zod.string().max(listItemBankTagsPathBankIdMax)
 })
 
 export const ListItemBankTagsResponse = zod.object({
@@ -7907,14 +8187,14 @@ export const CopyBankQuestionsToQuizParams = zod.object({
   "id": zod.string().max(copyBankQuestionsToQuizPathIdMax).describe('The quiz the copies are for')
 })
 
-export const copyBankQuestionsToQuizBodyBankMax = 64;
+export const copyBankQuestionsToQuizBodyBankIdMax = 64;
 
 export const copyBankQuestionsToQuizBodyQuestionIdsMax = 150;
 
 
 
 export const CopyBankQuestionsToQuizBody = zod.object({
-  "bank": zod.string().min(1).max(copyBankQuestionsToQuizBodyBankMax).describe('me, or a class workspace\'s id'),
+  "bankId": zod.string().min(1).max(copyBankQuestionsToQuizBodyBankIdMax).describe('A bank the caller reads'),
   "questionIds": zod.array(zod.string()).min(1).max(copyBankQuestionsToQuizBodyQuestionIdsMax).describe('Bank questions to copy, in this order')
 })
 
@@ -8749,7 +9029,7 @@ export const RedeemShareLinkBody = zod.object({
 export const RedeemShareLinkResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "id": zod.string(),
-  "kind": zod.enum(['workspace', 'material']),
+  "kind": zod.enum(['workspace', 'material', 'bank']),
   "materialKind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']).optional()
 })
 
@@ -10759,6 +11039,45 @@ export const CancelWorkspaceInviteParams = zod.object({
 })
 
 export const CancelWorkspaceInviteResponse = zod.void()
+
+
+/**
+ * @summary The banks shared with a workspace, for its owner and editors
+ */
+export const listWorkspaceItemBanksPathIdMax = 64;
+
+
+
+export const ListWorkspaceItemBanksParams = zod.object({
+  "id": zod.string().max(listWorkspaceItemBanksPathIdMax).describe('A workspace the caller owns or edits as a member')
+})
+
+export const ListWorkspaceItemBanksResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "items": zod.array(zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "count": zod.int().describe('Questions in it'),
+  "description": zod.string(),
+  "id": zod.string(),
+  "isDefault": zod.boolean(),
+  "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
+  "owner": zod.object({
+  "avatarUrl": zod.string().optional(),
+  "name": zod.string()
+}),
+  "privacy": zod.enum(['private', 'link']),
+  "role": zod.enum(['owner', 'editor', 'viewer']),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "shares": zod.array(zod.object({
+  "iconId": zod.string(),
+  "name": zod.string(),
+  "role": zod.enum(['viewer', 'editor']),
+  "workspaceId": zod.string()
+})).describe('The workspaces it is shared with; its owner only'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or one of its questions last changed'),
+  "workspaceRole": zod.enum(['viewer', 'editor']).optional()
+}))
+})
 
 
 /**

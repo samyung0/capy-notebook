@@ -11,4 +11,5 @@ export type ShareRedemptionKind = typeof ShareRedemptionKind[keyof typeof ShareR
 export const ShareRedemptionKind = {
   workspace: 'workspace',
   material: 'material',
+  bank: 'bank',
 } as const;

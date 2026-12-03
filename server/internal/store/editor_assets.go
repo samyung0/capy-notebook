@@ -748,10 +748,10 @@ type EditorAssetItem struct {
 	// standalone note and when LostAccess.
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	// LostAccess: the caller can no longer open its note (lostAccessSQL), or
-	// no longer reads its item bank (no longer the class's staff).
+	// no longer reads its item bank (bankReadableSQL).
 	LostAccess bool `json:"lostAccess"`
-	// Bank: it sits in an item bank question (Epo 2026-11-14), the caller's
-	// own bank or WorkspaceID's, with no material to open.
+	// Bank: it sits in an item bank question (Epo 2026-11-14), with no
+	// material or workspace to open.
 	Bank bool `json:"bank,omitempty"`
 	// ThumbnailKey is the image's card thumbnail, signed by the handler into
 	// ThumbnailURL (openwiki/thumbnails.md).
@@ -808,19 +808,17 @@ func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAss
 			CASE WHEN l.lost THEN '' ELSE COALESCE(top.id, '') END, COALESCE(top.kind, 'quiz'),
 			COALESCE(`+embedHomeTitleSQL("top", "$1")+`, ''),
 			-- A canvas's image is filed under the workspace it is the Canvas tab of.
-			`+workspaceNameSQL("COALESCE(top.workspace_id, top.canvas_workspace_id, q.workspace_id)",
-		"COALESCE((SELECT cw.name FROM workspaces cw WHERE cw.id=top.canvas_workspace_id), top.workspace_name, bw.name, '')")+`,
-			CASE WHEN l.lost THEN '' ELSE COALESCE(top.workspace_id, top.canvas_workspace_id, q.workspace_id, '') END, l.lost,
+			`+workspaceNameSQL("COALESCE(top.workspace_id, top.canvas_workspace_id)",
+		"COALESCE((SELECT cw.name FROM workspaces cw WHERE cw.id=top.canvas_workspace_id), top.workspace_name, '')")+`,
+			CASE WHEN l.lost THEN '' ELSE COALESCE(top.workspace_id, top.canvas_workspace_id, '') END, l.lost,
 			COALESCE(a.thumbnail_key,''), q.id IS NOT NULL
 		FROM editor_assets a
 		LEFT JOIN materials m ON m.id=a.material_id
 		LEFT JOIN materials top ON top.id=COALESCE(m.parent_material_id, m.id)
 		LEFT JOIN item_bank_questions q ON q.id=a.bank_question_id
-		LEFT JOIN workspaces bw ON bw.id=q.workspace_id
+		-- A bank's image is lost once its payer no longer reads the bank.
 		CROSS JOIN LATERAL (SELECT CASE WHEN q.id IS NULL THEN `+embedHomeLostSQL("top", "$1")+`
-			ELSE q.workspace_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspaces sw WHERE sw.id=q.workspace_id
-				AND `+liveWorkspaceSQL("sw.id")+` AND (sw.user_id=$1 OR EXISTS (SELECT 1 FROM workspace_members sm
-					WHERE sm.workspace_id=sw.id AND sm.user_id=$1 AND sm.role IN ('owner','editor')))) END AS lost) l
+			ELSE NOT `+bankReadableSQL("q.bank_id", "$1")+` END AS lost) l
 		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND (m.id IS NOT NULL OR q.id IS NOT NULL)
 			-- A drawn sample answer's board goes with its quiz, never alone.
 			AND a.purpose IN ('image','audio') AND `+filter+clause+

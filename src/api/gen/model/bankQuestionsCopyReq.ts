@@ -9,11 +9,11 @@ export interface BankQuestionsCopyReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * me, or a class workspace's id
+     * A bank the caller reads
      * @minLength 1
      * @maxLength 64
      */
-  bank: string;
+  bankId: string;
   /**
      * Bank questions to copy, in this order
      * @minItems 1

@@ -17,6 +17,10 @@ import (
 const (
 	WorkspaceName        = 80
 	WorkspaceDescription = 500
+	// An item bank's name and description follow a workspace's (Epo
+	// 2026-12-03).
+	ItemBankName        = WorkspaceName
+	ItemBankDescription = WorkspaceDescription
 	// WorkspaceTags is a workspace's tag count (CreateWorkspaceReq's
 	// maxItems), a count rather than characters.
 	WorkspaceTags = 5
@@ -277,6 +281,8 @@ var Columns = map[string]int{
 	"users.email":                      Email,
 	"workspaces.name":                  WorkspaceName,
 	"workspaces.description":           WorkspaceDescription,
+	"item_banks.name":                  ItemBankName,
+	"item_banks.description":           ItemBankDescription,
 	"topics.name":                      TopicName,
 	"topics.description":               TopicDescription,
 	"files.name":                       FileName,

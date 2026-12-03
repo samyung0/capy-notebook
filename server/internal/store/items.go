@@ -174,10 +174,8 @@ func itemUnionSQL(all bool) string {
 		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')
 			AND (` + embedHomeLostSQL("top", "$1") + ` OR (top.asset_trashed_at IS NULL AND top.trashed_at IS NULL))
 	UNION ALL
-	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at, '', a.size_bytes, a.purpose::text,
-			lower(COALESCE(` + workspaceNameSQL("q.workspace_id", "bw.name") + `, '')), q.workspace_id, NULL
+	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at, '', a.size_bytes, a.purpose::text, '', NULL, NULL
 		FROM editor_assets a JOIN item_bank_questions q ON q.id=a.bank_question_id
-			LEFT JOIN workspaces bw ON bw.id=q.workspace_id
 		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')`
 }
 

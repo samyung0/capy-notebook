@@ -1604,8 +1604,8 @@ components:
           format: uri
           readOnly: true
           type: string
-        bank:
-          description: me, or a class workspace's id
+        bankId:
+          description: A bank the caller reads
           maxLength: 64
           minLength: 1
           type: string
@@ -1618,7 +1618,7 @@ components:
           type: array
           uniqueItems: true
       required:
-        - bank
+        - bankId
         - questionIds
       type: object
     BankQuizReq:
@@ -2509,6 +2509,50 @@ components:
       required:
         - questions
       type: object
+    CopyItemBankQuestionsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CopyItemBankQuestionsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          description: Questions copied
+          format: int64
+          type: integer
+      required:
+        - count
+      type: object
+    CopyItemBankQuestionsReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CopyItemBankQuestionsReq.json
+          format: uri
+          readOnly: true
+          type: string
+        move:
+          description: Also delete them from this bank, which the caller edits
+          type: boolean
+        questionIds:
+          items:
+            type: string
+          maxItems: 2000
+          minItems: 1
+          type: array
+          uniqueItems: true
+        targetBankId:
+          description: A bank the caller edits
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - targetBankId
+        - questionIds
+      type: object
     CopyQuizToGradedQuizReq:
       additionalProperties: false
       properties:
@@ -2791,6 +2835,30 @@ components:
           type: string
         workspaceId:
           type: string
+      type: object
+    CreateItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CreateItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          maxLength: 500
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        workspaceId:
+          description: Also share it with this workspace to edit; the caller owns or edits it as a member
+          maxLength: 64
+          type: string
+      required:
+        - name
+        - description
       type: object
     CreateMaterialReq:
       additionalProperties: false
@@ -3247,6 +3315,19 @@ components:
           type: integer
       required:
         - deleted
+      type: object
+    DuplicateItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/DuplicateItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          maxLength: 80
+          type: string
       type: object
     EditorAssetItem:
       additionalProperties: false
@@ -4459,26 +4540,56 @@ components:
     ItemBank:
       additionalProperties: false
       properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ItemBank.json
+          format: uri
+          readOnly: true
+          type: string
         count:
           description: Questions in it
           format: int64
           type: integer
+        description:
+          type: string
         id:
-          description: me for the caller's own bank, else the class workspace's id
           type: string
-        kind:
-          enum:
-            - personal
-            - workspace
-          type: string
+        isDefault:
+          type: boolean
         name:
-          description: The workspace's name; empty for the caller's own bank
+          description: Empty for the default bank, which the app calls My bank
           type: string
+        owner:
+          $ref: "#/components/schemas/MaterialAuthor"
+        privacy:
+          $ref: "#/components/schemas/ItemBankPrivacy"
+        role:
+          $ref: "#/components/schemas/ItemBankRole"
+        sharePath:
+          description: Its signed link, /open/{token}, while privacy is link; its owner only
+          type: string
+        shares:
+          description: The workspaces it is shared with; its owner only
+          items:
+            $ref: "#/components/schemas/ItemBankShare"
+          type: array
+        updatedAt:
+          description: When it or one of its questions last changed
+          format: date-time
+          type: string
+        workspaceRole:
+          $ref: "#/components/schemas/ItemBankShareRole"
       required:
         - id
-        - kind
         - name
+        - description
+        - isDefault
+        - role
+        - privacy
         - count
+        - owner
+        - updatedAt
+        - shares
       type: object
     ItemBankPage:
       additionalProperties: false
@@ -4502,6 +4613,11 @@ components:
         - items
         - total
       type: object
+    ItemBankPrivacy:
+      enum:
+        - private
+        - link
+      type: string
     ItemBankQuestion:
       additionalProperties: false
       properties:
@@ -4557,6 +4673,34 @@ components:
         - question
         - tags
       type: object
+    ItemBankRole:
+      enum:
+        - owner
+        - editor
+        - viewer
+      type: string
+    ItemBankShare:
+      additionalProperties: false
+      properties:
+        iconId:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/ItemBankShareRole"
+        workspaceId:
+          type: string
+      required:
+        - workspaceId
+        - name
+        - iconId
+        - role
+      type: object
+    ItemBankShareRole:
+      enum:
+        - viewer
+        - editor
+      type: string
     ItemBankTagsOutputBody:
       additionalProperties: false
       properties:
@@ -7763,6 +7907,20 @@ components:
         noteAiEnabled:
           type: boolean
       type: object
+    ShareItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ShareItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        role:
+          $ref: "#/components/schemas/ItemBankShareRole"
+      required:
+        - role
+      type: object
     ShareRedemption:
       additionalProperties: false
       properties:
@@ -7778,6 +7936,7 @@ components:
           enum:
             - workspace
             - material
+            - bank
           type: string
         materialKind:
           $ref: "#/components/schemas/MaterialKind"
@@ -9689,6 +9848,26 @@ components:
           maxLength: 120
           minLength: 1
           type: string
+      type: object
+    UpdateItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/UpdateItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          maxLength: 500
+          type: string
+        name:
+          description: Not for the default bank
+          maxLength: 80
+          minLength: 1
+          type: string
+        privacy:
+          $ref: "#/components/schemas/ItemBankPrivacy"
       type: object
     UpdateLabelReq:
       additionalProperties: false
@@ -13671,15 +13850,6 @@ paths:
   /api/item-banks:
     get:
       operationId: listItemBanks
-      parameters:
-        - description: "The workspace the caller is in: its class bank comes first when they are its staff"
-          explode: false
-          in: query
-          name: workspaceId
-          schema:
-            description: "The workspace the caller is in: its class bank comes first when they are its staff"
-            maxLength: 64
-            type: string
       responses:
         "200":
           content:
@@ -13693,19 +13863,151 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: "Every bank the caller reaches: the class they are in first when they are its staff, then their own, then every other class they own or edit, A–Z"
+      summary: "Every bank the caller reaches: their default, their own A–Z, then the others A–Z"
       tags:
         - Item banks
-  /api/item-banks/{bank}/questions:
+    post:
+      operationId: createItemBank
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemBankReq"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Make a bank of the caller's, optionally shared with a workspace to edit
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}:
+    delete:
+      operationId: deleteItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a bank of the caller's for good; the default bank stays (422)
+      tags:
+        - Item banks
+    get:
+      operationId: getItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: One bank the caller reaches
+      tags:
+        - Item banks
+    patch:
+      operationId: updateItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemBankReq"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Rename, describe or change the privacy of a bank of the caller's
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/duplicate:
+    post:
+      operationId: duplicateItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DuplicateItemBankReq"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Copy a bank the caller reads, images and all, into a new bank of theirs
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/questions:
     get:
       operationId: listItemBankQuestions
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
         - description: Words the question's text or answers hold
@@ -13724,14 +14026,13 @@ paths:
             description: "Comma-separated: questions holding any of these tags"
             maxLength: 2000
             type: string
-        - description: "Comma-separated topic ids: a class bank's questions with any of these as a topic of their own"
+        - description: Oldest first; a search ranks by relevance
           explode: false
           in: query
-          name: topics
+          name: ascending
           schema:
-            description: "Comma-separated topic ids: a class bank's questions with any of these as a topic of their own"
-            maxLength: 2000
-            type: string
+            description: Oldest first; a search ranks by relevance
+            type: boolean
         - explode: false
           in: query
           name: limit
@@ -13767,12 +14068,10 @@ paths:
     post:
       operationId: createItemBankQuestion
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
       requestBody:
@@ -13794,19 +14093,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Copy a question into a bank
+      summary: Copy a question into a bank the caller edits
       tags:
         - Item banks
-  /api/item-banks/{bank}/questions/{id}:
+  /api/item-banks/{bankId}/questions/copy:
+    post:
+      operationId: copyItemBankQuestions
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CopyItemBankQuestionsReq"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CopyItemBankQuestionsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Copy or move picked questions into another bank the caller edits
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/questions/{id}:
     delete:
       operationId: deleteItemBankQuestion
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
         - in: path
@@ -13830,12 +14159,10 @@ paths:
     put:
       operationId: updateItemBankQuestion
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
         - in: path
@@ -13866,16 +14193,14 @@ paths:
       summary: Replace a bank question and its tags
       tags:
         - Item banks
-  /api/item-banks/{bank}/quizzes:
+  /api/item-banks/{bankId}/quizzes:
     post:
       operationId: createBankQuiz
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
       requestBody:
@@ -13900,16 +14225,79 @@ paths:
       summary: Copy picked bank questions, images and all, into a new quiz in a workspace the caller edits
       tags:
         - Item banks
-  /api/item-banks/{bank}/tags:
+  /api/item-banks/{bankId}/shares/{workspaceId}:
+    delete:
+      operationId: unshareItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - in: path
+          name: workspaceId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Stop sharing a bank of the caller's with a workspace
+      tags:
+        - Item banks
+    put:
+      operationId: shareItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - in: path
+          name: workspaceId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareItemBankReq"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Share a bank of the caller's with a workspace they own or edit, or change the share's role
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/tags:
     get:
       operationId: listItemBankTags
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
       responses:
@@ -17376,6 +17764,34 @@ paths:
       summary: Cancel a pending workspace invite
       tags:
         - Workspace collaboration
+  /api/workspaces/{id}/item-banks:
+    get:
+      operationId: listWorkspaceItemBanks
+      parameters:
+        - description: A workspace the caller owns or edits as a member
+          in: path
+          name: id
+          required: true
+          schema:
+            description: A workspace the caller owns or edits as a member
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBanksOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The banks shared with a workspace, for its owner and editors
+      tags:
+        - Item banks
   /api/workspaces/{id}/materials:
     get:
       operationId: listMaterials
