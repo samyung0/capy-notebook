@@ -282,6 +282,16 @@ const sseResponse = (events: unknown[]) => {
   });
 };
 
+/** A refusal shaped like Clerk's API response, whose `errors` carry the copy
+ * written for users (see clerkMessage). */
+export function mockClerkApiError(message: string) {
+  return {
+    code: 'api_response_error',
+    errors: [{ code: 'mock_refusal', longMessage: message, message }],
+    message,
+  };
+}
+
 export function getMockScenarioHandlers(
   scenario: MockScenarioId
 ): RequestHandler[] {
@@ -293,7 +303,7 @@ export function getMockScenarioHandlers(
   if (auth)
     return [
       http.post(`/__mock/auth/${auth.operation}`, () =>
-        HttpResponse.json({ error: { message: auth.message } })
+        HttpResponse.json({ error: mockClerkApiError(auth.message) })
       ),
     ];
   switch (scenario) {

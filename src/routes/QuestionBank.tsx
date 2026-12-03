@@ -2032,7 +2032,7 @@ function BankComment({ id, onClose }: { id: string; onClose: () => void }) {
         } catch (error) {
           // The comment stays in the field for a manual retry.
           userToast({
-            description: error instanceof Error ? error.message : undefined,
+            description: describeError(error).description,
             title: m.question_ui_comment_failed(),
             variant: 'error',
           });

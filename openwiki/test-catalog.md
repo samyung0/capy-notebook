@@ -210,7 +210,7 @@ The opt-in [`alibaba_decision.py`](../bench/grading/scripts/alibaba_decision.py)
 | [`src/features/auth/password.test.ts`](../src/features/auth/password.test.ts) | The sign-up password rule (12 characters, a digit, a symbol) accepts compliant passwords including CJK and names each missing rule in order; the sign-in schema keeps surrounding spaces. |
 | [`src/features/auth/profile-photo.test.ts`](../src/features/auth/profile-photo.test.ts) | Accepted photo MIME types, the 10 MiB pick limit and rejected unsupported files. |
 | [`src/features/auth/photoCrop.test.ts`](../src/features/auth/photoCrop.test.ts) | Photo editor clamping: the photo always covers the crop circle, a quarter turn swaps the free axis, zoom stays within 1 to 4. |
-| [`src/features/auth/clerk.test.ts`](../src/features/auth/clerk.test.ts) | `redirect_url` keeps same-origin relative and absolute destinations with search and hash, the sign-in URL `AuthGate` builds reads back as the page it left, and values fall back to `/` for protocol-relative, backslash and foreign-origin values. |
+| [`src/features/auth/clerk.test.ts`](../src/features/auth/clerk.test.ts) | `redirect_url` keeps same-origin relative and absolute destinations with search and hash, the sign-in URL `AuthGate` builds reads back as the page it left, and values fall back to `/` for protocol-relative, backslash and foreign-origin values; `clerkMessage` shows a Clerk API response's own copy, our network copy for `network_error`, and the generic message for other runtime errors. |
 
 ### Email authoring
 

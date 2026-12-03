@@ -15,7 +15,7 @@ export function FormAlert({
       className="mt-2 flex w-full flex-col gap-1 rounded-button bg-tint-error px-3 py-2 text-sm text-tint-error-fg"
       role="alert"
     >
-      <p>{message}</p>
+      <p className="wrap-break-word">{message}</p>
       {errorId && <ErrorId id={errorId} />}
     </div>
   );

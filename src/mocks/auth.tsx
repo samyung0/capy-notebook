@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { redirectAfterAuth } from '@/features/auth/clerk';
 
-type Result = { error: { message: string } | null; status?: string };
+type Result = {
+  error: {
+    code: string;
+    errors?: Array<{ code: string; longMessage: string; message: string }>;
+    message: string;
+  } | null;
+  status?: string;
+};
 
 const requests = new Set<AbortController>();
 export function cancelMockAuthRequests() {
@@ -21,8 +28,12 @@ export async function mockAuthAction(operation: string): Promise<Result> {
     if (!response.ok) throw new Error('Mock auth request failed');
     return await response.json();
   } catch {
+    // As clerk-js reports a failed request.
     return {
-      error: { message: 'Unable to reach the mock authentication service.' },
+      error: {
+        code: 'network_error',
+        message: 'Unable to reach the mock authentication service.',
+      },
     };
   } finally {
     requests.delete(controller);
