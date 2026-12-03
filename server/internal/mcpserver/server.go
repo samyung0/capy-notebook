@@ -40,6 +40,8 @@ type Store interface {
 	// SetMCPConnectionClient saves a client's name, logo and official app on
 	// the user's rows for it (clients.go).
 	SetMCPConnectionClient(ctx context.Context, userID, clientID string, name, logoURL, app *string) error
+	// AddMCPFeedback stores send_feedback's message (feedback.go).
+	AddMCPFeedback(ctx context.Context, userID, connectionID, message string) error
 	// MCPConnectionUser is a download link's connection check.
 	MCPConnectionUser(ctx context.Context, connectionID string) (string, error)
 	// RecordMCPReads writes the workspace read log (D21), and RecordMCPWrite

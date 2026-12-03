@@ -113,6 +113,8 @@ func TestDefaultConfigRaisesAIAndAddsBurst(t *testing.T) {
 		"mcp read":  {cfg.MCPRead, 600, 60},
 		"mcp write": {cfg.MCPWrite, 300, 30},
 		"mcp heavy": {cfg.MCPHeavy, 60, 10},
+		// send_feedback's own (Epo 2026-12-03).
+		"mcp feedback": {cfg.MCPFeedback, 10, 5},
 	} {
 		if tc.rule.Limit != tc.limit || tc.rule.Window != time.Hour || tc.rule.burst() != tc.burst {
 			t.Fatalf("%s = %+v", name, tc.rule)

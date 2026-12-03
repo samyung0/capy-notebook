@@ -1,6 +1,10 @@
 package agenttools
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+)
 
 // The tools outside agents call through /mcp (todo-mcp.md §1 and §5, D2, D15)
 // are in this catalog too. A chat definition offered there names ScopeMCP and
@@ -272,6 +276,10 @@ func mcpOnlyDefinitions() []Definition {
 	chats := readOnly("List chats")
 	notifications := readOnly("List notifications")
 	account := readOnly("Read the account")
+	// Read-only though it stores the message: it changes nothing the user
+	// has in the app, so whether to ask the user first is the client's call
+	// (Epo 2026-12-03).
+	feedback := MCPTool{Title: "Send feedback", ReadOnly: true}
 	return append([]Definition{
 		mcpOnly(Definition{
 			Name: "download_file",
@@ -351,6 +359,15 @@ func mcpOnlyDefinitions() []Definition {
 				"cursor": cursor("next_cursor from the previous call: the next usage events."),
 			}),
 			MCP: &account,
+		}),
+		mcpOnly(Definition{
+			Name: "send_feedback",
+			Description: "Send feedback to Capy's developers: a bug, something confusing or missing, " +
+				"or an idea, about Capy or these tools.",
+			InputSchema: obj(map[string]any{
+				"message": text("The feedback, in plain text.", fieldlimits.MCPFeedback),
+			}, "message"),
+			MCP: &feedback,
 		}),
 	}, slices.Concat(mcpWriteDefinitions(), mcpPipelineWriteDefinitions(), mcpClassDefinitions())...)
 }
