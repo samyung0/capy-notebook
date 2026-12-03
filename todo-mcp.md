@@ -313,7 +313,7 @@ and the client-support sources.
 | 16 | trash_item | W | Move a file or material to trash | Go: `DELETE /api/files/{id}`, `DELETE /api/materials/{id}`, call id as `requestId` | file or material editor, or the payer; D |
 | 17 | restore_item | W | Restore from trash | Go: `POST /api/trash/{kind}/{id}/restore` with the listing's `episodeId` | the payer or the workspace owner |
 | 18 | copy_bank_questions | W | Copy bank questions into a quiz, or into a new one | Go: `POST /api/bank/copy` | editor of the target workspace |
-| 19 | create_upload_link | W | A one-use link the client PUTs a file to: into a workspace (and topic), outside workspaces, or as an image or audio clip of a note or quiz; an audio file takes `duration_seconds`, measured locally. Returns the link, a `curl -T` line, and the file or asset id to watch in list_files or to name in markdown and question JSON | Go: the app's upload tickets (`…/sources/uploads/tickets`, `…/editor-assets/uploads/tickets`), then a new `PUT /ul/{token}` on the MCP host into `uploadSource` / `uploadEditorAsset` | workspace editor, or anyone for outside workspaces; material editor for assets · heavy |
+| 19 | create_upload_link | W | A one-use link the client PUTs a file to: into a workspace (and topic), outside workspaces, or as an image or audio clip of a note or quiz; an audio file takes `duration_seconds`, measured locally. Returns the link, a `curl -T` line, and the file or asset id to watch in list_files or to name in markdown and question JSON | Go: the app's upload creates as a check (`…/sources/uploads?check=1`, `…/editor-assets/uploads?check=1`), then a new `PUT /ul/{token}` on the MCP host that runs the create, streams the bytes to its bucket link and runs the complete, as the browser does | workspace editor, or anyone for outside workspaces; material editor for assets · heavy |
 | 20 | retry_processing | W | Process a failed file again from its stored bytes, as the app's Retry does | Go: `POST /api/files/{id}/retry-processing` | the file's owner, who pays as for automatic reprocessing · heavy |
 | 21 | copy_item | W | Copy a file or material into a workspace the user edits, or outside workspaces, with a name and topic. A file's copy shares the original's index, so nothing is processed again (`bench/clone`) | Go: `POST /api/files/{id}/clone`, `POST /api/materials/{id}/clone` | owner and editor members; never a class's viewers (`openwiki/authorization-permissions-lifecycles.md` clone rows) |
 | 22 | list_assignments | R | With no `workspace_id`, the caller's To do across their classes (`done: true` for its Done tab). With one, that class's assignments, with the app's filters: `pending` (what waits on staff: answers to mark, grades to release), `closed`, `done`, `topic_id`, `kind` (`graded_quiz` or `assignment`), sort, cursor | Go: `GET /api/todo`, `GET /api/todo/done`, `GET /api/workspaces/{id}/assignments` | any class member; staff see all, a member their own |
@@ -409,26 +409,26 @@ say who may call them.
 - *create_upload_link* (Epo 2026-12-01: uploads are needed in v1). The tool
   takes `{workspace_id | "none", topic_id?, name, size_bytes, content_type}`
   for a file, or `{material_id, name, size_bytes, content_type}` for a note's
-  or quiz's image or audio clip, and runs the app's ticket route as the user,
-  so destination, quota room and type checks are the app's. The link's token
-  is an HMAC over ticket id, user, connection and a 15-minute expiry. `PUT
-  /ul/{token}` checks the signature, expiry and live connection, puts the
-  user in the context and runs `uploadSource` or `uploadEditorAsset`, which
-  hold the body to the ticket's claim (name, type, declared size) and use it
-  once. The app's browser long-polls its place in the upload line
-  (`upload_queue.go`); a curl cannot, so the route waits for the turn while
-  the request is held, up to a bound, then answers 503 with `Retry-After`.
-  The ticket counts in the app's Upload class (120/h burst 20) as well as
-  the mcp heavy class. Processing is billed as an upload from the app is;
+  or quiz's image or audio clip, and runs the app's upload create as a check
+  (`?check=1`) as the user, so destination, quota room and type checks are
+  the app's. The link's token is an HMAC over the call id, user, connection
+  and a 15-minute expiry. `PUT /ul/{token}` checks the signature, expiry and
+  live connection and a `Content-Length` of the declared size, then uploads
+  as the user as the browser does since the direct upload (Epo 2026-12-02):
+  the app's create (one of the user's 8 open uploads), the bytes streamed to
+  its presigned bucket link, the app's complete; the link is used once its
+  complete ran. A create the upload rate class puts off (`upload_wait`)
+  answers 503 with `Retry-After`. The create counts in the app's Upload
+  class (120/h burst 20) as well as the mcp heavy class. Processing is billed as an upload from the app is;
   the client watches status in list_files. Clients that cannot reach a URL
   from their sandbox (Claude.ai individual plans; ChatGPT's Python has no
   network) need another intake: ChatGPT's `openai/fileParams` hands the
   server a `download_url` for a file the user attached (S12 in the review),
-  which the server fetches into the same ticket, from OpenAI's file host
+  which the server fetches into the same upload, from OpenAI's file host
   only; Claude.ai waits on the files extension (Later). Built since
   (Epo 2026-12-02): an audio file takes `duration_seconds`, which the agent
   measures from its local copy (the description gives the ffprobe line), and
-  goes to the ticket check as the browser's length does; an audio file
+  goes to the create check as the browser's length does; an audio file
   attached through `openai/fileParams` has no length and is refused with a
   message saying so.
 - *save_questions.* Without `quiz_id` it creates the quiz (`POST /api/quizzes`
@@ -745,7 +745,8 @@ operator.
 
 - **D19. Uploads in v1** (Epo 2026-12-01: "upload is definitely needed"):
   create_upload_link with the `/ul` route, and ChatGPT's `openai/fileParams`
-  intake, both into the app's upload tickets (§5). Claude's file-transfer
+  intake, both through the app's direct upload (create, bucket PUT,
+  complete; §5). Claude's file-transfer
   extension stays Later. upload_text_file (a text file from the tool's
   arguments, for clients that cannot reach an upload link) is dropped: a
   `.txt` uploads like any file, and create_note covers text for the rest.
@@ -891,7 +892,7 @@ and where they landed:
    scope (D5).
 10. Major: upload and download links are new capability surfaces → moved later
     behind a security review (D19); uploads came into v1 by D19 on 2026-12-01
-    with a ticket-bound link (§5).
+    with a single-use link bound to its user and destination (§5).
 11. Major: connection identity and revocation → no cache on the row (the
     "unverified" marking was later dropped by D20), Clerk-side revoke in the
     spike list, §3.

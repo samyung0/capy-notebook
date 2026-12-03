@@ -99,7 +99,7 @@ func (s *Store) checkHandInUploadTx(ctx context.Context, tx pgx.Tx, assignmentID
 	return submissionRoom(files, bytes, size)
 }
 
-// AssertHandInUpload is an upload ticket's check of checkHandInUploadTx, with
+// AssertHandInUpload is an upload create's check of checkHandInUploadTx, with
 // the account's lifecycle and no storage quota.
 func (s *Store) AssertHandInUpload(ctx context.Context, assignmentID, userID string, size int64) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {

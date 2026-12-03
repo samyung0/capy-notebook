@@ -127,11 +127,13 @@ func docker(ctx context.Context, args ...string) (string, error) {
 	return strings.TrimSpace(string(output)), err
 }
 
+// removeContainer removes a container with its anonymous volumes (the
+// images' data directories), which would otherwise outlive the run.
 func removeContainer(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if output, err := docker(ctx, "rm", "--force", name); err != nil && !strings.Contains(output, "No such container") {
-		log.Printf("remove disposable Postgres: %v: %s", err, output)
+	if output, err := docker(ctx, "rm", "--force", "--volumes", name); err != nil && !strings.Contains(output, "No such container") {
+		log.Printf("remove disposable container %s: %v: %s", name, err, output)
 	}
 }
 

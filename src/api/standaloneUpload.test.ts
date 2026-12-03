@@ -6,6 +6,8 @@ import { qk } from './client';
 import { useUploadSource } from './hooks';
 import type { SourceFile } from './types';
 
+const sha256Hex = /^[0-9a-f]{64}$/;
+
 vi.mock('./auth', async (original) => ({
   ...(await original<typeof import('./auth')>()),
   USE_MSW: false,
@@ -14,8 +16,9 @@ const sent = vi.hoisted(() => ({
   metadata: undefined as object | undefined,
   path: '',
 }));
-vi.mock('./uploadTurn', () => ({
-  uploadWithTicket: async (path: string, metadata: object) => {
+vi.mock('./directUpload', async (original) => ({
+  ...(await original<typeof import('./directUpload')>()),
+  uploadDirect: async (path: string, metadata: object) => {
     sent.path = path;
     sent.metadata = metadata;
     return {
@@ -39,17 +42,23 @@ it('uploads a standalone file to the unscoped route', async () => {
   renderToStaticMarkup(
     createElement(QueryClientProvider, { client: qc }, createElement(Probe))
   );
+  const picked = new File(['x'], 'notes.pdf');
   await upload?.({
     batchId: 'batch_1',
     batchTotal: 1,
-    file: new File(['x'], 'notes.pdf'),
+    file: picked,
     kind: 'pdf',
     parseMode: 'fast',
+    picked,
     topicId: null,
   });
   expect(sent.path).toBe('/sources/uploads');
   expect(sent.metadata).not.toHaveProperty('topicId');
   expect(sent.metadata).not.toHaveProperty('topicName');
+  expect(sent.metadata).toHaveProperty(
+    'clientUploadId',
+    expect.stringMatching(sha256Hex)
+  );
   expect(qc.getQueryData(qk.file('f_alone'))).toMatchObject({
     ingestPct: 0,
     status: 'pending',

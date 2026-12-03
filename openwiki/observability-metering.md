@@ -1788,15 +1788,17 @@ keeps them here, since a learner does not check 15 questions a minute)) are 200/
 a 15/minute short-window guard so a scripted loop trips immediately. Ghost
 text (`/ai/copilot`) has its own 120/minute
 class so typing in the note does not consume the chat allowance. Upload
-routes (a gateway upload's ticket, which the upload itself needs, and the
+routes (a browser upload's create, which the upload itself needs, and the
 import routes) carry a tighter budget on top of the general one, and so do the
 browser's editing incident reports (`/api/edit-incidents`, 60/hour with burst
 20; a working client sends a few an hour) and browser thumbnail captures
 (`/api/files/{id}/thumbnail`, 60/hour per user, beside the handler's one per
-file per 60 s; [thumbnails.md](thumbnails.md#browser-captures)). A ticket
-takes the upload budget inside the upload line, which lines up a ticket past
-it instead of a 429 (Epo 2026-10-24, Q282; backend-storage-quota § upload
-line); an import past it answers 429. Chat voice
+file per 60 s; [thumbnails.md](thumbnails.md#browser-captures)). A create
+takes the upload budget in its handler and, past it, answers 429
+`upload_wait` with how long to wait (`waitMs`, `Retry-After`), which the
+browser waits from its own clock and sends then (Q282, amended by Epo 2026-12-02: "wait until T";
+backend-storage-quota § reservations and clones); an import past it answers
+429. Chat voice
 input (`/api/workspaces/{id}/voice-transcriptions`) has its own class, 60/hour
 with burst 6 (`ai_rate_limited` when spent): a few recordings a minute from a
 person talking, apart from the chat allowance the turns they send then use.
@@ -1873,8 +1875,8 @@ within 10 s:
   behind its normal spinner, then is graded or answers 429.
 
 Every other limited route answers 429 at once, and nothing retries a 429
-automatically (L12): a gateway upload past its class waits in the upload
-line instead (Q282), and only an import request keeps the browser's retry
+automatically (L12): an upload past its class is told when to send
+(`upload_wait`, Q282), and only an import request keeps the browser's retry
 (`sourceImport.ts`). The pipeline's wait for an
 AI process slot is the other half of the contract: it sends
 `{"type":"phase","phase":"waiting_capacity"}` while it waits (up to 60 s, Q293) and

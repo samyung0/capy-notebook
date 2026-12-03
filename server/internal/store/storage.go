@@ -561,8 +561,8 @@ func (s *Store) AssertWorkspaceFileRoom(ctx context.Context, workspaceID string,
 
 // AssertSourceUploadRoom runs a source upload's reservation gates (the
 // uploader's editor access and storage, the workspace's file cap, a new topic's
-// place) and rolls back, so an upload's ticket refuses what its upload would be
-// refused before the browser waits in line. The reservation still gates.
+// place) and rolls back, so an upload's create refuses what its reservation
+// would before it waits for the upload class. The reservation still gates.
 func (s *Store) AssertSourceUploadRoom(ctx context.Context, workspaceID, userID, topicName string, size int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

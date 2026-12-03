@@ -215,15 +215,14 @@ shrinks it to 5 megapixels ([Image compression and checks](#image-compression-an
 **uploader's** plan, create-only (no retroactive invalidation): **10 MiB**
 free, **30 MiB** Pro (from the startup plan snapshot). GPU/LLM cost is metered
 elsewhere. `GET /api/source-upload-policy` returns the caller's own cap, which
-the dialog enforces before it asks for a ticket; an Office file or an image
+the dialog enforces before it opens an upload; an Office file or an image
 the browser compresses is checked after compression instead, in its transfer
 row, and refused in the dialog only past 256 MB (Q345). The material response
 carries the reader's own editor caps, since what it adds is charged to it
 (M16), as `imageMaxBytes` and `audioMaxBytes`, which
 `uploadEditorAsset` checks the same way (Epo 2026-10-22); the server keeps
-its own checks. Uploads stream through the API host, which Cloudflare
-proxies with a 100 MB request body limit; the 30 MiB largest per-file cap stays
-well under it.
+its own checks. Upload bytes go straight to the bucket through a presigned
+PUT signed for the declared size, so no upload body crosses the API host.
 
 **Text files** take a flat cap instead of the per-file cap (Epo 2026-11-05, Q629,
 Q630; `plan_limits.text_file_max_bytes`, `planlimits.Limits.FileBytes`): 2 MiB on
@@ -233,7 +232,7 @@ Excel files and names Capy does not recognize keep the per-file cap. It holds at
 
 - uploads: the policy carries it as `textMaxBytes`, and the add-source and Make a
   quiz dialogs refuse a larger pick with "Text files must be 2 MB or smaller"
-  (`toastRejectedSources`). The ticket and the upload refuse it again, 400 "text
+  (`toastRejectedSources`). The create refuses it again, 400 "text
   files can be at most 2 MB". Make a quiz keeps its own 200,000-character limit.
 - imports: `file_too_large` at the inspection and the request, and a provider file
   that names no size stops at the same cap as it downloads (`source_import_jobs`).
@@ -326,7 +325,7 @@ objects for the reaper.
   nothing, so storage never refuses one. Every plan has the same bounds
   (`fieldlimits.SubmissionFiles`, `SubmissionFileBytes`, `SubmissionBytes`: 10
   files, 10 MB each, 30 MB in all per paper or hand-in, `submissionRoom`),
-  checked at the ticket and the upload session; the client checks them again
+  checked at the create and its upload session; the client checks them again
   after compressing images (`useAddSubmissionFiles`). Hand-in files and the
   papers of a graded quiz from a file are stored with no parse or credits.
   Billing's breakdown counts billed submissions on the maker's Files. Staff's marks on a
@@ -738,153 +737,158 @@ net-growth check stay.
 
 ## Reservations and clones
 
-Source uploads and editor assets stream through the gateway (Epo 2026-10-22):
-one multipart request (`POST /api/workspaces/{id}/sources/uploads`,
-`POST /api/materials/{id}/editor-assets/uploads`; raw chi routes, outside the
-OpenAPI spec) whose first part, `metadata`, is the upload's JSON and whose
-second part, `file`, is its bytes (`uploadSource`, `uploadEditorAsset`,
-helpers in `server/internal/httpapi/uploads.go`). The request body is capped
-(`http.MaxBytesReader`) at the payer's per-file cap plus 64 KiB of metadata
-and framing. From the metadata the gateway reserves storage as before:
-`reserveStorageTx` on the uploader's counter, for a source and an editor
-asset alike (M16). Reserved bytes count toward the gate
-immediately so concurrent uploads cannot double-spend remaining quota. It
-then spools the file part to a temporary file, hashing it (SHA-256) as it
-streams, and refuses a part whose type differs from the metadata's or whose
-length differs from the declared size; an editor asset's first bytes must also
-carry its type's signature. The spooled bytes go to the final key
-(`sources/blob_…`, `editor-assets/{id}/blob_…`) in one PutObject
-(`blob.Store.PutObjectOnce`, no SDK retries) bounded at 60 s, which logs one
-`upload b2 put` line with the upload id, `duration_ms` and `outcome` (ok,
-error, timeout; never keys or URLs; Epo 2026-10-21, kept 2026-10-22). Spooling
-first keeps the bound on B2 alone, not on the browser's upload. The same
-request finalizes, on a context the browser's leaving cannot cancel (the bytes
-are stored by then): a source's file row and first pipeline job, with the hash
-as `files.source_sha256` for every source kind (so the first source session
-names its base and the device copy works from the first reopen, Epo
-2026-10-17), or the editor asset's ready row. Only source files record their
-SHA-256: an editor asset is hashed while it streams, but `editor_assets` has no
-column for it. Finalize converts reservation → used (via status transitions /
-triggers). Any failure after the reservation releases it (`MarkUploadExpired`,
-`MarkEditorAssetUploadExpired`), which also queues the key in
-`pending_blob_deletions`; the reaper deletes an object a timed-out PUT may
-still have landed only once nothing references it, so the request never
-deletes inline and answers right after the PUT's bound. A PUT past its bound
-answers the generic 500, which the browser shows as a server error to try
-again; nothing retries it. A session that expired or changed state while its
-body streamed answers 410 or 409. A refusal (400, 413, 403/404) is answered
-without reading the rest of the body, with `Connection: close`. The upload's
-parse download is its only B2 egress.
+Source uploads and editor assets go from the browser straight to the bucket
+(Epo 2026-12-02; `src/api/directUpload.ts`, helpers in
+`server/internal/httpapi/uploads.go`). Three raw chi routes per target,
+outside the OpenAPI spec:
 
-An upload first takes a ticket in the gateway's line (Epo 2026-10-22,
-`server/internal/httpapi/upload_queue.go`): `POST …/sources/uploads/tickets`
-or `POST …/editor-assets/uploads/tickets` with the upload's metadata as JSON
-(its body has 10 s to arrive). The ticket keeps the file name, size, type
-and, for a source, batch it was issued for; an upload whose metadata differs
-is refused (400, its ticket's batch counting the file). The ticket runs the
-checks its upload repeats (editor access, the metadata's
-bounds, size, type, parse pages and credit headroom) and the reservation's
-gates in a rolled-back transaction (`AssertSourceUploadRoom`: the uploader's
-account and storage and the workspace's file cap; `AssertEditorAssetRoom`:
-the scope's locks and the uploader's storage), so an upload that would be
-refused never waits. The reservation itself still happens when the upload
-starts, and gates again; a ticket holds none. Running uploads share a
-budget of 1 GB of declared size, the temp disk their bodies spool to; at most
-256 run at once, a sanity bound on connections, and at most 4 of one user's
-(Epo 2026-10-22; no per-user byte share, Epo 2026-10-24, Q245). Held turns
-count as running. A ticket whose file fits the budget, whose user is under 4
-and that no blocking ticket holds back answers `{ticketId, position: 0}` (its
-turn), else it waits with its place (1 is next). Freed bytes go to the line
-oldest first: a ticket whose user is at 4 is passed by, so one user's fifth
-file waits while other users' files run,
-and a file that does not fit is passed by smaller ones that do until it has
-waited 30 s; from then on it blocks every file behind it until it fits, so
-small files cannot starve a big one. There is no minimum send rate: the
-size-scaled body deadline and the 4 per user bound a slow upload. A ticket
-past its user's upload rate class (observability-metering § rate limits)
-waits in the line too instead of a 429 (Epo 2026-10-24, Q282): the ticket
-takes the class itself (`ratelimit.Limiter.TakeUpload`, not the middleware),
-and one the class refuses gets a place, asks the class again once its
-retry-after passes (every 5 s while Redis cannot answer), and joins the
-line's order when admitted; until then it neither gets a turn nor blocks the
-line, and the browser shows it queued. A ticket whose class Redis cannot
-count is refused (503 `rate_limit_unavailable`). Source and editor-asset
-tickets share the line and the class; imports do not take tickets and keep
-their 429. The line holds 2,000 waiting tickets that spent their class token
-(Epo 2026-10-24, Q318) and 20 of one user's, waiting on the class or not; a
-ticket waiting only on its class counts toward its user's 20 alone, and its
-wait clock (the 30 s before it blocks) restarts when the class admits it
-(Q307). Past either limit the ticket is refused with a typed 503,
-`upload_queue_full` (busy, try again), before it spends a class token: a
-ticket takes its place under the line's lock, then spends its token outside
-it, so a slow Redis delays only that ticket (Q350). While it asks it holds
-its place and counts toward both limits, but gets no turn and blocks
-nothing. The 2,000 is soft: a ticket the class admits later joins without a
-check, and under a burst so can tickets that would start at once as they take
-their place but do not once their class answers. Each user's 20 holds from
-the moment a ticket takes its place. The browser long-polls
-`GET /api/uploads/tickets/{id}?position=N`, which answers at once when the
-turn comes, when the ticket's place differs from N but no sooner than 2 s
-after the ask (so a fast line costs a browser one poll per 2 s, inside the
-per-user rate limit), and otherwise after 25 s, under Cloudflare's 100 s. A
-turn holds its bytes for 30 s; an upload that has not started by then passes
-them to the line, and its own upload is refused. When waiting or
-the upload fails in the browser (a cancel, the row's remove button, a closed
-editor or dialog, or a refusal), it gives the ticket back with
-`DELETE /api/uploads/tickets/{id}` (its owner only), which hands the
-ticket's place, or its turn's bytes, to the line at once. The browser never
-retries an upload itself (Q282), so a refused source ticket or upload counts
-once, at once, as a failed file of its batch: the gateway counts a refusal
-in the ticket's batch from the moment the upload spends its ticket until its
-session exists (an editor removed while the file waited, a refused metadata
-part; Q481), and the session's expiry
-(`upload_sessions_settle_source_batch`) counts one after it, a 429
-`too_many_ingest_leases` (the parsed file's job past the uploader's 20 ingest
-leases) among them. A source ticket given back counts at once
-as a failed file of its batch, or as a removed one when the user removed its
-row (`?reason=removed`). Any other reason is a 400. Giving back a ticket the upload already spent is a
-harmless 410. An abandoned tab sends nothing, and its ticket waits for its
-turn to pass. The upload carries
-`?ticket=` and is refused before its body is read when the ticket is missing,
-unknown, another user's or another route's, spent, given back or passed
-(410 `upload_ticket_gone`, which the browser shows as "Your turn to upload
-passed. Try again."), or still waiting (409). Its bytes go back to the budget when the upload request ends, however it ends (finished, cut off or refused). The upload has
-30 s plus its declared size at 100 KB/s, at most 5 minutes, from the
-gateway's first read of its body to send it (`bodyDeadline`, Epo 2026-10-22:
-a 1 MB file 40 s, a 30 MiB file the full 5 minutes; the connection's read
-deadline, lifted once the body is read so it never cuts the PUT); past that
-it answers 408 `upload_timeout`, which the browser shows as
-"The upload took too long. Try again." (a connection dropped
-before the answer reads as a network error), and releases its reservation
-like any failure.
-The line lives in the API process, which runs as one instance; a scaled-out
-API would need it in Redis. A restart forgets it: a waiting browser's next
-poll is refused 410 and the user tries again (so is a ticket that a deploy's
-overlapping old container issued). A source ticket whose turn passes counts at
-once as a failed file of its batch, so the batch's notification does not wait
-for the idle sweep (`SourceBatchIdle`, 1 h). The transfer panel shows a waiting file as "Waiting to upload (position
-N)"; an editor asset's placeholder waits without a place. Each panel row has
-a remove button that cancels its file (Epo 2026-10-22, `removeSourceTransfer`),
-labelled "Remove" while the file waits, uploads or imports and "Hide" once it
-is finished, failed or in the background.
+| Call | Source (`/api/workspaces/{id}/sources/uploads`, or `/api/sources/uploads` with no workspace) | Editor asset (`/api/materials/{id}/editor-assets/uploads`) |
+| --- | --- | --- |
+| Create | `POST …/uploads` with the metadata as JSON (`startSourceUpload`) | `POST …/uploads` (`startEditorAssetUpload`) |
+| Complete | `POST …/uploads/{uploadId}/complete` (`finishSourceUpload`) | `POST …/uploads/{uploadId}/complete` (`finishEditorAssetUpload`) |
+| Cancel | `DELETE …/uploads/{uploadId}[?reason=removed]` | `DELETE …/uploads/{uploadId}` |
 
-A removed file counts as removed in its batch (Epo 2026-10-22). A file not
-yet sent is never sent:
-it asks for no ticket and counts at once as removed in its batch with
-`POST /api/workspaces/{id}/sources/batches/{batchId}/removed` (`{source,
+**Create.** The body is metadata alone: capped at 64 KiB (413) and given 10 s
+to arrive (408). The gateway runs the metadata's checks (editor access,
+bounds, size against the payer's per-file cap, type, parse pages, credit
+headroom, a new topic's place) and the reservation's gates in a rolled-back
+transaction (`AssertSourceUploadRoom`, `AssertEditorAssetRoom`, a paper's or
+hand-in's own check), then the open-upload cap (below), so a refused upload
+never waits and sends no bytes. It then takes the upload rate class (below),
+reserves storage (`reserveStorageTx` on the uploader's counter, for a source
+and an editor asset alike, M16; reserved bytes count toward the gate at once,
+so concurrent uploads cannot double-spend the remaining quota) and answers
+201 with `{uploadId, url, method: "PUT", headers, expiresAt}`: a presigned PUT
+of the upload's pending key `incoming/{uploadId}/blob_<128-bit hex><ext>`,
+which signs its `Content-Type` and its declared size as `Content-Length`, so
+the bucket refuses a body of another type or size. The link lasts 15 minutes
+(the bucket's presign TTL) and the upload one hour (`uploadSessionTTL`; Epo
+2026-12-02). SigV4 never signs a `Content-Length` of 0, so an empty file gets
+no link (its length would be unbounded): the create writes its empty object
+itself and answers `{uploadId}` alone, and the browser goes straight to
+complete (`openUploadLink`). `PresignPut` refuses a size of 0; the unsigned
+form (`PresignOpenPut`) is left only to the collaboration service's source
+refresh, a service-only route. A refused source create counts as a failed
+file of its batch at once (Q481); one told to wait does not.
+
+**PUT.** The browser sends the bytes to the link with only the headers it
+names (never its session's), by XHR for progress (`putToBucket`). A bucket
+refusal reads as `upload_incomplete`.
+
+**Complete.** On a context the browser's leaving cannot cancel, the gateway
+first claims the upload (`ClaimUploadCompletion`: `complete_claim` and
+`complete_claim_until` on the session, a lease of five bucket bounds, so a
+crashed complete's claim lapses), so one complete of an upload runs at a
+time: another meanwhile is 409 `upload_completing`, which the browser shows
+as still finishing (the panel row's "Still finishing"), not failed, and
+cancels nothing; a cancel or the sweeper leaves a claimed upload be. It then
+moves the object to its final key (`sources/blob_…`,
+`editor-assets/{id}/blob_…`; a copy inside the bucket and a delete, skipped
+when an earlier complete already moved it) and checks it there, never at the
+pending key: the PUT link can be used again until it lapses, so bytes checked
+at the pending key could differ from the bytes moved, while no link can write
+the final key. No object at either key is 409 `upload_incomplete`; another
+size or type at the final key is 400. It reads back from the final key what
+its checks need (Epo 2026-12-02, 1A), hashing it as it reads: a source with
+picture checks (Office, image, film) or with source sessions (Office and
+text), and every editor-asset image; an audio asset's first 512 bytes for its
+signature. A source it read gets `files.source_sha256` (2A: the SHA only of
+what complete reads; a PDF or a file of no known kind is hashed by ingest, as
+for drive imports), and `source_etag` is the final object's. It then
+finalizes in the existing transaction: the file row and its first pipeline
+job (reservation → used), or the asset's ready row. Each bucket call
+(promote, head, read) is bounded at 60 s and logs one `upload bucket <step>`
+line with the upload id, `duration_ms` and `outcome` (ok, error, timeout;
+never keys or URLs; Epo 2026-10-21). A complete of an upload already
+completed answers its file again. Any refusal or failure releases the
+reservation (`ReleaseFailedUpload`, `ReleaseFailedEditorAssetUpload`; every
+release, like a finalize, locks the payer's storage row before the upload
+row; only
+while the failed complete still holds the claim, so it never releases an
+upload another complete took over) and queues both keys in
+`pending_blob_deletions` with a 24 h grace; the reaper deletes them once
+nothing references them, so a complete never deletes inline. A bucket call past its bound answers the generic 500; nothing retries
+it. Read-back spools live in the temp directory and the API clears them at
+startup (`RemoveUploadSpools`). The upload's parse download is its only
+bucket egress besides the read-back.
+
+**Cancel.** When the PUT or the complete fails, or the user removes the file,
+the browser cancels its upload (its uploader only): the reservation goes and
+both keys are queued at once rather than at the deadline. A source counts as
+a failed file of its batch, or as removed with `?reason=removed`
+(`CancelUpload`). Cancelling a completed upload changes nothing; one a
+complete holds is 409 `upload_completing`. A cancel that got no answer
+(offline) is sent once more at the browser's next `online` event, so a dropped
+connection does not hold an open-upload place for the hour.
+
+**Abandoned uploads.** The sweeper (`SweepExpiredUploads`) releases a session
+past its hour and queues its keys, and the reaper deletes them after the
+grace. The bucket's one-day `incoming/` lifecycle rule is required, not a
+backstop: a PUT link still valid after its upload completed or was released
+writes the pending key again, and no row queues that object; the rule takes
+it. Nothing stays in the bucket that no row points at (Epo 2026-12-02).
+
+**Open uploads.** One person holds at most 8 uploads open at once, sources and
+editor assets together (Epo 2026-12-02, `store.OpenUploadsPerUser`): pending,
+unexpired sessions that are not drive imports. The create checks it before the
+class and again under the storage row's lock with the reservation; past it is
+429 `too_many_open_uploads`. This replaced the gateway's in-memory line (its 1
+GB budget, 256 running and 4 per user, the 2,000 waiting and 20 per user,
+Q245, Q307, Q318) and the size-scaled body deadline. The browser keeps clear
+of it in normal use: sources upload 3 at a time (`SOURCE_UPLOAD_CONCURRENCY`)
+and editor assets 3 at a time through one queue the tab shares
+(`uploadEditorAsset`), so a paste of many images waits its turn instead of
+failing past 8.
+
+**Upload class.** The create takes the upload rate class itself
+(`ratelimit.Limiter.TakeUpload`; observability-metering § rate limits). An
+upload past it is told when to send (Q282, amended by Epo 2026-12-02: "wait
+until T"): 429 `upload_wait` with `{waitMs}` and a `Retry-After` header,
+holding nothing, and the browser sends the create again that long after, plus
+up to a second of jitter so rows told the same wait do not all send at once;
+the wait is relative because the browser's clock need not match the server's
+(one running ahead would otherwise resend at once, again and again). The
+transfer panel shows the row as "Waiting to upload". A class Redis cannot count refuses (503
+`rate_limit_unavailable`). Imports keep their 429. The browser never retries an
+upload itself.
+
+**Client id.** A source create carries `clientUploadId`, the SHA-256 of its
+destination (a workspace and its topic, a paper attempt or a hand-in) and the
+picked file's name, size and last-modified time (Epo 2026-12-02, 6A;
+`sourceClientUploadId`; the topic is read as part of the destination, the
+"same place"). Adding the same file to the same place again after a lost
+answer finds the first upload (`ReuseClientUpload`): one still pending answers
+its upload again with a fresh link; one completed within 24 h whose file is
+live, untrashed and still in that workspace and topic answers 200 `{file}` and
+sends nothing. Either moves to the batch it was added to again, the batch it
+leaves counting it as removed, never failed (its row may still be uploading
+it, when the same file is dropped twice at once). A create that loses the
+race for the id to another create of the same file is answered as that
+reuse. The id named for
+another destination (topic names compared ignoring case, as a topic is found)
+is 409 `upload_client_conflict`; anything else, a file moved elsewhere
+included, frees the id for a new upload. One live id per uploader (migration
+0208, which also adds the complete's claim columns). The reuse takes the workspace's key before the session, as a create
+and a complete take the workspace first, since a batch it settles may notify.
+Editor assets carry none.
+
+The transfer panel's rows each have a remove button that cancels the file
+(Epo 2026-10-22, `removeSourceTransfer`), labelled "Remove" while the file
+waits, uploads or imports and "Hide" once it is finished, failed or in the
+background. A removed file counts as removed in its batch. A file not yet
+sent, or waiting until it may be, is never sent and counts at once as removed
+with `POST /api/workspaces/{id}/sources/batches/{batchId}/removed` (`{source,
 total}`, upload rate class, an editor of the workspace only; it opens the
 batch when none of its files has reached the server, a batch id held by
 another submission is a 409, and a removal that would take the batch past its
-total is ignored). A ticket request is never aborted: a file removed while its
-ticket request is out gives the ticket back once it answers, and a waiting one
-gives its ticket back as removed (`?reason=removed`), so a removed file is
-counted once. A running upload is aborted, which the gateway counts as failed.
-An importing file's removal aborts its import request; it counts as removed
-when the server holds nothing of it (not yet requested, or waiting to retry
-after a 408, 429 or 5xx), and is otherwise left to the server, which counts
-the import (an import already queued keeps going). So the batch's notification
-no longer waits for the idle sweep, and it reports removed files as removed; a
-batch whose every file was removed closes without one.
+total is ignored). A create is never aborted: a file removed while its create
+is out is cancelled as removed once it answers, so it is counted once. An
+importing file's removal aborts its import request; it counts as removed when
+the server holds nothing of it (not yet requested, or waiting to retry after a
+408, 429 or 5xx), and is otherwise left to the server, which counts the import
+(an import already queued keeps going). So the batch's notification no longer
+waits for the idle sweep (`SourceBatchIdle`, 1 h), and it reports removed
+files as removed; a batch whose every file was removed closes without one.
 
 A drive import keeps its own completion (`internalCompleteSourceImport`): the
 import worker writes an `incoming/` object, and the gateway checks its size and
@@ -1032,7 +1036,7 @@ DOCX picture watermarks take the same path. The collaboration server checks
 each picture an edit adds (Server checks below).
 A note's audio is capped by the uploader's per-file cap (10 MiB Free, 30 MiB
 Pro) at the reservation. The browser checks it first against the material's
-`audioMaxBytes` (Epo 2026-10-22): a file over it asks for no ticket and its
+`audioMaxBytes` (Epo 2026-10-22): a file over it opens no upload and its
 placeholder shows "The selected file is larger than N MB."; an image still
 over `imageMaxBytes` after shrinking is refused the same way. Notes hold no other
 asset: the purposes are `image` and `audio` (Epo 2026-10-15; the table's
@@ -1062,9 +1066,10 @@ the same rule (trashed for a day, see
 [authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md)).
 Pending reservations are left to the upload expiry. Purging the material
 deletes the rest through the `material_id` cascade, including leftovers of a
-material never saved again. Both are written straight to their stable
-`editor-assets/{id}/…` key by the gateway, as above; no presigned URL exists
-that could overwrite a ready object. If creating the durable DB row fails
+material never saved again. Both reach their stable `editor-assets/{id}/…`
+key only by the complete's copy inside the bucket, as above; a presigned PUT
+names only its upload's `incoming/` key, so no link exists that could
+overwrite a ready object. If creating the durable DB row fails
 after a source object was written, handlers delete the orphan object.
 
 A library figure the chat agent places in a note is stored by the gateway as
@@ -1668,7 +1673,7 @@ under the workspace row's lock when a topic is added (the Files panel, chat's
 `create_topic`) and when an upload, move, clone into a workspace or bank copy
 creates one by name (`nextTopicPositionTx` in `store/upload_topics.go`); one
 past it is refused as 409 `too_many_topics`. An upload naming a new topic is refused
-at its ticket, before it waits in line or sends anything, and a Drive import when it
+at its create, before it waits or sends anything, and a Drive import when it
 is requested; both are checked again when the file arrives. A workspace past the cap after a
 downgrade keeps its topics and adds no more. A workspace clone copies its
 source's topics with their descriptions and is refused with

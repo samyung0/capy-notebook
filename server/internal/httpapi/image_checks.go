@@ -14,15 +14,29 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// checkSourceBytes runs the header checks on a source upload's spooled bytes
-// (Epo 2026-10-24, Q285, Q286): an Office file's pictures against the
-// uploader's image cap and the long side, with no EMF or WMF, and an image
-// file's area. The browser compresses to these first, so a refusal is final.
-// A film's structure is checked too: the user's exporter wrote it, and the
-// server runs nothing of it (Epo 2026-11-26).
-func checkSourceBytes(name, kind string, imageMaxBytes int64, spool io.ReaderAt, size int64) error {
+// sourceBytesChecked is whether checkSourceBytes reads a source's bytes:
+// an Office file, an image or a film.
+func sourceBytesChecked(name, kind string) bool {
+	return officeChecked(name) || kind == string(store.FileImage) || kind == string(store.FileFilm)
+}
+
+func officeChecked(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".docx", ".pptx", ".xlsx":
+		return true
+	}
+	return false
+}
+
+// checkSourceBytes runs the header checks on a source upload's bytes, read
+// back from the bucket at its complete (Epo 2026-10-24, Q285, Q286): an
+// Office file's pictures against the uploader's image cap and the long side,
+// with no EMF or WMF, and an image file's area. The browser compresses to
+// these first, so a refusal is final. A film's structure is checked too: the
+// user's exporter wrote it, and the server runs nothing of it (Epo
+// 2026-11-26).
+func checkSourceBytes(name, kind string, imageMaxBytes int64, spool io.ReaderAt, size int64) error {
+	if officeChecked(name) {
 		return imageRefusal(imagecheck.CheckOffice(spool, size, imageMaxBytes))
 	}
 	switch kind {

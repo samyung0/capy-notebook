@@ -137,8 +137,6 @@ type api struct {
 	// accessChecked runs after a handler's access check, where a trash can
 	// commit before its later reads; set by tests only.
 	accessChecked func(id string)
-	// uploads admits the gateway uploads (upload_queue.go).
-	uploads *uploadQueue
 	// undos run the requests for one chat Undo step one at a time
 	// (huma_undo.go).
 	undos operationLocks
@@ -206,17 +204,6 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	// starter workspace's sample content.
 	provisioner := starterProvisioner{Store: s, a: a}
 	a.wh = provisioner
-	a.uploads = newUploadQueue(func(batch string, removed bool) {
-		if removed {
-			a.removeSourceBatchFile(context.Background(), batch)
-		} else {
-			a.failSourceBatchFile(context.Background(), batch)
-		}
-	})
-	// A ticket past its user's upload class waits in line (Q282).
-	a.uploads.admitClass = func(ctx context.Context, user string) (time.Duration, error) {
-		return a.limiter.TakeUpload(ctx, user)
-	}
 	if rdb != nil {
 		a.broker = newChannelBroker(rdb, "ingest:*", "notif:*")
 		go a.listenWorkspaceTree(context.Background())
@@ -306,16 +293,19 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	if cfg.E2EAuth && a.mailRecorder != nil {
 		r.Get("/api/e2e/emails", a.e2eEmails)
 	}
-	r.Post("/api/workspaces/{id}/sources/uploads/tickets", a.sourceUploadTicket)
-	r.Post("/api/workspaces/{id}/sources/uploads", a.uploadSource)
-	r.Post("/api/materials/{id}/editor-assets/uploads/tickets", a.editorAssetUploadTicket)
-	r.Post("/api/materials/{id}/editor-assets/uploads", a.uploadEditorAsset)
-	r.Get("/api/uploads/tickets/{ticketId}", a.waitUploadTicket)
-	r.Delete("/api/uploads/tickets/{ticketId}", a.cancelUploadTicket)
+	// Browser uploads go straight to the bucket (Epo 2026-12-02): create,
+	// the browser's PUT, then complete, or cancel when the PUT fails.
+	r.Post("/api/workspaces/{id}/sources/uploads", a.createSourceUpload)
+	r.Post("/api/workspaces/{id}/sources/uploads/{uploadId}/complete", a.completeSourceUpload)
+	r.Delete("/api/workspaces/{id}/sources/uploads/{uploadId}", a.cancelSourceUpload)
+	r.Post("/api/materials/{id}/editor-assets/uploads", a.createEditorAssetUpload)
+	r.Post("/api/materials/{id}/editor-assets/uploads/{uploadId}/complete", a.completeEditorAssetUpload)
+	r.Delete("/api/materials/{id}/editor-assets/uploads/{uploadId}", a.cancelEditorAssetUpload)
 	r.Post("/api/workspaces/{id}/sources/batches/{batchId}/removed", a.removeUnsentSource)
 	// The same flow with no workspace: a standalone file (Epo 2026-10-27).
-	r.Post("/api/sources/uploads/tickets", a.sourceUploadTicket)
-	r.Post("/api/sources/uploads", a.uploadSource)
+	r.Post("/api/sources/uploads", a.createSourceUpload)
+	r.Post("/api/sources/uploads/{uploadId}/complete", a.completeSourceUpload)
+	r.Delete("/api/sources/uploads/{uploadId}", a.cancelSourceUpload)
 	r.Post("/api/sources/batches/{batchId}/removed", a.removeUnsentSource)
 	r.Get("/api/editor-assets/{assetId}/resolve", a.resolveEditorAsset)
 	r.Post("/api/workspaces/{id}/chat/stream", a.chatStream)
@@ -377,8 +367,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 
 // The API listener's timeouts: a request has a minute to send its headers and
 // body and five to be answered, and an idle keep-alive connection closes after
-// two. Routes that stream or take a long upload body extend their own
-// deadlines (extendDeadlines, readUploadMetadata).
+// two. Routes that stream extend their own deadlines (extendDeadlines).
 const (
 	serverReadTimeout  = time.Minute
 	serverWriteTimeout = 5 * time.Minute

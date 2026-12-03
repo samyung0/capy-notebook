@@ -555,7 +555,7 @@ func main() {
 		cfg.MailRecorder = mailRecorder
 	}
 
-	// Upload spools a crashed run left behind count against nothing now.
+	// Read-back spools of completes a crashed run left behind.
 	httpapi.RemoveUploadSpools(os.TempDir())
 	srv := httpapi.NewServer(addr, httpapi.New(st, blobStore, pipe, rdb, parser, cfg))
 	// After New: a paper the sweep submits starts its read through the handler.

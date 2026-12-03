@@ -31,28 +31,34 @@ such as `ErrorAction back`. An `ErrorState` under a page's header takes
 `h-auto py-20` rather than the pane's full height, so the page never scrolls
 for it. `describeError`'s `action` is a toast's and is never spread into it.
 
-### Gateway upload codes
+### Upload codes
 
-The gateway's upload line answers two typed 4xx codes the browser gives their
-own copy, as both title and description, so the transfer row (its title) and
-the note placeholder (`errorCopy`) show it inline:
+Direct uploads (Epo 2026-12-02, `src/api/directUpload.ts`) answer three codes
+the browser treats apart, so the transfer row (its title) and the note
+placeholder (`errorCopy`) show them inline:
 
-- `upload_timeout` (408): the upload's body took past its deadline (30 s plus
-  its size at 100 KB/s, at most 5 minutes), shown as "The upload took too
-  long. Try again." Its kind is
-  overridden to `network` (a coded 4xx otherwise reads as `unknown`, which
-  `errorCopy` replaces with its fallback). A connection dropped before the
-  answer is an ordinary network error.
-- `upload_ticket_gone` (410): the upload's turn passed, or a restart or a
-  deploy forgot its ticket ("Your turn to upload passed. Try again."). Its
-  kind is overridden to `validation`.
+- `upload_incomplete` (409): the complete found no bytes in the bucket. A
+  bucket's refusal of the PUT (a link past its 15 minutes, or bytes of another
+  type or size) is named the same way by `putToBucket`, since the bucket
+  answers in its own shape. "The upload didn't finish. Try again.", as title
+  and description, with the retry action.
+- `too_many_open_uploads` (429): past the 8 uploads one person may hold open
+  at once. "Too many uploads at once" / "Wait for your other uploads to
+  finish, then add this file again."
+- `upload_wait` (429, `{waitMs}` and `Retry-After`): never shown. The
+  browser waits that long from its own clock, plus up to a second of jitter,
+  and sends the create again; the transfer row reads "Waiting to upload".
+- `upload_completing` (409): another complete of the same upload is finishing
+  it (a file added again while its first complete ran). No failure: the
+  browser cancels nothing, the transfer row reads "Still finishing" with "It
+  will appear in the workspace when it's ready.", and elsewhere "This file is
+  still being added. It will appear when it's ready."
 
 ### Error ids where the error stays
 
 An unexpected failure (`unexpectedErrorId` in `src/lib/errors.ts`: an API 5xx
 without one of the typed codes `provider_busy`, `ai_unavailable`,
-`generate_empty`, `bank_unavailable`, `upload_queue_full` (the gateway's
-upload line is full: busy, try again), `rate_limit_unavailable`, or an unknown status
+`generate_empty`, `bank_unavailable`, `rate_limit_unavailable`, or an unknown status
 without a code)
 shows its request's trace id as a small (`text-xs`) "Error ID: …" line under
 the Retry action, spaced well apart from it (`ErrorId`). It has no copy button:
@@ -234,9 +240,10 @@ Question validation throws or reports paraglide copy.
 
 `too_many_ingest_leases` is kind `ingest`, distinct from `llm_credits_exhausted`
 and `too_many_streams`. An upload is never retried by the browser: one past
-the upload rate class waits in the gateway's upload line and its row shows
-its place (Epo 2026-10-24, Q282; backend-storage-quota § upload line), and
-any refusal fails its row. An import request gets 3 attempts in all after a
+the upload rate class is told when it may be sent and waits until then, its
+row reading "Waiting to upload" (Q282, amended by Epo 2026-12-02: "wait until
+T"; backend-storage-quota § reservations and clones), and any refusal fails
+its row. An import request gets 3 attempts in all after a
 network error, 408, 429 or 5xx, waiting out `retryAfterSeconds` (at most
 30 s) (`src/features/workspace/sourceImport.ts`). The add-source dialog
 toasts it and keeps the unsent tail. Do not map it onto credits or the file-cap copy.

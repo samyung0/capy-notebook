@@ -132,7 +132,7 @@ func New(opts Options) http.Handler {
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	ul := &uploadLinks{links: map[string]*uploadLink{}, secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, appURL: opts.AppURL,
-		attachedHost: openAIFileHost, attachedClient: attachedClient, background: opts.Background}
+		attachedHost: openAIFileHost, attachedClient: attachedClient, bucketClient: bucketClient, background: opts.Background}
 	if opts.attachedHost != nil {
 		t.attachedHost, t.attachedClient = opts.attachedHost, opts.attachedClient
 	}

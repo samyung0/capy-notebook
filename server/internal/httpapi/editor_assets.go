@@ -132,50 +132,88 @@ func (a *api) editorAssetScopeFor(w http.ResponseWriter, r *http.Request) (edito
 	return editorAssetScope{workspaceID: workspaceID, materialID: materialID, kind: kind, limits: limits}, true
 }
 
-// editorAssetUploadTicket checks an editor asset's metadata and its uploader's
-// room, the checks its upload repeats, and takes the upload's ticket
-// (upload_queue.go), so a refused upload never waits in line. With ?check=1
-// it runs the checks alone and answers 204, as sourceUploadTicket does.
-func (a *api) editorAssetUploadTicket(w http.ResponseWriter, r *http.Request) {
+// createEditorAssetUpload opens one image, audio clip or board upload for a
+// material (Epo 2026-12-02; see uploads.go): it checks the metadata, reserves
+// the uploader's storage (M16) and answers the presigned PUT to the upload's
+// pending key. An upload past the upload rate class is told when to send
+// (uploadWait). With ?check=1 it runs the checks alone and answers 204, as a
+// source's create does.
+func (a *api) createEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
 	scope, ok := a.editorAssetScopeFor(w, r)
 	if !ok {
 		return
 	}
-	turn, err := a.takeEditorAssetTicket(w, r, scope)
+	if r.URL.Query().Get("check") == "1" {
+		if err := a.checkEditorAssetUpload(w, r, scope); err != nil {
+			answerError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	start, err := a.startEditorAssetUpload(w, r, scope)
 	if err != nil {
 		answerError(w, r, err)
 		return
 	}
-	if turn == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	writeJSON(w, http.StatusCreated, turn)
+	writeJSON(w, http.StatusCreated, start)
 }
 
-// takeEditorAssetTicket answers a nil turn for a check (?check=1).
-func (a *api) takeEditorAssetTicket(w http.ResponseWriter, r *http.Request, scope editorAssetScope) (*uploadTurn, error) {
+func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, scope editorAssetScope) (uploadStart, error) {
+	ctx := r.Context()
+	if a.blob == nil {
+		return uploadStart{}, errors.New("blob store not configured")
+	}
 	var in reserveEditorAssetRequest
-	if err := readTicketMetadata(w, r, &in); err != nil {
-		return nil, err
+	if err := readUploadRequest(w, r, &in); err != nil {
+		return uploadStart{}, err
 	}
-	name, _, contentType, err := a.checkEditorAsset(in, scope)
+	name, ext, contentType, err := a.checkEditorAsset(in, scope)
 	if err != nil {
-		return nil, err
+		return uploadStart{}, err
 	}
-	if err := a.s.AssertEditorAssetRoom(r.Context(), scope.workspaceID, scope.materialID, uid(r), in.SizeBytes); err != nil {
-		return nil, err
+	// Refused before it waits for its class; the reservation gates again.
+	if err := a.s.AssertEditorAssetRoom(ctx, scope.workspaceID, scope.materialID, uid(r), in.SizeBytes); err != nil {
+		return uploadStart{}, err
 	}
-	claim := uploadClaim{name: name, contentType: contentType, size: in.SizeBytes}
-	if r.URL.Query().Get("check") == "1" {
-		return nil, a.uploads.fits(claim)
+	if err := a.s.AssertOpenUploadRoom(ctx, uid(r)); err != nil {
+		return uploadStart{}, err
 	}
-	turn, err := a.uploads.take(uid(r), editorAssetTarget(scope.materialID), claim)
-	return &turn, err
+	if err := a.takeUploadClass(ctx, uid(r)); err != nil {
+		return uploadStart{}, err
+	}
+	assetID := randID("asset")
+	uploadID := randID("eau")
+	incoming := incomingObjectKey(uploadID, store.ObjectKeyID("blob")+ext)
+	if _, _, err := a.s.CreateEditorAssetReservation(ctx, store.NewEditorAssetReservation{
+		AssetID: assetID, UploadID: uploadID, WorkspaceID: scope.workspaceID, MaterialID: scope.materialID, CreatedBy: uid(r),
+		Name: name, Purpose: in.Purpose, ObjectPath: incoming, FinalPath: editorAssetObjectKey(assetID, ext),
+		ContentType: contentType, DeclaredSize: in.SizeBytes, ExpiresAt: time.Now().UTC().Add(uploadSessionTTL),
+	}); err != nil {
+		return uploadStart{}, err
+	}
+	start, err := a.openUploadLink(ctx, uploadID, incoming, contentType, in.SizeBytes)
+	if err != nil {
+		a.releaseEditorAssetUpload(ctx, uploadID)
+		return uploadStart{}, err
+	}
+	return start, nil
 }
 
-// checkEditorAsset checks an editor asset's metadata for its ticket and again
-// for its upload.
+// checkEditorAssetUpload runs a create's checks with nothing opened: the
+// metadata and the uploader's room, not the open-upload cap.
+func (a *api) checkEditorAssetUpload(w http.ResponseWriter, r *http.Request, scope editorAssetScope) error {
+	var in reserveEditorAssetRequest
+	if err := readUploadRequest(w, r, &in); err != nil {
+		return err
+	}
+	if _, _, _, err := a.checkEditorAsset(in, scope); err != nil {
+		return err
+	}
+	return a.s.AssertEditorAssetRoom(r.Context(), scope.workspaceID, scope.materialID, uid(r), in.SizeBytes)
+}
+
+// checkEditorAsset checks an editor asset's metadata.
 func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetScope) (name, ext, contentType string, err error) {
 	freeLimits, err := a.s.PlanLimits(store.PlanFree)
 	if err != nil {
@@ -193,102 +231,140 @@ func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetSc
 	return name, ext, contentType, nil
 }
 
-// uploadEditorAsset streams one image or audio file for a material through
-// the gateway (Epo 2026-10-22; see uploads.go). The uploader is charged
-// (M16), and the bytes must open with their type's signature.
-func (a *api) uploadEditorAsset(w http.ResponseWriter, r *http.Request) {
+// completeEditorAssetUpload verifies an uploaded editor asset and marks it
+// ready. Like a source's complete it claims the upload and moves the object
+// to its final key first, where it must be the declared size and type and
+// open with its type's signature, and an image's header passes its checks
+// (Q286) on a read-back that also makes its thumbnail. A refused upload
+// discards its pending asset at once, which releases the reservation and
+// queues its keys for the reaper. A complete runs to its end once started.
+func (a *api) completeEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
 	scope, ok := a.editorAssetScopeFor(w, r)
 	if !ok {
 		return
 	}
-	asset, err := a.receiveEditorAsset(w, r, scope)
+	asset, err := a.finishEditorAssetUpload(context.WithoutCancel(r.Context()), scope, chi.URLParam(r, "uploadId"))
 	if err != nil {
-		a.failUpload(w, r, err)
+		answerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, asset)
 }
 
-func (a *api) receiveEditorAsset(w http.ResponseWriter, r *http.Request, scope editorAssetScope) (store.EditorAsset, error) {
-	ctx := r.Context()
-	claim, release, err := a.uploads.start(r.URL.Query().Get("ticket"), uid(r), editorAssetTarget(scope.materialID))
+func (a *api) finishEditorAssetUpload(ctx context.Context, scope editorAssetScope, uploadID string) (store.EditorAsset, error) {
+	upload, err := a.s.GetEditorAssetUpload(ctx, uploadID)
 	if err != nil {
 		return store.EditorAsset{}, err
 	}
-	defer release()
-	// Audio, at the uploader's per-file cap, is the largest asset.
-	r.Body = http.MaxBytesReader(w, r.Body, scope.limits.EditorAssetBytes("audio")+uploadMetadataMaxBytes)
+	if upload.CreatedBy != userID(ctx) || upload.MaterialID != scope.materialID {
+		return store.EditorAsset{}, store.ErrNotFound
+	}
+	if upload.Status == "completed" {
+		return a.s.FinalizeEditorAssetUpload(ctx, uploadID, "")
+	}
+	if upload.Status != "pending" {
+		return store.EditorAsset{}, store.ErrEditorAssetUploadState
+	}
 	if a.blob == nil {
 		return store.EditorAsset{}, errors.New("blob store not configured")
 	}
-	var in reserveEditorAssetRequest
-	stream, err := readUploadMetadata(w, r, claim.size, &in)
+	claim, err := a.s.ClaimUploadCompletion(ctx, uploadID, uploadCompleteLease())
+	if errors.Is(err, store.ErrUploadState) {
+		return a.s.FinalizeEditorAssetUpload(ctx, uploadID, "")
+	}
 	if err != nil {
 		return store.EditorAsset{}, err
 	}
-	name, ext, contentType, err := a.checkEditorAsset(in, scope)
+	asset, image, err := a.verifyEditorAssetUpload(ctx, upload)
 	if err != nil {
-		return store.EditorAsset{}, err
-	}
-	if err := claim.matches(uploadClaim{name: name, contentType: contentType, size: in.SizeBytes}); err != nil {
-		return store.EditorAsset{}, err
-	}
-
-	assetID := randID("asset")
-	uploadID := randID("eau")
-	key := editorAssetObjectKey(assetID, ext)
-	if _, _, err := a.s.CreateEditorAssetReservation(ctx, store.NewEditorAssetReservation{
-		AssetID: assetID, UploadID: uploadID, WorkspaceID: scope.workspaceID, MaterialID: scope.materialID, CreatedBy: uid(r),
-		Name: name, Purpose: in.Purpose, ObjectPath: key, FinalPath: key, ContentType: contentType,
-		DeclaredSize: in.SizeBytes, ExpiresAt: time.Now().UTC().Add(uploadSessionTTL),
-	}); err != nil {
-		return store.EditorAsset{}, err
-	}
-	asset, err := a.storeEditorAssetBytes(ctx, stream, uploadID, key, in.Purpose, ext, contentType, in.SizeBytes)
-	if err != nil {
-		// Discarding the pending asset releases the reservation and queues
-		// the key for the reaper, which deletes it once nothing references it.
-		if err := a.s.MarkEditorAssetUploadExpired(context.WithoutCancel(ctx), uploadID); err != nil {
+		if err := a.s.ReleaseFailedEditorAssetUpload(context.WithoutCancel(ctx), uploadID, claim); err != nil {
 			log.Printf("release failed editor asset upload %s: %v", uploadID, err)
 		}
 		return store.EditorAsset{}, err
 	}
+	if image != nil {
+		a.thumbnailEditorImages(ctx, []editorImage{{asset.ID, func() ([]byte, error) { return image, nil }}})
+	}
 	return asset, nil
 }
 
-// storeEditorAssetBytes spools the file part, checks its signature, writes it
-// in one PUT and finalizes the reserved asset.
-func (a *api) storeEditorAssetBytes(
-	ctx context.Context, stream *uploadBody, uploadID, key, purpose, ext, contentType string, size int64,
-) (store.EditorAsset, error) {
-	spool, _, err := spoolUpload(stream, size, contentType)
+// verifyEditorAssetUpload checks the landed object and finalizes the asset;
+// an image's bytes come back for its thumbnail.
+func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAssetUpload) (store.EditorAsset, []byte, error) {
+	asset, err := a.s.GetEditorAsset(ctx, upload.AssetID)
 	if err != nil {
-		return store.EditorAsset{}, err
+		return store.EditorAsset{}, nil, err
 	}
-	defer dropSpool(spool)
-	head := make([]byte, 512)
-	n, _ := spool.ReadAt(head, 0)
-	if !editorAssetSignatureAllowed(purpose, ext, head[:n]) {
-		return store.EditorAsset{}, huma.Error400BadRequest("uploaded content does not match its file type")
+	info, err := storeUpload(ctx, a.blob, upload.ID, upload.ObjectPath, upload.FinalPath, upload.DeclaredSize, upload.ContentType)
+	if err != nil {
+		return store.EditorAsset{}, nil, err
 	}
-	// The long side, from the header (Q286); the cap was checked above.
-	if purpose == "image" {
-		if err := imageRefusal(imagecheck.CheckEditorImage(io.NewSectionReader(spool, 0, size))); err != nil {
-			return store.EditorAsset{}, err
+	key := upload.FinalPath
+	ext := strings.ToLower(filepath.Ext(upload.FinalPath))
+	var image []byte
+	if asset.Purpose == "image" {
+		// At most the plan image cap (2 MiB): read whole, for the header
+		// check (Q286) and the thumbnail.
+		spool, _, err := readBackUpload(ctx, a.blob, upload.ID, key, upload.DeclaredSize)
+		if err != nil {
+			return store.EditorAsset{}, nil, err
+		}
+		image, err = io.ReadAll(spool)
+		dropSpool(spool)
+		if err != nil {
+			return store.EditorAsset{}, nil, err
 		}
 	}
-	etag, err := putUpload(ctx, a.blob, uploadID, key, spool, contentType)
+	head := image
+	if head == nil {
+		err = bucketStep(ctx, upload.ID, "read", func(ctx context.Context) error {
+			var err error
+			head, err = a.blob.ReadPrefix(ctx, key, 512)
+			return err
+		})
+		if err != nil {
+			return store.EditorAsset{}, nil, err
+		}
+	}
+	if !editorAssetSignatureAllowed(asset.Purpose, ext, head[:min(len(head), 512)]) {
+		return store.EditorAsset{}, nil, huma.Error400BadRequest("uploaded content does not match its file type")
+	}
+	if image != nil {
+		if err := imageRefusal(imagecheck.CheckEditorImage(bytes.NewReader(image))); err != nil {
+			return store.EditorAsset{}, nil, err
+		}
+	}
+	asset, err = a.s.FinalizeEditorAssetUpload(ctx, upload.ID, info.ETag)
+	return asset, image, err
+}
+
+// cancelEditorAssetUpload gives up the caller's open editor-asset upload whose
+// PUT failed: its pending asset goes now rather than at its deadline.
+func (a *api) cancelEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
+	scope, ok := a.editorAssetScopeFor(w, r)
+	if !ok {
+		return
+	}
+	upload, err := a.s.GetEditorAssetUpload(r.Context(), chi.URLParam(r, "uploadId"))
+	if err == nil && (upload.CreatedBy != uid(r) || upload.MaterialID != scope.materialID) {
+		err = store.ErrNotFound
+	}
+	if err == nil {
+		err = a.s.MarkEditorAssetUploadExpired(r.Context(), upload.ID)
+	}
 	if err != nil {
-		return store.EditorAsset{}, err
+		answerError(w, r, err)
+		return
 	}
-	// The bytes are stored: finalize runs to its end even if the browser leaves.
-	asset, err := a.s.FinalizeEditorAssetUpload(context.WithoutCancel(ctx), uploadID, etag)
-	if err == nil && purpose == "image" {
-		a.thumbnailEditorImages(ctx, []editorImage{{asset.ID, func() ([]byte, error) {
-			return io.ReadAll(io.NewSectionReader(spool, 0, size))
-		}}})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// releaseEditorAssetUpload discards a failed upload's pending asset, which
+// releases its reservation and queues its keys for the reaper.
+func (a *api) releaseEditorAssetUpload(ctx context.Context, uploadID string) {
+	if err := a.s.MarkEditorAssetUploadExpired(context.WithoutCancel(ctx), uploadID); err != nil {
+		log.Printf("release failed editor asset upload %s: %v", uploadID, err)
 	}
-	return asset, err
 }
 
 func editorAssetObjectKey(assetID, ext string) string {

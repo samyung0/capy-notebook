@@ -1,11 +1,13 @@
 package mcpserver
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -68,69 +70,85 @@ func TestUploadLinkTokens(t *testing.T) {
 }
 
 // uploadApp is the app's source upload routes for ws_1 as far as an upload
-// reaches them: the ticket's check and take, then the upload, which reads
-// the metadata and the file part as the real route does. position is where
-// every ticket stands in line (0 its turn); refuse makes the upload refuse
-// after its "metadata" or after reading its "file".
+// reaches them, and a bucket: the create's check and the create, which
+// answers a link to the bucket, the bucket's PUT, then the complete or the
+// cancel. wait makes the create answer upload_wait; refuse makes the
+// "create" or the "complete" refuse, and bucketFails the bucket's PUT fail.
 type uploadApp struct {
-	mu       sync.Mutex
-	checks   int
-	checked  map[string]any
-	metadata map[string]any
-	file     string
-	fileType string
-	position int
-	refuse   string
-	removed  []string
+	mu          sync.Mutex
+	bucket      string
+	checks      int
+	checked     map[string]any
+	metadata    map[string]any
+	file        string
+	fileType    string
+	fileLength  int64
+	wait        time.Duration
+	refuse      string
+	bucketFails bool
+	cancels     int
+	removed     []string
+}
+
+// newUploadApp starts the app's bucket.
+func newUploadApp(t *testing.T) *uploadApp {
+	a := &uploadApp{}
+	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if err != nil || a.bucketFails || r.Method != http.MethodPut || r.URL.Path != "/incoming/up_1/blob" {
+			http.Error(w, "bucket failed", http.StatusInternalServerError)
+			return
+		}
+		a.file, a.fileType, a.fileLength = string(body), r.Header.Get("Content-Type"), r.ContentLength
+	}))
+	t.Cleanup(bucket.Close)
+	a.bucket = bucket.URL
+	return a
 }
 
 func (a *uploadApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch r.URL.Path {
-	case "/api/workspaces/ws_1/sources/uploads/tickets":
+	case "/api/workspaces/ws_1/sources/uploads":
 		if r.URL.Query().Get("check") == "1" {
 			a.checks++
 			_ = json.NewDecoder(r.Body).Decode(&a.checked)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{"ticketId": "utk_1", "position": a.position})
-	case "/api/uploads/tickets/utk_1":
-		if r.Method == http.MethodDelete {
-			a.removed = append(a.removed, r.URL.Query().Get("reason"))
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"ticketId": "utk_1", "position": a.position})
-	case "/api/workspaces/ws_1/sources/uploads":
-		if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(time.Minute)); err != nil ||
-			r.URL.Query().Get("ticket") != "utk_1" {
-			http.Error(w, "no deadline or ticket", http.StatusInternalServerError)
-			return
-		}
-		form, err := r.MultipartReader()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		meta, _ := form.NextPart()
-		_ = json.NewDecoder(meta).Decode(&a.metadata)
-		if a.refuse == "metadata" {
+		_ = json.NewDecoder(r.Body).Decode(&a.metadata)
+		switch {
+		case a.wait > 0:
+			w.Header().Set("Retry-After", strconv.Itoa(int(a.wait.Seconds()+0.999)))
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]any{"detail": "send this upload again after waitMs",
+				"errors": []any{map[string]any{"message": "upload_wait", "value": map[string]any{"waitMs": a.wait.Milliseconds()}}}})
+		case a.refuse == "create":
 			http.Error(w, `{"code":"invalid_input","message":"topic gone"}`, http.StatusUnprocessableEntity)
-			return
+		default:
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"uploadId": "up_1", "url": a.bucket + "/incoming/up_1/blob",
+				"method": "PUT", "headers": map[string]string{"Content-Type": a.metadata["contentType"].(string)}})
 		}
-		file, _ := form.NextPart()
-		body, _ := io.ReadAll(file)
-		if a.refuse == "file" {
+	case "/api/workspaces/ws_1/sources/uploads/up_1/complete":
+		if a.refuse == "complete" {
 			http.Error(w, `{"code":"invalid_input","message":"not a PDF"}`, http.StatusUnprocessableEntity)
 			return
 		}
-		a.file, a.fileType = string(body), file.Header.Get("Content-Type")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": "f_new", "name": a.metadata["name"], "status": "processing"})
+	case "/api/workspaces/ws_1/sources/uploads/up_1":
+		a.cancels++
+		w.WriteHeader(http.StatusNoContent)
 	default:
+		if batch, ok := strings.CutPrefix(r.URL.Path, "/api/workspaces/ws_1/sources/batches/"); ok {
+			a.removed = append(a.removed, strings.TrimSuffix(batch, "/removed"))
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		http.NotFound(w, r)
 	}
 }
@@ -145,7 +163,7 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 		_, _ = w.Write([]byte("%PDF-1.4 attached"))
 	}))
 	t.Cleanup(files.Close)
-	app := &uploadApp{}
+	app := newUploadApp(t)
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	clock := time.Now()
 	var clockMu sync.Mutex
@@ -169,6 +187,7 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 		t.Fatalf("attached upload = %s", resultText(res))
 	}
 	if app.checks != 1 || app.file != "%PDF-1.4 attached" || app.fileType != "application/pdf" ||
+		app.fileLength != int64(len("%PDF-1.4 attached")) ||
 		app.metadata["sizeBytes"] != float64(len("%PDF-1.4 attached")) || app.metadata["batchTotal"] != float64(1) {
 		t.Fatalf("app saw %+v", app)
 	}
@@ -211,7 +230,7 @@ func TestAttachedFilesAndExpiredLinks(t *testing.T) {
 
 // uploadHandler serves an MCP host over app with a fake store, and a session
 // minting upload links into ws_1. It returns the server's URL: a PUT runs
-// over a real connection, whose read deadlines the upload route sets.
+// over a real connection, whose deadlines the upload route sets.
 func uploadHandler(t *testing.T, app http.Handler, st *fakeStore) (string, *mcp.ClientSession) {
 	t.Helper()
 	k := newTestKeys(t)
@@ -234,10 +253,11 @@ func mintLink(t *testing.T, session *mcp.ClientSession) string {
 }
 
 // putLink PUTs body to an upload link's path on server and returns the
-// answer's status, Retry-After and body.
-func putLink(t *testing.T, server, path, body string) (int, string, string) {
+// answer's status, Retry-After and body; a body that is no *strings.Reader
+// goes chunked, with no Content-Length.
+func putLink(t *testing.T, server, path string, body io.Reader) (int, string, string) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPut, server+path, strings.NewReader(body))
+	req, err := http.NewRequest(http.MethodPut, server+path, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,62 +270,100 @@ func putLink(t *testing.T, server, path, body string) (int, string, string) {
 	return resp.StatusCode, resp.Header.Get("Retry-After"), string(answer)
 }
 
-// Review findings 7, 10 and 11: a refused PUT logs no row; a refusal after
-// the metadata leaves the link usable, one after the route read the file
-// spends it; a link the process no longer holds (a restart) answers 404
-// asking for a new one.
-func TestUploadLinkSpentOnlyByFileBytes(t *testing.T) {
-	app := &uploadApp{refuse: "metadata"}
+// Review findings 7, 10 and 11, on the direct upload: a refused PUT logs no
+// row; a refused create, a failed bucket PUT (its upload cancelled) or a body
+// that breaks off leaves the link usable, a complete spends it; a link the
+// process no longer holds (a restart) answers 404 asking for a new one. The
+// bucket takes a known length alone, so a chunked PUT is refused.
+func TestUploadLinkSpentOnlyByTheComplete(t *testing.T) {
+	app := newUploadApp(t)
+	app.refuse = "create"
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	server, session := uploadHandler(t, app, st)
 
 	link := mintLink(t, session)
 	minted := len(st.writes)
-	if status, _, body := putLink(t, server, link, "abc"); status != http.StatusUnprocessableEntity || !strings.Contains(body, "topic gone") {
-		t.Fatalf("refused after the metadata = %d %s", status, body)
+	if status, _, body := putLink(t, server, link, io.NopCloser(strings.NewReader("abc"))); status != http.StatusLengthRequired ||
+		!strings.Contains(body, "length_required") {
+		t.Fatalf("chunked = %d %s", status, body)
+	}
+	if status, _, body := putLink(t, server, link, strings.NewReader("abc")); status != http.StatusUnprocessableEntity ||
+		!strings.Contains(body, "topic gone") {
+		t.Fatalf("refused create = %d %s", status, body)
 	}
 	if len(st.writes) != minted {
 		t.Fatalf("a refused PUT logged %+v", st.writes[minted:])
 	}
-	app.refuse = "file"
-	if status, _, body := putLink(t, server, link, "abc"); status != http.StatusUnprocessableEntity || !strings.Contains(body, "not a PDF") {
-		t.Fatalf("refused after the file = %d %s", status, body)
+	app.refuse, app.bucketFails = "", true
+	if status, _, body := putLink(t, server, link, strings.NewReader("abc")); status != http.StatusBadGateway ||
+		!strings.Contains(body, "upload_failed") || app.cancels != 1 {
+		t.Fatalf("failed bucket PUT = %d %s, cancels %d", status, body, app.cancels)
 	}
-	if status, _, body := putLink(t, server, link, "abc"); status != http.StatusGone || !strings.Contains(body, "link_used") {
-		t.Fatalf("after the route read the file = %d %s", status, body)
+	app.bucketFails = false
+	if status, body := cutPut(t, server, link); status != http.StatusBadRequest || !strings.Contains(body, "body_incomplete") ||
+		app.cancels != 2 {
+		t.Fatalf("broken-off body = %d %s, cancels %d", status, body, app.cancels)
+	}
+	app.refuse = "complete"
+	if status, _, body := putLink(t, server, link, strings.NewReader("abc")); status != http.StatusUnprocessableEntity ||
+		!strings.Contains(body, "not a PDF") || app.file != "abc" || app.fileType != "text/plain" || app.fileLength != 3 {
+		t.Fatalf("refused complete = %d %s, bucket %q %q %d", status, body, app.file, app.fileType, app.fileLength)
+	}
+	if status, _, body := putLink(t, server, link, strings.NewReader("abc")); status != http.StatusGone || !strings.Contains(body, "link_used") {
+		t.Fatalf("after its complete = %d %s", status, body)
 	}
 
 	app.refuse = ""
 	forgotten := mintLink(t, session)
 	restarted, _ := uploadHandler(t, app, st)
-	if status, _, body := putLink(t, restarted, forgotten, "abc"); status != http.StatusNotFound ||
+	if status, _, body := putLink(t, restarted, forgotten, strings.NewReader("abc")); status != http.StatusNotFound ||
 		!strings.Contains(body, "ask for a new one with create_upload_link") {
 		t.Fatalf("forgotten link = %d %s", status, body)
 	}
-	if status, _, body := putLink(t, server, forgotten, "abc"); status != http.StatusCreated {
+	if status, _, body := putLink(t, server, forgotten, strings.NewReader("abc")); status != http.StatusCreated {
 		t.Fatalf("held link = %d %s", status, body)
 	}
 }
 
-// §5 row 19's turn: a PUT waits for its turn while it is held; past turnWait
-// it gives the ticket up as removed and answers 503 with Retry-After, and
-// the link stays usable.
-func TestUploadTurnWaitAnswers503(t *testing.T) {
-	wait := turnWait
-	turnWait = 50 * time.Millisecond
-	t.Cleanup(func() { turnWait = wait })
-	app := &uploadApp{position: 1}
+// cutPut PUTs two of a link's three bytes and closes its side of the
+// connection, then reads the answer.
+func cutPut(t *testing.T, server, path string) (int, string) {
+	t.Helper()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(server, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "PUT "+path+" HTTP/1.1\r\nHost: mcp\r\nContent-Length: 3\r\n\r\nab"); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.(*net.TCPConn).CloseWrite()
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	answer, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(answer)
+}
+
+// §5 row 19: a create the user's upload rate class puts off answers the PUT
+// 503 with its wait as Retry-After, its batch's file counted removed so it
+// notifies nothing, and the link stays usable.
+func TestUploadWaitAnswers503(t *testing.T) {
+	app := newUploadApp(t)
+	app.wait = 2500 * time.Millisecond
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	server, session := uploadHandler(t, app, st)
 	link := mintLink(t, session)
-	status, retry, body := putLink(t, server, link, "abc")
-	if status != http.StatusServiceUnavailable || retry != "10" || !strings.Contains(body, "upload_line_busy") ||
-		len(app.removed) != 1 || app.removed[0] != "removed" {
-		t.Fatalf("busy line = %d %q %s, removed %v", status, retry, body, app.removed)
+	status, retry, body := putLink(t, server, link, strings.NewReader("abc"))
+	if status != http.StatusServiceUnavailable || retry != "3" || !strings.Contains(body, "upload_wait") ||
+		len(app.removed) != 1 || app.removed[0] != app.metadata["batchId"] {
+		t.Fatalf("put off = %d %q %s, removed %v", status, retry, body, app.removed)
 	}
-	app.position = 0
-	if status, _, body := putLink(t, server, link, "abc"); status != http.StatusCreated {
-		t.Fatalf("after the busy line = %d %s", status, body)
+	app.wait = 0
+	if status, _, body := putLink(t, server, link, strings.NewReader("abc")); status != http.StatusCreated || app.file != "abc" {
+		t.Fatalf("after the wait = %d %s", status, body)
 	}
 }
 
@@ -319,7 +377,7 @@ func TestFailedAttachedFetchLogsNoURL(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	k := newTestKeys(t)
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
-	h := New(Options{Background: inline, Config: testConfig, Store: st, App: &uploadApp{}, fetch: k.fetch,
+	h := New(Options{Background: inline, Config: testConfig, Store: st, App: newUploadApp(t), fetch: k.fetch,
 		attachedHost: openAIFileHost,
 		attachedClient: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("connection reset by peer")
@@ -344,10 +402,10 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // Epo 2026-12-02 ("surely agent cna provide the length if the file exist
-// locally"): an audio file's duration_seconds reaches the ticket's check and
-// the upload as the browser's length does; it goes with a file's link only.
+// locally"): an audio file's duration_seconds reaches the create's check and
+// the create as the browser's length does; it goes with a file's link only.
 func TestAudioUploadsCarryTheirDuration(t *testing.T) {
-	app := &uploadApp{}
+	app := newUploadApp(t)
 	server, session := uploadHandler(t, app, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
 	res := callTool(t, session, "create_upload_link", map[string]any{"workspace_id": "ws_1", "name": "talk.mp3",
 		"size_bytes": 3, "content_type": "audio/mpeg", "duration_seconds": 95})
@@ -359,7 +417,7 @@ func TestAudioUploadsCarryTheirDuration(t *testing.T) {
 		t.Fatalf("checked %+v", app.checked)
 	}
 	link, _ := url.Parse(out.URL)
-	if status, _, body := putLink(t, server, link.Path, "abc"); status != http.StatusCreated || app.metadata["durationSeconds"] != float64(95) {
+	if status, _, body := putLink(t, server, link.Path, strings.NewReader("abc")); status != http.StatusCreated || app.metadata["durationSeconds"] != float64(95) {
 		t.Fatalf("PUT = %d %s, metadata %+v", status, body, app.metadata)
 	}
 	res = callTool(t, session, "create_upload_link", map[string]any{"material_id": "mat_1", "name": "clip.mp3",

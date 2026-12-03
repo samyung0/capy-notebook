@@ -1049,7 +1049,7 @@ func TestPastedEmbeddedImagesAreChargedToThePaster(t *testing.T) {
 }
 
 // A note whose payer is at its storage limit is view-only, so it takes no new
-// image or audio clip from anyone, the ticket's check included: nobody is
+// image or audio clip from anyone, the create's check included: nobody is
 // charged for media its content could not save (M16).
 func TestViewOnlyNoteTakesNoNewMedia(t *testing.T) {
 	s := openMaterialTestStore(t)
@@ -1072,7 +1072,7 @@ func TestViewOnlyNoteTakesNoNewMedia(t *testing.T) {
 		t.Fatalf("an image for a full payer's note = %v, want the payer's storage_quota_exceeded", err)
 	}
 	if err := s.AssertEditorAssetRoom(ctx, ws.ID, note.ID, editor, 100); !errors.As(err, &quota) || quota.UserID != owner {
-		t.Fatalf("the ticket for a full payer's note = %v, want the payer's storage_quota_exceeded", err)
+		t.Fatalf("the create check for a full payer's note = %v, want the payer's storage_quota_exceeded", err)
 	}
 }
 

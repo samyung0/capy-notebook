@@ -369,6 +369,10 @@ type CreateSourceUploadReq struct {
 	// HandInID adds the file to the caller's hand-in on that unmarked
 	// assignment (S3): stored, never parsed, in no workspace.
 	HandInID string `json:"handInId,omitempty" maxLength:"64"`
+	// ClientUploadID is the browser's id for the file, built from its
+	// destination, name, size and last-modified time (Epo 2026-12-02): adding
+	// the same file again returns its upload (store.ReuseClientUpload).
+	ClientUploadID string `json:"clientUploadId,omitempty" pattern:"^[A-Za-z0-9_-]{16,128}$"`
 }
 
 // ImportSourcesReq pulls files from a connected Drive/OneDrive account.

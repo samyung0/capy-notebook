@@ -64,9 +64,9 @@ var importSuffixes = []string{
 	"/sources/import-content",
 }
 
-// A gateway upload's ticket takes the upload class inside the upload line,
-// which lines a ticket past it up instead of answering 429 (Q282,
-// ratelimit.Limiter.TakeUpload).
+// A browser upload's create takes the upload class in its handler, which
+// answers an upload past it when to send instead of a plain 429 (Q282,
+// amended 2026-12-02: wait until T; ratelimit.Limiter.TakeUpload).
 var uploadSuffixes = []string{
 	// A blank Office file the Create tab stores, bytes and all.
 	"/files/blank",

@@ -96,6 +96,9 @@ func (s *Store) CreateEditorAssetReservation(ctx context.Context, in NewEditorAs
 	if err := s.reserveStorageTx(ctx, tx, ownerID, in.DeclaredSize); err != nil {
 		return EditorAsset{}, EditorAssetUpload{}, err
 	}
+	if err := s.gateOpenUploadsTx(ctx, tx, in.CreatedBy); err != nil {
+		return EditorAsset{}, EditorAssetUpload{}, err
+	}
 	finalPath := in.FinalPath
 	if finalPath == "" {
 		finalPath = in.ObjectPath
@@ -128,7 +131,7 @@ func (s *Store) CreateEditorAssetReservation(ctx context.Context, in NewEditorAs
 
 // AssertEditorAssetRoom runs an editor-asset upload's reservation gates (the
 // scope's locks and the payer's storage) and rolls back, for the upload's
-// ticket. The reservation still gates.
+// create before it waits for the upload class. The reservation still gates.
 func (s *Store) AssertEditorAssetRoom(ctx context.Context, workspaceID, materialID, actorID string, size int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -301,7 +304,19 @@ func (s *Store) FinalizeEditorAssetUpload(ctx context.Context, uploadID, etag st
 //
 // Unlike a source upload, the destination row here exists before any bytes
 // arrive, so a destination that never received bytes is not an audit record.
+// An upload a complete holds is ErrUploadCompleting (ClaimUploadCompletion).
 func (s *Store) MarkEditorAssetUploadExpired(ctx context.Context, uploadID string) error {
+	return s.expireEditorAssetUpload(ctx, uploadID, "")
+}
+
+// ReleaseFailedEditorAssetUpload discards an upload as
+// MarkEditorAssetUploadExpired does after the complete holding claim failed,
+// unless another complete took the claim over (ClaimUploadCompletion).
+func (s *Store) ReleaseFailedEditorAssetUpload(ctx context.Context, uploadID, claim string) error {
+	return s.expireEditorAssetUpload(ctx, uploadID, claim)
+}
+
+func (s *Store) expireEditorAssetUpload(ctx context.Context, uploadID, claim string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -317,7 +332,12 @@ func (s *Store) MarkEditorAssetUploadExpired(ctx context.Context, uploadID strin
 	if err != nil {
 		return err
 	}
+	// Lock order: the payer's storage row, then the upload row, as
+	// FinalizeEditorAssetUpload takes them.
 	if err := s.lockStorageRowTx(ctx, tx, userID); err != nil {
+		return err
+	}
+	if mine, err := claimHeldTx(ctx, tx, uploadID, claim); err != nil || !mine {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM editor_assets

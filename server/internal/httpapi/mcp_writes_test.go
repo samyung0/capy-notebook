@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,15 +14,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// withModelRegistry gives the gateway the model pins a processing job needs
-// (an upload's, a retry's).
-func withModelRegistry(t *testing.T, g *mcpGateway, c *Config) {
+// withUploads gives the gateway what an upload and a retry need: the model
+// pins a processing job takes, and a served memory store, whose PUT links are
+// paths the MCP host sends an upload's bytes to in process.
+func withUploads(t *testing.T, g *mcpGateway, c *Config) {
 	t.Helper()
+	g.blobs = blob.NewServedMemory()
 	reg, err := models.New(context.Background(), g.st.Pool())
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +35,7 @@ func withModelRegistry(t *testing.T, g *mcpGateway, c *Config) {
 }
 
 // put sends body to an upload link on the MCP host, over a real connection
-// (the upload route sets its read deadlines on it), and decodes the answer.
+// (the upload route sets its deadlines on it), and decodes the answer.
 func (f *mcpFixture) put(t *testing.T, link string, body []byte) (int, map[string]any) {
 	t.Helper()
 	parsed, err := url.Parse(link)
@@ -56,13 +61,19 @@ func (f *mcpFixture) put(t *testing.T, link string, body []byte) (int, map[strin
 // workspace as user.
 func (f *mcpFixture) uploadLink(t *testing.T, user, name string, size int) string {
 	t.Helper()
+	return f.uploadLinkFor(t, user, map[string]any{
+		"workspace_id": f.ws.ID, "name": name, "size_bytes": size, "content_type": "text/plain",
+	})
+}
+
+// uploadLinkFor mints a link with args as user.
+func (f *mcpFixture) uploadLinkFor(t *testing.T, user string, args map[string]any) string {
+	t.Helper()
 	var link struct {
 		URL  string `json:"url"`
 		Curl string `json:"curl"`
 	}
-	text, isErr := callMCPTool(t, f.writeSession(t, user), "create_upload_link", map[string]any{
-		"workspace_id": f.ws.ID, "name": name, "size_bytes": size, "content_type": "text/plain",
-	}, &link)
+	text, isErr := callMCPTool(t, f.writeSession(t, user), "create_upload_link", args, &link)
 	if isErr {
 		t.Fatalf("create_upload_link as %s: %s", user, text)
 	}
@@ -90,7 +101,7 @@ func (f *mcpFixture) activity(t *testing.T, user, path string) store.MCPWorkspac
 func TestMCPWriteToolsThroughTheGateway(t *testing.T) {
 	f := newMCPFixture(t, func(g *mcpGateway, c *Config) {
 		c.Bank = mcpTestBank(t, g.st)
-		withModelRegistry(t, g, c)
+		withUploads(t, g, c)
 	})
 	ctx := context.Background()
 	s := f.writeSession(t, f.user)
@@ -410,12 +421,14 @@ func (f *mcpFixture) lapsedEditor(t *testing.T, suffix string, days int) string 
 	return user
 }
 
-// §5 row 19: an upload link takes one PUT of exactly its bytes. A changed
-// token is not found; a used link is gone; a link whose connection was
-// revoked, or whose user lost the right to upload there, is refused when the
-// bytes arrive, and nothing is uploaded or recorded.
+// §5 row 19: an upload link takes one PUT of exactly its bytes, which go to
+// the bucket through the app's create and complete. A changed token is not
+// found; a used link is gone; a link whose connection was revoked, or whose
+// user lost the right to upload there, is refused when the bytes arrive, and
+// nothing is uploaded or recorded. A note's image is an asset named by its
+// asset id; no upload stays open.
 func TestMCPUploadLinks(t *testing.T) {
-	f := newMCPFixture(t, func(g *mcpGateway, c *Config) { withModelRegistry(t, g, c) })
+	f := newMCPFixture(t, func(g *mcpGateway, c *Config) { withUploads(t, g, c) })
 	ctx := context.Background()
 	body := []byte("abc")
 
@@ -431,6 +444,22 @@ func TestMCPUploadLinks(t *testing.T) {
 	}
 	if status, answer := f.put(t, link, body); status != http.StatusGone || answer["code"] != "link_used" {
 		t.Fatalf("second PUT = %d %v", status, answer)
+	}
+
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	figure := f.uploadLinkFor(t, f.editor, map[string]any{"material_id": f.note.ID, "name": "fig.png",
+		"size_bytes": picture.Len(), "content_type": "image/png"})
+	status, answer := f.put(t, figure, picture.Bytes())
+	if status != http.StatusCreated || answer["type"] != "asset" || !strings.HasPrefix(fmt.Sprint(answer["id"]), "asset_") {
+		t.Fatalf("image PUT = %d %v", status, answer)
+	}
+	var open int
+	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM upload_sessions WHERE created_by=$1 AND status='pending'`,
+		f.editor).Scan(&open); err != nil || open != 0 {
+		t.Fatalf("open uploads = %d, %v", open, err)
 	}
 
 	lost := f.uploadLink(t, f.editor, "lost.txt", len(body))
@@ -474,8 +503,8 @@ func TestMCPUploadLinks(t *testing.T) {
 	}
 	var uploads int
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_activity WHERE user_id=$1 AND operation='upload'`,
-		f.editor).Scan(&uploads); err != nil || uploads != 1 {
-		t.Fatalf("upload rows = %d, %v", uploads, err)
+		f.editor).Scan(&uploads); err != nil || uploads != 2 {
+		t.Fatalf("upload rows (one.txt and fig.png) = %d, %v", uploads, err)
 	}
 }
 
@@ -592,14 +621,14 @@ func TestMCPSaveWorkspaceCap(t *testing.T) {
 	}
 }
 
-// ?check=1 on the app's ticket routes (create_upload_link's check, §5 row
-// 19): the checks run and answer 204, opening no batch and taking no ticket,
-// and refuse as the ticket does; the app's own ticket is unchanged.
-func TestUploadTicketCheckMode(t *testing.T) {
-	f := newMCPFixture(t, func(g *mcpGateway, c *Config) { withModelRegistry(t, g, c) })
+// ?check=1 on the app's upload creates (create_upload_link's check, §5 row
+// 19): the checks run and answer 204, opening no batch and no upload, and
+// refuse as the create does; the app's own create is unchanged.
+func TestUploadCheckMode(t *testing.T) {
+	f := newMCPFixture(t, func(g *mcpGateway, c *Config) { withUploads(t, g, c) })
 	ctx := context.Background()
-	path := "/api/workspaces/" + f.ws.ID + "/sources/uploads/tickets"
-	// Over a real connection: the ticket route sets its read deadline on it.
+	path := "/api/workspaces/" + f.ws.ID + "/sources/uploads"
+	// Over a real connection: the create sets its read deadline on it.
 	post := func(user, path string, body map[string]any) (int, []byte) {
 		t.Helper()
 		raw, _ := json.Marshal(body)
@@ -619,51 +648,46 @@ func TestUploadTicketCheckMode(t *testing.T) {
 		_, _ = answer.ReadFrom(resp.Body)
 		return resp.StatusCode, answer.Bytes()
 	}
-	ticket := func(user, query, batch string) (int, []byte) {
+	create := func(user, query, batch string) (int, []byte) {
 		return post(user, path+query, map[string]any{"name": "check.txt", "sizeBytes": 3, "contentType": "text/plain",
 			"batchId": batch, "batchTotal": 1})
 	}
-	batches := func(batch string) int {
+	count := func(query string, args ...any) int {
 		var n int
-		if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM source_batches WHERE id=$1`, batch).Scan(&n); err != nil {
+		if err := f.st.Pool().QueryRow(ctx, query, args...).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
 	}
-	notifications := func() int {
-		var n int
-		if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM notifications`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
+	batches := func(batch string) int { return count(`SELECT count(*) FROM source_batches WHERE id=$1`, batch) }
+	uploads := func() int { return count(`SELECT count(*) FROM upload_sessions WHERE created_by=$1`, f.editor) }
+	notifications := count(`SELECT count(*) FROM notifications`)
+	if status, body := create(f.editor, "?check=1", "b_check_mode"); status != http.StatusNoContent || len(body) != 0 ||
+		batches("b_check_mode") != 0 || uploads() != 0 {
+		t.Fatalf("check = %d %s, batches %d, uploads %d", status, body, batches("b_check_mode"), uploads())
 	}
-	before := notifications()
-	if status, body := ticket(f.editor, "?check=1", "b_check_mode"); status != http.StatusNoContent || len(body) != 0 ||
-		batches("b_check_mode") != 0 {
-		t.Fatalf("check = %d %s, batches %d", status, body, batches("b_check_mode"))
-	}
-	if status, body := ticket(f.viewer, "?check=1", "b_check_viewer"); status != http.StatusNotFound && status != http.StatusForbidden {
+	if status, body := create(f.viewer, "?check=1", "b_check_viewer"); status != http.StatusNotFound && status != http.StatusForbidden {
 		t.Fatalf("viewer's check = %d %s", status, body)
 	}
-	status, body := ticket(f.editor, "", "b_check_mode")
-	var turn struct {
-		TicketID string `json:"ticketId"`
-		Position int    `json:"position"`
+	status, body := create(f.editor, "", "b_check_mode")
+	var start struct {
+		UploadID string `json:"uploadId"`
+		URL      string `json:"url"`
 	}
-	if status != http.StatusCreated || json.Unmarshal(body, &turn) != nil || turn.TicketID == "" ||
-		turn.Position != 0 || batches("b_check_mode") != 1 {
-		t.Fatalf("the app's ticket = %d %s, batches %d", status, body, batches("b_check_mode"))
+	if status != http.StatusCreated || json.Unmarshal(body, &start) != nil || start.UploadID == "" || start.URL == "" ||
+		batches("b_check_mode") != 1 || uploads() != 1 {
+		t.Fatalf("the app's create = %d %s, batches %d", status, body, batches("b_check_mode"))
 	}
-	if after := notifications(); after != before {
-		t.Fatalf("notifications %d → %d", before, after)
+	if after := count(`SELECT count(*) FROM notifications`); after != notifications {
+		t.Fatalf("notifications %d → %d", notifications, after)
 	}
-	assets := "/api/materials/" + f.note.ID + "/editor-assets/uploads/tickets"
+	assets := "/api/materials/" + f.note.ID + "/editor-assets/uploads"
 	asset := map[string]any{"name": "fig.png", "purpose": "image", "sizeBytes": 3, "contentType": "image/png"}
-	if status, body := post(f.editor, assets+"?check=1", asset); status != http.StatusNoContent {
+	if status, body := post(f.editor, assets+"?check=1", asset); status != http.StatusNoContent || uploads() != 1 {
 		t.Fatalf("asset check = %d %s", status, body)
 	}
 	if status, body := post(f.editor, assets, asset); status != http.StatusCreated {
-		t.Fatalf("the app's asset ticket = %d %s", status, body)
+		t.Fatalf("the app's asset create = %d %s", status, body)
 	}
 }
 

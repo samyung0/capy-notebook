@@ -5,19 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // Files, embeds, trash and review history, added the way the browser adds
-// them: uploads through the gateway's ticketed line (src/api/uploadTurn.ts),
+// them: uploads straight to the bucket (src/api/directUpload.ts),
 // Office thumbnails as the editors capture them, images through a note's
 // editor, deletes into the trash and finished review sessions. PDF thumbnails
 // come from ingest, which the bench does not run: thumbs.sql sets them as the
@@ -40,48 +40,90 @@ func loadFixtures() fixtures {
 // several pages.
 func isHeavy(i int) bool { return i%100 == 0 }
 
-type ticketTurn struct {
-	Position int    `json:"position"`
-	TicketID string `json:"ticketId"`
+// uploadStart is a create's answer: the presigned PUT, or the file a client
+// id already made; errors is a refusal's codes.
+type uploadStart struct {
+	UploadID string            `json:"uploadId"`
+	URL      string            `json:"url"`
+	Headers  map[string]string `json:"headers"`
+	File     json.RawMessage   `json:"file"`
+	Errors   []struct {
+		Message string `json:"message"`
+		Value   struct {
+			WaitMS int64 `json:"waitMs"`
+		} `json:"value"`
+	} `json:"errors"`
 }
 
-// upload sends one file: a ticket carrying its metadata, a wait while the
-// ticket is in line, then the multipart upload with the metadata part first.
-func (u *user) upload(ctx context.Context, base, label string, metadata map[string]any, name, contentType string, data []byte, out any) error {
-	var turn ticketTurn
-	if err := u.call(ctx, http.MethodPost, base+"/tickets", label+"/tickets", metadata, &turn, http.StatusOK, http.StatusCreated); err != nil {
-		return err
+// upload sends one file as the browser does (src/api/directUpload.ts): a
+// create carrying its metadata, sent again after the wait an upload past the
+// upload class is told; the bytes PUT to the link it answers, without the
+// session's token (an empty file has none); then the complete.
+func (u *user) upload(ctx context.Context, base, label string, metadata map[string]any, data []byte, out any) error {
+	var start uploadStart
+	for {
+		start = uploadStart{}
+		if err := u.call(ctx, http.MethodPost, base, label, metadata, &start,
+			http.StatusOK, http.StatusCreated, http.StatusTooManyRequests); err != nil {
+			return err
+		}
+		if len(start.Errors) == 0 {
+			break
+		}
+		if start.Errors[0].Message != "upload_wait" {
+			return fmt.Errorf("POST %s: %s", base, start.Errors[0].Message)
+		}
+		u.sleep(ctx, time.Duration(start.Errors[0].Value.WaitMS)*time.Millisecond)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
-	for turn.Position > 0 {
-		path := "/api/uploads/tickets/" + url.PathEscape(turn.TicketID) + "?position=" + strconv.Itoa(turn.Position)
-		if err := u.call(ctx, http.MethodGet, path, "/api/uploads/tickets/{id}", nil, &turn); err != nil {
+	switch {
+	case start.UploadID != "":
+	case start.File != nil && out != nil:
+		return json.Unmarshal(start.File, out)
+	default:
+		// A skipped route, or a reused file nobody reads.
+		return nil
+	}
+	if start.URL != "" {
+		if err := u.putToBucket(ctx, start, data); err != nil {
 			return err
 		}
 	}
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	meta, err := json.Marshal(metadata)
+	return u.call(ctx, http.MethodPost, base+"/"+url.PathEscape(start.UploadID)+"/complete", label+"/{uploadId}/complete",
+		nil, out, http.StatusOK, http.StatusCreated)
+}
+
+// putToBucket sends an upload's bytes to its presigned link with the headers
+// it signs, recorded as one route.
+func (u *user) putToBucket(ctx context.Context, start uploadStart, data []byte) error {
+	link := start.URL
+	if strings.HasPrefix(link, "/") {
+		link = u.target + link
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, link, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
-	if err := form.WriteField("metadata", string(meta)); err != nil {
-		return err
+	for name, value := range start.Headers {
+		req.Header.Set(name, value)
 	}
-	header := textproto.MIMEHeader{}
-	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
-	header.Set("Content-Type", contentType)
-	part, err := form.CreatePart(header)
+	started := time.Now()
+	res, err := u.api.Do(req)
 	if err != nil {
+		u.rec.record("PUT bucket", time.Since(started), "transport")
 		return err
 	}
-	if _, err := part.Write(data); err != nil {
-		return err
+	_, _ = io.Copy(io.Discard, res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		kind := fmt.Sprintf("status %d", res.StatusCode)
+		u.rec.record("PUT bucket", time.Since(started), kind)
+		return fmt.Errorf("PUT bucket: %d", res.StatusCode)
 	}
-	if err := form.Close(); err != nil {
-		return err
-	}
-	return u.callRaw(ctx, http.MethodPost, base+"?ticket="+url.QueryEscape(turn.TicketID), label,
-		form.FormDataContentType(), body.Bytes(), out, http.StatusOK, http.StatusCreated)
+	u.rec.record("PUT bucket", time.Since(started), "")
+	return nil
 }
 
 type source struct {
@@ -117,7 +159,7 @@ func (u *user) addSources(ctx context.Context, f fixtures, ws string, first, cou
 				ID string `json:"id"`
 			}
 			if err := u.upload(ctx, "/api/workspaces/"+ws+"/sources/uploads", "/api/workspaces/{id}/sources/uploads",
-				meta, src.name, src.contentType, src.data, &file); err != nil {
+				meta, src.data, &file); err != nil {
 				return err
 			}
 			if src.office {
@@ -275,7 +317,7 @@ func (u *user) seedHistory(ctx context.Context, f fixtures) error {
 			name := fmt.Sprintf("figure-%03d.png", k)
 			meta := map[string]any{"contentType": "image/png", "name": name, "purpose": "image", "sizeBytes": len(f.png)}
 			if err := u.upload(ctx, "/api/materials/"+noteID+"/editor-assets/uploads", "/api/materials/{id}/editor-assets/uploads",
-				meta, name, "image/png", f.png, nil); err != nil {
+				meta, f.png, nil); err != nil {
 				return err
 			}
 		}

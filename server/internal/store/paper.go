@@ -66,7 +66,7 @@ func (s *Store) checkPaperUploadTx(ctx context.Context, tx pgx.Tx, attemptID, us
 	return submissionRoom(files, bytes, size)
 }
 
-// AssertPaperUpload is an upload ticket's check of checkPaperUploadTx, with the
+// AssertPaperUpload is an upload create's check of checkPaperUploadTx, with the
 // account's lifecycle and no storage quota: a submission never charges the
 // member, and the maker's storage never blocks it (Epo 2026-12-01).
 func (s *Store) AssertPaperUpload(ctx context.Context, attemptID, userID string, size int64, now time.Time) error {
