@@ -660,10 +660,6 @@ export async function runJourney(
       await ui.element('main');
       onlineManager.setOnline(false);
       return 'Application offline preview. Actual network loss is covered by browser offline tests.';
-    case 'connection-reconnecting':
-      await go(scenarioPath);
-      queryClient.setQueryData(qk.eventStream, { status: 'disconnected' });
-      return 'Application reconnecting preview. MSW does not open the events connection.';
     case 'collab-chaos':
       await go(`${scenarioPath}?material=${scenarioNote}`);
       await ui.element('[contenteditable="true"]');

@@ -437,7 +437,6 @@ export const qk = {
   deletionPreflight: ['account', 'deletion'] as const,
   /** Files › Canvas: the caller's marked drawings. */
   drawings: ['drawings'] as const,
-  eventStream: ['event-stream'] as const,
   events: ['events'] as const,
   exploreFlashcardSets: ['explore', 'flashcardSets'] as const,
   exploreQuizzes: ['explore', 'quizzes'] as const,

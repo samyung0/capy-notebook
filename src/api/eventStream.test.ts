@@ -149,9 +149,6 @@ it('authenticates every connection, reconciles on connect, applies stream events
     expect(requests[0].init.headers).toMatchObject({
       Authorization: 'Bearer token-1',
     });
-    expect(client.getQueryData(qk.eventStream)).toEqual({
-      status: 'connected',
-    });
 
     send('ingest', { fileId: pending.id, pct: 50, status: 'processing' });
     await vi.waitFor(() =>
@@ -185,33 +182,23 @@ it('authenticates every connection, reconciles on connect, applies stream events
     stop();
 
     // A clean end is the server's bounded lifetime: reconnect with a fresh
-    // token, without raising the banner.
+    // token.
     streams[0].close();
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(fetchStream).toHaveBeenCalledTimes(2));
     expect(requests[1].init.headers).toMatchObject({
       Authorization: 'Bearer token-2',
     });
-    expect(client.getQueryData(qk.eventStream)).toEqual({
-      status: 'connected',
-    });
     expect(workspaceListReads()).toBe(1);
 
-    // A failed connect marks the stream disconnected and backs off.
+    // A failed connect backs off, then connects again.
     fetchStream.mockRejectedValueOnce(new TypeError('network'));
     streams[1].close();
     await vi.advanceTimersByTimeAsync(1000);
-    await vi.waitFor(() =>
-      expect(client.getQueryData(qk.eventStream)).toEqual({
-        status: 'disconnected',
-      })
-    );
+    await vi.waitFor(() => expect(fetchStream).toHaveBeenCalledTimes(3));
     workspacesDown = false;
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(fetchStream).toHaveBeenCalledTimes(4));
-    expect(client.getQueryData(qk.eventStream)).toEqual({
-      status: 'connected',
-    });
     // Back from the fault: the failed read is retried and recovers.
     await vi.waitFor(() =>
       expect(workspaces.getCurrentResult().status).toBe('success')
@@ -377,14 +364,11 @@ it('a removed member sees the workspace unavailable with one toast, and the stre
     expect(state.toast).toHaveBeenCalledExactlyOnceWith(lostToast);
 
     // The server ends the stream at its next access check; the reconnect
-    // leaves the workspace out, with no banner.
+    // leaves the workspace out.
     streams[0].close();
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(fetchStream).toHaveBeenCalledTimes(2));
     expect(requests[1].url).not.toContain('workspace=');
-    expect(page.client.getQueryData(qk.eventStream)).toEqual({
-      status: 'connected',
-    });
 
     // The same notice again reads the workspace again, and toasts no more.
     const reads = page.server.reads.length;
@@ -410,15 +394,11 @@ it('a workspace stream refused at connect is no fault: the page shows it unavail
       expect(isMissing(page.workspace.getCurrentResult().error)).toBe(true)
     );
     expect(state.toast).not.toHaveBeenCalled();
-    // Never marked disconnected: no Reconnecting banner.
-    expect(page.client.getQueryData(qk.eventStream)).toBeUndefined();
+    // A refusal is no fault: the reconnect comes after 1 s, not a backoff.
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(fetchStream).toHaveBeenCalledTimes(2));
     expect(requests[0].url).toContain(`workspace=${WS}`);
     expect(requests[1].url).not.toContain('workspace=');
-    expect(page.client.getQueryData(qk.eventStream)).toEqual({
-      status: 'connected',
-    });
   } finally {
     page.close();
   }

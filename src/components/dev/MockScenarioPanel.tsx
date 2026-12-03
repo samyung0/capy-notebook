@@ -2,7 +2,6 @@ import { onlineManager } from '@tanstack/react-query';
 import { HttpHandler, matchRequestUrl } from 'msw';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { qk } from '@/api/client';
 import { queryClient } from '@/api/queryClient';
 import { dismissToast, userToast } from '@/components/ui/userToast';
 import { resetSourceTransfers } from '@/features/workspace/sourceTransfers';
@@ -102,7 +101,6 @@ export default function MockScenarioPanel() {
         chaosPeers?.setChaosPeers(false);
         onlineManager.setOnline(true);
         dismissToast();
-        queryClient.setQueryData(qk.eventStream, { status: 'connected' });
         // Stop the previous fixture's stream before its conversation is removed.
         if (router.state.location.pathname === '/workspaces/ws_scenarios')
           document

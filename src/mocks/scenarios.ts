@@ -170,7 +170,6 @@ export const mockScenarioOptions = [
   { id: 'import-job-pending', label: 'Cloud import stays pending' },
   { id: 'upload-parse-failed', label: 'Upload parsing fails' },
   { id: 'upload-not-indexed', label: 'Upload stored without index' },
-  { id: 'connection-reconnecting', label: 'Events connection reconnecting' },
   { id: 'workspace-500', label: 'Workspace GET 500' },
   { id: 'workspace-401', label: 'Workspace GET 401' },
   { id: 'workspace-404', label: 'Workspace GET 404' },
@@ -304,7 +303,6 @@ export function getMockScenarioHandlers(
     case 'none':
     case 'onboarding-get-started':
     case 'offline':
-    case 'connection-reconnecting':
       return [];
     case 'invite-success':
       return [

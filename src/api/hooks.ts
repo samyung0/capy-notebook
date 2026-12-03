@@ -406,7 +406,6 @@ export const useSearch = (q: string, options?: QueryUiOptions) =>
   });
 
 type NotificationCache = InfiniteData<NotificationPage, string>;
-export type EventStreamState = { status: 'connected' | 'disconnected' };
 
 /** The notifications page's list; the nav's dot rides on the separate unread
  * count. */
@@ -731,8 +730,6 @@ export function useEventStream(wsId: string) {
       Record<'files' | 'materials', ReturnType<typeof setTimeout>>
     > = {};
 
-    const setStatus = (status: EventStreamState['status']) =>
-      qc.setQueryData<EventStreamState>(qk.eventStream, { status });
     /** The lists this stream feeds, read again once it is open, as it
      * replays nothing missed. Every one, the page's own reads included: a
      * change made while it connected (a card saved as the page comes back
@@ -810,13 +807,12 @@ export function useEventStream(wsId: string) {
             });
           delay = 1000;
           if (streamWs) shown = true;
-          setStatus('connected');
           reconcile(streamWs);
         });
         clean = true;
       } catch (error) {
         // The workspace refused this person (removed, or opened without
-        // access): no fault, so no banner, and notifications go on without it.
+        // access): no fault, so no backoff, and notifications go on without it.
         if (
           streamWs &&
           isApiError(error) &&
@@ -829,8 +825,9 @@ export function useEventStream(wsId: string) {
       }
       if (stopped) return;
       // A clean end is the server's bounded stream lifetime or a fanout
-      // eviction, not a fault: reconnect without raising the banner.
-      if (!clean) setStatus('disconnected');
+      // eviction, not a fault: reconnect at once rather than backing off. A
+      // drop shows nowhere (Epo 2026-12-03): Safari cuts the stream the moment
+      // the tab starts leaving, and the reconnect reads its lists again anyway.
       retryTimer = setTimeout(connect, clean ? 1000 : delay);
       if (!clean) delay = Math.min(delay * 2, 30_000);
     };
@@ -842,7 +839,6 @@ export function useEventStream(wsId: string) {
       controller?.abort();
       if (retryTimer) clearTimeout(retryTimer);
       for (const timer of Object.values(treeTimers)) clearTimeout(timer);
-      qc.removeQueries({ queryKey: qk.eventStream });
     };
   }, [wsId, qc]);
 }

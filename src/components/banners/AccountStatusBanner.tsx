@@ -1,7 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { qk } from '@/api/client';
-import type { EventStreamState } from '@/api/hooks';
 import { useMe } from '@/api/hooks';
 import { AccountState, StorageUsageLevel } from '@/api/types';
 import { storageLimitLabel } from '@/features/billing/format';
@@ -28,7 +25,7 @@ function formatDate(iso?: string) {
 type AccountStatus = {
   body: string;
   icon: IconName;
-  kind: 'frozen' | 'grace' | 'full' | 'near' | 'offline' | 'reconnecting';
+  kind: 'frozen' | 'grace' | 'full' | 'near' | 'offline';
   /** It carries the Subscription link. */
   links: boolean;
   title: string;
@@ -37,17 +34,13 @@ type AccountStatus = {
 
 /**
  * The viewer's own account or connection problem, if any, one at a time: frozen,
- * grace, full, near the limit, offline, reconnecting.
+ * grace, full, near the limit, offline. A dropped events stream shows nothing
+ * (Epo 2026-12-03): it reconnects by itself, and Safari drops it whenever the
+ * tab starts leaving for another site.
  */
 function useAccountStatus(): AccountStatus | null {
   const { data: me } = useMe({ errorBoundary: false });
   const online = useOnlineStatus();
-  const { data: stream } = useQuery<EventStreamState>({
-    enabled: false,
-    meta: { errorBoundary: false },
-    queryFn: async () => ({ status: 'connected' }),
-    queryKey: qk.eventStream,
-  });
   const account = me?.account;
   if (account?.state === AccountState.over_quota_frozen)
     return {
@@ -104,15 +97,6 @@ function useAccountStatus(): AccountStatus | null {
       title: m.connection_offline_title(),
       tone: 'warning',
     };
-  if (stream?.status === 'disconnected')
-    return {
-      body: m.connection_reconnecting_body(),
-      icon: 'wifiOff',
-      kind: 'reconnecting',
-      links: false,
-      title: m.connection_reconnecting_title(),
-      tone: 'warning',
-    };
   return null;
 }
 
@@ -132,11 +116,7 @@ export function AccountStatusBanner() {
         status.tone === 'error' &&
           'bg-tint-error text-tint-error-fg hover:bg-tint-error'
       )}
-      data-connection-status={
-        status.kind === 'offline' || status.kind === 'reconnecting'
-          ? status.kind
-          : undefined
-      }
+      data-connection-status={status.kind === 'offline' ? 'offline' : undefined}
       data-kind={status.kind}
       data-testid="account-status-banner"
       radius="card-lg"
