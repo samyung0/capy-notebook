@@ -119,37 +119,72 @@ export function forgetPersistedQueries(): Promise<void> {
   return del(KEY).catch(() => undefined);
 }
 
+const busterFor = (identity: string) => `${RELEASE ?? 'dev'}:${identity}`;
+
+/** Puts `stored` into `client` when it is this release's, for `identity`, and
+ * fresh. Restored queries are marked stale, so each refetches on first use
+ * while its stored data shows. */
+function hydrateStored(
+  client: QueryClient,
+  stored: StoredCache | undefined,
+  identity: string
+): boolean {
+  if (
+    stored?.buster !== busterFor(identity) ||
+    Date.now() - stored.savedAt >= PERSIST_MAX_AGE
+  )
+    return false;
+  hydrate(client, stored.state, {
+    defaultOptions: { queries: { gcTime: PERSIST_MAX_AGE } },
+  });
+  for (const { queryKey } of stored.state.queries)
+    void client.invalidateQueries({
+      exact: true,
+      queryKey,
+      refetchType: 'none',
+    });
+  return true;
+}
+
+/**
+ * Reads the store as the app boots, before Clerk names the account, so a page
+ * paints from the last visit while Clerk confirms the session (2026-10-18):
+ * fills `client` when the store is this release's and fresh, and returns the
+ * account that wrote it, null with no store. Clerk's answer then keeps that
+ * account's data or clears it (AuthProvider).
+ */
+export async function restoreLastAccount(
+  client: QueryClient
+): Promise<string | null> {
+  const stored = await get<StoredCache>(KEY).catch(() => undefined);
+  if (!stored) return null;
+  const identity = stored.buster.slice(stored.buster.indexOf(':') + 1);
+  if (!identity) return null;
+  hydrateStored(client, stored, identity);
+  return identity;
+}
+
 /**
  * Restores the account's stored cache into an empty client and keeps storing
- * it. Restored queries are marked stale, so each refetches on first use while
- * its stored data shows. `identity` null (signed out) deletes the store.
+ * it; `restored` when the boot already read it for this account
+ * (`restoreLastAccount`). `identity` null (signed out) deletes the store.
  * Returns the stop function.
  */
 export async function startQueryPersistence(
   client: QueryClient,
-  identity: string | null
+  identity: string | null,
+  restored = false
 ): Promise<() => void> {
   if (identity === null) {
     await forgetPersistedQueries();
     return () => undefined;
   }
-  const buster = `${RELEASE ?? 'dev'}:${identity}`;
+  const buster = busterFor(identity);
 
-  const stored = await get<StoredCache>(KEY).catch(() => undefined);
-  const fresh =
-    stored?.buster === buster && Date.now() - stored.savedAt < PERSIST_MAX_AGE;
-  if (fresh) {
-    hydrate(client, stored.state, {
-      defaultOptions: { queries: { gcTime: PERSIST_MAX_AGE } },
-    });
-    for (const { queryKey } of stored.state.queries)
-      void client.invalidateQueries({
-        exact: true,
-        queryKey,
-        refetchType: 'none',
-      });
-  } else if (stored) {
-    await del(KEY).catch(() => undefined);
+  if (!restored) {
+    const stored = await get<StoredCache>(KEY).catch(() => undefined);
+    if (!hydrateStored(client, stored, identity) && stored)
+      await del(KEY).catch(() => undefined);
   }
 
   let stopped = false;

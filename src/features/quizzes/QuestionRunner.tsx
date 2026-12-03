@@ -12,12 +12,12 @@ import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { CharCount, Input, InputError } from '@/components/ui/Input';
 import { AiWarning } from '@/features/questions/AiWarning';
+import { ChoiceMarker, type RowState } from '@/features/questions/ChoiceMarker';
 import { isLonePart } from '@/features/questions/groups';
 import { MatchingGrid } from '@/features/questions/MatchingGrid';
 import {
   AnswerView,
   type BlockSection,
-  ChoiceMarker,
   CorrectTag,
   choiceRowsClass,
   OptionKey,
@@ -27,7 +27,6 @@ import {
   QuestionReview,
   QuestionView,
   type QuestionViewProps,
-  type RowState,
   TextView,
 } from '@/features/questions/QuestionView';
 import {

@@ -2098,7 +2098,20 @@ sends visitors Clerk finds signed out to `/sign-in?redirect_url=<path>`,
 through the router (no page load); Clerk's `RedirectToSignIn` would put the
 URL in the hash, which the auth pages do not read. Clerk's prebuilt UI is never
 downloaded (`prefetchUI={false}`); one loader, index.html's, shows until the
-first page draws (`BootLoader`) (Q905). Once a session is active, the landing's signed-in effect is the only
+first page draws (`BootLoader`) (Q905). A visitor whose `__client_uat`
+cookies show a session starts clerk-js with the document: an inline script
+first in index.html's head (`vite-clerk-script.ts`) adds Clerk's script at its
+exact version (`CLERK_JS_VERSION` in `src/features/auth/clerkVersion.ts`,
+bumped by hand), which Clerk's loader adopts, and `ClerkProvider` (the
+`InternalClerkProvider` export, whose type takes the version) asks for the same
+build, so no visit pays the `@6` tag's no-store redirect (2026-12-03). A
+signed-out visitor gets no tag: the sign-in form draws without Clerk. On a
+signed-in page with such cookies, the page's route code starts with the entry
+(`src/main.tsx`) and the page draws from the last account's stored cache while
+Clerk confirms the session (`src/api/bootCache.ts`, 2026-10-18): its requests
+wait for Clerk's token (`holdAuthTokens`, `src/api/auth.ts`) and then go with
+it; if Clerk answers signed out they never go and `AuthGate` moves to
+sign-in; another account clears the client first. Once a session is active, the landing's signed-in effect is the only
 redirect to the destination; `finalize` does not navigate. Links between auth
 pages use SPA navigation and preserve search parameters. Sign-up and new-password
 forms require 12 characters with a digit and a symbol; sign-in only checks

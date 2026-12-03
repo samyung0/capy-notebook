@@ -8,13 +8,10 @@ import {
   type CalloutVariant,
 } from '@/features/notes/richBlockConfig';
 import { cn } from '@/lib/cn';
+import { preloadWhenIdle } from '@/lib/whenIdle';
 
 /** How long an answer's words stay unseen for its Markdown code. */
 const HOLD_MS = 2000;
-/** The idle load's latest start, for a page that never goes idle. */
-const IDLE_LIMIT_MS = 5000;
-/** Without requestIdleCallback (Safari): this long after the open. */
-const IDLE_FALLBACK_MS = 2000;
 
 /** Streamdown loads at idle after a workspace opens, with the first answer to
  * draw, or ahead of it on intent, never in the page's first load (about 118 KB
@@ -55,23 +52,7 @@ export function preloadProse() {
  * read formatted offline. Offline then, it waits for the connection. Returns the
  * cancel. */
 export function preloadProseWhenIdle() {
-  const go = () => {
-    if (navigator.onLine === false)
-      addEventListener('online', preloadProse, { once: true });
-    else preloadProse();
-  };
-  if (typeof requestIdleCallback !== 'function') {
-    const timer = setTimeout(go, IDLE_FALLBACK_MS);
-    return () => {
-      clearTimeout(timer);
-      removeEventListener('online', preloadProse);
-    };
-  }
-  const idle = requestIdleCallback(go, { timeout: IDLE_LIMIT_MS });
-  return () => {
-    cancelIdleCallback(idle);
-    removeEventListener('online', preloadProse);
-  };
+  return preloadWhenIdle(preloadProse);
 }
 
 let needed: Promise<void> | undefined;

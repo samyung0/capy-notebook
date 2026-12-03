@@ -93,11 +93,8 @@ function scriptSources(env: Env): string[] {
   return sources;
 }
 
-/** Clerk's packages on its frontend API, named by the publishable key; only the
- * SPA loads them. */
-function clerkScriptSources(env: Env): string[] {
-  const clerkKey = env.VITE_CLERK_PUBLISHABLE_KEY;
-  if (!clerkKey) return [];
+/** Clerk's frontend API host, named by the publishable key. */
+export function clerkFrontendApi(clerkKey: string): string {
   // `pk_{test|live}_` and the base64 of `{frontend API host}$`.
   const host = Buffer.from(clerkKey.split('_')[2] ?? '', 'base64')
     .toString()
@@ -106,7 +103,14 @@ function clerkScriptSources(env: Env): string[] {
     throw new Error(
       'VITE_CLERK_PUBLISHABLE_KEY does not name a Clerk frontend API host.'
     );
-  return [`https://${host}/npm/@clerk/`];
+  return host;
+}
+
+/** Clerk's packages on its frontend API; only the SPA loads them. */
+function clerkScriptSources(env: Env): string[] {
+  const clerkKey = env.VITE_CLERK_PUBLISHABLE_KEY;
+  if (!clerkKey) return [];
+  return [`https://${clerkFrontendApi(clerkKey)}/npm/@clerk/`];
 }
 
 /**
