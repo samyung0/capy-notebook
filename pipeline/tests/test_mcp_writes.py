@@ -125,6 +125,18 @@ class Writes:
         return resp
 
 
+@pytest.fixture(autouse=True)
+def parents(monkeypatch):
+    """The note each embedded quiz or set is in: none unless a test adds one."""
+    held: dict[str, dict[str, str]] = {}
+
+    async def embedded_parents(ids):
+        return {rid: held[rid] for rid in ids if rid in held}
+
+    monkeypatch.setattr(store, "embedded_parents", embedded_parents)
+    return held
+
+
 @pytest.fixture
 def http(monkeypatch):
     monkeypatch.setattr(service.cfg, "pipeline_secret", SECRET)

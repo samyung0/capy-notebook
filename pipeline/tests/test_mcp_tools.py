@@ -112,6 +112,18 @@ def authors(monkeypatch):
     monkeypatch.setattr(store, "item_authors", item_authors)
 
 
+@pytest.fixture(autouse=True)
+def parents(monkeypatch):
+    """The note each embedded quiz or set is in: none unless a test adds one."""
+    held: dict[str, dict[str, str]] = {}
+
+    async def embedded_parents(ids):
+        return {rid: held[rid] for rid in ids if rid in held}
+
+    monkeypatch.setattr(store, "embedded_parents", embedded_parents)
+    return held
+
+
 # ------------------------------------------------------------------- checks
 
 
@@ -402,6 +414,35 @@ async def test_fetch_gives_a_sets_cards(monkeypatch):
     out = await mcp._fetch({"id": "m_s"}, _mcp_call())
     assert json.loads(out["text"]) == [{"id": "c1", "front": "Cell", "back": "Unit"}]
     assert out["kind"] == "flashcards" and out["metadata"]["format"] == "cards"
+
+
+def test_an_embedded_sets_fetch_goes_by_its_note(http, monkeypatch, parents):
+    """A set embedded in a note is stored under a UUID the app never shows, so
+    MCP names it by its note and says which note holds it (2026-12-03)."""
+    card = {
+        "id": "c1",
+        "type": "flashcard",
+        "text": json.dumps({"front": "Cell", "back": "Unit"}),
+    }
+    _gateway(
+        monkeypatch,
+        Gateway(
+            [_row("material", "m_s", materialKind="flashcards")],
+            {
+                "m_s": {
+                    "title": "5c389291-ae0e-411d-981f-093a381683a4",
+                    "blocks": [{"id": "s", "type": "flashcards", "children": [card]}],
+                }
+            },
+        ),
+    )
+    parents["m_s"] = {"id": "m_note", "title": "Cell notes"}
+    answer = http.post(
+        "/tools/call", json=_call("fetch", {"id": "m_s"}), headers=HEADERS
+    )
+    result = answer.json()["result"]
+    assert result["title"] == "Flashcards in Cell notes"
+    assert result["metadata"]["embedded_in"] == {"id": "m_note", "title": "Cell notes"}
 
 
 async def test_fetch_cuts_a_block_or_question_alone_over_a_page(monkeypatch):

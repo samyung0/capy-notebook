@@ -74,6 +74,54 @@ func TestDoneTabPagesAcrossClassesWithoutSkipping(t *testing.T) {
 	}
 }
 
+// The To do lists what the app's To do tab does (MCP testing 2026-12-03, Epo
+// "Yes, fix all three"): GET /api/todo also sends what is done, ticked off or
+// closed, which the app shows on Done, and work past due stays while open.
+func TestToDoListsWhatTheAppsToDoTabLists(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/todo", func(w http.ResponseWriter, r *http.Request) {
+		mine := func(id string, row, own map[string]any) map[string]any {
+			row["id"], row["mine"] = id, own
+			return row
+		}
+		staff := func(id string, manage map[string]any) map[string]any {
+			return map[string]any{"id": id, "manage": manage}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"workspaces": []any{
+			map[string]any{"workspaceId": "ws_a", "name": "A", "items": []any{
+				mine("open", map[string]any{}, map[string]any{"done": false}),
+				mine("past_due", map[string]any{"dueAt": "2026-11-01T00:00:00Z"}, map[string]any{}),
+				mine("done", map[string]any{}, map[string]any{"done": true}),
+				mine("ticked", map[string]any{}, map[string]any{"checkedOff": true}),
+				mine("closed", map[string]any{"closedAt": "2026-11-02T00:00:00Z"}, map[string]any{}),
+				staff("to_mark", map[string]any{"toApprove": 2}),
+				staff("to_grade", map[string]any{"toGrade": 1}),
+				staff("marks_ticked", map[string]any{"toApprove": 1, "approvalsCheckedOff": true}),
+				staff("nothing_waiting", map[string]any{"toApprove": 0, "toGrade": 0}),
+			}},
+		}})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+
+	res := callTool(t, session, "list_assignments", map[string]any{})
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	var out listAssignmentsOut
+	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, a := range out.Assignments {
+		ids = append(ids, a["id"].(string))
+	}
+	if want := []string{"open", "past_due", "to_mark", "to_grade"}; !slices.Equal(ids, want) {
+		t.Fatalf("rows %v, want %v", ids, want)
+	}
+}
+
 // Review finding 7 (D11, §7): get_assignment with pages renders pages as
 // view_pages does, so that call takes the heavy class; without them it is a
 // read, and the argument counts in any case the handler reads.

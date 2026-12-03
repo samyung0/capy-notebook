@@ -1832,6 +1832,28 @@ async def item_authors(
         }
 
 
+async def embedded_parents(material_ids: list[str]) -> dict[str, dict[str, str]]:
+    """The note each of these quizzes and sets is embedded in, as ``{id,
+    title}``. An embedded item's own stored name is a UUID the app never
+    shows (store/embedded.go), so MCP names it by its note."""
+    if not material_ids:
+        return {}
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT m.id, p.id AS note_id, p.title AS note_title
+            FROM materials m JOIN materials p ON p.id = m.parent_material_id
+            WHERE m.id = ANY(%s)
+            """,
+            (list(material_ids),),
+        )
+        return {
+            row["id"]: {"id": row["note_id"], "title": row["note_title"] or ""}
+            for row in await cur.fetchall()
+        }
+
+
 async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]:
     """The asset ids among these that are live editor assets of the material
     (a quiz's images and drawings), for MCP's save_questions, whose image
