@@ -3,13 +3,12 @@ import { useMCPConnectionAction, useMCPConnections } from '@/api/hooks';
 import type { MCPConnection } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
 import { SettingRow, TabHeader } from '@/components/app/tabPanel';
-import { Avatar } from '@/components/ui/Avatar';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
 import { SkeletonList } from '@/components/ui/feedback';
 import { Menu } from '@/components/ui/Menu';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
+import { AppLogo } from './AppLogo';
 import {
   accessLabel,
   appHost,
@@ -44,10 +43,10 @@ function StateBadge({
 }
 
 /** Settings → Connected apps (Epo 2026-12-01, mock A): each outside agent
- * connected to the account, by its newest connection. Revoke while live and
- * Reconnect once revoked or lapsed, with no confirmation: Reconnect undoes a
- * Revoke. The row's menu opens its Recent activity. Phones move the state
- * chip to the line under the name. */
+ * connected to the account, by its newest connection. The row's menu opens
+ * its Recent activity and holds Revoke while live, Reconnect once revoked or
+ * lapsed (Epo 2026-12-03), with no confirmation: Reconnect undoes a Revoke.
+ * Phones move the state chip to the line under the name. */
 export function ConnectedAppsTab() {
   const { data, error, isError, refetch } = useMCPConnections({
     errorBoundary: false,
@@ -86,11 +85,9 @@ export function ConnectedAppsTab() {
                     </span>
                   }
                   icon={
-                    <Avatar
-                      aria-hidden
+                    <AppLogo
+                      app={app}
                       className="size-8 rounded-button bg-surface-dark font-extrabold text-fg text-sm sm:size-9 sm:text-[15px]"
-                      name={label.slice(0, 1)}
-                      src={app.clientLogoUrl ?? undefined}
                     />
                   }
                   key={app.id}
@@ -104,42 +101,34 @@ export function ConnectedAppsTab() {
                     </span>
                   }
                 >
-                  <div className="flex items-center gap-2">
-                    <Button
-                      className="px-4 sm:px-5"
-                      disabled={isPending && variables?.id === app.id}
-                      onClick={() =>
-                        mutate({
-                          action: live ? 'revoke' : 'reconnect',
-                          id: app.id,
-                        })
-                      }
-                      rounded="large"
-                      variant={live ? 'danger-outline' : 'outline'}
-                    >
-                      {live ? m.mcp_revoke() : m.mcp_reconnect()}
-                    </Button>
-                    <Menu
-                      className="w-52"
-                      items={[
-                        {
-                          icon: 'clock',
-                          label: m.mcp_recent_activity(),
-                          onClick: () => setActivityApp(app),
-                        },
-                      ]}
-                      trigger={
-                        // Revoke's outline, height and radius, square.
-                        <Button
-                          aria-label={m.a11y_more_actions()}
-                          className="w-(--control-h) px-0"
-                          iconLeft="moreVertical"
-                          rounded="large"
-                          variant="outline"
-                        />
-                      }
-                    />
-                  </div>
+                  <Menu
+                    className="w-52"
+                    items={[
+                      {
+                        icon: 'clock',
+                        label: m.mcp_recent_activity(),
+                        onClick: () => setActivityApp(app),
+                      },
+                      live
+                        ? {
+                            danger: true,
+                            disabled: isPending && variables?.id === app.id,
+                            icon: 'unlink',
+                            label: m.mcp_revoke(),
+                            onClick: () =>
+                              mutate({ action: 'revoke', id: app.id }),
+                            separated: true,
+                          }
+                        : {
+                            disabled: isPending && variables?.id === app.id,
+                            icon: 'link',
+                            label: m.mcp_reconnect(),
+                            onClick: () =>
+                              mutate({ action: 'reconnect', id: app.id }),
+                            separated: true,
+                          },
+                    ]}
+                  />
                 </SettingRow>
               );
             })}

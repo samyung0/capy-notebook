@@ -6,9 +6,10 @@ import { mockPage } from './paging';
 
 /** Outside agents in mock mode: Settings → Connected apps with each app's
  * Recent activity, and Biology 101's Agent activity, after the boards (Main,
- * ConnectedActivity, ActivityA). Names and logos stay
- * null as the server has them until client metadata is read, so rows show a
- * CIMD URL's host or a DCR id. */
+ * ConnectedActivity, ActivityA). Names and apps as the server has them once
+ * it has read each client's metadata: Claude, Claude Code and ChatGPT by
+ * their CIMD URLs, Cursor by its DCR redirects, and one DCR app it cannot
+ * place, which keeps its own name and a letter. */
 
 const MINUTE = 60_000;
 const ago = (minutes: number) =>
@@ -16,9 +17,22 @@ const ago = (minutes: number) =>
 const DAY = 24 * 60;
 
 const CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
-const CLAUDE_CODE = 'oac_2pW8mVb1kQzR7cLd';
-const CHATGPT = 'https://chatgpt.com/oauth/client-metadata.json';
-const CURSOR = 'https://cursor.com/oauth/client-metadata.json';
+const CLAUDE_CODE = 'https://claude.ai/oauth/claude-code-client-metadata';
+const CHATGPT = 'https://chatgpt.com/oauth/client.json';
+const CURSOR = 'oac_9fT2kLmQ4xRv8cBn';
+const STUDY_BUDDY = 'oac_4mNq7Rk2Xw9pLs3V';
+
+/** What the server read from each client's metadata. */
+const CLIENTS: Record<
+  string,
+  Pick<MCPConnection, 'clientApp' | 'clientName'>
+> = {
+  [CHATGPT]: { clientApp: 'chatgpt', clientName: 'ChatGPT' },
+  [CLAUDE]: { clientApp: 'claude', clientName: 'Claude' },
+  [CLAUDE_CODE]: { clientApp: 'claude_code', clientName: 'Claude Code' },
+  [CURSOR]: { clientApp: 'cursor', clientName: 'Cursor' },
+  [STUDY_BUDDY]: { clientApp: null, clientName: 'Study Buddy' },
+};
 
 const connection = (
   id: string,
@@ -27,9 +41,9 @@ const connection = (
   lastUsed: number,
   revoked?: number
 ): MCPConnection => ({
+  ...CLIENTS[clientId],
   clientId,
   clientLogoUrl: null,
-  clientName: null,
   createdAt: ago(40 * DAY),
   id,
   lastUsedAt: ago(lastUsed),
@@ -48,6 +62,7 @@ const connections: MCPConnection[] = [
   connection('mcpc_claude_code', CLAUDE_CODE, READ_WRITE, DAY + 60),
   connection('mcpc_chatgpt', CHATGPT, ['capy:read'], 9 * DAY, 8 * DAY),
   connection('mcpc_cursor', CURSOR, READ_WRITE, 41 * DAY),
+  connection('mcpc_study_buddy', STUDY_BUDDY, ['capy:read'], 3 * DAY),
   connection('mcpc_chatgpt_old', CHATGPT, ['capy:read'], 20 * DAY, 19 * DAY),
 ];
 
@@ -446,8 +461,8 @@ const calls = (): MCPWorkspaceCall[] =>
           seed.item?.[0] === 'assignment' ? assignmentKind(seed.item[1]) : null,
         at: ago(seed.minutes),
         callId: `mcall_${i.toString(16).padStart(24, '0')}`,
+        ...CLIENTS[APPS[seed.app]],
         clientId: APPS[seed.app],
-        clientName: null,
         connectionId:
           seed.connection ??
           (seed.by === YOU
@@ -537,11 +552,11 @@ export const mcpHandlers = [
         Date.now() - Date.parse(call.at) <= 30 * DAY * MINUTE
     );
     const members = new Map(rows.map((call) => [call.userId, call.userName]));
-    const apps = new Map(rows.map((call) => [call.clientId, call.clientName]));
+    const apps = new Set(rows.map((call) => call.clientId));
     return HttpResponse.json({
       apps: [...apps]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([clientId, clientName]) => ({ clientId, clientName })),
+        .sort((a, b) => a.localeCompare(b))
+        .map((clientId) => ({ clientId, ...CLIENTS[clientId] })),
       members: [...members]
         .sort(([, a], [, b]) => a.localeCompare(b))
         .map(([userId, userName]) => ({ userId, userName })),

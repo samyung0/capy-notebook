@@ -121,7 +121,9 @@ Clerk is the authorization server (D3). Capy writes no authorize, token,
 consent or refresh code.
 
 1. A client calls `/mcp` with no token. The SDK's `RequireBearerToken` answers
-   401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+   401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource", scope="capy:read capy:write"`;
+   our wrapper appends `scope` (the spec's SHOULD, flagged by Clerk's check),
+   since the SDK's own `Scopes` option would also make every token hold both.
 2. The metadata names the resource (`MCP_RESOURCE_URL`), Clerk's issuer
    (`MCP_CLERK_ISSUER`) as the only authorization server, the scopes
    `capy:read` and `capy:write`, and `header` as the bearer method. It is
@@ -198,13 +200,40 @@ https URL, else `dcr`), the scopes of its latest call, `created_at`,
   lapsed, else 409 `connection_not_reconnectable`; it starts with the old
   scopes and takes the token's on its next call. Another account's id
   answers 404 on both.
+- **Client metadata** (`mcpserver/clients.go`): the call that makes a
+  connection row reads the client once in the background (5 s, no retry) and
+  saves its name, logo URL and `client_app`. A CIMD client is read from its
+  own URL through the public-only dialer (`integrations.PublicDialContext`:
+  https, public addresses re-checked at dial, no redirects, 64 KiB), ignoring
+  a document whose `client_id` differs; a DCR client from the first page of
+  Clerk's newest dynamically registered OAuth applications (Clerk has no
+  lookup by client id; a DCR client registered long before its first call,
+  past that page, stays unnamed). `client_app` names an official app
+  (claude, claude_code, chatgpt, codex, vscode, cursor, zed; migration 0209)
+  from its CIMD URL on the vendor's own host (exact, or a listed path
+  pattern), or from DCR redirect URIs that are all https and each match one
+  of that app's listed callbacks (Claude's on claude.ai or claude.com,
+  ChatGPT's, Cursor's). A loopback or custom-scheme redirect, which any local
+  program can receive, means no app, as does the self-declared name; VS
+  Code's vscode.dev/redirect relays codes onward, so VS Code is named by CIMD
+  alone. Claude (web) and ChatGPT are proven by their https callbacks; the
+  desktop and CLI apps' CIMD documents (Claude Code, Codex, VS Code, Zed)
+  list loopback redirects, so a program on the user's machine could present
+  their ids, and for them the name is the id's owner, as on Clerk's consent
+  screen. The metadata belongs to the client, so the save fills every row of
+  that user and client, and Reconnect copies it.
 - **Settings → Connected apps** (`ConnectedAppsTab`, mock A): one row per
-  app, its newest connection (an older one cannot be reconnected), with the
-  app's logo or initial, its name, a Live, Revoked or Lapsed chip, its host,
-  Read or Read and write from the scopes, and when it was last used; Revoke
-  while live and Reconnect otherwise, neither confirmed, since Reconnect
-  undoes a Revoke. Until client metadata is read the name is a CIMD URL's
-  host or the DCR id (`features/mcp/labels.ts`).
+  app, its newest connection (an older one cannot be reconnected), with its
+  tile, its name, a Live, Revoked or Lapsed chip, its host, Read or Read and
+  write from the scopes, and when it was last used. The row's ⋮ (the shared
+  menu's own trigger) holds Recent activity and Revoke while live, Reconnect
+  otherwise, neither confirmed, since Reconnect undoes a Revoke (Epo
+  2026-12-03). A recognised app goes by its product name with its official
+  mark (`AppLogo`, files in `public/apps`, credited on Credits); any other by
+  its metadata name, else a CIMD URL's host or the DCR id, with its initial
+  (`features/mcp/labels.ts`). The stored logo URL is never loaded: it is a
+  third-party image a client chose. Recent activity and the workspace's Agent
+  activity use the same tile and name.
 - Account purge deletes the rows.
 
 ## Catalog

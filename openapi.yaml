@@ -4808,16 +4808,29 @@ components:
     MCPCallApp:
       additionalProperties: false
       properties:
+        clientApp:
+          description: The official app the client is, from the newest of its connections that names one, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+          enum:
+            - claude
+            - claude_code
+            - chatgpt
+            - codex
+            - vscode
+            - cursor
+            - zed
+          nullable: true
+          type: string
         clientId:
           description: The OAuth client id, as the list's clientId filter takes it
           type: string
         clientName:
-          description: The client's own name from the newest of its connections; null until read
+          description: The client's own name from the newest of its connections that has one; null until read
           nullable: true
           type: string
       required:
         - clientId
         - clientName
+        - clientApp
       type: object
     MCPCallFilters:
       additionalProperties: false
@@ -4862,6 +4875,18 @@ components:
           format: uri
           readOnly: true
           type: string
+        clientApp:
+          description: The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+          enum:
+            - claude
+            - claude_code
+            - chatgpt
+            - codex
+            - vscode
+            - cursor
+            - zed
+          nullable: true
+          type: string
         clientId:
           description: "The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
           type: string
@@ -4905,6 +4930,7 @@ components:
         - clientId
         - clientName
         - clientLogoUrl
+        - clientApp
         - registration
         - scopes
         - state
@@ -4927,6 +4953,18 @@ components:
           type: string
         callId:
           description: "The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link"
+          type: string
+        clientApp:
+          description: The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+          enum:
+            - claude
+            - claude_code
+            - chatgpt
+            - codex
+            - vscode
+            - cursor
+            - zed
+          nullable: true
           type: string
         clientId:
           description: "The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
@@ -5018,6 +5056,7 @@ components:
         - connectionId
         - clientId
         - clientName
+        - clientApp
         - callId
         - tool
         - operation

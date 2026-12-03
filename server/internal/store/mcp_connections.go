@@ -34,6 +34,7 @@ type MCPConnection struct {
 	ClientID      string     `json:"clientId" doc:"The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"`
 	ClientName    *string    `json:"clientName" doc:"The client's own name from its metadata; null until read"`
 	ClientLogoURL *string    `json:"clientLogoUrl" doc:"The client's own logo from its metadata; null until read"`
+	ClientApp     *string    `json:"clientApp" enum:"claude,claude_code,chatgpt,codex,vscode,cursor,zed" doc:"The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read"`
 	Registration  string     `json:"registration" enum:"cimd,dcr"`
 	Scopes        []string   `json:"scopes" nullable:"false"`
 	State         string     `json:"state" enum:"live,revoked,lapsed"`
@@ -42,7 +43,7 @@ type MCPConnection struct {
 	RevokedAt     *time.Time `json:"revokedAt"`
 }
 
-var mcpConnectionCols = `id, client_id, client_name, client_logo_url, registration, scopes,
+var mcpConnectionCols = `id, client_id, client_name, client_logo_url, client_app, registration, scopes,
 	CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
 		WHEN last_used_at < now() - make_interval(days => ` + strconv.Itoa(MCPConnectionLapseDays) + `) THEN 'lapsed'
 		ELSE 'live' END,
@@ -50,7 +51,7 @@ var mcpConnectionCols = `id, client_id, client_name, client_logo_url, registrati
 
 func scanMCPConnection(row pgx.Row) (MCPConnection, error) {
 	var c MCPConnection
-	err := row.Scan(&c.ID, &c.ClientID, &c.ClientName, &c.ClientLogoURL, &c.Registration, &c.Scopes,
+	err := row.Scan(&c.ID, &c.ClientID, &c.ClientName, &c.ClientLogoURL, &c.ClientApp, &c.Registration, &c.Scopes,
 		&c.State, &c.CreatedAt, &c.LastUsedAt, &c.RevokedAt)
 	return c, err
 }
@@ -89,11 +90,11 @@ const mcpTouchInterval = "1 minute"
 // scopes to the token's when they differ, so a re-consented grant shows as
 // granted and a reconnected row takes its scopes from its next call. With no
 // row yet, the first authorized call makes one (the plan's fallback while
-// Clerk's consent Allow cannot run Capy code). It returns the connection id.
-func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string, scopes []string) (string, error) {
-	var id string
+// Clerk's consent Allow cannot run Capy code). It returns the connection id,
+// and created when this call made the row.
+func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string, scopes []string) (id string, created bool, err error) {
 	var revoked, lapsed bool
-	err := s.pool.QueryRow(ctx, `WITH newest AS (
+	err = s.pool.QueryRow(ctx, `WITH newest AS (
 			SELECT id, revoked_at, last_used_at, scopes FROM mcp_connections WHERE user_id=$1 AND client_id=$2
 			ORDER BY created_at DESC, id DESC LIMIT 1
 		), touched AS (
@@ -106,11 +107,11 @@ func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string,
 		userID, clientID, MCPConnectionLapseDays, scopes).Scan(&id, &revoked, &lapsed)
 	switch {
 	case err == nil && revoked:
-		return "", ErrMCPConnectionRevoked
+		return "", false, ErrMCPConnectionRevoked
 	case err == nil && lapsed:
-		return "", ErrMCPConnectionLapsed
+		return "", false, ErrMCPConnectionLapsed
 	case !isNoRows(err):
-		return id, err
+		return id, false, err
 	}
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockMCPClient(ctx, tx, userID, clientID); err != nil {
@@ -122,6 +123,7 @@ func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string,
 		switch {
 		case isNoRows(err):
 			id, err = createMCPConnection(ctx, tx, userID, clientID, scopes)
+			created = err == nil
 			return err
 		case err != nil:
 			return err
@@ -133,7 +135,18 @@ func (s *Store) AdmitMCPConnection(ctx context.Context, userID, clientID string,
 		// A concurrent first call made it between the two reads.
 		return nil
 	})
-	return id, err
+	return id, created && err == nil, err
+}
+
+// SetMCPConnectionClient saves what a client says about itself and the
+// official app it is on every one of the user's rows for it, read once after
+// its first call made a row (mcpserver/clients.go): the metadata is the
+// client's, and a reconnect made during the read copied none. nil leaves a
+// value unknown.
+func (s *Store) SetMCPConnectionClient(ctx context.Context, userID, clientID string, name, logoURL, app *string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE mcp_connections SET client_name=$3, client_logo_url=$4, client_app=$5
+		WHERE user_id=$1 AND client_id=$2`, userID, clientID, name, logoURL, app)
+	return err
 }
 
 // MCPConnectionUser returns the user of a connection that is neither revoked
@@ -252,8 +265,8 @@ func (s *Store) ReconnectMCPConnection(ctx context.Context, userID, id string) (
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE mcp_connections SET client_name=$2, client_logo_url=$3 WHERE id=$1`,
-			newID, old.ClientName, old.ClientLogoURL); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE mcp_connections SET client_name=$2, client_logo_url=$3, client_app=$4
+			WHERE id=$1`, newID, old.ClientName, old.ClientLogoURL, old.ClientApp); err != nil {
 			return err
 		}
 		out, err = scanMCPConnection(tx.QueryRow(ctx, `SELECT `+mcpConnectionCols+`

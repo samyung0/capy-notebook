@@ -6774,6 +6774,7 @@ export const UpdateMaterialSharingResponse = zod.object({
  */
 export const ListMCPConnectionsResponseItem = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
@@ -6815,6 +6816,7 @@ export const ListMCPConnectionCallsResponse = zod.object({
   "assignmentKind": zod.union([zod.literal('marked'),zod.literal('unmarked'),zod.literal(null)]).nullable().describe('An assignment\'s kind when itemName is given (marked: a graded quiz); null for other items'),
   "at": zod.iso.datetime({"offset":true}),
   "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
   "connectionId": zod.string(),
@@ -6850,6 +6852,7 @@ export const ReconnectMCPConnectionParams = zod.object({
 
 export const ReconnectMCPConnectionResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
@@ -6876,6 +6879,7 @@ export const RevokeMCPConnectionParams = zod.object({
 
 export const RevokeMCPConnectionResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
@@ -11062,6 +11066,7 @@ export const ListWorkspaceMCPCallsResponse = zod.object({
   "assignmentKind": zod.union([zod.literal('marked'),zod.literal('unmarked'),zod.literal(null)]).nullable().describe('An assignment\'s kind when itemName is given (marked: a graded quiz); null for other items'),
   "at": zod.iso.datetime({"offset":true}),
   "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
   "connectionId": zod.string(),
@@ -11094,8 +11099,9 @@ export const ListWorkspaceMCPCallFiltersParams = zod.object({
 export const ListWorkspaceMCPCallFiltersResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "apps": zod.array(zod.object({
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, from the newest of its connections that names one, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id, as the list\'s clientId filter takes it'),
-  "clientName": zod.string().nullable().describe('The client\'s own name from the newest of its connections; null until read')
+  "clientName": zod.string().nullable().describe('The client\'s own name from the newest of its connections that has one; null until read')
 })).describe('By client id'),
   "members": zod.array(zod.object({
   "userId": zod.string(),

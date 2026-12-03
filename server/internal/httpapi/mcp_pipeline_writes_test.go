@@ -255,7 +255,7 @@ func TestMCPPipelineWritesMatrix(t *testing.T) {
 			f.addUser(t, user)
 			f.member(t, user, "editor")
 		}
-		id, err := f.st.AdmitMCPConnection(ctx, user, mcpTestClient, []string{"capy:read", "capy:write"})
+		id, _, err := f.st.AdmitMCPConnection(ctx, user, mcpTestClient, []string{"capy:read", "capy:write"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,7 +397,7 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	if !trashed("ea_mcp_waited") || trashed("ea_mcp_cell") {
 		t.Fatal("the save left the waiting image untrashed, or trashed the new one")
 	}
-	connection, err := f.st.AdmitMCPConnection(ctx, f.editor, mcpTestClient, []string{"capy:read", "capy:write"})
+	connection, _, err := f.st.AdmitMCPConnection(ctx, f.editor, mcpTestClient, []string{"capy:read", "capy:write"})
 	if err != nil {
 		t.Fatal(err)
 	}

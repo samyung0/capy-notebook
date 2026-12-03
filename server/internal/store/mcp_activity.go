@@ -139,6 +139,7 @@ type MCPWorkspaceCall struct {
 	ConnectionID string    `json:"connectionId"`
 	ClientID     string    `json:"clientId" doc:"The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"`
 	ClientName   *string   `json:"clientName" doc:"The client's own name from its metadata; null until read"`
+	ClientApp    *string   `json:"clientApp" enum:"claude,claude_code,chatgpt,codex,vscode,cursor,zed" doc:"The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read"`
 	CallID       string    `json:"callId" doc:"The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link"`
 	Tool         string    `json:"tool" doc:"The MCP tool, such as fetch or save_topic"`
 	Operation    *string   `json:"operation" doc:"A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"`
@@ -260,7 +261,7 @@ func (s *Store) ListMCPCalls(ctx context.Context, reader string, filter MCPCallF
 	}
 	rows, err := s.pool.Query(ctx, `WITH scope AS (`+accountScopeSQL("$1")+`)
 		SELECT a.id, a.kind, a.created_at, a.user_id, COALESCE(u.name, ''), a.connection_id, c.client_id,
-			c.client_name, a.call_id, a.tool, a.operation, a.outcome, a.workspace_id, ws.name,
+			c.client_name, c.client_app, a.call_id, a.tool, a.operation, a.outcome, a.workspace_id, ws.name,
 			a.item_kind, a.item_id, `+mcpItemNameSQL("$1")+`, mat.kind, asg.kind, a.pages
 		FROM mcp_activity a JOIN users u ON u.id = a.user_id JOIN mcp_connections c ON c.id = a.connection_id
 			LEFT JOIN scope ws ON ws.id = a.workspace_id
@@ -283,7 +284,7 @@ func (s *Store) ListMCPCalls(ctx context.Context, reader string, filter MCPCallF
 		}
 		var call MCPWorkspaceCall
 		if err := rows.Scan(&lastID, &call.Kind, &call.At, &call.UserID, &call.UserName, &call.ConnectionID,
-			&call.ClientID, &call.ClientName, &call.CallID, &call.Tool, &call.Operation, &call.Outcome,
+			&call.ClientID, &call.ClientName, &call.ClientApp, &call.CallID, &call.Tool, &call.Operation, &call.Outcome,
 			&call.WorkspaceID, &call.WorkspaceName, &call.ItemKind, &call.ItemID, &call.ItemName,
 			&call.MaterialKind, &call.AssignmentKind, &call.Pages); err != nil {
 			return MCPWorkspaceCallPage{}, err
@@ -308,7 +309,8 @@ type MCPCallMember struct {
 
 type MCPCallApp struct {
 	ClientID   string  `json:"clientId" doc:"The OAuth client id, as the list's clientId filter takes it"`
-	ClientName *string `json:"clientName" doc:"The client's own name from the newest of its connections; null until read"`
+	ClientName *string `json:"clientName" doc:"The client's own name from the newest of its connections that has one; null until read"`
+	ClientApp  *string `json:"clientApp" enum:"claude,claude_code,chatgpt,codex,vscode,cursor,zed" doc:"The official app the client is, from the newest of its connections that names one, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read"`
 }
 
 // ListMCPCallFilters reads a workspace's MCPCallFilters; the caller has
@@ -333,7 +335,9 @@ func (s *Store) ListMCPCallFilters(ctx context.Context, workspaceID string) (MCP
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = s.pool.Query(ctx, `SELECT c.client_id, (array_agg(c.client_name ORDER BY c.created_at DESC))[1]
+	rows, err = s.pool.Query(ctx, `SELECT c.client_id,
+			(array_agg(c.client_name ORDER BY c.created_at DESC) FILTER (WHERE c.client_name IS NOT NULL))[1],
+			(array_agg(c.client_app ORDER BY c.created_at DESC) FILTER (WHERE c.client_app IS NOT NULL))[1]
 		FROM mcp_activity a JOIN mcp_connections c ON c.id=a.connection_id
 		WHERE a.workspace_id=$1 AND a.created_at >= now() - make_interval(days => $2)
 		GROUP BY c.client_id ORDER BY 1`, workspaceID, MCPLogDays)
@@ -343,7 +347,7 @@ func (s *Store) ListMCPCallFilters(ctx context.Context, workspaceID string) (MCP
 	defer rows.Close()
 	for rows.Next() {
 		var app MCPCallApp
-		if err := rows.Scan(&app.ClientID, &app.ClientName); err != nil {
+		if err := rows.Scan(&app.ClientID, &app.ClientName, &app.ClientApp); err != nil {
 			return out, err
 		}
 		out.Apps = append(out.Apps, app)

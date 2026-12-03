@@ -126,6 +126,10 @@ func newMCPGatewayConfig(t *testing.T, edit func(*mcpGateway, *Config)) *mcpGate
 		},
 		// Activity rows land before a call answers, for the tests that read them.
 		mcpBackground: func(_ context.Context, f func()) { f() },
+		// The test client publishes no metadata, and no test reads it off the network.
+		mcpReadClient: func(context.Context, string) (mcpserver.ClientMetadata, error) {
+			return mcpserver.ClientMetadata{}, nil
+		},
 	}
 	if edit != nil {
 		edit(g, &cfg)

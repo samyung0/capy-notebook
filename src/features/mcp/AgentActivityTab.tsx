@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/Select';
 import { m } from '@/i18n';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
+import { AppLogo } from './AppLogo';
 import { CallText, VIEWPORT } from './CallText';
 import { appLabel, callTime } from './labels';
 
@@ -64,7 +65,7 @@ function Filter({
   value: string;
 }) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:w-56 sm:flex-none">
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-56">
       <InputTitle>{label}</InputTitle>
       <Select onValueChange={onChange} value={value}>
         <SelectTrigger aria-label={label}>
@@ -161,10 +162,9 @@ export function AgentActivityTab({ workspaceId }: { workspaceId: string }) {
                         <CallText call={call} />
                       </p>
                       <div className="t-meta flex items-center gap-1.5 text-fg-muted">
-                        <Avatar
-                          aria-hidden
+                        <AppLogo
+                          app={call}
                           className="size-4 rounded-sm bg-overlay-hover font-extrabold text-[10px] text-fg"
-                          name={appName.slice(0, 1)}
                         />
                         <span className="min-w-0">
                           {appName}
