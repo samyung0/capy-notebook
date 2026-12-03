@@ -120,6 +120,7 @@ export const BankQuestionCard = memo(function BankQuestionCard({
       preview={<QuestionPreview question={item.question} />}
       selected={selected}
       title={questionSummary(item.question)}
+      twoLineTitle
       view="grid"
       workspace={item.tags.join(', ') || undefined}
     />

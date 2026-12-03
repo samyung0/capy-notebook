@@ -136,6 +136,7 @@ export function ItemCard({
   icon,
   title,
   titleNote,
+  twoLineTitle = false,
   place,
   preview,
   workspace,
@@ -158,6 +159,10 @@ export function ItemCard({
   /** List view only: a muted note after the title (who a bank is shared
    * with, or what the caller may do with it). */
   titleNote?: string;
+  /** Grid view only: the title wraps to two lines at every width and keeps
+   * their height, so a row of cards still lines up (bank and bank question
+   * cards, Epo 2026-12-03). */
+  twoLineTitle?: boolean;
   /** The list's second column in place of the workspace (a bank's owner). */
   place?: ReactNode;
   /** Grid view only: drawn in the thumbnail's place (a bank question). */
@@ -273,7 +278,8 @@ export function ItemCard({
   // Borderless card: the thumbnail with its ⋮ over the top right corner,
   // then the title and the hint. From `sm`
   // one-line titles keep every card in a row the same height; narrower
-  // cards wrap the title to two lines and drop the workspace.
+  // cards wrap the title to two lines and drop the workspace. A
+  // `twoLineTitle` card wraps at every width into a two-line box.
   return (
     <Card
       className={cn(
@@ -299,17 +305,28 @@ export function ItemCard({
       </div>
       {/* The file's and workspace's icons are the same size and gap, so the
           title and the workspace name start at one edge. */}
-      <div className="box-content flex min-w-0 items-start gap-1.5 px-1.5 pt-2.5 sm:h-5 sm:items-center">
+      <div
+        className={cn(
+          'box-content flex min-w-0 items-start gap-1.5 px-1.5 pt-2.5',
+          !twoLineTitle && 'sm:h-5 sm:items-center'
+        )}
+      >
         {typeof icon === 'string' ? (
           <FileIcon
-            className="size-4.5 shrink-0 -translate-y-0.5 sm:-translate-y-px"
+            className={cn(
+              'size-4.5 shrink-0 -translate-y-0.5',
+              !twoLineTitle && 'sm:-translate-y-px'
+            )}
             name={icon}
           />
         ) : (
           icon
         )}
         <Title
-          className="line-clamp-2 min-w-0 flex-1 break-words font-semibold @min-[200px]:text-[14.5px] text-[13.5px] leading-tight after:rounded-button sm:line-clamp-none sm:truncate"
+          className={cn(
+            'line-clamp-2 min-w-0 flex-1 break-words font-semibold @min-[200px]:text-[14.5px] text-[13.5px] leading-tight after:rounded-button',
+            twoLineTitle ? 'min-h-[2lh]' : 'sm:line-clamp-none sm:truncate'
+          )}
           link={titleLink}
           onOpen={titleOpen}
         >
