@@ -86,12 +86,7 @@ function AccountForm({ user }: { user?: ClerkUser }) {
       photo.clear();
     } catch (error) {
       // Clerk's own messages are user-facing; our API's never are.
-      setFormError(
-        errorCopy(
-          error,
-          clerkMessage(error as { message: string; longMessage?: string })
-        )
-      );
+      setFormError(errorCopy(error, clerkMessage(error)));
     }
   });
 

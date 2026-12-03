@@ -1,12 +1,22 @@
 import { m } from '@/i18n';
 
-/** Message shown under a field for a Clerk custom-flow result. Structural so
- * the file does not depend on @clerk/shared, which is not a direct dependency. */
-export function clerkMessage(
-  error: { message: string; longMessage?: string } | null | undefined
-): string {
-  if (!error) return m.auth_error_generic();
-  return error.longMessage || error.message || m.auth_error_generic();
+type ClerkErrorShape = {
+  code?: unknown;
+  errors?: Array<{ longMessage?: string }>;
+  longMessage?: string;
+};
+
+/** Message shown for a failed Clerk call. Only a Clerk API response (it has
+ * `errors`) carries copy written for users; runtime errors such as a dropped
+ * connection hold developer text with URLs. Structural so the file does not
+ * depend on @clerk/shared, and because clerk-js loads its own error classes. */
+export function clerkMessage(error: unknown): string {
+  if (!error || typeof error !== 'object') return m.auth_error_generic();
+  const { code, errors, longMessage } = error as ClerkErrorShape;
+  if (code === 'network_error') return m.error_network_body();
+  if (code === 'clerk_offline') return m.error_offline_body();
+  if (!Array.isArray(errors)) return m.auth_error_generic();
+  return errors[0]?.longMessage || longMessage || m.auth_error_generic();
 }
 
 /** Sign-in page URL that returns to `returnTo` (a same-origin path) after auth. */

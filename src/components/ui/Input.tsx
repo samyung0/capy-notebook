@@ -218,7 +218,10 @@ export function InputError({
   }
   return (
     <div
-      className={cn('motion-error-in t-body text-solid-error', className)}
+      className={cn(
+        'motion-error-in t-body wrap-break-word text-solid-error',
+        className
+      )}
       data-slot="field-error"
       role="alert"
       {...props}
