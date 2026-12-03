@@ -1,0 +1,292 @@
+import {
+  memo,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import type { ItemBankQuestion } from '@/api/types';
+import {
+  ItemCard,
+  ItemGrid,
+  ItemPick,
+  PickOverlay,
+} from '@/components/app/ItemCard';
+import type { ListView } from '@/components/app/ListToolbar';
+import {
+  ariaSort,
+  type ColumnSort,
+  SortHeader,
+  sortDirection,
+} from '@/components/app/SortHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
+import { answerKind, kindIcons } from '@/features/questions/editorFields';
+import { QuestionView } from '@/features/questions/QuestionView';
+import { questionMarks } from '@/features/questions/types';
+import { questionSummary } from '@/features/quizzes/QuizSplit';
+import { dayMonth } from '@/features/study/assignments/assignmentText';
+import { m } from '@/i18n';
+import { cn } from '@/lib/cn';
+import { useNear } from '@/lib/useNear';
+import { markCount } from './bankText';
+
+/** The answer type's icon (its first part's), at a file glyph's size. */
+function TypeIcon({ question }: { question: ItemBankQuestion['question'] }) {
+  const first = question.parts[0];
+  return (
+    <Icon
+      className="size-4.5 shrink-0 -translate-y-px text-fg-muted"
+      name={first ? kindIcons[answerKind(first.answer)] : 'quiz'}
+    />
+  );
+}
+
+/**
+ * A grid card's picture (Epo 2026-12-03, board Main): the question drawn
+ * whole, keys shown, on a 400px page scaled to the card as a note's preview
+ * is, and cut where the panel ends. It draws once the card comes near the
+ * screen, so a page of fifty draws only what is seen.
+ */
+const QuestionPreview = memo(function QuestionPreview({
+  question,
+}: {
+  question: ItemBankQuestion['question'];
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const near = useNear(ref, '400px');
+  const [seen, setSeen] = useState(false);
+  if (near && !seen) setSeen(true);
+  return (
+    <div
+      aria-hidden
+      className="@container relative aspect-[16/11] shrink-0 overflow-hidden rounded-[calc(var(--radius-tile)-1px)] bg-(--surface-canvas)"
+      ref={ref}
+    >
+      {seen && (
+        <div className="pointer-events-none absolute top-0 left-0 h-[275px] w-[400px] origin-top-left [transform:scale(tan(atan2(100cqw,400px)))]">
+          <div className="absolute inset-x-[22px] top-[22px] -bottom-2.5 overflow-hidden rounded-t-lg bg-(--surface-card-bg) px-5 py-4.5 shadow-[0_1px_2px_#00000014,0_2px_8px_#0000000f] dark:shadow-[0_1px_2px_#0008,0_2px_10px_#0006]">
+            <QuestionView headerMarks={false} question={question} review />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
+
+/** A bank question in the grid: its picture, its answer type and first
+ * words, then its tags and marks (marks alone on phones). */
+export const BankQuestionCard = memo(function BankQuestionCard({
+  actions,
+  item,
+  onOpen,
+  selected,
+}: {
+  actions?: ReactNode;
+  item: ItemBankQuestion;
+  onOpen: (item: ItemBankQuestion) => void;
+  selected: boolean;
+}) {
+  return (
+    <ItemCard
+      actions={actions}
+      icon={<TypeIcon question={item.question} />}
+      meta={markCount(questionMarks(item.question))}
+      onOpen={() => onOpen(item)}
+      pickKey={item.id}
+      preview={<QuestionPreview question={item.question} />}
+      selected={selected}
+      title={questionSummary(item.question)}
+      view="grid"
+      workspace={item.tags.join(', ') || undefined}
+    />
+  );
+});
+
+/** The list's columns from md: question, marks, tags, added, actions. */
+const COLUMNS =
+  'md:grid-cols-[minmax(0,1fr)_80px_minmax(140px,220px)_96px_40px]';
+
+/** The list's header, in ItemList's style; Added sorts it. */
+export function BankQuestionHeader({
+  sorting,
+}: {
+  sorting: ColumnSort<'added'>;
+}) {
+  return (
+    <div
+      className={cn(
+        't-meta hidden border-divider border-b py-1.5 font-semibold text-fg-muted md:grid md:items-center md:gap-3',
+        COLUMNS
+      )}
+    >
+      <div>{m.editor_export_question()}</div>
+      <div>{m.question_ui_part_marks()}</div>
+      <div>{m.common_tags()}</div>
+      <div
+        aria-sort={ariaSort(sortDirection(sorting, 'added'))}
+        className="min-w-0"
+        role="columnheader"
+      >
+        <SortHeader label={m.common_added()} sorting={sorting} value="added" />
+      </div>
+      <div />
+    </div>
+  );
+}
+
+/**
+ * A bank question in the list (Epo 2026-12-03, board List): the question
+ * drawn whole up to 240px, a fade and Show all past that; then its marks,
+ * tags and when it was added. Phones put the facts under it. It picks and
+ * opens as a Files row does.
+ */
+export const BankQuestionRow = memo(function BankQuestionRow({
+  actions,
+  item,
+  onOpen,
+  selected,
+}: {
+  actions?: ReactNode;
+  item: ItemBankQuestion;
+  onOpen: (item: ItemBankQuestion) => void;
+  selected: boolean;
+}) {
+  const pick = useContext(ItemPick);
+  const marks = questionMarks(item.question);
+  const tags = item.tags.join(', ');
+  return (
+    <div
+      className={cn(
+        'relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-divider border-b py-3 text-sm hover:bg-surface-hover-bg md:gap-3',
+        COLUMNS,
+        selected &&
+          'bg-tint-accent-1/60 frosted:bg-solid-accent-1/25 frosted:hover:bg-solid-accent-1/25 hover:bg-tint-accent-1/60'
+      )}
+      data-item
+    >
+      {pick && (
+        <PickOverlay
+          label={m.files_select_item({ name: questionSummary(item.question) })}
+          onOpen={() => onOpen(item)}
+          pickKey={item.id}
+          selected={selected}
+        />
+      )}
+      <div className="flex min-w-0 flex-col gap-1.5 md:contents">
+        <CappedQuestion item={item} />
+        <p className="t-meta text-fg-muted md:hidden">
+          {[markCount(marks), tags, dayMonth(item.createdAt)]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+        <p className="max-md:hidden">{marks}</p>
+        <div className="flex flex-wrap gap-1 max-md:hidden">
+          {item.tags.map((tag) => (
+            <Badge className="font-medium" key={tag} size="sm" tone="page">
+              {tag}
+            </Badge>
+          ))}
+        </div>
+        <p className="text-fg-muted max-md:hidden">
+          {dayMonth(item.createdAt)}
+        </p>
+      </div>
+      <div className="relative z-10 -my-1 flex justify-self-end">{actions}</div>
+    </div>
+  );
+});
+
+/** The question up to 240px; past that a fade and Show all, which opens it
+ * whole (and Show less again). */
+function CappedQuestion({ item }: { item: ItemBankQuestion }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () =>
+      setOver(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="min-w-0">
+      <div
+        className={cn(
+          'min-w-0',
+          !open && 'max-h-60 overflow-hidden',
+          !open &&
+            over &&
+            '[mask-image:linear-gradient(to_bottom,#000_calc(100%-56px),transparent)]'
+        )}
+        ref={ref}
+      >
+        <QuestionView headerMarks={false} question={item.question} review />
+      </div>
+      {(over || open) && (
+        <Button
+          className="relative z-20 mt-1.5"
+          iconRight={open ? 'chevronUp' : 'chevronDown'}
+          onClick={() => setOpen(!open)}
+          size="sm"
+          variant="outline"
+        >
+          {open ? m.bank_show_less() : m.bank_show_all()}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** A bank's questions in its grid or list. */
+export function BankQuestionItems({
+  actionsFor,
+  header,
+  isSelected,
+  items,
+  onOpen,
+  view,
+}: {
+  actionsFor?: (item: ItemBankQuestion) => ReactNode;
+  /** The list's header row. */
+  header: ReactNode;
+  isSelected: (item: ItemBankQuestion) => boolean;
+  items: ItemBankQuestion[];
+  onOpen: (item: ItemBankQuestion) => void;
+  view: ListView;
+}) {
+  if (view === 'list')
+    return (
+      <div>
+        {header}
+        {items.map((item) => (
+          <BankQuestionRow
+            actions={actionsFor?.(item)}
+            item={item}
+            key={item.id}
+            onOpen={onOpen}
+            selected={isSelected(item)}
+          />
+        ))}
+      </div>
+    );
+  return (
+    <ItemGrid>
+      {items.map((item) => (
+        <BankQuestionCard
+          actions={actionsFor?.(item)}
+          item={item}
+          key={item.id}
+          onOpen={onOpen}
+          selected={isSelected(item)}
+        />
+      ))}
+    </ItemGrid>
+  );
+}

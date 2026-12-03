@@ -1093,9 +1093,9 @@ or floating add bar but Add question under the cards, Undo, Redo and the live
 state above them.
 
 `QuestionDialog` (board Dialog, Epo 2026-11-15) is the same `QuestionCard` in
-a dialog, used by the bank (`ItemBankList`, `/qb`): Edit question with its
-close, the card (Add part in its footer), the Topic row under it when the
-class has topics, then Save. A quiz's questions never open it: they edit in
+a dialog, used by item banks (`BankQuestions`) and `/qb`: Edit question with
+its close, the card (Add part in its footer), a bank question's Tags under it,
+then Save. A quiz's questions never open it: they edit in
 place on the quiz's page and in a note. There is no outline or "Edit all details" any
 more. Its title names the question ("Edit question 10").
 What keeps the question from being marked comes from `questionIssues`
@@ -1466,143 +1466,163 @@ server or publisher. Existing private workspace editor assets are separate.
 
 ## Item banks
 
-Item banks (Epo 2026-11-14, `todo-graded-quizzes.md`) are not the `/qb` bank
-above: they keep a teacher's or learner's own questions for reuse, in the
-shared question format as a quiz holds it (validated with the quiz policy,
-`questions.Policy{}`), each with up to 10 free-text tags (35 characters, no
-comma). There are two kinds, both rows of `item_bank_questions` (migration
-`0175_item_banks.sql`):
+Item banks are not the `/qb` bank above: they keep people's own questions for
+reuse, in the shared question format as a quiz holds it (validated with the
+quiz policy, `questions.Policy{}`), each with up to 10 free-text tags (35
+characters, no comma). Since Epo 2026-12-03 (`todo-question-banks.md`,
+Canvas's model, migration `0209_item_banks.sql`) **banks belong to people**:
+an `item_banks` row has an owner (`user_id`), a name (1–80 characters), a
+description (up to 500, shown with its line breaks), a privacy (`private` or
+`link`) and its questions (`item_bank_questions.bank_id`). There is no class
+bank and no topic on a bank question. Who may do what (owner, editor, viewer;
+workspace shares; link grants; owner lifecycle) is in
+[authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md);
+who pays for copies is in
+[backend-storage-quota.md](backend-storage-quota.md).
 
-- **My bank**, one per account (`user_id`), seen only by its owner. It is the
-  third tab of the sidebar's Study page (`/learning?tab=bank`), with New
-  question in the page header.
-- **A class's bank**, one per class workspace (`workspace_id`), seen and
-  edited by its owner and editor members (`assignmentStaff`); a viewer member,
-  link or public visitor, and a personal workspace get 404. It is the fourth
-  tab of the staff's Study (Overview, Topics, Practice, Question bank;
-  `/workspaces/<id>/study/bank`). A personal workspace has no staff, so it has none: its
-  people use My bank.
+- **My bank**: every account has one default bank (`is_default`, made by a
+  trigger on `users`, its name empty and shown as "My bank"). It cannot be
+  renamed or deleted (422) but shares like any other.
+- **Caps**: 50 banks an account owns, 20 workspace shares a bank, 2,000
+  questions a bank (`ItemBanksPerUser`, `ItemBankSharesPerBank`,
+  `BankQuestionsPerBank`).
+- **Routes** name a bank by its id (`/api/item-banks/{bankId}/…`).
+  `GET /api/item-banks` lists every bank the caller reaches with its count,
+  role, owner and `updatedAt`: My bank, their own A–Z, then the others A–Z; an
+  owner's rows also carry `shares` and, while `link`, `sharePath`.
+  `GET /api/workspaces/{id}/item-banks` lists the banks shared with a
+  workspace, each with `workspaceRole`, for its staff. `POST /api/item-banks`
+  makes one (`workspaceId` also shares it with that workspace to edit);
+  `PATCH` renames, describes or changes privacy; `PUT`/`DELETE
+  …/shares/{workspaceId}` share and unshare; `POST …/duplicate` copies a bank
+  the caller reads, questions and images, into a new bank of theirs named
+  "<name> copy"; `POST …/questions/copy` (`targetBankId`, `questionIds`,
+  `move`) copies picks into a bank the caller edits, and `move` deletes them
+  from the source, which the caller must edit too.
+- **A bank's questions** (`GET …/questions?q=&tags=&ascending=&cursor=`) page
+  newest first, or oldest with `ascending`, and return `total`, the filtered
+  count. Search matches `search_text`, the lowercased stem, group, part and
+  solution text plus answer options, accepted answers, ordering items and
+  matching prompts (`questions.SearchText`, text blocks without their bold,
+  italic and underline markers), with typos tolerated as global search does
+  (`search_typos`, migration 0172: per word 0 edits under five letters, 1 from
+  five, 2 from nine). A search lists questions holding the query as typed
+  first, then by fewest typos, then newest; a question with typos shows only
+  while fewer than three hits are closer (`listBankSearch`), and its pages
+  carry an offset rather than a keyset, the hits being re-ranked each page. On
+  a full bank of long questions a search holding the query takes ~10 ms and a
+  typo search ~0.3 s. Tags keeps questions holding any picked tag; `GET
+  …/tags` lists a bank's tags for the filter and the tag input's suggestions.
+  No folders, random draws or item statistics.
 
-Every route names the bank the same way, `me` or the workspace id
-(`/api/item-banks/{bank}/…`); `GET /api/item-banks?workspaceId=` lists every
-bank the caller reaches, with counts (Epo 2026-11-21): the class they are in
-first when they are its staff, then My bank, then every other class they own or
-edit, A–Z (`store.ItemBanks`). Users making banks of their own comes later.
-A bank's list (`GET …/questions?q=&tags=&cursor=`) pages newest first and
-returns `total`, the filtered count. Search matches `search_text`, the
-lowercased stem, group, part and solution text plus answer options, accepted
-answers, ordering items and matching prompts (`questions.SearchText`, text
-blocks without their bold, italic and underline markers), with
-typos tolerated as global search does (`search_typos`, migration 0172: per
-word 0 edits under five letters, 1 from five, 2 from nine). A search lists
-questions holding the query as typed first, then by fewest typos, then
-newest; a question with typos shows only while fewer than three hits are
-closer (`listBankSearch`), and its pages carry an offset rather than a
-keyset, the hits being re-ranked each page. On a full bank of long questions
-a search holding the query takes ~10 ms and a typo search ~0.3 s; Tags
-keeps questions holding any picked tag; `GET …/tags` lists a bank's tags for
-the filter and the tag input's suggestions. No folders, random draws or item
-statistics; at most 2,000 questions a bank (`bank_question_limit`).
+**Pages** (Epo 2026-12-03, mock round 2,
+https://claude.ai/artifact/N3S2cW94gVQ21xvLWqEAJS):
 
-**Topics** (Epo 2026-11-15, `todo-question-topics.md`). A class bank's
-question may carry topics of its own, the shared format's `topicIds`, of the
-workspace's topics; tags stay free text and never count toward mastery. As
-read (`bankQuestionRead`), an id the workspace no longer holds, or any id in
-My bank, is left out (the list too once empty), as a quiz question's is
-ignored. The list shows a coloured badge per topic, in the class's topic
-order, before the plain tags (column Topic and tags, `TopicAndTags`), and
-`topics=` (comma-separated ids) keeps questions carrying any of them. The bank page
-(class bank and My bank) and From question bank have one Filter button at every
-width, as Practice's (Epo 2026-11-15, `BankFilter` in `TopicAndTags.tsx`): a
-Topic group in a class bank whose class has topics, then a Tags group, still
-sent as `topics=` and `tags=`. The bank dialog
-shows the Topics field under its card (`TopicField`, "No topic" first).
-Add to bank sends the topics the quiz question counts toward (its own, else
-the quiz's) into its class's own bank; any other bank, My bank or another
-class's bank, gets each topic's name as a plain tag instead, commas turned to
-spaces and cut to 35 characters by whole characters (`bankCopy`, `topicTag`).
-The dialog's Topics field shows only when the class has topics. A copy out
-(`CreateQuizFromBank`, `CopyBankQuestionsToQuiz`) keeps the topics only in a
-quiz of the bank's own workspace; elsewhere it follows the new quiz's topic.
+- **Question banks** (`/question-banks`, `src/routes/ItemBanks.tsx`, the
+  sidebar's Tools): Files' list (`ItemList`/`ItemCard`, `BankTable` in
+  `BankRows.tsx`) with Name (and a muted note: whom an owner's bank is shared
+  with and its link, else Can edit or Can view), Owner (picture and name, You
+  for one's own), Questions and Updated, sorted from the header in the browser
+  (Updated newest first by default); Filter by Owner (Mine, Shared with me);
+  New bank. A row opens its bank; its ⋮ (`BankMenu`) has Edit details and
+  Share for the owner, Duplicate for everyone, and Delete for the owner but
+  never My bank (`ConfirmDialog` naming its question count).
+- **A bank** (`/question-banks/$bankId`, `src/routes/ItemBank.tsx`): back to
+  Question banks, its name, "N questions · Shared with …" for its owner or
+  "<owner>’s · You can view and copy / You can edit" for others, its
+  description, and Share (owner) or Duplicate (others). Below,
+  `BankQuestions.tsx` is Files' toolbar: Sort Newest or Oldest added (hidden
+  from md in the list, whose Added header sorts), Filter by tag, Search, New
+  question for editors, grid or list (`capy.bankQuestions.view`). The grid's
+  cards draw the question whole with its keys on a 400px page scaled to the
+  card, as a note's preview, once near the screen (`QuestionPreview` in
+  `BankQuestionItems.tsx`), titled by the answer type's icon and its first
+  words, then tags · marks (marks alone on phones). The list (no Type column)
+  draws the question whole up to 240px with a fade and Show all, then Marks,
+  Tags and Added; phones put the facts under it. Items pick as Files' do
+  (`useFileSelection`, `ItemPick`): the selection bar copies picks to a bank
+  (`BankTargetMenu`: the caller's banks, then those shared with them to edit,
+  then New bank), and for editors moves or deletes them. A question opens in
+  `QuestionDialog` for editors (Tags under the card, `BankTagsField`, saved in
+  one create or `PUT …/questions/{id}`) and read-only (`QuestionView`, keys
+  shown) for viewers.
+- **New bank and Edit details** (`BankFormDialog`, `SimpleDialog` with the
+  generated validators' limits): name and description; My bank's edits its
+  description alone.
+- **Share** (`BankShareDialog`): the app's `ShareDialog` with Private ("Only
+  you and the selected workspaces.") and Shared link, then Workspaces: the
+  workspaces the owner staffs and has not shared with, Can view or Can edit,
+  and each share with its role and a remove. A link opens through
+  `/open/{token}` (kind `bank`) onto the bank's page.
+- **A class's Study › Question bank** (`WorkspaceBankPage`, staff only): the
+  banks shared with the class in the same list, its last column "This class
+  can" (Edit or View); New bank there makes a bank of the caller's shared with
+  the class to edit.
 
-Questions come in only by hand: New question opens `QuestionDialog` staged
-(`onSave`, quiz policy) on a blank question, and a quiz question's ⋮ in the
-editor offers Add to bank with a submenu of the workspace's bank and My bank
-only (`AddToBankItem` keeps those two of the list), sending a copy (`withoutBlanks`), off while the keys load or
-the question has an issue. A row opens the same dialog to edit; its ⋮ edits
-or deletes it. On the bank page (class bank and My bank) the dialog, for an
-edit or a New question, has Tags under Topic (Epo 2026-11-15, as Canvas's
-item editor "Tags and Metadata"): the tag input (`BankTagsField`, `TagSelect`
-offering the bank's tags from `GET …/tags`, the generated tag validators),
-saved with the question in one create or `PUT /api/item-banks/{bank}/questions/{id}`.
-Other callers (/qb, Make a quiz's list) show no Tags.
+**Questions in** come by hand: New question opens `QuestionDialog` staged on a
+blank question; a quiz question's ⋮ in the editor offers **Add to bank**
+(`AddToBankItem`), a submenu of the banks the caller may add to, grouped My
+banks and Shared with me, and New bank, which makes one and adds to it. It
+sends a copy (`withoutBlanks`), off while the keys load or the question has an
+issue; the topics it counts toward (its own, else the quiz's) become tags of
+their names, commas turned to spaces, cut to 35 characters by whole
+characters, once whatever their case, at most ten (`bankCopy`, `topicTag`).
 
-Questions go out through New quiz's **From question bank** way (From the bank until Epo
-2026-11-20; `BankPicker.tsx`, for Study's Add practice and New graded quiz's first step,
-whose Settings sends the
-graded quiz's settings with the picks, Epo 2026-11-16): a choice of every bank
-the caller reaches (`GET /api/item-banks?workspaceId=`, so another class's
-questions can go into this class's quiz; My bank alone shows no choice; its
-options say the class's name and Personal, without "bank", Epo 2026-11-16),
-Search, Filter, Select all N (loads every page of the
-filter first) and a box per question with its text, types, marks and tags. A dialog
-wider than 48rem (Epo 2026-11-20: New quiz, New graded quiz and the editor's dialog are
-1040px wide) puts the banks in a column on the left (vertical `Tabs`, each row's question
-count at its right, Epo 2026-11-21; the column scrolls when they overflow) and the questions in
-three columns of cards (its rows padded 10px), a picked card's border in the accent; a narrower one, a tablet's or
-a phone's, puts a switch of two banks, or a select of more, above one column of rows
-(container queries, `@3xl`). Picks
-belong to the bank shown: switching banks starts them over; they keep the order
-picked across searches. The footer counts "N questions · M marks", or says why
-the picks exceed a quiz's bounds (`quizBounds`). The primary button calls
-`POST /api/item-banks/{bank}/quizzes` (`workspaceId`, `questionIds` in order,
-at most 150, `title`, `gradedQuiz` from a graded quiz's dialog, which makes it
+**Questions out** go through New quiz's **From question bank** way
+(`BankPicker.tsx`, for Study's Add practice and New graded quiz's first step,
+whose Settings sends the graded quiz's settings with the picks, Epo
+2026-11-16): every bank the caller reaches, grouped My banks and Shared with
+me with their counts (a column of vertical `Tabs` in a dialog wider than 48rem,
+a grouped select above the questions in a narrower one, container queries
+`@3xl`), Search, Filter by tag, Select all N (loads every page of the filter
+first) and the bank's questions as its page's grid cards, a click picking or
+unpicking one. Picks belong to the bank shown: switching banks starts them
+over; they keep the order picked across searches. The footer counts "N
+questions · M marks", or says why the picks exceed a quiz's bounds
+(`quizBounds`). The primary button calls `POST
+/api/item-banks/{bankId}/quizzes` (`workspaceId`, `questionIds` in order, at
+most 150, `title`, `gradedQuiz` from a graded quiz's dialog, which makes it
 hidden and waiting for the graded quiz, study-progress.md The owned quiz): the
-caller must edit the workspace and read the
-bank (else 404). `CreateQuizFromBank` copies each question with fresh question
-and part ids (one question may sit in a bank twice), checks `QuizBounds` (422),
-and makes the quiz as Create quiz does, in one transaction with its images:
-each image or drawn sample becomes a new `editor_assets` row of the quiz
-(`material_id`) sharing the stored object, charged to the caller after the
-storage gate (uploader pays). An image no longer there or not ready (its payer's
-account was purged, or they deleted it from their Files page, where a bank
-question's images are listed) is dropped as a re-save drops it (Epo
-2026-11-14), and only a part left with nothing in it, or an image over the
-caller's plan cap, fails the copy (422). So a bank edit never reaches a quiz.
+caller must edit the workspace and read the bank (else 404).
+`CreateQuizFromBank` copies each question with fresh question and part ids
+(one question may sit in a bank twice), checks `QuizBounds` (422), and makes
+the quiz as Create quiz does, in one transaction with its images: each image
+or drawn sample becomes a new `editor_assets` row of the quiz (`material_id`)
+sharing the stored object, charged to the caller after the storage gate
+(uploader pays). An image no longer there or not ready (its payer's account
+was purged, or they deleted it from their Files page, where a bank question's
+images are listed) is dropped as a re-save drops it (Epo 2026-11-14), and only
+a part left with nothing in it, or an image over the caller's plan cap, fails
+the copy (422). So a bank edit never reaches a quiz.
 
 The quiz editor's add bar (`QuestionPane`: beside the open card, at the bottom
-on narrow panes, spread across a phone, and the empty quiz's bar) has
-**From the bank** after Add question (Epo 2026-11-15, boards Main and Phone).
-It opens the same picker in a dialog (`BankQuestionsDialog` in
-`BankPicker.tsx`) with every bank the caller reaches, whose footer counts the
-picks against the quiz's bounds together with the questions it holds and whose
-"Add N questions" calls `POST /api/quizzes/{id}/bank-questions` (`bank`,
-`questionIds` in order, at most 150; operation `copyBankQuestionsToQuiz`). The
-caller must have account edit, edit the quiz (`assertMaterialOwner`, as
-`getQuizForEdit`), and read the bank (else 404); a trashed quiz or another kind
-is 404. `CopyBankQuestionsToQuiz` shares `CreateQuizFromBank`'s copy
-(`readBankCopies`: fresh ids, the topic kept only when the quiz sits in the
-bank's own class, `QuizBounds` 422; `copyBankAssetsTx`: the images become the
-quiz's own `editor_assets` under its upload locks, charged to the caller) but
-writes no content: it answers `{questions}` and the editor inserts them through
-its live rooms after the open card, else at the end (`insertQuestions`, one
-undo step), refusing with an error toast when they would pass the quiz's bounds
-as the quiz stands then, and opens the first. An image copy the editor never
-inserts is trashed by the quiz's next save that does not name it (the editor
-asset lifecycle). The graded quiz page's Questions tab has it too (it is
-`QuizEditor`).
-
-The page (`ItemBankList`) is the
-mock's table (Question, Type, Marks, Topic and tags, Added) from 740px of pane, one row
-with its facts under it below.
+on narrow panes, spread across a phone, and the empty quiz's bar) has **From
+the bank** after Add question (Epo 2026-11-15, boards Main and Phone). It opens
+the same picker in a dialog (`BankQuestionsDialog` in `BankPicker.tsx`) whose
+footer counts the picks against the quiz's bounds together with the questions
+it holds and whose "Add N questions" calls `POST
+/api/quizzes/{id}/bank-questions` (`bankId`, `questionIds` in order, at most
+150; operation `copyBankQuestionsToQuiz`). The caller must have account edit,
+edit the quiz (`assertMaterialOwner`, as `getQuizForEdit`), and read the bank
+(else 404); a trashed quiz or another kind is 404. `CopyBankQuestionsToQuiz`
+shares `CreateQuizFromBank`'s copy (`readBankCopies`: fresh ids, `QuizBounds`
+422; `copyBankAssetsTx`: the images become the quiz's own `editor_assets` under
+its upload locks, charged to the caller) but writes no content: it answers
+`{questions}` and the editor inserts them through its live rooms after the open
+card, else at the end (`insertQuestions`, one undo step), refusing with an
+error toast when they would pass the quiz's bounds as the quiz stands then, and
+opens the first. An image copy the editor never inserts is trashed by the
+quiz's next save that does not name it (the editor asset lifecycle). The graded
+quiz page's Questions tab has it too (it is `QuizEditor`).
 
 Images and drawn samples are editor assets. A write keeps the question's own
 (`editor_assets.bank_question_id`), copies any other asset the caller may read
 (the resolve rule) into a new row sharing the stored object and charged to the
 caller after the storage gate (uploader pays), drops the rest
 (`RewriteAssetIDs`), and deletes the question's images it no longer names.
-Deleting the question deletes its images; they resolve for the bank's readers
-only. The bank dialog has no image upload of its own yet (`uploadAsset` is not
+Deleting the question, or its bank, deletes its images; they resolve for the
+bank's viewers and up. In Files they show as a question bank's, with nothing to
+open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
 passed), so new images come from a quiz.
 
 ## Revisions and grading

@@ -2935,10 +2935,10 @@ export function useCreateBankQuiz(wsId: string, options?: MutationUiOptions) {
   return useMutation({
     meta: mutationMeta(options),
     mutationFn: ({
-      bank,
+      bankId,
       ...body
-    }: { bank: string } & Omit<BankQuizReq, 'workspaceId'>) =>
-      api.post<Material>(`/item-banks/${encodeURIComponent(bank)}/quizzes`, {
+    }: { bankId: string } & Omit<BankQuizReq, 'workspaceId'>) =>
+      api.post<Material>(`/item-banks/${encodeURIComponent(bankId)}/quizzes`, {
         ...body,
         workspaceId: wsId,
       }),

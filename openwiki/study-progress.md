@@ -394,9 +394,10 @@ page) and **History** (`study/history`, `HistoryPage.tsx`: the account
 History's table, `StudyHistory` with `workspaceId`, so without the Workspace
 filter and column). A class's staff get Overview and Topics (every member's
 marks, Members' tabs until then), Practice (`study/practice`) and the class's
-**Question bank** (`study/bank`, Epo 2026-11-14; see
-[question-bank.md](question-bank.md#item-banks)). The account's Study page
-(`/learning`) has Overview, History and My bank's Question bank (`tab=bank`).
+**Question bank** (`study/bank`, the banks shared with the class, Epo
+2026-12-03; see [question-bank.md](question-bank.md#item-banks)). The account's
+Study page (`/learning`) has Overview and History; banks have their own page,
+Question banks under Tools.
 `PAGE_SECTION` lights Study on the rail for any of them. A link or public visitor has no Members,
 as they may not read who the members are. Outside a class's staff Members shows
 no marks (`MembersRoster.tsx`, Epo 2026-11-11, mock C): the people and their

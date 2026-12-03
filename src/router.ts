@@ -36,6 +36,11 @@ import {
   workspaceQuery,
   workspacesQuery,
 } from '@/api/hooks';
+import {
+  itemBankQuery,
+  itemBankQuestionsQuery,
+  itemBanksQuery,
+} from '@/api/itemBanks';
 import { queryClient } from '@/api/queryClient';
 import {
   RouteErrorComponent,
@@ -606,6 +611,20 @@ const appRoutes = [
     getParentRoute: () => authShellRoute,
     path: '/support',
   }),
+  // Question banks of one's own and shared with one (Epo 2026-12-03).
+  page(
+    '/question-banks',
+    () => import('@/routes/ItemBanks'),
+    ({ context: { queryClient: qc } }) => qc.prefetchQuery(itemBanksQuery())
+  ),
+  page(
+    '/question-banks/$bankId',
+    () => import('@/routes/ItemBank'),
+    ({ context: { queryClient: qc }, params }) => {
+      qc.prefetchQuery(itemBankQuery(params.bankId));
+      qc.prefetchInfiniteQuery(itemBankQuestionsQuery(params.bankId));
+    }
+  ),
   page('/notifications', () => import('@/routes/Notifications')),
   page('/help-and-legal', () => import('@/routes/HelpAndLegal')),
   page('/help-and-legal/credits', () => import('@/routes/Credits')),

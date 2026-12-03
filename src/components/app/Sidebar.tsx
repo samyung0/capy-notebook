@@ -97,6 +97,8 @@ function tools(): NavItem[] {
     // Canvases of one's own, and every workspace's (Epo 2026-11-10).
     { icon: 'shape', label: m.workspace_section_canvas(), to: '/canvas' },
     { icon: 'filesNav', label: m.nav_files(), to: '/files' },
+    // Banks of one's own and shared with one (Epo 2026-12-03).
+    { icon: 'archive', label: m.nav_question_banks(), to: '/question-banks' },
     ...(features.tasks
       ? [{ icon: 'todo' as IconName, label: m.nav_tasks(), to: '/tasks' }]
       : []),

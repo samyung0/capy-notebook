@@ -109,7 +109,7 @@ import {
 } from './directUploads';
 import { editorAssetHandlers, embeds } from './editorAssets';
 import { extractionHandlers, seedExtractionFiles } from './extraction';
-import { itemBankHandlers } from './itemBanks';
+import { isMockBank, itemBankHandlers } from './itemBanks';
 import { mcpHandlers } from './mcp';
 import { membersHandlers } from './members';
 import { convertMockLegacyFile, mockConvertedEvent } from './officeFixtures';
@@ -1077,8 +1077,7 @@ export const handlers = [
   ...canvasHandlers((id) => db.workspaces.find((ws) => ws.id === id)),
   ...itemBankHandlers(
     () => db.workspaces,
-    (id) =>
-      db.topics.filter((topic) => topic.workspaceId === id).map((t) => t.id),
+    db.mockAuthor,
     ({ hidden, questions, title, workspaceId }) => {
       const mt = db.makeMaterial({
         ...ownerMaterialAccess,
@@ -2130,6 +2129,7 @@ export const handlers = [
       db.publicWorkspaces.some((row) => row.id === id)
     )
       return HttpResponse.json({ id, kind: 'workspace' });
+    if (isMockBank(id)) return HttpResponse.json({ id, kind: 'bank' });
     const material = db.materials.find(
       (row) => row.id === id && !row.workspaceId
     );

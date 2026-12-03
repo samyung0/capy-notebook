@@ -862,14 +862,22 @@ export type MCPCallFilters = Pick<
   'clientId' | 'userId'
 >;
 
-/* Item banks (todo-graded-quizzes.md): the caller's own (`me`) and a class
-   workspace's; a question carries its keys, since only its editors read it. */
+/* Item banks (todo-question-banks.md): banks of people's own, shared with
+   workspaces and by link; a question carries its keys, which every reader of
+   its bank sees. */
 export type {
   BankQuestionsCopyReq,
   BankQuizReq,
+  CopyItemBankQuestionsReq,
+  CreateItemBankReq,
   ItemBank,
+  ItemBankPrivacy,
   ItemBankQuestionReq,
+  ItemBankRole,
+  ItemBankShare,
+  ItemBankShareRole,
   ListItemBankQuestionsParams,
+  UpdateItemBankReq,
 } from './gen/model';
 export type ItemBankQuestion = Omit<
   import('./gen/model').ItemBankQuestion,

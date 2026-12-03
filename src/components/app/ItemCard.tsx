@@ -2,6 +2,7 @@ import { Link, type LinkProps, useNavigate } from '@tanstack/react-router';
 import {
   type ComponentProps,
   createContext,
+  type ReactElement,
   type ReactNode,
   useContext,
   useRef,
@@ -39,8 +40,9 @@ export const ItemPick = createContext<PickContext | null>(null);
 const LONG_PRESS_MS = 450;
 const PRESS_SLOP_PX = 10;
 
-/** The pick-and-open button laid over a selectable item. */
-function PickOverlay({
+/** The pick-and-open button laid over a selectable item (a bank question's
+ * row, which ItemCard does not draw, lays it too). */
+export function PickOverlay({
   pickKey,
   label,
   link,
@@ -133,6 +135,9 @@ export function ItemCard({
   view,
   icon,
   title,
+  titleNote,
+  place,
+  preview,
   workspace,
   workspaceIconId,
   workspaceLost = false,
@@ -146,15 +151,24 @@ export function ItemCard({
   thumbnail,
 }: {
   view: ListView;
-  icon: FileIconName;
+  /** A file kind's glyph, or another icon drawn at its size (a bank
+   * question's answer type). */
+  icon: FileIconName | ReactElement;
   title: string;
+  /** List view only: a muted note after the title (who a bank is shared
+   * with, or what the caller may do with it). */
+  titleNote?: string;
+  /** The list's second column in place of the workspace (a bank's owner). */
+  place?: ReactNode;
+  /** Grid view only: drawn in the thumbnail's place (a bank question). */
+  preview?: ReactNode;
   /** The list's column; the grid card's bottom line, before `meta`. */
   workspace?: string;
   workspaceIconId?: string;
   /** The viewer lost access to the workspace but still pays for the item. */
   workspaceLost?: boolean;
   /** Question or card count, file size. */
-  details?: string;
+  details?: ReactNode;
   /** Updated, added or expiry line: the grid card's bottom line; a node
    * where it is no date (a submitted file's Feedback given). */
   meta: ReactNode;
@@ -212,7 +226,11 @@ export function ItemCard({
         {overlay}
         <div className="flex min-w-0 flex-col gap-1 md:contents">
           <div className="flex min-w-0 items-center gap-3.5">
-            <FileIcon className="size-4 -translate-y-px" name={icon} />
+            {typeof icon === 'string' ? (
+              <FileIcon className="size-4 -translate-y-px" name={icon} />
+            ) : (
+              icon
+            )}
             <Title
               className="truncate focus-visible:after:ring-inset"
               link={titleLink}
@@ -220,10 +238,16 @@ export function ItemCard({
             >
               {title}
             </Title>
+            {titleNote && (
+              <span className="t-meta -ml-2 min-w-0 shrink-[3] truncate text-fg-muted">
+                · {titleNote}
+              </span>
+            )}
           </div>
           <div className="max-md:t-meta flex min-w-0 items-center gap-1.5 whitespace-nowrap max-md:pl-7.5 max-md:text-fg-muted md:contents">
             <div className="min-w-0 max-md:empty:hidden">
-              {workspaceLabel && (
+              {place}
+              {!place && workspaceLabel && (
                 <WorkspaceCell
                   className="max-md:gap-1.5 max-md:[&>img]:size-4 max-md:[&>span]:line-clamp-1"
                   iconId={workspaceIconId}
@@ -232,10 +256,10 @@ export function ItemCard({
                 />
               )}
             </div>
-            {workspaceLabel && details && dot}
+            {(place || workspaceLabel) && details && dot}
             <p className="shrink-0">{details}</p>
             <div className="contents max-md:@max-[340px]/row:hidden">
-              {(workspaceLabel || details) && meta && dot}
+              {(place || workspaceLabel || details) && meta && dot}
               <p className="shrink-0">{meta}</p>
             </div>
           </div>
@@ -265,7 +289,10 @@ export function ItemCard({
     >
       {overlay}
       <div className="relative">
-        <ThumbnailPanel icon={icon} {...thumbnail} />
+        {preview ??
+          (typeof icon === 'string' && (
+            <ThumbnailPanel icon={icon} {...thumbnail} />
+          ))}
         {actions ? (
           <CardActions className="top-2 right-2">{actions}</CardActions>
         ) : null}
@@ -273,10 +300,14 @@ export function ItemCard({
       {/* The file's and workspace's icons are the same size and gap, so the
           title and the workspace name start at one edge. */}
       <div className="box-content flex min-w-0 items-start gap-1.5 px-1.5 pt-2.5 sm:h-5 sm:items-center">
-        <FileIcon
-          className="size-4.5 shrink-0 -translate-y-0.5 sm:-translate-y-px"
-          name={icon}
-        />
+        {typeof icon === 'string' ? (
+          <FileIcon
+            className="size-4.5 shrink-0 -translate-y-0.5 sm:-translate-y-px"
+            name={icon}
+          />
+        ) : (
+          icon
+        )}
         <Title
           className="line-clamp-2 min-w-0 flex-1 break-words font-semibold @min-[200px]:text-[14.5px] text-[13.5px] leading-tight after:rounded-button sm:line-clamp-none sm:truncate"
           link={titleLink}

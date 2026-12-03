@@ -1,0 +1,84 @@
+import { expect, it } from 'vitest';
+import type { ItemBank } from '@/api/types';
+import { m } from '@/i18n';
+import { bankFieldsSchema } from './BankFormDialog';
+import { sortBanks } from './BankRows';
+import { bankNote, writableBanks } from './bankText';
+
+const bank = (id: string, role: ItemBank['role'], extra = {}): ItemBank => ({
+  count: 0,
+  description: '',
+  id,
+  isDefault: false,
+  name: id,
+  owner: { name: 'Ms Lee' },
+  privacy: 'private',
+  role,
+  shares: [],
+  updatedAt: '2026-12-01T10:00:00Z',
+  ...extra,
+});
+
+// Copy to bank, Move to bank and Add to bank offer the caller's banks, then
+// those shared with them to edit, never the bank the questions are in.
+it('groups the banks the caller may add to', () => {
+  const banks = [
+    bank('mine', 'owner'),
+    bank('here', 'owner'),
+    bank('edits', 'editor'),
+    bank('views', 'viewer'),
+  ];
+  expect(writableBanks(banks, 'here')).toEqual({
+    mine: [banks[0]],
+    shared: [banks[2]],
+  });
+});
+
+// The list names whom an owner's bank reaches, and what anyone else may do.
+it('notes who a bank reaches', () => {
+  expect(
+    bankNote(
+      bank('b', 'owner', {
+        privacy: 'link',
+        shares: [
+          { iconId: '', name: 'Biology 101', role: 'editor', workspaceId: 'w' },
+        ],
+      })
+    )
+  ).toBe(`${m.bank_shared_with({ names: 'Biology 101' })} · ${m.share_link()}`);
+  expect(bankNote(bank('b', 'editor'))).toBe(m.share_can_edit());
+});
+
+it('sorts by a column either way', () => {
+  const banks = [
+    bank('b', 'owner', { count: 3 }),
+    bank('a', 'owner', { count: 9 }),
+  ];
+  expect(
+    sortBanks(banks, { ascending: true, sort: 'name' }).map((row) => row.id)
+  ).toEqual(['a', 'b']);
+  expect(
+    sortBanks(banks, { ascending: false, sort: 'questions' }).map(
+      (row) => row.count
+    )
+  ).toEqual([9, 3]);
+});
+
+// New bank and Edit details hold the server's limits.
+it('holds a bank name and description to their limits', () => {
+  const named = bankFieldsSchema(true);
+  expect(named.safeParse({ description: '', name: 'Cells' }).success).toBe(
+    true
+  );
+  expect(named.safeParse({ description: '', name: '   ' }).success).toBe(false);
+  expect(
+    named.safeParse({ description: '', name: 'x'.repeat(81) }).success
+  ).toBe(false);
+  expect(
+    named.safeParse({ description: 'x'.repeat(501), name: 'Cells' }).success
+  ).toBe(false);
+  // My bank keeps its name; only its description is checked.
+  expect(
+    bankFieldsSchema(false).safeParse({ description: '', name: '' }).success
+  ).toBe(true);
+});
