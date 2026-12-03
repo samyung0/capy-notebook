@@ -349,6 +349,57 @@ fn a_server_insert_holds_questions_with_no_answers() {
     assert_eq!(ids(projected(&content, &keys)), ["q2"]);
 }
 
+/// Keys are held by part id, so an agent's question naming a part id another
+/// question holds is refused, and that question keeps its key (MCP testing
+/// on UAT, 2026-12-03: a replace wiped another question's accepted answers).
+#[test]
+fn a_part_id_another_question_holds_is_refused() {
+    let question = |id: &str, part: &str, answer: Value| {
+        json!({
+            "id": id, "stem": [], "layout": "paper", "labels": "letters",
+            "parts": [{
+                "id": part, "blocks": [{ "type": "text", "text": "Answer." }],
+                "answer": answer, "marks": 1, "solution": [],
+            }],
+        })
+    };
+    let short = json!({ "type": "short", "accepted": ["4"] });
+    let boolean = json!({ "type": "boolean", "correct": true });
+    let (content, keys, _, _) = rooms(&[
+        question("q1", "q1-p", short.clone()),
+        question("q2", "q2-p", boolean.clone()),
+    ]);
+    let node = |question: Value| json!({ "type": "quiz_question", "question": question, "children": [{ "text": "" }] });
+    for command in [
+        DocumentCommand::ReplaceChild {
+            parent_type: "quiz".into(),
+            node_id: "q2".into(),
+            node: node(question("q2", "q1-p", boolean.clone())),
+        },
+        DocumentCommand::InsertChild {
+            parent_type: "quiz".into(),
+            after_node_id: Some("q2".into()),
+            node: node(question("q3", "q1-p", boolean.clone())),
+        },
+    ] {
+        let refused = quiz::apply_commands(
+            &mut content.transact_mut(),
+            &mut keys.transact_mut(),
+            &[command],
+        )
+        .unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "part id q1-p belongs to question q1: part ids are unique across a quiz"
+        );
+    }
+    let answers: Vec<Value> = projected(&content, &keys)
+        .iter()
+        .map(|q| q["parts"][0]["answer"].clone())
+        .collect();
+    assert_eq!(answers, [short, boolean]);
+}
+
 #[test]
 fn blanks_are_dropped_from_the_projection() {
     let mut questions = fixtures();

@@ -3149,6 +3149,36 @@ fn parse_question(node: &Value, what: &str) -> Result<Value, EditError> {
     }
 }
 
+/// Refuses a question naming a part id another question of the quiz holds:
+/// the keys are held by part id, so writing it would overwrite that
+/// question's answer key (MCP testing on UAT, 2026-12-03).
+fn refuse_claimed_parts<T: ReadTxn>(
+    txn: &T,
+    order: &[Entry],
+    question: &Value,
+) -> Result<(), EditError> {
+    let own = str_of(question, "id");
+    let sent: HashSet<&str> = array_of(question, "parts")
+        .iter()
+        .map(|part| str_of(part, "id"))
+        .collect();
+    for entry in order.iter().filter(|entry| entry.id != own) {
+        if let Some(part) = part_ids(txn, &entry.map)
+            .into_iter()
+            .find(|id| sent.contains(id.as_str()))
+        {
+            return invalid(
+                EditErrorCode::InvalidInput,
+                format!(
+                    "part id {part} belongs to question {}: part ids are unique across a quiz",
+                    entry.id
+                ),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The agent's question commands (`replace_child`, `insert_child`,
 /// `remove_child` on the `quiz` parent) on both documents.
 pub fn apply_commands(
@@ -3174,6 +3204,7 @@ pub fn apply_commands(
                         "replacement must keep the node id",
                     );
                 }
+                refuse_claimed_parts(content, &order, &question)?;
                 put_question(content, keys, &question, &order[at].order);
             }
             DocumentCommand::InsertChild {
@@ -3189,6 +3220,7 @@ pub fn apply_commands(
                 if order.iter().any(|e| e.id == id) {
                     return invalid(EditErrorCode::StaleTarget, format!("{id} already exists"));
                 }
+                refuse_claimed_parts(content, &order, &question)?;
                 let at = match after_node_id {
                     None => 0,
                     Some(after) => match order.iter().position(|e| &e.id == after) {
