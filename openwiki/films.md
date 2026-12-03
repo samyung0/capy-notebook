@@ -101,7 +101,11 @@ whole ADTS frames end to end.
   it as ManimGX take messages (`take.ts`), which the player is fed a chunk at
   a time and draws with WebGPU, its own controls hidden (`face(false)`). An
   image track (an image of 65,536 px or more that changes every frame) is
-  decoded with WebCodecs in the worker. Without WebGPU the viewer says so.
+  decoded with WebCodecs in the worker. Without WebGPU (`webGpuReady`: no
+  `navigator.gpu`, or no adapter while WebGPU or hardware acceleration is off
+  or the GPU is blocklisted; a yes is kept for the page, a no asked again) the viewer says so, and the
+  first such film in a tab's session also raises an error toast (no
+  per-browser steps yet).
 
 ## The controls
 
