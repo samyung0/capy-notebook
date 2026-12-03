@@ -364,8 +364,25 @@ than the film's own), with its own GPU device and pipeline started when
 the film's live objects arrive (`prepare`): the first pipeline on a page
 took 416 ms to make on an M1, later ones 6–57 ms, so a first slider move no
 longer waits for it.
-While a slider moves an iterating kernel takes at most 100 iterations,
-then its full count 150 ms after the last move. It covers whatever the film
+An iterating kernel (all but the field, which is one draw) refines in
+batches, each pixel's state kept on the GPU in storage buffers (`stateBytes`:
+its status, its z, which holds the colour parameter once coloured, and its w
+when the step reads it; 12 or 20 bytes a pixel, 25–41 MB at 1920×1080, held
+only while it refines). A compute pass (`advance`) gives each running pixel
+the next batch of iterations with the kernel's own maths; the canvas is then
+drawn from the state, a running pixel as `inside`. While a slider moves the
+drag draw is the first batch (100 iterations); 150 ms after the last move the
+refinement continues from it (a still draw, as after a resize, starts with
+10). Each batch is submitted once the last is done, sized to 40 ms of GPU
+time from the last one's (`nextBatch`, at most four times as many; no stored
+calibration); the 10 and the 40 ms await Epo's sign-off. `settled()` (and
+`DrawnPlayer.settled`) resolves once the picture is final: the films
+preview's `capyFilm.show` waits on it. Measured on an M1
+(`bench/manim/reports/2026-12-03-fractal-refine.md`): every final picture
+matched the single-pass one pixel for pixel; the mock films refine in one or two
+batches of 1–26 ms, as quick as before; a heavy step near the GPU cap at
+1920×1080 showed its first refined picture 18 ms after a still draw (was
+504 ms) in batches of 39–41 ms, the final one 15% later (580 ms). It covers whatever the film
 draws over the box (a limit of drawing beside the engine; the report's
 step 9 would put a "shader image" in the engine's draw order). On a 3D
 view, a frame without the object, or with no WebGPU or a lost device, the

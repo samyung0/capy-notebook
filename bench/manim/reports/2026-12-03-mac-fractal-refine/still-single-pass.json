@@ -1,0 +1,78 @@
+[
+ {
+  "name": "heavy-still-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 504.5,
+    "first": 504.5
+   },
+   {
+    "final": 504.9,
+    "first": 504.9
+   },
+   {
+    "final": 496.6,
+    "first": 496.6
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 501.7,
+    "uniform": [
+     1920,
+     1080,
+     1000,
+     0
+    ]
+   }
+  ],
+  "drag": null,
+  "final": 504.5,
+  "first": 504.5,
+  "frameGap": 16.8,
+  "frames": 33,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "heavy-still-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 67.1,
+    "first": 67.1
+   },
+   {
+    "final": 71.5,
+    "first": 71.5
+   },
+   {
+    "final": 66.8,
+    "first": 66.8
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 65.8,
+    "uniform": [
+     646,
+     364,
+     1000,
+     0
+    ]
+   }
+  ],
+  "drag": null,
+  "final": 67.1,
+  "first": 67.1,
+  "frameGap": 16.7,
+  "frames": 7,
+  "storagePeakMB": 0
+ }
+]
