@@ -719,32 +719,6 @@ type SearchResult struct {
 	Typos int `json:"-"`
 }
 
-type PublicWorkspace struct {
-	Workspace
-	Author string `json:"author"`
-	Clones int    `json:"clones"`
-}
-
-// PublicQuiz is a quiz on Explore, read from its stored preview.
-type PublicQuiz struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	WorkspaceID string `json:"workspaceId"`
-	// QuestionCount is the stored preview's; absent while the quiz has none.
-	QuestionCount *int   `json:"questionCount,omitempty"`
-	Author        string `json:"author"`
-	Clones        int    `json:"clones"`
-	// CanClone: the caller may copy it (CanCloneFrom; a standalone item, anyone).
-	CanClone bool `json:"canClone"`
-}
-
-type PublicFlashcardSet struct {
-	FlashcardSet
-	Author   string `json:"author"`
-	Clones   int    `json:"clones"`
-	CanClone bool   `json:"canClone"` // as PublicQuiz.CanClone
-}
-
 // FileChange is one source file in the Indexing tab's file changes list.
 // waiting: saved edits not yet requested; queued: requested and not started,
 // so still cancellable; processing: started; failed: the last attempt failed

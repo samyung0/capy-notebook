@@ -488,7 +488,10 @@ function BankQuestions({
               key: 'tags',
               label: m.common_tags(),
               onToggle: (value) => setTags(toggleValue(tags, value)),
-              options: bankTags.map((tag) => ({ label: tag, value: tag })),
+              options: bankTags.map(({ name }) => ({
+                label: name,
+                value: name,
+              })),
               selected: tags,
             },
           ]}

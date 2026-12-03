@@ -2,9 +2,12 @@ import type { ItemBank } from '@/api/types';
 import { m } from '@/i18n';
 
 /** A bank's name. A default bank has none: the caller's own reads My bank,
- * anyone else's "{owner}’s bank". */
+ * anyone else's "{owner}’s bank", as does one listed with no role (Explore). */
 export const bankName = (
-  bank: Pick<ItemBank, 'isDefault' | 'name' | 'owner' | 'role'>
+  bank: Pick<ItemBank, 'isDefault' | 'name'> & {
+    owner: Pick<ItemBank['owner'], 'name'>;
+    role?: ItemBank['role'];
+  }
 ) =>
   bank.isDefault
     ? bank.role === 'owner'
@@ -45,7 +48,11 @@ export function bankSharing(bank: ItemBank): string[] {
           }),
         ]
       : []),
-    ...(bank.privacy === 'link' ? [m.share_link()] : []),
+    ...(bank.privacy === 'link'
+      ? [m.share_link()]
+      : bank.privacy === 'public'
+        ? [m.share_public()]
+        : []),
   ];
 }
 

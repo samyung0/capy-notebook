@@ -12,18 +12,17 @@ import type {
   CalendarEvent,
   Conversation,
   EditableQuiz,
+  ExploreAuthor,
   FileChange,
   Flashcard,
   FlashcardSet,
   Label,
   Material,
+  MaterialAuthor,
   MaterialDiscussion,
   MaterialListItem,
   MaterialPreview,
   NotificationPrefs,
-  PublicFlashcardSet,
-  PublicQuiz,
-  PublicWorkspace,
   Question,
   RecentOpen,
   RecentPage,
@@ -129,6 +128,13 @@ import {
   PERF_SMALL_NOTE,
   PERF_WORKSPACE_ID,
 } from './perfSeed';
+import {
+  elementCards,
+  hiraganaCards,
+  ieltsWords,
+  type PublicCard,
+  quadraticQuestions,
+} from './publicMaterials';
 import {
   FILE_TEXT,
   FILE_THUMBNAILS,
@@ -3237,11 +3243,77 @@ chatFixtures.forEach((fixture, index) => {
   );
 });
 
-export const publicWorkspaces: PublicWorkspace[] = [
+/** Explore's authors (Epo 2026-12-03, the Gallery mock): teachers and study
+ * groups other than the caller. */
+export const exploreAuthors = {
+  aiko: { avatarUrl: '/icons/avataaars-18.svg', id: 'u_aiko', name: 'Aiko S.' },
+  chan: {
+    avatarUrl: '/icons/notionists-02.svg',
+    id: 'u_chan',
+    name: 'Mr Chan',
+  },
+  dan: {
+    avatarUrl: '/icons/avataaars-07.svg',
+    id: 'u_dan',
+    name: 'chem.with.dan',
+  },
+  history: {
+    avatarUrl: '/icons/avataaars-12.svg',
+    id: 'u_historyhub',
+    name: 'historyhub',
+  },
+  lee: { avatarUrl: '/icons/avataaars-03.svg', id: 'u_mrslee', name: 'mrslee' },
+  okafor: {
+    avatarUrl: '/icons/notionists-08.svg',
+    id: 'u_okafor',
+    name: 'Ms Okafor',
+  },
+  patel: {
+    avatarUrl: '/icons/notionists-05.svg',
+    id: 'u_patel',
+    name: 'Ms Patel',
+  },
+  prep: {
+    avatarUrl: '/icons/sprouts-02.svg',
+    id: 'u_prep',
+    name: 'testprep.lab',
+  },
+} satisfies Record<string, ExploreAuthor>;
+
+/** Someone else's public workspace as a signed-in visitor reads it: a
+ * viewer share role, no membership, no clone (it borrows History's rows). */
+const visitedWorkspace = (
+  ws: Pick<
+    Workspace,
+    | 'cover'
+    | 'createdAt'
+    | 'description'
+    | 'fileCount'
+    | 'iconId'
+    | 'id'
+    | 'name'
+    | 'sharePath'
+  >
+): Workspace => ({
+  ...workspaces[2],
+  canClone: false,
+  capabilities: {
+    canEdit: false,
+    canEditContent: false,
+    canManageMembers: false,
+    canView: true,
+  },
+  isOwner: false,
+  kind: 'personal',
+  privacy: 'public',
+  role: undefined,
+  tags: [],
+  ...ws,
+});
+
+export const publicWorkspaces: Workspace[] = [
   {
     ...workspaces[0],
-    author: 'mrslee',
-    clones: 1240,
     id: 'pub_ws_1',
     isOwner: false,
     name: 'AP Biology — full course',
@@ -3251,7 +3323,6 @@ export const publicWorkspaces: PublicWorkspace[] = [
   // A public viewer share role: readable, not clonable, no membership role.
   {
     ...workspaces[2],
-    author: 'historyhub',
     canClone: false,
     capabilities: {
       canEdit: false,
@@ -3259,7 +3330,6 @@ export const publicWorkspaces: PublicWorkspace[] = [
       canManageMembers: false,
       canView: true,
     },
-    clones: 860,
     id: 'pub_ws_2',
     isOwner: false,
     // Someone else's personal workspace, though it borrows a class's rows.
@@ -3269,51 +3339,67 @@ export const publicWorkspaces: PublicWorkspace[] = [
     role: undefined,
     sharePath: '/w/pub_ws_2.IT_5zt_99G56MWnD',
   },
+  visitedWorkspace({
+    cover: { color: '#2a78d6', kind: 'math', style: 'symbols' },
+    createdAt: hours(5),
+    description: 'Every Compulsory Part topic with notes and past papers.',
+    fileCount: 32,
+    iconId: 'waves-02',
+    id: 'pub_ws_dse',
+    name: 'HKDSE Mathematics — Compulsory Part',
+    sharePath: '/w/pub_ws_dse.4pVRZUiielXHOVdB',
+  }),
+  visitedWorkspace({
+    cover: { color: '#c48a00', pattern: 'squares', style: 'geo' },
+    createdAt: days(2),
+    description: 'Passages, question types and timing drills.',
+    fileCount: 18,
+    iconId: 'waves-04',
+    id: 'pub_ws_ielts',
+    name: 'IELTS Academic Reading',
+    sharePath: '/w/pub_ws_ielts.Qh7zuaYahLVdCOmG',
+  }),
+  visitedWorkspace({
+    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
+    createdAt: days(4),
+    description: 'Cell structure, membranes and transport.',
+    fileCount: 24,
+    iconId: 'waves-01',
+    id: 'pub_ws_gcse',
+    name: 'GCSE Biology — Cells & Transport',
+    sharePath: '/w/pub_ws_gcse.D8MBfwcBvxBu6Syt',
+  }),
+  visitedWorkspace({
+    cover: { color: '#7b5cd6', pattern: 'plusSigns', style: 'geo' },
+    createdAt: days(9),
+    description: 'Linear equations, inequalities and systems.',
+    fileCount: 15,
+    iconId: 'waves-05',
+    id: 'pub_ws_sat',
+    name: 'SAT Math: Heart of Algebra',
+    sharePath: '/w/pub_ws_sat.TCvUBYh1CAIvZee2',
+  }),
+  visitedWorkspace({
+    cover: { color: '#eb6834', pattern: 'hexagons', style: 'geo' },
+    createdAt: days(12),
+    description: 'Reaction types, stoichiometry and net ionic equations.',
+    fileCount: 21,
+    iconId: 'waves-06',
+    id: 'pub_ws_chem',
+    name: 'AP Chemistry Unit 4: Reactions',
+    sharePath: '/w/pub_ws_chem.CvgzBAaiAf0O_Zca',
+  }),
 ];
-/** Explore's quizzes with their keys (clone sources); the route sends the
- * question count only. */
-export const publicQuizzes: (PublicQuiz & { questions: Question[] })[] = [
-  {
-    author: 'mrslee',
-    canClone: true,
-    clones: 540,
-    id: 'pub_qz_1',
-    name: 'Cell biology — 50 questions',
-    questions: seedQuizzes[0].questions,
-    workspaceId: seedQuizzes[0].workspaceId,
-  },
-  {
-    author: 'mathpro',
-    canClone: true,
-    clones: 410,
-    id: 'pub_qz_2',
-    name: 'Calculus II mega quiz',
-    questions: seedQuizzes[2].questions,
-    workspaceId: seedQuizzes[2].workspaceId,
-  },
-];
-export const publicFlashcardSets: PublicFlashcardSet[] = [
-  {
-    ...seedFlashcardSets[0],
-    author: 'mrslee',
-    canClone: true,
-    clones: 320,
-    id: 'pub_dk_1',
-    isOwner: false,
-    name: 'Cell biology essentials',
-    privacy: 'public',
-  },
-  {
-    ...seedFlashcardSets[1],
-    author: 'mathpro',
-    canClone: true,
-    clones: 205,
-    id: 'pub_dk_2',
-    isOwner: false,
-    name: 'Calculus formulas',
-    privacy: 'public',
-  },
-];
+/** Who made each public workspace, for Explore. */
+export const publicWorkspaceAuthors: Record<string, ExploreAuthor> = {
+  pub_ws_1: exploreAuthors.lee,
+  pub_ws_2: exploreAuthors.history,
+  pub_ws_chem: exploreAuthors.dan,
+  pub_ws_dse: exploreAuthors.chan,
+  pub_ws_gcse: exploreAuthors.lee,
+  pub_ws_ielts: exploreAuthors.patel,
+  pub_ws_sat: exploreAuthors.prep,
+};
 
 /* ---------------- unified markdown materials + derived views ----------------
    Markdown (materials[].content) is the source of truth for quiz/flashcard
@@ -3463,6 +3549,110 @@ materials.push(
     workspaceName: '',
   })
 );
+/** Who made each of Explore's public quizzes and flashcard sets, by material
+ * id: other authors' rows the caller reaches only because they are public,
+ * so their lists and search leave them out (`publicOnlyMaterial`). */
+export const publicMaterialAuthors: Record<string, ExploreAuthor> = {};
+export const publicOnlyMaterial = (mt: Pick<Material, 'id'>) =>
+  mt.id in publicMaterialAuthors;
+
+/** One public quiz or set as a signed-in visitor reads it: a viewer. */
+function addPublicMaterial(
+  author: ExploreAuthor,
+  draft: Pick<
+    Material,
+    'content' | 'createdAt' | 'id' | 'kind' | 'title' | 'updatedAt'
+  > &
+    Partial<Pick<Material, 'color' | 'workspaceId' | 'workspaceName'>>
+) {
+  publicMaterialAuthors[draft.id] = author;
+  materials.push(
+    makeMaterial({
+      capabilities: {
+        canEdit: false,
+        canEditContent: false,
+        canManageMembers: false,
+        canView: true,
+      },
+      isOwner: false,
+      privacy: draft.workspaceId ? 'private' : 'public',
+      role: 'viewer',
+      scopeFileNames: [],
+      scopeTopics: [],
+      topicId: null,
+      workspaceId: '',
+      workspaceName: '',
+      ...draft,
+    })
+  );
+}
+
+const publicQuiz = (id: string, questions: Question[]) =>
+  createMaterialDocument([
+    quizNode({ questions: structuredClone(questions) }, id),
+  ]);
+const publicSet = (id: string, cards: PublicCard[]) => {
+  const rows = cards.map((card, i) => ({ ...card, id: `${id}_c${i + 1}` }));
+  for (const row of rows) flashcardCards[row.id] = { materialId: id };
+  return createMaterialDocument([flashcardsNode(rows, id)]);
+};
+const biologyOf = (...ids: string[]) =>
+  ids.flatMap((id) => biologyQuizQuestions.filter((q) => q.id === id));
+
+addPublicMaterial(exploreAuthors.chan, {
+  content: publicQuiz('pub_qz_1', quadraticQuestions),
+  createdAt: hours(9),
+  id: 'pub_qz_1',
+  kind: 'quiz',
+  title: 'Quadratic functions mock test',
+  updatedAt: hours(9),
+});
+addPublicMaterial(exploreAuthors.lee, {
+  content: publicQuiz('pub_qz_2', biologyOf('q1', 'q3', 'q5', 'q6', 'q12')),
+  createdAt: days(6),
+  id: 'pub_qz_2',
+  kind: 'quiz',
+  title: 'Cell organelles quick check',
+  updatedAt: days(1),
+  workspaceId: 'pub_ws_gcse',
+  workspaceName: 'GCSE Biology — Cells & Transport',
+});
+addPublicMaterial(exploreAuthors.okafor, {
+  content: publicQuiz('pub_qz_3', biologyOf('q4', 'q2', 'q11', 'q13')),
+  createdAt: days(15),
+  id: 'pub_qz_3',
+  kind: 'quiz',
+  title: 'Osmosis practical write-up',
+  updatedAt: days(15),
+});
+addPublicMaterial(exploreAuthors.patel, {
+  color: 'blue',
+  content: publicSet('pub_dk_1', ieltsWords),
+  createdAt: days(1),
+  id: 'pub_dk_1',
+  kind: 'flashcards',
+  title: 'IELTS academic word list 1–3',
+  updatedAt: hours(30),
+});
+addPublicMaterial(exploreAuthors.dan, {
+  color: 'amber',
+  content: publicSet('pub_dk_2', elementCards),
+  createdAt: days(5),
+  id: 'pub_dk_2',
+  kind: 'flashcards',
+  title: 'Periodic table: the first 36',
+  updatedAt: days(3),
+});
+addPublicMaterial(exploreAuthors.aiko, {
+  color: 'coral',
+  content: publicSet('pub_dk_3', hiraganaCards),
+  createdAt: days(10),
+  id: 'pub_dk_3',
+  kind: 'flashcards',
+  title: 'Hiragana in a week',
+  updatedAt: days(10),
+});
+
 /* ---------------- editor matrix fixtures (e2e/editor) ---------------- */
 if (import.meta.env.VITE_E2E_EDITOR_SEED === 'true') {
   conversations.push({
@@ -3697,6 +3887,14 @@ export function mockSharePath(mt: Material): string | undefined {
 
 /** Every mock material belongs to the mock user. */
 export const mockAuthor = { avatarUrl: user.avatarUrl, name: user.name };
+
+/** Who made a material: a public one's author, else the caller. */
+export function materialAuthor(mt: Pick<Material, 'id'>): MaterialAuthor {
+  const author = publicMaterialAuthors[mt.id];
+  return author
+    ? { avatarUrl: author.avatarUrl, name: author.name }
+    : mockAuthor;
+}
 
 /** A class member's own practice quizzes (Make my own practice in the member
  * scenario): their quiz reads say Only you, as the server's do. */

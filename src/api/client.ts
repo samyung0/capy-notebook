@@ -3,7 +3,7 @@
  * backend can be dropped in later by changing `API_BASE`.
  */
 import { authHeaders, USE_MSW } from './auth';
-import type { Material, SourceFile } from './types';
+import type { ExploreParams, Material, SourceFile } from './types';
 
 export const API_BASE = '/api';
 
@@ -438,9 +438,10 @@ export const qk = {
   /** Files › Canvas: the caller's marked drawings. */
   drawings: ['drawings'] as const,
   events: ['events'] as const,
-  exploreFlashcardSets: ['explore', 'flashcardSets'] as const,
-  exploreQuizzes: ['explore', 'quizzes'] as const,
-  exploreWorkspaces: ['explore', 'workspaces'] as const,
+  /** Explore's list: one kind, query, order and author. */
+  explore: (params: ExploreParams) => ['explore', params] as const,
+  /** Every Explore list, a public bank's More from included. */
+  exploreAll: ['explore'] as const,
   extraction: (id: string) => ['extraction', id] as const,
   file: (id: string) => ['file', id] as const,
   fileLinks: (id: string, consumer: 'view' | 'preview' = 'view') =>

@@ -108,8 +108,13 @@ import {
   takeMockUpload,
 } from './directUploads';
 import { editorAssetHandlers, embeds } from './editorAssets';
+import { exploreHandlers } from './explore';
 import { extractionHandlers, seedExtractionFiles } from './extraction';
-import { itemBankHandlers, redeemMockBank } from './itemBanks';
+import {
+  exploreMockBanks,
+  itemBankHandlers,
+  redeemMockBank,
+} from './itemBanks';
 import { mcpHandlers } from './mcp';
 import { membersHandlers } from './members';
 import { convertMockLegacyFile, mockConvertedEvent } from './officeFixtures';
@@ -188,8 +193,10 @@ const fileListRow = (f: SourceFile) => ({
 
 /** A material the lists show: one of these kinds and not embedded in a note
  * (an embedded item lives only inside its note). */
+/** In the caller's lists: not embedded, and not another author's public
+ * quiz or set they reach only from Explore. */
 const listedMaterial = (mt: Material, kinds: string[]) =>
-  kinds.includes(mt.kind) && !mt.parentMaterialId;
+  kinds.includes(mt.kind) && !mt.parentMaterialId && !db.publicOnlyMaterial(mt);
 
 const materialListRow = (mt: Material) => db.materialListItem(mt);
 
@@ -773,29 +780,6 @@ function mockCloneTopic(
   return topic.id;
 }
 
-/** Explore's public quizzes and flashcards, as material clone sources. */
-function publicCloneSource(id: string): Material | undefined {
-  const quiz = db.publicQuizzes.find((q) => q.id === id);
-  if (quiz) {
-    return db.makeMaterial({
-      ...ownerMaterialAccess,
-      content: quizDocument(quiz.questions),
-      createdAt: new Date().toISOString(),
-      id,
-      kind: 'quiz',
-      privacy: 'public',
-      scopeFileNames: [],
-      scopeTopics: [],
-      title: quiz.name,
-      topicId: null,
-      workspaceId: '',
-      workspaceName: '',
-    });
-  }
-  const index = db.publicFlashcardSets.findIndex((set) => set.id === id);
-  return index >= 0 ? db.flashcardSetMaterials()[index] : undefined;
-}
-
 /** Purchased-credit controls the billing mocks read and the PUT mocks edit. */
 const mockCreditSettings: CreditSettings = {
   autoReload: true,
@@ -1077,7 +1061,7 @@ export const handlers = [
   ...canvasHandlers((id) => db.workspaces.find((ws) => ws.id === id)),
   ...itemBankHandlers(
     () => db.workspaces,
-    db.mockAuthor,
+    { ...db.mockAuthor, id: db.user.id },
     ({ hidden, questions, title, workspaceId }) => {
       const mt = db.makeMaterial({
         ...ownerMaterialAccess,
@@ -1518,7 +1502,11 @@ export const handlers = [
     // Every material by title, as on the server: embedded ones live only
     // inside their note; canvases are the canvas mock's, below.
     for (const mt of db.materials)
-      if (!mt.parentMaterialId && mt.title.toLowerCase().includes(q))
+      if (
+        !mt.parentMaterialId &&
+        !db.publicOnlyMaterial(mt) &&
+        mt.title.toLowerCase().includes(q)
+      )
         results.push({
           href:
             mt.kind === 'flashcards'
@@ -3551,7 +3539,7 @@ export const handlers = [
     const quiz = db.quizFromMaterial(mt);
     return HttpResponse.json({
       ...quiz,
-      author: db.mockAuthor,
+      author: db.materialAuthor(mt),
       questions: quiz.questions.map(learnerView),
     });
   }),
@@ -3589,15 +3577,14 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
   // A material copies into a workspace (a taken title refuses it, as the
-  // server does) or standalone; Explore's public items clone too.
+  // server does) or standalone.
   http.post('/api/materials/:id/clone', async ({ params, request }) => {
     const body = (await request.json()) as CloneMaterialReq;
     const workspaceId = body.workspaceId ?? '';
     const workspace = db.workspaces.find((ws) => ws.id === workspaceId);
-    const source =
-      db.materials.find(
-        (material) => material.id === params.id && !material.parentMaterialId
-      ) ?? publicCloneSource(String(params.id));
+    const source = db.materials.find(
+      (material) => material.id === params.id && !material.parentMaterialId
+    );
     if (!source || (workspaceId && !workspace))
       return new HttpResponse(null, { status: 404 });
     const title = body.title.trim();
@@ -3746,7 +3733,7 @@ export const handlers = [
     return mt
       ? HttpResponse.json({
           ...db.flashcardSetFromMaterial(mt),
-          author: db.mockAuthor,
+          author: db.materialAuthor(mt),
         })
       : new HttpResponse(null, { status: 404 });
   }),
@@ -3847,19 +3834,12 @@ export const handlers = [
   }),
 
   /* ---------------- explore ---------------- */
-  http.get('/api/explore/workspaces', async () =>
-    HttpResponse.json({ items: db.publicWorkspaces })
-  ),
-  http.get('/api/explore/quizzes', async () =>
-    HttpResponse.json({
-      items: db.publicQuizzes.map(({ questions, ...quiz }) => ({
-        ...quiz,
-        questionCount: questions.length,
-      })),
+  ...exploreHandlers(() =>
+    exploreMockBanks({
+      avatarUrl: db.user.avatarUrl,
+      id: db.user.id,
+      name: db.user.name,
     })
-  ),
-  http.get('/api/explore/flashcards', async () =>
-    HttpResponse.json({ items: db.publicFlashcardSets })
   ),
 
   /* ---------------- billing ---------------- */

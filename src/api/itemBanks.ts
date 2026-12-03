@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { Question } from '@/features/questions/types';
-import { api } from './client';
+import { api, qk } from './client';
 import type {
   CopyItemBankQuestionsReq,
   CreateItemBankReq,
@@ -16,6 +16,7 @@ import type {
   ItemBankPage,
   ItemBankQuestion,
   ItemBankShareRole,
+  ItemBankTag,
   UpdateItemBankReq,
 } from './types';
 
@@ -99,6 +100,17 @@ export const itemBankQuery = (bankId: string) =>
 export const useItemBank = (bankId: string) =>
   useQuery({ ...itemBankQuery(bankId), meta: { errorBoundary: false } });
 
+/** Whether the open bank, as last read, is one the caller reaches only
+ * because it is public (the nav then marks Explore); reads the cache only. */
+export function useBankPublicOnly(bankId: string | undefined) {
+  const { data: publicOnly } = useQuery({
+    ...itemBankQuery(bankId ?? ''),
+    enabled: false,
+    select: (bank) => bank.publicOnly,
+  });
+  return publicOnly === true;
+}
+
 /** A bank's questions, newest first (or oldest), a page at a time; `total`
  * counts every match. */
 export const itemBankQuestionsQuery = (
@@ -129,22 +141,28 @@ export const useItemBankQuestions = (bankId: string, filter: ItemBankFilter) =>
     meta: { errorBoundary: false },
   });
 
-/** Every tag the bank's questions hold, for its Tags filter and tag input. */
+/** Every tag the bank's questions hold, A–Z, each with how many hold it: the
+ * Tags filter, the tag input, a public bank's Topics. */
 export const itemBankTagsQuery = (bankId: string) =>
   queryOptions({
     meta: { errorBoundary: false },
     queryFn: ({ signal }) =>
       api
-        .get<{ tags: string[] }>(`${bankPath(bankId)}/tags`, { signal })
+        .get<{ tags: ItemBankTag[] }>(`${bankPath(bankId)}/tags`, { signal })
         .then((body) => body.tags),
     queryKey: itemBankKeys.tags(bankId),
   });
 export const useItemBankTags = (bankId: string) =>
   useQuery(itemBankTagsQuery(bankId));
 
-/** Bank rows, counts and questions all change together: refetch them all. */
+/** Bank rows, counts and questions all change together: refetch them all,
+ * and Explore's lists, whose cards show a public bank's name, count and newest
+ * question (More from reads them too). */
 const refresh = (qc: QueryClient) =>
-  qc.invalidateQueries({ queryKey: itemBankKeys.all });
+  Promise.all([
+    qc.invalidateQueries({ queryKey: itemBankKeys.all }),
+    qc.invalidateQueries({ queryKey: qk.exploreAll }),
+  ]);
 
 /** A bank's latest state in its own query and the lists. */
 const store = (qc: QueryClient, bank: ItemBank) => {

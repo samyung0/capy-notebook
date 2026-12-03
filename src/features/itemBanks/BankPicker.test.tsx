@@ -57,8 +57,12 @@ const bank = (
   id,
   isDefault: id === 'bk_me',
   name,
-  owner: { name: role === 'owner' ? 'Kate Malone' : 'Ms Lee' },
+  owner:
+    role === 'owner'
+      ? { id: 'u_me', name: 'Kate Malone' }
+      : { id: 'u_lee', name: 'Ms Lee' },
   privacy: 'private',
+  publicOnly: false,
   role,
   shares: [],
   updatedAt: '2026-12-01T10:00:00Z',
@@ -88,7 +92,7 @@ vi.mock('@/api/itemBanks', () => ({
       bank('bk_chem', 'Year 10 Chemistry', 5, 'viewer'),
     ],
   }),
-  useItemBankTags: () => ({ data: ['osmosis'] }),
+  useItemBankTags: () => ({ data: [{ count: 2, name: 'osmosis' }] }),
 }));
 // The cards draw their pictures only near the screen; linkedom has no
 // IntersectionObserver.

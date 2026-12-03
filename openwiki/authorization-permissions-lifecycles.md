@@ -95,7 +95,7 @@ at two levels:
   file or material in it. `CanCloneFrom(kind, member, effective)` is the one rule:
   in a class an effective editor grant is needed, so owners, teaching assistants and
   link or public editors keep cloning, and a viewer member who also holds a link's
-  editor grant counts as an editor. `canClone`, Explore's `canClone`, a file row's
+  editor grant counts as an editor. `canClone`, a file row's
   `rights.clone` and `assertCloneSourceTx` agree with it. A personal workspace
   doesn't change, viewers included. A refusal answers the usual non-disclosing 404.
 - **Graded quiz** (Epo 2026-11-14). A quiz a marked assignment owns
@@ -323,8 +323,10 @@ resource exists.
 
 ### Link and public workspaces
 
-Public workspaces are open to every signed-in user and listed in Explore,
-which also requires authentication. Link sharing copies Google's "anyone with
+Public workspaces are open to every signed-in user and listed in Explore
+(`GET /api/explore`), which also requires authentication; so are public
+standalone quizzes and flashcard sets and public item banks
+([Item banks](#item-banks)). Link sharing copies Google's "anyone with
 the link" plus resource key (Sam 2026-10-18): a signed-in nonmember reaches a
 link workspace, or a standalone link material, only after presenting its signed
 link once (`/w/{id}.{signature}`, the summary's Open going through
@@ -377,14 +379,14 @@ Important boundaries:
   any file or material in it one by one (Epo 2026-10-11); members of any role
   and share-role editors can, except a class's viewer members
   ([below](#class-clones)). Workspaces are large and cloning is kept rare;
-  sources remain downloadable one file at a time. Workspace responses, Explore
-  rows included, carry `canClone` computed server-side from the caller's
-  effective grant (`CanCloneFrom`); the client offers the workspace action in
-  the workspace card menu, the settings General tab, and Explore, and Clone on
-  file and material rows, only when it is true. Explore's quiz and flashcard
-  rows carry their own `canClone` (true for a standalone public item, else the
-  caller's grant on its workspace) and show Clone only when it is true. A viewer member's otherwise empty row
-  menu then holds Clone alone.
+  sources remain downloadable one file at a time. Workspace responses carry
+  `canClone` computed server-side from the caller's effective grant
+  (`CanCloneFrom`); the client offers the workspace action in the workspace
+  card menu and the settings General tab, and Clone on file and material rows,
+  only when it is true. Explore offers no Clone and shows no clone counts (Epo
+  2026-12-03, "i dont want to promote cloning"): its items carry no
+  `canClone`. A viewer member's otherwise empty row menu then holds Clone
+  alone.
 - The share URL is the permanent `ws_` identifier so bookmarks and search
   listings keep working. Revoking access means setting privacy to `private`;
   re-enabling link sharing re-arms the same URL.
@@ -1288,7 +1290,7 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   editor grant alone ([below](#class-clones)); refusals answer 404.
 - One file or material clones through `CloneItemDialog` (file and material row
   menus in the workspace, Files and Blocks lists, quiz and flashcard pages,
-  Explore, the public page link): a destination workspace the cloner edits
+  the public page link): a destination workspace the cloner edits
   plus a topic (existing, none, or new by name), or "No workspace"; and the
   copy's name. `POST /api/files/{id}/clone` takes `{workspaceId?, topicId?,
   topicName?, name}`, `POST /api/materials/{id}/clone` takes `{workspaceId?, topicId?,
@@ -1326,7 +1328,7 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   the cloner). Scope topics and file names are kept only in the source's own
   workspace. References to embedded rows point at their fresh copies; one whose
   row was not copied is dropped.
-- Every workspace Clone (card menu, Explore, settings, the workspace picker, the
+- Every workspace Clone (card menu, settings, the workspace picker, the
   public page link) opens `CloneWorkspaceDialog`: the create form prefilled with
   the source's icon, cover, description, tags and name (an owner's copy suffixed
   "(copy)"). `POST /api/workspaces/{id}/clone` takes the create body and the copy
@@ -1364,10 +1366,9 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   a workspace or standalone copy, the target workspace's owner otherwise).
   Copies of one source, and copies one account pays for, therefore run one
   after another and never meet on blob reference counts or the payer's
-  storage counter. The clone counter is bumped after the copy commits, in its
-  own statement under the fence, so it cannot fail the copy; a crash in
-  between loses one count. Source-owner and target account locks are acquired
-  in canonical ID order.
+  storage counter. Nothing counts clones (the counters went with Explore's
+  clone order, migration 0209). Source-owner and target account locks are
+  acquired in canonical ID order.
 - Writers outside clones still meet a clone's snapshot. The one that matters
   is the payer's storage counter (`user_storage`): an upload reservation or
   release of the payer committing while the clone runs fails the clone's
@@ -1445,8 +1446,9 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   the caller is that workspace's staff (its owner, or an owner or editor
   member by persisted membership, in any workspace kind; never viewer members,
   share-role editors, link or public visitors); `viewer` also comes from a
-  link grant while the bank's privacy is `link`. The highest wins. A caller
-  with none gets 404; one without the role a route needs gets 403.
+  link grant while the bank's privacy is `link` or `public`, and from the
+  bank being `public` alone. The highest wins. A caller with none gets 404;
+  one without the role a route needs gets 403.
 - **What each role may do.** Viewers read the bank, answer keys included,
   copy its questions into quizzes and into banks they edit, and duplicate it.
   Editors also add, edit, delete and move out questions. The owner alone
@@ -1459,14 +1461,33 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   (`GET /api/workspaces/{id}/item-banks`) is for its staff only.
 - **Link.** A bank's signed link is `/open/{ib_id}.{signature}` (`ShareToken`).
   Redeeming it (`POST /api/share/redeem`, kind `bank`) records an
-  `item_bank_link_grants` row while the bank is `link`; going back to
-  `private` clears the grants (trigger, as migration 0096). There is no public
-  bank yet: Public and Explore's bank tab wait for the Explore redesign.
+  `item_bank_link_grants` row while the bank is `link` or `public`; going
+  back to `private` clears the grants (trigger, as migration 0096).
+- **Public** (Epo 2026-12-03, the Explore redesign). A `public` bank admits
+  every signed-in account (whose own account may read, as for a link) as a
+  viewer with no grant row, under a live owner: it reads the bank, keys
+  included, copies its questions into its quizzes and banks, and duplicates
+  it, exactly as a link holder. It is listed on Explore, but not in that
+  account's `GET /api/item-banks` unless it reaches the bank another way (it
+  owns it, staffs a workspace it is shared with, or redeemed its link before);
+  `GET /api/item-banks/{bankId}` answers `publicOnly: true` when public is the
+  caller's only way in (`bankPublicRole`, `bankListedSQL`). Its link keeps
+  working while public, and redeeming it then records a grant as while it is
+  `link` (unlike a public workspace's): the bank joins that account's list
+  and stays readable to it if the owner narrows it back to `link`. Grants
+  stand while it stays link or public. A privacy change is weighed against
+  the privacy read under the bank's row lock (`ItemBankPatch.adds`): private
+  to link or public, and link to public, add exposure and need an editable
+  account, as a new name or description does; public to link and anything to
+  private only narrow it, which a frozen account keeps. Making it private
+  clears the grants.
 - **Owner lifecycle** (`liveBankOwnerSQL`): a deleted or deletion-pending
-  owner's banks reach nobody; a suspended owner's reach only the owner.
-- **Writes** need an editable account (`requireAccountEdit`; deletes take
-  `requireAccountMutate`), take the caller's account lock, then lock the bank
-  row and re-read the role under it (`lockItemBankTx`).
+  owner's banks reach nobody; a suspended owner's reach only the owner, and
+  Explore lists none of them.
+- **Writes** need an editable account (`requireAccountEdit`; deletes and the
+  settings `PATCH` take `requireAccountMutate`, the store refusing what adds),
+  take the caller's account lock, then lock the bank row and re-read the role
+  under it (`lockItemBankTx`).
 - **Images** are charged to whoever added or copied them (Who pays, below),
   listed in their Files page, and resolve for the bank's viewers and up
   (`bankAssetReadable`). Deleting a bank deletes its questions and their image

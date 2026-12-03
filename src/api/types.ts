@@ -152,12 +152,6 @@ export type {
   PaperFile,
   PaymentMethod,
   PendingWorkspaceInvite,
-  PublicFlashcardSet,
-  PublicFlashcardSetPage,
-  PublicQuiz,
-  PublicQuizPage,
-  PublicWorkspace,
-  PublicWorkspacePage,
   Ref as ModelRef,
   Region,
   ReloadState,
@@ -876,6 +870,7 @@ export type {
   ItemBankRole,
   ItemBankShare,
   ItemBankShareRole,
+  ItemBankTag,
   ListItemBankQuestionsParams,
   UpdateItemBankReq,
 } from './gen/model';
@@ -883,6 +878,25 @@ export type ItemBankQuestion = Omit<
   import('./gen/model').ItemBankQuestion,
   'question'
 > & { question: Question };
+
+/* Explore (Epo 2026-12-03, the Gallery mock): one list of what accounts share
+   with every signed-in account. A bank's newest question comes answer-free in
+   the question format; a quiz's and a set's preview is Files' MaterialPreview. */
+export type {
+  ExploreAuthor,
+  ExploreCounts,
+  ExploreItemKind,
+  ExploreKind,
+  ExploreParams,
+  ExploreSort,
+} from './gen/model';
+export type ExploreItem = Omit<
+  import('./gen/model').ExploreItem,
+  'preview' | 'question'
+> & { preview?: MaterialPreview; question?: LearnerQuestion };
+export type ExplorePage = Omit<import('./gen/model').ExplorePage, 'items'> & {
+  items: ExploreItem[];
+};
 export type ItemBankPage = Omit<import('./gen/model').ItemBankPage, 'items'> & {
   items: ItemBankQuestion[];
 };

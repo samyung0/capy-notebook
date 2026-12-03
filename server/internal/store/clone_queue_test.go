@@ -78,8 +78,8 @@ func readyCloneFile(t *testing.T, s *Store, ownerID, workspaceID, name string) (
 }
 
 // Clones of one source, and clones one account pays for, queue on their
-// fences: none of them runs its transaction twice, and each is counted once,
-// while the source's owner keeps reserving and releasing upload bytes.
+// fences: none of them runs its transaction twice, while the source's owner
+// keeps reserving and releasing upload bytes.
 func TestParallelClonesQueueInsteadOfColliding(t *testing.T) {
 	s := openMaterialTestStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -166,57 +166,8 @@ func TestParallelClonesQueueInsteadOfColliding(t *testing.T) {
 		t.Fatalf("source owner's uploads: %v", err)
 	}
 
-	for table, id := range map[string]string{"workspace": source.ID, "material": note.ID} {
-		var count int
-		if err := s.pool.QueryRow(ctx, `SELECT clone_count FROM `+table+`_clone_counts WHERE `+table+`_id=$1`, id).
-			Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		if count != n {
-			t.Errorf("%s clone_count = %d, want %d", table, count, n)
-		}
-	}
 	if got := blobRefCount(t, s, filePath); got != 1+2*n {
 		t.Errorf("file blob refs = %d, want %d (source, %d workspace and %d file copies)", got, 1+2*n, n, n)
-	}
-}
-
-// The clone counter is bumped after the copy commits, so a bump landing while
-// the copy runs cannot fail it.
-func TestCloneCounterCannotFailTheCopy(t *testing.T) {
-	s := openMaterialTestStore(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	ownerID := newBlobTestUser(t, s, "u_counter_owner")
-	clonerID := newBlobTestUser(t, s, "u_counter_cloner")
-	source := publicCloneSource(t, s, ownerID, "Counter source")
-	readyCloneFile(t, s, ownerID, source.ID, "deck.pdf")
-	if _, err := s.pool.Exec(ctx, `INSERT INTO workspace_clone_counts (workspace_id, clone_count) VALUES ($1, 1)`,
-		source.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	reached := make(chan struct{})
-	proceed := make(chan struct{})
-	result := make(chan error, 1)
-	go func() {
-		_, _, _, err := s.cloneWorkspaceOnce(ctx, pausingCloneStarter{
-			starter: s.pool, reached: reached, proceed: proceed, pauseOn: "FROM blobs",
-		}, clonerID, source.ID, WorkspaceCreate{Name: "Clone"})
-		result <- err
-	}()
-	select {
-	case <-reached:
-	case err := <-result:
-		t.Fatalf("clone ended before the pause: %v", err)
-	}
-	if _, err := s.pool.Exec(ctx, `UPDATE workspace_clone_counts SET clone_count=clone_count+1
-		WHERE workspace_id=$1`, source.ID); err != nil {
-		t.Fatal(err)
-	}
-	close(proceed)
-	if err := <-result; err != nil {
-		t.Fatalf("clone with a concurrent counter bump: %v", err)
 	}
 }
 

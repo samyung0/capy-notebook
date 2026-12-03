@@ -302,7 +302,8 @@ not offline use: without a service worker the app itself does not load offline.
   the dashboard recents, notifications and the unread count,
   the review overview, quiz attempts (the quiz page resumes its open one from
   it), calendar events, labels, tasks, tags, notification preferences,
-  integrations, models, Explore, and the question bank's syllabus and progress.
+  integrations, models, Explore without a search, and the question bank's
+  syllabus and progress.
   Infinite lists keep their first page.
 - Chat messages (account and workspace chat) are stored for the 10
   conversations fetched most recently, each with its latest 40 messages (10
@@ -568,11 +569,11 @@ error code shows (the offline toast when offline); a refetch that shows no
 status refusing writes (none, or near the limit) also shows the plain toast.
 Outside a workspace the toast keeps the
 own-account copy ("Account frozen"). Outside workspaces the pages read `/me`
-(`useAccountFrozen`): Workspaces, Create, Thinking, Schedule and Explore
-disable their create controls, Schedule hides event and label Edit, the Canvas
-page is read-only, the dashboard calendar stops creating slots, and their page
-headers show the same red triangle (`AccountStatusButton`) that opens the
-storage details dialog. Flashcard study and quiz attempts only disable
+(`useAccountFrozen`): Workspaces, Create, Thinking and Schedule disable their
+create controls, Schedule hides event and label Edit, the Canvas page is
+read-only, the dashboard calendar stops creating slots, and their page headers,
+and Explore's (which creates nothing), show the same red triangle
+(`AccountStatusButton`) that opens the storage details dialog. Flashcard study and quiz attempts only disable
 cloning. A room that turns read-only while open for a storage, frozen or
 lapsed-plan refusal or a demotion (`room-read-only` on the writer's next update,
 or a read token or `collaboration-read-only` refusal on rejoining) drops the

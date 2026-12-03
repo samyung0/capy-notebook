@@ -27,7 +27,8 @@ import (
 // every account has one default bank (My bank, no stored name, never renamed
 // or deleted) and makes and deletes others. A workspace reaches a bank only
 // through a share, which admits its owner and editor members as viewers or
-// editors; a link bank admits whoever redeemed its signed link as a viewer.
+// editors; a link bank admits whoever redeemed its signed link as a viewer,
+// and a public one every signed-in account, which finds it on Explore.
 // Anyone else is answered not found. A question comes in as a copy and goes
 // out as a copy, so a bank edit never reaches a quiz. Its images and drawn
 // samples are copies too, charged to whoever put them there (uploader pays).
@@ -98,17 +99,19 @@ func (ItemBankShareRole) Schema(r huma.Registry) *huma.Schema {
 	return enumRef(r, "ItemBankShareRole", "viewer", "editor")
 }
 
-// ItemBankPrivacy is private (its owner and the workspaces it is shared with)
-// or link (also whoever redeemed its signed link). Public waits for Explore.
+// ItemBankPrivacy is private (its owner and the workspaces it is shared with),
+// link (also whoever redeemed its signed link) or public (also every
+// signed-in account, listed on Explore; its link keeps working).
 type ItemBankPrivacy string
 
 const (
 	BankPrivate ItemBankPrivacy = "private"
 	BankLink    ItemBankPrivacy = "link"
+	BankPublic  ItemBankPrivacy = "public"
 )
 
 func (ItemBankPrivacy) Schema(r huma.Registry) *huma.Schema {
-	return enumRef(r, "ItemBankPrivacy", "private", "link")
+	return enumRef(r, "ItemBankPrivacy", "private", "link", "public")
 }
 
 // ItemBank is one bank the caller reaches.
@@ -120,10 +123,13 @@ type ItemBank struct {
 	Role        ItemBankRole    `json:"role"`
 	Privacy     ItemBankPrivacy `json:"privacy"`
 	Count       int             `json:"count" doc:"Questions in it"`
-	Owner       MaterialAuthor  `json:"owner"`
+	Owner       ExploreAuthor   `json:"owner" doc:"Its owner; the id finds their other public banks on Explore"`
 	UpdatedAt   time.Time       `json:"updatedAt" doc:"When it or one of its questions last changed"`
+	// PublicOnly: the caller reaches it only because it is public, with no
+	// ownership, share or redeemed link, so their bank list leaves it out.
+	PublicOnly bool `json:"publicOnly" doc:"The caller reaches it only because it is public, as from Explore; their bank list leaves it out"`
 	// SharePath and Shares are filled for its owner only.
-	SharePath string          `json:"sharePath,omitempty" doc:"Its signed link, /open/{token}, while privacy is link; its owner only"`
+	SharePath string          `json:"sharePath,omitempty" doc:"Its signed link, /open/{token}, while privacy is link or public; its owner only"`
 	Shares    []ItemBankShare `json:"shares" nullable:"false" doc:"The workspaces it is shared with; its owner only"`
 	// WorkspaceRole is what the workspace asked about may do with it (a
 	// workspace's bank list only).
@@ -145,11 +151,24 @@ type ItemBankPatch struct {
 	Privacy     *ItemBankPrivacy
 }
 
-// Adds is true when the patch adds content or exposure (a name, a
-// description, the link), which needs an editable account; making the bank
-// private only narrows it, which a frozen account keeps (requireAccountMutate).
-func (p ItemBankPatch) Adds() bool {
-	return p.Name != nil || p.Description != nil || (p.Privacy != nil && *p.Privacy != BankPrivate)
+// adds is true when the patch adds content or exposure to a bank that is now
+// current: a name, a description, or a wider audience (private to link or
+// public, link to public). That needs an editable account; narrowing (public
+// to link, anything to private) is a recovery action a frozen account keeps,
+// as for workspaces and quizzes.
+func (p ItemBankPatch) adds(current ItemBankPrivacy) bool {
+	return p.Name != nil || p.Description != nil ||
+		(p.Privacy != nil && bankAudience(*p.Privacy) > bankAudience(current))
+}
+
+func bankAudience(p ItemBankPrivacy) int {
+	switch p {
+	case BankLink:
+		return 1
+	case BankPublic:
+		return 2
+	}
+	return 0
 }
 
 // ItemBankQuestion is one question of a bank, keys and all: a bank's readers
@@ -192,16 +211,34 @@ func bankStaffShareSQL(b, user, cond string) string {
 			AND ` + liveWorkspaceSQL("bw.id") + `)`
 }
 
+// bankPublicRole is bankRoleSQL's role for a caller who reaches a bank only
+// because it is public: a viewer (itemBankRole, publicOnly) whom the bank
+// lists leave out (bankListedSQL).
+const bankPublicRole = "public"
+
 // bankRoleSQL is user's role on bank alias b (” for none): its owner, else
 // the highest role a workspace share admits them to, else a viewer of a link
-// bank whose link they redeemed. The bank owner's lifecycle is the caller's
-// to check (liveBankOwnerSQL).
+// or public bank whose link they redeemed, else bankPublicRole on a public
+// bank. The bank owner's lifecycle is the caller's to check
+// (liveBankOwnerSQL).
 func bankRoleSQL(b, user string) string {
 	return `CASE WHEN ` + b + `.user_id=` + user + ` THEN 'owner'
 		WHEN ` + bankStaffShareSQL(b, user, ` AND bs.role='editor'`) + ` THEN 'editor'
-		WHEN ` + bankStaffShareSQL(b, user, "") + ` OR (` + b + `.privacy='link' AND EXISTS (SELECT 1
+		WHEN ` + bankStaffShareSQL(b, user, "") + ` OR (` + b + `.privacy<>'private' AND EXISTS (SELECT 1
 			FROM item_bank_link_grants bg WHERE bg.bank_id=` + b + `.id AND bg.user_id=` + user + `)) THEN 'viewer'
+		WHEN ` + b + `.privacy='public' THEN '` + bankPublicRole + `'
 		ELSE '' END`
+}
+
+// bankListedSQL keeps the rows of a bank list (role is bankRoleSQL's column)
+// the caller reaches other than as the public.
+const bankListedSQL = `role NOT IN ('', '` + bankPublicRole + `')`
+
+// publicOnly reads bankPublicRole as the viewer it admits.
+func (b *ItemBank) publicOnly() {
+	if b.Role == bankPublicRole {
+		b.Role, b.PublicOnly = BankViewer, true
+	}
 }
 
 // liveBankOwnerSQL is true when the bank's owner (alias owner) is live: a
@@ -220,12 +257,14 @@ func bankReadableSQL(idExpr, user string) string {
 
 // itemBankCols reads bank alias b for the caller $1, owner alias owner.
 var itemBankCols = `b.id, b.name, b.description, b.is_default, b.privacy, b.updated_at,
-	(SELECT count(*) FROM item_bank_questions q WHERE q.bank_id=b.id), ` + authorCols + `, ` + bankRoleSQL("b", "$1")
+	(SELECT count(*) FROM item_bank_questions q WHERE q.bank_id=b.id), owner.id AS owner_id, ` + authorCols + `, ` + bankRoleSQL("b", "$1")
 
 func scanItemBank(row pgx.CollectableRow) (ItemBank, error) {
 	bank := ItemBank{Shares: []ItemBankShare{}}
-	return bank, row.Scan(&bank.ID, &bank.Name, &bank.Description, &bank.IsDefault, &bank.Privacy,
-		&bank.UpdatedAt, &bank.Count, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role)
+	err := row.Scan(&bank.ID, &bank.Name, &bank.Description, &bank.IsDefault, &bank.Privacy,
+		&bank.UpdatedAt, &bank.Count, &bank.Owner.ID, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role)
+	bank.publicOnly()
+	return bank, err
 }
 
 // withOwnerDetails fills the owner-only fields of the banks the caller owns.
@@ -238,7 +277,7 @@ func (s *Store) withOwnerDetails(ctx context.Context, q rowsQueryer, banks []Ite
 		}
 		owned = append(owned, bank.ID)
 		at[bank.ID] = i
-		if bank.Privacy == BankLink {
+		if bank.Privacy != BankPrivate {
 			banks[i].SharePath = "/open/" + ShareToken(s.shareLinkSecret, bank.ID)
 		}
 	}
@@ -267,6 +306,7 @@ func (s *Store) withOwnerDetails(ctx context.Context, q rowsQueryer, banks []Ite
 type bankAccess struct {
 	ID, Name  string
 	IsDefault bool
+	Privacy   ItemBankPrivacy
 	Role      ItemBankRole
 }
 
@@ -284,16 +324,19 @@ const (
 // itemBankRole admits the caller to a bank with at least role need: one they
 // do not read is not found, one they read without the role is forbidden.
 func (s *Store) itemBankRole(ctx context.Context, q rowQueryer, actorID, bankID string, need ItemBankRole, lock bankLock) (bankAccess, error) {
-	query := `SELECT b.id, b.name, b.is_default, ` + bankRoleSQL("b", "$2") + `
+	query := `SELECT b.id, b.name, b.is_default, b.privacy, ` + bankRoleSQL("b", "$2") + `
 		FROM item_banks b JOIN users owner ON owner.id=b.user_id
 		WHERE b.id=$1 AND ` + liveBankOwnerSQL("$2") + string(lock)
 	var access bankAccess
-	err := q.QueryRow(ctx, query, bankID, actorID).Scan(&access.ID, &access.Name, &access.IsDefault, &access.Role)
+	err := q.QueryRow(ctx, query, bankID, actorID).Scan(&access.ID, &access.Name, &access.IsDefault, &access.Privacy, &access.Role)
 	if isNoRows(err) || (err == nil && access.Role == "") {
 		return bankAccess{}, ErrNotFound
 	}
 	if err != nil {
 		return bankAccess{}, err
+	}
+	if access.Role == bankPublicRole {
+		access.Role = BankViewer
 	}
 	if bankRank(access.Role) < bankRank(need) {
 		return bankAccess{}, ErrForbidden
@@ -346,8 +389,8 @@ func workspaceStaff(ctx context.Context, q rowQueryer, actorID, wsID string) err
 	return nil
 }
 
-// ItemBanks lists every bank the caller reaches: their default first, then
-// their own A–Z, then the others A–Z.
+// ItemBanks lists every bank the caller reaches other than as the public:
+// their default first, then their own A–Z, then the others A–Z.
 func (s *Store) ItemBanks(ctx context.Context, actorID string) ([]ItemBank, error) {
 	rows, err := s.pool.Query(ctx, `WITH reach AS (
 			SELECT id FROM item_banks WHERE user_id=$1
@@ -358,7 +401,7 @@ func (s *Store) ItemBanks(ctx context.Context, actorID string) ([]ItemBank, erro
 		SELECT * FROM (SELECT `+itemBankCols+` AS role
 			FROM item_banks b JOIN reach r ON r.id=b.id JOIN users owner ON owner.id=b.user_id
 			WHERE `+liveBankOwnerSQL("$1")+`) x
-		WHERE role <> ''
+		WHERE `+bankListedSQL+`
 		ORDER BY (role='owner' AND is_default) DESC, role='owner' DESC, lower(name), id`, actorID)
 	if err != nil {
 		return nil, err
@@ -376,12 +419,12 @@ func (s *Store) WorkspaceItemBanks(ctx context.Context, actorID, wsID string) ([
 	if err := workspaceStaff(ctx, s.pool, actorID, wsID); err != nil {
 		return nil, err
 	}
-	// A row the caller has no role on (the workspace's own staff admission
-	// lapsed, as for a suspended owner) is left out.
+	// A row the caller reaches through no share (the workspace's own staff
+	// admission lapsed, as for a suspended owner) is left out.
 	rows, err := s.pool.Query(ctx, `SELECT * FROM (SELECT `+itemBankCols+` AS role, s.role AS workspace_role
 			FROM item_bank_shares s JOIN item_banks b ON b.id=s.bank_id JOIN users owner ON owner.id=b.user_id
 			WHERE s.workspace_id=$2 AND `+liveBankOwnerSQL("$1")+`) x
-		WHERE role <> ''
+		WHERE `+bankListedSQL+`
 		ORDER BY lower(name), id`, actorID, wsID)
 	if err != nil {
 		return nil, err
@@ -389,7 +432,7 @@ func (s *Store) WorkspaceItemBanks(ctx context.Context, actorID, wsID string) ([
 	banks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ItemBank, error) {
 		bank := ItemBank{Shares: []ItemBankShare{}}
 		return bank, row.Scan(&bank.ID, &bank.Name, &bank.Description, &bank.IsDefault, &bank.Privacy,
-			&bank.UpdatedAt, &bank.Count, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role, &bank.WorkspaceRole)
+			&bank.UpdatedAt, &bank.Count, &bank.Owner.ID, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role, &bank.WorkspaceRole)
 	})
 	if err != nil {
 		return nil, err
@@ -397,7 +440,7 @@ func (s *Store) WorkspaceItemBanks(ctx context.Context, actorID, wsID string) ([
 	return banks, s.withOwnerDetails(ctx, s.pool, banks)
 }
 
-// GetItemBank reads one bank the caller reaches.
+// GetItemBank reads one bank the caller reaches, a public one included.
 func (s *Store) GetItemBank(ctx context.Context, actorID, bankID string) (ItemBank, error) {
 	return s.getItemBank(ctx, s.pool, actorID, bankID)
 }
@@ -498,13 +541,19 @@ func (s *Store) CreateItemBank(ctx context.Context, actorID, name, description, 
 }
 
 // UpdateItemBank changes a bank's name, description or privacy (its owner).
-// The default bank keeps its empty name.
+// The default bank keeps its empty name. Whether it adds anything is read
+// against the privacy under the row lock (ItemBankPatch.adds).
 func (s *Store) UpdateItemBank(ctx context.Context, actorID, bankID string, patch ItemBankPatch) (ItemBank, error) {
 	var bank ItemBank
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner, patch.Adds())
+		access, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankOwner, false)
 		if err != nil {
 			return err
+		}
+		if patch.adds(access.Privacy) {
+			if err := s.assertEditableTx(ctx, tx, actorID); err != nil {
+				return err
+			}
 		}
 		if patch.Name != nil && access.IsDefault {
 			return ErrDefaultItemBank
@@ -844,10 +893,23 @@ func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bankID strin
 	return page, nil
 }
 
-// bankSearchCursor marks a search page's cursor, which carries its offset:
-// the hits are re-ranked on every page, a bank holding at most its owner's
-// BankQuestions of them.
-const bankSearchCursor = "search"
+// searchCursor marks a ranked search page's cursor (a bank's, Explore's),
+// which carries its offset: the hits are re-ranked on every page, a bank
+// holding at most its owner's BankQuestions of them.
+const searchCursor = "search"
+
+// searchOffset reads a ranked search page's cursor; "" is the first page.
+func searchOffset(cursor string) (int, error) {
+	primary, id, ok, err := decodeListCursor(cursor)
+	if err != nil || !ok {
+		return 0, err
+	}
+	n, err := strconv.Atoi(primary)
+	if id != searchCursor || err != nil || n < 0 {
+		return 0, ErrInvalidCursor
+	}
+	return n, nil
+}
 
 // listBankSearch is a bank search with typos tolerated as global search does
 // them (search_typos, migration 0172; Epo 2026-11-15, "can u see the commit
@@ -858,15 +920,9 @@ const bankSearchCursor = "search"
 // searchFewHits hits are closer (Search's fewestTypos), so a close match is
 // not buried under loose ones.
 func (s *Store) listBankSearch(ctx context.Context, where string, args []any, query string, limit int, cursor string) (ItemBankPage, error) {
-	offset := 0
-	if primary, id, ok, err := decodeListCursor(cursor); err != nil {
+	offset, err := searchOffset(cursor)
+	if err != nil {
 		return ItemBankPage{}, err
-	} else if ok {
-		n, err := strconv.Atoi(primary)
-		if id != bankSearchCursor || err != nil || n < 0 {
-			return ItemBankPage{}, ErrInvalidCursor
-		}
-		offset = n
 	}
 	args = append(args, containsPattern(query), strings.ToLower(query), searchFewHits, limit+1, offset)
 	n := len(args)
@@ -904,7 +960,7 @@ func (s *Store) listBankSearch(ctx context.Context, where string, args []any, qu
 	page.Items = items
 	if len(items) > limit {
 		page.Items = items[:limit]
-		page.NextCursor = encodeListCursor(strconv.Itoa(offset+limit), bankSearchCursor)
+		page.NextCursor = encodeListCursor(strconv.Itoa(offset+limit), searchCursor)
 	}
 	return page, nil
 }
@@ -918,18 +974,24 @@ func scanBankQuestion(row pgx.CollectableRow) (ItemBankQuestion, error) {
 	return item, json.Unmarshal(raw, &item.Question)
 }
 
-// ItemBankTags is every tag a bank's questions hold, in name order, for its
-// Tags filter.
-func (s *Store) ItemBankTags(ctx context.Context, actorID, bankID string) ([]string, error) {
+// ItemBankTag is a tag a bank's questions hold and how many hold it.
+type ItemBankTag struct {
+	Name  string `json:"name"`
+	Count int    `json:"count" doc:"Questions holding it"`
+}
+
+// ItemBankTags is every tag a bank's questions hold with how many hold it, in
+// name order, for its Tags filter and its page's topics.
+func (s *Store) ItemBankTags(ctx context.Context, actorID, bankID string) ([]ItemBankTag, error) {
 	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, bankNoLock); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT t FROM item_bank_questions, unnest(tags) t
-		WHERE bank_id=$1 ORDER BY t`, bankID)
+	rows, err := s.pool.Query(ctx, `SELECT t, count(*) FROM item_bank_questions, unnest(tags) t
+		WHERE bank_id=$1 GROUP BY t ORDER BY t`, bankID)
 	if err != nil {
 		return nil, err
 	}
-	return scanIDs(rows)
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ItemBankTag])
 }
 
 // CreateItemBankQuestion copies a question into a bank the caller edits (New

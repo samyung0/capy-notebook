@@ -80,6 +80,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
     refetch,
   } = useItemBankQuestions(bank.id, { ascending, q, tags });
   const { data: bankTags = [] } = useItemBankTags(bank.id);
+  const tagNames = bankTags.map((tag) => tag.name);
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const selection = useFileSelection(
     items,
@@ -172,7 +173,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
             key: 'tags',
             label: m.common_tags(),
             onToggle: (value) => setTags(toggleValue(tags, value)),
-            options: bankTags.map((tag) => ({ label: tag, value: tag })),
+            options: tagNames.map((tag) => ({ label: tag, value: tag })),
             selected: tags,
           },
         ]}
@@ -292,7 +293,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
             }
             open
             question={blank}
-            tags={{ catalog: bankTags, initial: [] }}
+            tags={{ catalog: tagNames, initial: [] }}
           />
         </Suspense>
       )}
@@ -310,7 +311,7 @@ export function BankQuestions({ bank }: { bank: ItemBank }) {
             }
             open
             question={opened.question}
-            tags={{ catalog: bankTags, initial: opened.tags }}
+            tags={{ catalog: tagNames, initial: opened.tags }}
           />
         </Suspense>
       )}

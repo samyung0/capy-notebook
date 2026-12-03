@@ -13,9 +13,7 @@ import {
   continueQuery,
   conversationsQuery,
   eventsQuery,
-  exploreFlashcardSetsQuery,
-  exploreQuizzesQuery,
-  exploreWorkspacesQuery,
+  exploreQuery,
   fileQuery,
   filesQuery,
   flashcardSetQuery,
@@ -49,6 +47,7 @@ import {
 import { AuthShellRoute, RootRoute } from '@/components/app/RouteComponents';
 import { parseThemeSearch } from '@/components/app/themeDrawerSearch';
 import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
+import { exploreParams } from '@/features/explore/exploreParams';
 import { prefetchOffice } from '@/features/files/prefetchOffice';
 import {
   parseDocumentModeSearch,
@@ -597,9 +596,7 @@ const appRoutes = [
           '/explore',
           () => import('@/routes/Explore'),
           ({ context: { queryClient: qc } }) => {
-            qc.prefetchInfiniteQuery(exploreWorkspacesQuery());
-            qc.prefetchInfiniteQuery(exploreQuizzesQuery());
-            qc.prefetchInfiniteQuery(exploreFlashcardSetsQuery());
+            qc.prefetchInfiniteQuery(exploreQuery(exploreParams('all', '')));
           }
         ),
       ]

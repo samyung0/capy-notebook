@@ -40,9 +40,6 @@ type cloneMaterialInput struct {
 	ID   string `path:"id"`
 	Body apimodel.CloneMaterialReq
 }
-type publicFlashcardSetsOutput struct {
-	Body apimodel.PublicFlashcardSetPage
-}
 
 func (a *api) registerShare(api huma.API) {
 	const tag = "Sharing"
@@ -50,7 +47,6 @@ func (a *api) registerShare(api huma.API) {
 	reg(api, http.MethodPost, "/api/workspaces/{id}/clone", "cloneWorkspace", tag, "Clone a shared workspace", http.StatusCreated, a.cloneWorkspace)
 	reg(api, http.MethodPost, "/api/files/{id}/clone", "cloneFile", tag, "Clone a file into a workspace or standalone", http.StatusCreated, a.cloneFile)
 	reg(api, http.MethodPost, "/api/materials/{id}/clone", "cloneMaterial", tag, "Clone a material into a workspace or standalone", http.StatusCreated, a.cloneMaterial)
-	reg(api, http.MethodGet, "/api/explore/flashcards", "exploreFlashcardSets", "Explore", "Public flashcards", http.StatusOK, a.exploreFlashcardSets)
 }
 
 /* ----------------------------------------------------------- access helpers */
@@ -235,16 +231,4 @@ func (a *api) cloneMaterial(ctx context.Context, in *cloneMaterialInput) (*mater
 		return nil, hErr(err)
 	}
 	return a.materialResponse(ctx, mt, role, false, false)
-}
-
-/* ------------------------------------------------------------------ explore */
-
-func (a *api) exploreFlashcardSets(ctx context.Context, in *exploreInput) (*publicFlashcardSetsOutput, error) {
-	res, next, err := a.s.ListPublicFlashcardSets(ctx, userID(ctx), in.Cursor)
-	if err != nil {
-		return nil, hErr(err)
-	}
-	return &publicFlashcardSetsOutput{Body: apimodel.PublicFlashcardSetPage{
-		Items: apimodel.FromPublicFlashcardSets(res), NextCursor: next,
-	}}, nil
 }

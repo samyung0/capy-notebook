@@ -3145,164 +3145,73 @@ export const UpdateEventResponse = zod.object({
 
 
 /**
- * @summary Public flashcards
+ * @summary Public workspaces, question banks, quizzes and flashcard sets, one kind or all, a page at a time; with q, the hits of each kind
  */
-export const ExploreFlashcardSetsQueryParams = zod.object({
+export const exploreQueryQMax = 200;
+
+export const exploreQuerySortDefault = `newest`;
+export const exploreQueryAuthorMax = 64;
+
+export const exploreQueryLimitDefault = 50;
+export const exploreQueryLimitMax = 50;
+
+
+
+export const ExploreQueryParams = zod.object({
+  "kind": zod.enum(['all', 'workspace', 'bank', 'quiz', 'flashcards']).describe('all lists every kind together'),
+  "q": zod.string().max(exploreQueryQMax).optional().describe('Words the name holds, typos tolerated as the account search does: a workspace\'s name or tags, a bank\'s name, a quiz\'s or flashcard set\'s title'),
+  "sort": zod.enum(['newest', 'updated', 'name', 'match']).default(exploreQuerySortDefault).describe('newest: created, newest first; updated: last changed, newest first; name: A–Z; match: best match first, with q only'),
+  "author": zod.string().max(exploreQueryAuthorMax).optional().describe('Only this account\'s items'),
+  "limit": zod.int().min(1).max(exploreQueryLimitMax).default(exploreQueryLimitDefault),
   "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
 })
 
-export const ExploreFlashcardSetsResponse = zod.object({
+export const exploreResponseItemsItemCoverColorRegExp = new RegExp('^#[0-9a-f]{6}$');
+export const exploreResponseItemsItemCoverLineMax = 40;
+
+export const exploreResponseItemsItemCoverSeedMax = 16;
+
+
+export const exploreResponseItemsItemCoverSeedRegExp = new RegExp('^[a-z0-9]*$');
+
+
+export const ExploreResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "counts": zod.object({
+  "all": zod.int(),
+  "bank": zod.int(),
+  "flashcards": zod.int(),
+  "quiz": zod.int(),
+  "workspace": zod.int()
+}).optional().describe('With q only: the hits of every kind, whatever kind asks for'),
   "items": zod.array(zod.object({
-  "author": zod.string(),
-  "canClone": zod.boolean(),
-  "canEdit": zod.boolean(),
-  "canEditContent": zod.boolean(),
-  "cardCount": zod.int(),
-  "clones": zod.int(),
-  "color": zod.enum(['green', 'purple', 'blue', 'amber', 'coral', 'graphite', 'transparent']),
+  "author": zod.object({
+  "avatarUrl": zod.string().optional(),
   "id": zod.string(),
-  "isOwner": zod.boolean(),
-  "name": zod.string(),
-  "parentMaterialId": zod.string().optional(),
-  "privacy": zod.enum(['private', 'public', 'link']),
-  "provenance": zod.object({
-  "books": zod.array(zod.object({
-  "authors": zod.array(zod.string()),
-  "edition": zod.string().optional(),
-  "excerptIds": zod.array(zod.string()),
-  "id": zod.string(),
-  "license": zod.string().optional(),
-  "licenseUrl": zod.string().optional(),
-  "sourceUrl": zod.string().optional(),
-  "title": zod.string(),
-  "version": zod.int()
-})),
-  "license": zod.string().optional(),
-  "questions": zod.record(zod.string(), zod.object({
-  "books": zod.array(zod.object({
-  "authors": zod.array(zod.string()),
-  "edition": zod.string().optional(),
-  "excerptIds": zod.array(zod.string()),
-  "id": zod.string(),
-  "license": zod.string().optional(),
-  "licenseUrl": zod.string().optional(),
-  "sourceUrl": zod.string().optional(),
-  "title": zod.string(),
-  "version": zod.int()
-})),
-  "license": zod.string().optional(),
-  "web": zod.array(zod.object({
-  "authors": zod.array(zod.string()),
-  "license": zod.string(),
-  "licenseUrl": zod.string().optional(),
-  "publisher": zod.string().optional(),
-  "retrievedAt": zod.string(),
-  "title": zod.string(),
-  "url": zod.string()
-})).nullish()
-})).optional(),
-  "web": zod.array(zod.object({
-  "authors": zod.array(zod.string()),
-  "license": zod.string(),
-  "licenseUrl": zod.string().optional(),
-  "publisher": zod.string().optional(),
-  "retrievedAt": zod.string(),
-  "title": zod.string(),
-  "url": zod.string()
-})).nullish()
-}).optional(),
-  "removedAssetIds": zod.array(zod.string()).nullish(),
-  "revision": zod.int(),
-  "sharePath": zod.string().optional(),
-  "workspaceId": zod.string(),
-  "workspaceName": zod.string()
-})),
-  "nextCursor": zod.string().optional()
-})
-
-
-/**
- * @summary Public quizzes
- */
-export const ExploreQuizzesQueryParams = zod.object({
-  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
-})
-
-export const ExploreQuizzesResponse = zod.object({
-  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "items": zod.array(zod.object({
-  "author": zod.string(),
-  "canClone": zod.boolean(),
-  "clones": zod.int(),
-  "id": zod.string(),
-  "name": zod.string(),
-  "questionCount": zod.int().optional(),
-  "workspaceId": zod.string()
-})),
-  "nextCursor": zod.string().optional()
-})
-
-
-/**
- * @summary Public workspaces
- */
-export const ExploreWorkspacesQueryParams = zod.object({
-  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
-})
-
-export const exploreWorkspacesResponseItemsItemCoverColorRegExp = new RegExp('^#[0-9a-f]{6}$');
-export const exploreWorkspacesResponseItemsItemCoverLineMax = 40;
-
-export const exploreWorkspacesResponseItemsItemCoverSeedMax = 16;
-
-
-export const exploreWorkspacesResponseItemsItemCoverSeedRegExp = new RegExp('^[a-z0-9]*$');
-export const exploreWorkspacesResponseItemsItemTagsItemValueMax = 35;
-
-
-
-export const ExploreWorkspacesResponse = zod.object({
-  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "items": zod.array(zod.object({
-  "author": zod.string(),
-  "autoProcess": zod.boolean(),
-  "canClone": zod.boolean(),
-  "capabilities": zod.object({
-  "canEdit": zod.boolean(),
-  "canEditContent": zod.boolean(),
-  "canManageMembers": zod.boolean(),
-  "canView": zod.boolean()
+  "name": zod.string()
 }),
-  "clones": zod.int(),
+  "cardCount": zod.int().optional().describe('Flashcard sets, from the stored preview'),
   "cover": zod.object({
-  "color": zod.string().regex(exploreWorkspacesResponseItemsItemCoverColorRegExp),
+  "color": zod.string().regex(exploreResponseItemsItemCoverColorRegExp),
   "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
-  "line": zod.string().max(exploreWorkspacesResponseItemsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
+  "line": zod.string().max(exploreResponseItemsItemCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
   "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
-  "seed": zod.string().max(exploreWorkspacesResponseItemsItemCoverSeedMax).regex(exploreWorkspacesResponseItemsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
+  "seed": zod.string().max(exploreResponseItemsItemCoverSeedMax).regex(exploreResponseItemsItemCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
   "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero'])
-}).optional().describe('The card\'s cover art; absent means none'),
+}).optional().describe('Workspaces: the card\'s cover art; absent means none'),
   "createdAt": zod.iso.datetime({"offset":true}),
-  "description": zod.string(),
-  "fileCount": zod.int(),
-  "filesLimit": zod.int(),
-  "hasFlashcards": zod.boolean().optional().describe('The workspace holds a flashcard set the caller may open (single read only)'),
-  "hasQuiz": zod.boolean().optional().describe('The workspace holds a quiz the caller may open (single read only)'),
-  "iconId": zod.string(),
+  "description": zod.string().optional().describe('Banks'),
+  "fileCount": zod.int().optional().describe('Workspaces: the files a visitor sees'),
+  "iconId": zod.string().optional().describe('Workspaces'),
   "id": zod.string(),
-  "isOwner": zod.boolean(),
-  "kind": zod.enum(['class', 'personal']).describe('What it is used for: decides who sees what in Study and how an editor is named'),
-  "name": zod.string(),
-  "privacy": zod.enum(['private', 'public', 'link']),
-  "role": zod.enum(['owner', 'editor', 'viewer']).optional(),
-  "sharePath": zod.string(),
-  "shareRole": zod.enum(['editor', 'viewer']),
-  "tags": zod.array(zod.object({
-  "id": zod.string(),
-  "value": zod.string().min(1).max(exploreWorkspacesResponseItemsItemTagsItemValueMax)
-})),
-  "topicCount": zod.int()
+  "isDefault": zod.boolean().optional().describe('Banks: its author\'s default bank, with no name of its own'),
+  "kind": zod.enum(['workspace', 'bank', 'quiz', 'flashcards']),
+  "name": zod.string().describe('A workspace\'s or bank\'s name, a quiz\'s or flashcard set\'s title; empty for a default bank (isDefault), which the app names after its author'),
+  "preview": zod.record(zod.string(), zod.unknown()).optional().describe('Quizzes and flashcard sets: the stored card preview Files draws'),
+  "question": zod.record(zod.string(), zod.unknown()).optional().describe('Banks: the newest question, answer-free (as readers see a quiz), for the card; absent for an empty bank'),
+  "questionCount": zod.int().optional().describe('Banks and quizzes (a quiz\'s from its stored preview)'),
+  "updatedAt": zod.iso.datetime({"offset":true}).describe('When it or what it holds last changed: a workspace\'s newest file added or material changed, a bank\'s newest question change'),
+  "workspaceId": zod.string().optional().describe('Quizzes and flashcard sets in a public workspace')
 })),
   "nextCursor": zod.string().optional()
 })
@@ -4940,11 +4849,13 @@ export const ListItemBanksResponse = zod.object({
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
   "owner": zod.object({
   "avatarUrl": zod.string().optional(),
+  "id": zod.string(),
   "name": zod.string()
-}),
-  "privacy": zod.enum(['private', 'link']),
+}).describe('Its owner; the id finds their other public banks on Explore'),
+  "privacy": zod.enum(['private', 'link', 'public']),
+  "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
-  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
   "name": zod.string(),
@@ -4983,11 +4894,13 @@ export const CreateItemBankResponse = zod.object({
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
   "owner": zod.object({
   "avatarUrl": zod.string().optional(),
+  "id": zod.string(),
   "name": zod.string()
-}),
-  "privacy": zod.enum(['private', 'link']),
+}).describe('Its owner; the id finds their other public banks on Explore'),
+  "privacy": zod.enum(['private', 'link', 'public']),
+  "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
-  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
   "name": zod.string(),
@@ -5033,11 +4946,13 @@ export const GetItemBankResponse = zod.object({
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
   "owner": zod.object({
   "avatarUrl": zod.string().optional(),
+  "id": zod.string(),
   "name": zod.string()
-}),
-  "privacy": zod.enum(['private', 'link']),
+}).describe('Its owner; the id finds their other public banks on Explore'),
+  "privacy": zod.enum(['private', 'link', 'public']),
+  "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
-  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
   "name": zod.string(),
@@ -5069,7 +4984,7 @@ export const updateItemBankBodyNameMax = 80;
 export const UpdateItemBankBody = zod.object({
   "description": zod.string().max(updateItemBankBodyDescriptionMax).optional(),
   "name": zod.string().min(1).max(updateItemBankBodyNameMax).optional().describe('Not for the default bank'),
-  "privacy": zod.enum(['private', 'link']).optional()
+  "privacy": zod.enum(['private', 'link', 'public']).optional()
 })
 
 export const UpdateItemBankResponse = zod.object({
@@ -5081,11 +4996,13 @@ export const UpdateItemBankResponse = zod.object({
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
   "owner": zod.object({
   "avatarUrl": zod.string().optional(),
+  "id": zod.string(),
   "name": zod.string()
-}),
-  "privacy": zod.enum(['private', 'link']),
+}).describe('Its owner; the id finds their other public banks on Explore'),
+  "privacy": zod.enum(['private', 'link', 'public']),
+  "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
-  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
   "name": zod.string(),
@@ -5125,11 +5042,13 @@ export const DuplicateItemBankResponse = zod.object({
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
   "owner": zod.object({
   "avatarUrl": zod.string().optional(),
+  "id": zod.string(),
   "name": zod.string()
-}),
-  "privacy": zod.enum(['private', 'link']),
+}).describe('Its owner; the id finds their other public banks on Explore'),
+  "privacy": zod.enum(['private', 'link', 'public']),
+  "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
-  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
   "name": zod.string(),
@@ -5548,11 +5467,13 @@ export const ShareItemBankResponse = zod.object({
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
   "owner": zod.object({
   "avatarUrl": zod.string().optional(),
+  "id": zod.string(),
   "name": zod.string()
-}),
-  "privacy": zod.enum(['private', 'link']),
+}).describe('Its owner; the id finds their other public banks on Explore'),
+  "privacy": zod.enum(['private', 'link', 'public']),
+  "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
-  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
   "name": zod.string(),
@@ -5565,7 +5486,7 @@ export const ShareItemBankResponse = zod.object({
 
 
 /**
- * @summary Every tag a bank's questions hold
+ * @summary Every tag a bank's questions hold, with how many hold it
  */
 export const listItemBankTagsPathBankIdMax = 64;
 
@@ -5577,7 +5498,10 @@ export const ListItemBankTagsParams = zod.object({
 
 export const ListItemBankTagsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "tags": zod.array(zod.string())
+  "tags": zod.array(zod.object({
+  "count": zod.int().describe('Questions holding it'),
+  "name": zod.string()
+}))
 })
 
 
@@ -11063,11 +10987,13 @@ export const ListWorkspaceItemBanksResponse = zod.object({
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
   "owner": zod.object({
   "avatarUrl": zod.string().optional(),
+  "id": zod.string(),
   "name": zod.string()
-}),
-  "privacy": zod.enum(['private', 'link']),
+}).describe('Its owner; the id finds their other public banks on Explore'),
+  "privacy": zod.enum(['private', 'link', 'public']),
+  "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
-  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link; its owner only'),
+  "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
   "iconId": zod.string(),
   "name": zod.string(),

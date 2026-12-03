@@ -11,8 +11,9 @@ const bank = (id: string, role: ItemBank['role'], extra = {}): ItemBank => ({
   id,
   isDefault: false,
   name: id,
-  owner: { name: 'Ms Lee' },
+  owner: { id: 'u_lee', name: 'Ms Lee' },
   privacy: 'private',
+  publicOnly: false,
   role,
   shares: [],
   updatedAt: '2026-12-01T10:00:00Z',
@@ -43,6 +44,10 @@ it('names default banks by whose they are', () => {
   expect(bankName(bank('d', 'viewer', { isDefault: true, name: '' }))).toBe(
     m.bank_default_of({ name: 'Ms Lee' })
   );
+  // Explore lists banks with no role: a default one is its author's.
+  expect(
+    bankName({ isDefault: true, name: '', owner: { name: 'Ms Lee' } })
+  ).toBe(m.bank_default_of({ name: 'Ms Lee' }));
 });
 
 // The list names whom an owner's bank reaches, and what anyone else may do.
@@ -57,6 +62,9 @@ it('notes who a bank reaches', () => {
       })
     )
   ).toBe(`${m.bank_shared_with({ names: 'Biology 101' })} · ${m.share_link()}`);
+  expect(bankNote(bank('b', 'owner', { privacy: 'public' }))).toBe(
+    m.share_public()
+  );
   expect(bankNote(bank('b', 'editor'))).toBe(m.share_can_edit());
 });
 

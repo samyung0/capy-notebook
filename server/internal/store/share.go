@@ -8,15 +8,12 @@ import (
 	"path"
 	"slices"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/models"
-	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 )
 
@@ -651,91 +648,6 @@ func (s *Store) GetWorkspaceShared(ctx context.Context, id string) (Workspace, e
 	return w, err
 }
 
-/* ------------------------------------------------------------------- explore
-
-Explore reads live rows: everything with privacy='public' plus its author name
-and clone counter, ExplorePageSize at a time, most cloned first, then newest.
-Quizzes are read from their stored preview, never their content. */
-
-// ExplorePageSize is how many items one Explore page holds.
-const ExplorePageSize = 50
-
-// exploreKey is where an Explore row sits in the order.
-type exploreKey struct {
-	clones    int
-	createdAt time.Time
-	id        string
-}
-
-// exploreAfter is the keyset predicate resuming after cursor (columns named
-// by the query), arguments numbered from next, and the page's order and
-// limit: one row past the page tells whether another follows.
-func exploreAfter(cursor string, next int, clones, createdAt, id string) (string, []any, error) {
-	order := fmt.Sprintf(" ORDER BY %s DESC, %s DESC, %s DESC LIMIT %d", clones, createdAt, id, ExplorePageSize+1)
-	primary, lastID, ok, err := decodeListCursor(cursor)
-	if err != nil || !ok {
-		return order, nil, err
-	}
-	count, at, found := strings.Cut(primary, ",")
-	n, countErr := strconv.Atoi(count)
-	t, atErr := time.Parse(time.RFC3339Nano, at)
-	if !found || countErr != nil || atErr != nil {
-		return "", nil, ErrInvalidCursor
-	}
-	clause := fmt.Sprintf(" AND (%s, %s, %s) < ($%d::bigint, $%d::timestamptz, $%d::text)", clones, createdAt, id, next, next+1, next+2)
-	return clause + order, []any{n, t, lastID}, nil
-}
-
-// explorePage drops the row past the page and names the cursor after the
-// last row kept ("" on the last page).
-func explorePage[T any](items []T, keys []exploreKey) ([]T, string) {
-	if len(items) <= ExplorePageSize {
-		return items, ""
-	}
-	last := keys[ExplorePageSize-1]
-	return items[:ExplorePageSize], encodeListCursor(strconv.Itoa(last.clones)+","+last.createdAt.UTC().Format(time.RFC3339Nano), last.id)
-}
-
-// ListPublicWorkspaces lists a page of Explore rows with the caller's
-// persisted membership on each, so the response can carry their real
-// capabilities, and the cursor of the next page.
-func (s *Store) ListPublicWorkspaces(ctx context.Context, userID, cursor string) ([]PublicWorkspace, string, error) {
-	after, args, err := exploreAfter(cursor, 2, "COALESCE(cc.clone_count,0)", "w.created_at", "w.id")
-	if err != nil {
-		return nil, "", err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT `+wsCols+`, COALESCE(u.name,'Unknown'), COALESCE(cc.clone_count,0), `+memberRoleCol+`
-		FROM workspaces w LEFT JOIN users u ON u.id=w.user_id
-		LEFT JOIN workspace_clone_counts cc ON cc.workspace_id=w.id
-		LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1
-		WHERE w.privacy='public'
-		  AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL AND u.suspended_at IS NULL`+after,
-		append([]any{userID}, args...)...)
-	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	out := []PublicWorkspace{}
-	keys := []exploreKey{}
-	for rows.Next() {
-		var w PublicWorkspace
-		var member WorkspaceRole
-		workspace, err := s.scanWorkspace(rows, &w.Author, &w.Clones, &member)
-		if err != nil {
-			return nil, "", err
-		}
-		workspace.MemberRole = member
-		w.Workspace = workspace
-		out = append(out, w)
-		keys = append(keys, exploreKey{w.Clones, w.CreatedAt, w.ID})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	out, next := explorePage(out, keys)
-	return out, next, nil
-}
-
 // CanCloneFrom is who may copy what sits in a workspace, on roles already read
 // (assertCloneSourceTx): members of any role and effective editors; of a class,
 // effective editors alone (Epo 2026-11-04), so never a viewer member.
@@ -744,104 +656,6 @@ func CanCloneFrom(kind WorkspaceKind, member, effective WorkspaceRole) bool {
 		return RoleCanEdit(effective)
 	}
 	return member != "" || RoleCanEdit(effective)
-}
-
-// exploreCloneCols reads, after a materials row m joined to its workspace w
-// and the caller's ($1) membership me, whether the caller may clone it: a
-// standalone public item is open to every reader (exploreCanClone).
-const exploreCloneCols = memberRoleCol + `, COALESCE(w.privacy,'private'), COALESCE(w.share_role,'viewer'), COALESCE(w.kind,'personal')`
-
-func exploreCanClone(workspaceID string, kind WorkspaceKind, member WorkspaceRole, privacy Privacy, shareRole ShareRole) bool {
-	return workspaceID == "" || CanCloneFrom(kind, member, EffectiveRole(member, privacy, shareRole))
-}
-
-// ListPublicQuizzes lists a page of Explore quizzes, read from their stored
-// preview, with whether userID may clone each, and the next page's cursor.
-func (s *Store) ListPublicQuizzes(ctx context.Context, userID, cursor string) ([]PublicQuiz, string, error) {
-	after, args, err := exploreAfter(cursor, 2, "COALESCE(cc.clone_count,0)", "m.created_at", "m.id")
-	if err != nil {
-		return nil, "", err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, COALESCE(m.workspace_id,''), (m.preview->>'questionCount')::int, m.created_at,
-			COALESCE(u.name,'Unknown'), COALESCE(cc.clone_count,0), `+exploreCloneCols+`
-		FROM materials m LEFT JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN users u ON u.id=COALESCE(w.user_id, m.owner_user_id)
-		LEFT JOIN material_clone_counts cc ON cc.material_id=m.id
-		LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1
-		WHERE m.kind='quiz' AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL AND NOT m.hidden
-		  AND ((m.workspace_id IS NULL AND m.privacy='public') OR w.privacy='public')
-		  AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL AND u.suspended_at IS NULL`+after,
-		append([]any{userID}, args...)...)
-	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	out := []PublicQuiz{}
-	keys := []exploreKey{}
-	for rows.Next() {
-		var q PublicQuiz
-		var createdAt time.Time
-		var member WorkspaceRole
-		var privacy Privacy
-		var shareRole ShareRole
-		var kind WorkspaceKind
-		if err := rows.Scan(&q.ID, &q.Name, &q.WorkspaceID, &q.QuestionCount, &createdAt, &q.Author, &q.Clones,
-			&member, &privacy, &shareRole, &kind); err != nil {
-			return nil, "", err
-		}
-		q.CanClone = exploreCanClone(q.WorkspaceID, kind, member, privacy, shareRole)
-		out = append(out, q)
-		keys = append(keys, exploreKey{q.Clones, createdAt, q.ID})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	out, next := explorePage(out, keys)
-	return out, next, nil
-}
-
-// ListPublicFlashcardSets lists a page of Explore flashcards with whether
-// userID may clone each, and the next page's cursor.
-func (s *Store) ListPublicFlashcardSets(ctx context.Context, userID, cursor string) ([]PublicFlashcardSet, string, error) {
-	after, args, err := exploreAfter(cursor, 2, "COALESCE(cc.clone_count,0)", "m.created_at", "m.id")
-	if err != nil {
-		return nil, "", err
-	}
-	rows, err := s.pool.Query(ctx, `SELECT `+flashcardSetCols+`,
-			COALESCE(u.name,'Unknown'), COALESCE(cc.clone_count,0), `+exploreCloneCols+`, m.created_at
-		FROM materials m LEFT JOIN workspaces w ON w.id=m.workspace_id LEFT JOIN users u ON u.id=COALESCE(w.user_id, m.owner_user_id)
-		LEFT JOIN material_clone_counts cc ON cc.material_id=m.id
-		LEFT JOIN workspace_members me ON me.workspace_id=w.id AND me.user_id=$1
-		WHERE m.kind='flashcards' AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND NOT m.hidden
-		  AND ((m.workspace_id IS NULL AND m.privacy='public') OR w.privacy='public')
-		  AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL AND u.suspended_at IS NULL`+after,
-		append([]any{userID}, args...)...)
-	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	out := []PublicFlashcardSet{}
-	keys := []exploreKey{}
-	for rows.Next() {
-		var item PublicFlashcardSet
-		var member WorkspaceRole
-		var privacy Privacy
-		var shareRole ShareRole
-		var kind WorkspaceKind
-		var createdAt time.Time
-		set, err := scanFlashcardSetRow(rows, &item.Author, &item.Clones, &member, &privacy, &shareRole, &kind, &createdAt)
-		if err != nil {
-			return nil, "", err
-		}
-		item.FlashcardSet = set
-		item.CanClone = exploreCanClone(set.WorkspaceID, kind, member, privacy, shareRole)
-		out = append(out, item)
-		keys = append(keys, exploreKey{item.Clones, createdAt, item.ID})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	out, next := explorePage(out, keys)
-	return out, next, nil
 }
 
 /* -------------------------------------------------------------------- cloning */
@@ -1487,16 +1301,10 @@ func (s *Store) CloneWorkspaceThumbnails(ctx context.Context, userID, srcID stri
 			return err
 		}
 		defer unlock()
-		if err := retryClone(ctx, func() (err error) {
+		return retryClone(ctx, func() (err error) {
 			newID, copies, skipped, err = s.cloneWorkspaceOnce(ctx, conn, userID, srcID, input)
 			return err
-		}); err != nil {
-			return err
-		}
-		bumpCloneCount(context.WithoutCancel(ctx), conn, `INSERT INTO workspace_clone_counts (workspace_id, clone_count)
-			VALUES ($1,1) ON CONFLICT (workspace_id) DO UPDATE
-			SET clone_count=workspace_clone_counts.clone_count+1`, srcID)
-		return nil
+		})
 	}()
 	if err != nil {
 		return Workspace{}, nil, 0, err
@@ -1559,24 +1367,6 @@ func retryClone(ctx context.Context, once func() error) error {
 		if err := waitCloneRetry(ctx, attempt); err != nil {
 			return err
 		}
-	}
-}
-
-// bumpCloneCount counts a committed clone on its source in its own statement,
-// still under the clone fence, so a source deletion's counter cleanup runs
-// after it. Outside the copy's transaction the counter cannot make a clone
-// fail. A crash or error between the copy's commit and this loses one count,
-// which is acceptable for a counter; the error is logged and the copy stands.
-func bumpCloneCount(ctx context.Context, starter cloneTxStarter, query, sourceID string) {
-	tx, err := starter.BeginTx(ctx, pgx.TxOptions{})
-	if err == nil {
-		defer tx.Rollback(ctx)
-		if _, err = tx.Exec(ctx, query, sourceID); err == nil {
-			err = tx.Commit(ctx)
-		}
-	}
-	if err != nil {
-		obs.Log(ctx).Warn("clone count not bumped", "source_id", sourceID, "error", err)
 	}
 }
 
@@ -2398,16 +2188,10 @@ func (s *Store) CloneMaterial(ctx context.Context, userID, matID string, target 
 			return err
 		}
 		defer unlock()
-		if err := retryClone(ctx, func() (err error) {
+		return retryClone(ctx, func() (err error) {
 			newID, err = s.cloneMaterialOnce(ctx, conn, userID, matID, target)
 			return err
-		}); err != nil {
-			return err
-		}
-		bumpCloneCount(context.WithoutCancel(ctx), conn, `INSERT INTO material_clone_counts (material_id, clone_count)
-			VALUES ($1,1) ON CONFLICT (material_id) DO UPDATE
-			SET clone_count=material_clone_counts.clone_count+1`, matID)
-		return nil
+		})
 	}()
 	if err != nil {
 		return Material{}, err

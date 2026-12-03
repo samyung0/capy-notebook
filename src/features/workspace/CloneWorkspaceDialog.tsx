@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { useCloneWorkspace } from '@/api/hooks';
-import type { PublicWorkspace } from '@/api/types';
+import type { Workspace } from '@/api/types';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
 import { trackItemCloned } from '@/lib/analytics';
@@ -29,7 +29,7 @@ export function CloneWorkspaceDialog({
   open: boolean;
   setOpen: (open: boolean) => void;
   workspace: Pick<
-    PublicWorkspace,
+    Workspace,
     | 'topicCount'
     | 'cover'
     | 'description'

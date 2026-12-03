@@ -96,9 +96,8 @@ import type {
   DuplicateItemBankReq,
   ErrorModel,
   Event,
-  ExploreFlashcardSetsParams,
-  ExploreQuizzesParams,
-  ExploreWorkspacesParams,
+  ExplorePage,
+  ExploreParams,
   Extraction,
   File,
   FileGradedQuizReq,
@@ -188,9 +187,6 @@ import type {
   PendingWorkspaceInvite,
   Practice,
   ProjectMaterialReq,
-  PublicFlashcardSetPage,
-  PublicQuizPage,
-  PublicWorkspacePage,
   PurgeTrashedParams,
   Quiz,
   RateReviewItemReq,
@@ -4962,26 +4958,26 @@ const res = await fetch(getUpdateEventUrl(id),
 
 
 
-export type exploreFlashcardSetsResponse200 = {
-  data: PublicFlashcardSetPage
+export type exploreResponse200 = {
+  data: ExplorePage
   status: 200
 }
 
-export type exploreFlashcardSetsResponseDefault = {
+export type exploreResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type exploreFlashcardSetsResponseSuccess = (exploreFlashcardSetsResponse200) & {
+export type exploreResponseSuccess = (exploreResponse200) & {
   headers: Headers;
 };
-export type exploreFlashcardSetsResponseError = (exploreFlashcardSetsResponseDefault) & {
+export type exploreResponseError = (exploreResponseDefault) & {
   headers: Headers;
 };
 
-export type exploreFlashcardSetsResponse = (exploreFlashcardSetsResponseSuccess | exploreFlashcardSetsResponseError)
+export type exploreResponse = (exploreResponseSuccess | exploreResponseError)
 
-export const getExploreFlashcardSetsUrl = (params?: ExploreFlashcardSetsParams,) => {
+export const getExploreUrl = (params: ExploreParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -4993,15 +4989,15 @@ export const getExploreFlashcardSetsUrl = (params?: ExploreFlashcardSetsParams,)
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/explore/flashcards?${stringifiedParams}` : `/api/explore/flashcards`
+  return stringifiedParams.length > 0 ? `/api/explore?${stringifiedParams}` : `/api/explore`
 }
 
 /**
- * @summary Public flashcards
+ * @summary Public workspaces, question banks, quizzes and flashcard sets, one kind or all, a page at a time; with q, the hits of each kind
  */
-export const exploreFlashcardSets = async (params?: ExploreFlashcardSetsParams, options?: RequestInit): Promise<exploreFlashcardSetsResponse> => {
+export const explore = async (params: ExploreParams, options?: RequestInit): Promise<exploreResponse> => {
 
-  const res = await fetch(getExploreFlashcardSetsUrl(params),
+  const res = await fetch(getExploreUrl(params),
   {
     ...options,
     method: 'GET'
@@ -5013,122 +5009,8 @@ export const exploreFlashcardSets = async (params?: ExploreFlashcardSetsParams, 
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
-  const data: exploreFlashcardSetsResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as exploreFlashcardSetsResponse
-}
-
-
-
-export type exploreQuizzesResponse200 = {
-  data: PublicQuizPage
-  status: 200
-}
-
-export type exploreQuizzesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type exploreQuizzesResponseSuccess = (exploreQuizzesResponse200) & {
-  headers: Headers;
-};
-export type exploreQuizzesResponseError = (exploreQuizzesResponseDefault) & {
-  headers: Headers;
-};
-
-export type exploreQuizzesResponse = (exploreQuizzesResponseSuccess | exploreQuizzesResponseError)
-
-export const getExploreQuizzesUrl = (params?: ExploreQuizzesParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/explore/quizzes?${stringifiedParams}` : `/api/explore/quizzes`
-}
-
-/**
- * @summary Public quizzes
- */
-export const exploreQuizzes = async (params?: ExploreQuizzesParams, options?: RequestInit): Promise<exploreQuizzesResponse> => {
-
-  const res = await fetch(getExploreQuizzesUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: exploreQuizzesResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as exploreQuizzesResponse
-}
-
-
-
-export type exploreWorkspacesResponse200 = {
-  data: PublicWorkspacePage
-  status: 200
-}
-
-export type exploreWorkspacesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type exploreWorkspacesResponseSuccess = (exploreWorkspacesResponse200) & {
-  headers: Headers;
-};
-export type exploreWorkspacesResponseError = (exploreWorkspacesResponseDefault) & {
-  headers: Headers;
-};
-
-export type exploreWorkspacesResponse = (exploreWorkspacesResponseSuccess | exploreWorkspacesResponseError)
-
-export const getExploreWorkspacesUrl = (params?: ExploreWorkspacesParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/explore/workspaces?${stringifiedParams}` : `/api/explore/workspaces`
-}
-
-/**
- * @summary Public workspaces
- */
-export const exploreWorkspaces = async (params?: ExploreWorkspacesParams, options?: RequestInit): Promise<exploreWorkspacesResponse> => {
-
-  const res = await fetch(getExploreWorkspacesUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: exploreWorkspacesResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as exploreWorkspacesResponse
+  const data: exploreResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as exploreResponse
 }
 
 
@@ -7835,7 +7717,7 @@ export const getListItemBankTagsUrl = (bankId: string,) => {
 }
 
 /**
- * @summary Every tag a bank's questions hold
+ * @summary Every tag a bank's questions hold, with how many hold it
  */
 export const listItemBankTags = async (bankId: string, options?: RequestInit): Promise<listItemBankTagsResponse> => {
 

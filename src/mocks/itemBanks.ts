@@ -1,6 +1,8 @@
 import { HttpResponse, http } from 'msw';
 import type {
   AssignmentFormReq,
+  ExploreAuthor,
+  ExploreItem,
   ItemBank,
   ItemBankPrivacy,
   ItemBankQuestion,
@@ -8,27 +10,28 @@ import type {
   ItemBankShare,
   ItemBankShareRole,
   Material,
-  MaterialAuthor,
   PlanTier,
   Workspace,
 } from '@/api/types';
 import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import type { Question } from '@/features/questions/types';
+import { learnerView } from './answerKeys';
 import { addMockGradedQuiz } from './assignments';
 import { biologyQuizQuestions } from './biologyQuiz';
 
 /** Item banks (todo-question-banks.md), as the gateway keeps them: each has
  * an owner; its owner shares it with workspaces, whose owner and editors may
- * view or edit it, and by link, whose holders may view it. The caller's own
- * are `owner: 'me'`; three of others' reach them through Biology 101 (a link
- * bank of theirs only once its link is redeemed). */
+ * view or edit it, by link, whose holders may view it, and publicly, which
+ * lists it on Explore for anyone to view. The caller's own are `owner: 'me'`;
+ * three of others' reach them through Biology 101 (a link bank of theirs only
+ * once its link is redeemed), and five public ones only through Explore. */
 interface MockBank {
   description: string;
   id: string;
   isDefault: boolean;
   name: string;
   /** 'me' for the caller's own. */
-  owner: 'me' | MaterialAuthor;
+  owner: 'me' | ExploreAuthor;
   privacy: ItemBankPrivacy;
   questions: ItemBankQuestion[];
   shares: { role: ItemBankShareRole; workspaceId: string }[];
@@ -48,23 +51,48 @@ const seedTags = [
   ['reading'],
   ['cells'],
 ];
+/** Public banks' topics, as a teacher tags a unit. */
+const transportTags = [
+  ['osmosis', 'diffusion'],
+  ['water potential'],
+  ['osmosis'],
+  ['active transport'],
+  ['diffusion', 'surface area'],
+  ['osmosis', 'practical'],
+];
+
+const plantTags = [
+  ['photosynthesis', 'limiting factors'],
+  ['light intensity'],
+  ['photosynthesis'],
+  ['carbon dioxide'],
+];
 
 /** `count` of the Biology quiz's questions, round again past its end, each
  * with fresh ids, its topics dropped and tags of its own. */
-function seeded(bank: string, count: number): ItemBankQuestion[] {
+function seeded(
+  bank: string,
+  count: number,
+  tags = seedTags,
+  /** The quiz question it starts from, so banks lead with different ones. */
+  start = 0
+): ItemBankQuestion[] {
   return Array.from({ length: count }, (_, i) => {
     const { topicIds: _topics, ...question } = structuredClone(
-      biologyQuizQuestions[i % biologyQuizQuestions.length]
+      biologyQuizQuestions[(start + i) % biologyQuizQuestions.length]
     );
     return {
       createdAt: at(24 * (i + 1)),
       id: `bq_${bank}_${i}`,
       question: { ...question, id: `q_${bank}_${i}` },
-      tags: seedTags[i % seedTags.length],
+      tags: tags[i % tags.length],
       updatedAt: at(24 * (i + 1)),
     };
   });
 }
+
+/** Biology 101's chemistry teacher. */
+const LEE: ExploreAuthor = { id: 'u_lee', name: 'Ms Lee' };
 
 const banks: MockBank[] = [
   {
@@ -106,7 +134,7 @@ const banks: MockBank[] = [
     id: 'bk_chem10',
     isDefault: false,
     name: 'Year 10 Chemistry',
-    owner: { name: 'Ms Lee' },
+    owner: LEE,
     privacy: 'private',
     questions: seeded('bk_chem10', 9),
     shares: [{ role: 'editor', workspaceId: 'ws_bio' }],
@@ -118,7 +146,7 @@ const banks: MockBank[] = [
     id: 'bk_lee',
     isDefault: true,
     name: '',
-    owner: { name: 'Ms Lee' },
+    owner: LEE,
     privacy: 'private',
     questions: seeded('bk_lee', 4),
     shares: [{ role: 'viewer', workspaceId: 'ws_bio' }],
@@ -129,22 +157,138 @@ const banks: MockBank[] = [
     id: 'bk_science',
     isDefault: false,
     name: 'Science department',
-    owner: { name: 'Mr Wong' },
+    owner: { id: 'u_wong', name: 'Mr Wong' },
     privacy: 'link',
     questions: seeded('bk_science', 12),
     shares: [{ role: 'viewer', workspaceId: 'ws_bio' }],
     updatedAt: at(24 * 9),
+  },
+  {
+    // The caller's own on Explore.
+    description: 'Short checks on aerobic and anaerobic respiration.',
+    id: 'bk_resp',
+    isDefault: false,
+    name: 'Respiration check-ins',
+    owner: 'me',
+    privacy: 'public',
+    questions: seeded('bk_resp', 7, seedTags, 0),
+    shares: [],
+    updatedAt: at(30),
+  },
+  // Others' public banks, reached only through Explore.
+  {
+    description:
+      'Diffusion, osmosis and active transport, with every required practical. Marked to the AQA scheme.',
+    id: 'bk_pub_osmosis',
+    isDefault: false,
+    name: 'GCSE Biology: Osmosis & Diffusion',
+    owner: {
+      avatarUrl: '/icons/avataaars-03.svg',
+      id: 'u_mrslee',
+      name: 'mrslee',
+    },
+    privacy: 'public',
+    questions: seeded('bk_pub_osmosis', 16, transportTags, 6),
+    shares: [],
+    updatedAt: at(4),
+  },
+  {
+    description: 'Light, carbon dioxide and temperature as limiting factors.',
+    id: 'bk_pub_plants',
+    isDefault: false,
+    name: 'IGCSE Biology: Photosynthesis and its limiting factors',
+    owner: {
+      avatarUrl: '/icons/avataaars-03.svg',
+      id: 'u_mrslee',
+      name: 'mrslee',
+    },
+    privacy: 'public',
+    questions: seeded('bk_pub_plants', 11, plantTags, 9),
+    shares: [],
+    updatedAt: at(24 * 3),
+  },
+  {
+    description: 'Water potential calculations and their practicals.',
+    id: 'bk_pub_water',
+    isDefault: false,
+    name: 'A-level Biology: Water potential',
+    owner: {
+      avatarUrl: '/icons/notionists-08.svg',
+      id: 'u_okafor',
+      name: 'Ms Okafor',
+    },
+    privacy: 'public',
+    questions: seeded('bk_pub_water', 9, transportTags, 3),
+    shares: [],
+    updatedAt: at(24 * 2),
+  },
+  {
+    // A default bank made public: it reads "Ms Okafor’s bank".
+    description: '',
+    id: 'bk_pub_okafor',
+    isDefault: true,
+    name: '',
+    owner: {
+      avatarUrl: '/icons/notionists-08.svg',
+      id: 'u_okafor',
+      name: 'Ms Okafor',
+    },
+    privacy: 'public',
+    questions: seeded('bk_pub_okafor', 5, seedTags, 2),
+    shares: [],
+    updatedAt: at(24 * 11),
+  },
+  {
+    description: 'Cell structure and function for AP Biology Unit 2.',
+    id: 'bk_pub_ap',
+    isDefault: false,
+    name: 'AP Biology Unit 2: Cell structure and function',
+    owner: {
+      avatarUrl: '/icons/sprouts-02.svg',
+      id: 'u_prep',
+      name: 'testprep.lab',
+    },
+    privacy: 'public',
+    questions: seeded('bk_pub_ap', 14, seedTags, 5),
+    shares: [],
+    updatedAt: at(24 * 7),
   },
 ];
 let made = 0;
 /** Banks whose link the caller redeemed: viewers while the bank is `link`. */
 const grants = new Set<string>();
 
-/** /api/share/redeem: a link bank's token records the caller's grant. */
+/** /api/share/redeem: a link or public bank's token opens it; a link
+ * bank's records the caller's grant. */
 export function redeemMockBank(id: string) {
-  const bank = banks.find((row) => row.id === id && row.privacy === 'link');
-  if (bank && bank.owner !== 'me') grants.add(bank.id);
+  const bank = banks.find((row) => row.id === id && row.privacy !== 'private');
+  if (bank && bank.owner !== 'me' && bank.privacy === 'link')
+    grants.add(bank.id);
   return !!bank;
+}
+
+/** Explore's public banks: each one's count and newest question,
+ * answer-free (store/explore.go). */
+export function exploreMockBanks(me: ExploreAuthor): ExploreItem[] {
+  return banks
+    .filter((bank) => bank.privacy === 'public')
+    .map((bank) => {
+      const newest = [...bank.questions].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt)
+      );
+      return {
+        author: bank.owner === 'me' ? me : bank.owner,
+        createdAt: newest.at(-1)?.createdAt ?? bank.updatedAt,
+        description: bank.description,
+        id: bank.id,
+        isDefault: bank.isDefault,
+        kind: 'bank',
+        name: bank.name,
+        questionCount: bank.questions.length,
+        updatedAt: bank.updatedAt,
+        ...(newest[0] ? { question: learnerView(newest[0].question) } : {}),
+      };
+    });
 }
 
 /** The server's share cap (store/item_banks.go); banks and questions are
@@ -166,7 +310,7 @@ export const itemBankHandlers = (
     Workspace,
     'iconId' | 'id' | 'isOwner' | 'name' | 'role'
   >[],
-  me: MaterialAuthor,
+  me: ExploreAuthor,
   /** A quiz material in the workspace holding these questions. */
   makeQuiz: (quiz: {
     hidden: boolean;
@@ -185,14 +329,19 @@ export const itemBankHandlers = (
   };
   /** What the caller may do with the bank: its owner, the best role of a
    * workspace they staff, a link's view; undefined past its reach. */
-  const roleOf = (bank: MockBank): ItemBankRole | undefined => {
+  const sharedRole = (bank: MockBank): ItemBankRole | undefined => {
     if (bank.owner === 'me') return 'owner';
     const roles: ItemBankRole[] = bank.shares
       .filter((share) => staff(share.workspaceId))
       .map((share) => share.role);
-    if (bank.privacy === 'link' && grants.has(bank.id)) roles.push('viewer');
+    if (bank.privacy !== 'private' && grants.has(bank.id)) roles.push('viewer');
     return roles.sort((a, b) => rank[b] - rank[a])[0];
   };
+  /** A public bank also admits everyone else as a viewer. */
+  const roleOf = (bank: MockBank): ItemBankRole | undefined =>
+    sharedRole(bank) ?? (bank.privacy === 'public' ? 'viewer' : undefined);
+  /** Reached only because it is public: left out of the bank list. */
+  const publicOnly = (bank: MockBank) => !sharedRole(bank) && !!roleOf(bank);
   const view = (bank: MockBank, workspaceId?: string): ItemBank => {
     const role = roleOf(bank) ?? 'viewer';
     const owner = role === 'owner';
@@ -204,9 +353,10 @@ export const itemBankHandlers = (
       name: bank.name,
       owner: bank.owner === 'me' ? me : bank.owner,
       privacy: bank.privacy,
+      publicOnly: publicOnly(bank),
       role,
       // Its owner's only.
-      ...(owner && bank.privacy === 'link'
+      ...(owner && bank.privacy !== 'private'
         ? { sharePath: `/open/${bank.id}.mock` }
         : {}),
       shares: owner
@@ -303,7 +453,7 @@ export const itemBankHandlers = (
    * server orders them. */
   const listed = () =>
     banks
-      .filter((bank) => roleOf(bank))
+      .filter((bank) => roleOf(bank) && !publicOnly(bank))
       .sort(
         (a, b) =>
           Number(b.isDefault && b.owner === 'me') -
@@ -449,11 +599,19 @@ export const itemBankHandlers = (
         ...(end < matching.length ? { nextCursor: String(end) } : {}),
       });
     }),
+    // Each tag A–Z with how many of its questions hold it.
     http.get('/api/item-banks/:bankId/tags', ({ params }) => {
       const { bank, error } = find(params.bankId);
       if (error) return error;
-      const tags = [...new Set(bank.questions.flatMap((item) => item.tags))];
-      return HttpResponse.json({ tags: tags.sort() });
+      const counts = new Map<string, number>();
+      for (const item of bank.questions)
+        for (const tag of new Set(item.tags))
+          counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      return HttpResponse.json({
+        tags: [...counts]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([name, count]) => ({ count, name })),
+      });
     }),
     http.post(
       '/api/item-banks/:bankId/questions',

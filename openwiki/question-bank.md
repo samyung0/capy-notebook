@@ -1472,8 +1472,9 @@ quiz policy, `questions.Policy{}`), each with up to 10 free-text tags (35
 characters, no comma). Since Epo 2026-12-03 (`todo-question-banks.md`,
 Canvas's model, migration `0209_item_banks.sql`) **banks belong to people**:
 an `item_banks` row has an owner (`user_id`), a name (1–80 characters), a
-description (up to 500, shown with its line breaks), a privacy (`private` or
-`link`) and its questions (`item_bank_questions.bank_id`). There is no class
+description (up to 500, shown with its line breaks), a privacy (`private`,
+`link` or `public`, the last listed on [Explore](#explore)) and its questions
+(`item_bank_questions.bank_id`). There is no class
 bank and no topic on a bank question. Who may do what (owner, editor, viewer;
 workspace shares; link grants; owner lifecycle) is in
 [authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md);
@@ -1500,8 +1501,11 @@ who pays for copies is in
   (`codeCopy`).
 - **Routes** name a bank by its id (`/api/item-banks/{bankId}/…`).
   `GET /api/item-banks` lists every bank the caller reaches with its count,
-  role, owner and `updatedAt`: My bank, their own A–Z, then the others A–Z; an
-  owner's rows also carry `shares` and, while `link`, `sharePath`.
+  role, owner (`id`, `name`, `avatarUrl`) and `updatedAt`: My bank, their own A–Z, then the others A–Z; an
+  owner's rows also carry `shares` and, while `link` or `public`,
+  `sharePath`. A public bank the caller reaches only because it is public is
+  not in it; `GET /api/item-banks/{bankId}` opens it as a viewer with
+  `publicOnly: true`, so the page can lead back to Explore.
   `GET /api/workspaces/{id}/item-banks` lists the banks shared with a
   workspace, each with `workspaceRole`, for its staff. `POST /api/item-banks`
   makes one (`workspaceId` also shares it with that workspace to edit);
@@ -1524,7 +1528,9 @@ who pays for copies is in
   carry an offset rather than a keyset, the hits being re-ranked each page. On
   a full bank of long questions a search holding the query takes ~10 ms and a
   typo search ~0.3 s. Tags keeps questions holding any picked tag; `GET
-  …/tags` lists a bank's tags for the filter and the tag input's suggestions.
+  …/tags` lists a bank's tags, A–Z, each with how many questions hold it
+  (`{tags: [{name, count}]}`), for the filter, the tag input's suggestions and
+  the bank's topics.
   No folders, random draws or item statistics.
 
 **Pages** (Epo 2026-12-03, mock round 2,
@@ -1558,12 +1564,26 @@ https://claude.ai/artifact/N3S2cW94gVQ21xvLWqEAJS):
   then New bank), and for editors moves or deletes them. A question opens in
   `QuestionDialog` for editors (Tags under the card, `BankTagsField`, saved in
   one create or `PUT …/questions/{id}`) and read-only (`QuestionView`, keys
-  shown) for viewers.
+  shown) for viewers. A bank opened only because it is public (`publicOnly`,
+  board GalleryBank) leads back to Explore, and the sidebar marks Explore
+  rather than Question banks (`useNavPath` reads the cached bank,
+  `useBankPublicOnly`), while Explore is on (`features.explore`; off, both
+  stay on Question banks and More from is left out); its line names the author with their picture, then
+  "Question bank · N questions · Updated <date>"; Share copies the bank's page
+  link (a visitor cannot change its privacy) and there is no Duplicate; an
+  About column beside the questions from `lg` (above them below that) shows
+  its description, its tags as Topics with their counts, and More from
+  <author>: the author's other public banks (`/api/explore?kind=bank&author=
+  <owner.id>&limit=4`, less this one; none, no section), each a small stacked
+  preview of its newest question (`QuestionPreview` on a 240px `--frame`),
+  its name and question count, opening that bank.
 - **New bank and Edit details** (`BankFormDialog`, `SimpleDialog` with the
   generated validators' limits): name and description; My bank's edits its
   description alone.
 - **Share** (`BankShareDialog`): the app's `ShareDialog` with Private ("Only
-  you and the selected workspaces.") and Shared link, then Workspaces: the
+  you and the selected workspaces."), Shared link and Public ("Anyone signed
+  in can find this bank on Explore and open it."; offered while Explore is on,
+  or while the bank is public already), then Workspaces: the
   workspaces the owner staffs and has not shared with, Can view or Can edit,
   and each share with its role and a remove. A link opens through
   `/open/{token}` (kind `bank`) onto the bank's page.
@@ -1637,6 +1657,89 @@ Deleting the question, or its bank, deletes its images; they resolve for the
 bank's viewers and up. In Files they show as a question bank's, with nothing to
 open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
 passed), so new images come from a quiz.
+
+## Explore
+
+Explore (Epo 2026-12-03, the Gallery mock; `server/internal/store/explore.go`)
+is one list of what accounts share with every signed-in account: public
+workspaces, public item banks, and quizzes and flashcard sets public on their
+own or inside a public workspace (not trashed, hidden, embedded in a note, or
+a graded quiz's own quiz), each under a live owner (not deleted, pending
+deletion or suspended). It shows no clone counts and offers no Clone ("i dont
+want to promote cloning"); the counters went with migration 0209. Signed-out
+visitors get 401.
+
+`GET /api/explore` takes:
+
+- `kind` (required): `all`, `workspace`, `bank`, `quiz` or `flashcards`. `all`
+  is one query over the four (`UNION ALL`), ordered and paged together.
+- `q` (up to 200 characters): an item matches when its name holds the query,
+  case-folded, or each query word is within the edits its length allows of
+  the name's words (`search_typos`, as the account search's `searchMatch`). The
+  name is a workspace's name, or one of its tags holding the query; a bank's
+  name, a default bank's being "<author>’s bank"; a quiz's or set's title. A
+  hit with typos shows only while fewer than three hits of its kind are
+  closer (as the account search's `fewestTypos`). With `q` the page also
+  carries `counts` (`all`, `workspace`, `bank`, `quiz`, `flashcards`): every
+  kind's hits, whatever `kind` asks for, for the tabs, even on an empty page.
+- `sort`: `newest` (created, newest first; the default), `updated` (last
+  changed, newest first), `name` (A–Z, case-folded) or `match` (with `q` only,
+  else 422): the query as typed first, then fewer typos, then newest, as a
+  bank search ranks. Ties go by id. A workspace has no change time of its own:
+  its `updatedAt` is the latest of its creation, a file a visitor sees being
+  added and such a material changing. A bank's is its own (`item_banks.updated_at`).
+- `author` (a user id): that account's items only, for "More from" boxes.
+- `limit` (1–50, default 50) and `cursor`: newest, updated and name page by
+  keyset, match by offset (`searchOffset`, as a bank search). A malformed
+  cursor is 400.
+
+Every item has `id`, `kind`, `name`, `createdAt`, `updatedAt` and `author`
+(`id`, `name`, `avatarUrl`, resolved as users' are). A workspace adds `cover`,
+`iconId` and `fileCount` (files a visitor sees); a bank `description`,
+`isDefault` (its name is then empty; the app names it), `questionCount` and
+`question`, its newest question answer-free (`LearnerViewsSeeded` on the bank's
+id, so a card draws the same view on every load), absent for an empty bank; a
+quiz `questionCount`, `workspaceId` and `preview`, and a flashcard set
+`cardCount`, `workspaceId` and `preview`, the stored card previews Files
+draws (`MaterialPreview`, see [thumbnails.md](thumbnails.md#material-previews)),
+the counts read from them.
+
+**Cost.** The per-kind fields, a workspace's `updatedAt` among them, are read
+for the page's rows only. The list works out every public workspace's
+`updatedAt` only to sort by `updated` (otherwise it carries the creation time,
+which no other sort reads), so that sort's cost grows with the public
+workspaces and what they hold; a stored change time would replace it if that
+gets slow. Quizzes and flashcard sets are listed in two parts, public on their
+own (by `materials_privacy_idx`) and in a public workspace (by
+`workspaces_privacy_idx`, then the workspace's materials), so neither reads
+every material of the kind. One statement reads the page and the counts: the
+hits, their typos worked out once, are a CTE both read, and the page comes
+back as one JSON array, so a page with no rows still brings the counts.
+
+**The page** (`src/routes/Explore.tsx`, `src/features/explore/`): the title
+Explore, a full-width search (debounced, `useDebounced`), Tabs All,
+Workspaces, Question banks, Quizzes and Flashcards, each with its count while
+a query is typed (held while another tab loads), and the shared toolbar's
+Sort: Newest, Recently updated and A–Z, with Best match first and picked while
+a query is typed, back to Newest once it is cleared (`exploreParams`). One
+infinite query (`exploreQuery`, key `['explore', params]`) serves every tab and
+order; the route prefetches All by Newest, and the list without a query is
+stored for offline (`persisted`). Every bank write (`refresh` in
+`src/api/itemBanks.ts`: a bank's details, privacy, deletion, duplicate, and
+its questions made, edited, deleted, copied or moved) and a workspace's,
+quiz's or flashcard set's privacy change invalidate every Explore list
+(`qk.exploreAll`), More from included. The grid is `ItemGrid` (four columns at
+1440px, two on phones) with `ListEnd`; loading, paused, failed and empty
+states are the list pages' (`common_no_matches` / `common_nothing_yet`).
+`ExploreCard` draws a bank, quiz or set as an `ItemCard` with its author over
+a two-line title (the query marked), the kind and its count below, and a
+bank's newest question as a stacked page (`QuestionPreview stacked`) or a
+material's stored preview; a workspace as a cover card (its cover with a dark
+fade, the author top-left, the title and "Workspace · N files" in white
+bottom-left) of the same height. Cards open the item in the app:
+`/workspaces/$id`, `/question-banks/$bankId`, `/materials/$id`,
+`/flashcards/$id`. There is no Filter (subject and level wait for the data)
+and no verified badge.
 
 ## Revisions and grading
 
@@ -1829,7 +1932,7 @@ malformed question loses fields instead of failing the read.
 | `GET /api/quizzes/{id}` | anyone who can read the quiz, owners and editors included | none |
 | `GET /api/quizzes/{id}/edit` | whoever may edit it (`assertMaterialOwner`, the content-edit check); others 404 | full |
 | `GET /api/materials/{id}` for a quiz | readers; the workspace view (`materialdoc.LearnerQuiz`) | none |
-| `GET /api/explore/quizzes` | anyone; pages of 50 read from the stored preview: a question count, no questions | none |
+| `GET /api/explore` | any signed-in account; pages of at most 50; a quiz from its stored preview (a question count, no questions), a public bank's newest question as `LearnerView` | none |
 | `GET /api/public/quizzes/{token}` | signed-out visitors | none |
 | `GET /api/workspaces/{id}/review` | workspace readers; question items | none |
 | `GET /api/bank/questions/{id}`, `GET /api/bank/questions?ids=` | bank readers, editors included (View mode); `editor` still reports the grant | none |

@@ -3505,6 +3505,134 @@ components:
         - cover
         - subjects
       type: object
+    ExploreAuthor:
+      additionalProperties: false
+      properties:
+        avatarUrl:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+      type: object
+    ExploreCounts:
+      additionalProperties: false
+      properties:
+        all:
+          format: int64
+          type: integer
+        bank:
+          format: int64
+          type: integer
+        flashcards:
+          format: int64
+          type: integer
+        quiz:
+          format: int64
+          type: integer
+        workspace:
+          format: int64
+          type: integer
+      required:
+        - all
+        - workspace
+        - bank
+        - quiz
+        - flashcards
+      type: object
+    ExploreItem:
+      additionalProperties: false
+      properties:
+        author:
+          $ref: "#/components/schemas/ExploreAuthor"
+        cardCount:
+          description: Flashcard sets, from the stored preview
+          format: int64
+          type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: "Workspaces: the card's cover art; absent means none"
+        createdAt:
+          format: date-time
+          type: string
+        description:
+          description: Banks
+          type: string
+        fileCount:
+          description: "Workspaces: the files a visitor sees"
+          format: int64
+          type: integer
+        iconId:
+          description: Workspaces
+          type: string
+        id:
+          type: string
+        isDefault:
+          description: "Banks: its author's default bank, with no name of its own"
+          type: boolean
+        kind:
+          $ref: "#/components/schemas/ExploreItemKind"
+        name:
+          description: A workspace's or bank's name, a quiz's or flashcard set's title; empty for a default bank (isDefault), which the app names after its author
+          type: string
+        preview:
+          additionalProperties: true
+          description: "Quizzes and flashcard sets: the stored card preview Files draws"
+          type: object
+        question:
+          additionalProperties: {}
+          description: "Banks: the newest question, answer-free (as readers see a quiz), for the card; absent for an empty bank"
+          type: object
+        questionCount:
+          description: Banks and quizzes (a quiz's from its stored preview)
+          format: int64
+          type: integer
+        updatedAt:
+          description: "When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change"
+          format: date-time
+          type: string
+        workspaceId:
+          description: Quizzes and flashcard sets in a public workspace
+          type: string
+      required:
+        - id
+        - kind
+        - name
+        - createdAt
+        - updatedAt
+        - author
+      type: object
+    ExploreItemKind:
+      enum:
+        - workspace
+        - bank
+        - quiz
+        - flashcards
+      type: string
+    ExplorePage:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ExplorePage.json
+          format: uri
+          readOnly: true
+          type: string
+        counts:
+          $ref: "#/components/schemas/ExploreCounts"
+          description: "With q only: the hits of every kind, whatever kind asks for"
+        items:
+          items:
+            $ref: "#/components/schemas/ExploreItem"
+          type: array
+        nextCursor:
+          type: string
+      required:
+        - items
+      type: object
     Extraction:
       additionalProperties: false
       properties:
@@ -4560,13 +4688,17 @@ components:
           description: Empty for the default bank, which the app calls My bank
           type: string
         owner:
-          $ref: "#/components/schemas/MaterialAuthor"
+          $ref: "#/components/schemas/ExploreAuthor"
+          description: Its owner; the id finds their other public banks on Explore
         privacy:
           $ref: "#/components/schemas/ItemBankPrivacy"
+        publicOnly:
+          description: The caller reaches it only because it is public, as from Explore; their bank list leaves it out
+          type: boolean
         role:
           $ref: "#/components/schemas/ItemBankRole"
         sharePath:
-          description: Its signed link, /open/{token}, while privacy is link; its owner only
+          description: Its signed link, /open/{token}, while privacy is link or public; its owner only
           type: string
         shares:
           description: The workspaces it is shared with; its owner only
@@ -4589,6 +4721,7 @@ components:
         - count
         - owner
         - updatedAt
+        - publicOnly
         - shares
       type: object
     ItemBankPage:
@@ -4617,6 +4750,7 @@ components:
       enum:
         - private
         - link
+        - public
       type: string
     ItemBankQuestion:
       additionalProperties: false
@@ -4701,6 +4835,19 @@ components:
         - viewer
         - editor
       type: string
+    ItemBankTag:
+      additionalProperties: false
+      properties:
+        count:
+          description: Questions holding it
+          format: int64
+          type: integer
+        name:
+          type: string
+      required:
+        - name
+        - count
+      type: object
     ItemBankTagsOutputBody:
       additionalProperties: false
       properties:
@@ -4712,7 +4859,7 @@ components:
           type: string
         tags:
           items:
-            type: string
+            $ref: "#/components/schemas/ItemBankTag"
           type: array
       required:
         - tags
@@ -6777,229 +6924,6 @@ components:
         - authors
         - license
         - retrievedAt
-      type: object
-    PublicFlashcardSet:
-      additionalProperties: false
-      properties:
-        author:
-          type: string
-        canClone:
-          type: boolean
-        canEdit:
-          type: boolean
-        canEditContent:
-          type: boolean
-        cardCount:
-          format: int64
-          type: integer
-        clones:
-          format: int64
-          type: integer
-        color:
-          $ref: "#/components/schemas/UserColor"
-        id:
-          type: string
-        isOwner:
-          type: boolean
-        name:
-          type: string
-        parentMaterialId:
-          type: string
-        privacy:
-          $ref: "#/components/schemas/Privacy"
-        provenance:
-          $ref: "#/components/schemas/Provenance"
-        removedAssetIds:
-          items:
-            type: string
-          nullable: true
-          type: array
-        revision:
-          format: int64
-          type: integer
-        sharePath:
-          type: string
-        workspaceId:
-          type: string
-        workspaceName:
-          type: string
-      required:
-        - author
-        - clones
-        - canClone
-        - revision
-        - id
-        - name
-        - workspaceId
-        - workspaceName
-        - color
-        - privacy
-        - cardCount
-        - isOwner
-        - canEdit
-        - canEditContent
-      type: object
-    PublicFlashcardSetPage:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/PublicFlashcardSetPage.json
-          format: uri
-          readOnly: true
-          type: string
-        items:
-          items:
-            $ref: "#/components/schemas/PublicFlashcardSet"
-          type: array
-        nextCursor:
-          type: string
-      required:
-        - items
-      type: object
-    PublicQuiz:
-      additionalProperties: false
-      properties:
-        author:
-          type: string
-        canClone:
-          type: boolean
-        clones:
-          format: int64
-          type: integer
-        id:
-          type: string
-        name:
-          type: string
-        questionCount:
-          format: int64
-          type: integer
-        workspaceId:
-          type: string
-      required:
-        - id
-        - name
-        - workspaceId
-        - author
-        - clones
-        - canClone
-      type: object
-    PublicQuizPage:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/PublicQuizPage.json
-          format: uri
-          readOnly: true
-          type: string
-        items:
-          items:
-            $ref: "#/components/schemas/PublicQuiz"
-          type: array
-        nextCursor:
-          type: string
-      required:
-        - items
-      type: object
-    PublicWorkspace:
-      additionalProperties: false
-      properties:
-        author:
-          type: string
-        autoProcess:
-          type: boolean
-        canClone:
-          type: boolean
-        capabilities:
-          $ref: "#/components/schemas/AccessCapabilities"
-        clones:
-          format: int64
-          type: integer
-        cover:
-          $ref: "#/components/schemas/Cover"
-          description: The card's cover art; absent means none
-        createdAt:
-          format: date-time
-          type: string
-        description:
-          type: string
-        fileCount:
-          format: int64
-          type: integer
-        filesLimit:
-          format: int64
-          type: integer
-        hasFlashcards:
-          description: The workspace holds a flashcard set the caller may open (single read only)
-          type: boolean
-        hasQuiz:
-          description: The workspace holds a quiz the caller may open (single read only)
-          type: boolean
-        iconId:
-          type: string
-        id:
-          type: string
-        isOwner:
-          type: boolean
-        kind:
-          $ref: "#/components/schemas/WorkspaceKind"
-          description: "What it is used for: decides who sees what in Study and how an editor is named"
-        name:
-          type: string
-        privacy:
-          $ref: "#/components/schemas/Privacy"
-        role:
-          $ref: "#/components/schemas/WorkspaceRole"
-        sharePath:
-          type: string
-        shareRole:
-          $ref: "#/components/schemas/ShareRole"
-        tags:
-          items:
-            $ref: "#/components/schemas/Tag"
-          type: array
-        topicCount:
-          format: int64
-          type: integer
-      required:
-        - author
-        - clones
-        - autoProcess
-        - description
-        - id
-        - name
-        - iconId
-        - kind
-        - privacy
-        - shareRole
-        - sharePath
-        - tags
-        - topicCount
-        - fileCount
-        - filesLimit
-        - createdAt
-        - isOwner
-        - capabilities
-        - canClone
-      type: object
-    PublicWorkspacePage:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/PublicWorkspacePage.json
-          format: uri
-          readOnly: true
-          type: string
-        items:
-          items:
-            $ref: "#/components/schemas/PublicWorkspace"
-          type: array
-        nextCursor:
-          type: string
-      required:
-        - items
       type: object
     QuestionCredit:
       additionalProperties: false
@@ -12855,10 +12779,62 @@ paths:
       summary: Update an event
       tags:
         - Schedule
-  /api/explore/flashcards:
+  /api/explore:
     get:
-      operationId: exploreFlashcardSets
+      operationId: explore
       parameters:
+        - description: all lists every kind together
+          explode: false
+          in: query
+          name: kind
+          required: true
+          schema:
+            description: all lists every kind together
+            enum:
+              - all
+              - workspace
+              - bank
+              - quiz
+              - flashcards
+            type: string
+        - description: "Words the name holds, typos tolerated as the account search does: a workspace's name or tags, a bank's name, a quiz's or flashcard set's title"
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: "Words the name holds, typos tolerated as the account search does: a workspace's name or tags, a bank's name, a quiz's or flashcard set's title"
+            maxLength: 200
+            type: string
+        - description: "newest: created, newest first; updated: last changed, newest first; name: A–Z; match: best match first, with q only"
+          explode: false
+          in: query
+          name: sort
+          schema:
+            default: newest
+            description: "newest: created, newest first; updated: last changed, newest first; name: A–Z; match: best match first, with q only"
+            enum:
+              - newest
+              - updated
+              - name
+              - match
+            type: string
+        - description: Only this account's items
+          explode: false
+          in: query
+          name: author
+          schema:
+            description: Only this account's items
+            maxLength: 64
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int64
+            maximum: 50
+            minimum: 1
+            type: integer
         - description: Opaque cursor from the previous page
           explode: false
           in: query
@@ -12871,7 +12847,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicFlashcardSetPage"
+                $ref: "#/components/schemas/ExplorePage"
           description: OK
         default:
           content:
@@ -12879,61 +12855,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Public flashcards
-      tags:
-        - Explore
-  /api/explore/quizzes:
-    get:
-      operationId: exploreQuizzes
-      parameters:
-        - description: Opaque cursor from the previous page
-          explode: false
-          in: query
-          name: cursor
-          schema:
-            description: Opaque cursor from the previous page
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PublicQuizPage"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Public quizzes
-      tags:
-        - Explore
-  /api/explore/workspaces:
-    get:
-      operationId: exploreWorkspaces
-      parameters:
-        - description: Opaque cursor from the previous page
-          explode: false
-          in: query
-          name: cursor
-          schema:
-            description: Opaque cursor from the previous page
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PublicWorkspacePage"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Public workspaces
+      summary: Public workspaces, question banks, quizzes and flashcard sets, one kind or all, a page at a time; with q, the hits of each kind
       tags:
         - Explore
   /api/extractions/{id}:
@@ -14313,7 +14235,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Every tag a bank's questions hold
+      summary: Every tag a bank's questions hold, with how many hold it
       tags:
         - Item banks
   /api/items:

@@ -115,13 +115,15 @@ type providerInput struct {
 	Provider string `path:"provider"`
 }
 type exploreInput struct {
+	Kind   string `query:"kind" enum:"all,workspace,bank,quiz,flashcards" required:"true" doc:"all lists every kind together"`
+	Q      string `query:"q" maxLength:"200" doc:"Words the name holds, typos tolerated as the account search does: a workspace's name or tags, a bank's name, a quiz's or flashcard set's title"`
+	Sort   string `query:"sort" enum:"newest,updated,name,match" default:"newest" doc:"newest: created, newest first; updated: last changed, newest first; name: A–Z; match: best match first, with q only"`
+	Author string `query:"author" maxLength:"64" doc:"Only this account's items"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"50"`
 	Cursor string `query:"cursor" doc:"Opaque cursor from the previous page"`
 }
-type publicWorkspacesOutput struct {
-	Body apimodel.PublicWorkspacePage
-}
-type publicQuizzesOutput struct {
-	Body apimodel.PublicQuizPage
+type exploreOutput struct {
+	Body store.ExplorePage
 }
 
 func (a *api) registerAccount(api huma.API) {
@@ -143,8 +145,8 @@ func (a *api) registerAccount(api huma.API) {
 
 func (a *api) registerExplore(api huma.API) {
 	const tag = "Explore"
-	reg(api, http.MethodGet, "/api/explore/workspaces", "exploreWorkspaces", tag, "Public workspaces", http.StatusOK, a.exploreWorkspaces)
-	reg(api, http.MethodGet, "/api/explore/quizzes", "exploreQuizzes", tag, "Public quizzes", http.StatusOK, a.exploreQuizzes)
+	reg(api, http.MethodGet, "/api/explore", "explore", tag,
+		"Public workspaces, question banks, quizzes and flashcard sets, one kind or all, a page at a time; with q, the hits of each kind", http.StatusOK, a.explore)
 }
 
 func (a *api) registerBillingIntegrations(api huma.API) {
@@ -325,26 +327,18 @@ func (a *api) setNotificationPrefs(ctx context.Context, in *notificationPrefsInp
 	return &notificationPrefsOutput{Body: prefs}, nil
 }
 
-func (a *api) exploreWorkspaces(ctx context.Context, in *exploreInput) (*publicWorkspacesOutput, error) {
-	res, next, err := a.s.ListPublicWorkspaces(ctx, userID(ctx), in.Cursor)
+func (a *api) explore(ctx context.Context, in *exploreInput) (*exploreOutput, error) {
+	q := strings.TrimSpace(in.Q)
+	if in.Sort == "match" && q == "" {
+		return nil, huma.Error422UnprocessableEntity("sort by match needs q")
+	}
+	page, err := a.s.Explore(ctx, store.ExploreFilter{
+		Kind: in.Kind, Query: q, Sort: in.Sort, Author: in.Author, Limit: in.Limit, Cursor: in.Cursor,
+	})
 	if err != nil {
 		return nil, hErr(err)
 	}
-	actor, err := a.s.AccountAccess(ctx, userID(ctx))
-	if err != nil {
-		return nil, hErr(err)
-	}
-	return &publicWorkspacesOutput{Body: apimodel.PublicWorkspacePage{
-		Items: apimodel.FromPublicWorkspaces(res, !actor.CanEdit()), NextCursor: next,
-	}}, nil
-}
-
-func (a *api) exploreQuizzes(ctx context.Context, in *exploreInput) (*publicQuizzesOutput, error) {
-	res, next, err := a.s.ListPublicQuizzes(ctx, userID(ctx), in.Cursor)
-	if err != nil {
-		return nil, hErr(err)
-	}
-	return &publicQuizzesOutput{Body: apimodel.PublicQuizPage{Items: res, NextCursor: next}}, nil
+	return &exploreOutput{Body: page}, nil
 }
 
 func (a *api) getBilling(ctx context.Context, _ *struct{}) (*billingOutput, error) {

@@ -17,9 +17,10 @@ import (
 
 // Item banks (Epo 2026-11-14; reworked 2026-12-03, todo-question-banks.md):
 // banks belong to people, each account with one default bank, and reach a
-// workspace's owner and editors through a share or a viewer through a
-// redeemed link (store.ItemBank). Routes name a bank by its id; one the caller
-// does not read, or reads without the role a route needs, is not found.
+// workspace's owner and editors through a share, a viewer through a redeemed
+// link, and every signed-in account as a viewer while public
+// (store.ItemBank). Routes name a bank by its id; one the caller does not
+// read is not found, one they read without the role a route needs forbidden.
 
 type bankIDPath struct {
 	BankID string `path:"bankId" maxLength:"64"`
@@ -122,7 +123,7 @@ type itemBankListOutput struct {
 
 type itemBankTagsOutput struct {
 	Body struct {
-		Tags []string `json:"tags" nullable:"false"`
+		Tags []store.ItemBankTag `json:"tags" nullable:"false"`
 	}
 }
 
@@ -214,7 +215,7 @@ func (a *api) registerItemBanks(api huma.API) {
 	reg(api, http.MethodGet, "/api/item-banks/{bankId}/questions", "listItemBankQuestions", tag,
 		"A bank's questions, newest first, a page at a time, with the filtered count", http.StatusOK, a.listItemBankQuestions)
 	reg(api, http.MethodGet, "/api/item-banks/{bankId}/tags", "listItemBankTags", tag,
-		"Every tag a bank's questions hold", http.StatusOK, a.listItemBankTags)
+		"Every tag a bank's questions hold, with how many hold it", http.StatusOK, a.listItemBankTags)
 	regWithMaxBody(api, http.MethodPost, "/api/item-banks/{bankId}/questions", "createItemBankQuestion", tag,
 		"Copy a question into a bank the caller edits", http.StatusCreated, materialRequestMaxBytes, a.createItemBankQuestion)
 	regWithMaxBody(api, http.MethodPut, "/api/item-banks/{bankId}/questions/{id}", "updateItemBankQuestion", tag,
@@ -284,12 +285,9 @@ func (a *api) updateItemBank(ctx context.Context, in *updateItemBankInput) (*ite
 		patch.Description = &description
 	}
 	patch.Privacy = in.Body.Privacy
-	// Making it private only narrows it, which a frozen account keeps.
-	gate := a.requireAccountMutate
-	if patch.Adds() {
-		gate = a.requireAccountEdit
-	}
-	if err := gate(ctx); err != nil {
+	// Narrowing its privacy is what a frozen account keeps; the store refuses
+	// the rest of a frozen account's changes against the privacy it reads.
+	if err := a.requireAccountMutate(ctx); err != nil {
 		return nil, err
 	}
 	bank, err := a.s.UpdateItemBank(ctx, userID(ctx), in.BankID, patch)

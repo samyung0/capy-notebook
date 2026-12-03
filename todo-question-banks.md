@@ -436,3 +436,11 @@ CREATE INDEX item_bank_questions_bank_idx ON item_bank_questions(bank_id, create
    - the app tables `bank_progress`, `bank_editors` and `bank_comment_notices`, and the digest job
    - the bank database's deploy configuration and docs
    - Keep the public bank asset bucket for as long as any figure URL points at it.
+
+## Later (Epo 2026-12-03)
+
+- Go over the workspace, question bank, quiz and flashcard card designs again.
+- Let a question bank, quiz or flashcard set choose a banner (cover), shown over
+  its default card look, as workspaces have; "can do later".
+- Explore Filter by subject and level, and a verified badge, once items carry a
+  subject and an official account publishes.

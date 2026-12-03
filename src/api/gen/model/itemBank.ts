@@ -4,11 +4,11 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { ExploreAuthor } from './exploreAuthor.ts';
 import type { ItemBankPrivacy } from './itemBankPrivacy.ts';
 import type { ItemBankRole } from './itemBankRole.ts';
 import type { ItemBankShare } from './itemBankShare.ts';
 import type { ItemBankShareRole } from './itemBankShareRole.ts';
-import type { MaterialAuthor } from './materialAuthor.ts';
 
 export interface ItemBank {
   /** A URL to the JSON Schema for this object. */
@@ -20,10 +20,13 @@ export interface ItemBank {
   isDefault: boolean;
   /** Empty for the default bank, which the app calls My bank */
   name: string;
-  owner: MaterialAuthor;
+  /** Its owner; the id finds their other public banks on Explore */
+  owner: ExploreAuthor;
   privacy: ItemBankPrivacy;
+  /** The caller reaches it only because it is public, as from Explore; their bank list leaves it out */
+  publicOnly: boolean;
   role: ItemBankRole;
-  /** Its signed link, /open/{token}, while privacy is link; its owner only */
+  /** Its signed link, /open/{token}, while privacy is link or public; its owner only */
   sharePath?: string;
   /** The workspaces it is shared with; its owner only */
   shares: ItemBankShare[];

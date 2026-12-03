@@ -95,6 +95,8 @@ import type {
   Customization,
   DeletionPreflight,
   EditableQuiz,
+  ExplorePage,
+  ExploreParams,
   Extraction,
   FileLinks,
   FileListParams,
@@ -143,9 +145,6 @@ import type {
   PendingWorkspaceInvite,
   Practice,
   Privacy,
-  PublicFlashcardSetPage,
-  PublicQuizPage,
-  PublicWorkspacePage,
   Question,
   Quiz,
   RateReviewItemReq,
@@ -1417,6 +1416,8 @@ export function useUpdateWorkspaceSharing() {
         qc.invalidateQueries({ queryKey: ['workspaces'] }),
         qc.invalidateQueries({ queryKey: qk.workspace(v.id) }),
         qc.invalidateQueries({ queryKey: qk.todo }),
+        // Public or not decides whether Explore lists it and its quizzes.
+        qc.invalidateQueries({ queryKey: qk.exploreAll }),
       ]);
     },
   });
@@ -2763,9 +2764,6 @@ export function useCloneMaterial(options?: MutationUiOptions) {
           : 'material'
       );
       invalidateAllMaterials(qc);
-      // Explore lists clone counts.
-      qc.invalidateQueries({ queryKey: qk.exploreQuizzes });
-      qc.invalidateQueries({ queryKey: qk.exploreFlashcardSets });
       if (body.topicName && material.workspaceId)
         qc.invalidateQueries({ queryKey: qk.topics(material.workspaceId) });
     },
@@ -3400,7 +3398,10 @@ export function useUpdateQuizSharing() {
       ...body
     }: UpdateStandaloneSharingReq & { id: string }) =>
       api.patch<EditableQuiz>(`/quizzes/${id}/sharing`, body),
-    onSuccess: (_d, v) => invalidateQuiz(qc, v.id),
+    onSuccess: (_d, v) => {
+      invalidateQuiz(qc, v.id);
+      qc.invalidateQueries({ queryKey: qk.exploreAll });
+    },
   });
 }
 export function useDeleteQuiz() {
@@ -4718,43 +4719,38 @@ export function useDeleteTask() {
 }
 
 /* ---------------- explore ---------------- */
-// Explore lists come 50 at a time, most cloned first.
-export const exploreWorkspacesQuery = () => ({
-  ...persisted,
-  getNextPageParam: (last: PublicWorkspacePage) => last.nextCursor || undefined,
-  initialPageParam: '',
-  queryFn: ({ pageParam }: { pageParam: string }) =>
-    api.get<PublicWorkspacePage>(
-      `/explore/workspaces${listSearch({}, pageParam)}`
-    ),
-  queryKey: qk.exploreWorkspaces,
-});
-export const useExploreWorkspaces = () =>
-  useInfiniteQuery(exploreWorkspacesQuery());
-
-export const exploreQuizzesQuery = () => ({
-  ...persisted,
-  getNextPageParam: (last: PublicQuizPage) => last.nextCursor || undefined,
-  initialPageParam: '',
-  queryFn: ({ pageParam }: { pageParam: string }) =>
-    api.get<PublicQuizPage>(`/explore/quizzes${listSearch({}, pageParam)}`),
-  queryKey: qk.exploreQuizzes,
-});
-export const useExploreQuizzes = () => useInfiniteQuery(exploreQuizzesQuery());
-
-export const exploreFlashcardSetsQuery = () => ({
-  ...persisted,
-  getNextPageParam: (last: PublicFlashcardSetPage) =>
-    last.nextCursor || undefined,
-  initialPageParam: '',
-  queryFn: ({ pageParam }: { pageParam: string }) =>
-    api.get<PublicFlashcardSetPage>(
-      `/explore/flashcards${listSearch({}, pageParam)}`
-    ),
-  queryKey: qk.exploreFlashcardSets,
-});
-export const useExploreFlashcardSets = () =>
-  useInfiniteQuery(exploreFlashcardSetsQuery());
+/** Explore (Epo 2026-12-03): one kind or all of them, newest first unless
+ * `sort` says otherwise, 50 a page unless `limit` says fewer; `author` keeps
+ * one account's. The list without a query is kept across visits, searches
+ * are not. */
+export const exploreQuery = (params: ExploreParams) =>
+  infiniteQueryOptions({
+    ...(params.q ? {} : persisted),
+    getNextPageParam: (last: ExplorePage) => last.nextCursor || undefined,
+    initialPageParam: '',
+    queryFn: ({ pageParam, signal }) =>
+      api.get<ExplorePage>(
+        `/explore${listSearch(
+          {
+            author: params.author,
+            kind: params.kind,
+            limit: params.limit ? String(params.limit) : undefined,
+            q: params.q,
+            sort: params.sort,
+          },
+          pageParam
+        )}`,
+        { signal }
+      ),
+    queryKey: qk.explore(params),
+  });
+/** `enabled` false while Explore is off (a public bank's More from). */
+export const useExplore = (params: ExploreParams, enabled = true) =>
+  useInfiniteQuery({
+    ...exploreQuery(params),
+    enabled,
+    meta: { errorBoundary: false },
+  });
 
 /* ---------------- sharing & cloning ---------------- */
 
@@ -4770,7 +4766,6 @@ export function useCloneWorkspace(options?: MutationUiOptions) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['workspaces'] });
       invalidateOwnedMaterials(qc);
-      qc.invalidateQueries({ queryKey: qk.exploreWorkspaces });
     },
   });
 }
@@ -4799,6 +4794,7 @@ export function useUpdateFlashcardSetSharing() {
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: qk.flashcardSet(v.id) });
       invalidateAllMaterials(qc);
+      qc.invalidateQueries({ queryKey: qk.exploreAll });
     },
   });
 }

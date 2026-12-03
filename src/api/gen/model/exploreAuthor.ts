@@ -5,12 +5,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export interface PublicQuiz {
-  author: string;
-  canClone: boolean;
-  clones: number;
+export interface ExploreAuthor {
+  avatarUrl?: string;
   id: string;
   name: string;
-  questionCount?: number;
-  workspaceId: string;
 }

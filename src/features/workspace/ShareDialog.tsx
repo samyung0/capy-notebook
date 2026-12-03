@@ -55,7 +55,7 @@ function privacyOptions(
       value: 'link',
     },
     {
-      hint: m.share_public_hint(),
+      hint: hints.public ?? m.share_public_hint(),
       icon: 'globe',
       label: m.share_public(),
       value: 'public',
@@ -107,7 +107,7 @@ function toastShareError(err: unknown) {
 
 /** Generic share dialog: pick a visibility (private / link / public) and copy
  * the share link. Used by workspaces, quizzes, standalone flashcards and item
- * banks (Private and Shared link only, their workspaces below). */
+ * banks (their workspaces below). */
 export function ShareDialog({
   open,
   onClose,
@@ -129,7 +129,7 @@ export function ShareDialog({
   embedded?: boolean;
   /** The visibilities offered; every one without it. */
   privacies?: Privacy[];
-  /** Hints in place of the generic ones (a bank's Private). */
+  /** Hints in place of the generic ones (a bank's). */
   hints?: Partial<Record<Privacy, string>>;
   /** A section under a line at the dialog's foot (a bank's workspaces). */
   extra?: ReactNode;

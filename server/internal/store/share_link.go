@@ -138,11 +138,14 @@ func (s *Store) RedeemShareToken(ctx context.Context, userID, token string) (Sha
 			return nil
 		case privacy == PrivacyPrivate:
 			return ErrNotFound
-		case privacy == PrivacyPublic:
-			return nil // open to every signed-in user; nothing to remember
 		case out.Kind == "bank":
+			// Remembered while public too: the grant puts the bank in the
+			// holder's list (not publicOnly) and keeps it there after the
+			// owner narrows it to link.
 			_, err = tx.Exec(ctx, `INSERT INTO item_bank_link_grants (bank_id, user_id)
 				VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, userID)
+		case privacy == PrivacyPublic:
+			return nil // open to every signed-in user; nothing to remember
 		case out.Kind == "workspace":
 			_, err = tx.Exec(ctx, `INSERT INTO workspace_link_grants (workspace_id, user_id)
 				VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, userID)

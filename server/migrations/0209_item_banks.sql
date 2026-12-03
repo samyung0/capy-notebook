@@ -3,15 +3,16 @@
 -- their own, each account keeps one default bank ("My bank", no stored name,
 -- never renamed or deleted), and a workspace reaches a bank only through a
 -- share, which admits its owner and editor members as viewer or editor. A
--- bank shared by link admits whoever redeemed the link as a viewer. No class
--- owns a bank any more, so topics no longer live on bank questions.
+-- bank shared by link admits whoever redeemed the link as a viewer; a public
+-- one admits every signed-in account as a viewer and is listed on Explore. No
+-- class owns a bank any more, so topics no longer live on bank questions.
 CREATE TABLE item_banks (
   id          text PRIMARY KEY,
   user_id     text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name        text NOT NULL DEFAULT '' CHECK (char_length(name) <= 80),
   description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
   is_default  boolean NOT NULL DEFAULT false,
-  privacy     text NOT NULL DEFAULT 'private' CHECK (privacy IN ('private','link')),
+  privacy     text NOT NULL DEFAULT 'private' CHECK (privacy IN ('private','link','public')),
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
   -- Only the default bank goes without a name.
@@ -19,6 +20,7 @@ CREATE TABLE item_banks (
 );
 CREATE UNIQUE INDEX item_banks_default_idx ON item_banks(user_id) WHERE is_default;
 CREATE INDEX item_banks_user_idx ON item_banks(user_id);
+CREATE INDEX item_banks_public_idx ON item_banks(privacy) WHERE privacy = 'public';
 
 -- A workspace's owner and editor members reach a shared bank with its role.
 CREATE TABLE item_bank_shares (
@@ -30,7 +32,8 @@ CREATE TABLE item_bank_shares (
 );
 CREATE INDEX item_bank_shares_workspace_idx ON item_bank_shares(workspace_id);
 
--- Who opened a link bank's signed link (as material_link_grants, 0096).
+-- Who opened a link bank's signed link (as material_link_grants, 0096). The
+-- grants stand while the bank is link or public; going private clears them.
 CREATE TABLE item_bank_link_grants (
   bank_id    text NOT NULL REFERENCES item_banks(id) ON DELETE CASCADE,
   user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -126,3 +129,12 @@ BEGIN
   END IF;
 END
 $grant$;
+
+-- Explore lists by date and name and shows no clone counts (Epo 2026-12-03,
+-- "i dont want to promote cloning"), and nothing else read the counters, so
+-- they go with the trigger that cleaned them up after a source's deletion.
+-- Clone and deletion fences stay in Go (lockCloneSources).
+DROP TRIGGER workspaces_clone_count_cleanup ON workspaces;
+DROP TRIGGER materials_clone_count_cleanup ON materials;
+DROP FUNCTION cleanup_clone_count_trigger();
+DROP TABLE workspace_clone_counts, material_clone_counts;

@@ -11,4 +11,5 @@ export type ItemBankPrivacy = typeof ItemBankPrivacy[keyof typeof ItemBankPrivac
 export const ItemBankPrivacy = {
   private: 'private',
   link: 'link',
+  public: 'public',
 } as const;

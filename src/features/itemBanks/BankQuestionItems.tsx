@@ -14,7 +14,11 @@ import { Icon } from '@/components/ui/Icon';
 import { Menu } from '@/components/ui/Menu';
 import { answerKind, kindIcons } from '@/features/questions/editorFields';
 import { QuestionView } from '@/features/questions/QuestionView';
-import { questionMarks } from '@/features/questions/types';
+import {
+  type LearnerQuestion,
+  type Question,
+  questionMarks,
+} from '@/features/questions/types';
 import { questionSummary } from '@/features/quizzes/QuizSplit';
 import { dayMonth } from '@/features/study/assignments/assignmentText';
 import { m } from '@/i18n';
@@ -33,16 +37,45 @@ function TypeIcon({ question }: { question: ItemBankQuestion['question'] }) {
   );
 }
 
+/** A page of the preview: white, shadowed, cut at the panel's foot. */
+function PreviewPage({
+  children,
+  className,
+}: {
+  children?: ReactNode;
+  className: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'absolute -bottom-2.5 overflow-hidden rounded-t-lg bg-(--surface-card-bg) shadow-[0_1px_2px_#00000014,0_2px_8px_#0000000f] dark:shadow-[0_1px_2px_#0008,0_2px_10px_#0006]',
+        className
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * A grid card's picture (Epo 2026-12-03, board Main): the question drawn
  * whole, keys shown, on a 400px page scaled to the card as a note's preview
- * is, and cut where the panel ends. It draws once the card comes near the
- * screen, so a page of fifty draws only what is seen.
+ * is, and cut where the panel ends. `stacked` lays two pages behind it, up
+ * and to the right, for a whole bank (Explore's bank cards, board Gallery),
+ * whose front page is blank while it holds no question.
+ * It draws once the card comes near the screen, so a page of fifty draws only
+ * what is seen. `className` sizes it where it is no card's, and a smaller
+ * `--frame` there lays the question out narrower, so a small tile (a public
+ * bank's More from) still shows words.
  */
-const QuestionPreview = memo(function QuestionPreview({
+export const QuestionPreview = memo(function QuestionPreview({
+  className,
   question,
+  stacked = false,
 }: {
-  question: ItemBankQuestion['question'];
+  className?: string;
+  question?: Question | LearnerQuestion;
+  stacked?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const near = useNear(ref, '400px');
@@ -51,14 +84,32 @@ const QuestionPreview = memo(function QuestionPreview({
   return (
     <div
       aria-hidden
-      className="@container relative aspect-[16/11] shrink-0 overflow-hidden rounded-[calc(var(--radius-tile)-1px)] bg-(--surface-canvas)"
+      className={cn(
+        '@container relative aspect-[16/11] shrink-0 overflow-hidden rounded-[calc(var(--radius-tile)-1px)] bg-(--surface-canvas)',
+        className
+      )}
       ref={ref}
     >
       {seen && (
-        <div className="pointer-events-none absolute top-0 left-0 h-[275px] w-[400px] origin-top-left [transform:scale(tan(atan2(100cqw,400px)))]">
-          <div className="absolute inset-x-[22px] top-[22px] -bottom-2.5 overflow-hidden rounded-t-lg bg-(--surface-card-bg) px-5 py-4.5 shadow-[0_1px_2px_#00000014,0_2px_8px_#0000000f] dark:shadow-[0_1px_2px_#0008,0_2px_10px_#0006]">
-            <QuestionView headerMarks={false} question={question} review />
-          </div>
+        <div className="pointer-events-none absolute top-0 left-0 h-[calc(var(--frame,400px)*11/16)] w-[var(--frame,400px)] origin-top-left [transform:scale(tan(atan2(100cqw,var(--frame,400px))))]">
+          {stacked && (
+            <>
+              <PreviewPage className="top-[10px] right-[12px] left-[44px] opacity-55" />
+              <PreviewPage className="top-[17px] right-[23px] left-[33px] opacity-80" />
+            </>
+          )}
+          <PreviewPage
+            className={cn(
+              'px-5 py-4.5',
+              stacked
+                ? 'top-[24px] right-[34px] left-[22px]'
+                : 'inset-x-[22px] top-[22px]'
+            )}
+          >
+            {question && (
+              <QuestionView headerMarks={false} question={question} review />
+            )}
+          </PreviewPage>
         </div>
       )}
     </div>

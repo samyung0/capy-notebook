@@ -54,7 +54,11 @@ type MaterialAuthor struct {
 }
 
 // The owner's display name and avatar, resolved like the collaborator list.
-const authorCols = `COALESCE(owner.name,''), COALESCE('/icons/' || NULLIF(owner.avatar_icon_id,'') || '.svg', owner.avatar_url,'')`
+const (
+	authorNameSQL   = `COALESCE(owner.name,'')`
+	authorAvatarSQL = `COALESCE('/icons/' || NULLIF(owner.avatar_icon_id,'') || '.svg', owner.avatar_url,'')`
+	authorCols      = authorNameSQL + `, ` + authorAvatarSQL
+)
 
 // MaterialAuthorOf reads the owner of a material for its shared page.
 func (s *Store) MaterialAuthorOf(ctx context.Context, materialID string) (MaterialAuthor, error) {

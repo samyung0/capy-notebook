@@ -98,7 +98,6 @@ type (
 	Notification       = store.Notification
 	NotificationPage   = store.NotificationPage
 	NotificationPrefs  = store.NotificationPrefs
-	PublicQuiz         = store.PublicQuiz
 	SearchResult       = store.SearchResult
 	WorkspaceStats     = store.WorkspaceStats
 	BillingInfo        = store.BillingInfo
@@ -361,44 +360,6 @@ func FromWorkspaces(ws []store.Workspace) []Workspace {
 	return out
 }
 
-// PublicWorkspace is a workspace shared on Explore.
-type PublicWorkspace struct {
-	Workspace
-	Author string `json:"author"`
-	Clones int    `json:"clones"`
-}
-
-// PublicWorkspacePage is one page of Explore workspaces.
-type PublicWorkspacePage struct {
-	Items      []PublicWorkspace `json:"items" nullable:"false"`
-	NextCursor string            `json:"nextCursor,omitempty"`
-}
-
-// PublicQuizPage is one page of Explore quizzes.
-type PublicQuizPage struct {
-	Items      []PublicQuiz `json:"items" nullable:"false"`
-	NextCursor string       `json:"nextCursor,omitempty"`
-}
-
-// PublicFlashcardSetPage is one page of Explore flashcard sets.
-type PublicFlashcardSetPage struct {
-	Items      []PublicFlashcardSet `json:"items" nullable:"false"`
-	NextCursor string               `json:"nextCursor,omitempty"`
-}
-
-// FromPublicWorkspaces: capabilities and canClone follow the caller's real
-// grant, membership or share role, and the caller's own frozen account
-// (actorReadOnly).
-func FromPublicWorkspaces(ws []store.PublicWorkspace, actorReadOnly bool) []PublicWorkspace {
-	out := make([]PublicWorkspace, len(ws))
-	for i, w := range ws {
-		effective := store.EffectiveRole(w.MemberRole, w.Privacy, w.ShareRole)
-		workspace := FromWorkspaceAccess(w.Workspace, w.MemberRole, effective, actorReadOnly)
-		out[i] = PublicWorkspace{Workspace: workspace, Author: w.Author, Clones: w.Clones}
-	}
-	return out
-}
-
 // Quiz is the response contract. Questions stay opaque (the frontend owns the
 // polymorphic Question union) so we surface them as a free-form array.
 type Quiz struct {
@@ -549,22 +510,6 @@ type GradedQuestion struct {
 	Correct  float64        `json:"correct"`
 	Total    float64        `json:"total"`
 	Question map[string]any `json:"question"`
-}
-
-// PublicFlashcardSet is a flashcard flashcardSet shared on Explore.
-type PublicFlashcardSet struct {
-	store.FlashcardSet
-	Author   string `json:"author"`
-	Clones   int    `json:"clones"`
-	CanClone bool   `json:"canClone"` // as PublicQuiz.CanClone
-}
-
-func FromPublicFlashcardSets(ds []store.PublicFlashcardSet) []PublicFlashcardSet {
-	out := make([]PublicFlashcardSet, len(ds))
-	for i, d := range ds {
-		out[i] = PublicFlashcardSet{FlashcardSet: d.FlashcardSet, Author: d.Author, Clones: d.Clones, CanClone: d.CanClone}
-	}
-	return out
 }
 
 // CloneWorkspaceResp reports the cloned workspace. The retrieval index is

@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/Card';
 import { CardActions } from '@/components/ui/CardActions';
 import { FileIcon, type FileIconName } from '@/components/ui/FileIcon';
 import { Skeleton } from '@/components/ui/feedback';
+import { Highlight } from '@/components/ui/Highlight';
 import { Icon } from '@/components/ui/Icon';
 import type { PickContext } from '@/features/files/useFileSelection';
 import { m } from '@/i18n';
@@ -135,8 +136,11 @@ export function ItemCard({
   view,
   icon,
   title,
+  titleMatch,
   titleNote,
   twoLineTitle = false,
+  iconOnMeta = false,
+  byline,
   place,
   preview,
   workspace,
@@ -156,6 +160,9 @@ export function ItemCard({
    * question's answer type). */
   icon: FileIconName | ReactElement;
   title: string;
+  /** Grid view only: the search the title matched (lower-cased), marked in
+   * it (Explore). */
+  titleMatch?: string;
   /** List view only: a muted note after the title (who a bank is shared
    * with, or what the caller may do with it). */
   titleNote?: string;
@@ -163,6 +170,11 @@ export function ItemCard({
    * their height, so a row of cards still lines up (bank and bank question
    * cards, Epo 2026-12-03). */
   twoLineTitle?: boolean;
+  /** Grid view only: the icon leads the bottom line, not the title (Explore's
+   * cards, whose kind sits beside its count). */
+  iconOnMeta?: boolean;
+  /** Grid view only: a line under the bottom line (Explore's author). */
+  byline?: ReactNode;
   /** The list's second column in place of the workspace (a bank's owner). */
   place?: ReactNode;
   /** Grid view only: drawn in the thumbnail's place (a bank question). */
@@ -280,6 +292,18 @@ export function ItemCard({
   // one-line titles keep every card in a row the same height; narrower
   // cards wrap the title to two lines and drop the workspace. A
   // `twoLineTitle` card wraps at every width into a two-line box.
+  const glyph =
+    typeof icon === 'string' ? (
+      <FileIcon
+        className={cn(
+          'size-4.5 shrink-0 -translate-y-0.5',
+          !twoLineTitle && 'sm:-translate-y-px'
+        )}
+        name={icon}
+      />
+    ) : (
+      icon
+    );
   return (
     <Card
       className={cn(
@@ -311,17 +335,7 @@ export function ItemCard({
           !twoLineTitle && 'sm:h-5 sm:items-center'
         )}
       >
-        {typeof icon === 'string' ? (
-          <FileIcon
-            className={cn(
-              'size-4.5 shrink-0 -translate-y-0.5',
-              !twoLineTitle && 'sm:-translate-y-px'
-            )}
-            name={icon}
-          />
-        ) : (
-          icon
-        )}
+        {!iconOnMeta && glyph}
         <Title
           className={cn(
             'line-clamp-2 min-w-0 flex-1 break-words font-semibold @min-[200px]:text-[14.5px] text-[13.5px] leading-tight after:rounded-button',
@@ -330,13 +344,18 @@ export function ItemCard({
           link={titleLink}
           onOpen={titleOpen}
         >
-          {title}
+          {titleMatch ? (
+            <Highlight mark needle={titleMatch} text={title} />
+          ) : (
+            title
+          )}
         </Title>
       </div>
       {/* A fixed-height line, so cards with and without a workspace match;
           it follows the title, so a one-line title beside a wrapped one
           leaves its gap at the card's foot instead of above the date. */}
       <div className="box-content flex h-5 min-w-0 items-center gap-1.5 px-1.5 pt-1.5 pb-1 text-[13px] text-fg">
+        {iconOnMeta && glyph}
         {workspaceLabel && (
           <span
             className={cn(
@@ -369,8 +388,21 @@ export function ItemCard({
             </span>
           </span>
         )}
-        <span className="shrink-0 whitespace-nowrap text-fg-muted">{meta}</span>
+        <span
+          className={cn(
+            'whitespace-nowrap text-fg-muted',
+            // Beside a workspace the date keeps its room; alone it may clip.
+            workspaceLabel ? 'shrink-0' : 'min-w-0 truncate'
+          )}
+        >
+          {meta}
+        </span>
       </div>
+      {byline && (
+        <div className="box-content flex h-5 min-w-0 items-center gap-1.5 px-1.5 pt-1 pb-1 @min-[200px]:text-[13.5px] text-[13px]">
+          {byline}
+        </div>
+      )}
     </Card>
   );
 }
@@ -390,7 +422,7 @@ function Title({
   link?: LinkProps;
   onOpen?: () => void;
   className: string;
-  children: string;
+  children: ReactNode;
 }) {
   if (link)
     return (

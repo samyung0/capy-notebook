@@ -22,6 +22,7 @@ import { TwoWaySwitch } from '@/components/ui/TwoWaySwitch';
 import { ShareDialog } from '@/features/workspace/ShareDialog';
 import { RoleSelect } from '@/features/workspace/WorkspaceMemberManager';
 import { m } from '@/i18n';
+import { features } from '@/lib/features';
 import { bankName } from './bankText';
 
 const roles = () =>
@@ -32,9 +33,11 @@ const roles = () =>
 
 /**
  * A bank's Share (Epo 2026-12-03, boards Share and ShareLink): the app's
- * share dialog with Private ("Only you and the selected workspaces.") and
- * Shared link, then the workspaces whose owner and editors may use it, Can
- * view or Can edit, never their students and viewers.
+ * share dialog with Private ("Only you and the selected workspaces."),
+ * Shared link and Public (listed on Explore, so offered only while Explore is
+ * on or the bank is public already), each hint worded for a bank, then the
+ * workspaces whose owner and editors may use it, Can view or Can edit,
+ * never their students and viewers.
  */
 export function BankShareDialog({
   bank,
@@ -49,14 +52,22 @@ export function BankShareDialog({
   return (
     <ShareDialog
       extra={<BankWorkspaces bank={bank} />}
-      hints={{ link: m.bank_link_hint(), private: m.bank_private_hint() }}
+      hints={{
+        link: m.bank_link_hint(),
+        private: m.bank_private_hint(),
+        public: m.bank_public_hint(),
+      }}
       link={bank.sharePath ?? ''}
       onClose={onClose}
       onPrivacyChange={(privacy) =>
         update({ id: bank.id, privacy: privacy as ItemBankPrivacy })
       }
       open={open}
-      privacies={['private', 'link']}
+      privacies={
+        features.explore || bank.privacy === 'public'
+          ? undefined
+          : ['private', 'link']
+      }
       privacy={bank.privacy}
       title={m.bank_share_title({ name: bankName(bank) })}
     />

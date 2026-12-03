@@ -2,6 +2,7 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useMediaQuery } from 'usehooks-ts';
 import { useTodo, useUnreadNotificationCount } from '@/api/hooks';
+import { useBankPublicOnly } from '@/api/itemBanks';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { PendingDot } from '@/components/ui/PendingDot';
 import { GettingStartedRow } from '@/features/guide/GettingStartedRow';
@@ -108,6 +109,28 @@ function tools(): NavItem[] {
 function isActive(pathname: string, item: NavItem): boolean {
   if (item.exact) return pathname === item.to;
   return pathname === item.to || pathname.startsWith(item.to + '/');
+}
+
+const BANK_PAGE = /^\/question-banks\/([^/]+)\/?$/;
+
+/** The bank a bank page's path names; none when its segment does not decode
+ * (`/question-banks/%E0%A4`). */
+function bankIdOf(pathname: string) {
+  const segment = BANK_PAGE.exec(pathname)?.[1];
+  if (!segment) return;
+  try {
+    return decodeURIComponent(segment);
+  } catch {}
+}
+
+/** The path the nav marks: a bank reached only because it is public sits
+ * under Explore, where it is found (board GalleryBank), while Explore is on. */
+function useNavPath() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const publicOnly = useBankPublicOnly(
+    features.explore ? bankIdOf(pathname) : undefined
+  );
+  return publicOnly ? '/explore' : pathname;
 }
 
 // Rows clip their own label so the 62px rail shows only the icon. The phone
@@ -219,7 +242,7 @@ export function Sidebar({
   className?: string;
   onNavigate?: () => void;
 }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useNavPath();
   const { data: unread } = useUnreadNotificationCount({
     errorBoundary: false,
   });

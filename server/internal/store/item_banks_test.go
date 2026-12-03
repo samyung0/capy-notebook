@@ -74,7 +74,7 @@ func TestItemBanksOwnershipAndShares(t *testing.T) {
 	if _, err := f.s.CreateItemBankQuestion(ctx, editor, cells.ID, bankQuestion(t, "q1", "Explain turgor"), []string{"osmosis", "plants"}); err != nil {
 		t.Fatalf("the workspace's editor adds: %v", err)
 	}
-	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, cells.ID, bankQuestion(t, "q2", "Name the organelle"), []string{"cells"}); err != nil {
+	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, cells.ID, bankQuestion(t, "q2", "Name the organelle"), []string{"cells", "osmosis"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.s.ListItemBankQuestions(ctx, viewer, cells.ID, ItemBankFilter{}); !errors.Is(err, ErrNotFound) {
@@ -93,7 +93,8 @@ func TestItemBanksOwnershipAndShares(t *testing.T) {
 	if err != nil || found.Total != 1 || !slices.Equal(bankQuestionIDs(found), []string{"q1"}) {
 		t.Fatalf("search = %v, err %v", bankQuestionIDs(found), err)
 	}
-	if tags, err := f.s.ItemBankTags(ctx, editor, cells.ID); err != nil || !slices.Equal(tags, []string{"cells", "osmosis", "plants"}) {
+	if tags, err := f.s.ItemBankTags(ctx, editor, cells.ID); err != nil ||
+		!slices.Equal(tags, []ItemBankTag{{"cells", 1}, {"osmosis", 2}, {"plants", 1}}) {
 		t.Fatalf("tags = %v, err %v", tags, err)
 	}
 
@@ -183,6 +184,101 @@ func TestItemBankLinkGrants(t *testing.T) {
 	}
 	if _, err := f.s.GetItemBank(ctx, other, bank.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("private again: err %v", err)
+	}
+}
+
+// A public bank admits every signed-in account as a viewer with no grant:
+// they read it and copy out of it (into their bank, a duplicate, a quiz) but
+// change nothing, and it stays out of their bank list (publicOnly) unless
+// they reach it otherwise, as by its link, which keeps working while public
+// and is remembered when redeemed then. Narrowed to link, it keeps its link
+// holders; made private, it shuts everyone out again.
+func TestItemBankPublic(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-public")
+	ctx := context.Background()
+	stranger := newBlobTestUser(t, f.s, "item-bank-public-stranger")
+	holder := newBlobTestUser(t, f.s, "item-bank-public-holder")
+	late := newBlobTestUser(t, f.s, "item-bank-public-late")
+	bank, err := f.s.CreateItemBank(ctx, f.user, "Past papers", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, bankQuestion(t, "q1", "Define osmosis"), []string{"osmosis"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, public := BankLink, BankPublic
+	bank, err = f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &link})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.RedeemShareToken(ctx, holder, strings.TrimPrefix(bank.SharePath, "/open/")); err != nil {
+		t.Fatal(err)
+	}
+	if bank, err = f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &public}); err != nil ||
+		bank.Privacy != BankPublic || bank.PublicOnly || !strings.HasPrefix(bank.SharePath, "/open/") {
+		t.Fatalf("made public = %+v, err %v", bank, err)
+	}
+
+	// Its owner's id finds their other public banks ("More from").
+	got, err := f.s.GetItemBank(ctx, stranger, bank.ID)
+	if err != nil || got.Role != BankViewer || !got.PublicOnly || got.SharePath != "" || got.Count != 1 || got.Owner.ID != f.user {
+		t.Fatalf("a stranger's read = %+v, err %v", got, err)
+	}
+	if listed, err := f.s.ItemBanks(ctx, stranger); err != nil || slices.ContainsFunc(listed, func(b ItemBank) bool { return b.ID == bank.ID }) {
+		t.Fatalf("the stranger's banks = %+v, err %v", listed, err)
+	}
+	if _, err := f.s.RedeemShareToken(ctx, late, strings.TrimPrefix(bank.SharePath, "/open/")); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{holder, late} {
+		if listed, err := f.s.ItemBanks(ctx, who); err != nil || !slices.ContainsFunc(listed, func(b ItemBank) bool {
+			return b.ID == bank.ID && b.Role == BankViewer && !b.PublicOnly
+		}) {
+			t.Fatalf("%s's banks = %+v, err %v", who, listed, err)
+		}
+	}
+	if page, err := f.s.ListItemBankQuestions(ctx, stranger, bank.ID, ItemBankFilter{}); err != nil || page.Total != 1 {
+		t.Fatalf("the stranger's questions = %+v, err %v", page, err)
+	}
+	if n, err := f.s.CopyItemBankQuestions(ctx, stranger, bank.ID, defaultBank(t, f.s, stranger), []string{q.ID}, false); err != nil || n != 1 {
+		t.Fatalf("copied into the stranger's bank = %d, err %v", n, err)
+	}
+	if copied, err := f.s.DuplicateItemBank(ctx, stranger, bank.ID, ""); err != nil || copied.Role != BankOwner || copied.Count != 1 {
+		t.Fatalf("duplicated = %+v, err %v", copied, err)
+	}
+	own, err := f.s.CreateWorkspace(ctx, stranger, WorkspaceCreate{Name: "Mine", Tags: []TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: stranger, BankID: bank.ID, WorkspaceID: own.ID,
+		WorkspaceName: own.Name, QuestionIDs: []string{q.ID}, Title: "From a public bank"}); err != nil {
+		t.Fatalf("a quiz from the public bank: %v", err)
+	}
+	if _, err := f.s.CreateItemBankQuestion(ctx, stranger, bank.ID, bankQuestion(t, "q2", "Mine"), nil); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a stranger adds: err %v", err)
+	}
+
+	if _, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &link}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.GetItemBank(ctx, stranger, bank.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("narrowed to link, the stranger reads: err %v", err)
+	}
+	for _, who := range []string{holder, late} {
+		if got, err := f.s.GetItemBank(ctx, who, bank.ID); err != nil || got.PublicOnly {
+			t.Fatalf("narrowed to link, %s reads %+v, err %v", who, got, err)
+		}
+	}
+
+	private := BankPrivate
+	if _, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &private}); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{stranger, holder, late} {
+		if _, err := f.s.GetItemBank(ctx, who, bank.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("private again, %s reads: err %v", who, err)
+		}
 	}
 }
 
@@ -386,7 +482,8 @@ func TestItemBankShareCap(t *testing.T) {
 }
 
 // A frozen account keeps the removals and narrowing (delete a bank or a
-// question, unshare, make private) but adds nothing (share, add a question).
+// question, unshare, make private) but adds nothing (share, add a question,
+// make public).
 func TestItemBankFrozenAccountKeepsRemovals(t *testing.T) {
 	f := newStudyFixture(t, "item-bank-frozen")
 	ctx := context.Background()
@@ -398,8 +495,8 @@ func TestItemBankFrozenAccountKeepsRemovals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := BankLink
-	if _, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &link}); err != nil {
+	link, public := BankLink, BankPublic
+	if _, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &public}); err != nil {
 		t.Fatal(err)
 	}
 	pushFrozen(t, f.s, f.user, f.ws.ID)
@@ -408,6 +505,12 @@ func TestItemBankFrozenAccountKeepsRemovals(t *testing.T) {
 	wantOverQuotaLock(t, "share", err)
 	_, err = f.s.CreateItemBankQuestion(ctx, f.user, bank.ID, bankQuestion(t, "q2", "One more"), nil)
 	wantOverQuotaLock(t, "add a question", err)
+	// Public to link narrows; link back to public widens.
+	if got, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &link}); err != nil || got.Privacy != BankLink {
+		t.Fatalf("narrow to link = %+v, err %v", got, err)
+	}
+	_, err = f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &public})
+	wantOverQuotaLock(t, "make public", err)
 
 	private := BankPrivate
 	if got, err := f.s.UpdateItemBank(ctx, f.user, bank.ID, ItemBankPatch{Privacy: &private}); err != nil || got.Privacy != BankPrivate {
@@ -604,7 +707,7 @@ func TestItemBankTypoSearch(t *testing.T) {
 	if next := search("turgor", first.NextCursor, 2); !slices.Equal(ids(next), []string{"typo"}) || next.NextCursor != "" {
 		t.Fatalf("second page = %v", ids(next))
 	}
-	if _, err := f.s.ListItemBankQuestions(ctx, f.user, bank, ItemBankFilter{Query: "turgor", Cursor: encodeListCursor("x", bankSearchCursor)}); !errors.Is(err, ErrInvalidCursor) {
+	if _, err := f.s.ListItemBankQuestions(ctx, f.user, bank, ItemBankFilter{Query: "turgor", Cursor: encodeListCursor("x", searchCursor)}); !errors.Is(err, ErrInvalidCursor) {
 		t.Fatalf("a bad search cursor: err %v", err)
 	}
 

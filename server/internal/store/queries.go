@@ -2589,18 +2589,16 @@ func (s *Store) GetAttempt(ctx context.Context, id, userID string) (AttemptDetai
 const flashcardSetStatsExpr = `
 	(SELECT count(*) FROM flashcard_cards fc WHERE fc.material_id=m.id)`
 
-// flashcardSetCols is the shared column list every flashcard-set read starts
-// with; callers append their own request-scoped columns after it.
+// flashcardSetCols is the column list scanFlashcardSetRow reads.
 const flashcardSetCols = `m.id, m.title, COALESCE(m.workspace_id,''), m.workspace_name, m.color, m.privacy,` +
 	flashcardSetStatsExpr + `, m.provenance, m.revision, COALESCE(m.parent_material_id,'')`
 
-// scanFlashcardSetRow reads flashcardSetCols plus the caller's extra columns.
-func scanFlashcardSetRow(row pgx.Row, extra ...any) (FlashcardSet, error) {
+// scanFlashcardSetRow reads flashcardSetCols.
+func scanFlashcardSetRow(row pgx.Row) (FlashcardSet, error) {
 	var d FlashcardSet
 	var provenance []byte
-	dest := append([]any{&d.ID, &d.Name, &d.WorkspaceID, &d.WorkspaceName, &d.Color,
-		&d.Privacy, &d.CardCount, &provenance, &d.Revision, &d.ParentMaterialID}, extra...)
-	err := row.Scan(dest...)
+	err := row.Scan(&d.ID, &d.Name, &d.WorkspaceID, &d.WorkspaceName, &d.Color,
+		&d.Privacy, &d.CardCount, &provenance, &d.Revision, &d.ParentMaterialID)
 	if err == nil {
 		d.Provenance, err = decodeProvenance(provenance)
 	}

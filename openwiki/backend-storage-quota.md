@@ -1163,9 +1163,9 @@ pool connection while they wait, then take the repeatable-read snapshot once
 the locks are held; a clone burst therefore cannot starve unrelated database
 work. Workspace operations take the workspace fence before material fences.
 Public deletion takes the same source fence before account, workspace, or
-storage rows, while before-delete triggers also protect direct SQL and cascade
-cleanup. The trigger cleans the detached popularity counter only after earlier
-clones release the fence, so a clone cannot leave an orphan counter behind.
+storage rows. Until migration 0209 a before-delete trigger also took it for
+direct SQL and cascades, only to clean up a clone counter after earlier
+clones; Explore stopped ordering by clones and the counters went with it.
 
 ## Image compression and checks
 
