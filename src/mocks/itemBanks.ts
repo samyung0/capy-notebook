@@ -9,8 +9,10 @@ import type {
   ItemBankShareRole,
   Material,
   MaterialAuthor,
+  PlanTier,
   Workspace,
 } from '@/api/types';
+import { PLAN_LIMITS } from '@/features/billing/planLimits';
 import type { Question } from '@/features/questions/types';
 import { addMockGradedQuiz } from './assignments';
 import { biologyQuizQuestions } from './biologyQuiz';
@@ -145,10 +147,9 @@ export function redeemMockBank(id: string) {
   return !!bank;
 }
 
-/** The server's caps (store/item_banks.go). */
-const BANKS_PER_USER = 50;
+/** The server's share cap (store/item_banks.go); banks and questions are
+ * capped by plan (PLAN_LIMITS). */
 const SHARES_PER_BANK = 20;
-const QUESTIONS_PER_BANK = 2000;
 
 /** The words a bank question's Search reads: its text and answers. */
 const searchText = (question: Question) =>
@@ -174,7 +175,9 @@ export const itemBankHandlers = (
     workspaceId: string;
   }) => Material,
   /** A quiz material's workspace ('' for none); undefined when not found. */
-  quizWorkspace: (quizId: string) => string | undefined
+  quizWorkspace: (quizId: string) => string | undefined,
+  /** The caller's plan, which caps their banks and their banks' questions. */
+  planTier: () => PlanTier
 ) => {
   const staff = (workspaceId: string) => {
     const ws = workspaces().find((row) => row.id === workspaceId);
@@ -241,7 +244,12 @@ export const itemBankHandlers = (
   const capped = (code: string) =>
     HttpResponse.json({ code, message: code }, { status: 409 });
   const ownedFull = () =>
-    banks.filter((bank) => bank.owner === 'me').length >= BANKS_PER_USER;
+    banks.filter((bank) => bank.owner === 'me').length >=
+    PLAN_LIMITS[planTier()].itemBanksPerUser;
+  /** A bank's question cap, by its owner's plan: the caller's for their own,
+   * Pro for the mock teachers'. */
+  const questionCap = (bank: MockBank) =>
+    PLAN_LIMITS[bank.owner === 'me' ? planTier() : 'pro'].questionsPerItemBank;
   /** The bank by its path id, when the caller reaches it at `least`. */
   const find = (id: unknown, least: ItemBankRole = 'viewer') => {
     const bank = banks.find((row) => row.id === id);
@@ -370,6 +378,11 @@ export const itemBankHandlers = (
         if (error) return error;
         const { name } = (await request.json()) as { name?: string };
         if (ownedFull()) return capped('item_bank_limit');
+        // The copy is the caller's: their plan's cap, refused whole.
+        if (
+          bank.questions.length > PLAN_LIMITS[planTier()].questionsPerItemBank
+        )
+          return capped('bank_question_limit');
         // As the server's duplicateBankName: another's default is theirs.
         const source = bank.isDefault
           ? bank.owner === 'me'
@@ -451,7 +464,7 @@ export const itemBankHandlers = (
           question: Question;
           tags: string[];
         };
-        if (bank.questions.length >= QUESTIONS_PER_BANK)
+        if (bank.questions.length >= questionCap(bank))
           return capped('bank_question_limit');
         made += 1;
         const now = new Date().toISOString();
@@ -514,7 +527,10 @@ export const itemBankHandlers = (
         const picked = source.bank.questions.filter((item) =>
           body.questionIds.includes(item.id)
         );
-        if (target.bank.questions.length + picked.length > QUESTIONS_PER_BANK)
+        if (
+          target.bank.questions.length + picked.length >
+          questionCap(target.bank)
+        )
           return capped('bank_question_limit');
         target.bank.questions.unshift(...picked.map(fresh));
         touch(target.bank);

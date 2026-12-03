@@ -41,16 +41,18 @@ func rolePool(
 
 func TestReadRoleRequiresEveryPlanLimitsStartupColumn(t *testing.T) {
 	want := map[string]bool{
-		"plan_tier":             true,
-		"storage_limit_bytes":   true,
-		"credit_limit_micros":   true,
-		"source_file_max_bytes": true,
-		"owned_workspace_limit": true,
-		"files_per_workspace":   true,
-		"files_per_upload":      true,
-		"image_max_bytes":       true,
-		"text_file_max_bytes":   true,
-		"topics_per_workspace":  true,
+		"plan_tier":               true,
+		"storage_limit_bytes":     true,
+		"credit_limit_micros":     true,
+		"source_file_max_bytes":   true,
+		"owned_workspace_limit":   true,
+		"files_per_workspace":     true,
+		"files_per_upload":        true,
+		"image_max_bytes":         true,
+		"text_file_max_bytes":     true,
+		"topics_per_workspace":    true,
+		"item_banks_per_user":     true,
+		"questions_per_item_bank": true,
 	}
 	got := map[string]bool{}
 	for _, privilege := range readRequiredPrivileges {
@@ -302,7 +304,8 @@ func TestProductionRoleContractsAndLeastPrivilegeAdminActions(t *testing.T) {
 			plan_tier, storage_limit_bytes, credit_limit_micros,
 			source_file_max_bytes,
 			owned_workspace_limit, files_per_workspace, files_per_upload,
-			image_max_bytes, text_file_max_bytes, topics_per_workspace
+			image_max_bytes, text_file_max_bytes, topics_per_workspace,
+			item_banks_per_user, questions_per_item_bank
 		) ON plan_limits TO %s;
 		GRANT SELECT (
 			resource_key, version, unit, credit_micros_per_unit, active, created_at

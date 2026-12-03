@@ -32,11 +32,9 @@ import (
 // out as a copy, so a bank edit never reaches a quiz. Its images and drawn
 // samples are copies too, charged to whoever put them there (uploader pays).
 
+// The banks an account owns and the questions a bank holds are capped by plan
+// (planlimits.Limits.ItemBanks and BankQuestions, the bank owner's plan).
 const (
-	// BankQuestionsPerBank bounds one bank: its page reads a filtered count.
-	BankQuestionsPerBank = 2_000
-	// ItemBanksPerUser bounds the banks an account owns, its default included.
-	ItemBanksPerUser = 50
 	// ItemBankSharesPerBank bounds the workspaces one bank is shared with.
 	ItemBankSharesPerBank = 20
 	// BankCopyMaxBytes bounds the stored question JSON one copy, move or
@@ -426,19 +424,44 @@ func (s *Store) getItemBank(ctx context.Context, q rowsQueryer, actorID, bankID 
 }
 
 // newItemBankTx makes a bank of the caller's after the account lock, within
-// ItemBanksPerUser.
-func newItemBankTx(ctx context.Context, tx pgx.Tx, actorID, name, description string) (string, error) {
+// their plan's ItemBanks. An account past it (a downgrade) keeps its banks and
+// makes no more.
+func (s *Store) newItemBankTx(ctx context.Context, tx pgx.Tx, actorID, name, description string) (string, error) {
 	var owned int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_banks WHERE user_id=$1`, actorID).Scan(&owned); err != nil {
 		return "", err
 	}
-	if owned >= ItemBanksPerUser {
+	limits, err := s.planLimitsTx(ctx, tx, actorID)
+	if err != nil {
+		return "", err
+	}
+	if owned >= limits.ItemBanks {
 		return "", ErrTooManyItemBanks
 	}
 	id := uid("ib")
-	_, err := tx.Exec(ctx, `INSERT INTO item_banks (id, user_id, name, description) VALUES ($1,$2,$3,$4)`,
+	_, err = tx.Exec(ctx, `INSERT INTO item_banks (id, user_id, name, description) VALUES ($1,$2,$3,$4)`,
 		id, actorID, name, description)
 	return id, err
+}
+
+// assertBankRoomTx refuses adding questions to an admitted bank past its
+// owner's plan's BankQuestions, whoever adds them. A bank past it (its owner
+// downgraded) keeps its questions and takes no more.
+func (s *Store) assertBankRoomTx(ctx context.Context, tx pgx.Tx, bankID string, adding int) error {
+	var owner string
+	var held int
+	if err := tx.QueryRow(ctx, `SELECT b.user_id, (SELECT count(*) FROM item_bank_questions q WHERE q.bank_id=b.id)
+		FROM item_banks b WHERE b.id=$1`, bankID).Scan(&owner, &held); err != nil {
+		return err
+	}
+	limits, err := s.planLimitsTx(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	if held+adding > limits.BankQuestions {
+		return ErrTooManyBankQuestions
+	}
+	return nil
 }
 
 // CreateItemBank makes a bank of the caller's (New bank). With workspaceID,
@@ -458,7 +481,7 @@ func (s *Store) CreateItemBank(ctx context.Context, actorID, name, description, 
 				return err
 			}
 		}
-		id, err := newItemBankTx(ctx, tx, actorID, name, description)
+		id, err := s.newItemBankTx(ctx, tx, actorID, name, description)
 		if err != nil {
 			return err
 		}
@@ -584,7 +607,7 @@ func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name str
 		if name == "" {
 			name = duplicateBankName(source, ownerName)
 		}
-		id, err := newItemBankTx(ctx, tx, actorID, name, description)
+		id, err := s.newItemBankTx(ctx, tx, actorID, name, description)
 		if err != nil {
 			return err
 		}
@@ -663,7 +686,7 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 }
 
 // copyBankQuestionsTx copies the source bank's questions ids (every one when
-// nil) into the target, within its BankQuestionsPerBank and BankCopyMaxBytes,
+// nil) into the target, within its owner's BankQuestions and BankCopyMaxBytes,
 // keeping their newest-first order. It reads them bankCopyBatchBytes at a
 // time and decodes one at a time, so a copy's memory stays bounded whatever
 // it moves. writeBankQuestionTx copies their images for the caller; strict
@@ -701,12 +724,8 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 	if total > BankCopyMaxBytes {
 		return 0, ErrBankCopyTooLarge
 	}
-	var held int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, targetID).Scan(&held); err != nil {
+	if err := s.assertBankRoomTx(ctx, tx, targetID, len(order)); err != nil {
 		return 0, err
-	}
-	if held+len(order) > BankQuestionsPerBank {
-		return 0, ErrTooManyBankQuestions
 	}
 	if len(order) == 0 {
 		return 0, nil
@@ -826,8 +845,8 @@ func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bankID strin
 }
 
 // bankSearchCursor marks a search page's cursor, which carries its offset:
-// the hits are re-ranked on every page, a bank holding at most
-// BankQuestionsPerBank of them.
+// the hits are re-ranked on every page, a bank holding at most its owner's
+// BankQuestions of them.
 const bankSearchCursor = "search"
 
 // listBankSearch is a bank search with typos tolerated as global search does
@@ -922,12 +941,8 @@ func (s *Store) CreateItemBankQuestion(ctx context.Context, actorID, bankID stri
 		if _, err := s.lockItemBankTx(ctx, tx, actorID, bankID, BankEditor, true); err != nil {
 			return err
 		}
-		var held int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, bankID).Scan(&held); err != nil {
+		if err := s.assertBankRoomTx(ctx, tx, bankID, 1); err != nil {
 			return err
-		}
-		if held >= BankQuestionsPerBank {
-			return ErrTooManyBankQuestions
 		}
 		id := uid("bq")
 		if _, err := tx.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question, created_by)

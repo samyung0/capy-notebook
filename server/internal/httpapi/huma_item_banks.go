@@ -91,7 +91,7 @@ type duplicateItemBankInput struct {
 // CopyItemBankQuestionsReq copies (or moves) picked questions to another bank.
 type CopyItemBankQuestionsReq struct {
 	TargetBankID string `json:"targetBankId" minLength:"1" maxLength:"64" doc:"A bank the caller edits"`
-	// maxItems is store.BankQuestionsPerBank.
+	// maxItems is fieldlimits.BankQuestionIDs, Pro's questions per bank.
 	QuestionIDs []string `json:"questionIds" nullable:"false" minItems:"1" maxItems:"2000" uniqueItems:"true"`
 	Move        bool     `json:"move,omitempty" doc:"Also delete them from this bank, which the caller edits"`
 }

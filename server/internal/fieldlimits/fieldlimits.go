@@ -52,7 +52,11 @@ const (
 	TagValue      = 35
 	// BankQuestionTags is an item bank question's tag count (its request's
 	// maxItems), a count rather than characters.
-	BankQuestionTags  = 10
+	BankQuestionTags = 10
+	// BankQuestionIDs is the most bank questions one request names (Copy to
+	// bank, Move): the largest plan's questions per bank, which
+	// planlimits.Load holds to it.
+	BankQuestionIDs   = 2_000
 	Email             = 254
 	UserName          = 60
 	PDFAnnotationText = 2_000

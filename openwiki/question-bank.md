@@ -1484,11 +1484,20 @@ who pays for copies is in
   trigger on `users`, its name empty: its owner sees "My bank", anyone it is
   shared with "<owner>’s bank", `bankName`). It cannot be renamed or deleted
   (422) but shares like any other.
-- **Caps**: 50 banks an account owns, 20 workspace shares a bank, 2,000
-  questions a bank (`ItemBanksPerUser`, `ItemBankSharesPerBank`,
-  `BankQuestionsPerBank`), refused with 409 `item_bank_limit`,
-  `item_bank_share_limit` and `bank_question_limit` (also on copy, move and
-  Add to bank), each with its own toast (`codeCopy`).
+- **Caps** follow the plan (Epo 2026-12-03): an account owns 5 banks on Free
+  and 50 on Pro, its default included, and a bank holds 100 questions on Free
+  and 2,000 on Pro by its owner's plan, whoever adds to it
+  (`plan_limits.item_banks_per_user` and `questions_per_item_bank`,
+  `planlimits.Limits.ItemBanks` and `BankQuestions`; one copy or move names at
+  most 2,000, `fieldlimits.BankQuestionIDs`, which Pro's cap stays within). An
+  account or bank past its cap after a downgrade keeps everything and adds no
+  more, as topics do: no new bank, and no question made, copied, moved or
+  duplicated into a full bank (a duplicate of a bank larger than the
+  copier's cap is refused whole). A bank is shared with at most 20 workspaces
+  on both plans (`ItemBankSharesPerBank`). Each is refused with 409
+  `item_bank_limit`, `bank_question_limit` (both toasts give the Free and Pro
+  numbers and offer the subscription page) or `item_bank_share_limit`
+  (`codeCopy`).
 - **Routes** name a bank by its id (`/api/item-banks/{bankId}/…`).
   `GET /api/item-banks` lists every bank the caller reaches with its count,
   role, owner and `updatedAt`: My bank, their own A–Z, then the others A–Z; an

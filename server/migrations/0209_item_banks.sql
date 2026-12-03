@@ -102,3 +102,27 @@ CREATE INDEX item_bank_questions_bank_idx ON item_bank_questions(bank_id, create
 UPDATE item_banks b SET updated_at = q.latest
 FROM (SELECT bank_id, max(updated_at) AS latest FROM item_bank_questions GROUP BY bank_id) q
 WHERE q.bank_id = b.id;
+
+-- Bank caps by plan (Epo 2026-12-03): Free owns 5 banks of 100 questions,
+-- Pro 50 of 2,000. A bank's question cap is its owner's plan. An account or
+-- bank already past its cap after a downgrade keeps everything and adds no
+-- more. Shares stay 20 a bank on both plans (store.ItemBankSharesPerBank).
+ALTER TABLE plan_limits
+  ADD COLUMN item_banks_per_user int,
+  ADD COLUMN questions_per_item_bank int;
+UPDATE plan_limits SET
+  item_banks_per_user = CASE plan_tier WHEN 'free' THEN 5 WHEN 'pro' THEN 50 END,
+  questions_per_item_bank = CASE plan_tier WHEN 'free' THEN 100 WHEN 'pro' THEN 2000 END;
+ALTER TABLE plan_limits
+  ALTER COLUMN item_banks_per_user SET NOT NULL,
+  ALTER COLUMN questions_per_item_bank SET NOT NULL,
+  ADD CONSTRAINT plan_limits_item_banks_per_user_check CHECK (item_banks_per_user > 0),
+  ADD CONSTRAINT plan_limits_questions_per_item_bank_check CHECK (questions_per_item_bank > 0);
+
+DO $grant$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'capy_ops') THEN
+    GRANT SELECT (item_banks_per_user, questions_per_item_bank) ON plan_limits TO capy_ops;
+  END IF;
+END
+$grant$;

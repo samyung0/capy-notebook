@@ -1103,7 +1103,8 @@ export const handlers = [
         (mt) => mt.id === quizId && mt.kind === 'quiz'
       );
       return quiz && (quiz.workspaceId ?? '');
-    }
+    },
+    () => db.user.planTier
   ),
   ...voiceInputHandlers,
   http.get('/api/files/:id/annotations', ({ params }) => {

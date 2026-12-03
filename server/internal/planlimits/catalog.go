@@ -38,6 +38,13 @@ type Limits struct {
 	// TopicsPerWorkspace caps a workspace's topics by its owner's plan (10
 	// on Free, 20 on Pro, Epo 2026-11-03).
 	TopicsPerWorkspace int
+	// ItemBanks caps the question banks an account owns, its default
+	// included, and BankQuestions the questions in one bank by its owner's
+	// plan (5 and 100 on Free, 50 and 2,000 on Pro, Epo 2026-12-03).
+	// BankQuestions stays within fieldlimits.BankQuestionIDs, the most one
+	// request names.
+	ItemBanks     int
+	BankQuestions int
 }
 
 // EditorAssetBytes caps one editor asset of the purpose: an image takes the
@@ -73,7 +80,8 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (Catalog, error) {
 	rows, err := pool.Query(ctx, `SELECT plan_tier, storage_limit_bytes,
 		credit_limit_micros, source_file_max_bytes,
 		owned_workspace_limit, files_per_workspace, files_per_upload,
-		image_max_bytes, text_file_max_bytes, topics_per_workspace
+		image_max_bytes, text_file_max_bytes, topics_per_workspace,
+		item_banks_per_user, questions_per_item_bank
 		FROM plan_limits ORDER BY plan_tier`)
 	if err != nil {
 		return Catalog{}, fmt.Errorf("load plan limits: %w", err)
@@ -98,6 +106,8 @@ func Load(ctx context.Context, pool *pgxpool.Pool) (Catalog, error) {
 			&limits.ImageBytes,
 			&limits.TextFileBytes,
 			&limits.TopicsPerWorkspace,
+			&limits.ItemBanks,
+			&limits.BankQuestions,
 		); err != nil {
 			return Catalog{}, fmt.Errorf("scan plan limits: %w", err)
 		}
@@ -134,8 +144,12 @@ func validate(tier string, limits Limits) error {
 		limits.SourceFileBytes <= 0 ||
 		limits.OwnedWorkspaces < 0 || limits.FilesPerWorkspace <= 0 ||
 		limits.FilesPerUpload <= 0 || limits.ImageBytes <= 0 ||
-		limits.TextFileBytes <= 0 || limits.TopicsPerWorkspace <= 0 {
+		limits.TextFileBytes <= 0 || limits.TopicsPerWorkspace <= 0 ||
+		limits.ItemBanks <= 0 || limits.BankQuestions <= 0 {
 		return fmt.Errorf("plan %q contains a non-positive limit", tier)
+	}
+	if limits.BankQuestions > fieldlimits.BankQuestionIDs {
+		return fmt.Errorf("plan %q questions per bank exceeds the %d a request may name", tier, fieldlimits.BankQuestionIDs)
 	}
 	if limits.FilesPerUpload > limits.FilesPerWorkspace {
 		return fmt.Errorf("plan %q files per upload exceeds files per workspace", tier)
@@ -151,7 +165,9 @@ func validateUpgrade(free, pro Limits) error {
 		pro.FilesPerUpload < free.FilesPerUpload ||
 		pro.ImageBytes < free.ImageBytes ||
 		pro.TextFileBytes < free.TextFileBytes ||
-		pro.TopicsPerWorkspace < free.TopicsPerWorkspace {
+		pro.TopicsPerWorkspace < free.TopicsPerWorkspace ||
+		pro.ItemBanks < free.ItemBanks ||
+		pro.BankQuestions < free.BankQuestions {
 		return errors.New("pro plan limits cannot be lower than free plan limits")
 	}
 	if free.OwnedWorkspaces == 0 && pro.OwnedWorkspaces != 0 {

@@ -333,7 +333,11 @@ function codeCopy(code: string): ErrorDescription | null {
       };
     case 'item_bank_limit':
       return {
-        description: m.error_item_bank_limit_body(),
+        action: 'subscription',
+        description: m.error_item_bank_limit_body({
+          free: PLAN_LIMITS.free.itemBanksPerUser,
+          pro: PLAN_LIMITS.pro.itemBanksPerUser,
+        }),
         title: m.error_item_bank_limit_title(),
       };
     case 'item_bank_share_limit':
@@ -343,7 +347,11 @@ function codeCopy(code: string): ErrorDescription | null {
       };
     case 'bank_question_limit':
       return {
-        description: m.error_bank_question_limit_body(),
+        action: 'subscription',
+        description: m.error_bank_question_limit_body({
+          free: PLAN_LIMITS.free.questionsPerItemBank,
+          pro: PLAN_LIMITS.pro.questionsPerItemBank,
+        }),
         title: m.error_bank_question_limit_title(),
       };
     case 'assignment_limit':

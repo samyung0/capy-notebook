@@ -68,7 +68,7 @@ GRANT SELECT (
   plan_tier, storage_limit_bytes, credit_limit_micros,
   source_file_max_bytes, owned_workspace_limit,
   files_per_workspace, files_per_upload, image_max_bytes, text_file_max_bytes,
-  topics_per_workspace
+  topics_per_workspace, item_banks_per_user, questions_per_item_bank
 ) ON plan_limits TO capy_ops;
 GRANT SELECT (
   id, actor_user_id, trace_id, surface, paid_by, status,

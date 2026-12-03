@@ -172,7 +172,11 @@ copying someone else's bank never bills its owner. Deleting the question, its
 bank or the payer's account releases them, and the payer deletes one from
 their Files page (Epo 2026-11-14, titled Question bank, with nothing to
 open, even after they lose access to it). The question JSON itself is not charged: an account owns
-at most 50 banks of at most 2,000 questions each, each within the quiz bounds.
+at most 5 banks on Free and 50 on Pro, and a bank holds at most 100 questions
+on Free and 2,000 on Pro by its owner's plan (`plan_limits.item_banks_per_user`
+and `questions_per_item_bank`, Epo 2026-12-03, question-bank.md), each within
+the quiz bounds; one copy moves at most 64 MiB of question JSON
+(`BankCopyMaxBytes`).
 
 A graded quiz's own quiz (study-progress.md, The owned quiz) is charged to
 whoever made it, as any material is, and goes with their account purge (Epo
@@ -1683,3 +1687,6 @@ source's topics with their descriptions and is refused with
 `too_many_topics` when they are more than the cloner's plan allows, as it is
 for files. The chat agent lists every topic on each model call, which the cap
 also bounds.
+
+Item banks are capped by their owner's plan the same way (5 banks of 100
+questions on Free, 50 of 2,000 on Pro; question-bank.md, Item banks).

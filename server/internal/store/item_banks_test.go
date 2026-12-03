@@ -266,29 +266,38 @@ func TestItemBankDuplicateCopyAndMove(t *testing.T) {
 	}
 }
 
-// An account owns at most ItemBanksPerUser banks, its default included.
+// An account owns at most its plan's banks, its default included: a Free
+// account's sixth is refused.
 func TestItemBankCap(t *testing.T) {
 	f := newStudyFixture(t, "item-bank-cap")
 	ctx := context.Background()
-	if _, err := f.s.pool.Exec(ctx, `INSERT INTO item_banks (id, user_id, name)
-		SELECT 'ib_cap' || n || $1, $1, 'Bank ' || n FROM generate_series(2, $2) n`, f.user, ItemBanksPerUser); err != nil {
-		t.Fatal(err)
+	for range mustPlanLimits(t, f.s, PlanFree).ItemBanks - 1 {
+		if _, err := f.s.CreateItemBank(ctx, f.user, "Bank", "", ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := f.s.CreateItemBank(ctx, f.user, "One more", "", ""); !errors.Is(err, ErrTooManyItemBanks) {
 		t.Fatalf("past the cap: err %v", err)
 	}
 }
 
-// A bank holds at most BankQuestionsPerBank questions: a copy into a full
-// bank is refused.
-func TestItemBankCopyIntoAFullBank(t *testing.T) {
+// A bank holds at most its owner's plan's questions, whoever adds them: a
+// Free owner's bank refuses its 101st, made or copied in; a Pro owner's bank
+// takes a Free editor's past it; a Free caller's duplicate of a bank past
+// their cap is refused whole.
+func TestItemBankQuestionCapIsTheOwnersPlan(t *testing.T) {
 	f := newStudyFixture(t, "item-bank-full")
 	ctx := context.Background()
-	full := defaultBank(t, f.s, f.user)
-	if _, err := f.s.pool.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question)
-		SELECT 'bq_full' || n || $1, $1, '{}' FROM generate_series(1, $2) n`, full, BankQuestionsPerBank); err != nil {
-		t.Fatal(err)
+	free := mustPlanLimits(t, f.s, PlanFree).BankQuestions
+	fill := func(bankID string, n int) {
+		t.Helper()
+		if _, err := f.s.pool.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question)
+			SELECT 'bq_fill' || n || $1, $1, '{}' FROM generate_series(1, $2) n`, bankID, n); err != nil {
+			t.Fatal(err)
+		}
 	}
+	full := defaultBank(t, f.s, f.user)
+	fill(full, free)
 	other, err := f.s.CreateItemBank(ctx, f.user, "Other", "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -297,8 +306,34 @@ func TestItemBankCopyIntoAFullBank(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, full, bankQuestion(t, "q2", "One more"), nil); !errors.Is(err, ErrTooManyBankQuestions) {
+		t.Fatalf("a question into a full bank: err %v", err)
+	}
 	if _, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, full, []string{q.ID}, false); !errors.Is(err, ErrTooManyBankQuestions) {
 		t.Fatalf("copy into a full bank: err %v", err)
+	}
+
+	pro := newBlobTestUser(t, f.s, "item-bank-full-pro")
+	if err := f.s.UpsertSubscription(ctx, proSubscription(pro, uid("sub"), time.Now().Unix())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO workspace_members (workspace_id, user_id, role)
+		VALUES ($1,$2,'editor')`, f.ws.ID, pro); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := f.s.CreateItemBank(ctx, pro, "Pro bank", "", f.ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill(theirs.ID, free-1)
+	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, theirs.ID, bankQuestion(t, "q3", "The last a Free bank holds"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, theirs.ID, []string{q.ID}, false); err != nil || n != 1 {
+		t.Fatalf("a Free editor's copy into a Pro owner's bank past the Free cap = %d, err %v", n, err)
+	}
+	if _, err := f.s.DuplicateItemBank(ctx, f.user, theirs.ID, ""); !errors.Is(err, ErrTooManyBankQuestions) {
+		t.Fatalf("a Free caller duplicates %d questions: err %v", free+1, err)
 	}
 }
 
