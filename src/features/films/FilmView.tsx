@@ -7,15 +7,37 @@ import {
   useState,
 } from 'react';
 import { Skeleton } from '@/components/ui/feedback';
+import { userToast } from '@/components/ui/userToast';
 import { FileError, FileLoading } from '@/features/files/FileStates';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
 import type { FilmMeta } from './cmv';
 import { type Chapter, type FilmControl, videoControl } from './control';
 import { DrawnPlayer } from './drawnPlayer';
-import { hasWebGpu, loadEngine } from './engine';
+import { loadEngine, webGpuReady } from './engine';
 import { type FilmFit, FilmPlayer } from './FilmPlayer';
 import type { FilmReply, FilmRequest } from './film.worker';
+
+const WEBGPU_TOAST_KEY = 'capy-webgpu-toast';
+let webGpuToasted = false;
+
+/** Once a session (the tab's), the first drawn film that can't play says so
+ * in a toast too: the page may hold more, each saying so in its own place. */
+function toastNoWebGpu() {
+  if (webGpuToasted) return;
+  webGpuToasted = true;
+  try {
+    if (sessionStorage.getItem(WEBGPU_TOAST_KEY)) return;
+    sessionStorage.setItem(WEBGPU_TOAST_KEY, '1');
+  } catch {
+    // storage refused: once a page
+  }
+  userToast({
+    description: m.files_film_webgpu_toast_body(),
+    title: m.files_film_webgpu_toast_title(),
+    variant: 'error',
+  });
+}
 
 /** Where each film was when its player let go (a film block scrolled away),
  * by link: it opens there again, paused. */
@@ -92,6 +114,8 @@ export default function FilmView({
     });
     let src: string | undefined;
     let meta: FilmMeta | undefined;
+    // the effect ended or the film failed: a late WebGPU answer changes nothing
+    let over = false;
     takes.current = [];
     paper.current = false;
     setState({ phase: 'loading' });
@@ -100,13 +124,19 @@ export default function FilmView({
     worker.addEventListener('message', (event: MessageEvent<FilmReply>) => {
       const reply = event.data;
       if (reply.type === 'meta') {
-        meta = reply.meta;
-        if (reply.meta.form !== 'drawn') return;
-        if (hasWebGpu()) setState({ meta: reply.meta, phase: 'drawn' });
-        else {
+        const film = reply.meta;
+        meta = film;
+        if (film.form !== 'drawn') return;
+        webGpuReady().then((ready) => {
+          if (over) return;
+          if (ready) {
+            setState({ meta: film, phase: 'drawn' });
+            return;
+          }
           worker.terminate();
           setState({ phase: 'no-webgpu' });
-        }
+          toastNoWebGpu();
+        });
       } else if (reply.type === 'video' && meta) {
         src = URL.createObjectURL(new Blob([reply.mp4], { type: 'video/mp4' }));
         setState({ meta, phase: 'video', src });
@@ -118,11 +148,18 @@ export default function FilmView({
         // Its last: the worker's decoded arrays (hundreds of MB on a 3D
         // film) are let go now, not when the film is.
         if (reply.done) worker.terminate();
-      } else setState({ phase: 'failed' });
+      } else {
+        over = true;
+        setState({ phase: 'failed' });
+      }
     });
-    worker.addEventListener('error', () => setState({ phase: 'failed' }));
+    worker.addEventListener('error', () => {
+      over = true;
+      setState({ phase: 'failed' });
+    });
     worker.postMessage({ url } satisfies FilmRequest);
     return () => {
+      over = true;
       worker.terminate();
       if (src) URL.revokeObjectURL(src);
     };

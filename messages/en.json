@@ -1110,6 +1110,8 @@
   "files_sheet_empty": "This spreadsheet is empty.",
   "files_film_webgpu_title": "This film needs WebGPU",
   "files_film_webgpu_body": "Open it in a browser that has WebGPU, such as Chrome or Edge.",
+  "files_film_webgpu_toast_title": "WebGPU isn't available",
+  "files_film_webgpu_toast_body": "Some films can't play in this browser. Try Chrome or Edge, or turn WebGPU on.",
   "files_sheet_failed": "Failed to load spreadsheet",
   "files_sheet_truncated": "Preview truncated to {rows} rows × {columns} columns.",
   "files_office_tab_home": "Home",

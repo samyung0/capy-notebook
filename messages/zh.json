@@ -1003,6 +1003,8 @@
   "files_sheet_empty": "此表格为空。",
   "files_film_webgpu_title": "此动画需要 WebGPU",
   "files_film_webgpu_body": "请在支持 WebGPU 的浏览器（如 Chrome 或 Edge）中打开。",
+  "files_film_webgpu_toast_title": "WebGPU 不可用",
+  "files_film_webgpu_toast_body": "部分动画无法在此浏览器中播放。请改用 Chrome 或 Edge，或开启 WebGPU。",
   "files_sheet_failed": "无法加载表格",
   "files_sheet_truncated": "预览仅显示前 {rows} 行 × {columns} 列。",
   "files_office_tab_home": "开始",
