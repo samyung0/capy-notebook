@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	netmail "net/mail"
 	"net/url"
 	"os"
 	"os/signal"
@@ -324,8 +325,10 @@ func main() {
 	}
 	// Where send_feedback's digest goes (Epo 2026-12-03): Capy's support inbox.
 	supportEmail := strings.TrimSpace(env("SUPPORT_EMAIL", ""))
-	if mcpConfig.Enabled() && supportEmail == "" {
-		log.Fatal("MCP_HOSTS requires SUPPORT_EMAIL: MCP's send_feedback digest is emailed there")
+	if mcpConfig.Enabled() {
+		if _, err := netmail.ParseAddress(supportEmail); err != nil {
+			log.Fatalf("MCP_HOSTS requires SUPPORT_EMAIL, the address MCP's send_feedback digest is emailed to: %v", err)
+		}
 	}
 	parseMaxPages, err := requiredPageCap("CAPY_PARSE_MAX_PAGES")
 	if err != nil {
@@ -511,7 +514,7 @@ func main() {
 	go runIndexCopyWorker(ctx, st, rdb)
 	go runBankCommentDigestWorker(ctx, st, emailSender, appURL)
 	if mcpConfig.Enabled() {
-		go runMCPFeedbackDigestWorker(ctx, st, emailSender, supportEmail)
+		go runMCPFeedbackDigestWorker(ctx, st, emailSender, supportEmail, appURL)
 	}
 
 	bankStore := bank.New(env("BANK_DATABASE_URL", ""), env("BANK_EDITOR_DATABASE_URL", ""), env("BANK_ASSETS_URL", ""), env("LIBRARY_DATABASE_URL", ""))

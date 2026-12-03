@@ -138,6 +138,15 @@ const seeds: Seed[] = [
     workspaceId: null,
     write: 'save_questions',
   },
+  // Feedback to Capy's developers, outside workspaces.
+  {
+    app: 'claude',
+    by: YOU,
+    minutes: 3,
+    tool: 'send_feedback',
+    workspaceId: null,
+    write: 'send_feedback',
+  },
   {
     app: 'claude',
     by: PRIYA,

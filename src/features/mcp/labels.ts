@@ -149,7 +149,7 @@ function viewedPages(pages: number[]): string {
 
 /** A succeeded write, by the operation its row names: the Go writes' (the
  * class tools' among them), the pipeline's create_material and
- * edit_document. */
+ * edit_document, and send_feedback's (Epo 2026-12-03). */
 const WRITES: Record<string, () => string> = {
   close_assignment: m.mcp_activity_closed,
   copy_bank_questions: m.mcp_activity_added_questions,
@@ -167,6 +167,7 @@ const WRITES: Record<string, () => string> = {
   republish_assignment: m.mcp_activity_republished,
   restore: m.mcp_activity_restored,
   retry_processing: m.mcp_activity_retried,
+  send_feedback: m.mcp_activity_sent_feedback,
   set_done: m.mcp_activity_marked_done,
   set_grade: m.mcp_activity_graded,
   set_marks: m.mcp_activity_marked_answers,

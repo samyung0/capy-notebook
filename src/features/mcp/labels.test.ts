@@ -112,6 +112,7 @@ const OPERATIONS = [
   'set_not_done',
   'set_marks',
   'set_grade',
+  'send_feedback',
 ];
 // A write whose outcome is unknown: the tool's name as its operation (upload
 // for an upload link's upload), aimed at an item or at none (a create, or a

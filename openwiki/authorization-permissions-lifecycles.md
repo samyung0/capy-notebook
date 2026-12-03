@@ -1428,6 +1428,12 @@ Details live in [study-progress.md](study-progress.md).
   [question-bank.md](question-bank.md#comments)) hold the author's name and
   address until the digest sends them and for 30 days after (Q302); a
   deletion-pending author's notices are held and `PurgeUser` deletes them.
+- MCP feedback (`mcp_feedback`, see [mcp.md](mcp.md)): an outside agent's
+  `send_feedback` message, kept with its user and connection until the
+  account is deleted. The 4-hourly digest emails it to `SUPPORT_EMAIL` with
+  the author's name and email (read at send time); a deletion-pending author's
+  messages are held, and `PurgeUser` deletes the rows, while the emailed copy
+  stays in the support inbox. Not charged to storage.
 - Signed-out visitors keep their study in the browser only (see Anonymous
   quizzes and flashcards); they record nothing on the bank.
 

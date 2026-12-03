@@ -359,17 +359,28 @@ study run the app's own routes as the caller (read class).
 | `get_account` | `GET /api/me`, `/api/billing` (its credits only), `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end, and the credits as Billing has them: `credits_used_micros`, `credits_limit_micros`, `credits_purchased_micros`, `credits_period_start`), this period's credits by surface, and the usage events, paged |
 
 **Feedback** (Epo 2026-12-03). `send_feedback` takes `message`, plain text of
-1 to 5,000 characters, for Capy's developers, and answers `{"sent": true}`.
-It is read-only (`capy:read`, read class, not idempotent): it changes nothing
+1 to 5,000 characters (`fieldlimits.MCPFeedback`), for Capy's developers, and
+answers `{"sent": true}`. It is read-only (`capy:read`): it changes nothing
 the user has in the app, so whether to ask the user first is the client's
-call, and it leaves no activity row. The message is stored in `mcp_feedback`
-(migration 0210) with its user and connection until the account is deleted;
-`runMCPFeedbackDigestWorker` (`cmd/api`) emails the unsent ones every 4 hours
-to `SUPPORT_EMAIL` (`support@capynotebook.com`), at most 200 an email with
-the sender's name and email, the app (name, official app, client id) and
-the time, and stamps `emailed_at`; the rest go in the next digest, and an
-author who asked to delete their account is held. With MCP on, the gateway
-refuses to start without `SUPPORT_EMAIL`.
+call. It has a rate class of its own, `feedback` (below), and is refused
+while 20 of the user's messages wait for the digest (`MCPFeedbackWaiting`;
+two racing calls can pass the count together). A call that stored its
+message logs one "Sent feedback to Capy" row in that app's Recent activity,
+outside any workspace (operation `send_feedback`), so the user sees what was
+sent in their name; the text itself is not shown. The message is stored in
+`mcp_feedback` (migration 0210) with its user and connection, and
+`PurgeUser` deletes the rows; the emailed copy stays in the support inbox.
+`runMCPFeedbackDigestWorker` (`cmd/api`) runs at start and every 4 hours: it
+emails the oldest waiting messages, at most 200 and 1 MB of text an email, to
+`SUPPORT_EMAIL` (`support@capynotebook.com`) under a subject naming the
+environment's host, each with the sender's name and email, the app (name,
+official app, client id) and the time, and its text quoted line by line with
+control and bidi characters dropped, so it cannot pass for another entry. It
+stamps `emailed_at`; the rest go in the next digest, an author who asked to
+delete their account is held, and a failed send is reported to Sentry and
+retried next run. With MCP on, the gateway refuses to start without a valid
+`SUPPORT_EMAIL`; the worker runs only with MCP on, so turning MCP off leaves
+unsent rows waiting.
 
 **Pipeline tools** (§5 rows 3–5) run in the retrieval service
 (`pipeline/pipeline/retrieval/mcp.py`) except where `fetch` reads through the
@@ -946,7 +957,8 @@ server (`perCall`) from the call as the SDK parsed it, so the tool charged is
 the tool run, whatever the body's other keys say. The scope check (§2's 403)
 sits in the same middleware; both HTTP answers replace the SDK's response
 (`httpAnswer`). The classes: read 600 an hour (burst 60), write 300 an hour
-(burst 30), heavy 60 an hour (burst 10). A read-only tool is a read, any
+(burst 30), heavy 60 an hour (burst 10), and feedback 10 an hour (burst 5),
+`send_feedback`'s alone (Epo 2026-12-03). A read-only tool is a read, any
 other a write, and the catalog's `heavy` makes it heavy; its `heavyWith`
 makes a call heavy when it gives that argument (in any case, as the
 handler's decoding reads it; `boundTool.classOf`): `get_assignment` with
