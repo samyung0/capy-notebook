@@ -131,9 +131,9 @@ test('a saved chat opened offline reads formatted, its Markdown loaded at idle',
   await page.evaluate(async () => {
     const paths = [
       '/src/features/workspace/chat/blocks/proseBody.tsx',
-      '/src/features/workspace/ChatPanel.tsx',
       '/src/api/queryClient.ts',
       '/src/api/hooks.ts',
+      '/src/features/workspace/ChatPanel.tsx',
     ];
     const [, { queryClient }, { messagesQuery }] = await Promise.all(
       paths.map((path) => import(path))
