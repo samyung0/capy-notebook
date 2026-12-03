@@ -24,15 +24,24 @@ export function holdAuthTokens() {
 
 const never: TokenGetter = () => new Promise<never>(() => undefined);
 
+function release(fn: TokenGetter) {
+  releaseHeld?.(fn);
+  releaseHeld = undefined;
+  held = null;
+}
+
 export function setAuthTokenGetter(fn: TokenGetter | null) {
   getTokenFn = fn;
-  if (!releaseHeld) return;
   // The held requests go with Clerk's token. Signed out they never go: the
   // page they were for moves to sign-in (AuthGate), and later requests go
   // without a token as before.
-  releaseHeld(fn ?? never);
-  releaseHeld = undefined;
-  held = null;
+  release(fn ?? never);
+}
+
+/** Requests held for the last account's page never go with another account's
+ * token: Clerk named someone else, whose client starts empty. */
+export function dropHeldRequests() {
+  release(never);
 }
 
 /**

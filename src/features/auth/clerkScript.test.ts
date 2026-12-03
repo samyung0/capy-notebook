@@ -1,6 +1,8 @@
+import { createRequire } from 'node:module';
 import { parseHTML } from 'linkedom';
 import { expect, it } from 'vitest';
 import { clerkScriptCode } from '../../../vite-clerk-script';
+import { CLERK_JS_CHECKED_WITH } from './clerkVersion';
 
 const SRC =
   'https://clerk.example.com/npm/@clerk/clerk-js@6.49.0/dist/clerk.browser.js';
@@ -19,4 +21,11 @@ it('starts clerk-js for a visitor whose Clerk cookies show a session', () => {
   expect(script?.getAttribute('data-clerk-publishable-key')).toBe(
     'pk_live_key'
   );
+});
+
+it('pins clerk-js for the installed @clerk/react', () => {
+  const { version } = createRequire(import.meta.url)(
+    '@clerk/react/package.json'
+  ) as { version: string };
+  expect(version).toBe(CLERK_JS_CHECKED_WITH);
 });

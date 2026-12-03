@@ -6,3 +6,33 @@ export function whenIdle(run: () => void, timeout = 2000) {
     requestIdleCallback(run, { timeout });
   else setTimeout(run, timeout);
 }
+
+/** Loads code a page wants later once it is first idle, at the latest after
+ * `limit` ms (for a page that never goes idle; `fallback` ms after the call
+ * without requestIdleCallback, as in Safari), so it
+ * then opens at once, offline too. Offline at that moment it waits for the
+ * connection: the browser keeps a failed load until a reload. Returns the
+ * cancel. */
+export function preloadWhenIdle(
+  load: () => void,
+  limit = 5000,
+  fallback = 2000
+) {
+  const go = () => {
+    if (navigator.onLine === false)
+      addEventListener('online', load, { once: true });
+    else load();
+  };
+  if (typeof requestIdleCallback !== 'function') {
+    const timer = setTimeout(go, fallback);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener('online', load);
+    };
+  }
+  const idle = requestIdleCallback(go, { timeout: limit });
+  return () => {
+    cancelIdleCallback(idle);
+    removeEventListener('online', load);
+  };
+}

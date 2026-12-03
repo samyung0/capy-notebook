@@ -4,7 +4,7 @@ import { useAuth } from '@clerk/react';
 import { InternalClerkProvider as ClerkProvider } from '@clerk/react/internal';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
-import { setAuthTokenGetter, USE_MSW } from '@/api/auth';
+import { dropHeldRequests, setAuthTokenGetter, USE_MSW } from '@/api/auth';
 import { lastAccount } from '@/api/bootCache';
 import { api } from '@/api/client';
 import { queryClient } from '@/api/queryClient';
@@ -70,6 +70,9 @@ function AuthTokenBridge({ children, pending }: AuthProviderProps) {
         account !== null &&
         account === last;
       if (!bootFilled) queryClient.clear();
+      // Requests the last account's page made before Clerk answered are
+      // that account's (before the token getter below releases them).
+      if (previousIdentity.current !== undefined) dropHeldRequests();
       forgetMadeMaterials();
       forgetAssetLinks();
       // An Office open can only be pending after a page started one, so
