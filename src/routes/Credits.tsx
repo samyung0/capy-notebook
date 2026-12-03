@@ -148,6 +148,28 @@ export default function Credits() {
               </a>
             </div>
           </section>
+          <section className="mt-6 text-fg-muted text-sm">
+            <h2 className="t-subtitle text-fg">
+              {m.credits_app_logos_title()}
+            </h2>
+            <p className="mt-1">{m.credits_app_logos()}</p>
+            <div className="mt-2 flex flex-wrap gap-4 text-link">
+              <a
+                href="https://simpleicons.org/"
+                rel="noreferrer"
+                target="_blank"
+              >
+                Simple Icons
+              </a>
+              <a
+                href="https://code.visualstudio.com/brand"
+                rel="noreferrer"
+                target="_blank"
+              >
+                Visual Studio Code
+              </a>
+            </div>
+          </section>
         </div>
       </div>
     </PagePanel>

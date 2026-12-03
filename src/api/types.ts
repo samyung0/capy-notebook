@@ -137,6 +137,7 @@ export type {
   // narrowing they pick.
   MCPCallFilters as MCPCallFilterOptions,
   MCPConnection,
+  MCPConnectionList,
   MCPWorkspaceCall,
   MCPWorkspaceCallPage,
   MicrosoftDriveHost,

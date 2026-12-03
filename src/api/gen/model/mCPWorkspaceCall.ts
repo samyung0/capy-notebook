@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { MCPWorkspaceCallAssignmentKind } from './mCPWorkspaceCallAssignmentKind.ts';
+import type { MCPWorkspaceCallClientApp } from './mCPWorkspaceCallClientApp.ts';
 import type { MCPWorkspaceCallItemKind } from './mCPWorkspaceCallItemKind.ts';
 import type { MCPWorkspaceCallKind } from './mCPWorkspaceCallKind.ts';
 import type { MCPWorkspaceCallMaterialKind } from './mCPWorkspaceCallMaterialKind.ts';
@@ -19,6 +20,11 @@ export interface MCPWorkspaceCall {
   at: string;
   /** The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link */
   callId: string;
+  /**
+     * The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+     * @nullable
+     */
+  clientApp: MCPWorkspaceCallClientApp;
   /** The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR) */
   clientId: string;
   /**

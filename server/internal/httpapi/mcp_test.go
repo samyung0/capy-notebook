@@ -21,6 +21,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
 	"github.com/samyung0/capy-notebook/server/internal/pipeline"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
@@ -126,6 +127,10 @@ func newMCPGatewayConfig(t *testing.T, edit func(*mcpGateway, *Config)) *mcpGate
 		},
 		// Activity rows land before a call answers, for the tests that read them.
 		mcpBackground: func(_ context.Context, f func()) { f() },
+		// The test client publishes no metadata, and no test reads it off the network.
+		mcpReadClient: func(context.Context, string) (mcpserver.ClientMetadata, error) {
+			return mcpserver.ClientMetadata{}, nil
+		},
 	}
 	if edit != nil {
 		edit(g, &cfg)
@@ -298,11 +303,12 @@ func TestMCPConnectionsThroughTheGateway(t *testing.T) {
 
 	signedIn := g.sessionToken(t)
 	rec := g.serve("app.example.test", http.MethodGet, "/api/mcp-connections", signedIn, nil)
-	var list []store.MCPConnection
-	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list) != 1 ||
-		list[0].ClientID != mcpTestClient || list[0].State != "live" {
+	var body apimodel.MCPConnectionList
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.URL != mcpTestResource ||
+		len(body.Connections) != 1 || body.Connections[0].ClientID != mcpTestClient || body.Connections[0].State != "live" {
 		t.Fatalf("connections = %d %s", rec.Code, rec.Body)
 	}
+	list := body.Connections
 	// Another account cannot revoke or reconnect it.
 	other := g.user + "_other"
 	g.addUser(t, other)

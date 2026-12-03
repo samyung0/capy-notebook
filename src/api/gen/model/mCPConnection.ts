@@ -4,12 +4,18 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { MCPConnectionClientApp } from './mCPConnectionClientApp.ts';
 import type { MCPConnectionRegistration } from './mCPConnectionRegistration.ts';
 import type { MCPConnectionState } from './mCPConnectionState.ts';
 
 export interface MCPConnection {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+     * @nullable
+     */
+  clientApp: MCPConnectionClientApp;
   /** The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR) */
   clientId: string;
   /**

@@ -129,6 +129,7 @@ import type {
   MCPCallFilterOptions,
   MCPCallFilters,
   MCPConnection,
+  MCPConnectionList,
   MCPWorkspaceCallPage,
   MemberAnswer,
   MemberProfile,
@@ -1351,12 +1352,13 @@ export const useMCPConnectionCalls = (
     select: (data) => data.pages.flatMap((page) => page.items),
   });
 
-/** Settings → Connected apps: the outside agents connected to the account,
- * newest first, revoked and lapsed ones included. */
+/** Settings → Connected apps: the address to add in an agent app (none where
+ * the deployment serves no MCP) and the outside agents connected to the
+ * account, newest first, revoked and lapsed ones included. */
 export const useMCPConnections = (options?: QueryUiOptions) =>
   useQuery({
     meta: queryMeta(options),
-    queryFn: () => api.get<MCPConnection[]>('/mcp-connections'),
+    queryFn: () => api.get<MCPConnectionList>('/mcp-connections'),
     queryKey: qk.mcpConnections,
   });
 

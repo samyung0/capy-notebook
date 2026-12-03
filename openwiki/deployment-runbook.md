@@ -1753,11 +1753,16 @@ a deploy; do it once per environment, UAT first, in this order.
 7. **Check** (UAT): `curl -si https://mcp-uat.capynotebook.com/mcp -X POST`
    answers 401 with `WWW-Authenticate: Bearer resource_metadata="https://mcp-uat.capynotebook.com/.well-known/oauth-protected-resource"`;
    that URL answers the metadata naming the Clerk issuer;
-   `https://uat.capynotebook.com/mcp` answers 404. Then connect Claude.ai,
-   ChatGPT, Claude Code and Cursor with a test account, call
-   `list_workspaces`, revoke the connection (`POST
-   /api/mcp-connections/{id}/revoke`) and confirm the next call fails
-   (phase 0's done-when, `todo-mcp.md`).
+   `POST https://uat-api.capynotebook.com/mcp` answers Go's 404 (the gateway
+   serves MCP on the MCP hosts only; the app host's `/mcp` is the Worker's
+   page, not Go). Then connect Claude.ai, ChatGPT, Claude Code and Cursor with
+   a test account, call `list_workspaces`, revoke the connection in Settings →
+   Connected apps and confirm the next call, and one with a freshly refreshed
+   token, answer 403 `connection_revoked` (phase 0's done-when,
+   `todo-mcp.md`). Clerk's sign-in and consent run on the account portal
+   (`accounts.uat`), behind Clerk's own Cloudflare: a headless or embedded
+   browser gets a "not a robot" box there, so sign in from an ordinary
+   browser. First done 2026-12-03 with a scripted DCR client.
 
 ---
 

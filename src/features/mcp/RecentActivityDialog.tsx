@@ -2,11 +2,11 @@ import { useMCPConnectionCalls } from '@/api/hooks';
 import type { MCPConnection } from '@/api/types';
 import { InlineErrorState } from '@/components/app/ErrorState';
 import { ListEnd } from '@/components/app/ListEnd';
-import { Avatar } from '@/components/ui/Avatar';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { SkeletonList } from '@/components/ui/feedback';
 import { m } from '@/i18n';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
+import { AppLogo } from './AppLogo';
 import { CallText, VIEWPORT } from './CallText';
 import { appLabel, callPlace, recentTime } from './labels';
 
@@ -40,11 +40,9 @@ export function RecentActivityDialog({
       open
       title={
         <span className="flex min-w-0 items-center gap-3">
-          <Avatar
-            aria-hidden
+          <AppLogo
+            app={app}
             className="size-8 shrink-0 rounded-button bg-surface-dark font-extrabold text-fg text-sm"
-            name={label.slice(0, 1)}
-            src={app.clientLogoUrl ?? undefined}
           />
           <span className="truncate">{label}</span>
         </span>

@@ -36,6 +36,9 @@ var testConfig = Config{
 
 const testMetadata = `resource_metadata="https://mcp.capynotebook.com/.well-known/oauth-protected-resource"`
 
+// testChallengeScopes ends every 401 challenge (the 2026-07-28 scope selection).
+const testChallengeScopes = `, scope="capy:read capy:write"`
+
 // testKeys stand in for the Clerk instance's signing key and JWKS.
 type testKeys struct {
 	key *rsa.PrivateKey
@@ -114,7 +117,13 @@ type fakeStore struct {
 	// live are the ids of graded quizzes live for the user, and what
 	// belongs to them.
 	live map[string]bool
+	// created is AdmitMCPConnection's report that the call made the row, and
+	// clients the client metadata saved by client id.
+	created bool
+	clients map[string]savedClient
 }
+
+type savedClient struct{ name, logo, app *string }
 
 type loggedWrite struct {
 	call    store.MCPCallRef
@@ -139,8 +148,16 @@ func (f *fakeStore) MCPAccountAllowed(_ context.Context, userID string) (bool, s
 	return code == "", code, nil
 }
 
-func (f *fakeStore) AdmitMCPConnection(context.Context, string, string, []string) (string, error) {
-	return "conn_1", f.connErr
+func (f *fakeStore) AdmitMCPConnection(context.Context, string, string, []string) (string, bool, error) {
+	return "conn_1", f.created, f.connErr
+}
+
+func (f *fakeStore) SetMCPConnectionClient(_ context.Context, _, clientID string, name, logo, app *string) error {
+	if f.clients == nil {
+		f.clients = map[string]savedClient{}
+	}
+	f.clients[clientID] = savedClient{name, logo, app}
+	return nil
 }
 
 func (f *fakeStore) MCPConnectionUser(_ context.Context, connectionID string) (string, error) {
@@ -301,7 +318,7 @@ func postMCPBody(h http.Handler, token, body string) *httptest.ResponseRecorder 
 
 // Security regression (todo-mcp.md §2 and §9): /mcp takes only a Clerk OAuth
 // access token for this resource; anything else answers 401 pointing at the
-// protected resource metadata.
+// protected resource metadata and naming Capy's scopes.
 func TestMCPRefusesTokensNotMadeForIt(t *testing.T) {
 	k := newTestKeys(t)
 	h := newTestHandler(k, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
@@ -332,8 +349,8 @@ func TestMCPRefusesTokensNotMadeForIt(t *testing.T) {
 			t.Errorf("%s: status %d, want 401 (%s)", name, rec.Code, rec.Body)
 			continue
 		}
-		if got := rec.Header().Get("WWW-Authenticate"); !strings.Contains(got, testMetadata) {
-			t.Errorf("%s: WWW-Authenticate %q lacks the metadata pointer", name, got)
+		if got := rec.Header().Get("WWW-Authenticate"); !strings.HasSuffix(got, testMetadata+testChallengeScopes) {
+			t.Errorf("%s: WWW-Authenticate %q lacks the metadata pointer or the scopes", name, got)
 		}
 	}
 	if rec := postMCP(h, k.mcpToken(t, map[string]any{"scope": nil, "scp": []string{"capy:read"}})); rec.Code != http.StatusOK {

@@ -266,14 +266,19 @@ func hardenedImportTransport(base http.RoundTripper) http.RoundTripper {
 	clone := transport.Clone()
 	// A proxy would resolve the destination outside the guarded dialer.
 	clone.Proxy = nil
-	clone.DialContext = importDialContext
+	clone.DialContext = PublicDialContext
 	clone.DialTLSContext = nil
 	clone.DialTLS = nil
 	clone.ResponseHeaderTimeout = importDownloadHeaderTimeout
 	return clone
 }
 
-func importDialContext(ctx context.Context, network, address string) (net.Conn, error) {
+// PublicDialContext dials a public unicast address only: it resolves the host
+// itself and checks every address it would dial, so a DNS answer cannot change
+// between the check and the connect. A refused destination is
+// ErrImportFileUnavailable. Provider downloads and the MCP server's read of a
+// client's metadata document dial through it.
+func PublicDialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, ErrImportFileUnavailable

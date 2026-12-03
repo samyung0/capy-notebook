@@ -19,12 +19,30 @@ function clientHost(clientId: string): string | undefined {
   } catch {}
 }
 
-type Client = Pick<MCPConnection, 'clientId' | 'clientName'>;
+/** An official app the server recognised from its CIMD URL or redirect
+ * addresses. */
+export type App = NonNullable<MCPConnection['clientApp']>;
 
-/** The app's own name once read from its metadata (a later phase); until then
- * what its id gives: a CIMD URL's host, else the id itself. */
-export const appLabel = ({ clientId, clientName }: Client) =>
-  clientName || clientHost(clientId) || clientId;
+/** Product names, not translated. */
+export const APP_NAMES: Record<App, string> = {
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+  cursor: 'Cursor',
+  vscode: 'Visual Studio Code',
+  zed: 'Zed',
+};
+
+type Client = Pick<MCPConnection, 'clientApp' | 'clientId' | 'clientName'>;
+
+/** A recognised app's official name; else the name the client gave in its
+ * metadata; else what its id gives: a CIMD URL's host, or the id itself. */
+export const appLabel = ({ clientApp, clientId, clientName }: Client) =>
+  (clientApp && APP_NAMES[clientApp]) ||
+  clientName ||
+  clientHost(clientId) ||
+  clientId;
 
 /** The host under the app's name, when the name is not already it. */
 export function appHost(client: Client): string | undefined {

@@ -4,8 +4,9 @@ import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
 import { m } from '@/i18n';
 
 /** Settings → Customizations → Editor: whether co-editors' cursors, pointers
- * and selected blocks show, in notes and Office files alike. Saved on this
- * device (Epo 2026-10-28, Q542). */
+ * and selected blocks show, in notes and canvases alike (Office files read it
+ * too, but their editing is hidden). Saved on this device (Epo 2026-10-28,
+ * Q542). */
 export function EditorSection() {
   const showOthers = useNoteEditorPrefs((state) => state.showOthers);
   const setShowOthers = useNoteEditorPrefs((state) => state.setShowOthers);
