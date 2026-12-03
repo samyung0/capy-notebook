@@ -660,9 +660,15 @@ export class FractalLayer {
     pass.end();
     const start = performance.now();
     device.queue.submit([encoder.finish()]);
-    return device.queue
-      .onSubmittedWorkDone()
-      .then(() => performance.now() - start);
+    // A GPU error fails the layer; fail() ends the refinement (run moves on,
+    // so the 0 is never used) and settles it.
+    return device.queue.onSubmittedWorkDone().then(
+      () => performance.now() - start,
+      () => {
+        this.fail();
+        return 0;
+      }
+    );
   }
 
   /** The bind group over the uniforms and the state for `pixels` pixels,
