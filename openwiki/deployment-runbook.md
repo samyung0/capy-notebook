@@ -1724,8 +1724,10 @@ a deploy; do it once per environment, UAT first, in this order.
    and `MCP_CLERK_ISSUER` (the instance's Frontend API origin,
    `https://clerk.uat.capynotebook.com` or `https://clerk.capynotebook.com`).
    All three or none; with them the gateway refuses to start without a
-   `MCP_LINK_SECRET` of at least 32 characters, and needs `CLERK_SECRET_KEY`,
-   through which it reads the instance's signing keys.
+   `MCP_LINK_SECRET` of at least 32 characters or without `SUPPORT_EMAIL`
+   (the `app` variable `support@capynotebook.com`, where `send_feedback`'s
+   4-hourly digest goes), and needs `CLERK_SECRET_KEY`, through which it
+   reads the instance's signing keys.
 4. **DNS and tunnel.** Add a public hostname `mcp-uat` (`mcp`) on the
    environment's tunnel with service `http://127.0.0.1:8080`, like the API
    host (§1.1 Tunnel ingress); Cloudflare creates the proxied CNAME. Set no

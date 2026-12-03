@@ -344,9 +344,9 @@ tests tune them without approval rounds and the chat agent is sent nothing new
 
 Fourteen reads (`capy:read`: read-only, not destructive, idempotent), twelve
 Go writes and four pipeline writes so far (`capy:write`, Writes, Pipeline
-writes and Classes and study below); every tool has `openWorldHint: false`.
-The seven Go reads below and the four of Classes and study run the app's own
-routes as the caller (read class).
+writes and Classes and study below), and `send_feedback`; every tool has
+`openWorldHint: false`. The seven Go reads below and the four of Classes and
+study run the app's own routes as the caller (read class).
 
 | Tool | Routes | Result |
 |---|---|---|
@@ -357,6 +357,19 @@ routes as the caller (read class).
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
 | `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
 | `get_account` | `GET /api/me`, `/api/billing` (its credits only), `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end, and the credits as Billing has them: `credits_used_micros`, `credits_limit_micros`, `credits_purchased_micros`, `credits_period_start`), this period's credits by surface, and the usage events, paged |
+
+**Feedback** (Epo 2026-12-03). `send_feedback` takes `message`, plain text of
+1 to 5,000 characters, for Capy's developers, and answers `{"sent": true}`.
+It is read-only (`capy:read`, read class, not idempotent): it changes nothing
+the user has in the app, so whether to ask the user first is the client's
+call, and it leaves no activity row. The message is stored in `mcp_feedback`
+(migration 0210) with its user and connection until the account is deleted;
+`runMCPFeedbackDigestWorker` (`cmd/api`) emails the unsent ones every 4 hours
+to `SUPPORT_EMAIL` (`support@capynotebook.com`), at most 200 an email with
+the sender's name and email, the app (name, official app, client id) and
+the time, and stamps `emailed_at`; the rest go in the next digest, and an
+author who asked to delete their account is held. With MCP on, the gateway
+refuses to start without `SUPPORT_EMAIL`.
 
 **Pipeline tools** (§5 rows 3–5) run in the retrieval service
 (`pipeline/pipeline/retrieval/mcp.py`) except where `fetch` reads through the

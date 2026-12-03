@@ -135,6 +135,9 @@ services:
       MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
       MCP_CLERK_ISSUER: ${MCP_CLERK_ISSUER:-}
       MCP_LINK_SECRET: ${MCP_LINK_SECRET:-}
+      # Capy's support inbox: MCP's send_feedback digest goes there, and the
+      # gateway refuses to start with MCP on and none.
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}

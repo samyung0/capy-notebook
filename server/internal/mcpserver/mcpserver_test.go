@@ -121,6 +121,8 @@ type fakeStore struct {
 	// clients the client metadata saved by client id.
 	created bool
 	clients map[string]savedClient
+	// feedback are send_feedback's stored messages.
+	feedback []string
 }
 
 type savedClient struct{ name, logo, app *string }
@@ -157,6 +159,11 @@ func (f *fakeStore) SetMCPConnectionClient(_ context.Context, _, clientID string
 		f.clients = map[string]savedClient{}
 	}
 	f.clients[clientID] = savedClient{name, logo, app}
+	return nil
+}
+
+func (f *fakeStore) AddMCPFeedback(_ context.Context, _, _, message string) error {
+	f.feedback = append(f.feedback, message)
 	return nil
 }
 
@@ -819,6 +826,7 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"list_chats":           reflect.TypeFor[listChatsIn](),
 		"list_notifications":   reflect.TypeFor[listNotificationsIn](),
 		"get_account":          reflect.TypeFor[getAccountIn](),
+		"send_feedback":        reflect.TypeFor[sendFeedbackIn](),
 		"save_workspace":       reflect.TypeFor[saveWorkspaceIn](),
 		"save_topic":           reflect.TypeFor[saveTopicIn](),
 		"update_item":          reflect.TypeFor[updateItemIn](),

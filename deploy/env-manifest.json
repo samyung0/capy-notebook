@@ -821,6 +821,10 @@
       "kind": "variable",
       "targets": ["local"]
     },
+    "SUPPORT_EMAIL": {
+      "kind": "variable",
+      "targets": ["app"]
+    },
     "UAT_ACTOR_EMAIL_DOMAIN": {
       "kind": "variable",
       "targets": ["quality"],

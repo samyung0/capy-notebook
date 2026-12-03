@@ -262,8 +262,9 @@ func (s *Store) PurgeUser(ctx context.Context, userID string) error {
 		"assignment_assignees", "assignment_done", "assignment_todo_checks", "assignment_todo_hidden", "assignment_grades",
 		// Its own item bank, with that bank's images.
 		"item_bank_questions",
-		// The outside agents it let act as it (todo-mcp.md §3).
-		"mcp_connections"} {
+		// The outside agents it let act as it (todo-mcp.md §3), and the
+		// feedback they sent.
+		"mcp_feedback", "mcp_connections"} {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE user_id=$1`, userID); err != nil {
 			return err
 		}
