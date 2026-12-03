@@ -9,6 +9,7 @@ import { Menu } from '@/components/ui/Menu';
 import { m } from '@/i18n';
 import { unexpectedErrorId } from '@/lib/errors';
 import { AppLogo } from './AppLogo';
+import { ConnectAgent } from './ConnectAgent';
 import {
   accessLabel,
   appHost,
@@ -42,8 +43,9 @@ function StateBadge({
   );
 }
 
-/** Settings → Connected apps (Epo 2026-12-01, mock A): each outside agent
- * connected to the account, by its newest connection. The row's menu opens
+/** Settings → Connected apps (Epo 2026-12-01, mock A): Connect an agent where
+ * the deployment serves MCP, then each outside agent connected to the
+ * account, by its newest connection. The row's menu opens
  * its Recent activity and holds Revoke while live, Reconnect once revoked or
  * lapsed (Epo 2026-12-03), with no confirmation: Reconnect undoes a Revoke.
  * Phones move the state chip to the line under the name. */
@@ -52,12 +54,18 @@ export function ConnectedAppsTab() {
     errorBoundary: false,
   });
   const { isPending, mutate, variables } = useMCPConnectionAction();
-  const apps = data && latestPerApp(data);
+  const apps = data && latestPerApp(data.connections);
   // Recent activity's app while its dialog is open.
   const [activityApp, setActivityApp] = useState<MCPConnection>();
   return (
     <>
       <TabHeader title={m.settings_tab_connected_apps()} />
+      {data?.url && (
+        <>
+          <ConnectAgent url={data.url} />
+          <div className="my-6 border-divider border-t sm:my-7" />
+        </>
+      )}
       {apps ? (
         apps.length === 0 ? (
           <p className="px-4 py-8 text-center text-fg-muted">

@@ -27,8 +27,7 @@ export function AppLogo({
   app: Pick<MCPConnection, 'clientApp' | 'clientId' | 'clientName'>;
   className: string;
 }) {
-  const logo = app.clientApp && LOGOS[app.clientApp];
-  if (!logo)
+  if (!app.clientApp)
     return (
       <Avatar
         aria-hidden
@@ -36,6 +35,13 @@ export function AppLogo({
         name={appLabel(app).slice(0, 1)}
       />
     );
+  return <AppMark app={app.clientApp} className={className} />;
+}
+
+/** An official app's mark on its tile (Connected apps' rows, Connect an
+ * agent's steps). */
+export function AppMark({ app, className }: { app: App; className: string }) {
+  const logo = LOGOS[app];
   return (
     <span
       aria-hidden

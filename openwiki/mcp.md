@@ -193,8 +193,9 @@ https URL, else `dcr`), the scopes of its latest call, `created_at`,
   creation to Allow later means calling it from there and refusing the
   no-row case in `AdmitMCPConnection`.
 - **App routes** (signed-in user, own rows only): `GET /api/mcp-connections`
-  lists rows newest first with `state` `live`, `revoked` or `lapsed`
-  (history included); `POST /api/mcp-connections/{id}/revoke` revokes
+  answers `url`, the address to add in an agent app (`MCP_RESOURCE_URL`,
+  absent where the deployment serves no MCP), and `connections`, the rows
+  newest first with `state` `live`, `revoked` or `lapsed` (history included); `POST /api/mcp-connections/{id}/revoke` revokes
   (idempotent); `POST /api/mcp-connections/{id}/reconnect` makes a new row with
   the same client when the given row is the client's newest and is revoked or
   lapsed, else 409 `connection_not_reconnectable`; it starts with the old
@@ -234,6 +235,16 @@ https URL, else `dcr`), the scopes of its latest call, `created_at`,
   (`features/mcp/labels.ts`). The stored logo URL is never loaded: it is a
   third-party image a client chose. Recent activity and the workspace's Agent
   activity use the same tile and name.
+- **Connect an agent** (`ConnectAgent`, top of Connected apps, mock C, Epo
+  2026-12-03), shown only when the list answers a `url`: the address with
+  Copy, then a fold with one hint-text step each for Claude (Customize →
+  Connectors → Add custom connector), ChatGPT (chatgpt.com/plugins → Add custom
+  MCP server), Claude Code (`claude mcp add --transport http capy <url>`, sign
+  in from `/mcp`) and VS Code (an underlined link to its install page,
+  `insiders.vscode.dev/redirect/mcp/install`, as GitHub's MCP server links it,
+  opening in a new tab). No Cursor step: cursor.com's docs redirect to another
+  product's (Grok Build), so its install link could not be checked
+  (2026-12-03).
 - Account purge deletes the rows.
 
 ## Catalog

@@ -329,6 +329,7 @@ export * from './mCPCallFilters.ts';
 export * from './mCPCallMember.ts';
 export * from './mCPConnection.ts';
 export * from './mCPConnectionClientApp.ts';
+export * from './mCPConnectionList.ts';
 export * from './mCPConnectionRegistration.ts';
 export * from './mCPConnectionState.ts';
 export * from './mCPWorkspaceCall.ts';

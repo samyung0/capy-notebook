@@ -4938,6 +4938,26 @@ components:
         - lastUsedAt
         - revokedAt
       type: object
+    MCPConnectionList:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPConnectionList.json
+          format: uri
+          readOnly: true
+          type: string
+        connections:
+          description: Newest first, revoked and lapsed ones included
+          items:
+            $ref: "#/components/schemas/MCPConnection"
+          type: array
+        url:
+          description: The address users give their agent app (MCP_RESOURCE_URL); absent where this deployment serves no MCP
+          type: string
+      required:
+        - connections
+      type: object
     MCPWorkspaceCall:
       additionalProperties: false
       properties:
@@ -14818,9 +14838,7 @@ paths:
           content:
             application/json:
               schema:
-                items:
-                  $ref: "#/components/schemas/MCPConnection"
-                type: array
+                $ref: "#/components/schemas/MCPConnectionList"
           description: OK
         default:
           content:
@@ -14828,7 +14846,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List the outside agents connected to the caller's account, history included
+      summary: The address to add in an agent app, and the outside agents connected to the caller's account, history included
       tags:
         - MCP connections
   /api/mcp-connections/{id}/calls:

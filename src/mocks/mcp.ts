@@ -1,5 +1,9 @@
 import { HttpResponse, http } from 'msw';
-import type { MCPConnection, MCPWorkspaceCall } from '@/api/types';
+import type {
+  MCPConnection,
+  MCPConnectionList,
+  MCPWorkspaceCall,
+} from '@/api/types';
 import { assignmentKind, assignmentTitle } from './assignments';
 import * as db from './db';
 import { mockPage } from './paging';
@@ -488,7 +492,10 @@ const calls = (): MCPWorkspaceCall[] =>
 
 export const mcpHandlers = [
   http.get('/api/mcp-connections', () =>
-    HttpResponse.json(connections.map(withState))
+    HttpResponse.json<MCPConnectionList>({
+      connections: connections.map(withState),
+      url: 'https://mcp.capynotebook.com/mcp',
+    })
   ),
   http.post('/api/mcp-connections/:id/revoke', ({ params }) => {
     const row = connections.find((c) => c.id === params.id);

@@ -24,7 +24,7 @@ function clientHost(clientId: string): string | undefined {
 export type App = NonNullable<MCPConnection['clientApp']>;
 
 /** Product names, not translated. */
-const APP_NAMES: Record<App, string> = {
+export const APP_NAMES: Record<App, string> = {
   chatgpt: 'ChatGPT',
   claude: 'Claude',
   claude_code: 'Claude Code',

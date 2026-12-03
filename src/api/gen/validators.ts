@@ -6770,9 +6770,11 @@ export const UpdateMaterialSharingResponse = zod.object({
 
 
 /**
- * @summary List the outside agents connected to the caller's account, history included
+ * @summary The address to add in an agent app, and the outside agents connected to the caller's account, history included
  */
-export const ListMCPConnectionsResponseItem = zod.object({
+export const ListMCPConnectionsResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "connections": zod.array(zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
@@ -6785,8 +6787,9 @@ export const ListMCPConnectionsResponseItem = zod.object({
   "revokedAt": zod.iso.datetime({"offset":true}).nullable(),
   "scopes": zod.array(zod.string()),
   "state": zod.enum(['live', 'revoked', 'lapsed'])
+})).describe('Newest first, revoked and lapsed ones included'),
+  "url": zod.string().optional().describe('The address users give their agent app (MCP_RESOURCE_URL); absent where this deployment serves no MCP')
 })
-export const ListMCPConnectionsResponse = zod.array(ListMCPConnectionsResponseItem)
 
 
 /**
