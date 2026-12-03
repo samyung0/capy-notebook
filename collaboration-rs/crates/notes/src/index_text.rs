@@ -199,6 +199,7 @@ fn write_block(node: &Value, items: &impl ItemText, out: &mut Vec<String>) {
             let id = node["materialId"].as_str().unwrap_or_default();
             return push(out, items.item_text(id).unwrap_or_default());
         }
+        Index::Equation => return push(out, equation(node)),
         Index::Text => {}
     }
     if CONTAINERS.contains(&typ) {
@@ -275,8 +276,10 @@ fn node_text(node: &Value) -> String {
             out.push_str(text);
             return;
         }
-        if node_rule(node) == Index::None {
-            return;
+        match node_rule(node) {
+            Index::None => return,
+            Index::Equation => return out.push_str(&equation(node)),
+            _ => {}
         }
         for child in children(node) {
             walk(child, out);
@@ -284,6 +287,16 @@ fn node_text(node: &Value) -> String {
     }
     walk(node, &mut out);
     out
+}
+
+/// An equation's TeX, `$…$` inline and `$$…$$` a block; a blank one gives
+/// nothing.
+fn equation(node: &Value) -> String {
+    match node["texExpression"].as_str().filter(|tex| !blank(tex)) {
+        None => String::new(),
+        Some(tex) if node["type"] == "inline_equation" => format!("${tex}$"),
+        Some(tex) => format!("$${tex}$$"),
+    }
 }
 
 fn table_row(cells: &[String]) -> String {

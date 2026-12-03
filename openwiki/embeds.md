@@ -229,7 +229,8 @@ the golden fixtures in `server/internal/materialdoc/testdata/index_text`
 | `question` | `quiz_question` | the question, below |
 | `item` | `material_ref` | the referenced quiz's or flashcard set's text, at the reference |
 | `table_view` | `table_view` | the title, then its first view as a Markdown table ([Table views](#table-views)) |
-| `none` | `hr`, `toc`, `equation`, `img`, `audio`, `video`, `film`, `placeholder`, `html_embed`, and the inline voids `inline_equation`, `mention`, `mention_input`, `slash_input` | nothing: media (and their captions), equations and the table of contents carry no text of their own, an inline void's children are empty (an equation's TeX and a mention's name stay out, as before), the transient elements hold nothing yet, and html_embed is out of the embeds round (Epo 2026-10-17) |
+| `equation` | `equation`, `inline_equation` | its TeX (`texExpression`), `$$…$$` for a block and `$…$` inline, as the note's edit tools show it; a blank one gives nothing (Epo 2026-12-03, "yes index tex": until then equations gave nothing, which left MCP search passages with gaps where `fetch` showed the TeX) |
+| `none` | `hr`, `toc`, `img`, `audio`, `video`, `film`, `placeholder`, `html_embed`, and the inline voids `mention`, `mention_input`, `slash_input` | nothing: media (and their captions) and the table of contents carry no text of their own, an inline void's children are empty (a mention's name stays out), the transient elements hold nothing yet, and html_embed is out of the embeds round (Epo 2026-10-17) |
 
 A type the catalog does not list gives its text, as the read-only View shows
 an unsupported block's text. Inside a block's text an element whose rule is
