@@ -472,4 +472,37 @@ mod tests {
             Err(MarkerError::Changed)
         );
     }
+
+    /// Security regression (admission audit 2026-12-01): yrs's lookup reads
+    /// a delete set as sorted, so a marker's range written before a lower
+    /// one is missed and this check took the deletion of a marker. The room
+    /// runs `ydoc::within_clocks` first (`screen`, `read_board`), which
+    /// refuses a set out of clock order. Fails if that refusal goes.
+    #[test]
+    fn a_delete_set_out_of_order_never_reaches_the_marker_check() {
+        use yrs::encoding::write::Write;
+        let room_doc = room();
+        room_doc
+            .get_or_insert_text("content")
+            .insert(&mut room_doc.transact_mut(), 0, "hi");
+        Markers::new("inst").write(&room_doc, &writer("u1"));
+        let room_client = room_doc.client_id();
+        let key = contributors_in(&room_doc.transact()).unwrap()[0]
+            .key
+            .clone();
+        let map = room_doc.get_or_insert_map(ydoc::CONTRIBUTORS_ROOT);
+        let branch: &yrs::branch::Branch = map.as_ref();
+        let marker = branch.entry_item(&key).unwrap().id().clock;
+        assert!(marker > 1);
+        let mut bytes = vec![0u8, 1];
+        bytes.write_var(room_client.get());
+        bytes.write_var(2u32);
+        for clock in [marker, 0] {
+            bytes.write_var(clock);
+            bytes.write_var(1u32);
+        }
+        let update = ydoc::decode(&bytes).unwrap();
+        assert_eq!(check(&room_doc.transact(), &update, room_client), Ok(()));
+        assert!(ydoc::within_clocks(&update).is_err());
+    }
 }

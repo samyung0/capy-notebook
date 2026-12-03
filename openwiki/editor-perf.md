@@ -187,6 +187,11 @@ them too, 196 ms in dev, 23 once it answered as the service does
 
 ## Office runtime (`pnpm bench:office`)
 
+While files are view-only (Q853 A) the cases that open a file in Edit (View
+to Edit and typing, the co-editor, large paste and row insert, typing while a
+peer pastes, open to Edit and scrolling) skip with `skipWhileFilesViewOnly`;
+the view-mode heap cases still run (Epo 2026-12-03, "Skip file rooms, rerun").
+
 [`bench/editor/scripts/runtime.office.ts`](../bench/editor/scripts/runtime.office.ts)
 runs against a production build ([`playwright.office.config.ts`](../bench/editor/scripts/playwright.office.config.ts)
 builds in Vite's production mode with `NODE_ENV=production`, the benches' switch
@@ -713,6 +718,13 @@ Numbers: [2026-10-22-mermaid-worker.md](../bench/editor/reports/2026-10-22-merma
 
 ## Collaboration stress (`pnpm bench:stress`)
 
+While files are view-only (Q853 A) every phase leaves out the Office and text
+rooms, which refuse edit tokens then: the first phase runs Plate rooms only,
+the near-limit phase the ~2 MB note only, the cost windows `plate` and
+`note-limit`, so the note rooms still time the server's admission end to end
+(Epo 2026-12-03, "Skip file rooms, rerun"). The switch is the one the e2e
+tests read (`FILES_EDITABLE`, `e2e/helpers/filesEditable.ts`).
+
 [`bench/collaboration/scripts/stress.ts`](../bench/collaboration/scripts/stress.ts)
 starts the e2e Docker stack through `e2e/global-setup.ts` with
 [`docker-compose.stress.yml`](../bench/collaboration/scripts/docker-compose.stress.yml)
@@ -731,7 +743,11 @@ also creates a Plate note, then `STRESS_PEERS` peers (20) per room, with API
 tokens, type
 unique markers for `STRESS_MINUTES` (3), about one per `STRESS_EDIT_MS`
 (1500); each drops offline for 1 to 5 s at `STRESS_DROP_PER_SECOND` (0.02) and
-keeps typing, sending on reconnect. A watching peer that never drops times
+keeps typing, sending on reconnect. A reconnect asks for its token with the
+peer's previous one (`previousToken`), as the app does, so the peer keeps its
+client id: under a fresh id, a peer that typed offline before its first
+accepted edit would be refused as unassigned and its edits lost (Epo
+2026-12-03, "Yes, fix and rerun"). A watching peer that never drops times
 each marker typed while its peer was connected and synced, scanning only the
 text each change inserts, so the client's own cost stays flat. Then:
 

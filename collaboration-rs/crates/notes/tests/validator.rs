@@ -190,10 +190,11 @@ fn refuses_growth_past_a_limit_and_keeps_an_over_limit_note_shrinkable() {
 
 #[test]
 fn refuses_deep_growth_behind_shrinking_content() {
-    let mut value = vec![nested(300)];
+    // Past Plate's depth, within every room's type depth (`ydoc::MAX_DEPTH`).
+    let mut value = vec![nested(40)];
     value.extend((0..1000).map(|i| paragraph(&format!("discarded sibling {i}"))));
     let room = document(&value);
-    let update = replacing(&room, &[nested(301)]);
+    let update = replacing(&room, &[nested(41)]);
     assert!(matches!(
         Validator::new("note").admit_bytes(&room, &update),
         Err(Refusal::Limit { .. })
@@ -328,9 +329,11 @@ fn chain(room: &Doc, depth: usize) -> Vec<u8> {
 #[test]
 fn refuses_nesting_past_the_ceiling_on_a_task_stack() {
     let ceiling = limits::DEPTH_CEILING as usize;
-    // The chain whose leaf sits at the ceiling still measures (and is over the
-    // depth limit); one level more, or a 20,000-level chain (about 600 KB,
-    // which ran a 2 MiB stack out before), stops the walk.
+    // Admission refuses each chain by its type depth (`ydoc::MAX_DEPTH`)
+    // before any walk, as the note's depth limit, with the room's metrics.
+    // Applied anyway (a stored room): the chain whose leaf sits at the
+    // ceiling still measures; one level more, or a 20,000-level chain (about
+    // 600 KB, which ran a 2 MiB stack out before), stops the walk.
     for depth in [ceiling, ceiling + 1, 20_000] {
         let room = document(&[paragraph("hello")]);
         let update = chain(&room, depth);
@@ -344,21 +347,14 @@ fn refuses_nesting_past_the_ceiling_on_a_task_stack() {
             let projected = plate::project_state(&state).map(|content| content.value.len());
             (admitted, measured, projected)
         });
+        assert!(
+            matches!(&admitted, Err(Refusal::Limit { code: LimitCode::DocumentDepthExceeded, metrics }) if metrics.max_depth < MAX_DEPTH),
+            "{depth}: {admitted:?}"
+        );
         if depth == ceiling {
-            assert!(
-                matches!(&admitted, Err(Refusal::Limit { code: LimitCode::DocumentDepthExceeded, metrics }) if metrics.max_depth == limits::DEPTH_CEILING),
-                "{depth}: {admitted:?}"
-            );
             assert_eq!(measured.unwrap().max_depth, limits::DEPTH_CEILING);
             assert_eq!(projected.unwrap(), 2);
         } else {
-            assert!(
-                matches!(
-                    &admitted,
-                    Err(Refusal::Projection(ProjectionError::TooDeep))
-                ),
-                "{depth}: {admitted:?}"
-            );
             assert_eq!(measured, Err(ProjectionError::TooDeep));
             assert!(matches!(
                 projected,

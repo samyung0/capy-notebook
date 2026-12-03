@@ -1,0 +1,17 @@
+# What a room's load costs when its stored base holds many deleted runs and
+# rows follow (bench/README.md, collaboration). yrs alone, so the same source
+# builds against another yrs by changing the path below. Standalone: not a
+# member of collaboration-rs, so the bench never ships.
+[package]
+name = "room-load-replay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+yrs = { path = "../../../../vendor/betteroffice/third_party/yrs" }
+
+[profile.release]
+debug = "line-tables-only"
