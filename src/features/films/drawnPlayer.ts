@@ -417,6 +417,14 @@ export class DrawnPlayer implements FilmControl {
     }));
   }
 
+  /** Resolves once every fractal's picture asked for is final (refined to
+   * its full count, or hidden). */
+  async settled() {
+    await Promise.all(
+      [...this.fractals.values()].map(({ layer }) => layer.settled())
+    );
+  }
+
   /** The sliders' values shown: the viewer's, or the film's own. */
   get sliderValues(): readonly number[] {
     return this.values ?? this.sliders.map((s) => s.value);

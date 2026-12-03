@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { fractalShader, wgslComplex, wgslTree } from './fractal';
+import {
+  BATCH_MS,
+  fractalShader,
+  nextBatch,
+  stateBytes,
+  wgslComplex,
+  wgslTree,
+} from './fractal';
 import { type Fractal, liveBuilder, type Slider } from './live';
 
 const sliders: Slider[] = [
@@ -31,7 +38,7 @@ describe('fractals', () => {
     );
   });
 
-  it("gives a julia's window then its c, and bakes its colours into the shader", () => {
+  it("gives a julia's window then its c, bakes its colours into the shader, and advances its pixels' state in batches", () => {
     const julia = {
       box: [-3.2, 3.2, -1.8, 1.8],
       c: ['a', ['*', 2, 'b']],
@@ -56,6 +63,15 @@ describe('fractals', () => {
     );
     expect(shader).toContain('const INSIDE = vec3f(0.0, 0.0, 0.25);');
     expect(shader).toContain('for (var k = 1; k < 3; k++)');
+    expect(stateBytes(julia)).toEqual([4, 8]);
+    expect(shader).toContain(`  var z = zs[px];
+  if (i0 == 0) { z = p; }
+  for (var i = i0; i < i1; i++) {`);
+    expect(shader).toContain('{ coloured(px, nu / 24.0); return; }');
+    // a pixel still running after the full count is inside
+    expect(shader).toContain(`  if (i1 >= 300) { inside(px); return; }
+  zs[px] = z;
+}`);
   });
 
   const iterate = {
@@ -88,7 +104,7 @@ describe('fractals', () => {
     expect(lets).toBe('let k0 = vec2f(0.0, 1.0);');
   });
 
-  it('tests escape before each step, counts a z that is not finite as escaped, and colours by the smooth count of a slider degree', () => {
+  it('tests escape before each step, counts a z that is not finite as escaped, colours by the smooth count of a slider degree, and keeps w between batches', () => {
     const build = liveBuilder(iterate, sliders);
     if (build.kind !== 'fractal') throw new Error('not a fractal');
     expect(build.fractal([-0.5, 3])).toEqual(
@@ -96,10 +112,15 @@ describe('fractals', () => {
     );
     const shader = fractalShader(iterate, sliders);
     expect(shader).toContain(`    let r2 = dot(z, z);
-    if (bad(r2)) { return cyclic(f32(i) / 32.0); }
-    if (r2 > 256.0) { return cyclic((f32(i) + 1.0 - log(0.5 * log(r2) / ${Math.log(16)}) / log(f32(i32(round(param(5u)))))) / 32.0); }
+    if (bad(r2)) { coloured(px, f32(i) / 32.0); return; }
+    if (r2 > 256.0) { coloured(px, (f32(i) + 1.0 - log(0.5 * log(r2) / ${Math.log(16)}) / log(f32(i32(round(param(5u)))))) / 32.0); return; }
     let next = (cpow(`);
     expect(shader).toContain('w = z;\n    z = next;');
+    expect(stateBytes(iterate)).toEqual([4, 8, 8]);
+    expect(shader).toContain(`  var z = zs[px];
+  var w = ws[px];
+  if (i0 == 0) { z = a0; w = vec2f(0.0); }`);
+    expect(shader).toContain('  ws[px] = w;');
   });
 
   it('stops a converging iterate on a small step, coloured by its count, and leaves a z that is not finite inside', () => {
@@ -115,9 +136,37 @@ describe('fractals', () => {
       z0: 1,
     } satisfies Fractal;
     const shader = fractalShader(nova, sliders);
-    expect(shader).toContain('var z = a0;');
+    expect(shader).toContain('if (i0 == 0) { z = a0; }');
     expect(shader).toContain(
-      'if (bad(d) || bad(dot(z, z))) { return INSIDE; }\n    if (d < 0.000001) { return cyclic(f32(i) / 32.0); }'
+      'if (bad(d) || bad(dot(z, z))) { inside(px); return; }\n    if (d < 0.000001) { coloured(px, f32(i) / 32.0); return; }'
     );
+    // its step doesn't read w: none kept
+    expect(stateBytes(nova)).toEqual([4, 8]);
+    expect(shader).not.toContain('ws');
+  });
+
+  it("draws a field's pixels in one pass, with no state", () => {
+    const field = {
+      box: [-4, 4, -2.25, 2.25],
+      colors,
+      f: ['sin', 'x'],
+      inside: [0, 0, 0],
+      kernel: 'field',
+      kind: 'fractal',
+      object: 3,
+      range: [-1, 1],
+      window: [-4, 4, -2.25, 2.25],
+    } satisfies Fractal;
+    expect(stateBytes(field)).toEqual([]);
+    const shader = fractalShader(field, sliders);
+    expect(shader).toContain('return vec4f(kernel(point(at.xy)), 1.0);');
+    expect(shader).not.toContain('@compute');
+  });
+
+  it('sizes each batch to the target GPU time from the last, growing at most fourfold', () => {
+    expect(nextBatch(100, BATCH_MS / 2)).toBe(200);
+    expect(nextBatch(400, BATCH_MS * 2)).toBe(200);
+    expect(nextBatch(10, 1)).toBe(40);
+    expect(nextBatch(1, 10_000)).toBe(1);
   });
 });

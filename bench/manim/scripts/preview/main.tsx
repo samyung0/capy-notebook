@@ -48,7 +48,8 @@ interface CapyFilm {
   /** Whether the film is up: a video's first frame loaded, or a drawn
    * film's player fed up to `duration` seconds. */
   ready(duration: number): boolean;
-  /** Shows the frame at `time`, stopped, with sliders (by index) set. */
+  /** Shows the frame at `time`, stopped, with sliders (by index) set;
+   * resolves once it is drawn, a fractal's final picture included. */
   show(time: number, values: Record<number, number>): Promise<void>;
 }
 
@@ -87,9 +88,10 @@ window.capyFilm = {
         drawn.slide(Number(k), value);
     }
     redraw();
-    // a fractal draws its full count 150 ms after the last move
+    // a fractal's first draw waits for its pipeline, and it refines to its
+    // full count after the last move: wait for its final picture
     await frames(3);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await drawn?.settled();
     await frames(2);
   },
 };
