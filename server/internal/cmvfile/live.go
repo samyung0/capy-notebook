@@ -154,6 +154,7 @@ func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, sl
 		return invalid("numbers' glyphs take more than %d bytes", MaxGlyphBytes)
 	}
 	var names []string
+	ranges := map[string][2]float64{}
 	for i, s := range ss {
 		name, err := checkSlider(s, slides)
 		if err != nil {
@@ -165,10 +166,12 @@ func checkLive(rawSliders, rawLive json.RawMessage, objects map[float64]bool, sl
 			}
 		}
 		names = append(names, name)
+		f := s.(map[string]any)
+		ranges[name] = [2]float64{f["min"].(float64), f["max"].(float64)}
 	}
 	parts := map[[2]float64]bool{}
 	for i, o := range ls {
-		fields, err := checkObject(o, names)
+		fields, err := checkObject(o, names, ranges)
 		if err != nil {
 			return invalid("live object %d %s", i, err)
 		}
@@ -340,7 +343,7 @@ func checkSlider(v any, slides int) (string, error) {
 	return name, nil
 }
 
-func checkObject(v any, sliders []string) (map[string]any, error) {
+func checkObject(v any, sliders []string, ranges map[string][2]float64) (map[string]any, error) {
 	o, ok := v.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("is not an object")
@@ -495,7 +498,7 @@ func checkObject(v any, sliders []string) (map[string]any, error) {
 	case "lsystem", "ifs":
 		err = checkDesign(o, sliders, tree)
 	case "fractal":
-		err = checkFractal(o, sliders, tree)
+		err = checkFractal(o, sliders, ranges, tree, own)
 	default:
 		return nil, fmt.Errorf("has a kind this player does not draw")
 	}
@@ -547,12 +550,17 @@ func size(v any) bool {
 // constant), or [op, args...] with op's argument count, past MaxNodes nodes
 // or MaxDepth deep (a lone leaf is 1 deep).
 func checkTree(tree any, names []string) error {
+	return checkTreeOf(tree, names, arity, MaxNodes)
+}
+
+// checkTreeOf is checkTree over ops and at most most nodes.
+func checkTreeOf(tree any, names []string, ops map[string]int, most int) error {
 	nodes := 0
 	var walk func(node any, depth int) error
 	walk = func(node any, depth int) error {
 		nodes++
-		if nodes > MaxNodes {
-			return fmt.Errorf("a tree has more than %d nodes", MaxNodes)
+		if nodes > most {
+			return fmt.Errorf("a tree has more than %d nodes", most)
 		}
 		if depth > MaxDepth {
 			return fmt.Errorf("a tree is deeper than %d", MaxDepth)
@@ -578,7 +586,7 @@ func checkTree(tree any, names []string) error {
 			if !ok {
 				break
 			}
-			want, ok := arity[op]
+			want, ok := ops[op]
 			if !ok {
 				return fmt.Errorf("%q is not an op", op)
 			}

@@ -224,7 +224,28 @@ type FractalFields = {
       kernel: 'newton';
     }
   | { f: Tree; kernel: 'field'; range: Range }
+  | {
+      /** The film's own formula (addendum 5): complex trees in p (the
+       * pixel's point), i, pi, e and the sliders; `step` also in z, c and
+       * w (the previous z, first 0). */
+      c: Tree;
+      cycle: number;
+      /** Smooth escape colouring's degree: a whole number or a slider
+       * (rounded); without one, plain step counts. */
+      degree?: number | string;
+      iterations: number;
+      kernel: 'iterate';
+      step: Tree;
+      stop: Stop;
+      z0: Tree;
+    }
 );
+
+/** Where an iterate fractal stops: past radius `escape`, or once a step's
+ * |Δz|² is below `converge` (coloured by its count or z's angle). */
+export type Stop =
+  | { escape: number }
+  | { color: 'angle' | 'count'; converge: number };
 
 export type Fractal = Extract<LiveObject, { kind: 'fractal' }>;
 
@@ -326,7 +347,22 @@ export const MAX_ITERATIONS = 2000;
 export const MAX_COLORS = 16;
 export const MAX_COEFFICIENTS = 9;
 export const MAX_POWER = 8;
-const KERNELS = new Set(['mandelbrot', 'julia', 'newton', 'field']);
+const KERNELS = new Set(['mandelbrot', 'julia', 'newton', 'field', 'iterate']);
+// Addendum 5 (Epo 2026-12-03, D1 and D3): an iterate fractal's complex trees'
+// nodes and a power's exponent; its escape radius and convergence ε, its
+// smooth colouring's degree (pending Epo's sign-off, like addendum 4's).
+export const MAX_COMPLEX_NODES = 64;
+export const MAX_EXPONENT = 16;
+export const MAX_ESCAPE = 1e4;
+export const MIN_CONVERGE = 1e-10;
+export const MAX_CONVERGE = 1e-2;
+/** An iterate fractal's settle draw at most, in `stepCost` units per pixel:
+ * iterations × (its step's cost + `LOOP_COST`); about 480 ms at 1920×1080 on
+ * an M1, 2.2 times the built-in kernels' worst (pending Epo's sign-off;
+ * bench/manim/reports/2026-12-03-iterate-gpu-cost.md). */
+export const MAX_GPU_WORK = 160_000;
+/** One iteration's own cost (the escape or convergence test, the loop). */
+const LOOP_COST = 25;
 /** Counts past every cap stop growing here (exact in a double). */
 const SATURATED = 1e15;
 const LETTERS = /^[A-Za-z+\-[\]|]*$/;
@@ -371,7 +407,8 @@ const FUNCTIONS = new Map<string, (...args: number[]) => number>([
 ]);
 
 /** Each op's argument count; 0: two or more. */
-const ARITY = new Map<string, number>([
+type Arity = ReadonlyMap<string, number>;
+const ARITY: Arity = new Map<string, number>([
   ['+', 0],
   ['*', 0],
   ['-', 2],
@@ -386,6 +423,32 @@ const CONSTANTS = new Map([
   ['e', Math.E],
   ['pi', Math.PI],
 ]);
+/** An iterate fractal's complex ops (addendum 5): no ln, sqrt, arg or real
+ * powers (their branch cuts land differently in f32 and f64); `^` takes a
+ * whole exponent 0–16, a number or a slider. */
+const COMPLEX_ARITY: Arity = new Map<string, number>([
+  ['+', 0],
+  ['*', 0],
+  ['-', 2],
+  ['/', 2],
+  ['^', 2],
+  ...[
+    'neg',
+    're',
+    'im',
+    'conj',
+    'abs',
+    'exp',
+    'sin',
+    'cos',
+    'sinh',
+    'cosh',
+  ].map((name) => [name, 1] as [string, number]),
+]);
+/** An iterate fractal's own names: a slider named so, or after a complex
+ * op, is refused there. */
+const COMPLEX_NAMES = ['z', 'c', 'p', 'w', 'i'];
+const ITERATE_OWN = [...COMPLEX_NAMES, ...COMPLEX_ARITY.keys()];
 const NAME = /^[a-z][a-z0-9_]{0,15}$/;
 const RESERVED = new Set(['x', 'y', 't', 'pi', 'e', ...ARITY.keys()]);
 const RULES = new Set(['left', 'right', 'mid']);
@@ -435,12 +498,18 @@ const isSize = (v: unknown) => isNumber(v) && v > 0 && v <= MAX_ARROW_SIZE;
 const encoder = new TextEncoder();
 const jsonBytes = (v: unknown) => encoder.encode(JSON.stringify(v)).length;
 
-/** Why `tree` isn't a tree over `names` (and the constants), if it isn't. */
-function checkTree(tree: unknown, names: readonly string[]) {
+/** Why `tree` isn't a tree over `names` (and the constants) and `ops`, if
+ * it isn't. */
+function checkTree(
+  tree: unknown,
+  names: readonly string[],
+  ops = ARITY,
+  most = MAX_NODES
+) {
   let nodes = 0;
   const walk = (node: unknown, depth: number): string | undefined => {
     nodes += 1;
-    if (nodes > MAX_NODES) return `a tree has more than ${MAX_NODES} nodes`;
+    if (nodes > most) return `a tree has more than ${most} nodes`;
     if (depth > MAX_DEPTH) return `a tree is deeper than ${MAX_DEPTH}`;
     if (typeof node === 'number')
       return Number.isFinite(node) ? undefined : 'a number is not finite';
@@ -451,7 +520,7 @@ function checkTree(tree: unknown, names: readonly string[]) {
     if (!Array.isArray(node) || typeof node[0] !== 'string')
       return 'a tree node is not a number, a name or [op, ...args]';
     const [op, ...args] = node;
-    const arity = ARITY.get(op);
+    const arity = ops.get(op);
     if (arity === undefined) return `"${op}" is not an op`;
     if (arity === 0 ? args.length < 2 : args.length !== arity)
       return `"${op}" takes ${arity || 'two or more'} arguments`;
@@ -479,7 +548,10 @@ function checkSlider(s: unknown, slides: number) {
     return 'is on a slide the film does not have';
 }
 
-function checkObject(o: unknown, sliders: readonly string[]) {
+/** Each slider's [min, max] by name. */
+type Ranges = ReadonlyMap<string, Range>;
+
+function checkObject(o: unknown, sliders: readonly string[], ranges: Ranges) {
   if (!isFields(o)) return 'is not an object';
   const surface = o.kind === 'surface' || o.kind === 'surface_uv';
   const mapped =
@@ -493,7 +565,7 @@ function checkObject(o: unknown, sliders: readonly string[]) {
     return surface
       ? 'has no 3D map of twelve finite numbers'
       : 'has no 2D map of six finite numbers';
-  const error = checkKind(o, sliders);
+  const error = checkKind(o, sliders, ranges);
   if (error) return error;
   const styled = 'style' in o;
   if (styled || o.kind === 'style') {
@@ -502,6 +574,7 @@ function checkObject(o: unknown, sliders: readonly string[]) {
   }
   const own = [
     ...(UNRESERVED.get(o.kind as string) ?? []),
+    ...(o.kind === 'fractal' && o.kernel === 'iterate' ? ITERATE_OWN : []),
     ...(styled && ELEMENTS.has(o.kind as string) ? ['i', 'n'] : []),
   ];
   const shadowed = sliders.find((s) => own.includes(s));
@@ -620,7 +693,7 @@ function checkGlyphs(o: Fields) {
   }
 }
 
-function checkKind(o: Fields, sliders: readonly string[]) {
+function checkKind(o: Fields, sliders: readonly string[], bounds: Ranges) {
   const trees = (field: string, n: number, names: readonly string[]) => {
     const v = o[field];
     if (!Array.isArray(v) || v.length !== n)
@@ -707,7 +780,7 @@ function checkKind(o: Fields, sliders: readonly string[]) {
     case 'ifs':
       return checkDesign(o, sliders);
     case 'fractal':
-      return checkFractal(o, sliders);
+      return checkFractal(o, sliders, bounds);
     case 'number': {
       const { from } = o;
       const names = [...sliders];
@@ -893,8 +966,8 @@ const isColor = (v: unknown) =>
   v.length === 3 &&
   v.every((x) => isNumber(x) && x >= 0 && x <= 1);
 
-/** Why a fractal breaks addendum 4, if it does. */
-function checkFractal(o: Fields, sliders: readonly string[]) {
+/** Why a fractal breaks addendum 4 (or 5, an iterate's), if it does. */
+function checkFractal(o: Fields, sliders: readonly string[], ranges: Ranges) {
   const trees = (v: unknown, n: number, what: string) => {
     if (!Array.isArray(v) || v.length !== n)
       return `has ${what} that is not ${n} trees`;
@@ -905,7 +978,7 @@ function checkFractal(o: Fields, sliders: readonly string[]) {
   };
   const { box, colors, kernel } = o;
   if (typeof kernel !== 'string' || !KERNELS.has(kernel))
-    return 'has a kernel that is not mandelbrot, julia, newton or field';
+    return 'has a kernel that is not mandelbrot, julia, newton, field or iterate';
   if ('style' in o) return "has a style (a fractal's colours are its own)";
   if (
     !Array.isArray(box) ||
@@ -930,6 +1003,7 @@ function checkFractal(o: Fields, sliders: readonly string[]) {
   }
   if (!isInteger(o.iterations, 1, MAX_ITERATIONS))
     return `has iterations outside 1–${MAX_ITERATIONS}`;
+  if (kernel === 'iterate') return checkIterate(o, sliders, ranges);
   if (kernel === 'newton') {
     const cs = o.coefficients;
     if (!Array.isArray(cs) || cs.length < 3 || cs.length > MAX_COEFFICIENTS)
@@ -945,6 +1019,118 @@ function checkFractal(o: Fields, sliders: readonly string[]) {
   if (!isNumber(o.cycle) || o.cycle <= 0 || o.cycle > MAX_ITERATIONS)
     return `has a cycle that is not above 0 and at most ${MAX_ITERATIONS}`;
   if (kernel === 'julia') return trees(o.c, 2, 'a c');
+}
+
+/** A whole number in [low, high], or a slider whose range lies in it (read
+ * rounded). */
+const isWhole = (v: unknown, low: number, high: number, ranges: Ranges) => {
+  if (typeof v !== 'string') return isInteger(v, low, high);
+  const range = ranges.get(v);
+  return range !== undefined && range[0] >= low && range[1] <= high;
+};
+
+/** x rounded half to even, as WGSL's `round` and Python's `round`. */
+const roundEven = (x: number) => {
+  const r = Math.round(x);
+  return r - x === 0.5 && r % 2 !== 0 ? r - 1 : r;
+};
+
+/** The whole numbers a whole-number-or-slider `v` may be (a slider's range
+ * rounded). */
+const wholes = (v: number | string, ranges: Ranges) => {
+  if (typeof v === 'number') return [v];
+  const [lo, hi] = ranges.get(v) as Range;
+  const out: number[] = [];
+  for (let e = roundEven(lo); e <= roundEven(hi); e++) out.push(e);
+  return out;
+};
+
+/** Square and multiply's multiplications for x^e. */
+const powerSteps = (e: number) =>
+  e === 0
+    ? 0
+    : e.toString(2).length + e.toString(2).replaceAll('0', '').length - 1;
+
+/** A checked complex tree's GPU cost per evaluation (`MAX_GPU_WORK`'s
+ * units, about one complex add each, measured on an M1): ×, ÷ and the
+ * functions by what they run, `^` square-and-multiply at its costliest
+ * exponent (15 costs more than 16). */
+export function stepCost(tree: Tree, ranges: Ranges): number {
+  if (!Array.isArray(tree)) return 0;
+  const [op, ...args] = tree;
+  if (op === '^') {
+    const steps = Math.max(
+      ...wholes(args[1] as number | string, ranges).map(powerSteps)
+    );
+    return stepCost(args[0] as Tree, ranges) + COST['*'] * steps;
+  }
+  const inner = args.reduce((sum: number, t) => sum + stepCost(t, ranges), 0);
+  // an n-ary + or × runs n − 1 times
+  const times = op === '+' || op === '*' ? args.length - 1 : 1;
+  return inner + (COST[op] ?? 1) * times;
+}
+/** Each complex op's cost in complex adds (the rest cost 1). */
+const COST: Record<string, number> = {
+  '*': 2,
+  '/': 4,
+  cos: 16,
+  cosh: 16,
+  exp: 11,
+  sin: 16,
+  sinh: 16,
+};
+
+/** Why an iterate fractal breaks addendum 5, if it does. */
+function checkIterate(o: Fields, sliders: readonly string[], ranges: Ranges) {
+  const plane = ['p', 'i', ...sliders];
+  const own = ['z', 'c', 'w', ...plane];
+  for (const [key, names] of [
+    ['z0', plane],
+    ['c', plane],
+    ['step', own],
+  ] as const) {
+    const error =
+      checkTree(o[key], names, COMPLEX_ARITY, MAX_COMPLEX_NODES) ??
+      checkPowers(o[key] as Tree, ranges);
+    if (error) return `"${key}": ${error}`;
+  }
+  if (!isNumber(o.cycle) || o.cycle <= 0 || o.cycle > MAX_ITERATIONS)
+    return `has a cycle that is not above 0 and at most ${MAX_ITERATIONS}`;
+  const { stop } = o;
+  if (!isFields(stop)) return 'has no stop';
+  if ('escape' in stop) {
+    if (Object.keys(stop).length !== 1) return 'has a stop of escape and more';
+    if (!isNumber(stop.escape) || stop.escape < 2 || stop.escape > MAX_ESCAPE)
+      return `has an escape radius outside 2–${MAX_ESCAPE}`;
+    if ('degree' in o && !isWhole(o.degree, 2, MAX_EXPONENT, ranges))
+      return `has a degree that is not a whole number or a slider within 2–${MAX_EXPONENT}`;
+  } else {
+    if (
+      Object.keys(stop).length !== 2 ||
+      (stop.color !== 'angle' && stop.color !== 'count')
+    )
+      return 'has a stop that is not escape, nor converge with color angle or count';
+    const e = stop.converge;
+    if (!isNumber(e) || e < MIN_CONVERGE || e > MAX_CONVERGE)
+      return `has a converge outside ${MIN_CONVERGE}–${MAX_CONVERGE}`;
+    if ('degree' in o) return 'has a degree but converges';
+  }
+  const work =
+    (o.iterations as number) * (stepCost(o.step as Tree, ranges) + LOOP_COST);
+  if (work > MAX_GPU_WORK)
+    return `has a step and iterations past ${MAX_GPU_WORK} GPU units a pixel`;
+}
+
+/** Why a checked complex tree's `^` isn't to a whole exponent, if it isn't. */
+function checkPowers(tree: Tree, ranges: Ranges): string | undefined {
+  if (!Array.isArray(tree)) return;
+  const [op, ...args] = tree;
+  if (op === '^' && !isWhole(args[1], 0, MAX_EXPONENT, ranges))
+    return `a power is not to a whole number or a slider within 0–${MAX_EXPONENT}`;
+  for (const t of args) {
+    const error = checkPowers(t as Tree, ranges);
+    if (error) return error;
+  }
 }
 
 /** Why a film's `sliders` and `live` break the format, if they do.
@@ -973,16 +1159,18 @@ export function checkLive(
   if (glyphBytes > MAX_GLYPH_BYTES)
     return `numbers' glyphs take more than ${MAX_GLYPH_BYTES} bytes`;
   const names: string[] = [];
+  const ranges = new Map<string, Range>();
   for (const [i, s] of sliders.entries()) {
     const error = checkSlider(s, slides);
     if (error) return `slider ${i} ${error}`;
-    const { name } = s as Slider;
+    const { max, min, name } = s as Slider;
     if (names.includes(name)) return `two sliders are named ${name}`;
     names.push(name);
+    ranges.set(name, [min, max]);
   }
   const parts = new Set<string>();
   for (const [i, o] of live.entries()) {
-    const error = checkObject(o, names);
+    const error = checkObject(o, names, ranges);
     if (error) return `live object ${i} ${error}`;
     const { hide, object, part = 0 } = o as Fields;
     if (typeof object !== 'number' || !objects.has(object))
@@ -1162,8 +1350,8 @@ export type LiveBuild =
     }
   | {
       /** A fractal's numbers (fractal.ts sends them to its shader): its
-       * window, then a julia's c, a newton's coefficients or, for a field,
-       * every slider's value; null where one isn't finite. */
+       * window, then a julia's c, a newton's coefficients or, for a field
+       * or an iterate, every slider's value; null where one isn't finite. */
       fractal: (values: ArrayLike<number>) => Float32Array | null;
       kind: 'fractal';
     }
@@ -1500,17 +1688,17 @@ export function liveBuilder(
 }
 
 /** A fractal's numbers for the sliders' values: its window and its
- * kernel's trees evaluated (a field's tree runs on the GPU: its sliders'
- * values go instead). */
+ * kernel's trees evaluated (a field's and an iterate's trees run on the
+ * GPU: every slider's value goes instead). */
 function fractalBuilder(
   object: Fractal,
   sliders: readonly Slider[]
 ): LiveBuild {
   const { set, slot } = slots(sliders);
-  const trees =
-    object.kernel === 'field' ? object.window : fractalTrees(object);
+  // a field's and an iterate's own trees run on the GPU
+  const field = object.kernel === 'field' || object.kernel === 'iterate';
+  const trees = field ? object.window : fractalTrees(object);
   const evaluate = trees.map((t) => compile(t, slot));
-  const field = object.kernel === 'field';
   const out = new Float32Array(evaluate.length + (field ? sliders.length : 0));
   return {
     fractal: (values) => {
@@ -1971,7 +2159,9 @@ function fractalTrees(o: Fractal): Tree[] {
         ? o.coefficients.flat()
         : o.kernel === 'field'
           ? [o.f]
-          : [];
+          : o.kernel === 'iterate'
+            ? [o.z0, o.c, o.step, ...(o.degree === undefined ? [] : [o.degree])]
+            : [];
   return [...o.window, ...own];
 }
 

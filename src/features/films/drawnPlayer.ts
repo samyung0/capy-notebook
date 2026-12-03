@@ -185,9 +185,9 @@ export class DrawnPlayer implements FilmControl {
   >();
   /** The canvas changed size since the engine last drew. */
   private resized = false;
-  /** Each fractal drawn since the film last let go: its canvas over the
-   * film, and the numbers it was drawn from (drawn again when the canvas
-   * resizes). */
+  /** Each live fractal: its canvas over the film (its pipeline started when
+   * the film's live objects arrive), and the numbers it was drawn from since
+   * the film last let go (drawn again when the canvas resizes). */
   private readonly fractals = new Map<
     Fractal,
     { layer: FractalLayer; numbers: Float32Array | null }
@@ -395,6 +395,13 @@ export class DrawnPlayer implements FilmControl {
     this.sliders = sliders;
     for (const { layer } of this.fractals.values()) layer.destroy();
     this.fractals.clear();
+    // each fractal's pipeline starts now, not on the first slider move
+    for (const object of live)
+      if (object.kind === 'fractal') {
+        const layer = new FractalLayer(this.canvas, object, sliders);
+        layer.prepare();
+        this.fractals.set(object, { layer, numbers: null });
+      }
     const indexes = (names: Set<string>) =>
       new Set(sliders.flatMap((s, k) => (names.has(s.name) ? [k] : [])));
     this.live = live.map((object) => ({
@@ -478,14 +485,8 @@ export class DrawnPlayer implements FilmControl {
    * corners through `toCanvas`), in the film canvas's pixels; not on a 3D
    * view or a frame without its object, where the film's own shows. */
   private drawFractal(object: Fractal, numbers: Float32Array, moving: boolean) {
-    let fractal = this.fractals.get(object);
-    if (!fractal) {
-      fractal = {
-        layer: new FractalLayer(this.canvas, object, this.sliders),
-        numbers,
-      };
-      this.fractals.set(object, fractal);
-    }
+    const fractal = this.fractals.get(object);
+    if (!fractal) throw new Error('a fractal drawn that setLive did not take');
     fractal.numbers = numbers;
     const [x0, x1, y0, y1] = object.box;
     const shown = !this.player.is3d() && this.player.bounds(object.object);
