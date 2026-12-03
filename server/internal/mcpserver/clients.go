@@ -149,7 +149,8 @@ func dcrClient(ctx context.Context, clientID string) (ClientMetadata, error) {
 // or more; a URI with user info, a query or a fragment matches none. A desktop
 // or CLI app's CIMD document lists loopback redirects, so a program on the
 // user's machine can present that id: for those, client_app names the app the
-// id belongs to, as Clerk's consent screen does, not proof of the program.
+// id belongs to, as Clerk's consent screen does, not proof of the program
+// (kept for all seven, Epo 2026-12-03).
 type knownApp struct {
 	app       string
 	cimd, dcr []string

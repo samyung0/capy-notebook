@@ -221,7 +221,8 @@ https URL, else `dcr`), the scopes of its latest call, `created_at`,
   desktop and CLI apps' CIMD documents (Claude Code, Codex, VS Code, Zed)
   list loopback redirects, so a program on the user's machine could present
   their ids, and for them the name is the id's owner, as on Clerk's consent
-  screen. The metadata belongs to the client, so the save fills every row of
+  screen (kept for all seven apps, Epo 2026-12-03: faking one takes code
+  already on the user's machine). The metadata belongs to the client, so the save fills every row of
   that user and client, and Reconnect copies it.
 - **Settings → Connected apps** (`ConnectedAppsTab`, mock A): one row per
   app, its newest connection (an older one cannot be reconnected), with its
