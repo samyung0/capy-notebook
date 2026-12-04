@@ -219,11 +219,12 @@ the web server after the build and never in product code, so a screencast
 gets a frame every vsync and catches first content when it paints instead of
 at the next change on screen (0.3-0.4 s late on DOCX before). The mock link
 read keeps its API delay. Since Q889 A a bench build's mock link names each
-file's bytes SHA-256, as the gateway's does for every Office upload (hashed
-once per URL in the page, then kept in its localStorage; dev and e2e links
-name none), and the build names its release (`VITE_RELEASE_SHA=bench`, as
-kept pages hold for one), so a warm reopen reads the device's byte copy and
-the View pages kept for those bytes (Q792 A) as production does; the warm
+Office file's bytes SHA-256, as the gateway's does for every Office upload
+(hashed once at build time by `?sha256` imports, [`vite-bench-sha.ts`](../vite-bench-sha.ts),
+Q895 A, so a cold open pays nothing for it; dev and e2e links name none), and
+the build names its release (`VITE_RELEASE_SHA=bench`, as
+kept pages hold for one), so a warm reopen reads the device's byte copy and,
+for a DOCX, the View pages kept for those bytes (Q792 A) as production does; the warm
 budgets are refreshed from Performance runs after that landing. It covers one
 small and one large file per format:
 
@@ -573,25 +574,27 @@ rounds, ranges -0.89 to -0.44 and -0.57 to -0.33; harness
 `land/ab2-table.md`), and in every landed open the viewer started 2-7 ms
 after the file reached the frame (the base: 305-319 ms).
 
-View-open train 2 (Q880 A's profile cuts and Q792 A's kept View pages),
-alternated with its base `38759798b` for 4 rounds at 340 ms, both builds with
-Q889 A's real link SHA-256 (the base through an uncommitted patch, harness
-`train2/ab/`), paired medians of first content [range], seconds:
+View-open train 2 (Q880 A's profile cuts and Q792 A's kept DOCX View pages,
+with the review fixes Q890 B-Q895 A), alternated with its base `38759798b`
+for 4 rounds at 340 ms, both builds hashing the mock links' SHA-256 at build
+time (Q895 A; the base through an uncommitted patch, harness `train2/ab/`,
+tag `fix`), paired medians of first content [range], seconds:
 
 | File | Cold | Warm |
 | --- | --- | --- |
-| DOCX exchange plan (14 p) | -0.06 [-0.21, +0.12] | -0.26 [-0.44, -0.10] |
-| DOCX 62 p | -0.22 [-0.36, +0.05] | -0.18 [-0.27, -0.04] |
-| DOCX 496 p | -0.27 [-0.47, -0.18] | -1.79 [-1.94, -1.74] |
-| XLSX course guide | -0.01 [-0.17, +0.18] | +0.07 [-0.08, +0.23] |
-| PPTX lecture | +0.04 [-0.01, +0.08] | -0.06 [-0.09, +0.02] |
+| DOCX exchange plan (14 p) | -0.30 [-0.32, -0.09] | -0.20 [-0.73, -0.07] |
+| DOCX 496 p | -0.16 [-0.30, -0.01] | -1.98 [-2.02, -1.90] |
+| XLSX course guide | -0.08 [-0.20, +0.02] | +0.11 [-0.05, +0.24] |
+| PPTX lecture | +0.00 [-0.11, +0.06] | +0.04 [-0.13, +0.21] |
 
-Every warm reopen drew its kept pages 57-556 ms after the link answered,
-never before. The records were 4.6 MB (14 p, most of it CJK outlines), 5.4 MB
-(62 p), 21.9 MB (496 p), 43 KB (XLSX) and 1.1 MB (PPTX). Warm DOCX time in the
-frame fell 0.26 s at 14 and 62 pages and 1.93 s at 496. The kept XLSX grid
-gained nothing: in the frame it was +22 ms [1, 50] (not traced; its paint may
-wait for the workbook's faces as the engine's does).
+Every warm DOCX reopen drew its kept pages 241-559 ms after the link
+answered, never before; XLSX and PPTX read and drew none. The records were
+4.6 MB (14 p, most of it CJK outlines) and 21.9 MB (496 p). Warm DOCX time in
+the frame fell 0.28 s at 14 pages and 1.91 s at 496. XLSX and PPTX open as on
+the base (warm time in the frame -25 and -29 ms): XLSX's warm +0.11 s is the
+runtime frame's boot, which came at about 1.17 or 1.40 s from navigation in
+both builds (the base's early in 2 of 4 rounds, train 2's in none), with the
+link and bytes no later.
 
 ## Drawing board (`pnpm bench:canvas`)
 
