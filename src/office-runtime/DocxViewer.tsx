@@ -27,11 +27,20 @@ import type {
   DocxViewport,
 } from './DocxViewer.worker';
 import { docxT, downloadMenu, printItem } from './docxMenus';
-import { DocxPage, idleSlices, packDocxPages } from './docxPages';
-import { textLayerSelection, topParagraph } from './docxPlace';
-import { takeDocxViewerWorker } from './docxViewerWorker';
 import {
+  DocxPage,
+  idleSlices,
+  loadPacking,
+  type PageSize,
+  packDocxPages,
+} from './docxPages';
+import { textLayerSelection, topParagraph } from './docxPlace';
+import { dropDocxViewerWorker, takeDocxViewerWorker } from './docxViewerWorker';
+import { decodeKept, encodeKept } from './keptPages';
+import {
+  type KeptOfficeFace,
   type OfficeFace,
+  registerKeptFaces,
   registerOfficeFaces,
   registerSlicedFaces,
   type SlicedOfficeFace,
@@ -64,6 +73,63 @@ type Layout = {
   sliced: SlicedOfficeFace[];
 };
 
+/** What a DOCX View keeps on the device (Q792 A): every page of a finished
+ * layout, packed (its parts, in order), the whole faces it painted with by
+ * name (they load again from the HTTP cache, Q886 A) and its sliced faces
+ * (their outlines follow the pages' parts). Drawn only in its own layout:
+ * pages, or the reading column `reading` wide (Q888 A). */
+type KeptDocx = {
+  faces: KeptOfficeFace[];
+  pages: PageSize[];
+  reading: number | null;
+  sliced: Omit<SlicedOfficeFace, 'bytes'>[];
+};
+
+function keptRecord(layout: Layout, reading: number | null) {
+  const { pages } = layout.displayList;
+  return encodeKept(
+    'docx',
+    {
+      faces: layout.faces.map(({ face, family }) => ({ face, family })),
+      pages: pages.map(({ height, pageIndex, width }) => ({
+        height,
+        pageIndex,
+        width,
+      })),
+      reading,
+      sliced: layout.sliced.map(({ families, id }) => ({ families, id })),
+    } satisfies KeptDocx,
+    [
+      ...pages.map((page) => page.packedBytes),
+      ...layout.sliced.map(({ bytes }) => new Uint8Array(bytes)),
+    ]
+  );
+}
+
+/** Kept pages ready to show, with what deletes their sliced faces. */
+async function showKept({
+  meta,
+  parts,
+}: {
+  meta: KeptDocx;
+  parts: Uint8Array<ArrayBuffer>[];
+}) {
+  await loadPacking();
+  const pages = meta.pages.map(
+    (size, index) => new DocxPage(size, parts[index])
+  );
+  // A record that does not unpack is a miss, not a broken view.
+  pages[0]?.decode();
+  await registerKeptFaces(meta.faces);
+  const release = await registerSlicedFaces(
+    meta.sliced.map((face, index) => ({
+      ...face,
+      bytes: parts[pages.length + index].slice().buffer,
+    }))
+  );
+  return { pages, release };
+}
+
 /** The pages so far with the widest page of the document, and what this
  * batch paints with that none before did. */
 type Arrival = {
@@ -79,13 +145,15 @@ type Arrival = {
  * `onPages` as it comes; the promise resolves with the whole layout. The
  * worker goes as soon as it is done, so the parser and engine memory are
  * released during ordinary reading. Once every page is in, each is packed
- * (its JSON deflated) at idle time until the layout is cancelled (Q864 A). */
+ * (its JSON deflated) at idle time until the layout is cancelled (Q864 A),
+ * and then the layout goes to `onPacked`. */
 function layOut(
   bytes: Uint8Array,
   reading: Reading | null,
   viewport: DocxViewport,
   whole: boolean,
-  onPages?: (arrival: Arrival) => void
+  onPages?: (arrival: Arrival) => void,
+  onPacked?: (layout: Layout) => void
 ) {
   let cancel = () => {};
   const promise = new Promise<Layout>((resolve, reject) => {
@@ -136,13 +204,14 @@ function layOut(
       }
       // Far pages build their screen-reader copies from the pages as they
       // come; once every page is in, each is packed.
-      stopPacking = packDocxPages(pages);
-      resolve({
+      const layout = {
         displayList: { pages },
         faces,
         marks: data.marks,
         sliced: [...sliced.values()],
-      });
+      };
+      stopPacking = packDocxPages(pages, () => onPacked?.(layout));
+      resolve(layout);
     };
     const transferable = bytes.slice().buffer;
     worker.postMessage({ bytes: transferable, reading, viewport, whole }, [
@@ -186,9 +255,11 @@ export function DocxViewer({
   citation,
   compact,
   initialZoom = 1,
+  kept,
   locale,
   onAnalysis,
   onError,
+  onKeep,
   onMenus,
   onPainted,
   onPositioner,
@@ -201,10 +272,14 @@ export function DocxViewer({
   compact: boolean;
   /** 1 = 100%, or 'fit' to the pane: where the file was last shown. */
   initialZoom?: OfficeZoom;
+  /** What a View of these bytes kept on this device (Q792 A). */
+  kept?: ArrayBuffer;
   locale: OfficeLocale;
   /** Every page is in and the first are painted. */
   onAnalysis: (analysis: OfficeAnalysis) => void;
   onError: (error: Error) => void;
+  /** A layout of the viewer's own is done and packed: the record to keep. */
+  onKeep: (record: ArrayBuffer) => void;
   onMenus: OfficeMenuReporter;
   /** The first pages are painted, before the rest are in, then again as
    * more come: the page count so far. */
@@ -369,10 +444,16 @@ export function DocxViewer({
   // a reading layout following a resize.
   const markedRef = useRef<Uint8Array | null>(null);
   const layoutsRef = useRef(0);
+  // The open's kept record until a layout shows: later layouts (a resize, a
+  // Page layout toggle) are the viewer's own.
+  const keptRef = useRef(kept);
+  const onKeepRef = useRef(onKeep);
+  onKeepRef.current = onKeep;
   useEffect(() => {
     // The reading layout waits for the frame's width.
     if (reading && !readingWidth) return;
     const id = ++layoutsRef.current;
+    const column = reading ? readingWidth : null;
     let cancelled = false;
     let showed = false;
     // This layout's sliced faces by id, registered as their pages arrive and
@@ -384,76 +465,115 @@ export function DocxViewer({
       for (const drop of registered.values()) drop();
       registered.clear();
     };
-    // Each batch shows once its faces are registered, in order.
-    let arrived = Promise.resolve();
-    const job = layOut(
-      bytes,
-      reading ? { padding: READING_PADDING, width: readingWidth } : null,
-      frameViewport(
-        reading ? 1 : zoomRef.current === 'fit' ? 'fit' : zoomRef.current / 100
-      ),
-      // A cited open waits for every page, so it lays them all out first.
-      citedRef.current !== null,
-      ({ faces, pages, sliced, width }) => {
-        if (citedRef.current)
-          for (const page of pages)
-            if (!quotedRef.current.has(page))
-              quotedRef.current.set(page, docxCitationPage(page.decode()));
-        arrived = arrived.then(async () => {
-          // Paint with the faces the worker measured, under their Office
-          // names, from the bytes it fetched.
-          if (!showed) officeMark('fonts:start', { faces: faces.length });
-          // Once the first pages show, later batches load their faces off
-          // the main thread, which then paints the first pages unheld.
-          const source = { offThread: showed };
-          await registerOfficeFaces(faces, source);
-          for (const face of sliced) {
-            const drop = await registerSlicedFaces([face], source);
-            if (released) drop();
-            else {
-              // The face's earlier FontFaces go once the new ones paint.
-              registered.get(face.id)?.();
-              registered.set(face.id, drop);
+    const show = (
+      pages: DocxPage[],
+      width: number,
+      whole: Promise<Pages>,
+      complete: boolean
+    ) => {
+      keptRef.current = undefined;
+      showed = true;
+      setShown({ complete, displayList: { pages }, id, release, whole, width });
+    };
+    let job = { cancel: () => {} };
+    const layOutNow = () => {
+      // Each batch shows once its faces are registered, in order.
+      let arrived = Promise.resolve();
+      const layout = layOut(
+        bytes,
+        column === null ? null : { padding: READING_PADDING, width: column },
+        frameViewport(
+          column === null
+            ? zoomRef.current === 'fit'
+              ? 'fit'
+              : zoomRef.current / 100
+            : 1
+        ),
+        // A cited open waits for every page, so it lays them all out first.
+        citedRef.current !== null,
+        ({ faces, pages, sliced, width }) => {
+          if (citedRef.current)
+            for (const page of pages)
+              if (!quotedRef.current.has(page))
+                quotedRef.current.set(page, docxCitationPage(page.decode()));
+          arrived = arrived.then(async () => {
+            // Paint with the faces the worker measured, under their Office
+            // names, from the bytes it fetched.
+            if (!showed) officeMark('fonts:start', { faces: faces.length });
+            // Once the first pages show, later batches load their faces off
+            // the main thread, which then paints the first pages unheld.
+            const source = { offThread: showed };
+            await registerOfficeFaces(faces, source);
+            for (const face of sliced) {
+              const drop = await registerSlicedFaces([face], source);
+              if (released) drop();
+              else {
+                // The face's earlier FontFaces go once the new ones paint.
+                registered.get(face.id)?.();
+                registered.set(face.id, drop);
+              }
             }
-          }
-          if (cancelled) return;
-          if (!showed) officeMark('fonts:end');
-          showed = true;
-          setShown({
-            complete: false,
-            displayList: { pages },
-            id,
-            release,
-            whole,
-            width,
+            if (cancelled) return;
+            if (!showed) officeMark('fonts:end');
+            show(pages, width, whole, false);
           });
-        });
-        // Awaited by `whole`, which reports a failure.
-        arrived.catch(() => {});
-      }
-    );
-    const whole = job.promise.then(async ({ displayList, marks }) => {
-      await arrived;
-      if (markedRef.current !== bytes) {
-        markedRef.current = bytes;
-        for (const [stage, epoch] of Object.entries(marks))
-          officeMarkAt(stage, epoch);
-      }
-      return displayList;
-    });
-    void whole
-      .then(() => {
-        if (!cancelled)
-          setShown((current) =>
-            current?.id === id ? { ...current, complete: true } : current
-          );
-      })
-      .catch((value: unknown) => {
-        if (cancelled) return;
-        // A failed open finds no quote.
-        quotedRef.current.clear();
-        onError(value instanceof Error ? value : new Error(String(value)));
+          // Awaited by `whole`, which reports a failure.
+          arrived.catch(() => {});
+        },
+        // Packed, the layout is what the host keeps for these bytes.
+        (done) => {
+          const record = keptRecord(done, column);
+          if (record && !cancelled) onKeepRef.current(record);
+        }
+      );
+      job = layout;
+      const whole = layout.promise.then(async ({ displayList, marks }) => {
+        await arrived;
+        if (markedRef.current !== bytes) {
+          markedRef.current = bytes;
+          for (const [stage, epoch] of Object.entries(marks))
+            officeMarkAt(stage, epoch);
+        }
+        return displayList;
       });
+      void whole
+        .then(() => {
+          if (!cancelled)
+            setShown((current) =>
+              current?.id === id ? { ...current, complete: true } : current
+            );
+        })
+        .catch((value: unknown) => {
+          if (cancelled) return;
+          // A failed open finds no quote.
+          quotedRef.current.clear();
+          onError(value instanceof Error ? value : new Error(String(value)));
+        });
+    };
+    // Pages this device kept for these bytes in this layout show without one
+    // (Q792 A); a record that fails to show is a miss, laid out (Q885 A).
+    const record = decodeKept<KeptDocx>(keptRef.current, 'docx');
+    if (record?.meta.reading === column)
+      void showKept(record).then(
+        ({ pages, release: drop }) => {
+          if (cancelled) return drop();
+          registered.set('', drop);
+          officeMark('kept', { pages: pages.length });
+          const displayList = { pages };
+          show(
+            pages,
+            Math.max(...pages.map((page) => page.width)),
+            Promise.resolve(displayList),
+            true
+          );
+          // No layout runs: the warm worker goes.
+          dropDocxViewerWorker();
+        },
+        () => {
+          if (!cancelled) layOutNow();
+        }
+      );
+    else layOutNow();
     return () => {
       cancelled = true;
       job.cancel();

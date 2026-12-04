@@ -24,8 +24,10 @@ import type {
 } from '@/features/files/officeProtocol';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { officeMark } from '@/lib/officeMarks';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { CITATION_FILL, slideCitationItems, uniqueCitation } from './citations';
+import { afterPaint, decodeKept, encodeKept } from './keptPages';
 import { runtimeNotesWindow } from './notesWindow';
 import { loadPptxDeckFonts } from './pptxFonts';
 import { pptxIcons } from './pptxIcons';
@@ -53,14 +55,19 @@ import {
 } from './viewToggles';
 import './pptx-runtime.css';
 
+/** A laid-out slide and its speaker notes. */
+type Slide = { frame: SlideDisplayList; notes: string };
+
 export function PptxViewer({
   bytes,
   citation,
   initialZoom = 'fit',
+  kept,
   locale,
   narrow,
   onAnalysis,
   onError,
+  onKeep,
   onLinkedPicture,
   onMenus,
   onAskPresenter,
@@ -74,11 +81,15 @@ export function PptxViewer({
   citation: OfficeCitation | null;
   /** The level the file was last shown at; fit to the window without. */
   initialZoom?: OfficeZoom;
+  /** What a View of these bytes kept on this device (Q792 A). */
+  kept?: ArrayBuffer;
   locale: OfficeLocale;
   /** Capy's window is below desktop width: the strip goes under the slide. */
   narrow: boolean;
   onAnalysis: (analysis: PresentationAnalysis) => void;
   onError: (error: Error) => void;
+  /** The deck's slides are laid out: the record to keep. */
+  onKeep: (record: ArrayBuffer) => void;
   /** A click on a film picture, here or in the show. */
   onLinkedPicture: (picture: LinkedPicture) => void;
   onMenus: OfficeMenuReporter;
@@ -105,9 +116,7 @@ export function PptxViewer({
   const [slideIndex, setSlideIndex] = useState(0);
   // Every slide, laid out at open as the editor's strip does; null while opening.
   // ponytail: eager layout of the whole deck; lay thumbnails out on scroll if large decks open slowly.
-  const [slides, setSlides] = useState<
-    { frame: SlideDisplayList; notes: string }[] | null
-  >(null);
+  const [slides, setSlides] = useState<Slide[] | null>(null);
   const [stageSize, setStageSize] = useState({ height: 0, width: 0 });
   // View › Zoom, as the editor's; the host carries it to the next frame.
   const [zoom, setZoom] = useState(initialZoom);
@@ -216,10 +225,16 @@ export function PptxViewer({
     [frame]
   );
 
+  // The slides this device kept for these bytes (Q792 A), for the first open.
+  const keptRef = useRef(kept);
+  const onKeepRef = useRef(onKeep);
+  onKeepRef.current = onKeep;
   useEffect(() => {
     let disposed = false;
     let handle: PresentationViewerHandle | null = null;
     let embedded: FontFace[] = [];
+    const record = decodeKept<{ slides: Slide[] }>(keptRef.current, 'pptx');
+    keptRef.current = undefined;
     setSlides(null);
     setSlideIndex(0);
     pendingAnalysisRef.current = null;
@@ -241,11 +256,21 @@ export function PptxViewer({
           embedded = added;
           const analysis = analyzeOpenPresentation(handle);
           const open = handle;
-          const laidOut = open.snapshot().slides.map((slide, index) => ({
-            frame: open.layoutSlide(index),
-            notes: slide.notes ?? '',
-          }));
+          // The deck still opens (its pictures and embedded faces come from
+          // it), but kept slides skip their layout.
+          if (record) officeMark('kept', { slides: record.meta.slides.length });
+          const laidOut =
+            record?.meta.slides ??
+            open.snapshot().slides.map((slide, index) => ({
+              frame: open.layoutSlide(index),
+              notes: slide.notes ?? '',
+            }));
           setSlides(laidOut);
+          if (!record)
+            void afterPaint().then(() => {
+              const keep = encodeKept('pptx', { slides: laidOut });
+              if (keep && !disposed) onKeepRef.current(keep);
+            });
           // A deck without slides has nothing to paint.
           if (laidOut.length === 0) onAnalysis(analysis);
           else pendingAnalysisRef.current = analysis;

@@ -268,6 +268,37 @@ lands ([plate-editor "Offline editing and drafts"](plate-editor.md#offline-editi
 Text views without an open session still render from the published file's
 link.
 
+**Kept View pages** (Q792 A, Q876 A, Q885-Q888 A; `src/office-runtime/keptPages.ts`).
+A warm View reopen draws what the frame drew for the same bytes, kept as a
+`pages/<sha>` entry beside the bytes in the same store, under the same rules
+and scope (signed-in opens, share-link opens included; the budget, the drafts'
+reserve, the claim at sign-out and account switch; a failing store or record
+reads as a miss and the file is laid out as before). A file's pages and bytes
+share their last use, so they stay and go together. The host reads the record
+only once the file's link named its SHA-256 (`SourceView.kept`), beside the
+bytes, and hands it to the frame in `load` (`kept`); a reader who lost access
+gets no link and sees nothing kept. The frame sends back a `keep` message
+after a layout of its own, which the host stores under the SHA-256 of the bytes
+it loaded (never one the frame names); one record per SHA-256, the next layout
+overwriting it. A record names the release that drew it (`VITE_RELEASE_SHA`;
+another release's is a miss, and a build without one keeps nothing) and its
+format:
+- DOCX keeps every page of a finished layout, packed as Q864 packs them, the
+  whole faces it painted with by name (they load again from the HTTP cache
+  and decode with the fonts package's decoder, Q886 A) and its sliced faces'
+  outlines, for page layout or the reading column of its width (Q888 A). A hit
+  in the same layout runs no worker: View's text layer, screen-reader mirror,
+  links, footnote copy, citations and Print all read the pages. A resize into
+  another layout, or Page layout, lays the file out again as before.
+- XLSX keeps its first grid with the sheet it shows, drawn at once only at the
+  zoom and grid size it was drawn at (not for a cited open); the workbook opens
+  after that frame and its first grid replaces it.
+- PPTX keeps every slide's laid-out frame and notes; the deck still opens (its
+  pictures and embedded faces come from it) but skips its slide layout.
+
+The page marks `kept-read` (`bytes`) when a record was read, and the frame
+`kept` when it drew one.
+
 **Timing marks.** Each realm marks its stages as `capy:office:<stage>`
 performance marks (`src/lib/officeMarks.ts`), for UAT's measure lane and
 later RUM; no telemetry is sent. Capy's page clears its marks when an open
@@ -326,7 +357,16 @@ page, and the host's minute for a Print clicked before then counts from
 `ready` (Q804 A). A file
 opened from a citation posts no `painted`: the host keeps its skeleton until
 `ready` and the file opens at the quote (Q802 B). The worker frees its WASM
-after the last batch and goes.
+after the last batch and goes. Since a view lays out once and never saves,
+its engine skips what only an editor reads (Q880 A): the passes fingerprint
+no measured blocks for a later pass, the font requirements collect each
+story's blocks where they are lowered instead of copying them first, and the
+seed (`seed_parsed_docx_for_view`) skips the walk of the fonts the package
+names and the source-JSON round trip that keeps fields', controls', shapes',
+charts' and text boxes' JSON in wire order (their stored strings list keys
+sorted; every reader parses them). `fontpack.wasm` is built for speed
+(opt-level 3, `wasm-opt -O3`), decoding the open's faces in about half the
+time for 26 KB more.
 Once every page is in, the frame keeps each page packed (Q864 A,
 `src/office-runtime/docxPages.ts`): it loads fflate then (nothing on the
 open's path; if that load fails, the pages stay unpacked, Q872 A), and at
@@ -2324,7 +2364,11 @@ East Asian face loaded for Latin text is left out), one face per family,
 weight and style (the first loaded, the rule the frame's registration always
 had: two FontFaces with the same descriptors paint with the later one), and
 the frame registers those from the bytes, never fetching a face a second
-time and adding each family, weight and style once per frame. The runtime's own
+time and adding each family, weight and style once per frame. The first
+pages' faces load from the bytes, which load soonest; once those pages show,
+later batches register theirs from a blob URL per face, so the browser parses
+them off the main thread (Q880 A). Kept View pages (above) name their whole
+faces instead, which the frame loads again from the HTTP cache (Q886 A). The runtime's own
 interface names only Fustat and generic families
 (`office-runtime.css`), so a document's family never repaints it. PPTX loads
 the Liberation Sans faces as `Arial` and Caladea as `Cambria`. A PPTX viewer

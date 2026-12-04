@@ -218,7 +218,13 @@ gets a 2 px compositor-only repaint animation in its top-left corner, added by
 the web server after the build and never in product code, so a screencast
 gets a frame every vsync and catches first content when it paints instead of
 at the next change on screen (0.3-0.4 s late on DOCX before). The mock link
-read keeps its API delay. It covers one small and one large file per format:
+read keeps its API delay. Since Q889 A a bench build's mock link names each
+file's bytes SHA-256, as the gateway's does for every Office upload (hashed
+once per URL in the page, then kept in its localStorage; dev and e2e links
+name none), so a warm reopen reads the device's byte copy and the View pages
+kept for those bytes (Q792 A) as production does; the warm budgets are
+refreshed from Performance runs after that landing. It covers one small and
+one large file per format:
 
 | Format | Small | Large |
 | --- | --- | --- |

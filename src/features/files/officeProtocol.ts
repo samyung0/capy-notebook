@@ -170,6 +170,11 @@ export type OfficeHostMessage =
        * the view a room swap replaces was on.
        */
       ribbon?: { collapsed: boolean; tab: string | null };
+      /**
+       * View mode only: the pages a View kept on this device for these bytes
+       * (Q792 A), read once the file's link named their SHA-256.
+       */
+      kept?: ArrayBuffer;
     }
   | {
       version: typeof OFFICE_PROTOCOL_VERSION;
@@ -363,6 +368,16 @@ export type OfficeRuntimeMessage =
   | {
       version: typeof OFFICE_PROTOCOL_VERSION;
       type: 'checkpoint';
+      revision: number;
+    }
+  /**
+   * View laid the file out itself: what it drew, for the host to keep on the
+   * device for the bytes it loaded (Q792 A).
+   */
+  | {
+      version: typeof OFFICE_PROTOCOL_VERSION;
+      type: 'keep';
+      pages: ArrayBuffer;
       revision: number;
     }
   | {
@@ -630,6 +645,8 @@ export function isOfficeHostMessage(
         isOfficeCitation(candidate.citation)) &&
       (candidate.zoom === undefined || isOfficeZoom(candidate.zoom)) &&
       (candidate.ribbon === undefined || isKeptRibbon(candidate.ribbon)) &&
+      (candidate.kept === undefined ||
+        (candidate.mode === 'view' && candidate.kept instanceof ArrayBuffer)) &&
       ['docx', 'pptx', 'xlsx'].includes(
         String((candidate as { format?: unknown }).format)
       ) &&
@@ -682,6 +699,7 @@ export function isOfficeRuntimeMessage(
     return true;
   if (raw.version === OFFICE_PROTOCOL_VERSION && isCount(raw.revision)) {
     if (raw.type === 'checkpoint') return true;
+    if (raw.type === 'keep') return raw.pages instanceof ArrayBuffer;
     if (raw.type === 'cursor')
       return raw.cursor === null || isOfficeCursor(raw.cursor);
     if (raw.type === 'menus')

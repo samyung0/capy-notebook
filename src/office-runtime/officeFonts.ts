@@ -254,6 +254,25 @@ export async function registerOfficeFaces(
   }
 }
 
+/** A whole face kept pages paint with: named, without its bytes (Q886 A). */
+export type KeptOfficeFace = Omit<OfficeFace, 'bytes'>;
+
+/** Registers the whole faces of pages kept on the device: each loads again
+ * from the immutable HTTP cache and decodes with the fonts package's own
+ * decoder, as in the viewer worker. */
+export async function registerKeptFaces(faces: readonly KeptOfficeFace[]) {
+  const runtime: FaceRuntime = { retain: false };
+  await registerOfficeFaces(
+    await Promise.all(
+      faces.map(async ({ face, family }) => ({
+        bytes: await loadBundledFontBytes(face, undefined, runtime),
+        face,
+        family,
+      }))
+    )
+  );
+}
+
 /** How faces load: their pack's decoder, and no decoded copy kept once a load
  * settles (font bytes live only in the engines' WASM). */
 type FaceRuntime = { decoder?: FontDecoder; retain: false };

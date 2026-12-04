@@ -1,14 +1,21 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { get, post, readCachedSource, cacheSource } = vi.hoisted(() => ({
-  cacheSource: vi.fn(async () => {}),
-  get: vi.fn(),
-  post: vi.fn(),
-  readCachedSource: vi.fn(async (): Promise<Uint8Array | null> => null),
-}));
+const { get, post, readCachedSource, cacheSource, readKeptPages } = vi.hoisted(
+  () => ({
+    cacheSource: vi.fn(async () => {}),
+    get: vi.fn(),
+    post: vi.fn(),
+    readCachedSource: vi.fn(async (): Promise<Uint8Array | null> => null),
+    readKeptPages: vi.fn(async (): Promise<ArrayBuffer | null> => null),
+  })
+);
 vi.mock('@/api/client', () => ({ api: { get, post } }));
-vi.mock('@/lib/sourceCache', () => ({ cacheSource, readCachedSource }));
+vi.mock('@/lib/sourceCache', () => ({
+  cacheSource,
+  readCachedSource,
+  readKeptPages,
+}));
 vi.mock('./sourceProvider', () => ({ warmSourceSocket: vi.fn() }));
 // The rows a route reads before it opens a file: a deck in the Trash of a
 // workspace its reader edits.
@@ -282,6 +289,18 @@ describe('opening a source from its route', () => {
     expect(await open.base).toEqual(new Uint8Array([9]));
     expect(readCachedSource).toHaveBeenLastCalledWith(LINKS.sourceSHA256);
     expect(fetches).toEqual([]);
+  });
+
+  // Q876 A: the pages kept for the bytes are read under the SHA-256 the
+  // link named, once it answered.
+  it("hands the view the link's SHA-256 and the pages kept for it", async () => {
+    const pages = new ArrayBuffer(4);
+    get.mockImplementation(answer);
+    readKeptPages.mockResolvedValueOnce(pages);
+    const open = await takeSourceOpen('f_kept', 'view');
+    expect(open.sha).toBe(LINKS.sourceSHA256);
+    expect(await open.kept()).toBe(pages);
+    expect(readKeptPages).toHaveBeenCalledWith(LINKS.sourceSHA256);
   });
 
   it('keeps one started open: a quick switch aborts the earlier download', async () => {

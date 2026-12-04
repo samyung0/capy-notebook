@@ -7,9 +7,11 @@ import {
   dropDeviceCopies,
   evictOldestSource,
   holdsNoteCopy,
+  keepPages,
   prepareDeviceCopies,
   readCachedSource,
   readDeviceCopy,
+  readKeptPages,
   storeDeviceCopy,
 } from './sourceCache';
 
@@ -208,6 +210,57 @@ describe('source bytes kept on the device', () => {
     await cacheSource(deck.sha, deck.bytes);
     expect(await readCachedSource(deck.sha)).toBeNull();
     await expect(claimSourceCache('user_a')).resolves.toBeUndefined();
+  });
+});
+
+describe('View pages kept on the device (Q792 A)', () => {
+  const pages = (text: string) => new TextEncoder().encode(text);
+
+  it('reads back the last pages kept for a SHA-256', async () => {
+    const deck = source('deck bytes');
+    await keepPages(deck.sha, pages('first layout'));
+    await keepPages(deck.sha, pages('next layout'));
+    expect(new Uint8Array((await readKeptPages(deck.sha))!)).toEqual(
+      pages('next layout')
+    );
+  });
+
+  it("ages and goes with the file's bytes", async () => {
+    vi.useFakeTimers();
+    const [a, b, c] = ['aaaa', 'bbbb', 'cccc'].map(source) as [
+      ReturnType<typeof source>,
+      ReturnType<typeof source>,
+      ReturnType<typeof source>,
+    ];
+    vi.setSystemTime(1000);
+    await cacheSource(a.sha, a.bytes, 16);
+    await keepPages(a.sha, pages('a pages'), 16);
+    vi.setSystemTime(2000);
+    await cacheSource(b.sha, b.bytes, 16);
+    // Reading `a`'s pages makes `b` the least recently opened file.
+    vi.setSystemTime(3000);
+    await readKeptPages(a.sha);
+    vi.setSystemTime(4000);
+    await cacheSource(c.sha, c.bytes, 16);
+    expect(await readCachedSource(b.sha)).toBeNull();
+    expect(await indexed()).toEqual([c.sha, a.sha, `pages/${a.sha}`]);
+    // A draft the quota refused takes the oldest file whole.
+    expect(await evictOldestSource()).toBe(true);
+    expect(await indexed()).toEqual([c.sha]);
+  });
+
+  it('is kept only where the bytes would be, and cleared with them', async () => {
+    const deck = source('deck bytes');
+    quota(undefined);
+    await keepPages(deck.sha, pages('layout'));
+    expect(await readKeptPages(deck.sha)).toBeNull();
+    quota({ quota: 10_000 * MB, usage: 0 });
+    await keepPages(deck.sha, pages('layout'));
+    await claimSourceCache('user_b');
+    expect(await readKeptPages(deck.sha)).toBeNull();
+    await claimSourceCache(null);
+    await keepPages(deck.sha, pages('layout'));
+    expect(stored()).toEqual([]);
   });
 });
 

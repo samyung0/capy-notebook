@@ -5,7 +5,11 @@ import type {
   SourceSession,
 } from '@/api/types';
 import { clearOfficeMarks, officeMark } from '@/lib/officeMarks';
-import { cacheSource, readCachedSource } from '@/lib/sourceCache';
+import {
+  cacheSource,
+  readCachedSource,
+  readKeptPages,
+} from '@/lib/sourceCache';
 import { retireUndoPayloads, sawRoom } from '@/lib/undoPayloads';
 import { warmSourceSocket } from './sourceProvider';
 
@@ -16,14 +20,22 @@ export type SourceOpenMode = 'view' | 'edit';
  * download reads it, then the file's own bytes (Epo 2026-11-30: views show
  * no saved edits).
  */
-export interface SourceView {
+export interface SourceView extends SourceBytes {
+  /** The pages a View kept for these bytes on this device (Q792 A), read
+   * only now that the link has named their SHA-256; null when none are. */
+  kept: () => Promise<ArrayBuffer | null>;
+  /** The SHA-256 the link names, '' when it names none. */
+  sha: string;
+}
+
+interface SourceBytes {
   /** The bytes; rejects with the download's failure. */
   base: Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** What opening a source reads for Edit: the editing session and its room
  * token, then the session's base bytes as soon as the session names them. */
-export interface SourceEdit extends SourceView {
+export interface SourceEdit extends SourceBytes {
   credentials: SourceCollaborationToken;
   session: SourceSession;
 }
@@ -156,7 +168,14 @@ function startOpen(
       });
       // A caller that stops before awaiting the bytes leaves them unhandled.
       base.catch(() => {});
-      const open = links.then(() => ({ base }));
+      const open = links.then((value) => {
+        const sha = value.sourceSHA256 ?? '';
+        return {
+          base,
+          kept: () => (sha ? readKeptPages(sha) : Promise.resolve(null)),
+          sha,
+        };
+      });
       // So does a part nobody takes.
       open.catch(() => {});
       parts.view = { controller, links, open };

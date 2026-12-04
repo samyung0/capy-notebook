@@ -345,6 +345,31 @@ describe('office host protocol', () => {
     expect(isOfficeHostMessage(load({ collapsed: true, tab: 3 }))).toBe(false);
   });
 
+  // Q792 A: a View load hands over the pages kept for its bytes, and the
+  // frame sends back what it drew for the host to keep.
+  it('carries kept View pages both ways', () => {
+    const load = {
+      bytes: new ArrayBuffer(0),
+      canEdit: false,
+      fileName: 'a.docx',
+      format: 'docx',
+      kept: new ArrayBuffer(8),
+      mode: 'view',
+      revision: 1,
+      type: 'load',
+      version: OFFICE_PROTOCOL_VERSION,
+    };
+    expect(isOfficeHostMessage(load)).toBe(true);
+    expect(
+      isOfficeRuntimeMessage({
+        pages: new ArrayBuffer(8),
+        revision: 1,
+        type: 'keep',
+        version: OFFICE_PROTOCOL_VERSION,
+      })
+    ).toBe(true);
+  });
+
   it('accepts menus only in the shape the header draws', () => {
     const menus = (items: unknown[], actions: unknown[] = []) => ({
       actions,

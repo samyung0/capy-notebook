@@ -14,6 +14,7 @@ import { errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { imageLimit } from '@/lib/fitImage';
 import { PREF_KEYS, readPref, writePref } from '@/lib/localPrefs';
 import { officeMark } from '@/lib/officeMarks';
+import { keepPages } from '@/lib/sourceCache';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useFrosted, useTheme } from '@/theme/theme';
 import { useFileMode } from './FileModeControl';
@@ -207,6 +208,16 @@ export function useOfficeRuntime({
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameBoot, setFrameBoot] = useState(0);
   const [viewBytes, setViewBytes] = useState<ArrayBuffer | null>(null);
+  // The link's SHA-256 for the bytes View read through it, and the pages
+  // kept for them on this device, until a load hands them over (Q792 A).
+  const viewOpenRef = useRef<{
+    bytes: ArrayBuffer;
+    kept: ArrayBuffer | null;
+    sha: string;
+  } | null>(null);
+  // The SHA-256 of the bytes the frame shows in View, under which the host
+  // keeps what the frame drew; '' for anything else.
+  const keptShaRef = useRef('');
   const [analysis, setAnalysis] = useState<OfficeAnalysis | null>(null);
   const [error, setError] = useState<string | null>(config.error);
   // A failed view read's trace id, which the error panel shows.
@@ -517,9 +528,14 @@ export function useOfficeRuntime({
       return () => controller.abort();
     }
     void takeSourceOpen(file.id, 'view', controller.signal)
-      .then(async ({ base }) => {
-        const bytes = (await base).buffer;
-        if (!controller.signal.aborted) setViewBytes(bytes);
+      .then(async ({ base, kept, sha }) => {
+        // The link named the SHA-256: the pages kept for it are read beside
+        // the bytes, never before the link answers (Q876 A).
+        const [{ buffer: bytes }, pages] = await Promise.all([base, kept()]);
+        if (controller.signal.aborted) return;
+        if (pages) officeMark('kept-read', { bytes: pages.byteLength });
+        viewOpenRef.current = { bytes, kept: pages, sha };
+        setViewBytes(bytes);
       })
       .catch((value: unknown) => {
         if (controller.signal.aborted) return;
@@ -542,6 +558,15 @@ export function useOfficeRuntime({
     if (mode === 'view' && !viewBytes) return;
     const bytes =
       mode === 'edit' ? source.bytes!.slice().buffer : viewBytes!.slice(0);
+    // View's own read hands over its kept pages once, and keeps what the
+    // frame draws under the bytes' SHA-256.
+    const viewOpen =
+      mode === 'view' && viewOpenRef.current?.bytes === viewBytes
+        ? viewOpenRef.current
+        : null;
+    const kept = viewOpen?.kept ?? undefined;
+    if (viewOpen) viewOpen.kept = null;
+    keptShaRef.current = viewOpen?.sha ?? '';
     // Copy-only recovery joins no room and never writes, so a DOCX layout
     // worker there takes a local id instead of the room's (Q427).
     const workerClientId =
@@ -599,6 +624,7 @@ export function useOfficeRuntime({
         format,
         growthBudgetBytes,
         imageMaxBytes,
+        kept,
         mode,
         revision: revisionRef.current,
         ribbon:
@@ -616,7 +642,7 @@ export function useOfficeRuntime({
         version: OFFICE_PROTOCOL_VERSION,
         zoom: zoomRef.current,
       },
-      [bytes, collaboration?.initialUpdate].filter(
+      [bytes, collaboration?.initialUpdate, kept].filter(
         (item): item is ArrayBuffer => !!item
       )
     );
@@ -880,6 +906,13 @@ export function useOfficeRuntime({
           .get(message.id)
           ?.reject(new Error('render-failed'));
         renderRequests.current.delete(message.id);
+        return;
+      }
+      // View laid the file out itself: what it drew is kept on this device
+      // for the bytes it shows (Q792 A).
+      if (message.type === 'keep') {
+        if (keptShaRef.current)
+          void keepPages(keptShaRef.current, new Uint8Array(message.pages));
         return;
       }
       // DOCX View's first pages are up: the skeleton goes and the page count

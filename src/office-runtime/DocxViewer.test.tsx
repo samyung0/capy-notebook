@@ -46,6 +46,7 @@ const workers: {
   send: (data: unknown) => void;
 }[] = [];
 vi.mock('./docxViewerWorker', () => ({
+  dropDocxViewerWorker: () => {},
   takeDocxViewerWorker: () => {
     const worker = {
       onmessage: null as ((event: { data: unknown }) => void) | null,
@@ -108,10 +109,13 @@ vi.mock('./runtimeMenus', async (importOriginal) => ({
   }),
 }));
 
+// Records kept on the device hold for a release (Q887 A).
+vi.stubEnv('VITE_RELEASE_SHA', 'test');
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { DocxViewer } = await import('./DocxViewer');
 const { DocxPage } = await import('./docxPages');
+const { encodeKept } = await import('./keptPages');
 
 afterEach(() => {
   frameWidth = 1280;
@@ -144,6 +148,7 @@ function viewer(
       locale="en"
       onAnalysis={noop}
       onError={noop}
+      onKeep={noop}
       onMenus={noop}
       onPainted={noop}
       onPositioner={noop}
@@ -486,6 +491,60 @@ it('packs every page once all are in and the frame is idle', async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+// Q792 A: a warm reopen draws the pages this device kept for the bytes.
+it('keeps its packed layout, which the next open draws without laying out', async () => {
+  vi.useFakeTimers();
+  try {
+    const onKeep = vi.fn();
+    const root = await open({ onKeep });
+    await act(async () => {
+      sendPages(0, 5);
+      sendReady();
+    });
+    await act(async () => {
+      for (const load of loads.splice(0)) load();
+      await vi.dynamicImportSettled();
+      await vi.runAllTimersAsync();
+    });
+    expect(onKeep).toHaveBeenCalledOnce();
+    await act(async () => root.unmount());
+
+    workers.length = 0;
+    const onAnalysis = vi.fn();
+    const again = await open({ kept: onKeep.mock.calls[0][0], onAnalysis });
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      await vi.runAllTimersAsync();
+    });
+    expect(workers).toEqual([]);
+    expect(drawn.at(-1)).toEqual({ more: undefined, pages: 5 });
+    expect((drawnPages[4] as InstanceType<typeof DocxPage>).decode()).toEqual({
+      ...size,
+      pageIndex: 4,
+      primitives: [],
+    });
+    await act(async () => present());
+    expect(onAnalysis).toHaveBeenCalledWith({ format: 'docx', pageCount: 5 });
+    await act(async () => again.unmount());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Q888 A: a record is drawn only in its own layout.
+it("lays out a file whose kept record is another layout's", async () => {
+  const kept = encodeKept('docx', {
+    faces: [],
+    pages: [],
+    reading: 400,
+    sliced: [],
+  });
+  const root = await open({ kept: kept! });
+  await settle();
+  expect(requests).toMatchObject([{ reading: null }]);
+  await act(async () => root.unmount());
 });
 
 // Q864 A: a page the worker sends again before `ready` (the first screen's
