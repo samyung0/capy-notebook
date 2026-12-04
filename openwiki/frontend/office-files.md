@@ -164,31 +164,48 @@ the `outdated` save strip, and its drafts stay for the reloaded page
 **Open path.** An Office file opens without waiting on the page around it
 (`src/features/files/sourceOpen.ts`, `prefetchOfficeFile.ts`):
 
-- **Route.** The workspace and `/files/{id}` routes' loaders start the open
-  as soon as `GET /files/{id}` says the file is DOCX, XLSX or PPTX: the view's
-  code (`DocxView`/`SheetView`/`PptxView`), the workspace read whose
-  capability decides Edit, and the reads, whichever mode the view then
-  shows (Q608 A): the View read (the file's link, `GET /files/{id}/links`)
-  for everyone and, for an editor (not from the Trash), the editing session
-  and the room token beside it, all started together. The bytes start as
-  soon as the link or the session names them, once per SHA-256 for both
-  parts (the link's `sourceSHA256`, the session's base); that download stops
-  only once both parts have. A hover's preload stops at the file row,
-  and a route left before the rows arrive (its loader's abort signal) starts
-  no open. One started open waits at a time: a quick switch to another file
-  aborts the earlier one (its download included), and a part nobody takes
-  within 30 s is dropped. A file a mounted view already shows starts nothing
-  (the loader runs again on every search change); leaving it before Edit
-  took its part drops that part, so their shared download stops at unmount
-  and a quick reopen downloads the base once (Q818 A).
+- **Route.** The workspace and `/files/{id}` routes' loaders start the View
+  read (the file's link, `GET /files/{id}/links`) beside `GET /files/{id}`,
+  for any file they name (Q875 A, `prefetchSourceView`). The row then says
+  what it is for (`EarlyRead`): for DOCX, XLSX or PPTX the bytes follow the
+  link, and the route starts the view's code (`officeViewChunks`), the
+  workspace read whose capability decides Edit and, for an editor (not from
+  the Trash), the editing session and the room token, which join the started
+  open whichever mode the view then shows (Q608 A); for another file with
+  bytes the link alone waits for its view; a row naming no bytes drops the
+  read (one wasted link read, accepted in Q875 A). The bytes start as soon as
+  the link or the session names them, once per SHA-256 for both parts (the
+  link's `sourceSHA256`, the session's base); that download stops only once
+  both parts have. A hover's preload stops at the file row, and a route left
+  before the row arrives (its loader's abort signal) drops the read. One
+  started open waits at a time: a quick switch to another file aborts the
+  earlier one (its download included), and a part nobody takes within 30 s
+  is dropped. A file a mounted view already shows starts nothing (the loader
+  runs again on every search change); leaving it before Edit took its part
+  drops that part, so their shared download stops at unmount and a quick
+  reopen downloads the base once (Q818 A).
 - **View.** `FileViewer` mounts an Office view without reading its link
   itself, once the workspace capability is known. The view takes the started
   open's part for the mode it shows (`takeSourceOpen`), or starts its own. A
   View take leaves the edit part for Edit pressed within the 30 s, so the
   file never downloads twice in parallel; an Edit take drops the View read
   made at open, so a later View (the room turning read-only, a reopen) reads
-  afresh. Download reads its own link and bytes (`readSourceBytes`), never
-  the route's (Q818 A).
+  afresh. Every other file view (PDF, image, text, CSV, film, audio, the
+  unsupported and legacy screens) reads its link through `useFileLinks`,
+  whose first read takes the route's (`readSourceLinks`) while that link is
+  unexpired, else reads its own; a refetch (Retry, an expired PDF link, the
+  ingest end's refresh) reads afresh, and the view holds the file
+  (`holdSource`) so the loader's reruns read nothing. Download reads its own
+  link and bytes (`readSourceBytes`, `fileLinksQuery`), never the route's
+  (Q818 A, the own-bytes Download line).
+- **No Suspense hold.** A lazy component suspends on its first render even
+  when its chunk is in, and React then holds the reveal 300 ms after the
+  fallback shows (its fallback throttle), with the main thread idle. So the
+  host's Office view renders the module directly once `officeViewChunks` has
+  it (the route starts the import with the row; `FileLoading` without a
+  Suspense fallback until then), and the runtime's viewers and editors
+  (`runtimeView`) render at once when the boot's head start has their chunk,
+  suspending as before when it has not (Q875 A: about 0.3 s each).
 - **Frame.** The runtime frame's URL names the format and the mode it opened
   in (`runtimeFrameUrl`), fixed for the frame's life (a changed `src` would
   reload it; the maintenance pause's drop to View keeps the frame opened for
