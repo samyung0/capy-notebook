@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type Browser,
+  type BrowserContext,
   type CDPSession,
   expect,
   type Frame,
@@ -30,7 +31,10 @@ import { cdpSession, percentile, reportMetrics } from './metrics';
  * first paint, View to Edit ready, keystroke to painted frame at the start and
  * at the end of the file and the heap at each step, a co-editor's remote edits
  * applied in the open editor, plus two view-mode memory probes: two full
- * passes through the file, and closing and reopening it.
+ * passes through the file, and closing and reopening it. A View case opens
+ * each file's deep link cold in a fresh context, then warm in a new tab of
+ * it, timed from the navigation as the PC's View-open rounds are (report-only
+ * until calibrated, Q897 A).
  *
  * Timings are on the host's clock, from the click to a runtime message:
  * - open: XLSX and PPTX `ready`, sent once the grid or first slide is
@@ -875,6 +879,66 @@ async function openInView(
   await openWorkspace(page);
   return openFile(page, fixture);
 }
+
+/**
+ * A new tab of `context` opens the file's deep link in View, as the PC's
+ * View-open rounds do (harness 2026-12-02-view-open): ms from the page's time
+ * origin, its navigation, to the first pages (DOCX `painted`), grid or slide
+ * (`ready`); DOCX also to `ready`, every page in.
+ */
+async function viewOpen(context: BrowserContext, fixture: Fixture) {
+  const page = await context.newPage();
+  await installHostProbe(page);
+  const types = fixture.format === 'docx' ? ['painted', 'ready'] : ['ready'];
+  await page.goto(`/workspaces/${PERF_WORKSPACE_ID}?file=${fixture.id}`, {
+    waitUntil: 'commit',
+  });
+  await page.waitForFunction(
+    (kinds) =>
+      kinds.every((kind) =>
+        window.__officeBench.messages.some((m) => m.type === kind)
+      ),
+    types,
+    { polling: 50, timeout: 240_000 }
+  );
+  const [first, all = first] = await page.evaluate(
+    (kinds) =>
+      kinds.map((kind) => {
+        const message = window.__officeBench.messages.find(
+          (m) => m.type === kind
+        )!;
+        return { ms: Math.round(message.at), runtime: message.timings ?? null };
+      }),
+    types
+  );
+  return {
+    open: {
+      ...(fixture.format === 'docx' && { allPagesMs: all.ms }),
+      firstPaintMs: first.ms,
+      runtime: first.runtime,
+    },
+    page,
+  };
+}
+
+/**
+ * What the device cache (src/lib/sourceCache.ts, its Cache Storage index)
+ * lists: the file's bytes, and the View pages a DOCX kept for them.
+ */
+const deviceCache = (page: Page) =>
+  page.evaluate(async () => {
+    const cache = await caches.open('capy-source-bytes');
+    const index = await cache.match('/capy-source-cache/index.json');
+    const keys = index
+      ? ((await index.json()) as { entries: { key: string }[] }).entries.map(
+          (entry) => entry.key
+        )
+      : [];
+    return {
+      bytes: keys.some((key) => /^[0-9a-f]{64}$/.test(key)),
+      pages: keys.some((key) => key.startsWith('pages/')),
+    };
+  });
 
 /** Click where typing should start and check the caret is there. */
 async function placeCaret(page: Page, frame: Frame, fixture: Fixture) {
@@ -1856,6 +1920,53 @@ for (const fixture of FIXTURES) {
     expect
       .soft(typing.keyToFrameP90Ms)
       .toBeLessThanOrEqual(budget.keyToFrameP90Ms);
+  });
+
+  // View opens (Q897 A), report-only until calibrated: cold in the test's
+  // fresh context (empty HTTP cache, Cache Storage and IndexedDB), then warm
+  // in a new tab of it once the device cache holds what a reopen reads.
+  test(`${fixture.format} ${fixture.name}: View open and reopen`, async ({
+    context,
+  }, testInfo) => {
+    const docx = fixture.format === 'docx';
+    const cold = await viewOpen(context, fixture);
+    await expect
+      .poll(() => deviceCache(cold.page), { intervals: [100], timeout: 60_000 })
+      .toEqual({ bytes: true, pages: docx });
+    await cold.page.close();
+    const warm = await viewOpen(context, fixture);
+    // The reopen read its bytes from the device cache, and a DOCX drew the
+    // pages kept for them (Q792 A, Q889 A).
+    const cachedBytes = await warm.page.evaluate(
+      () =>
+        (
+          performance.getEntriesByName(
+            'capy:office:base',
+            'mark'
+          ) as PerformanceMark[]
+        ).at(-1)?.detail?.cached === true
+    );
+    const keptPages = await runtimeFrame(warm.page).evaluate(
+      () => performance.getEntriesByName('capy:office:kept', 'mark').length > 0
+    );
+    await reportMetrics(
+      testInfo,
+      `office-${fixture.format}-${fixture.id}-view-open`,
+      {
+        budget: 'report-only',
+        cold: cold.open,
+        fixture: fixture.name,
+        runner: RUNNER,
+        warm: { ...warm.open, cachedBytes, keptPages },
+      },
+      'unthrottled'
+    );
+    expect(cold.open.runtime).not.toBeNull();
+    expect(warm.open.runtime).not.toBeNull();
+    expect({ cachedBytes, keptPages }).toEqual({
+      cachedBytes: true,
+      keptPages: docx,
+    });
   });
 
   // A second peer's edits while the measured editor is open: what applying a

@@ -190,7 +190,8 @@ them too, 196 ms in dev, 23 once it answered as the service does
 While files are view-only (Q853 A) the cases that open a file in Edit (View
 to Edit and typing, the co-editor, large paste and row insert, typing while a
 peer pastes, open to Edit and scrolling) skip with `skipWhileFilesViewOnly`;
-the view-mode heap cases still run (Epo 2026-12-03, "Skip file rooms, rerun").
+the view-mode heap cases still run (Epo 2026-12-03, "Skip file rooms, rerun"),
+as does the View case (Q897 A, below).
 
 [`bench/editor/scripts/runtime.office.ts`](../bench/editor/scripts/runtime.office.ts)
 runs against a production build ([`playwright.office.config.ts`](../bench/editor/scripts/playwright.office.config.ts)
@@ -398,6 +399,27 @@ Per file it reports:
   also leaves a transferred stream's `MessagePort` among Blink's pending
   activities. That is native memory outside `jsMB`, and the app has no MSW
   in production. So the five-close growth shows JIT warm-up, not a creep.
+
+A View case per file (`View open and reopen`, Q897 A), report-only until
+three Performance office runs calibrate it per Q839 B, times View opens as
+the PC's View-open rounds do (below): the file's deep link
+(`/workspaces/ws_bio?file=<id>`), from the navigation (the page's time
+origin) to the first pages (DOCX `painted`, as `openFirstPaintMs`), grid or
+slide (`ready`), with the runtime's `timings`, and for DOCX also to `ready`,
+every page in (`allPagesMs`). The cold open is a new tab in the test's fresh
+context (empty HTTP cache, Cache Storage and IndexedDB). Once the device
+cache's index lists the file's bytes and, for a DOCX, its kept View pages,
+that tab closes and a new tab of the same context opens the link again
+(warm): the bytes come from the device cache (`cachedBytes`) and a DOCX
+draws its kept pages (`keptPages`, Q792 A, Q889 A); the case fails when
+either does not. One cold and one warm open per file. Against the PC
+rounds: the mock API delay stays as in the other cases (1.0-1.22 s; the
+rounds' A/B tables set it to 340 ms), the figures are the marks, not a
+screencast's first content (which the repaint animation puts 34-96 ms
+after them), the browser is the run's (a fresh context, where the rounds
+launched a fresh browser), and the warm open is a new tab (the rounds
+reopened in the same tab after 10 s on `about:blank`). While files are
+view-only it is the only case that times an open.
 
 A fourth case per file (`co-editor`, report-only) opens the file in Edit,
 reads the heap with the workers (`heap.afterEdit`), then applies ten remote
