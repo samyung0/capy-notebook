@@ -236,9 +236,10 @@ export function WorkspaceCardFace({
             src={iconUrl(workspace.iconId)}
             width={36}
           />
-          <h3 className="truncate font-bold text-sm sm:px-3 sm:pt-1.5">
+          {/* h2: the list's page has only its h1 above the cards. */}
+          <h2 className="truncate font-bold text-sm sm:px-3 sm:pt-1.5">
             {workspace.name}
-          </h3>
+          </h2>
         </div>
         <p className="t-meta pt-1.5 text-fg-muted sm:px-3 sm:pt-0.5 sm:pb-3">
           {topics === 1
