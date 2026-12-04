@@ -1,6 +1,5 @@
 import {
   Component,
-  lazy,
   type ReactNode,
   Suspense,
   useCallback,
@@ -65,6 +64,7 @@ import {
   pausedMenus,
   runsWhilePaused,
 } from './runtimeMenus';
+import { runtimeView } from './runtimeView';
 import { slideFilmReporter } from './slideFilms';
 import { idle } from './thumbnail';
 import '../../vendor/betteroffice/packages/docx-react/dist/styles.css';
@@ -73,35 +73,29 @@ import './office-runtime.css';
 
 const parentOrigin = parentOriginFromRuntimeUrl();
 
-const DocxViewer = lazy(() =>
-  runtimeChunks['docx:view']().then((module) => ({
-    default: module.DocxViewer,
-  }))
+const DocxViewer = runtimeView(
+  runtimeChunks['docx:view'],
+  (module) => module.DocxViewer
 );
-const XlsxViewer = lazy(() =>
-  runtimeChunks['xlsx:view']().then((module) => ({
-    default: module.XlsxViewer,
-  }))
+const XlsxViewer = runtimeView(
+  runtimeChunks['xlsx:view'],
+  (module) => module.XlsxViewer
 );
-const PptxViewer = lazy(() =>
-  runtimeChunks['pptx:view']().then((module) => ({
-    default: module.PptxViewer,
-  }))
+const PptxViewer = runtimeView(
+  runtimeChunks['pptx:view'],
+  (module) => module.PptxViewer
 );
-const XlsxEditorHost = lazy(() =>
-  runtimeChunks['xlsx:edit']().then((module) => ({
-    default: module.XlsxEditorHost,
-  }))
+const XlsxEditorHost = runtimeView(
+  runtimeChunks['xlsx:edit'],
+  (module) => module.XlsxEditorHost
 );
-const PptxEditorHost = lazy(() =>
-  runtimeChunks['pptx:edit']().then((module) => ({
-    default: module.PptxEditorHost,
-  }))
+const PptxEditorHost = runtimeView(
+  runtimeChunks['pptx:edit'],
+  (module) => module.PptxEditorHost
 );
-const DocxEditorHost = lazy(() =>
-  runtimeChunks['docx:edit']().then((module) => ({
-    default: module.DocxEditorHost,
-  }))
+const DocxEditorHost = runtimeView(
+  runtimeChunks['docx:edit'],
+  (module) => module.DocxEditorHost
 );
 
 interface LoadedFile {
