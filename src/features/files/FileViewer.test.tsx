@@ -73,6 +73,7 @@ vi.mock('./SourceTextView', () => ({
 
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
+const { renderToStaticMarkup } = await import('react-dom/server');
 const { FileViewer } = await import('./FileViewer');
 
 afterEach(() => {
@@ -84,6 +85,28 @@ afterEach(() => {
   views.retried.length = 0;
   views.retrying.length = 0;
   views.toasts.length = 0;
+});
+
+// Q875 A: a view whose code the route already loaded draws at once, with no
+// Suspense fallback (whose 300 ms throttle held the frame). First in the file:
+// a view's code loads once per page.
+it('draws an Office view whose code is in without the Suspense fallback', async () => {
+  const { officeViewChunks } = await import('./officeViewChunks');
+  await officeViewChunks.docx();
+  const file = {
+    hasBytes: true,
+    id: 'f_1',
+    kind: 'doc',
+    name: 'notes.docx',
+    revision: 1,
+    workspaceId: 'ws_1',
+  } as SourceFile;
+  renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <FileViewer file={file} />
+    </QueryClientProvider>
+  );
+  expect(views.edits).toEqual([['docx', true]]);
 });
 
 async function open(name: string, workspaceId: string) {

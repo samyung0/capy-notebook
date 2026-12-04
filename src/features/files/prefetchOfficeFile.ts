@@ -2,13 +2,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import { fileQuery, meQuery, workspaceQuery } from '@/api/hooks';
 import { AccountState } from '@/api/types';
 import { officeFormatOf } from './fileUtils';
+import { officeViewChunks } from './officeViewChunks';
 import { prefetchSourceOpen, prefetchSourceView } from './sourceOpen';
-
-const VIEW_CHUNKS = {
-  docx: () => import('./DocxView'),
-  pptx: () => import('./PptxView'),
-  xlsx: () => import('./SheetView'),
-};
 
 /** What a route loader hands over (TanStack's loader context). */
 interface RouteLoad {
@@ -49,7 +44,7 @@ export function prefetchOfficeFile(
     const file = await row;
     const format = file.hasBytes ? officeFormatOf(file) : null;
     if (!format) return;
-    void VIEW_CHUNKS[format]();
+    void officeViewChunks[format]();
     // The view mounts once the capability that decides Edit is known. A
     // standalone file (no workspace) is its owner's, who edits it unless
     // their account is frozen (Epo 2026-10-27); one opened from the Trash
