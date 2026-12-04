@@ -173,3 +173,28 @@ func TestRouteRefusalsSayWhy(t *testing.T) {
 		}
 	}
 }
+
+// An assignment is made without a graded quiz's attempts, marking and show
+// answers, which it does not use: the form carries the values the app's
+// dialog sends for them (Epo 2026-12-04, "yes shouldnt need those").
+func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
+	var form map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/workspaces/ws_1/assignments", func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
+			t.Error(err)
+		}
+		answer(w, http.StatusCreated, map[string]any{"id": "as_new", "workspaceId": "ws_1", "kind": "unmarked"})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+
+	res := callTool(t, session, "save_assignment", map[string]any{"kind": "assignment", "workspace_id": "ws_1",
+		"title": "Essay", "show_grades": "automatic", "assign_all": true, "draft": true})
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	if form["attempts"] != 1.0 || form["marking"] != "ai_approve" || form["showAnswers"] != "closed" || form["draft"] != true {
+		t.Fatalf("form = %v", form)
+	}
+}

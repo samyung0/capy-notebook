@@ -840,14 +840,15 @@ func (t *tools) saveAssignment(ctx context.Context, c *call, in saveAssignmentIn
 
 // createAssignment makes an assignment, or a graded quiz from a quiz or a
 // file, with the whole form the call gives: the app's dialog sends every
-// setting, so the call names them (no defaults are assumed).
+// setting, so the call names the ones the dialog shows for its kind.
 func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignmentIn) (saveAssignmentOut, error) {
 	var out saveAssignmentOut
 	kind := apiKind(in.Kind)
 	switch {
-	case kind == "" || in.Title == "" || in.Attempts == nil || in.Marking == "" || in.ShowAnswers == "" ||
-		in.ShowGrades == "" || (in.AssignAll == nil && in.Assignees == nil):
-		return out, refusal("creating needs kind, title, attempts, marking, show_answers, show_grades and assign_all or assignees")
+	case kind == "" || in.Title == "" || in.ShowGrades == "" || (in.AssignAll == nil && in.Assignees == nil):
+		return out, refusal("creating needs kind, title, show_grades and assign_all or assignees")
+	case kind == "marked" && (in.Attempts == nil || in.Marking == "" || in.ShowAnswers == ""):
+		return out, refusal("creating a graded quiz also needs attempts, marking and show_answers")
 	case kind == "unmarked" && (in.QuizID != "" || in.PaperFileID != ""):
 		return out, refusal("an assignment takes files, not quiz_id or paper_file_id")
 	case kind == "unmarked" && in.WorkspaceID == "":
@@ -859,6 +860,13 @@ func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignment
 	}
 	form := map[string]any{"kind": kind, "assignees": []string{}, "files": []any{}, "assignAll": false,
 		"noLate": false, "latePenaltyPct": 0, "draft": false, "shuffle": false}
+	// An assignment uses none of a graded quiz's attempts, marking and show
+	// answers: the app's dialog hides them and sends its starting values
+	// (assignmentDefaults), and so does this (Epo 2026-12-04, "yes shouldnt
+	// need those").
+	if kind == "unmarked" {
+		form["attempts"], form["marking"], form["showAnswers"] = 1, "ai_approve", "closed"
+	}
 	if _, err := in.apply(form); err != nil {
 		return out, err
 	}
