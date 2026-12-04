@@ -149,30 +149,55 @@ export function slicedOfficeFaces(
   });
 }
 
+/** How a batch's faces load: a FontFace made from bytes parses them in its
+ * constructor, on this thread (about 20 ms for a sliced CJK face); one made
+ * from a blob URL of them loads them off it. The first pages take bytes,
+ * which load soonest; later batches, whose pages are not yet on screen, take
+ * the URL so their faces never hold the main thread. */
+type FaceSource = { offThread?: boolean };
+
+/** `bytes` as a FontFace source, from a blob URL when `offThread`; the URLs
+ * made go to `urls`, revoked once the faces load. */
+function faceSource(bytes: ArrayBuffer, offThread: boolean, urls: string[]) {
+  if (!offThread) return bytes;
+  const url = URL.createObjectURL(new Blob([bytes]));
+  urls.push(url);
+  return `url(${url})`;
+}
+
 /**
  * Registers sliced faces as FontFaces under the families they paint with,
  * for one layout: they hold only the outlines its pages draw. Resolves with
  * what deletes them again.
  */
-export async function registerSlicedFaces(faces: readonly SlicedOfficeFace[]) {
+export async function registerSlicedFaces(
+  faces: readonly SlicedOfficeFace[],
+  { offThread = false }: FaceSource = {}
+) {
   const added: FontFace[] = [];
+  const urls: string[] = [];
   const release = () => {
     for (const fontFace of added) document.fonts.delete(fontFace);
   };
   try {
     await Promise.all(
-      faces.flatMap(({ bytes, families }) =>
-        families.map(async ({ family, style, weight }) => {
-          const fontFace = new FontFace(family, bytes, { style, weight });
+      faces.flatMap(({ bytes, families }) => {
+        const source = families.length
+          ? faceSource(bytes, offThread, urls)
+          : bytes;
+        return families.map(async ({ family, style, weight }) => {
+          const fontFace = new FontFace(family, source, { style, weight });
           await fontFace.load();
           document.fonts.add(fontFace);
           added.push(fontFace);
-        })
-      )
+        });
+      })
     );
   } catch (error) {
     release();
     throw error;
+  } finally {
+    for (const url of urls) URL.revokeObjectURL(url);
   }
   return release;
 }
@@ -199,25 +224,34 @@ const registered = new Set<string>();
  * frame adds nothing). The runtime's own interface names only generic
  * families (office-runtime.css), so no document family can repaint it.
  */
-export function registerOfficeFaces(faces: readonly OfficeFace[]) {
-  return Promise.all(
-    faces.map(async ({ bytes, face, family }) => {
-      const key = `${family}|${face.weight}|${face.style}`;
-      if (registered.has(key)) return;
-      registered.add(key);
-      const fontFace = new FontFace(family, bytes, {
-        style: face.style,
-        weight: String(face.weight),
-      });
-      try {
-        await fontFace.load();
-      } catch (error) {
-        registered.delete(key);
-        throw error;
-      }
-      document.fonts.add(fontFace);
-    })
-  );
+export async function registerOfficeFaces(
+  faces: readonly OfficeFace[],
+  { offThread = false }: FaceSource = {}
+) {
+  const urls: string[] = [];
+  try {
+    await Promise.all(
+      faces.map(async ({ bytes, face, family }) => {
+        const key = `${family}|${face.weight}|${face.style}`;
+        if (registered.has(key)) return;
+        registered.add(key);
+        const fontFace = new FontFace(
+          family,
+          faceSource(bytes, offThread, urls),
+          { style: face.style, weight: String(face.weight) }
+        );
+        try {
+          await fontFace.load();
+        } catch (error) {
+          registered.delete(key);
+          throw error;
+        }
+        document.fonts.add(fontFace);
+      })
+    );
+  } finally {
+    for (const url of urls) URL.revokeObjectURL(url);
+  }
 }
 
 /** How faces load: their pack's decoder, and no decoded copy kept once a load

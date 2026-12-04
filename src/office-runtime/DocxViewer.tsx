@@ -403,9 +403,12 @@ export function DocxViewer({
           // Paint with the faces the worker measured, under their Office
           // names, from the bytes it fetched.
           if (!showed) officeMark('fonts:start', { faces: faces.length });
-          await registerOfficeFaces(faces);
+          // Once the first pages show, later batches load their faces off
+          // the main thread, which then paints the first pages unheld.
+          const source = { offThread: showed };
+          await registerOfficeFaces(faces, source);
           for (const face of sliced) {
-            const drop = await registerSlicedFaces([face]);
+            const drop = await registerSlicedFaces([face], source);
             if (released) drop();
             else {
               // The face's earlier FontFaces go once the new ones paint.
