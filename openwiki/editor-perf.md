@@ -573,6 +573,26 @@ rounds, ranges -0.89 to -0.44 and -0.57 to -0.33; harness
 `land/ab2-table.md`), and in every landed open the viewer started 2-7 ms
 after the file reached the frame (the base: 305-319 ms).
 
+View-open train 2 (Q880 A's profile cuts and Q792 A's kept View pages),
+alternated with its base `38759798b` for 4 rounds at 340 ms, both builds with
+Q889 A's real link SHA-256 (the base through an uncommitted patch, harness
+`train2/ab/`), paired medians of first content [range], seconds:
+
+| File | Cold | Warm |
+| --- | --- | --- |
+| DOCX exchange plan (14 p) | -0.06 [-0.21, +0.12] | -0.26 [-0.44, -0.10] |
+| DOCX 62 p | -0.22 [-0.36, +0.05] | -0.18 [-0.27, -0.04] |
+| DOCX 496 p | -0.27 [-0.47, -0.18] | -1.79 [-1.94, -1.74] |
+| XLSX course guide | -0.01 [-0.17, +0.18] | +0.07 [-0.08, +0.23] |
+| PPTX lecture | +0.04 [-0.01, +0.08] | -0.06 [-0.09, +0.02] |
+
+Every warm reopen drew its kept pages 57-556 ms after the link answered,
+never before. The records were 4.6 MB (14 p, most of it CJK outlines), 5.4 MB
+(62 p), 21.9 MB (496 p), 43 KB (XLSX) and 1.1 MB (PPTX). Warm DOCX time in the
+frame fell 0.26 s at 14 and 62 pages and 1.93 s at 496. The kept XLSX grid
+gained nothing: in the frame it was +22 ms [1, 50] (not traced; its paint may
+wait for the workbook's faces as the engine's does).
+
 ## Drawing board (`pnpm bench:canvas`)
 
 [`bench/editor/scripts/board.canvas.ts`](../bench/editor/scripts/board.canvas.ts)
