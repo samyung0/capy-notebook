@@ -717,12 +717,25 @@ export function textUrl(body: string): string {
   return `data:text/plain;charset=utf-8,${encodeURIComponent(body)}`;
 }
 
+/** An Office fixture's link. A bench build's names the bytes' SHA-256,
+ * hashed at build time (vite-bench-sha.ts, Q895 A), as the gateway's does for
+ * every Office upload; dev and e2e links name none. */
+function officeLink(file: { sourceSHA256?: string; sourceURL: string }) {
+  return {
+    url: file.sourceURL,
+    ...(file.sourceSHA256 && { sourceSHA256: file.sourceSHA256 }),
+  };
+}
+
 /** Presigned-link stand-ins per file id, served by the mock links handler.
  * Rows only carry `hasBytes`, like production, so a viewer that reads bytes
  * without asking for links fails here too. */
-export const fileLinks: Record<string, { previewUrl?: string; url: string }> = {
+export const fileLinks: Record<
+  string,
+  { previewUrl?: string; sourceSHA256?: string; url: string }
+> = {
   ...Object.fromEntries(
-    biologyOfficeFixtures.map((file) => [file.id, { url: file.sourceURL }])
+    biologyOfficeFixtures.map((file) => [file.id, officeLink(file)])
   ),
   ...Object.fromEntries(
     ['pending', 'processing', 'failed', 'ready'].map((status) => [
@@ -1193,7 +1206,7 @@ standaloneSeeds.forEach((seed, index) => {
   });
 });
 for (const fixture of standaloneOfficeFixtures) {
-  fileLinks[fixture.id] = { url: fixture.sourceURL };
+  fileLinks[fixture.id] = officeLink(fixture);
   files.push({
     addedAt: hours(2),
     hasBytes: true,

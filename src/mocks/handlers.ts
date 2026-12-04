@@ -298,25 +298,6 @@ const mockInviteCandidates: MockInviteCandidate[] = [
 
 const SOURCE_EPOCH = 1;
 
-/** A bench build's file link names its bytes' SHA-256, as the gateway's does
- * for every Office upload, so a bench reopen reads the device's copy of the
- * bytes and the View pages kept for them (Q889 A); dev and e2e links name none.
- * Hashed once per URL and kept in localStorage: a fixture's URL names
- * immutable bytes. */
-async function benchSourceSha(url: string) {
-  if (import.meta.env.VITE_BENCH_MSW !== 'true') return;
-  const key = `capy-bench-sha:${url}`;
-  const known = localStorage.getItem(key);
-  if (known) return known;
-  const bytes = await (await fetch(url)).arrayBuffer();
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  const sha = Array.from(digest, (byte) =>
-    byte.toString(16).padStart(2, '0')
-  ).join('');
-  localStorage.setItem(key, sha);
-  return sha;
-}
-
 /** Whether a file answers as a dialog preview fixture, with its broken link
  * and session. An old Office one stops once converted: it then opens like
  * any converted upload. */
@@ -2682,11 +2663,9 @@ export const handlers = [
   http.get('/api/files/:id/links', async ({ params }) => {
     const links = db.fileLinks[String(params.id)];
     if (!links) return new HttpResponse(null, { status: 404 });
-    const sourceSHA256 = await benchSourceSha(links.url);
     return HttpResponse.json({
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
       ...links,
-      ...(sourceSHA256 && { sourceSHA256 }),
     });
   }),
   http.patch('/api/files/:id', async ({ params, request }) => {

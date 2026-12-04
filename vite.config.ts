@@ -8,6 +8,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 import { DEV_SHARE_LINK_SECRET } from './src/lib/shareLink';
 import { summaryVitePlugin } from './src/summary/vite';
+import { benchSourceSha } from './vite-bench-sha';
 import { canvasFiles } from './vite-canvas-files';
 import { clerkScript } from './vite-clerk-script';
 import { embedFrame } from './vite-embed';
@@ -328,6 +329,7 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
             : [],
       },
       react(),
+      benchSourceSha(benchMsw),
       !isSsrBuild && canvasFiles(),
       mathliveFonts(),
       embedFrame(env.VITE_EMBED_ORIGIN),
