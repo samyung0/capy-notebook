@@ -76,6 +76,11 @@ test('the list keeps the open question in view, and each opens at its top', asyn
   await page.setViewportSize({ height: 420, width: 1280 });
   await page.goto('/workspaces/ws_bio?material=qz_bio_near');
   await expect(rows(page).first()).toBeVisible({ timeout: 30_000 });
+  // The live editor's rail, not the opening paint's, which it replaces as the
+  // rooms sync (item-paint.spec covers the opening's own list).
+  await expect(page.locator('[data-quiz-opening]')).toHaveCount(0, {
+    timeout: 30_000,
+  });
   const pane = page.locator('[data-quiz-pane]');
   await pane.evaluate((box) => {
     box.scrollTop = 500;
