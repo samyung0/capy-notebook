@@ -126,9 +126,8 @@ func mcpClassDefinitions() []Definition {
 				"class as its question paper (paper_file_id), answered by upload and marked by hand out of " +
 				"total_marks. A graded quiz's own questions then change through save_questions on its quiz " +
 				"(manage.quizId) and reach members when it is published or republished. Creating needs kind, " +
-				"title, attempts, marking, show_answers, show_grades and who it goes to (assign_all or " +
-				"assignees). An assignment uses none of attempts, marking and show_answers: give 1, manual " +
-				"and closed. Without draft true, a create publishes at once and members find it on their To " +
+				"title, show_grades and who it goes to (assign_all or assignees); a graded quiz also needs " +
+				"attempts, marking and show_answers, which an assignment does not use. Without draft true, a create publishes at once and members find it on their To " +
 				"do. With assignment_id, only what is given changes and the rest stays; members see the " +
 				"change at once. Capy stores no time zone: give times in RFC 3339 with the client's local " +
 				"offset, or ask the user. marking ai or ai_approve has Capy's AI mark answers when members " +
@@ -154,7 +153,7 @@ func mcpClassDefinitions() []Definition {
 					"description": "Member user ids (list_workspaces) to give it to, beside or instead of assign_all.",
 				},
 				"attempts": intRange("Attempts each member has at a graded quiz, 1 to 10; one when it is "+
-					"answered by upload only. An assignment: 1.", 1, 10),
+					"answered by upload only. Not for an assignment.", 1, 10),
 				"no_late": boolean("Close it at its due date; off, late work is taken until it is closed."),
 				"late_penalty_pct": map[string]any{"type": "integer", "enum": []int{0, 20, 50},
 					"description": "Percent off a late submission's mark or grade, with a due date and no_late off."},
@@ -166,9 +165,9 @@ func mcpClassDefinitions() []Definition {
 					1, fieldlimits.AssignmentPoints)),
 				"marking": enum("How a graded quiz's open and drawn answers are marked: ai_approve (Capy's "+
 					"AI, approved by staff before members see it), ai (Capy's AI, no approval) or manual "+
-					"(staff mark them). An assignment: manual.", "ai_approve", "ai", "manual"),
+					"(staff mark them). Not for an assignment.", "ai_approve", "ai", "manual"),
 				"show_answers": enum("When members see a graded quiz's keys on their results: closed (once "+
-					"it closes), submitted (right after submitting) or never. An assignment: closed.",
+					"it closes), submitted (right after submitting) or never. Not for an assignment.",
 					"closed", "submitted", "never"),
 				"show_grades": enum("When members see their marks or grade: automatic, or manual (once staff "+
 					"release them with set_assignment_state). An ungraded assignment: automatic.", "automatic", "manual"),
