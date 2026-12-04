@@ -2181,11 +2181,10 @@ instead, so the phone mic is not covered. The question step opens the workspace'
 lighting the centre panel and outlining the header's Undo, Redo and save state
 and the open card (the tour opens the first); without a quiz it opens the
 welcome note's embedded one, whose first question opens in place, the
-block's Undo, Redo, live state and open card lit instead. The last step lights the mic that opens the
-account voice overlay: the voice card on the rail or the full sidebar. A step
-whose part this width lacks (side panels on phones, and this mic, since the
-phone top row has none since Epo 2026-11-11) or whose note is missing is
-passed over.
+block's Undo, Redo, live state and open card lit instead. The last step, centred,
+says the tour is done; it lit the sidebar's voice card until that card was
+hidden for now (Epo 2026-12-04). A step whose part this width lacks (side
+panels on phones) or whose note is missing is passed over.
 
 Where the starter workspace has nothing yet, the tour shows examples
 (`guide/tourSamples.ts`, labelled Example) only while it runs for that

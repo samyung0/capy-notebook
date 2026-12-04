@@ -1,15 +1,16 @@
 import { Link, useRouterState } from '@tanstack/react-router';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from 'usehooks-ts';
 import { useTodo, useUnreadNotificationCount } from '@/api/hooks';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { PendingDot } from '@/components/ui/PendingDot';
 import { GettingStartedRow } from '@/features/guide/GettingStartedRow';
 import { todoCount } from '@/features/study/assignments/todoRows';
-import { VoiceCard } from '@/features/voice/VoiceCard';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { features } from '@/lib/features';
+import { swallowPressClick } from '@/lib/swallowPressClick';
+import { whenIdle } from '@/lib/whenIdle';
 import { useFrosted } from '@/theme/theme';
 import { BASE_BUTTON_STYLE } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -109,9 +110,10 @@ function isActive(pathname: string, item: NavItem): boolean {
 }
 
 // Rows clip their own label so the 62px rail shows only the icon. The phone
-// drawer keeps the taller row for touch.
+// drawer keeps the taller row for touch. A touch tints a row without the
+// buttons' shrink, which reads as a jump across a full-width row.
 const ROW_CLASS =
-  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) active:-rotate-1 sm:h-8';
+  'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8';
 
 /* The rail fades every `data-label` (row labels, the profile's name) in as it
    widens and out as it narrows. */
@@ -155,7 +157,9 @@ function Row({
         BASE_BUTTON_STYLE,
         ROW_CLASS,
         rail && RAIL_ROW,
-        active ? 'bg-action font-bold text-action-fg' : ROW_IDLE
+        active
+          ? 'bg-action font-bold text-action-fg [--press-tint:0.22]'
+          : ROW_IDLE
       )}
       data-unread-count={unreadCount}
       onClick={onNavigate}
@@ -333,8 +337,10 @@ export function Sidebar({
         ))
       )}
 
+      {/* The voice card (VoiceCard) is hidden for now (Epo 2026-12-04): its
+          turning ring re-composited every frame and made the phone menu's
+          slide miss 7-12 of its frames. */}
       <div className="mt-auto" />
-      {withAccount && <VoiceCard onOpen={onNavigate} rail={rail} />}
       <div
         className={cn(
           // `line`, a shade over `divider`, shows on the page colour.
@@ -431,12 +437,31 @@ export function MobileNavDrawer({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const pressed = useRef(false);
   // The trigger hides from sm (rail) or lg (sidebar); close with it.
   const triggerGone = useMediaQuery(
     account ? '(min-width: 640px)' : '(min-width: 1024px)'
   );
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // The nav is built once the page is idle and kept while closed, so a tap
+  // only opens it: built at the tap it held that frame for 90-140 ms on a
+  // phone, and the first open after a load lost its slide (Xiaomi 13T,
+  // 2026-12-04). The element is kept too, so opening does not render it again.
+  const [built, setBuilt] = useState(false);
+  useEffect(() => {
+    if (triggerGone || built) return;
+    return whenIdle(() => setBuilt(true));
+  }, [triggerGone, built]);
+  const close = useCallback(() => setOpen(false), []);
+  const nav = useMemo(
+    () => (
+      <Sidebar
+        account={account}
+        className="m-0 h-full w-full min-w-62 rounded-none bg-surface text-fg"
+        onNavigate={close}
+      />
+    ),
+    [account, close]
+  );
 
   useEffect(() => {
     setOpen(false);
@@ -450,38 +475,17 @@ export function MobileNavDrawer({
 
   return (
     <Drawer
-      onOpenChange={(next, details) => {
-        // The click that ends the opening press lands outside the trigger.
-        if (!next && pressed.current && details.reason === 'outside-press') {
-          details.cancel();
-          return;
-        }
-        setOpen(next);
-      }}
+      onOpenChange={setOpen}
       open={open}
       showSwipeHandle
       swipeDirection="left"
     >
-      {/* Opens on pointerdown like the menus; the click after the press
-          must not toggle it again. Keyboard clicks still open it. */}
+      {/* Opens on pointerdown like the menus; keyboard clicks open it too. */}
       <DrawerTrigger
-        onClick={(event) => {
-          if (pressed.current && event.detail > 0) event.preventBaseUIHandler();
-        }}
         onPointerDown={(event) => {
           if (event.button !== 0 || event.ctrlKey) return;
-          pressed.current = true;
           setOpen(true);
-          // The press ends after the click its release fires.
-          const release = () => {
-            window.removeEventListener('pointerup', release);
-            window.removeEventListener('pointercancel', release);
-            setTimeout(() => {
-              pressed.current = false;
-            });
-          };
-          window.addEventListener('pointerup', release);
-          window.addEventListener('pointercancel', release);
+          swallowPressClick();
         }}
         render={
           <IconButton
@@ -493,13 +497,7 @@ export function MobileNavDrawer({
           />
         }
       />
-      <DrawerContent>
-        <Sidebar
-          account={account}
-          className="m-0 h-full w-full min-w-62 rounded-none bg-surface text-fg"
-          onNavigate={() => setOpen(false)}
-        />
-      </DrawerContent>
+      <DrawerContent keepMounted={built}>{nav}</DrawerContent>
     </Drawer>
   );
 }
