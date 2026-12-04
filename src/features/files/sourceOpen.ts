@@ -7,6 +7,7 @@ import type {
 import { clearOfficeMarks, officeMark } from '@/lib/officeMarks';
 import {
   cacheSource,
+  hashesTo,
   readCachedSource,
   readKeptPages,
 } from '@/lib/sourceCache';
@@ -21,11 +22,21 @@ export type SourceOpenMode = 'view' | 'edit';
  * no saved edits).
  */
 export interface SourceView extends SourceBytes {
-  /** The pages a View kept for these bytes on this device (Q792 A), read
-   * only now that the link has named their SHA-256; null when none are. */
+  /** Whether the bytes are known to hash to `sha`: this device's copy, or a
+   * download that passed the device cache's hash check. A View keeps pages
+   * only for those (Q893 A). */
+  checked: Promise<boolean>;
+  /** The pages a DOCX View kept for these bytes on this device (Q792 A),
+   * read only now that the link has named their SHA-256; null when none are. */
   kept: () => Promise<ArrayBuffer | null>;
   /** The SHA-256 the link names, '' when it names none. */
   sha: string;
+}
+
+/** Bytes read for a part, and whether they hash to the SHA-256 named. */
+interface SourceRead {
+  bytes: Uint8Array<ArrayBuffer>;
+  checked: Promise<boolean>;
 }
 
 interface SourceBytes {
@@ -96,24 +107,27 @@ export function holdSource(fileId: string) {
 }
 
 /** The bytes at `url`: this device's copy when it still hashes to `sha`,
- * else the download, kept for the next open. Bytes named by no hash (a link
- * without one) are only downloaded. */
+ * else the download, kept for the next open once it passes the hash check.
+ * Bytes named by no hash (a link without one) are only downloaded. */
 async function sourceBytes(
   sha: string,
   url: string,
   signal?: AbortSignal
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<SourceRead> {
   const cached = sha ? await readCachedSource(sha) : null;
   if (cached) {
     officeMark('base', { bytes: cached.byteLength, cached: true });
-    return cached;
+    return { bytes: cached, checked: Promise.resolve(true) };
   }
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   officeMark('base', { bytes: bytes.byteLength, cached: false });
-  if (sha) void cacheSource(sha, bytes);
-  return bytes;
+  const checked = sha ? hashesTo(sha, bytes) : Promise.resolve(false);
+  void checked.then((ok) => {
+    if (ok) void cacheSource(sha, bytes, undefined, true);
+  });
+  return { bytes, checked };
 }
 
 /**
@@ -131,7 +145,7 @@ function startOpen(
   clearOfficeMarks();
   officeMark('open', { modes: modes.join(',') });
   const download = new AbortController();
-  const bases = new Map<string, Promise<Uint8Array<ArrayBuffer>>>();
+  const bases = new Map<string, Promise<SourceRead>>();
   // Bytes named by no hash share nothing.
   const bytes = (sha: string, url: string) => {
     const started = sha ? bases.get(sha) : undefined;
@@ -161,17 +175,23 @@ function startOpen(
           officeMark('links');
           return value;
         });
-      const base = links.then(async (value) => {
+      const read = links.then(async (value) => {
         if (early && (await early) !== 'bytes')
           throw new Error('Not an Office file');
         return bytes(value.sourceSHA256 ?? '', value.url);
       });
+      const base = read.then((value) => value.bytes);
       // A caller that stops before awaiting the bytes leaves them unhandled.
       base.catch(() => {});
+      const checked = read.then(
+        (value) => value.checked,
+        () => false
+      );
       const open = links.then((value) => {
         const sha = value.sourceSHA256 ?? '';
         return {
           base,
+          checked,
           kept: () => (sha ? readKeptPages(sha) : Promise.resolve(null)),
           sha,
         };
@@ -203,9 +223,9 @@ function startOpen(
         return value;
       });
     // The download starts with the session, not after the token.
-    const base = session.then((value) =>
-      bytes(value.baseSourceSHA256, value.sourceURL)
-    );
+    const base = session
+      .then((value) => bytes(value.baseSourceSHA256, value.sourceURL))
+      .then((value) => value.bytes);
     base.catch(() => {});
     const open = Promise.all([session, credentials]).then(([value, token]) => ({
       base,

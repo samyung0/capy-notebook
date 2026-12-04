@@ -110,7 +110,9 @@ interface LoadedFile {
   /** Edit loads only: the payer's plan image cap. */
   imageMaxBytes?: number;
   initialUpdate?: Uint8Array;
-  /** View loads only: what a View of these bytes kept on this device. */
+  keep?: boolean;
+  /** DOCX View loads only: the pages a View of these bytes kept on this
+   * device, and whether the host keeps what this view draws (Q894 A). */
   kept?: ArrayBuffer;
   revision: number;
   /** A DOCX edit load's id for the editor's layout worker (Q219). */
@@ -639,6 +641,7 @@ function OfficeRuntime() {
           initialUpdate: message.collaboration
             ? new Uint8Array(message.collaboration.initialUpdate)
             : undefined,
+          keep: nextMode === 'view' && message.keep === true,
           kept: nextMode === 'view' ? message.kept : undefined,
           revision: message.revision,
           workerClientId: message.collaboration?.workerClientId,
@@ -911,7 +914,8 @@ function OfficeRuntime() {
     },
     [runtimeRevision]
   );
-  // A View laid the file out itself: the host keeps what it drew (Q792 A).
+  // A DOCX View laid the file out itself: the host keeps what it drew
+  // (Q792 A); kept pages that failed to unpack go (Q892 A).
   const reportKeep = useCallback(
     (pages: ArrayBuffer) => {
       if (runtimeRevision === undefined) return;
@@ -919,6 +923,10 @@ function OfficeRuntime() {
     },
     [runtimeRevision]
   );
+  const reportDropKept = useCallback(() => {
+    if (runtimeRevision === undefined) return;
+    post({ revision: runtimeRevision, type: 'drop-kept' });
+  }, [runtimeRevision]);
 
   // View mode downloads what it shows: the file's own bytes it opened.
   useEffect(() => {
@@ -1101,8 +1109,9 @@ function OfficeRuntime() {
             kept={file.kept}
             locale={locale}
             onAnalysis={reportAnalysis}
+            onDropKept={reportDropKept}
             onError={reportError}
-            onKeep={reportKeep}
+            onKeep={file.keep ? reportKeep : undefined}
             onMenus={reportMenus}
             onPainted={reportPainted}
             onPositioner={reportPositioner}
@@ -1114,12 +1123,10 @@ function OfficeRuntime() {
             bytes={file.bytes}
             citation={citation}
             initialZoom={zoom}
-            kept={file.kept}
             locale={locale}
             onAnalysis={reportAnalysis}
             onError={reportError}
             onFontError={reportFontFailure}
-            onKeep={reportKeep}
             onMenus={reportMenus}
             onPositioner={reportPositioner}
             onRenderer={reportRenderer}
@@ -1130,13 +1137,11 @@ function OfficeRuntime() {
             bytes={file.bytes}
             citation={citation}
             initialZoom={file.zoom}
-            kept={file.kept}
             locale={locale}
             narrow={narrow}
             onAnalysis={reportAnalysis}
             onAskPresenter={askPresenter}
             onError={reportError}
-            onKeep={reportKeep}
             onLinkedPicture={reportLinkedPicture}
             onMenus={reportMenus}
             onPositioner={reportPositioner}

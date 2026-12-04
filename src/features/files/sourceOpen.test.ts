@@ -1,18 +1,19 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { get, post, readCachedSource, cacheSource, readKeptPages } = vi.hoisted(
-  () => ({
+const { get, post, readCachedSource, cacheSource, hashesTo, readKeptPages } =
+  vi.hoisted(() => ({
     cacheSource: vi.fn(async () => {}),
     get: vi.fn(),
+    hashesTo: vi.fn(async () => true),
     post: vi.fn(),
     readCachedSource: vi.fn(async (): Promise<Uint8Array | null> => null),
     readKeptPages: vi.fn(async (): Promise<ArrayBuffer | null> => null),
-  })
-);
+  }));
 vi.mock('@/api/client', () => ({ api: { get, post } }));
 vi.mock('@/lib/sourceCache', () => ({
   cacheSource,
+  hashesTo,
   readCachedSource,
   readKeptPages,
 }));
@@ -92,6 +93,8 @@ beforeEach(() => {
   post.mockReset();
   readCachedSource.mockClear();
   cacheSource.mockClear();
+  hashesTo.mockClear();
+  readKeptPages.mockClear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -301,6 +304,40 @@ describe('opening a source from its route', () => {
     expect(open.sha).toBe(LINKS.sourceSHA256);
     expect(await open.kept()).toBe(pages);
     expect(readKeptPages).toHaveBeenCalledWith(LINKS.sourceSHA256);
+  });
+
+  // Q893 A: pages are kept only for bytes known to hash to the link's SHA-256:
+  // the device's copy, or a download that passed the cache's hash check.
+  it('says a download is checked only once it hashes to the SHA-256', async () => {
+    get.mockImplementation(answer);
+    hashesTo.mockResolvedValueOnce(false);
+    const unchecked = await takeSourceOpen('f_corrupt', 'view');
+    expect(await unchecked.checked).toBe(false);
+    expect(cacheSource).not.toHaveBeenCalled();
+    const checked = await takeSourceOpen('f_checked', 'view');
+    expect(await checked.checked).toBe(true);
+    await vi.waitFor(() =>
+      expect(cacheSource).toHaveBeenCalledWith(
+        LINKS.sourceSHA256,
+        expect.any(Uint8Array),
+        undefined,
+        true
+      )
+    );
+    readCachedSource.mockResolvedValueOnce(new Uint8Array([9]));
+    hashesTo.mockClear();
+    const cached = await takeSourceOpen('f_cached_checked', 'view');
+    expect(await cached.checked).toBe(true);
+    expect(hashesTo).not.toHaveBeenCalled();
+  });
+
+  // The access-loss property (Q876 A): a reader whose link read is refused
+  // reads no kept pages and gets the link's own failure.
+  it('reads no kept pages for a refused link, failing with its error', async () => {
+    const refused = new Error('HTTP 403');
+    get.mockRejectedValue(refused);
+    await expect(takeSourceOpen('f_revoked', 'view')).rejects.toBe(refused);
+    expect(readKeptPages).not.toHaveBeenCalled();
   });
 
   it('keeps one started open: a quick switch aborts the earlier download', async () => {

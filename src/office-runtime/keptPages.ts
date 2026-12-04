@@ -1,11 +1,9 @@
-import type { OfficeFormat } from '@/features/files/officeProtocol';
-
 /**
- * What an Office View drew for one file's bytes, as the host keeps it on the
- * device (Q792 A; `pages/<sha>` in sourceCache.ts): a JSON head, then the
- * binary parts it lists, in order. A record holds for the release that drew it
- * (Q887 A), so a build without a release keeps and draws nothing. Another
- * release's or format's record, or one that fails to read, is a miss: the
+ * What a DOCX View drew for one file's bytes, as the host keeps it on the
+ * device (Q792 A, DOCX only since Q890 B; `pages/<sha>` in sourceCache.ts): a
+ * JSON head, then the binary parts it lists, in order. A record holds for the
+ * release that drew it (Q887 A), so a build without a release keeps and draws
+ * nothing. Another release's record, or one that fails to read, is a miss: the
  * file is laid out as before (Q885 A).
  */
 const RELEASE = import.meta.env.VITE_RELEASE_SHA as string | undefined;
@@ -13,11 +11,10 @@ const RELEASE = import.meta.env.VITE_RELEASE_SHA as string | undefined;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-type Head = { format: OfficeFormat; parts: number[]; release: string };
+type Head = { parts: number[]; release: string };
 
 /** A record of `meta` and `parts` for this release, or null without one. */
 export function encodeKept(
-  format: OfficeFormat,
   meta: object,
   parts: readonly Uint8Array[] = []
 ): ArrayBuffer | null {
@@ -25,7 +22,6 @@ export function encodeKept(
   const head = encoder.encode(
     JSON.stringify({
       ...meta,
-      format,
       parts: parts.map((part) => part.byteLength),
       release: RELEASE,
     } satisfies Head)
@@ -43,10 +39,9 @@ export function encodeKept(
   return record.buffer;
 }
 
-/** `record`'s head and parts when this release drew it for `format`. */
+/** `record`'s head and parts when this release drew it. */
 export function decodeKept<T extends object>(
-  record: ArrayBuffer | undefined,
-  format: OfficeFormat
+  record: ArrayBuffer | undefined
 ): { meta: T; parts: Uint8Array<ArrayBuffer>[] } | null {
   if (!record || !RELEASE) return null;
   try {
@@ -54,7 +49,7 @@ export function decodeKept<T extends object>(
     const head = JSON.parse(
       decoder.decode(new Uint8Array(record, 4, length))
     ) as Head;
-    if (head.release !== RELEASE || head.format !== format) return null;
+    if (head.release !== RELEASE) return null;
     let at = 4 + length;
     const parts = head.parts.map((size) => {
       const part = new Uint8Array(record, at, size);
@@ -66,10 +61,3 @@ export function decodeKept<T extends object>(
     return null;
   }
 }
-
-/** Resolves once the browser has shown the frame drawn now: a kept grid shows
- * before an open holds the main thread, and a record is made after a paint. */
-export const afterPaint = () =>
-  new Promise<void>((resolve) =>
-    requestAnimationFrame(() => setTimeout(resolve, 0))
-  );

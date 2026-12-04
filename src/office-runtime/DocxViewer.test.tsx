@@ -1,4 +1,5 @@
 import type { DisplayPage } from '@betteroffice/docx/layout/render';
+import { deflateSync } from 'fflate';
 import { parseHTML } from 'linkedom';
 import type { ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -115,7 +116,7 @@ const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { DocxViewer } = await import('./DocxViewer');
 const { DocxPage } = await import('./docxPages');
-const { encodeKept } = await import('./keptPages');
+const { decodeKept, encodeKept } = await import('./keptPages');
 
 afterEach(() => {
   frameWidth = 1280;
@@ -147,8 +148,8 @@ function viewer(
       compact={false}
       locale="en"
       onAnalysis={noop}
+      onDropKept={noop}
       onError={noop}
-      onKeep={noop}
       onMenus={noop}
       onPainted={noop}
       onPositioner={noop}
@@ -493,27 +494,51 @@ it('packs every page once all are in and the frame is idle', async () => {
   }
 });
 
+/** The record a five-page layout of its own keeps, once packed. */
+async function keptRecord() {
+  const onKeep = vi.fn();
+  const root = await open({ onKeep });
+  await act(async () => {
+    sendPages(0, 5);
+    sendReady();
+  });
+  await act(async () => {
+    for (const load of loads.splice(0)) load();
+    await vi.dynamicImportSettled();
+    await vi.runAllTimersAsync();
+  });
+  await act(async () => root.unmount());
+  workers.length = 0;
+  requests.length = 0;
+  if (onKeep.mock.calls.length !== 1) throw new Error('no record was kept');
+  return onKeep.mock.calls[0][0] as ArrayBuffer;
+}
+
+/** A record of pages from these packed bytes, in page layout. */
+const recordOf = (pages: Uint8Array[]) =>
+  encodeKept(
+    {
+      faces: [],
+      pages: pages.map((_, pageIndex) => ({ ...size, pageIndex })),
+      reading: null,
+      sliced: [],
+    },
+    pages
+  )!;
+const packed = (pageIndex: number) =>
+  deflateSync(
+    new TextEncoder().encode(
+      JSON.stringify({ ...size, pageIndex, primitives: [] })
+    )
+  );
+
 // Q792 A: a warm reopen draws the pages this device kept for the bytes.
 it('keeps its packed layout, which the next open draws without laying out', async () => {
   vi.useFakeTimers();
   try {
-    const onKeep = vi.fn();
-    const root = await open({ onKeep });
-    await act(async () => {
-      sendPages(0, 5);
-      sendReady();
-    });
-    await act(async () => {
-      for (const load of loads.splice(0)) load();
-      await vi.dynamicImportSettled();
-      await vi.runAllTimersAsync();
-    });
-    expect(onKeep).toHaveBeenCalledOnce();
-    await act(async () => root.unmount());
-
-    workers.length = 0;
+    const kept = await keptRecord();
     const onAnalysis = vi.fn();
-    const again = await open({ kept: onKeep.mock.calls[0][0], onAnalysis });
+    const again = await open({ kept, onAnalysis });
     await act(async () => {
       await vi.dynamicImportSettled();
       await vi.runAllTimersAsync();
@@ -533,16 +558,108 @@ it('keeps its packed layout, which the next open draws without laying out', asyn
   }
 });
 
-// Q888 A: a record is drawn only in its own layout.
+// Q894 A: a load whose record the host would not keep builds none.
+it('makes no record when the host keeps none', async () => {
+  vi.useFakeTimers();
+  const packedBytes = vi.spyOn(DocxPage.prototype, 'packedBytes', 'get');
+  try {
+    const root = await open();
+    await act(async () => {
+      sendPages(0, 5);
+      sendReady();
+    });
+    await act(async () => {
+      for (const load of loads.splice(0)) load();
+      await vi.dynamicImportSettled();
+      await vi.runAllTimersAsync();
+    });
+    expect(
+      drawnPages.every((page) => (page as InstanceType<typeof DocxPage>).packed)
+    ).toBe(true);
+    expect(packedBytes).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  } finally {
+    packedBytes.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+// Q888 A: a record is drawn only in its own layout; a resize into another
+// lays the file out and keeps that layout instead.
 it("lays out a file whose kept record is another layout's", async () => {
-  const kept = encodeKept('docx', {
-    faces: [],
-    pages: [],
-    reading: 400,
-    sliced: [],
-  });
+  const kept = encodeKept({ faces: [], pages: [], reading: 400, sliced: [] });
   const root = await open({ kept: kept! });
   await settle();
+  expect(requests).toMatchObject([{ reading: null }]);
+  await act(async () => root.unmount());
+});
+
+it('keeps the reading column a resize after a hit lays out', async () => {
+  vi.useFakeTimers();
+  try {
+    const kept = await keptRecord();
+    const onKeep = vi.fn();
+    const root = await open({ kept, onKeep });
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      await vi.runAllTimersAsync();
+    });
+    expect(workers).toEqual([]);
+    frameWidth = 400;
+    await act(async () => {
+      window.dispatchEvent(new window.Event('resize'));
+      await vi.runAllTimersAsync();
+    });
+    expect(requests).toMatchObject([{ reading: { width: 400 } }]);
+    await act(async () => {
+      sendPages(0, 5);
+      sendReady();
+    });
+    await act(async () => {
+      for (const load of loads.splice(0)) load();
+      await vi.runAllTimersAsync();
+    });
+    expect(onKeep).toHaveBeenCalledOnce();
+    expect(
+      decodeKept<{ reading: number | null }>(onKeep.mock.calls[0][0])?.meta
+        .reading
+    ).toBe(400);
+    await act(async () => root.unmount());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Q892 A: a kept page that fails to unpack deletes the record, and the file
+// is laid out from its bytes.
+it('deletes a record whose first page fails to unpack, laying the file out', async () => {
+  const onDropKept = vi.fn();
+  const root = await open({
+    kept: recordOf([new Uint8Array([1, 2, 3])]),
+    onDropKept,
+  });
+  await settle();
+  expect(onDropKept).toHaveBeenCalledOnce();
+  expect(requests).toMatchObject([{ reading: null }]);
+  await act(async () => root.unmount());
+});
+
+it('deletes a record when a later page fails to unpack where it is drawn, laying the file out again', async () => {
+  const onDropKept = vi.fn();
+  const root = await open({
+    kept: recordOf([packed(0), new Uint8Array([1, 2, 3]), packed(2)]),
+    onDropKept,
+  });
+  await settle();
+  expect(workers).toEqual([]);
+  expect(drawn.at(-1)).toEqual({ more: undefined, pages: 3 });
+  // The viewer draws the page: it reads as blank, once for the record.
+  const broken = drawnPages[1] as InstanceType<typeof DocxPage>;
+  expect(broken.decode()).toEqual({ ...size, pageIndex: 1, primitives: [] });
+  (drawnPages[2] as InstanceType<typeof DocxPage>).decode();
+  broken.decode();
+  await settle();
+  expect(onDropKept).toHaveBeenCalledOnce();
   expect(requests).toMatchObject([{ reading: null }]);
   await act(async () => root.unmount());
 });

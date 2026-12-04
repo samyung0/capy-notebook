@@ -28,9 +28,7 @@ import type {
   OfficeLocale,
 } from '@/features/files/officeProtocol';
 import { m } from '@/i18n';
-import { officeMark } from '@/lib/officeMarks';
 import { CITATION_FILL } from './citations';
-import { afterPaint, decodeKept, encodeKept } from './keptPages';
 import { runtimeEngines } from './prewarm';
 import type {
   OfficeMenuReporter,
@@ -55,18 +53,6 @@ interface SheetSelection {
 }
 
 const ORIGIN: SheetSelection = { cell: { col: 0, row: 0 }, range: null };
-/** What an XLSX View keeps on the device (Q792 A): its first grid, drawn
- * only at the zoom and grid size it was drawn at, with the sheet it shows. */
-type KeptXlsx = {
-  activeSheet: number;
-  extent: { height: number; width: number };
-  frame: DisplayList;
-  scroll: { x: number; y: number };
-  sheetNames: string[];
-  size: { height: number; width: number };
-  zoom: number;
-};
-
 // The editor's selection colours: the outline stays Excel green.
 const SELECTION_STROKE = '#217346';
 const SELECTION_FILL = 'rgba(33, 115, 70, 0.12)';
@@ -75,12 +61,10 @@ export function XlsxViewer({
   bytes,
   citation,
   initialZoom = 1,
-  kept,
   locale,
   onAnalysis,
   onError,
   onFontError,
-  onKeep,
   onMenus,
   onPositioner,
   onRenderer,
@@ -90,15 +74,11 @@ export function XlsxViewer({
   citation: OfficeCitation | null;
   /** 1 = 100%, the level the file was last shown at. */
   initialZoom?: number;
-  /** What a View of these bytes kept on this device (Q792 A). */
-  kept?: ArrayBuffer;
   locale: OfficeLocale;
   onAnalysis: (analysis: WorkbookAnalysis) => void;
   onError: (error: Error) => void;
   /** A bundled face that failed to load; its text keeps the browser's font. */
   onFontError: (family: string, error: Error) => void;
-  /** The workbook's first grid is drawn: the record to keep. */
-  onKeep: (record: ArrayBuffer) => void;
   onMenus: OfficeMenuReporter;
   onPositioner: (positioner: OfficePositioner | null) => void;
   onRenderer: (renderer: OfficeRenderer | null) => void;
@@ -117,15 +97,6 @@ export function XlsxViewer({
   const selectionRef = useRef<SheetSelection>(ORIGIN);
   // The open workbook's analysis, reported with the first painted grid.
   const pendingAnalysisRef = useRef<WorkbookAnalysis | null>(null);
-  // The kept grid drawn until the workbook opens (Q792 A), and what keeps
-  // the first grid the workbook draws when it opened without one.
-  const keptFrameRef = useRef<DisplayList | null>(null);
-  const keepRef = useRef<((frame: DisplayList) => void) | null>(null);
-  const keptRef = useRef(kept);
-  const onKeepRef = useRef(onKeep);
-  onKeepRef.current = onKeep;
-  const citedRef = useRef(citation);
-  citedRef.current = citation;
   const tabsId = useId();
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [activeSheet, setActiveSheet] = useState(0);
@@ -174,16 +145,13 @@ export function XlsxViewer({
     const scroll = scrollRef.current;
     const canvas = canvasRef.current;
     const handle = handleRef.current;
-    const kept = keptFrameRef.current;
-    if (!scroll || !canvas || !(handle || kept)) return;
+    if (!scroll || !canvas || !handle) return;
     const width = scroll.clientWidth;
     const height = scroll.clientHeight;
     if (width === 0 || height === 0) return;
     const zoom = zoomRef.current;
     try {
-      const frame = handle
-        ? handle.displayList(zoomedViewport(scroll, zoom))
-        : kept!;
+      const frame = handle.displayList(zoomedViewport(scroll, zoom));
       frameRef.current = frame;
       const selection = selectionRef.current;
       const sheetName = sheetNamesRef.current[activeSheetRef.current] ?? '';
@@ -243,11 +211,7 @@ export function XlsxViewer({
         });
         const analysis = pendingAnalysisRef.current;
         pendingAnalysisRef.current = null;
-        if (analysis) {
-          onAnalysis(analysis);
-          keepRef.current?.(frame);
-          keepRef.current = null;
-        }
+        if (analysis) onAnalysis(analysis);
       }
     } catch (value) {
       onError(toError(value));
@@ -277,40 +241,12 @@ export function XlsxViewer({
         canvasRef.current.height
       );
     }
-    // The grid this device kept for these bytes draws at once, at the zoom
-    // and size it was drawn at, while the workbook opens (Q792 A); a cited
-    // open goes to its cell, so it neither draws nor keeps one.
-    const scroll = scrollRef.current;
-    const cited = citedRef.current !== null;
-    const record = cited
-      ? null
-      : decodeKept<KeptXlsx>(keptRef.current, 'xlsx')?.meta;
-    keptRef.current = undefined;
-    const drawn =
-      record?.zoom === zoomRef.current &&
-      record.size.width === scroll?.clientWidth &&
-      record.size.height === scroll?.clientHeight
-        ? record
-        : null;
-    if (drawn) {
-      keptFrameRef.current = drawn.frame;
-      sheetNamesRef.current = drawn.sheetNames;
-      activeSheetRef.current = drawn.activeSheet;
-      setSheetNames(drawn.sheetNames);
-      setActiveSheet(drawn.activeSheet);
-      setExtent(drawn.extent);
-      sheetScrollRef.current = drawn.scroll;
-      officeMark('kept', { sheets: drawn.sheetNames.length });
-    }
     void runtimeEngines['xlsx:view']().then(
-      async () => {
-        // The kept grid is shown before the open holds the main thread.
-        if (drawn) await afterPaint();
+      () => {
         if (disposed) return;
         try {
           handle = openWorkbook(bytes);
           handleRef.current = handle;
-          keptFrameRef.current = null;
           const analysis = analyzeOpenWorkbook(handle);
           const info = handle.sheetInfo();
           sheetNamesRef.current = info.sheetNames;
@@ -324,29 +260,6 @@ export function XlsxViewer({
           };
           select(handle, ORIGIN.cell);
           pendingAnalysisRef.current = analysis;
-          if (!drawn && !cited && scroll) {
-            const size = {
-              height: scroll.clientHeight,
-              width: scroll.clientWidth,
-            };
-            const zoom = zoomRef.current;
-            const sheet = {
-              activeSheet: info.activeSheet,
-              extent: { height: info.contentHeight, width: info.contentWidth },
-              scroll: { x: info.initialScrollX, y: info.initialScrollY },
-              sheetNames: info.sheetNames,
-            };
-            keepRef.current = (frame) =>
-              void afterPaint().then(() => {
-                const kept = encodeKept('xlsx', {
-                  ...sheet,
-                  frame,
-                  size,
-                  zoom,
-                } satisfies KeptXlsx);
-                if (kept && !disposed) onKeepRef.current(kept);
-              });
-          }
           requestAnimationFrame(paint);
         } catch (value) {
           onError(toError(value));

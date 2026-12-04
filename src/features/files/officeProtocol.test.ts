@@ -345,14 +345,16 @@ describe('office host protocol', () => {
     expect(isOfficeHostMessage(load({ collapsed: true, tab: 3 }))).toBe(false);
   });
 
-  // Q792 A: a View load hands over the pages kept for its bytes, and the
-  // frame sends back what it drew for the host to keep.
-  it('carries kept View pages both ways', () => {
+  // Q792 A: a DOCX View load hands over the pages kept for its bytes and
+  // says whether a new record will be kept (Q894 A); the frame sends back
+  // what it drew, or that the record failed to unpack (Q892 A).
+  it('carries kept DOCX View pages both ways', () => {
     const load = {
       bytes: new ArrayBuffer(0),
       canEdit: false,
       fileName: 'a.docx',
       format: 'docx',
+      keep: true,
       kept: new ArrayBuffer(8),
       mode: 'view',
       revision: 1,
@@ -360,14 +362,17 @@ describe('office host protocol', () => {
       version: OFFICE_PROTOCOL_VERSION,
     };
     expect(isOfficeHostMessage(load)).toBe(true);
-    expect(
-      isOfficeRuntimeMessage({
-        pages: new ArrayBuffer(8),
-        revision: 1,
-        type: 'keep',
-        version: OFFICE_PROTOCOL_VERSION,
-      })
-    ).toBe(true);
+    for (const message of [
+      { pages: new ArrayBuffer(8), type: 'keep' },
+      { type: 'drop-kept' },
+    ])
+      expect(
+        isOfficeRuntimeMessage({
+          ...message,
+          revision: 1,
+          version: OFFICE_PROTOCOL_VERSION,
+        })
+      ).toBe(true);
   });
 
   it('accepts menus only in the shape the header draws', () => {

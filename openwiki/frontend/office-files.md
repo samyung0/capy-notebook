@@ -268,33 +268,36 @@ lands ([plate-editor "Offline editing and drafts"](plate-editor.md#offline-editi
 Text views without an open session still render from the published file's
 link.
 
-**Kept View pages** (Q792 A, Q876 A, Q885-Q888 A; `src/office-runtime/keptPages.ts`).
-A warm View reopen draws what the frame drew for the same bytes, kept as a
-`pages/<sha>` entry beside the bytes in the same store, under the same rules
-and scope (signed-in opens, share-link opens included; the budget, the drafts'
-reserve, the claim at sign-out and account switch; a failing store or record
-reads as a miss and the file is laid out as before). A file's pages and bytes
-share their last use, so they stay and go together. The host reads the record
-only once the file's link named its SHA-256 (`SourceView.kept`), beside the
-bytes, and hands it to the frame in `load` (`kept`); a reader who lost access
-gets no link and sees nothing kept. The frame sends back a `keep` message
-after a layout of its own, which the host stores under the SHA-256 of the bytes
-it loaded (never one the frame names); one record per SHA-256, the next layout
-overwriting it. A record names the release that drew it (`VITE_RELEASE_SHA`;
-another release's is a miss, and a build without one keeps nothing) and its
-format:
-- DOCX keeps every page of a finished layout, packed as Q864 packs them, the
-  whole faces it painted with by name (they load again from the HTTP cache
-  and decode with the fonts package's decoder, Q886 A) and its sliced faces'
-  outlines, for page layout or the reading column of its width (Q888 A). A hit
-  in the same layout runs no worker: View's text layer, screen-reader mirror,
-  links, footnote copy, citations and Print all read the pages. A resize into
-  another layout, or Page layout, lays the file out again as before.
-- XLSX keeps its first grid with the sheet it shows, drawn at once only at the
-  zoom and grid size it was drawn at (not for a cited open); the workbook opens
-  after that frame and its first grid replaces it.
-- PPTX keeps every slide's laid-out frame and notes; the deck still opens (its
-  pictures and embedded faces come from it) but skips its slide layout.
+**Kept View pages** (Q792 A, Q876 A, Q885-Q888 A, Q890 B-Q895 A;
+`src/office-runtime/keptPages.ts`). A warm DOCX View reopen draws what the
+frame drew for the same bytes; XLSX and PPTX keep nothing (Q890 B, Q891 B). The
+record is a `pages/<sha>` entry beside the bytes in the same store, under the
+same rules and scope (signed-in opens, share-link opens included; the budget,
+the drafts' reserve, the claim at sign-out and account switch; a failing store
+or record reads as a miss and the file is laid out as before). A file's pages
+and bytes share their last use, so they stay and go together. The host reads
+the record only once the file's link named its SHA-256 (`SourceView.kept`),
+beside the bytes, and hands it to the frame in `load` (`kept`); a reader who
+lost access gets no link and sees nothing kept. `load` also says whether the
+host keeps a new record (`keep`, Q894 A): only for the bytes this View read
+itself, under the link's SHA-256, and only when those bytes came from the
+device copy or passed the hash check before caching (`SourceView.checked`,
+Q893 A); after Edit's export or for a caller's own loader nothing is kept. Only
+then does the frame build a record after a layout of its own and send it back
+(`keep`), which the host stores under that SHA-256 (never one the frame names);
+one record per SHA-256, the next layout overwriting it. A record names the
+release that drew it (`VITE_RELEASE_SHA`; another release's is a miss, and a
+build without one keeps nothing) and holds every page of a finished layout,
+packed as Q864 packs them, the whole faces it painted with by name (they load
+again from the HTTP cache and decode with the fonts package's decoder, Q886 A)
+and its sliced faces' outlines, for page layout or the reading column of its
+width (Q888 A). A hit in the same layout runs no worker: View's text layer,
+screen-reader mirror, links, footnote copy, citations and Print all read the
+pages. A resize into another layout, or Page layout, lays the file out again as
+before and keeps that layout. A kept page that fails to unpack, wherever it is
+drawn (screen, Print, copy), reads as blank, the frame sends `drop-kept` (the
+host deletes the record, `dropKeptPages`) and lays the file out again from its
+bytes as a resize does, so a Retry never meets the same record (Q892 A).
 
 The page marks `kept-read` (`bytes`) when a record was read, and the frame
 `kept` when it drew one.

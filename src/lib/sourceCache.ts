@@ -15,10 +15,10 @@ import type { MaterialKind } from '@/api/types';
  *   changed file (a new base) is never served stale. Bytes are hashed before
  *   they are stored and again when read, so nothing whose hash differs from
  *   its key is ever served.
- * - The pages an Office View drew for those bytes (Q792 A, Q885 A), one
+ * - The pages a DOCX View drew for those bytes (Q792 A, Q885 A, Q890 B), one
  *   record per SHA-256 (`pages/<sha>`), read only once the file's link has
- *   named that SHA-256. A file's pages and bytes share their last use, so
- *   they stay and go together.
+ *   named that SHA-256 and kept only for bytes known to hash to it. A file's
+ *   pages and bytes share their last use, so they stay and go together.
  * - Device copies of items (Epo 2026-11-04, `deviceCopy.ts`): the Yjs state a
  *   room confirmed, so an item paints at once and only the difference
  *   downloads. Each row names the account it belongs to, and a read for any
@@ -216,7 +216,7 @@ export async function readCachedSource(
   }
 }
 
-/** The pages an Office View kept for the bytes `sha` names, or null (a miss,
+/** The pages a DOCX View kept for the bytes `sha` names, or null (a miss,
  * no store, or a failing read). Read only once the file's link has named
  * `sha`, so a reader who lost access is never shown them (Q876 A). */
 export async function readKeptPages(sha: string): Promise<ArrayBuffer | null> {
@@ -237,7 +237,23 @@ export async function readKeptPages(sha: string): Promise<ArrayBuffer | null> {
   }
 }
 
-/** Keeps the pages an Office View drew for the bytes `sha` names, replacing
+/** Deletes the pages kept for the bytes `sha` names: one failed to unpack
+ * (Q892 A), so the next open lays the file out again. */
+export async function dropKeptPages(sha: string): Promise<void> {
+  try {
+    const key = `${PAGES_PREFIX}${sha.toLowerCase()}`;
+    const cache = await open();
+    if (!cache) return;
+    await cache.delete(entryKey(key));
+    const index = await readIndex(cache);
+    index.entries = index.entries.filter((item) => item.key !== key);
+    await writeIndex(cache, index);
+  } catch {
+    // The store is gone or failing: nothing is read from it either.
+  }
+}
+
+/** Keeps the pages a DOCX View drew for the bytes `sha` names, replacing
  * any kept before (one record per SHA-256, Q888 A), under the gates the bytes
  * pass (Q885 A): a store an account claimed, the limit and the drafts'
  * reserve. */
@@ -262,13 +278,28 @@ export async function keepPages(
   }
 }
 
-/** Stores downloaded bytes under `sha` when they hash to it. Only a store an
- * account claimed takes them: a download landing after sign-out stores
- * nothing. */
+/** Whether `bytes` hash to `sha`: the check bytes pass before they are
+ * cached, and before a View keeps pages for them (Q893 A). */
+export async function hashesTo(
+  sha: string,
+  bytes: Uint8Array<ArrayBuffer>
+): Promise<boolean> {
+  try {
+    const key = sha.toLowerCase();
+    return SHA256.test(key) && (await sha256Hex(bytes)) === key;
+  } catch {
+    return false;
+  }
+}
+
+/** Stores downloaded bytes under `sha` when they hash to it (`hashed`: the
+ * caller's `hashesTo` said so). Only a store an account claimed takes them:
+ * a download landing after sign-out stores nothing. */
 export async function cacheSource(
   sha: string,
   bytes: Uint8Array<ArrayBuffer>,
-  limit = SOURCE_CACHE_LIMIT_BYTES
+  limit = SOURCE_CACHE_LIMIT_BYTES,
+  hashed = false
 ): Promise<void> {
   try {
     const key = sha.toLowerCase();
@@ -277,7 +308,7 @@ export async function cacheSource(
     const cache = await open();
     if (!cache) return;
     const index = await readIndex(cache);
-    if (!index.owner || (await sha256Hex(bytes)) !== key) return;
+    if (!index.owner || !(hashed || (await hashesTo(key, bytes)))) return;
     await cache.put(entryKey(key), new Response(bytes));
     await settle(cache, index, { key, size: bytes.byteLength }, limit);
   } catch {

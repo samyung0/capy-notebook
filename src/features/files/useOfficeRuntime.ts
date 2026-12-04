@@ -14,7 +14,7 @@ import { errorCopy, unexpectedErrorId } from '@/lib/errors';
 import { imageLimit } from '@/lib/fitImage';
 import { PREF_KEYS, readPref, writePref } from '@/lib/localPrefs';
 import { officeMark } from '@/lib/officeMarks';
-import { keepPages } from '@/lib/sourceCache';
+import { dropKeptPages, keepPages } from '@/lib/sourceCache';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useFrosted, useTheme } from '@/theme/theme';
 import { useFileMode } from './FileModeControl';
@@ -115,6 +115,30 @@ export function officeRuntimeKey(
   return file.id;
 }
 
+/** A DOCX View's own read (Q792 A, Q890 B): its bytes, the link's SHA-256
+ * for them, the pages kept for them on this device, and whether the bytes
+ * were checked against that SHA-256 (Q893 A). */
+export interface ViewRead {
+  bytes: ArrayBuffer;
+  keep: boolean;
+  kept: ArrayBuffer | null;
+  sha: string;
+}
+
+/** What a View load of `bytes` hands its frame from the view's own read:
+ * the kept pages, once, the SHA-256 the frame's pages are kept or dropped
+ * under, and whether they are kept. Only the bytes that read gave get any (an
+ * Edit export or an `own` load gets none), and only checked bytes are kept. */
+export function viewLoadRecord(
+  read: ViewRead | null,
+  bytes: ArrayBuffer | null
+) {
+  const own = read && read.bytes === bytes ? read : null;
+  const kept = own?.kept ?? undefined;
+  if (own) own.kept = null;
+  return { keep: !!(own?.sha && own.keep), kept, sha: own?.sha ?? '' };
+}
+
 /**
  * What a runtime replica that reported `replicaState` still lacks of `doc`.
  * The engines refuse a single incoming update above 64 MiB, so a large room is
@@ -208,16 +232,12 @@ export function useOfficeRuntime({
   const [frameLoaded, setFrameLoaded] = useState(false);
   const [frameBoot, setFrameBoot] = useState(0);
   const [viewBytes, setViewBytes] = useState<ArrayBuffer | null>(null);
-  // The link's SHA-256 for the bytes View read through it, and the pages
-  // kept for them on this device, until a load hands them over (Q792 A).
-  const viewOpenRef = useRef<{
-    bytes: ArrayBuffer;
-    kept: ArrayBuffer | null;
-    sha: string;
-  } | null>(null);
-  // The SHA-256 of the bytes the frame shows in View, under which the host
-  // keeps what the frame drew; '' for anything else.
+  // A DOCX View's own read, until a load hands its kept pages over.
+  const viewOpenRef = useRef<ViewRead | null>(null);
+  // The SHA-256 of the bytes the frame shows in DOCX View ('' for anything
+  // else), and whether the host keeps what the frame draws under it.
   const keptShaRef = useRef('');
+  const keepRef = useRef(false);
   const [analysis, setAnalysis] = useState<OfficeAnalysis | null>(null);
   const [error, setError] = useState<string | null>(config.error);
   // A failed view read's trace id, which the error panel shows.
@@ -528,13 +548,23 @@ export function useOfficeRuntime({
       return () => controller.abort();
     }
     void takeSourceOpen(file.id, 'view', controller.signal)
-      .then(async ({ base, kept, sha }) => {
-        // The link named the SHA-256: the pages kept for it are read beside
+      .then(async ({ base, checked, kept, sha }) => {
+        // The link named the SHA-256: a DOCX's kept pages are read beside
         // the bytes, never before the link answers (Q876 A).
-        const [{ buffer: bytes }, pages] = await Promise.all([base, kept()]);
+        const docx = format === 'docx' && sha !== '';
+        const [{ buffer: bytes }, pages, keep] = await Promise.all([
+          base,
+          docx ? kept() : null,
+          docx && checked,
+        ]);
         if (controller.signal.aborted) return;
         if (pages) officeMark('kept-read', { bytes: pages.byteLength });
-        viewOpenRef.current = { bytes, kept: pages, sha };
+        viewOpenRef.current = {
+          bytes,
+          keep,
+          kept: pages,
+          sha: docx ? sha : '',
+        };
         setViewBytes(bytes);
       })
       .catch((value: unknown) => {
@@ -543,7 +573,15 @@ export function useOfficeRuntime({
         setErrorId(unexpectedErrorId(value));
       });
     return () => controller.abort();
-  }, [file.id, revision, mode, config.error, viewBytes, frameGeneration]);
+  }, [
+    file.id,
+    format,
+    revision,
+    mode,
+    config.error,
+    viewBytes,
+    frameGeneration,
+  ]);
 
   useEffect(() => {
     if (!frameLoaded || initializedFrame.current === frameGeneration) return;
@@ -558,15 +596,16 @@ export function useOfficeRuntime({
     if (mode === 'view' && !viewBytes) return;
     const bytes =
       mode === 'edit' ? source.bytes!.slice().buffer : viewBytes!.slice(0);
-    // View's own read hands over its kept pages once, and keeps what the
-    // frame draws under the bytes' SHA-256.
-    const viewOpen =
-      mode === 'view' && viewOpenRef.current?.bytes === viewBytes
-        ? viewOpenRef.current
-        : null;
-    const kept = viewOpen?.kept ?? undefined;
-    if (viewOpen) viewOpen.kept = null;
-    keptShaRef.current = viewOpen?.sha ?? '';
+    // The load says whether the host keeps what the frame draws, so a frame
+    // whose record would go builds none (Q894 A).
+    const view = viewLoadRecord(
+      mode === 'view' ? viewOpenRef.current : null,
+      viewBytes
+    );
+    const kept = view.kept;
+    keptShaRef.current = view.sha;
+    keepRef.current = view.keep;
+    const keep = view.sha ? view.keep : undefined;
     // Copy-only recovery joins no room and never writes, so a DOCX layout
     // worker there takes a local id instead of the room's (Q427).
     const workerClientId =
@@ -624,6 +663,7 @@ export function useOfficeRuntime({
         format,
         growthBudgetBytes,
         imageMaxBytes,
+        keep,
         kept,
         mode,
         revision: revisionRef.current,
@@ -908,11 +948,16 @@ export function useOfficeRuntime({
         renderRequests.current.delete(message.id);
         return;
       }
-      // View laid the file out itself: what it drew is kept on this device
-      // for the bytes it shows (Q792 A).
+      // DOCX View laid the file out itself: what it drew is kept on this
+      // device for the bytes it shows (Q792 A), or kept pages failed to
+      // unpack and go (Q892 A).
       if (message.type === 'keep') {
-        if (keptShaRef.current)
+        if (keptShaRef.current && keepRef.current)
           void keepPages(keptShaRef.current, new Uint8Array(message.pages));
+        return;
+      }
+      if (message.type === 'drop-kept') {
+        if (keptShaRef.current) void dropKeptPages(keptShaRef.current);
         return;
       }
       // DOCX View's first pages are up: the skeleton goes and the page count

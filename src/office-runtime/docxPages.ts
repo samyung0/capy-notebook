@@ -27,22 +27,34 @@ export type PageSize = Pick<DisplayPage, 'height' | 'pageIndex' | 'width'>;
 /** A page View keeps (Q864 A): the page as the worker sent it until it is
  * packed, then its JSON deflated (about a fifth of the page's objects),
  * decoded afresh whenever the page is drawn, printed, copied or read. A page
- * kept on the device (Q792 A) comes packed. */
+ * kept on the device (Q792 A) comes packed, with what to call if it fails to
+ * unpack (Q892 A): it then reads as a blank page of its size, and the viewer
+ * deletes the record and lays the file out again. */
 export class DocxPage implements CompactDisplayPage {
   readonly height: number;
   readonly pageIndex: number;
   readonly width: number;
   private page: DisplayPage | null;
   private bytes = new Uint8Array(0);
+  private readonly broken?: () => void;
 
   constructor(page: DisplayPage);
-  constructor(size: PageSize, packed: Uint8Array<ArrayBuffer>);
-  constructor(page: DisplayPage | PageSize, packed?: Uint8Array<ArrayBuffer>) {
+  constructor(
+    size: PageSize,
+    packed: Uint8Array<ArrayBuffer>,
+    broken?: () => void
+  );
+  constructor(
+    page: DisplayPage | PageSize,
+    packed?: Uint8Array<ArrayBuffer>,
+    broken?: () => void
+  ) {
     this.height = page.height;
     this.pageIndex = page.pageIndex;
     this.width = page.width;
     this.page = packed ? null : (page as DisplayPage);
     if (packed) this.bytes = packed;
+    this.broken = broken;
   }
 
   get packed() {
@@ -55,13 +67,18 @@ export class DocxPage implements CompactDisplayPage {
   }
 
   decode(): DisplayPage {
+    if (this.page) return this.page;
     // A page is packed only once fflate is in.
-    return (
-      this.page ??
-      (JSON.parse(
+    try {
+      return JSON.parse(
         decoder.decode(fflate!.inflateSync(this.bytes))
-      ) as DisplayPage)
-    );
+      ) as DisplayPage;
+    } catch (error) {
+      if (!this.broken) throw error;
+      this.broken();
+      const { height, pageIndex, width } = this;
+      return { height, pageIndex, primitives: [], width };
+    }
   }
 
   /** Deflates the page's JSON at the fastest level (2-3 ms for a page of

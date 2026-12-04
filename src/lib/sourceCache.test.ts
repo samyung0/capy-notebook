@@ -5,6 +5,7 @@ import {
   claimSourceCache,
   deviceCopyMaterials,
   dropDeviceCopies,
+  dropKeptPages,
   evictOldestSource,
   holdsNoteCopy,
   keepPages,
@@ -247,6 +248,17 @@ describe('View pages kept on the device (Q792 A)', () => {
     // A draft the quota refused takes the oldest file whole.
     expect(await evictOldestSource()).toBe(true);
     expect(await indexed()).toEqual([c.sha]);
+  });
+
+  // Q892 A: a record that fails to unpack goes; the file's bytes stay.
+  it("drops a SHA-256's pages and keeps its bytes", async () => {
+    const deck = source('deck bytes');
+    await cacheSource(deck.sha, deck.bytes);
+    await keepPages(deck.sha, pages('layout'));
+    await dropKeptPages(deck.sha);
+    expect(await readKeptPages(deck.sha)).toBeNull();
+    expect(await readCachedSource(deck.sha)).toEqual(deck.bytes);
+    expect(await indexed()).toEqual([deck.sha]);
   });
 
   it('is kept only where the bytes would be, and cleared with them', async () => {

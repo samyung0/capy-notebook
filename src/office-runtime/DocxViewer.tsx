@@ -88,7 +88,6 @@ type KeptDocx = {
 function keptRecord(layout: Layout, reading: number | null) {
   const { pages } = layout.displayList;
   return encodeKept(
-    'docx',
     {
       faces: layout.faces.map(({ face, family }) => ({ face, family })),
       pages: pages.map(({ height, pageIndex, width }) => ({
@@ -106,20 +105,18 @@ function keptRecord(layout: Layout, reading: number | null) {
   );
 }
 
-/** Kept pages ready to show, with what deletes their sliced faces. */
-async function showKept({
-  meta,
-  parts,
-}: {
-  meta: KeptDocx;
-  parts: Uint8Array<ArrayBuffer>[];
-}) {
+/** Kept pages ready to show, with what deletes their sliced faces; a page
+ * failing to unpack later, wherever it is drawn, calls `broken`. */
+async function showKept(
+  { meta, parts }: { meta: KeptDocx; parts: Uint8Array<ArrayBuffer>[] },
+  broken: () => void
+) {
   await loadPacking();
+  // A record whose first page does not unpack fails here, before it shows.
+  new DocxPage(meta.pages[0], parts[0]).decode();
   const pages = meta.pages.map(
-    (size, index) => new DocxPage(size, parts[index])
+    (size, index) => new DocxPage(size, parts[index], broken)
   );
-  // A record that does not unpack is a miss, not a broken view.
-  pages[0]?.decode();
   await registerKeptFaces(meta.faces);
   const release = await registerSlicedFaces(
     meta.sliced.map((face, index) => ({
@@ -258,6 +255,7 @@ export function DocxViewer({
   kept,
   locale,
   onAnalysis,
+  onDropKept,
   onError,
   onKeep,
   onMenus,
@@ -277,9 +275,12 @@ export function DocxViewer({
   locale: OfficeLocale;
   /** Every page is in and the first are painted. */
   onAnalysis: (analysis: OfficeAnalysis) => void;
+  /** The kept pages failed to unpack: the host deletes them (Q892 A). */
+  onDropKept: () => void;
   onError: (error: Error) => void;
-  /** A layout of the viewer's own is done and packed: the record to keep. */
-  onKeep: (record: ArrayBuffer) => void;
+  /** A layout of the viewer's own is done and packed: the record to keep.
+   * Without it, when the host keeps nothing, no record is made (Q894 A). */
+  onKeep?: (record: ArrayBuffer) => void;
   onMenus: OfficeMenuReporter;
   /** The first pages are painted, before the rest are in, then again as
    * more come: the page count so far. */
@@ -449,6 +450,11 @@ export function DocxViewer({
   const keptRef = useRef(kept);
   const onKeepRef = useRef(onKeep);
   onKeepRef.current = onKeep;
+  const onDropKeptRef = useRef(onDropKept);
+  onDropKeptRef.current = onDropKept;
+  // Kept pages that failed to unpack lay the file out again, as a resize
+  // does (Q892 A).
+  const [relayouts, setRelayouts] = useState(0);
   useEffect(() => {
     // The reading layout waits for the frame's width.
     if (reading && !readingWidth) return;
@@ -520,10 +526,13 @@ export function DocxViewer({
           // Awaited by `whole`, which reports a failure.
           arrived.catch(() => {});
         },
-        // Packed, the layout is what the host keeps for these bytes.
+        // Packed, the layout is what the host keeps for these bytes; when
+        // it keeps nothing, no record is made (Q894 A).
         (done) => {
+          const keep = onKeepRef.current;
+          if (!keep || cancelled) return;
           const record = keptRecord(done, column);
-          if (record && !cancelled) onKeepRef.current(record);
+          if (record) keep(record);
         }
       );
       job = layout;
@@ -551,10 +560,24 @@ export function DocxViewer({
         });
     };
     // Pages this device kept for these bytes in this layout show without one
-    // (Q792 A); a record that fails to show is a miss, laid out (Q885 A).
-    const record = decodeKept<KeptDocx>(keptRef.current, 'docx');
+    // (Q792 A). A record that fails to show, or a page of it that fails to
+    // unpack later, is deleted and the file laid out (Q885 A, Q892 A).
+    // Once per record: its other pages failing too start no other layout.
+    let dropped = false;
+    const dropRecord = () => {
+      if (dropped) return false;
+      dropped = true;
+      onDropKeptRef.current();
+      return true;
+    };
+    const record = decodeKept<KeptDocx>(keptRef.current);
     if (record?.meta.reading === column)
-      void showKept(record).then(
+      void showKept(record, () =>
+        // Called while a page is drawn: the new layout starts after it.
+        queueMicrotask(() => {
+          if (dropRecord()) setRelayouts((count) => count + 1);
+        })
+      ).then(
         ({ pages, release: drop }) => {
           if (cancelled) return drop();
           registered.set('', drop);
@@ -570,7 +593,10 @@ export function DocxViewer({
           dropDocxViewerWorker();
         },
         () => {
-          if (!cancelled) layOutNow();
+          if (cancelled) return;
+          keptRef.current = undefined;
+          dropRecord();
+          layOutNow();
         }
       );
     else layOutNow();
@@ -582,7 +608,7 @@ export function DocxViewer({
       // while its pages stay, until the next is shown.
       if (!showed) release();
     };
-  }, [bytes, onError, reading, readingWidth]);
+  }, [bytes, onError, reading, readingWidth, relayouts]);
 
   // Where the reader is, for the editor after View (Q608 A): the scroll
   // offset, the body paragraph at the top and the text layer's selection.

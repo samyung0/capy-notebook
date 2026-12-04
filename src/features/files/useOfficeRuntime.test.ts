@@ -15,6 +15,7 @@ import {
   openRequestedPresenter,
   renderLimit,
   reportOfficeFontFailure,
+  viewLoadRecord,
 } from './useOfficeRuntime';
 
 import {
@@ -370,5 +371,38 @@ describe('what an editor engine takes from the room', () => {
     expect(delivered).toEqual([]);
     Y.applyUpdate(host, frame, room);
     expect(delivered).toHaveLength(1);
+  });
+});
+
+describe('the pages a DOCX View keeps (Q792 A)', () => {
+  const read = (keep: boolean) => ({
+    bytes: new ArrayBuffer(1),
+    keep,
+    kept: new ArrayBuffer(2),
+    sha: 'a'.repeat(64),
+  });
+
+  // Q893 A: kept only under the link's SHA-256, for the view's own bytes
+  // checked against it.
+  it("keeps the frame's pages under the link's SHA-256 only for the view's own checked bytes", () => {
+    const own = read(true);
+    const kept = own.kept;
+    expect(viewLoadRecord(own, own.bytes)).toEqual({
+      keep: true,
+      kept,
+      sha: own.sha,
+    });
+    // The kept pages go to one load.
+    expect(viewLoadRecord(own, own.bytes).kept).toBeUndefined();
+    const unchecked = read(false);
+    expect(viewLoadRecord(unchecked, unchecked.bytes).keep).toBe(false);
+  });
+
+  it('keeps nothing after an Edit export or for an own load', () => {
+    const none = { keep: false, kept: undefined, sha: '' };
+    // Leaving Edit shows the exported bytes, not the view's read.
+    expect(viewLoadRecord(read(true), new ArrayBuffer(1))).toEqual(none);
+    // A caller's own loader reads no link.
+    expect(viewLoadRecord(null, new ArrayBuffer(1))).toEqual(none);
   });
 });
