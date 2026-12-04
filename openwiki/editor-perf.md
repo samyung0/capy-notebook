@@ -524,6 +524,42 @@ file), then gate it from three CI runs.
 A laptop run is faster than the runner on typing and slower under load, so a
 local miss is not a regression by itself.
 
+### View open on the PC: the Q877 A baseline
+
+The View-open rounds (harness `2026-12-02-view-open`) time a deep link's open
+to first content as the 2026-11-21 Google gap did (`frames.mjs`: the first
+screencast frame holding half the settled frame's ink in the document region;
+the mark is DOCX `painted`, else `ready`), on `bench:office`'s production
+build served with production compression and caching. Since Q877 A the
+servers listen on both loopback addresses and the app page carries the
+repaint animation (above); the 2026-12-02 table (harness `REPORT.md`) is the
+last in the old method. A session opens cold (fresh profile), then reopens
+warm after 10 s on `about:blank`; the mock API delay is 340 ms (this PC's round
+trip to UAT) or its 1.0-1.22 s default, the link read included. Sessions start
+only with CPU at or below 25%, no game and no Rust build running.
+
+The baseline, 2026-12-04, main `893764930` with View engines built at
+BetterOffice `eb36664fc` (the pin `fa3495f81` adds only yrs fixes), medians of 3 (seconds, first content cold / warm; ranges and marks
+in harness `land/baseline-table.md`, scripts in `land/scripts/`):
+
+| File | 340 ms | 1.0-1.22 s |
+| --- | --- | --- |
+| DOCX exchange plan (14 p) | 2.88 / 2.63 | 4.51 / 4.23 |
+| DOCX 62 p | 3.24 / 3.05 | 4.74 / 4.60 |
+| DOCX 248 p | 3.88 / 3.64 | 5.22 / 5.17 |
+| DOCX 496 p | 4.65 / 4.48 | 6.29 / 5.84 |
+| XLSX course guide | 2.25 / 1.97 | 3.59 / 3.38 |
+| XLSX gradebook | 2.61 / 2.44 | 4.39 / 3.79 |
+| PPTX lecture | 2.30 / 2.17 | 3.78 / 3.54 |
+| PPTX 30 pictures | 2.52 / 2.45 | 4.01 / 3.89 |
+
+The Q875 A landing (link read beside the row, no Suspense hold for loaded
+views), alternated with that base for 4 rounds at 340 ms, opened first
+content 0.29-0.35 s sooner on the small DOCX, XLSX and PPTX, cold and warm
+(harness `land/ab-table.md`), almost all of it inside the frame: the bytes
+now arrive about 0.3 s before the runtime frame boots, so the frame, not the
+link, is the open's critical path.
+
 ## Drawing board (`pnpm bench:canvas`)
 
 [`bench/editor/scripts/board.canvas.ts`](../bench/editor/scripts/board.canvas.ts)
