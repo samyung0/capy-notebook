@@ -390,6 +390,43 @@ describe('rows after a tool', () => {
     });
   });
 
+  // Epo 2026-12-05: the geometry tools and the bar over a mark write rows.
+  it('writes a construction as its command, naming an unnamed point it stands on', () => {
+    const withLoose = [...rows, typed('q', '(5,5)')];
+    const loose = buildElements(withLoose).elements;
+    const fresh: GraphElement[] = [
+      { coords: [3, -1], id: 'c', name: 'C', type: 'point' },
+      { id: 'g', points: ['A', 'c'], type: 'segment' },
+      { id: 'n', measure: true, points: ['A', 'q', 'B'], type: 'angle' },
+    ];
+    const next = rowsAfterEdit(withLoose, loose, [...loose, ...fresh]);
+    expect(next.slice(3)).toMatchObject([
+      { latex: 'P_{1}=\\left(5,5\\right)', style: { label: '' } },
+      { latex: 'C=\\left(3,-1\\right)' },
+      { latex: '\\operatorname{segment}\\left(A,C\\right)' },
+      {
+        latex: '\\operatorname{angle}\\left(A,P_{1},B\\right)',
+        style: { measure: true },
+      },
+    ]);
+    expect(buildElements(next).elements).toEqual([...loose, ...fresh]);
+  });
+
+  it('retypes what stands on a point renamed from the bar', () => {
+    const renamed = elements.map((element) =>
+      element.id === 'A' && element.type === 'point'
+        ? { ...element, name: 'D' }
+        : element
+    );
+    const next = rowsAfterEdit(rows, elements, renamed);
+    expect(next.map((row) => row.kind === 'expression' && row.latex)).toEqual([
+      'D=\\left(1,2\\right)',
+      'B=(4,3)',
+      '\\operatorname{segment}\\left(D,B\\right)',
+    ]);
+    expect(buildElements(next).elements).toEqual(renamed);
+  });
+
   it("lists a free mark as the plane does, a line's two points typed in place", () => {
     const line: GraphElement = {
       coords: [

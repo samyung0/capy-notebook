@@ -9,6 +9,7 @@ import {
   markEquation,
 } from './curves';
 import { formulaAt, formulaBox, type ReplayContext, replay } from './formula';
+import { angleLabel, segmentLabel } from './measure';
 import {
   type Frame,
   type Graph,
@@ -55,8 +56,12 @@ export const DOT_RADIUS = 4.5;
 /** An arrowhead, in screen pixels: a mark keeps its size as the graph zooms. */
 const ARROW_LENGTH = 12;
 const ARROW_SPREAD = Math.PI / 7;
-/** An angle's arc and right-angle square, in screen pixels. */
+/** An angle's arc and right-angle square, in screen pixels, and the gap
+ * between the arcs marking equal angles. */
 const ANGLE_RADIUS = 24;
+const ARC_GAP = 4;
+/** A segment's label, off its middle. */
+const SEGMENT_LABEL_GAP = 14;
 const DASH = [7, 5];
 /** An implicit curve's grid, in screen pixels. */
 const EQUATION_CELL = 4;
@@ -450,6 +455,16 @@ function drawElements(
   }
 }
 
+/** The middle of the points constructions are built on. */
+const middleOf = (points: Map<string, Vec>): Vec => {
+  let [x, y] = [0, 0];
+  for (const [px, py] of points.values()) {
+    x += px;
+    y += py;
+  }
+  return points.size ? [x / points.size, y / points.size] : [0, 0];
+};
+
 const pointsById = (elements: GraphElement[]) =>
   new Map(
     elements.flatMap((element) =>
@@ -582,6 +597,21 @@ function drawElement(
       if (!(a && b)) break;
       strokeLine(ctx, [a, b], Boolean(element.arrow));
       if (element.ticks) hatch(ctx, a, b, element.ticks);
+      const text = segmentLabel(element, points);
+      if (!text) break;
+      // Across its middle, on the side away from the points' middle, so a
+      // side's length lands outside its triangle.
+      const [ux, uy] = unit([b[0] - a[0], b[1] - a[1]]);
+      const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const centre = S(middleOf(points));
+      const side = uy * (mx - centre[0]) - ux * (my - centre[1]) >= 0 ? 1 : -1;
+      labels.push({
+        align: 'center',
+        baseline: 'middle',
+        text,
+        x: mx + uy * SEGMENT_LABEL_GAP * side,
+        y: my - ux * SEGMENT_LABEL_GAP * side,
+      });
       break;
     }
     case 'polyline':
@@ -669,12 +699,16 @@ function drawElement(
       const v = S(vertex);
       const u1 = unit([X(first[0]) - v[0], Y(first[1]) - v[1]]);
       const u2 = unit([X(second[0]) - v[0], Y(second[1]) - v[1]]);
-      // Square at 90° on the plane, whatever the axes' scales.
+      // Square at 90° on the plane, whatever the axes' scales: one mark, the
+      // angle under 180°.
       const turn = Math.abs(
         Math.atan2(second[1] - vertex[1], second[0] - vertex[0]) -
           Math.atan2(first[1] - vertex[1], first[0] - vertex[0])
       );
+      const arcs = element.arcs ?? 1;
       const square =
+        !element.reflex &&
+        arcs === 1 &&
         Math.abs(Math.min(turn, Math.PI * 2 - turn) - Math.PI / 2) < 1e-9;
       ctx.setLineDash([]);
       ctx.lineWidth = 1.5;
@@ -688,34 +722,42 @@ function drawElement(
         );
         ctx.lineTo(v[0] + u2[0] * side, v[1] + u2[1] * side);
       } else {
-        // The arc under 180°, whichever way round that is on screen.
+        // The arc under 180°, whichever way round that is on screen, or the
+        // rest of the turn when reflex; equal angles take 2 or 3 arcs.
         const a1 = Math.atan2(u1[1], u1[0]);
         let sweep = Math.atan2(u2[1], u2[0]) - a1;
         if (sweep > Math.PI) sweep -= Math.PI * 2;
         if (sweep < -Math.PI) sweep += Math.PI * 2;
-        ctx.moveTo(
-          v[0] + Math.cos(a1) * ANGLE_RADIUS,
-          v[1] + Math.sin(a1) * ANGLE_RADIUS
-        );
-        ctx.arc(v[0], v[1], ANGLE_RADIUS, a1, a1 + sweep, sweep < 0);
+        if (element.reflex) sweep -= Math.sign(sweep || 1) * Math.PI * 2;
+        for (let k = 0; k < arcs; k++) {
+          const r = ANGLE_RADIUS + k * ARC_GAP;
+          ctx.moveTo(v[0] + Math.cos(a1) * r, v[1] + Math.sin(a1) * r);
+          ctx.arc(v[0], v[1], r, a1, a1 + sweep, sweep < 0);
+        }
       }
       ctx.stroke();
-      if (!element.label) break;
-      // The value on the bisector just beyond the arc, inside the angle; narrow
-      // angles push it out until the wedge fits about two characters, up to 70px.
+      const text = angleLabel(element, points);
+      if (!text) break;
+      // The value on the bisector just beyond the arcs, inside the angle;
+      // narrow angles push it out until the wedge fits about two characters,
+      // up to 70px. A reflex angle's goes the other way.
       let [mx, my] = [u1[0] + u2[0], u1[1] + u2[1]];
       if (Math.hypot(mx, my) < 1e-6) [mx, my] = [u1[1], -u1[0]];
       [mx, my] = unit([mx, my]);
       const half =
         Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1]))) / 2;
-      const distance = Math.min(
-        70,
-        Math.max(ANGLE_RADIUS * 1.6, 15 / Math.tan(Math.max(half, 0.05)))
-      );
+      const outer = ANGLE_RADIUS + (arcs - 1) * ARC_GAP;
+      const distance = element.reflex
+        ? outer * 1.6
+        : Math.min(
+            70,
+            Math.max(outer * 1.6, 15 / Math.tan(Math.max(half, 0.05)))
+          );
+      if (element.reflex) [mx, my] = [-mx, -my];
       labels.push({
         align: 'center',
         baseline: 'middle',
-        text: element.label,
+        text,
         x: v[0] + mx * distance,
         y: v[1] + my * distance,
       });
@@ -772,9 +814,11 @@ function drawPoints(at: Screen, elements: GraphElement[], labels: Label[]) {
   ctx.fillStyle = paper.ink;
   for (const point of shown) {
     const [x, y] = [X(point.coords[0]), Y(point.coords[1])];
-    ctx.beginPath();
-    ctx.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
-    ctx.fill();
+    if (!point.dotless) {
+      ctx.beginPath();
+      ctx.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (!point.name) continue;
     const dx = (point.coords[0] - centre[0]) * view.ppuX;
     const dy = (point.coords[1] - centre[1]) * view.ppuY;

@@ -4,6 +4,13 @@ import { mergedCap } from '@/api/mergedCap';
 import { YOUTUBE_ID } from '@/features/materials/youtubeUrl';
 import { graphElementSchema } from '@/features/questions/validation';
 import {
+  HIDDEN_EDGES,
+  isSolidForm,
+  isSolidMark,
+  PITCH_MAX,
+  SOLID_MARKS_MAX,
+} from '@/features/solid/figure';
+import {
   AXIS_MAX,
   BARS_MAX,
   ELEMENTS_MAX,
@@ -445,6 +452,8 @@ const ELEMENTS: Record<string, Table> = {
     style: req(enumOf(ENUMS.mindmapStyle)),
   }),
   plane: element({
+    // Blank paper: the Geometry card (Epo 2026-12-05, A2).
+    blank: opt(boolean),
     elements: req(keyed(ELEMENTS_MAX, planeElementFits)),
     fit: opt(boolean),
     polar: opt(boolean),
@@ -480,6 +489,17 @@ const ELEMENTS: Record<string, Table> = {
     textResizing: opt(enumOf(ENUMS.textResizing)),
     textVerticalAlign: opt(enumOf(ENUMS.textVerticalAlign)),
     xywh: req(place),
+  }),
+  // A 3D solid (Epo 2026-12-05, B1): its kind with exactly its sizes, its turn,
+  // its hidden edges and its keyed marks.
+  solid: element({
+    form: req(plain(isSolidForm)),
+    hiddenEdges: req(enumOf(HIDDEN_EDGES)),
+    marks: req(keyed(SOLID_MARKS_MAX, isSolidMark)),
+    pitch: req(plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX)),
+    rotate: opt(number),
+    xywh: req(place),
+    yaw: req(number),
   }),
   text: element({
     color: opt(colour),

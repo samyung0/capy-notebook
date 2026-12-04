@@ -76,6 +76,31 @@ it("draws a plane's elements as the graph engine does, in the card's place", () 
   expect(svg).toMatch(INK_STROKE);
 });
 
+it('draws a blank-paper plane without its grid and axes (Epo 2026-12-05, A2)', () => {
+  /** The card's own drawing, from its frame to its end. */
+  const card = (blank: boolean) => {
+    const svg = drawBoardPreview(
+      toBase64(
+        withElements({
+          blank,
+          elements: keyedMap([]),
+          ppu: 30,
+          type: 'plane',
+          x0: -5,
+          xywh: '[0,600,300,200]',
+          y0: 5,
+        })
+      ),
+      SIZE,
+      'question'
+    );
+    const start = svg.search(PLANE_CARD);
+    return svg.slice(start, svg.indexOf('</svg>', start));
+  };
+  expect(card(false)).toContain('stroke="#6f6f6c"');
+  expect(card(true)).not.toContain('stroke="#6f6f6c"');
+});
+
 it("draws a chart's bars and a pie's filled slice from their keyed lists", () => {
   const chart = (fields: Record<string, unknown>) =>
     drawBoardPreview(

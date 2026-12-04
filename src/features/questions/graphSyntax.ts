@@ -7,6 +7,7 @@
  * reader is ours, not MathLive's, so previews draw without loading MathLive. */
 import * as limits from '@/api/limits.generated';
 import { CALLS } from '@/features/graph/calls';
+import { namedPoints } from '@/features/graph/marks';
 import {
   type FreeMark,
   isFreeMark,
@@ -752,8 +753,10 @@ export const COMMAND_SHORTCUTS = Object.fromEntries(
   Object.keys(COMMANDS).map((name) => [name, `\\operatorname{${name}}`])
 );
 
-/** Per-row look the typed text does not carry. `label` is a point's or an
- * angle's label; for points `undefined` means the row name and '' none. */
+/** Per-row look the typed text does not carry. `label` is a point's,
+ * segment's or angle's label; for points `undefined` means the row name and ''
+ * none. The marks the graph editor's selection bar sets (Epo 2026-12-05, D1)
+ * are kept: `dotless`, `measure`, `arcs` and `reflex`. */
 export type RowStyle = {
   dash?: boolean;
   ticks?: number;
@@ -762,6 +765,10 @@ export type RowStyle = {
   shade?: boolean;
   hidden?: boolean;
   label?: string;
+  dotless?: boolean;
+  measure?: boolean;
+  arcs?: number;
+  reflex?: boolean;
 };
 
 export type GraphRow =
@@ -791,15 +798,15 @@ export type GraphRow =
     };
 
 const STYLE_KEYS: Record<RowElement['type'], (keyof RowStyle)[]> = {
-  angle: ['hidden', 'label'],
+  angle: ['hidden', 'label', 'measure', 'arcs', 'reflex'],
   arc: ['dash', 'hidden'],
   circle: ['dash', 'hidden'],
   expression: ['dash', 'hidden'],
   line: ['dash', 'hidden'],
-  point: ['hidden'],
+  point: ['hidden', 'dotless'],
   polygon: ['dash', 'shade', 'hidden'],
   sector: ['dash', 'shade', 'hidden'],
-  segment: ['dash', 'ticks', 'arrow', 'hidden'],
+  segment: ['dash', 'ticks', 'arrow', 'hidden', 'label', 'measure'],
   text: ['hidden'],
 };
 
@@ -810,7 +817,8 @@ function styled<T extends RowElement>(element: T, style: RowStyle): T {
   const out: Record<string, unknown> = { ...element };
   for (const key of STYLE_KEYS[element.type])
     if (key !== 'label' && style[key]) out[key] = style[key];
-  if (element.type === 'angle' && style.label) out.label = style.label;
+  if ((element.type === 'angle' || element.type === 'segment') && style.label)
+    out.label = style.label;
   return out as T;
 }
 
@@ -867,7 +875,11 @@ export function rowsFromElements(elements: GraphElement[]): GraphRow[] {
     for (const key of STYLE_KEYS[element.type])
       if (key !== 'label' && key in element)
         Object.assign(style, { [key]: element[key as keyof typeof element] });
-    if (element.type === 'angle' && element.label) style.label = element.label;
+    if (
+      (element.type === 'angle' || element.type === 'segment') &&
+      element.label
+    )
+      style.label = element.label;
     if (element.type === 'point') {
       const name = rowNames.get(element.id);
       if (element.name !== name) style.label = element.name ?? '';
@@ -1008,6 +1020,7 @@ function toElement(
       id,
       type: 'point',
       ...(label && { name: label }),
+      ...(style.dotless && { dotless: true }),
     };
   }
   if (parsed.kind === 'expression')
@@ -1048,45 +1061,65 @@ function toElement(
   }
 }
 
-/** A row for an element a tool made or changed (Epo 2026-11-16, each editor
- * gains the other's tools): a point keeps its row's name and style, or a new
- * one the name the Point tool gave it; a label its row's hidden flag; a free
- * mark's row holds it as it is. */
-function toolRow(element: GraphElement, row?: GraphRow): GraphRow {
-  if (isFreeMark(element)) return { element, key: element.id, kind: 'mark' };
-  if (element.type === 'text')
-    return {
-      coords: element.coords,
-      key: element.id,
-      kind: 'label',
-      text: element.text,
-      ...(element.size && { size: element.size }),
-      ...(element.hidden && { hidden: true }),
-    };
-  if (element.type === 'point') {
-    const expression = row?.kind === 'expression' ? row : undefined;
-    const name = expression
-      ? expression.parsed?.kind === 'point'
-        ? expression.parsed.name
-        : undefined
-      : element.name;
-    return {
-      key: element.id,
-      kind: 'expression',
-      latex: pointLatex(name, element.coords),
-      parsed: { coords: element.coords, kind: 'point', name },
-      style: expression?.style ?? {},
-    };
+/** The look a construction's row keeps, read off its element. */
+function styleOf(element: Exclude<RowElement, { type: 'text' }>): RowStyle {
+  const style: RowStyle = {};
+  for (const key of STYLE_KEYS[element.type])
+    if (key !== 'label' && key in element)
+      Object.assign(style, { [key]: element[key as keyof typeof element] });
+  if ((element.type === 'angle' || element.type === 'segment') && element.label)
+    style.label = element.label;
+  return style;
+}
+
+const rowName = (row: GraphRow | undefined) =>
+  row?.kind === 'expression' && row.parsed?.kind === 'point'
+    ? row.parsed.name
+    : undefined;
+
+/** A point's row after a tool moved, renamed or restyled it (Epo 2026-11-16,
+ * each editor gains the other's tools; 2026-12-05, the bar over a point): a
+ * moved point keeps its row's name, a renamed one takes the new name where it
+ * can be a row's (else as its label, the row's name kept), and its look
+ * (hidden, dotless) follows the point. A new point's row is named as the tool
+ * named it. */
+function toolPointRow(
+  element: Extract<GraphElement, { type: 'point' }>,
+  row: GraphRow | undefined,
+  taken: ReadonlySet<string>
+): GraphRow {
+  const expression = row?.kind === 'expression' ? row : undefined;
+  const before = rowName(row);
+  const shown = expression?.style.label ?? before ?? '';
+  let name = expression ? before : element.name;
+  let label = expression?.style.label;
+  const wanted = element.name ?? '';
+  if (expression && wanted !== shown) {
+    const fits =
+      POINT_NAME.test(wanted) && !RESERVED.has(wanted) && !taken.has(wanted);
+    if (fits) [name, label] = [wanted, undefined];
+    else label = wanted;
   }
-  // Tools move a function or construction only by its points.
-  if (row) return row;
-  throw new Error(`No tool makes a ${element.type}`);
+  return {
+    key: element.id,
+    kind: 'expression',
+    latex: pointLatex(name, element.coords),
+    parsed: { coords: element.coords, kind: 'point', name },
+    style: {
+      ...(label !== undefined && { label }),
+      ...(element.hidden && { hidden: true }),
+      ...(element.dotless && { dotless: true }),
+    },
+  };
 }
 
 /** The rows after a tool changed the elements they give: `before` is what the
  * tool saw (the rows' elements) and `next` what it made of them. A row whose
  * element is the same object stays as typed, a changed one follows it, a new
- * element gets a row at the end and a gone one loses its row. Rows that give
+ * element gets a row at the end and a gone one loses its row. A construction a
+ * tool made or changed (the geometry tools and the bar over a mark, Epo
+ * 2026-12-05) is written as its command over its points' row names; a point
+ * it is built on with none gets one (`P_1`, its label kept). Rows that give
  * no element (an error) stay. */
 export function rowsAfterEdit(
   rows: GraphRow[],
@@ -1095,15 +1128,118 @@ export function rowsAfterEdit(
 ): GraphRow[] {
   const was = new Map(before.map((element) => [element.id, element]));
   const now = new Map(next.map((element) => [element.id, element]));
-  const out = rows.flatMap((row): GraphRow[] => {
-    const element = now.get(row.key);
-    if (!element) return was.has(row.key) ? [] : [row];
-    return [element === was.get(row.key) ? row : toolRow(element, row)];
-  });
   const keys = new Set(rows.map((row) => row.key));
-  for (const element of next)
-    if (!keys.has(element.id)) out.push(toolRow(element));
-  return out;
+  const out = [
+    ...rows.filter((row) => now.has(row.key) || !was.has(row.key)),
+    ...next.flatMap((element) => (keys.has(element.id) ? [] : [undefined])),
+  ];
+  const fresh = next.filter((element) => !keys.has(element.id));
+  // Each row's element: a kept row's, or the new elements in their order.
+  const elementOf = (row: GraphRow | undefined, i: number) =>
+    row ? now.get(row.key) : fresh[i - (out.length - fresh.length)];
+  const changed = (row: GraphRow | undefined, i: number) => {
+    const element = elementOf(row, i);
+    return Boolean(element && (!row || element !== was.get(row.key)));
+  };
+  const taken = new Set(
+    rows.flatMap((row) => {
+      const name = rowName(row);
+      return name ? [name] : [];
+    })
+  );
+  // Points first, so constructions can name them.
+  const done: (GraphRow | undefined)[] = out.map((row, i) => {
+    const element = elementOf(row, i);
+    if (!(element && changed(row, i) && element.type === 'point')) return row;
+    const made = toolPointRow(element, row, taken);
+    const name = rowName(made);
+    if (name) taken.add(name);
+    return made;
+  });
+  const names = new Map<string, string>();
+  for (const row of done) {
+    const name = rowName(row);
+    if (row && name) names.set(row.key, name);
+  }
+  const built = out.flatMap((row, i) => {
+    const element = elementOf(row, i);
+    return element &&
+      changed(row, i) &&
+      element.type !== 'point' &&
+      element.type !== 'expression' &&
+      !isFreeMark(element) &&
+      element.type !== 'text'
+      ? [element]
+      : [];
+  });
+  // A point a new construction stands on gets a row name, its label kept.
+  let n = 1;
+  for (const id of built.flatMap(namedPoints)) {
+    if (names.has(id)) continue;
+    while (taken.has(`P_${n}`)) n++;
+    const name = `P_${n}`;
+    taken.add(name);
+    names.set(id, name);
+    const at = done.findIndex((row) => row?.key === id);
+    const row = done[at];
+    if (row?.kind !== 'expression' || row.parsed?.kind !== 'point') continue;
+    done[at] = {
+      ...row,
+      latex: pointLatex(name, row.parsed.coords),
+      parsed: { ...row.parsed, name },
+      style: { ...row.style, label: row.style.label ?? '' },
+    };
+  }
+  const nameOf = (id: string) => names.get(id) ?? '';
+  // A point renamed from the bar: what is built on it is retyped on its new
+  // name, as GeoGebra renames a point everywhere it is used.
+  const renamed = new Set(
+    rows.flatMap((row) => {
+      const name = rowName(row);
+      return name && names.has(row.key) && names.get(row.key) !== name
+        ? [row.key]
+        : [];
+    })
+  );
+  const standsOnRenamed = (element: GraphElement) =>
+    element.type !== 'point' &&
+    element.type !== 'expression' &&
+    element.type !== 'text' &&
+    !isFreeMark(element) &&
+    namedPoints(element).some((id) => renamed.has(id));
+  return done.flatMap((row, i): GraphRow[] => {
+    const element = elementOf(row, i);
+    if (!element) return row ? [row] : [];
+    if (!changed(row, i) && !standsOnRenamed(element)) return row ? [row] : [];
+    if (isFreeMark(element))
+      return [{ element, key: element.id, kind: 'mark' }];
+    if (element.type === 'text')
+      return [
+        {
+          coords: element.coords,
+          key: element.id,
+          kind: 'label',
+          text: element.text,
+          ...(element.size && { size: element.size }),
+          ...(element.hidden && { hidden: true }),
+        },
+      ];
+    if (element.type === 'point') return row ? [row] : [];
+    // Tools move a function only by retyping its row.
+    if (element.type === 'expression') {
+      if (row) return [row];
+      throw new Error('No tool makes a function');
+    }
+    return [
+      {
+        key: element.id,
+        kind: 'expression',
+        latex: rowLatex(element, nameOf),
+        parsed: parsedOf(element, nameOf),
+        style: styleOf(element),
+      },
+    ];
+  });
 }
 
 const coordinate = (value: number) =>

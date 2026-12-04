@@ -69,6 +69,13 @@ export const BOARD_CATALOG = {
       ]
     },
     {
+      "type": "solid",
+      "boards": [
+        "question",
+        "workspace"
+      ]
+    },
+    {
       "type": "mindmap",
       "boards": [
         "workspace"
@@ -193,6 +200,10 @@ export const BOARD_CATALOG = {
     "MATERIAL_ID_MAX": 64,
     "PICTURE_LABEL_MAX": 120,
     "PICTURE_REF_MAX": 2048,
+    "SOLID_MARKS_MAX": 32,
+    "SOLID_SIZE_MAX": 20,
+    "SOLID_SIZE_MIN": 1,
+    "SOLID_TEXT_MAX": 16,
     "SPOKES_MAX": 60,
     "TEXT_SIZE_MAX": 96,
     "TEXT_SIZE_MIN": 8

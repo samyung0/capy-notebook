@@ -971,16 +971,18 @@ func graph(b map[string]any, policy Policy) error {
 			required += " latex"
 			optional += " dash"
 		case "point":
+			// dotless: the name without the dot, as exam figures print vertices.
 			required += " coords"
-			optional += " name"
+			optional += " name dotless"
 		case "line":
 			required += " points"
 			optional += " dash"
 		case "segment":
 			// ticks: 1 to 3 hatch marks showing equal lengths; arrow: an
-			// arrowhead at the second point.
+			// arrowhead at the second point; label: typed text by its middle,
+			// or with measure its length.
 			required += " points"
-			optional += " dash ticks arrow"
+			optional += " dash ticks arrow label measure"
 		case "circle":
 			required += " center radius"
 			optional += " dash"
@@ -1003,8 +1005,10 @@ func graph(b map[string]any, policy Policy) error {
 			required += " coords latex"
 			optional += " size"
 		case "angle":
+			// label: typed text, or with measure its size; arcs: 1 to 3 marking
+			// equal angles; reflex: the angle round the other way.
 			required += " points"
-			optional += " label"
+			optional += " label measure arcs reflex"
 		case "arc":
 			required += " center points"
 			optional += " dash"
@@ -1020,7 +1024,8 @@ func graph(b map[string]any, policy Policy) error {
 		if err := keys(e, required, optional); err != nil {
 			return err
 		}
-		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") {
+		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") ||
+			!optionalBool(e, "dotless") || !optionalBool(e, "measure") || !optionalBool(e, "reflex") {
 			return fail("invalid graph flag")
 		}
 		if size, exists := e["size"]; exists {
@@ -1031,6 +1036,11 @@ func graph(b map[string]any, policy Policy) error {
 		if t, exists := e["ticks"]; exists {
 			if n, ok := num(t); !ok || n < 1 || n > 3 || n != math.Trunc(n) {
 				return fail("invalid equal-length ticks")
+			}
+		}
+		if a, exists := e["arcs"]; exists {
+			if n, ok := num(a); !ok || n < 1 || n > 3 || n != math.Trunc(n) {
+				return fail("invalid equal-angle arcs")
 			}
 		}
 		switch e["type"] {
@@ -1080,7 +1090,7 @@ func graph(b map[string]any, policy Policy) error {
 				}
 			}
 			if !optionalString(e, "label", fieldlimits.QuestionGraphName) {
-				return fail("invalid angle label")
+				return fail("invalid graph label")
 			}
 		case "circle":
 			center, ok := e["center"].(string)

@@ -21,6 +21,9 @@ export type PlaneEditing = {
   history: UndoTarget;
   /** The objects list: workspace canvases only (Epo 2026-11-13, L2). */
   list: boolean;
+  /** Measured angle sizes and lengths: not on a student's answer (Epo
+   * 2026-12-05, L1). */
+  measures: boolean;
   /** Over the board, filling it; Escape no one took closes the editor. */
   root: HTMLElement;
 };

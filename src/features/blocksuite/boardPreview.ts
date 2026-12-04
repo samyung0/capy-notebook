@@ -8,6 +8,13 @@ import type { GraphElement } from '@/features/graph/model';
 import { EXPORT_PAPER } from '@/features/graph/paper';
 import { canvasMeasure, SvgRecorder } from '@/features/graph/svg';
 import { bboxOf, type View } from '@/features/graph/view';
+import {
+  cardFigure,
+  type HiddenEdges,
+  type SolidForm,
+  type SolidMark,
+} from '@/features/solid/figure';
+import { figureSvg } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { fromBase64 } from './base64';
 import {
@@ -17,6 +24,7 @@ import {
   type ChartBar,
   filledSlices,
   INK,
+  NUMBER,
   onScreen,
   type PieSpoke,
   pieCircle,
@@ -33,7 +41,7 @@ import { decodeStrokePoints, type StrokePoint } from './strokePoints';
  * Strokes are plain lines, connectors straight, formulas their LaTeX, notes a line per
  * paragraph, a placed quiz or set its title and kind, pasted images a grey box, plane
  * cards as the graph engine draws them (numbers included) without their labels and
- * formulas, and no labels on charts. Throws a BoardLoadError for a board that doesn't
+ * formulas, no labels on charts, and solids as their cards draw them. Throws a BoardLoadError for a board that doesn't
  * check out. */
 export function drawBoardPreview(
   saved: string,
@@ -195,6 +203,8 @@ function drawItem(
       return drawChart(box, fields, pen);
     case 'formula':
       return drawFormula(box, String(fields.latex ?? ''));
+    case 'solid':
+      return drawSolid(box, fields, pen);
     case 'affine:note':
       return drawNote(box, fields, blocks);
     case MATERIAL_CARD:
@@ -385,9 +395,9 @@ function drawPlane(box: Box, fields: Fields, pen: Pen, n: number) {
     view,
     {
       board: {
-        axis: true,
+        axis: fields.blank !== true,
         bbox: bboxOf(view, w * k, h * k),
-        grid: true,
+        grid: fields.blank !== true,
         polar: fields.polar === true,
       },
       elements,
@@ -441,6 +451,20 @@ function drawChart(box: Box, fields: Fields, pen: Pen) {
       out += `<path d="${lines}" stroke="${INK}" stroke-width="${num(ink)}"/>`;
   }
   return out;
+}
+
+/** A solid at its stored turn, as its card draws it (Epo 2026-12-05): the
+ * board's rules took its form, turn, hidden edges and marks. */
+function drawSolid({ h, w, x, y }: Box, fields: Fields, pen: Pen) {
+  const figure = cardFigure(
+    fields.form as SolidForm,
+    { pitch: Number(fields.pitch), yaw: Number(fields.yaw) },
+    fields.hiddenEdges as HiddenEdges,
+    listOf<SolidMark>(fields.marks),
+    w,
+    h
+  );
+  return figureSvg(figure, { ink: INK, quiet: NUMBER }, [x, y], pen.pixel);
 }
 
 /** The LaTeX as typed, sized to the formula's box. */

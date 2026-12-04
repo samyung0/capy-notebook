@@ -50,6 +50,7 @@ export function usePlaneEditor() {
         history: editing.history,
         leaving,
         list: editing.list,
+        measures: editing.measures,
         onCamera: (next) => {
           camera.current = next;
         },

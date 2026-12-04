@@ -74,6 +74,8 @@ func Get() Catalog {
 			{Type: "plane", Boards: both},
 			{Type: "chart", Boards: both},
 			{Type: "formula", Boards: both},
+			// A 3D solid card (Epo 2026-12-05, B1).
+			{Type: "solid", Boards: both},
 			// AFFiNE's mind map: its topics and ideas are shapes it lays out.
 			{Type: "mindmap", Boards: []string{Workspace}},
 		},
@@ -113,6 +115,12 @@ func Get() Catalog {
 			// graph label's.
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,
 			"TEXT_SIZE_MAX": fieldlimits.QuestionGraphTextSizeMax,
+			// A solid card's sizes (its editor steps them by 0.5), its added names,
+			// segments, angles and lengths, and their text: about 1 KB a solid.
+			"SOLID_SIZE_MIN":  1,
+			"SOLID_SIZE_MAX":  20,
+			"SOLID_MARKS_MAX": 32,
+			"SOLID_TEXT_MAX":  16,
 			// A picture's label (an emoji, a GIF's title) and its link.
 			"PICTURE_LABEL_MAX": 120,
 			"PICTURE_REF_MAX":   2048,

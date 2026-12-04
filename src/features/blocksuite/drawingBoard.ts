@@ -192,6 +192,8 @@ import { setPlaneOpener } from './boardPlaneEditor';
 import { boardPresenceView } from './boardPresenceView';
 import { readOnlyCopy, TapPanTool } from './boardReadOnly';
 import type { BoardKind } from './boardRules';
+import { openSolid, SolidElementModel, solidExtensions } from './boardSolid';
+import { watchLookAround } from './boardSolidEditor';
 import {
   boardToolbar,
   markBoard,
@@ -411,6 +413,9 @@ export type DrawingBoardOptions = {
   /** Shows a plane card in the page's graph editor; a board that can be edited
    * needs it. */
   openPlane?: PlaneOpener;
+  /** A student's answer (Epo 2026-12-05, L1): its planes offer no measured
+   * angle sizes or lengths, which would answer the question. */
+  answering?: boolean;
   /** A fresh board starts with a plane card: the dev pages. Every answer starts on the
    * same plain board (Epo 2026-11-06). */
   plane?: boolean;
@@ -686,6 +691,7 @@ export function mountDrawingBoard(
     ...formulaExtensions,
     ...planeExtensions,
     ...chartExtensions,
+    ...solidExtensions,
     ...unknownViews,
     NoFrameOverlay,
   ];
@@ -744,7 +750,8 @@ export function mountDrawingBoard(
   const gfx = std.get(GfxControllerIdentifier);
   // A step stores the sizes its selected notes show (an align's), no others.
   selectNoteSizes(store, () => gfx.selection.selectedElements);
-  if (options.openPlane) setPlaneOpener(gfx, options.openPlane);
+  if (options.openPlane)
+    setPlaneOpener(gfx, options.openPlane, !options.answering);
   const unguard = tools
     ? keepToCatalog(store, gfx.surface, options.board)
     : null;
@@ -752,6 +759,8 @@ export function mountDrawingBoard(
   // (questionLock.ts); what is left is the board's own.
   const question = options.board === 'question';
   const own = (model: GfxModel) => !(question && isQuestionPart(model));
+  // Look around over a solid the board shows but won't edit (Epo 2026-12-05, K1).
+  const unwatchSolids = watchLookAround(gfx, board);
   const unguardQuestion =
     tools && question && holdsQuestion(store.spaceDoc)
       ? guardQuestion(std, gfx, board, options.question?.tip)
@@ -1141,7 +1150,7 @@ export function mountDrawingBoard(
         gfx,
         new Bound(0, 0, FIRST_PLANE.w, FIRST_PLANE.h),
         FIRST_PLANE.ppu,
-        false
+        'square'
       );
       store.resetHistory();
     }
@@ -1353,14 +1362,16 @@ export function mountDrawingBoard(
       [
         ...new Set(imageBlocks().flatMap(({ props }) => props.sourceId ?? [])),
       ].map((id) => ({ file: blobs.held(id), id })),
-    /** Opens the full-board editor of the plane or chart card `id`: false when
-     * the board has no such card (or opens nothing for editing). */
+    /** Opens the full-board editor of the plane, chart or solid card `id`:
+     * false when the board has no such card (or opens nothing for editing). */
     openEditor: (id: string) => {
       const element = gfx.getElementById(id);
       if (element instanceof PlaneElementModel) openPlane(gfx, element);
       else if (element instanceof ChartElementModel) openChart(gfx, element);
+      else if (element instanceof SolidElementModel) openSolid(gfx, element);
       else return false;
-      // A plane's editor (the page's, `.capy-graph-editor`) or a chart's.
+      // A plane's editor (the page's, `.capy-graph-editor`), a chart's or a
+      // solid's.
       return !!board.querySelector('.capy-graph-editor, .capy-plane-editor');
     },
     /** Whether anything on a question board but the question's own parts lies
@@ -1524,6 +1535,7 @@ export function mountDrawingBoard(
       symbols?.unmount();
       area?.dispose();
       unguardQuestion?.();
+      unwatchSolids();
       unwatchLinks();
       unwatchCards();
       themeWatch.disconnect();

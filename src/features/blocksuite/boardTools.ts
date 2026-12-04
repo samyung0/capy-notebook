@@ -4,6 +4,7 @@ import {
   DefaultTool,
   EdgelessCRUDIdentifier,
 } from '@blocksuite/affine/blocks/surface';
+import { EditorChevronDown } from '@blocksuite/affine/components/toolbar';
 import { ConnectorTool } from '@blocksuite/affine/gfx/connector';
 import {
   EdgelessNoteSeniorButton,
@@ -98,6 +99,16 @@ import {
   youtubeVideoId,
   youtubeWatchUrl,
 } from '@/features/materials/youtubeUrl';
+import {
+  cardFigure,
+  DEFAULT_TURN,
+  type Figure,
+  HIDDEN_EDGES,
+  isSolidKind,
+  NEW_FORMS,
+  type SolidKind,
+} from '@/features/solid/figure';
+import { figureSvg } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { errorCopy } from '@/lib/errors';
 import { IMAGE_ACCEPT } from '@/lib/fitImage';
@@ -137,6 +148,15 @@ import {
   type PlaneElementModel,
 } from './boardPlane';
 import type { BoardKind } from './boardRules';
+import {
+  addSolid,
+  HIDDEN_EDGE_NAMES,
+  openSolid,
+  SOLID_CARD,
+  SOLID_CARD_MIN,
+  SOLID_KIND_NAMES,
+  type SolidElementModel,
+} from './boardSolid';
 
 type Vec = [number, number];
 
@@ -221,13 +241,11 @@ type Part =
   | { ellipse: [number, number, number, number] }
   | { at: Vec; text: string };
 
-const closed = (...points: Vec[]): Part[] =>
-  points.map((from, i) => ({ from, to: points[(i + 1) % points.length] }));
-
-/** Solids and diagrams no shape type draws: straight connectors and ellipses
- * grouped together, in a 100 by 100 box. A pen stroke would smear at the corners.
- * The flat polygons are shape types (vendored local change 46), so they fill, hold
- * text and connect as a square does (Epo 2026-11-12). */
+/** Diagrams no shape type draws: straight connectors and ellipses grouped
+ * together, in a 100 by 100 box. A pen stroke would smear at the corners. The flat
+ * polygons are shape types (vendored local change 46), so they fill, hold text and
+ * connect as a square does (Epo 2026-11-12); the solids are cards of their own
+ * (`boardSolid.ts`, Epo 2026-12-05). */
 const PRESETS: Record<string, { h: number; parts: Part[]; w: number }> = {
   axes: {
     h: 160,
@@ -240,37 +258,6 @@ const PRESETS: Record<string, { h: number; parts: Part[]; w: number }> = {
       { at: [0, -2], text: 'y' },
     ],
     w: 160,
-  },
-  cone: {
-    h: 140,
-    parts: [
-      { from: [50, 0], to: [0, 85] },
-      { from: [50, 0], to: [100, 85] },
-      { ellipse: [0, 70, 100, 30] },
-    ],
-    w: 110,
-  },
-  cube: {
-    h: 120,
-    parts: [
-      ...closed([0, 28], [72, 28], [72, 100], [0, 100]),
-      { from: [0, 28], to: [28, 0] },
-      { from: [72, 28], to: [100, 0] },
-      { from: [72, 100], to: [100, 72] },
-      { from: [28, 0], to: [100, 0] },
-      { from: [100, 0], to: [100, 72] },
-    ],
-    w: 120,
-  },
-  cylinder: {
-    h: 140,
-    parts: [
-      { ellipse: [0, 0, 100, 24] },
-      { ellipse: [0, 76, 100, 24] },
-      { from: [0, 12], to: [0, 88] },
-      { from: [100, 12], to: [100, 88] },
-    ],
-    w: 100,
   },
   force: {
     h: 160,
@@ -361,8 +348,24 @@ function arrowHead(from: Vec, to: Vec) {
   return `M${a[0]} ${a[1]}L${to[0]} ${to[1]}L${b[0]} ${b[1]}`;
 }
 
-/** The SVG of a preset or line as it will be placed, for the pointer to carry. */
+/** A new solid of each kind as a card draws it, drawn once. */
+const solidStamps = new Map<SolidKind, Figure>();
+
+/** The SVG of a preset, line or solid as it will be placed, for the pointer to
+ * carry. */
 function stampMarkup(preset: string, at: Vec, colour: string) {
+  if (isSolidKind(preset)) {
+    const { h, w } = SOLID_CARD;
+    let figure = solidStamps.get(preset);
+    if (!figure) {
+      figure = cardFigure(NEW_FORMS[preset], DEFAULT_TURN, 'dashed', [], w, h);
+      solidStamps.set(preset, figure);
+    }
+    return figureSvg(figure, { ink: colour, quiet: colour }, [
+      at[0] - w / 2,
+      at[1] - h / 2,
+    ]);
+  }
   const stroke = `fill="none" stroke="${colour}" stroke-width="2" stroke-linejoin="round"`;
   const ends = LINE_ENDS[preset];
   if (ends) {
@@ -404,8 +407,8 @@ function stampMarkup(preset: string, at: Vec, colour: string) {
     .join('');
 }
 
-/** A preset or line from the shapes panel: it follows the pointer, centred on it,
- * until a click places it there, or a drag sizes it (Epo 2026-11-12). */
+/** A preset, line or solid from the shapes panel: it follows the pointer, centred
+ * on it, until a click places it there, or a drag sizes it (Epo 2026-11-12). */
 export class StampTool extends BaseTool<{ preset: string }> {
   static override toolName = 'capy-stamp';
 
@@ -435,16 +438,21 @@ export class StampTool extends BaseTool<{ preset: string }> {
       finishPlacing(gfx, addSegment(gfx, start, end, ends));
       return;
     }
-    const { h, w } = PRESETS[preset];
+    const solid = isSolidKind(preset) ? preset : null;
+    const { h, w } = solid ? SOLID_CARD : PRESETS[preset];
+    const least = solid ? SOLID_CARD_MIN : 8;
     const box = to
       ? new Bound(
           Math.min(from[0], to[0]),
           Math.min(from[1], to[1]),
-          Math.max(Math.abs(to[0] - from[0]), 8),
-          Math.max(Math.abs(to[1] - from[1]), 8)
+          Math.max(Math.abs(to[0] - from[0]), least),
+          Math.max(Math.abs(to[1] - from[1]), least)
         )
       : new Bound(from[0] - w / 2, from[1] - h / 2, w, h);
-    finishPlacing(gfx, placePreset(gfx, preset, box));
+    finishPlacing(
+      gfx,
+      solid ? addSolid(gfx, box, solid) : placePreset(gfx, preset, box)
+    );
   }
 
   override click(e: PointerEventState) {
@@ -579,23 +587,43 @@ const PANEL: { items: PanelItem[]; label: () => string }[] = [
     label: m.drawing_board_lines,
   },
   {
-    items: [
-      {
-        icon: '<path d="M4 8h12v12H4zM4 8l4-4h12l-4 4M20 4v12l-4 4"/>',
-        label: m.drawing_board_cube,
-        preset: 'cube',
-      },
-      {
-        icon: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5v-13"/>',
-        label: m.drawing_board_cylinder,
-        preset: 'cylinder',
-      },
-      {
-        icon: '<path d="M12 3 5 18.5c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5z"/>',
-        label: m.drawing_board_cone,
-        preset: 'cone',
-      },
-    ],
+    // Solid cards (Epo 2026-12-05, B1), each icon's hidden edges dashed.
+    items: (
+      [
+        [
+          'cube',
+          '<path d="M4 8h12v12H4zM4 8l4-4h12l-4 4M20 4v12l-4 4"/><path stroke-dasharray="3 2.5" d="M8 4v12h12M8 16l-4 4"/>',
+        ],
+        [
+          'cuboid',
+          '<path d="M2 10h15v9H2zM2 10l5-4h15l-5 4M22 6v9l-5 4"/><path stroke-dasharray="3 2.5" d="M7 6v9h15M7 15l-5 4"/>',
+        ],
+        [
+          'prism',
+          '<path d="M3 19h11l-5.5-9zM8.5 10 14 4l7 9-7 6M14 4"/><path stroke-dasharray="3 2.5" d="M3 19l7-6h11"/>',
+        ],
+        [
+          'pyramid',
+          '<path d="M12 3 3 18h13l5-4zM12 3l4 15"/><path stroke-dasharray="3 2.5" d="M12 3 8 14h13M8 14l-5 4"/>',
+        ],
+        [
+          'cylinder',
+          '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5v-13"/><path stroke-dasharray="3 2.5" d="M5 18.5c0-1.4 3-2.5 7-2.5s7 1.1 7 2.5"/>',
+        ],
+        [
+          'cone',
+          '<path d="M12 3 5 18.5c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5z"/><path stroke-dasharray="3 2.5" d="M5 18.5c0-1.4 3-2.5 7-2.5s7 1.1 7 2.5"/>',
+        ],
+        [
+          'sphere',
+          '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12c0 1.7 3.8 3 8.5 3s8.5-1.3 8.5-3"/><path stroke-dasharray="3 2.5" d="M3.5 12c0-1.7 3.8-3 8.5-3s8.5 1.3 8.5 3"/>',
+        ],
+      ] as const
+    ).map(([preset, icon]) => ({
+      icon,
+      label: SOLID_KIND_NAMES[preset],
+      preset,
+    })),
     label: m.drawing_board_solids,
   },
   {
@@ -1186,6 +1214,45 @@ const connectAction = {
 };
 
 const onlyOne = (ctx: ToolbarContext) => ctx.getSurfaceModels().length === 1;
+
+/** A solid's hidden edges: dashed, hidden or shown, one undo step. */
+const hiddenEdgesAction = {
+  content: (ctx: ToolbarContext) => {
+    const models = ctx.getSurfaceModels();
+    if (models.length !== 1) return null;
+    const model = models[0] as unknown as SolidElementModel;
+    const label = m.drawing_board_solid_hidden_edges();
+    return html`<editor-menu-button
+      .contentPadding=${'8px'}
+      .button=${html`<editor-icon-button aria-label=${label} .tooltip=${label}>
+        <span class="label">
+          ${m.drawing_board_solid_hidden_edges_is({
+            look: HIDDEN_EDGE_NAMES[model.hiddenEdges](),
+          })}
+        </span>
+        ${EditorChevronDown}
+      </editor-icon-button>`}
+    >
+      <div data-size="small" data-orientation="vertical">
+        ${HIDDEN_EDGES.map(
+          (look) =>
+            html`<editor-menu-action
+              ?data-selected=${look === model.hiddenEdges}
+              @click=${() => {
+                if (look === model.hiddenEdges) return;
+                ctx.store.captureSync();
+                model.hiddenEdges = look;
+              }}
+            >
+              ${HIDDEN_EDGE_NAMES[look]()}
+            </editor-menu-action>`
+        )}
+      </div>
+    </editor-menu-button>`;
+  },
+  id: 'b.hidden-edges',
+  when: onlyOne,
+};
 const notQuestion = (ctx: ToolbarContext) =>
   boardKindOf(ctx.std) !== 'question';
 
@@ -1589,6 +1656,29 @@ export const boardToolbar = [
     },
     id: BlockFlavourIdentifier('affine:surface:chart'),
   }),
+  // A solid's Edit and its hidden edges (Epo 2026-12-05, the mock's toolbar).
+  ToolbarModuleExtension({
+    config: {
+      actions: [
+        {
+          generate: () => ({
+            icon: html`${hugeIcon(Pen01Icon)}`,
+            label: m.drawing_board_solid_edit(),
+            run: (ctx: ToolbarContext) =>
+              openSolid(
+                ctx.gfx,
+                ctx.getSurfaceModels()[0] as unknown as SolidElementModel
+              ),
+            tooltip: m.drawing_board_solid_edit(),
+          }),
+          id: 'a.edit',
+          when: onlyOne,
+        },
+        hiddenEdgesAction,
+      ],
+    },
+    id: BlockFlavourIdentifier('affine:surface:solid'),
+  }),
   ToolbarModuleExtension({
     config: { actions: [editLinkAction] },
     id: BlockFlavourIdentifier('affine:surface:embed-capy-link'),
@@ -1699,6 +1789,7 @@ type PieceKind =
   | 'bar'
   | 'cart'
   | 'deriv'
+  | 'geometry'
   | 'int'
   | 'mindmap'
   | 'pie'
@@ -1728,6 +1819,7 @@ const PIECE_TIPS: Record<PieceKind, { key?: string; tip: () => string }> = {
   bar: { key: 'B', tip: m.drawing_board_bar_chart },
   cart: { key: 'G', tip: m.drawing_board_coordinate_plane },
   deriv: { tip: m.drawing_board_derivative },
+  geometry: { tip: m.drawing_board_geometry },
   int: { tip: m.drawing_board_integral },
   mindmap: { tip: m.drawing_board_mind_map },
   pie: { key: '⇧ B', tip: m.drawing_board_pie_chart },
@@ -1769,6 +1861,20 @@ const GRAPH_PIECES: Piece[] = [
     w: 48,
     x: 6,
     y: 17,
+  },
+  // A set square with its right-angle mark: the plane on blank paper (Epo
+  // 2026-12-05, A2).
+  {
+    body: `<path d="M0 50L0 0L56 50Z" fill="#f6c343"></path><path d="M10 40L10 24L26 40Z" fill="#fff"></path><path d="M0 34a16 16 0 0 1 14 16" fill="none" stroke="#173654" stroke-width="2.2"></path>`,
+    dy: -10,
+    h: 34,
+    hr: 8,
+    kind: 'geometry',
+    r: 4,
+    viewBox: '0 0 56 50',
+    w: 38,
+    x: 58,
+    y: 28,
   },
 ];
 
@@ -1898,9 +2004,14 @@ export function placePiece(gfx: GfxController, kind: PieceKind, [cx, cy]: Vec) {
   if (refusesAdds(gfx.doc)) return;
   const centred = (w: number, h: number) =>
     new Bound(cx - w / 2, cy - h / 2, w, h);
-  if (kind === 'cart' || kind === 'polar') {
+  if (kind === 'cart' || kind === 'polar' || kind === 'geometry') {
     const { h, ppu, w } = NEW_PLANE;
-    finishPlacing(gfx, addPlane(gfx, centred(w, h), ppu, kind === 'polar'));
+    const paper = {
+      cart: 'square',
+      geometry: 'blank',
+      polar: 'polar',
+    } as const;
+    finishPlacing(gfx, addPlane(gfx, centred(w, h), ppu, paper[kind]));
   } else if (kind === 'bar' || kind === 'pie') {
     const { h, w } = NEW_CHART[kind];
     finishPlacing(gfx, addChart(gfx, centred(w, h), kind));

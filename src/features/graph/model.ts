@@ -21,6 +21,8 @@ type Construction =
       id: string;
       name?: string;
       coords: Vec;
+      /** Its name without the dot, as exam figures print vertices. */
+      dotless?: boolean;
       hidden?: boolean;
     }
   | ({ type: 'line'; id: string; points: [string, string] } & Style)
@@ -31,6 +33,9 @@ type Construction =
       /** 1 to 3 hatch marks; segments with the same count are equal in length. */
       ticks?: number;
       arrow?: boolean;
+      /** Typed text by its middle, or with `measure` its length. */
+      label?: string;
+      measure?: boolean;
     } & Style)
   | ({ type: 'circle'; id: string; center: string; radius: number } & Style)
   | {
@@ -42,11 +47,17 @@ type Construction =
       hidden?: boolean;
     }
   | {
-      /** The non-reflex angle at the middle point; 90° draws the square mark. */
+      /** The non-reflex angle at the middle point, or with `reflex` the one
+       * round the other way; a right angle draws the square mark. Its label is
+       * typed text, or with `measure` its size in degrees; 2 or 3 `arcs` mark
+       * equal angles, as ticks mark equal sides. */
       type: 'angle';
       id: string;
       points: [string, string, string];
       label?: string;
+      measure?: boolean;
+      arcs?: number;
+      reflex?: boolean;
       hidden?: boolean;
     }
   | ({

@@ -258,6 +258,16 @@ fn index(value: &Value, what: &str) -> Result<f64, String> {
     Ok(n)
 }
 
+/// A segment's hatch marks or an angle's arcs: 1 to 3, equal counts marking
+/// equal sides or angles.
+fn one_to_three(value: &Value, what: &str, key: &str) -> Check {
+    if (1.0..=3.0).contains(&integer(value, what)?) {
+        Ok(())
+    } else {
+        fail(format!("{what}: {key} out of range"))
+    }
+}
+
 fn boolean(value: &Value, what: &str) -> Check {
     if value.is_boolean() {
         Ok(())
@@ -452,16 +462,25 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             "expression"
         }
         "point" => {
-            strict(map, what, &["coords", "id", "type"], &["hidden", "name"])?;
+            // dotless: the name without the dot, as exam figures print vertices.
+            strict(
+                map,
+                what,
+                &["coords", "id", "type"],
+                &["dotless", "hidden", "name"],
+            )?;
             coords(&map["coords"], what)?;
+            optional(map, "dotless", |v| boolean(v, what))?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "name", |v| graph_name(v, what))?;
             "point"
         }
         "line" | "segment" => {
             let segment = kind == "segment";
+            // A segment's label is typed text by its middle, or with measure
+            // its length.
             let extra: &[&str] = if segment {
-                &["ticks", "arrow", "dash", "hidden"]
+                &["ticks", "arrow", "label", "measure", "dash", "hidden"]
             } else {
                 &["dash", "hidden"]
             };
@@ -470,15 +489,10 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 points.push(identifier(p, what)?);
             }
             if segment {
-                optional(map, "ticks", |v| {
-                    let n = integer(v, what)?;
-                    if (1.0..=3.0).contains(&n) {
-                        Ok(())
-                    } else {
-                        fail(format!("{what}: ticks out of range"))
-                    }
-                })?;
+                optional(map, "ticks", |v| one_to_three(v, what, "ticks"))?;
                 optional(map, "arrow", |v| boolean(v, what))?;
+                optional(map, "label", |v| graph_name(v, what))?;
+                optional(map, "measure", |v| boolean(v, what))?;
             }
             style(map, what)?;
             if segment { "segment" } else { "line" }
@@ -517,9 +531,19 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             "text"
         }
         "angle" => {
-            strict(map, what, &["id", "points", "type"], &["hidden", "label"])?;
+            // label: typed text, or with measure its size; arcs: 1 to 3 marking
+            // equal angles; reflex: the angle round the other way.
+            strict(
+                map,
+                what,
+                &["id", "points", "type"],
+                &["arcs", "hidden", "label", "measure", "reflex"],
+            )?;
+            optional(map, "arcs", |v| one_to_three(v, what, "arcs"))?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "label", |v| graph_name(v, what))?;
+            optional(map, "measure", |v| boolean(v, what))?;
+            optional(map, "reflex", |v| boolean(v, what))?;
             for p in array(&map["points"], what, 3, 3)? {
                 points.push(identifier(p, what)?);
             }

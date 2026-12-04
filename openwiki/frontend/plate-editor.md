@@ -6026,7 +6026,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
 
 - **Toolbar:** AFFiNE's shape pieces in the eraser's fixed colours (CSS variables on
   `.capy-board`), then two slots of pieces drawn like AFFiNE's shapes (Epo 2026-11-08,
-  canvas NsamYcLR4imjm5Xi2fWFj2 "Picked"): Graphs (a polar disc behind a coordinate plane)
+  canvas NsamYcLR4imjm5Xi2fWFj2 "Picked"): Graphs (a polar disc behind a coordinate plane,
+  and since 2026-12-05 a set square, Geometry, which puts down a plane on blank paper)
   and Formulas (d/dx, ∫, Σ, √x), then Misc, which holds the charts since 2026-11-10 (the
   Charts slot is gone; the B and Shift+B keys still place a chart). On the workspace
   canvas the Formulas slot is a **GIF & Sticker** slot instead (Epo 2026-11-12, mock
@@ -6155,8 +6156,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   they fill, hold text and connect as a square does; `boardPreview.ts` keeps a copy of
   the corners, checked by its test. A selected shape's Switch shape type menu, and a
   connector's next-shape panel, offer the same ten in the panel's outlines (local change
-  61, Epo 2026-11-13). Solids and diagrams are presets of straight
-  connectors and ellipses in a group (a pen stroke smears at corners). The toolbar's
+  61, Epo 2026-11-13). Diagrams are presets of straight
+  connectors and ellipses in a group (a pen stroke smears at corners); Solids are solid
+  cards (below, Epo 2026-12-05). The toolbar's
   square piece is a plain square (local change 43; AFFiNE's was rounded). Clicking the
   toolbar's Shape piece only opens or closes the panel; a shape is taken up by dragging
   the piece (the drag shows the piece in its toolbar colours, local change 14) or by
@@ -6219,6 +6221,38 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   piece down. While a piece is carried a mask covers the board, so a press that returns
   it to the toolbar is passed on to what lies under the pointer: one click both puts the
   piece back and works the button or picks up the next piece.
+- **Solid cards** (Epo 2026-12-05, canvas XcdhqFbj25p9TYRrsEA3xg, B1, R1, P1 and K1;
+  `boardSolid.ts`, drawn by `src/features/solid/figure.ts` and `paint.ts`): Shapes ›
+  Solids holds seven stamps (cube, cuboid, triangular prism, square pyramid, cylinder,
+  cone, sphere). A pick follows the pointer as the real figure; a click places a 300 ×
+  250 card (`SOLID_CARD`) and a drag one of the dragged size. A `solid` element stores
+  its `form` (kind and sizes as one value, so two people's edits never mix a kind with
+  another's sizes; 1 to 20 units, `SOLID_SIZE_MIN`/`MAX`), its turn (`yaw`, and `pitch`
+  within ±89.9°; −34° and 24° to start), `hiddenEdges` (dashed, hidden or shown) and
+  `marks`, a keyed list of at most `SOLID_MARKS_MAX` (32) corner names, segments between
+  corners or edge middles, angle labels and lengths, each text up to `SOLID_TEXT_MAX`
+  (16). It is drawn in parallel projection only (P1), one drawing for the card, its
+  editor, Look around, the stamp and the preview: a face faces the viewer by its outward
+  normal, a sharp edge hides only when every face beside it faces away, a smooth side
+  (a cylinder's or cone's) draws only where it is the outline, and a segment through the
+  inside draws solid while one lying in a face is dashed when that face is turned away.
+  The card is a still drawing at its stored turn (R1): it moves, scales and turns flat
+  as a plane card does, resizing scales the drawing only, and its toolbar holds Edit the
+  solid and Hidden edges. A double click or Edit opens the full-screen editor
+  (`boardSolidEditor.ts`) unless the card is locked: a 230 px panel top left (Solid, one
+  number per size in steps of 0.5, Hidden edges), ☰ and Done top right, and Select,
+  Segment, Angle, Label, Erase, then Reset, Front, Side and Top along the foot (the views
+  on a second row under 420 px, the panel below the top row under 380 px). A drag on
+  empty paper turns the solid half a degree a pixel; the turn is written on leaving,
+  outside the undo history, and each mark or panel change is one undo step. Corners are
+  named ABCD below and EFGH above (a prism ABCDEF, a pyramid ABCD and V, a sphere O; a
+  cylinder and cone have none, so marks have nothing to land on); an emptied name hides
+  it, a new length is offered as `{length} cm`, Erase works by click (a drag turns), and
+  changing the kind clears the marks. **Look around** (K1): a solid on a read-only board,
+  or a locked one under Select, shows the button on hover or after a tap; its viewer
+  holds only Drag to turn, Done and Reset, Front, Side and Top, and saves nothing
+  (`holdBoardViewer` in `boardEditorShell.ts`, which also lets keys through to a focused
+  `<select>`).
 - **Plane cards** (`boardPlane.ts`) are a `plane` canvas element holding a view (top left
   corner in plane units, board pixels per unit) and its marks, drawn by the graph engine
   (`drawGraph` in `src/features/graph/draw.ts`, the one renderer every graph shares,
@@ -6272,7 +6306,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`polar: true`, its origin in the middle) draws rings at the grid's steps, numbered along
   0°, and spokes every 15° (darker every 30°, the axes every 90°) labelled where they
   leave the card; its marks are stored as on any plane, and its editor snaps them to where
-  a ring crosses a spoke.
+  a ring crosses a spoke. A **blank** card (`blank: true`, put down by the Geometry piece;
+  Epo 2026-12-05, A2, amending the 2026-11-16 rule that a plane always shows its grid and
+  axes) draws neither on the card, the preview or in its editor (`planeBinding` gives the
+  editor `axis` and `grid` off), where marks land where clicked, to a tenth of the small
+  step, with no coordinate chip or crosshair.
 - **Editing a plane** (Epo 2026-11-17: one graph editor for the canvas, notes and
   quizzes): the plane opens in `GraphEditor` (`src/features/questions/GraphEditor.tsx`),
   the editor quiz and note graphs use. `boardPlaneEditor.ts` gives it the card as a
@@ -6340,8 +6378,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   halfway into the head, on the card and the preview alike, so the line's round end
   doesn't show past the point (Epo 2026-11-13). Each tool's
   button shows AFFiNE's tooltip with its key, and the open card takes those keys: V
-  Select, P Point, L Line, A Vector, C Curve, O Ellipse, T Label, F Formula, E Erase (a
-  chart: V Select, D its bars or slices, F Fill, T Label, E Erase); the row fits a 360 px
+  Select, P Point, S Segment, L Line, A Vector, G Polygon, R Circle, U Arc, W Sector, O
+  Ellipse, N Angle, C Curve, T Label, F Formula, E Erase (a chart: V Select, D its bars or
+  slices, F Fill, T Label, E Erase). Since 2026-12-05 (C1, `GraphToolRow` in
+  `src/features/questions/GraphToolBars.tsx`) they sit in nine buttons: Select, Point,
+  Segment ▸ (Segment, Line, Vector), Polygon, Circle ▸ (Circle, Arc, Sector, Ellipse),
+  Angle, Curve, Text ▸ (Label, Formula), Erase. A group's button wears a corner mark (on
+  `::before`, as the press tint holds `::after`), shows the tool picked last in it (by
+  key too), picks that tool and opens the group's tools above the row; the row fits a 360 px
   phone, its buttons 32 px wide on a board under 380 px and 36 px from there. Erase (Epo
   2026-11-09) works as the board's eraser does: the pointer is a ring as wide as its
   reach (16 px, `--capy-eraser-cursor`, also on the board's own eraser), it takes what
@@ -6380,6 +6424,43 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   connector tools go back to Select; Point stays on. Leaving keeps a curve with two points
   or more and removes a mark that has only its first. Canvas drawings over a card aren't in it: they stay in place
   if the view moves.
+- **Geometry tools** (Epo 2026-12-05, canvas XcdhqFbj25p9TYRrsEA3xg, S1 and L1): Segment,
+  Polygon, Circle, Arc, Sector and Angle build constructions on points
+  (`CONSTRUCTS` in `tools.ts`). Each click lands on the point under it (a graph point
+  or one placed earlier in the same construction), else on a stroke's own point, else
+  places a new point named as Point names them (`landing`); the tool never drags a point.
+  The construction and the new points it uses are written once it has all its points,
+  one undo step, and the tool goes back to Select: Segment two points, Circle its centre
+  then a point it passes through (its radius is stored, so that second point is not
+  kept), Arc and Sector the centre, start and end, Angle arm, vertex, arm, and Polygon
+  until its first point is clicked again or Finish polygon (a polygon of three or more).
+  While building, the pending points draw with their names, the construction so far
+  draws dashed in blue, and the target rings blue with a name chip (`drawNameChip`).
+  Angle clicked on or inside a polygon marks every corner not yet marked, the corners
+  turning against the polygon's sense `reflex` (`markCorners`), as GeoGebra and Desmos
+  do. A new angle, and a polygon's, shows its size (`measure`), except on a student's
+  answer board (the editor's `measures`: `mountDrawingBoard`'s `answering`, set by
+  `CanvasAnswer` while taking), where Text and None are the only labels, as a measured
+  size would answer the question. Sizes and lengths are read as the elements draw
+  (`src/features/graph/measure.ts`: degrees to a tenth, lengths to a hundredth, no
+  trailing zeros), so a dragged point updates them. An angle draws 1 to 3 concentric
+  `arcs` (equal angles, as `ticks` mark equal sides), the square only for a right angle
+  of one arc, and `reflex` sweeps the long way with its size outside; a segment draws its
+  `label` or measured length beside its middle, away from the figure's middle; a
+  `dotless` point draws only its name, as exam figures print vertices. The rows follow
+  (`rowsAfterEdit`): a construction becomes its command over its points' row names, an
+  unnamed point it stands on is named `P_1` (its label kept empty), and a point renamed
+  from the bar retypes what stands on it, as GeoGebra renames a point everywhere.
+- **The mark bar** (Epo 2026-12-05, D1, `GraphMarkBar` in `GraphToolBars.tsx`): with
+  Select, one picked point or construction (`chosen()`, picked by the nearest stroke,
+  text and formulas winning under the pointer) gets a small bar over it, below it where
+  there's no room, kept inside the plane (`markBox`, placed each paint). An angle's holds
+  its label (Size with its value, Text…, None), one, two or three arcs and Reflex; a
+  point's its name (a valid untaken row name renames it, anything else becomes its label)
+  and Dot; a segment's its label (Length, Text…, None), its ticks and Dashed; an arc's
+  Dashed and Swap ends, a sector's Shade too; a polygon's Shade and Dashed; a circle's
+  Dashed; each ends with Delete. Each choice is one undo step. A typed name or label
+  commits on Enter or leaving, Escape puts it back without closing the editor.
 - **Bending a curve** (Epo 2026-11-13, K1 and K2, both boards): a curve may store
   `handles`, an [in, out] pair of plane points per point; with none it keeps the
   automatic bend, so saved curves draw as before. Select on a curve's point picks it and

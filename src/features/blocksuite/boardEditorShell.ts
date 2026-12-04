@@ -30,6 +30,15 @@ export function closeBoardEditor(gfx: GfxController) {
   closing.get(gfx)?.();
 }
 
+/** A card's viewer that writes nothing (a locked solid's Look around): the
+ * page's close reaches it as it reaches an editor. Returns its removal. */
+export function holdBoardViewer(gfx: GfxController, close: () => void) {
+  closing.set(gfx, close);
+  return () => {
+    if (closing.get(gfx) === close) closing.delete(gfx);
+  };
+}
+
 /** The board's side of editing one card, whatever draws the editor: the board's
  * slot keys and menu step aside, and undo reaches only what was done in it, as
  * what's on the canvas is out of sight. `close` runs `onClose`, then gives the
@@ -225,10 +234,11 @@ export function openBoardEditor(
     )
       return;
     const key = event.key.toLowerCase();
-    // A field gets its keys (a MathLive one too: its keys arrive from the math-field);
-    // root stops them on their way out to the board.
+    // A field gets its keys (a MathLive one too: its keys arrive from the math-field,
+    // and a list's, a solid's kind); root stops them on their way out to the board.
     const field =
       target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement ||
       (target instanceof Element && target.closest('math-field'));
     if (field && key !== 'escape') return;
     event.stopPropagation();

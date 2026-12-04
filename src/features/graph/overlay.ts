@@ -111,3 +111,29 @@ export function drawChip(
   ctx.fillStyle = '#fff';
   ctx.fillText(text, chipX + 7, chipY + 11);
 }
+
+/** The name of the point a geometry tool will land on (Epo 2026-12-05, S1):
+ * blue on white in a rounded box beside it, kept inside `width`. */
+export function drawNameChip(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  width: number
+) {
+  ctx.font = '13px Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const textWidth = ctx.measureText(text).width + 14;
+  const chipX = Math.min(width - textWidth - 4, x + 16);
+  const chipY = Math.max(4, y - 30);
+  ctx.beginPath();
+  ctx.roundRect(chipX, chipY, textWidth, 22, 4);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.strokeStyle = '#1e96eb';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#1e96eb';
+  ctx.fillText(text, chipX + 7, chipY + 11);
+}

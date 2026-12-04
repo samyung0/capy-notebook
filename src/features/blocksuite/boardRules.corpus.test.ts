@@ -691,6 +691,46 @@ const CASES: Case[] = [
       );
     });
   }),
+  // Epo 2026-12-05 (A2, L1): the Geometry piece's blank paper and its marks.
+  writes('a blank-paper plane with measured and marked geometry', async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        blank: true,
+        elements: keyedElements([]),
+        fit: false,
+        polar: false,
+        ppu: 30,
+        type: 'plane',
+        x0: -1,
+        xywh: '[0,0,300,200]',
+        y0: 4.6,
+      }) as string;
+      const plane = tab.surface.getElementById(id) as PlaneElementModel;
+      tab.store.transact(() =>
+        writeElements(plane.elements, [
+          { ...point('a', 0), dotless: true, name: 'A' },
+          point('b', 2),
+          point('c', 1),
+          { id: 's', label: '14 cm', points: ['a', 'b'], type: 'segment' },
+          {
+            id: 't',
+            measure: true,
+            points: ['b', 'c'],
+            ticks: 2,
+            type: 'segment',
+          },
+          {
+            arcs: 3,
+            id: 'n',
+            measure: true,
+            points: ['a', 'c', 'b'],
+            reflex: true,
+            type: 'angle',
+          },
+        ] as GraphElement[])
+      );
+    });
+  }),
   writes('a bar chart and its bars', async (s) => {
     await s.editor((tab) => {
       const id = addChart(tab.surface, 'bar') as string;

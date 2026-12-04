@@ -164,6 +164,9 @@ const textSize = z
   .int()
   .min(limits.QUESTION_GRAPH_TEXT_SIZE_MIN)
   .max(limits.QUESTION_GRAPH_TEXT_SIZE_MAX);
+// A segment's hatch marks or an angle's arcs: 1 to 3, equal counts marking
+// equal sides or angles.
+const marks = z.number().int().min(1).max(3);
 // A stroke's or curve's points: one while a stroke is drawn on the plane.
 const pathPoints = z.array(coords).min(1).max(limits.QUESTION_GRAPH_PATH_MAX);
 
@@ -182,6 +185,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     coords,
+    dotless: z.boolean().optional(),
     hidden: z.boolean().optional(),
     id: identifier,
     name: graphName.optional(),
@@ -196,8 +200,10 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   z.strictObject({
     arrow: z.boolean().optional(),
     id: identifier,
+    label: graphName.optional(),
+    measure: z.boolean().optional(),
     points: z.tuple([identifier, identifier]),
-    ticks: z.number().int().min(1).max(3).optional(),
+    ticks: marks.optional(),
     type: z.literal('segment'),
     ...style,
   }),
@@ -217,10 +223,13 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     type: z.literal('text'),
   }),
   z.strictObject({
+    arcs: marks.optional(),
     hidden: z.boolean().optional(),
     id: identifier,
     label: graphName.optional(),
+    measure: z.boolean().optional(),
     points: z.tuple([identifier, identifier, identifier]),
+    reflex: z.boolean().optional(),
     type: z.literal('angle'),
   }),
   z.strictObject({

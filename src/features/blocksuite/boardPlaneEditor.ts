@@ -14,12 +14,20 @@ import {
 } from './boardPlane';
 import { boardKindOf } from './boardTools';
 
-const openers = new WeakMap<GfxController, PlaneOpener>();
+const openers = new WeakMap<
+  GfxController,
+  { measures: boolean; open: PlaneOpener }
+>();
 
 /** Where this board's planes open: the page that mounted it shows the graph
- * editor (`GraphEditor`, the notes' and quizzes' own). */
-export function setPlaneOpener(gfx: GfxController, open: PlaneOpener) {
-  openers.set(gfx, open);
+ * editor (`GraphEditor`, the notes' and quizzes' own), offering measured sizes
+ * unless the board is a student's answer (Epo 2026-12-05, L1). */
+export function setPlaneOpener(
+  gfx: GfxController,
+  open: PlaneOpener,
+  measures: boolean
+) {
+  openers.set(gfx, { measures, open });
 }
 
 /**
@@ -33,7 +41,8 @@ function planeBinding(
   model: PlaneElementModel,
   write: (change: () => void, join?: boolean) => void
 ): FigureBinding {
-  let seen: { list: GraphElement[]; polar: boolean } | null = null;
+  let seen: { blank: boolean; list: GraphElement[]; polar: boolean } | null =
+    null;
   let figure: BoundFigure | null = null;
   /** The element a row being typed in last wrote. */
   let typed: string | null = null;
@@ -63,21 +72,27 @@ function planeBinding(
     },
     read: () => {
       if (!gfx.getElementById(model.id)) return null;
-      const now = { list: list(), polar: model.polar };
-      if (!figure || seen?.list !== now.list || seen.polar !== now.polar) {
+      const now = { blank: model.blank, list: list(), polar: model.polar };
+      if (
+        !figure ||
+        seen?.list !== now.list ||
+        seen.polar !== now.polar ||
+        seen.blank !== now.blank
+      ) {
         seen = now;
         const [, , width, height] = model.deserializedXYWH;
         figure = {
           block: {
+            // Blank paper has neither grid nor axes (Epo 2026-12-05, A2).
             board: {
-              axis: true,
+              axis: !now.blank,
               bbox: [
                 model.x0,
                 model.y0,
                 model.x0 + width / model.ppu,
                 model.y0 - height / model.ppu,
               ],
-              grid: true,
+              grid: !now.blank,
               polar: now.polar,
             },
             elements: now.list,
@@ -133,8 +148,8 @@ function planeBinding(
  * outside the undo history, as where the student looks, and a card that fits
  * its marks takes their size. */
 function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
-  const open = openers.get(gfx);
-  if (!open) throw new Error('This board has no page to edit its planes on');
+  const opener = openers.get(gfx);
+  if (!opener) throw new Error('This board has no page to edit its planes on');
   let dismiss = () => undefined as void;
   // The page's editor goes here, over the board, as the plane's always did;
   // its keys stop on their way out to the board's shortcuts.
@@ -151,7 +166,7 @@ function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
   session.board.append(root);
   const [, , width, height] = model.deserializedXYWH;
   let closed = false;
-  dismiss = open({
+  dismiss = opener.open({
     binding: planeBinding(gfx, model, session.write),
     camera: {
       centre: [
@@ -180,6 +195,7 @@ function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
     },
     history: session.history,
     list: boardKindOf(gfx.std) === 'workspace',
+    measures: opener.measures,
     root,
   });
 }

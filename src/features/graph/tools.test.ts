@@ -35,7 +35,10 @@ afterEach(() => {
 
 /** The tools over a 400 × 400 graph at 40 px a unit, (0, 10) at its top left,
  * so a unit is 40 px and the grid's points land on halves. */
-function setup(start: GraphElement[] = [], options: { full?: boolean } = {}) {
+function setup(
+  start: GraphElement[] = [],
+  options: { blank?: boolean; full?: boolean; measures?: boolean } = {}
+) {
   const canvas = new Canvas();
   const state = {
     elements: start,
@@ -49,6 +52,7 @@ function setup(start: GraphElement[] = [], options: { full?: boolean } = {}) {
   };
   const host: ToolHost = {
     accent: () => '#7c5cff',
+    blank: () => Boolean(options.blank),
     canvas: canvas as unknown as HTMLCanvasElement,
     changed: () => undefined,
     ctx: ctx as unknown as CanvasRenderingContext2D,
@@ -60,6 +64,7 @@ function setup(start: GraphElement[] = [], options: { full?: boolean } = {}) {
     full: () => Boolean(options.full),
     labelText: () => state.label,
     local: (event) => [event.clientX, event.clientY],
+    measures: () => options.measures ?? true,
     polar: () => false,
     redraw: () => undefined,
     refused: () => {
@@ -265,6 +270,111 @@ describe('drawing tools', () => {
     click(px(1, 1));
     expect(state.elements).toBe(many);
     expect(state.refused).toBe(1);
+  });
+});
+
+/** Points by name, for the geometry tools to land on. */
+const at = (name: string, coords: Vec): GraphElement => ({
+  coords,
+  id: name,
+  name,
+  type: 'point',
+});
+
+describe('geometry tools (Epo 2026-12-05)', () => {
+  it('joins a segment to the point it lands on and names a new one, in one write', () => {
+    const { click, state, tools } = setup([at('A', [1, 1])]);
+    tools.pick('segment');
+    click([px(1, 1)[0] + 5, px(1, 1)[1] - 4]);
+    click(px(3, 4));
+    const [, fresh, segment] = state.elements;
+    expect(fresh).toMatchObject({ coords: [3, 4], name: 'B', type: 'point' });
+    expect(segment).toMatchObject({ points: ['A', fresh.id], type: 'segment' });
+    expect(state.writes).toBe(1);
+    expect(tools.tool()).toBe('select');
+  });
+
+  it('closes a polygon on its first point and writes it with its corners', () => {
+    const { click, state, tools } = setup();
+    tools.pick('polygon');
+    for (const corner of [px(0, 0), px(4, 0), px(4, 3), px(0, 0)])
+      click(corner);
+    const corners = state.elements.filter(({ type }) => type === 'point');
+    expect(corners.map((point) => 'name' in point && point.name)).toEqual([
+      'A',
+      'B',
+      'C',
+    ]);
+    expect(state.elements.at(-1)).toMatchObject({
+      points: corners.map(({ id }) => id),
+      type: 'polygon',
+    });
+    expect(state.writes).toBe(1);
+  });
+
+  it('marks every corner of a polygon clicked inside, reflex where it turns in', () => {
+    const { click, state, tools } = setup([
+      at('A', [0, 0]),
+      at('B', [4, 0]),
+      at('C', [2, 1]),
+      at('D', [2, 4]),
+      { id: 'shape', points: ['A', 'B', 'C', 'D'], type: 'polygon' },
+    ]);
+    tools.pick('angle');
+    click(px(1, 1));
+    expect(state.elements.slice(5)).toMatchObject([
+      { measure: true, points: ['D', 'A', 'B'], type: 'angle' },
+      { measure: true, points: ['A', 'B', 'C'], type: 'angle' },
+      { measure: true, points: ['B', 'C', 'D'], reflex: true, type: 'angle' },
+      { measure: true, points: ['C', 'D', 'A'], type: 'angle' },
+    ]);
+    expect(state.writes).toBe(1);
+  });
+
+  it('builds an angle on three points, unmeasured on an answer board', () => {
+    const { click, state, tools } = setup(
+      [at('A', [0, 0]), at('B', [4, 0]), at('C', [0, 3])],
+      { measures: false }
+    );
+    tools.pick('angle');
+    for (const corner of [px(0, 3), px(0, 0), px(4, 0)]) click(corner);
+    expect(state.elements[3]).toEqual({
+      id: expect.any(String),
+      points: ['C', 'A', 'B'],
+      type: 'angle',
+    });
+  });
+
+  it('sizes a circle from its centre to a second click, keeping no point there', () => {
+    const { click, state, tools } = setup();
+    tools.pick('circle');
+    click(px(2, 2));
+    click(px(5, 6));
+    const [centre, circle] = state.elements;
+    expect(state.elements).toHaveLength(2);
+    expect(centre).toMatchObject({ coords: [2, 2], name: 'A' });
+    expect(circle).toMatchObject({ center: centre.id, radius: 5 });
+  });
+
+  it('lands off the grid on blank paper', () => {
+    const { click, state, tools } = setup([], { blank: true });
+    tools.pick('segment');
+    click([46, 362]);
+    click(px(3, 4));
+    const [first] = state.elements;
+    const coords = first.type === 'point' ? first.coords : [0, 0];
+    expect(coords[0]).toBeCloseTo(1.15);
+    expect(coords[1]).toBeCloseTo(0.95);
+  });
+
+  it('picks the one mark Select has chosen for its bar', () => {
+    const { click, tools } = setup([
+      at('A', [1, 1]),
+      at('B', [5, 1]),
+      { id: 'AB', points: ['A', 'B'], type: 'segment' },
+    ]);
+    click(px(3, 1));
+    expect(tools.chosen()).toMatchObject({ id: 'AB' });
   });
 });
 

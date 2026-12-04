@@ -12,7 +12,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 import * as limits from '@/api/limits.generated';
-import { BlockToolbar } from '@/components/ui/BlockToolbar';
 import { Button } from '@/components/ui/Button';
 import { useIsPhone } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
@@ -36,6 +35,7 @@ import { drawGraph } from '@/features/graph/draw';
 import { fitPressed, fitWindow } from '@/features/graph/fit';
 import { drawing, KATEX_OPTIONS, loadKatex } from '@/features/graph/formula';
 import { attachGestures } from '@/features/graph/gestures';
+import { pointsById } from '@/features/graph/marks';
 import {
   type FreeMark,
   type GraphElement,
@@ -44,14 +44,12 @@ import {
   type Vec,
 } from '@/features/graph/model';
 import { PAPER } from '@/features/graph/paper';
-import { toolIcon } from '@/features/graph/toolIcons';
 import {
   type GraphTools,
   graphTools,
   kindOf,
   SYMBOLS,
   symbolLabel,
-  toolsFor,
 } from '@/features/graph/tools';
 import {
   bboxOf,
@@ -73,6 +71,7 @@ import { useTheme } from '@/theme/theme';
 import { CommitField, Field, FieldInput, SelectField } from './editorFields';
 import { type FigureBinding, useBoundFigure } from './figureBinding';
 import { GraphRowField } from './GraphRowField';
+import { GraphMarkBar, GraphToolRow, ToolIcon } from './GraphToolBars';
 import { GraphError, graphFull, validateGraphRecipe } from './graph';
 import {
   buildElements,
@@ -146,6 +145,9 @@ export type PlaneMode = {
   history: UndoTarget;
   /** The rows' list: workspace canvases only (Epo 2026-11-13, L2). */
   list: boolean;
+  /** Measured angle sizes and lengths: not on a student's answer (Epo
+   * 2026-12-05, L1). */
+  measures: boolean;
   /** Set by the editor: writes what it holds (a row typed, a label, an open
    * mark, the camera), for the host to run before the board closes. */
   leaving: { current: (() => void) | null };
@@ -868,17 +870,6 @@ type StageHooks = {
 };
 
 /** A tool icon, the canvas plane's (graph/toolIcons.ts). */
-function ToolIcon({ className, name }: { className?: string; name: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn('contents', className)}
-      // The plane's own SVG strings, one set for both editors.
-      dangerouslySetInnerHTML={{ __html: toolIcon(name) }}
-    />
-  );
-}
-
 /** The live graph filling the editor, as the canvas plane always has (Epo
  * 2026-11-17: the plane's editor is the one editor). The list, the corners and
  * the tools float over it. A figure's view is the stretch of its stored size
@@ -914,6 +905,8 @@ function GraphStage({
   const stageRoot = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const labelField = useRef<HTMLInputElement>(null);
+  /** The bar over the selected mark (D1), placed over it at each paint. */
+  const markBar = useRef<HTMLDivElement | null>(null);
   const { isDark } = useTheme();
   const [size, setSize] = useState<{ h: number; w: number } | null>(null);
   const [preview, setPreview] = useState<{ bbox: Bbox; open: boolean }>();
@@ -1002,6 +995,24 @@ function GraphStage({
       redraw
     );
     now.tools.drawOverlay(now.paper.ink);
+    placeBar();
+  };
+  /** Over its mark, centred and kept in the editor; under it with no room
+   * above. */
+  const placeBar = () => {
+    const bar = markBar.current;
+    const { size: room, tools: now } = live.current;
+    const chosen = now?.chosen();
+    const box = chosen && now?.markBox(chosen);
+    if (!(bar && box)) return;
+    const [w, h] = [bar.offsetWidth, bar.offsetHeight];
+    const x = Math.min(
+      Math.max((box.left + box.right) / 2 - w / 2, 8),
+      room.w - w - 8
+    );
+    const above = box.top - h - 12;
+    const y = above >= 8 ? above : Math.min(box.bottom + 12, room.h - h - 8);
+    bar.style.transform = `translate(${x}px, ${y}px)`;
   };
   const redraw = () => {
     live.current.frame ||= requestAnimationFrame(paint);
@@ -1124,6 +1135,12 @@ function GraphStage({
     const tools = graphTools({
       accent: () =>
         getComputedStyle(target).getPropertyValue('--color-action-accent'),
+      // No grid or axes to land on: the Geometry card's blank paper (Epo
+      // 2026-12-05, A2), or a figure with both off.
+      blank: () => {
+        const { board } = live.current.graph;
+        return !(board.grid || board.axis || board.polar);
+      },
       canvas: target,
       changed: () => {
         toolsChanged();
@@ -1140,6 +1157,7 @@ function GraphStage({
         const rect = target.getBoundingClientRect();
         return [event.clientX - rect.left, event.clientY - rect.top];
       },
+      measures: () => live.current.plane?.measures ?? true,
       polar: () => Boolean(live.current.graph.board.polar),
       redraw,
       refused: () => live.current.hooks.refused(),
@@ -1291,6 +1309,7 @@ function GraphStage({
   const typing = tools?.typing();
   const typedAt = typing && view && toScreen(view, typing.at);
   const finishLabel = tools?.finishLabel();
+  const chosen = tools?.chosen();
   const formulaAt = formula && view && toScreen(view, formula.at);
   /** A symbol typed where the label's caret is, within its length. */
   const insertSymbol = (symbol: string) => {
@@ -1533,31 +1552,30 @@ function GraphStage({
         </button>
       </div>
       {tools && (
-        <BlockToolbar
+        <GraphToolRow
           className={cn(
             // Centred by its margins: a left of 50% would halve the width it
-            // may take. The plane's strip: 36 px buttons and icons of 24, 32 px
-            // under 380 px so its nine fit a 360 px phone.
-            'absolute inset-x-2 bottom-3 z-10 mx-auto flex-wrap justify-center p-1 @min-[380px]:[--toolbar-button:36px] [--toolbar-button:32px] [--toolbar-icon:24px] sm:p-1 sm:[--toolbar-button:36px]',
+            // may take.
+            'absolute inset-x-2 bottom-3 z-10 mx-auto flex-wrap justify-center p-1',
             sheet && 'bottom-[calc(48%+8px)]'
           )}
-        >
-          {toolsFor(Boolean(graph.board.polar)).map(
-            ({ icon, id, key, label }) => (
-              <ToolbarButton
-                active={tools.tool() === id}
-                key={id}
-                label={label()}
-                onClick={() => tools.pick(id)}
-                shortcut={key}
-                tooltipSide="top"
-                type="button"
-              >
-                <ToolIcon name={icon} />
-              </ToolbarButton>
-            )
-          )}
-        </BlockToolbar>
+          polar={Boolean(graph.board.polar)}
+          tools={tools}
+        />
+      )}
+      {chosen && tools && (
+        <GraphMarkBar
+          barRef={(bar) => {
+            markBar.current = bar;
+            if (bar) placeBar();
+          }}
+          key={chosen.id}
+          mark={chosen}
+          measures={plane?.measures ?? true}
+          onDelete={() => tools.deleteSelected()}
+          onUpdate={(mark) => tools.update(mark)}
+          points={pointsById(graph.elements)}
+        />
       )}
       {/* The graph as shown, full screen like a note figure. */}
       {preview && (
@@ -1879,6 +1897,8 @@ function StyleFields({
                 ...style,
                 label:
                   type === 'point' && next === pointName ? undefined : next,
+                // A typed label takes the place of a measured size.
+                ...(type === 'angle' && { measure: undefined }),
               });
             }}
             value={label}

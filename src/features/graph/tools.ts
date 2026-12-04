@@ -1,7 +1,9 @@
 /* The drawing tools every graph editor has (Epo 2026-11-16, "the question graph
  * editor and the plane editor gain each other's tools"): the canvas plane's
- * Select, Point, Line, Vector, Curve, Ellipse, Label, Formula and Erase, with
- * their hit-testing, handles, selection and what they draw over the graph. The
+ * Select, Point, Line, Vector, Curve, Ellipse, Label, Formula and Erase, and the
+ * geometry tools (Epo 2026-12-05): Segment, Polygon, Circle, Arc, Sector and
+ * Angle, which land on points and join them by id (S1); with their
+ * hit-testing, handles, selection and what they draw over the graph. The
  * canvas plane's editor and the question graph editor each host them: the host
  * draws the graph, holds the elements and writes each finished change. */
 import * as limits from '@/api/limits.generated';
@@ -27,6 +29,7 @@ import {
   samePoint,
   snapTo,
   textBoxOf,
+  tidy,
   toggledCorner,
   touches,
   whole,
@@ -37,6 +40,7 @@ import {
   CORNER_CURSOR,
   draggedSize,
   drawChip,
+  drawNameChip,
   drawTextFrame,
   frameCornerAt,
 } from './overlay';
@@ -52,16 +56,27 @@ import {
 export type Tool =
   | 'select'
   | 'point'
+  | 'segment'
   | 'line'
   | 'vector'
-  | 'curve'
+  | 'polygon'
+  | 'circle'
+  | 'arc'
+  | 'sector'
   | 'ellipse'
+  | 'angle'
+  | 'curve'
   | 'label'
   | 'formula'
   | 'erase';
 
-/** With their keys, shown in their tooltips (Epo 2026-11-08). */
+/** The tools sharing one button in the row (Epo 2026-12-05, C1). */
+export type ToolGroup = 'segment' | 'circle' | 'text';
+
+/** In the row's order, with their keys, shown in their tooltips (Epo
+ * 2026-11-08), and the group whose button they sit behind. */
 export const TOOLS: {
+  group?: ToolGroup;
   icon: string;
   id: Tool;
   key: string;
@@ -70,16 +85,66 @@ export const TOOLS: {
   { icon: 'select', id: 'select', key: 'V', label: m.drawing_board_select },
   { icon: 'point', id: 'point', key: 'P', label: m.drawing_board_point },
   {
+    group: 'segment',
+    icon: 'segment',
+    id: 'segment',
+    key: 'S',
+    label: m.drawing_board_segment,
+  },
+  {
+    group: 'segment',
     icon: 'line',
     id: 'line',
     key: 'L',
     label: m.drawing_board_line_through_points,
   },
-  { icon: 'vector', id: 'vector', key: 'A', label: m.drawing_board_vector },
-  { icon: 'curve', id: 'curve', key: 'C', label: m.drawing_board_curve },
-  { icon: 'ellipse', id: 'ellipse', key: 'O', label: m.drawing_board_ellipse },
-  { icon: 'label', id: 'label', key: 'T', label: m.drawing_board_plane_label },
   {
+    group: 'segment',
+    icon: 'vector',
+    id: 'vector',
+    key: 'A',
+    label: m.drawing_board_vector,
+  },
+  { icon: 'polygon', id: 'polygon', key: 'G', label: m.drawing_board_polygon },
+  {
+    group: 'circle',
+    icon: 'circle',
+    id: 'circle',
+    key: 'R',
+    label: m.drawing_board_circle,
+  },
+  {
+    group: 'circle',
+    icon: 'arc',
+    id: 'arc',
+    key: 'U',
+    label: m.drawing_board_arc,
+  },
+  {
+    group: 'circle',
+    icon: 'sector',
+    id: 'sector',
+    key: 'W',
+    label: m.drawing_board_sector,
+  },
+  {
+    group: 'circle',
+    icon: 'ellipse',
+    id: 'ellipse',
+    key: 'O',
+    label: m.drawing_board_ellipse,
+  },
+  { icon: 'angle', id: 'angle', key: 'N', label: m.drawing_board_angle },
+  { icon: 'curve', id: 'curve', key: 'C', label: m.drawing_board_curve },
+  {
+    group: 'text',
+    icon: 'label',
+    id: 'label',
+    key: 'T',
+    label: m.drawing_board_plane_label,
+  },
+  {
+    group: 'text',
     icon: 'formula',
     id: 'formula',
     key: 'F',
@@ -87,6 +152,45 @@ export const TOOLS: {
   },
   { icon: 'erase', id: 'erase', key: 'E', label: m.drawing_board_erase_mark },
 ];
+
+/** The points each geometry tool takes; a polygon takes them until it closes
+ * on its first. */
+const CONSTRUCTS: Partial<Record<Tool, number>> = {
+  angle: 3,
+  arc: 3,
+  circle: 2,
+  polygon: Number.POSITIVE_INFINITY,
+  sector: 3,
+  segment: 2,
+};
+type Point = Extract<GraphElement, { type: 'point' }>;
+/** The kinds a bar over the selection sets (D1). */
+const BARRED = new Set<GraphElement['type']>([
+  'angle',
+  'arc',
+  'circle',
+  'point',
+  'polygon',
+  'sector',
+  'segment',
+]);
+type Polygon = Extract<GraphElement, { type: 'polygon' }>;
+/** What the geometry tools build. */
+type Built = Extract<
+  GraphElement,
+  { type: 'angle' | 'arc' | 'circle' | 'polygon' | 'sector' | 'segment' }
+>;
+
+/** Whether a pixel is inside a closed path of pixels. */
+function inside([x, y]: Vec, path: Vec[]) {
+  let within = false;
+  for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
+    const [[xi, yi], [xj, yj]] = [path[i], path[j]];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+      within = !within;
+  }
+  return within;
+}
 
 /** The tools a board offers: upright ellipses belong to x and y, not to rings
  * and spokes. */
@@ -206,6 +310,12 @@ export type ToolHost = {
   /** A pointer event's place in the frame's pixels. */
   local(event: MouseEvent): Vec;
   polar(): boolean;
+  /** Blank paper (Epo 2026-12-05, A2): no grid or axes to land on, so marks go
+   * where they are put and no coordinates show. */
+  blank(): boolean;
+  /** Whether sizes and lengths may be measured: not on a student's answer,
+   * where they would answer the question (Epo 2026-12-05, L1). */
+  measures(): boolean;
   /** Whether the graph holds all it can; `refused` hears a new one turned away. */
   full(): boolean;
   refused(): void;
@@ -272,6 +382,10 @@ export function graphTools(host: ToolHost) {
   let bendHover: Vec | null = null;
   /** The row under the pointer in the host's list, its element lit. */
   let hot: string | null = null;
+  /** The points a geometry tool has so far (S1): existing points by id, and
+   * new named ones, written with what is built on them once it is whole, so
+   * it is one step. */
+  let building: { fresh: Point[]; ids: string[] } | null = null;
 
   const elements = () => host.elements();
   const find = (id: string | undefined) =>
@@ -302,7 +416,8 @@ export function graphTools(host: ToolHost) {
     const t = snapTo(Math.atan2(y, x), spoke);
     return [r * Math.cos(t), r * Math.sin(t)];
   };
-  const snapped = (px: Vec) => snapPlane(plane(px));
+  const snapped = (px: Vec) =>
+    host.blank() ? loose(px) : snapPlane(plane(px));
   /** Off the grid, as a label or formula is placed: to a tenth of its small step,
    * so no float dust is stored or shown in a row. */
   const loose = (px: Vec): Vec => {
@@ -366,19 +481,40 @@ export function graphTools(host: ToolHost) {
         px[1] <= box.y + box.h + 4)
     );
   };
-  /** The line, curve, construction, label or formula under a pixel. */
-  const markAt = (px: Vec) =>
-    elements().find((element) => {
-      if (element.hidden || element.type === 'point') return false;
-      if (element.type === 'formula') return onFormula(element, px);
-      if (element.type === 'text') return onLabel(element, px);
-      return (
-        distanceTo(element, px, host.view(), points(), PIXELS_TO_SELECT) <=
+  /** The line, curve, construction, label or formula under a pixel: the
+   * nearest, so an angle's arc at a polygon's corner is picked over its sides
+   * (Epo 2026-12-05, D1); text under it before any stroke. */
+  const markAt = (px: Vec) => {
+    let best: GraphElement | undefined;
+    let reach = PIXELS_TO_SELECT;
+    for (const element of elements()) {
+      if (element.hidden || element.type === 'point') continue;
+      if (element.type === 'formula' || element.type === 'text') {
+        if (
+          element.type === 'formula'
+            ? onFormula(element, px)
+            : onLabel(element, px)
+        )
+          return element;
+        continue;
+      }
+      const d = distanceTo(
+        element,
+        px,
+        host.view(),
+        points(),
         PIXELS_TO_SELECT
       );
-    });
+      if (d <= reach) {
+        reach = d;
+        best = element;
+      }
+    }
+    return best;
+  };
   const pickable = (px: Vec) => {
-    if (tool === 'erase') return null;
+    // The geometry tools land on points rather than pick them up.
+    if (tool === 'erase' || CONSTRUCTS[tool]) return null;
     const point = pointAt(px);
     // With Select a single point takes its whole mark, so several selected dots move
     // together. A line's or curve's point stays its own, selected or not (Epo
@@ -474,13 +610,207 @@ export function graphTools(host: ToolHost) {
 
   const newId = () => crypto.randomUUID();
   const openMark = () => (openId ? find(openId) : undefined);
-  /** Ends the open mark. Like AFFiNE's shape and connector tools, the tool then goes
-   * back to the plain one; Point stays on, like AFFiNE's pen, as it never opens one. */
+
+  /** A point's dot under a pixel: one in the graph, or one a geometry tool has
+   * placed and not written yet. */
+  const pointUnder = (px: Vec) => {
+    let best: Point | null = null;
+    let reach = PIXELS_TO_GRAB;
+    for (const element of [...elements(), ...(building?.fresh ?? [])]) {
+      if (element.type !== 'point' || element.hidden) continue;
+      const [x, y] = screen(element.coords);
+      const distance = Math.hypot(x - px[0], y - px[1]);
+      if (distance <= reach) {
+        reach = distance;
+        best = element;
+      }
+    }
+    return best;
+  };
+  /** Where a geometry tool's click lands (S1): on the point under it, else a
+   * stroke's own point under it or where it was clicked. */
+  const landAt = (px: Vec) => {
+    const point = pointUnder(px);
+    if (point) return { coords: point.coords, point };
+    const under = pointAt(px);
+    const mark = under && find(under.id);
+    return {
+      coords: mark && under ? pointsOf(mark)[under.index] : snapped(px),
+      point: null,
+    };
+  };
+  /** The geometry tool's next point: the one landed on, or a new named one. */
+  const landing = (px: Vec): Point => {
+    const { coords, point } = landAt(px);
+    return (
+      point ?? {
+        coords,
+        id: newId(),
+        name: freePointName([...elements(), ...(building?.fresh ?? [])]),
+        type: 'point',
+      }
+    );
+  };
+  /** Writes several new elements as one step; past the graph's cap none. */
+  const addAll = (marks: GraphElement[]) => {
+    if (elements().length + marks.length > limits.QUESTION_GRAPH_ELEMENTS_MAX) {
+      host.refused();
+      return false;
+    }
+    write([...elements(), ...marks]);
+    return true;
+  };
+  /** What the geometry tool builds on `ids` (`at` holds where they are): a new
+   * angle shows its size where sizes may be measured (L1). */
+  const constructionOn = (
+    ids: string[],
+    at: ReadonlyMap<string, Vec>,
+    id: string = newId()
+  ): Built | null => {
+    if (tool === 'segment')
+      return { id, points: [ids[0], ids[1]], type: 'segment' };
+    if (tool === 'polygon') return { id, points: ids, type: 'polygon' };
+    if (tool === 'arc')
+      return { center: ids[0], id, points: [ids[1], ids[2]], type: 'arc' };
+    if (tool === 'sector')
+      return { center: ids[0], id, points: [ids[1], ids[2]], type: 'sector' };
+    if (tool === 'angle')
+      return {
+        id,
+        points: [ids[0], ids[1], ids[2]],
+        type: 'angle',
+        ...(host.measures() && { measure: true }),
+      };
+    if (tool !== 'circle') return null;
+    // Centre, then a point it passes through.
+    const [centre, through] = [at.get(ids[0]), at.get(ids[1])];
+    const radius =
+      centre && through
+        ? tidy(Math.hypot(through[0] - centre[0], through[1] - centre[1]))
+        : 0;
+    return radius > 0 ? { center: ids[0], id, radius, type: 'circle' } : null;
+  };
+  /** Writes the geometry tool's construction with the new points it is built
+   * on, as one step. A circle's second click only sizes it, so a new point
+   * there is not kept. */
+  const build = () => {
+    const now = building;
+    building = null;
+    if (!now) return;
+    const at = new Map([
+      ...points(),
+      ...now.fresh.map((point) => [point.id, point.coords] as const),
+    ]);
+    const mark = constructionOn(now.ids, at);
+    if (!mark) return;
+    const used = new Set(namedPoints(mark));
+    addAll([...now.fresh.filter(({ id }) => used.has(id)), mark]);
+  };
+  /** The polygon a pixel is on or inside, for Angle to mark all its corners. */
+  const polygonAt = (px: Vec) =>
+    elements().find((mark): mark is Polygon => {
+      if (mark.type !== 'polygon' || mark.hidden) return false;
+      if (
+        distanceTo(mark, px, host.view(), points(), PIXELS_TO_SELECT) <=
+        PIXELS_TO_SELECT
+      )
+        return true;
+      const corners = mark.points.map((id) => points().get(id));
+      return (
+        corners.every(Boolean) && inside(px, (corners as Vec[]).map(screen))
+      );
+    });
+  /** Angle on a polygon marks every corner's angle inside it, as GeoGebra and
+   * Desmos do; a corner already marked keeps its own. */
+  const markCorners = (shape: Polygon) => {
+    const at = points();
+    const corners = shape.points.map((id) => at.get(id));
+    if (!corners.every(Boolean)) return;
+    const c = corners as Vec[];
+    const n = c.length;
+    // Its turning sense: a corner turning against it is reflex inside.
+    const area = c.reduce(
+      (sum, [x, y], i) => sum + x * c[(i + 1) % n][1] - c[(i + 1) % n][0] * y,
+      0
+    );
+    const marked = elements().flatMap((mark) =>
+      mark.type === 'angle' ? [mark.points] : []
+    );
+    const angles = shape.points.flatMap((vertex, i): GraphElement[] => {
+      const [before, after] = [
+        shape.points[(i + n - 1) % n],
+        shape.points[(i + 1) % n],
+      ];
+      if (
+        marked.some(
+          ([a, v, b]) =>
+            v === vertex &&
+            ((a === before && b === after) || (a === after && b === before))
+        )
+      )
+        return [];
+      const [a, v, b] = [c[(i + n - 1) % n], c[i], c[(i + 1) % n]];
+      const turn =
+        (a[0] - v[0]) * (b[1] - v[1]) - (a[1] - v[1]) * (b[0] - v[0]);
+      return [
+        {
+          id: newId(),
+          points: [before, vertex, after],
+          type: 'angle',
+          ...(turn * area > 0 && { reflex: true }),
+          ...(host.measures() && { measure: true }),
+        },
+      ];
+    });
+    if (angles.length) addAll(angles);
+  };
+  /** A geometry tool's click: the point it lands on joins the construction,
+   * which is written once it has all its points (a polygon once it closes on
+   * its first), and the tool goes back to Select as the others do. */
+  const construct = (px: Vec) => {
+    if (tool === 'angle' && !building && !pointUnder(px)) {
+      const shape = polygonAt(px);
+      if (shape) {
+        markCorners(shape);
+        finish();
+        return;
+      }
+    }
+    const point = landing(px);
+    const now = building ?? { fresh: [], ids: [] };
+    if (tool === 'polygon' && now.ids.length >= 3 && point.id === now.ids[0]) {
+      finish();
+      return;
+    }
+    if (
+      now.ids.includes(point.id) ||
+      (tool === 'polygon' &&
+        now.ids.length >= limits.QUESTION_GRAPH_POLYGON_MAX)
+    )
+      return;
+    building = {
+      fresh: find(point.id) ? now.fresh : [...now.fresh, point],
+      ids: [...now.ids, point.id],
+    };
+    if (building.ids.length === CONSTRUCTS[tool]) {
+      build();
+      finish();
+      return;
+    }
+    host.changed();
+    host.redraw();
+  };
+
+  /** Ends the open mark, and a polygon with three corners or more. Like AFFiNE's
+   * shape and connector tools, the tool then goes back to the plain one; Point
+   * stays on, like AFFiNE's pen, as it never opens one. */
   const finish = () => {
     const open = openMark();
     openId = null;
     if (open && !whole(open))
       write(elements().filter((mark) => mark.id !== open.id));
+    if (tool === 'polygon' && building && building.ids.length >= 3) build();
+    building = null;
     tool = 'select';
     pointer = null;
     host.changed();
@@ -532,6 +862,10 @@ export function graphTools(host: ToolHost) {
   };
   /** A press lands where it lifts, so a finger can line it up against the chip. */
   const place = (px: Vec, exact?: Vec) => {
+    if (CONSTRUCTS[tool]) {
+      construct(px);
+      return;
+    }
     const at = exact ?? snapped(px);
     const open = openMark();
     if (tool === 'point')
@@ -755,6 +1089,83 @@ export function graphTools(host: ToolHost) {
     ring(at, 6);
   };
 
+  /** What a geometry tool's next point makes of the construction so far,
+   * dashed in blue: its first arm or side, then the whole of it. */
+  const previewOf = (
+    ids: string[],
+    list: GraphElement[]
+  ): GraphElement | null => {
+    const id = 'preview';
+    if (tool === 'polygon') {
+      const at = pointsById(list);
+      const coords = ids.flatMap((point) => {
+        const corner = at.get(point);
+        return corner ? [corner] : [];
+      });
+      return ids.length > 1
+        ? { coords, dash: true, id, type: 'polyline' }
+        : null;
+    }
+    if (ids.length === 2 && tool === 'circle') {
+      const mark = constructionOn(ids, pointsById(list), id);
+      return mark && mark.type !== 'angle' ? { ...mark, dash: true } : null;
+    }
+    if (ids.length === 2)
+      return { dash: true, id, points: [ids[0], ids[1]], type: 'segment' };
+    if (ids.length !== 3) return null;
+    const mark = constructionOn(ids, pointsById(list), id);
+    if (!mark || mark.type === 'angle') return mark;
+    return { ...mark, dash: true };
+  };
+  /** A geometry tool's work so far: its new points with their names, the
+   * construction to where the next click lands, and there a blue ring with
+   * the point's name, or a blue dot (with its coordinates on a grid). */
+  const drawBuilding = (
+    list: GraphElement[],
+    paperInk: string,
+    width: number
+  ) => {
+    const now = building ?? { fresh: [], ids: [] };
+    const target = pointer && !grab ? landAt(pointer) : null;
+    const cursor: Point | null =
+      target &&
+      (target.point ?? { coords: target.coords, id: '', type: 'point' });
+    const drawn = [
+      ...list,
+      ...now.fresh,
+      ...(cursor && !target?.point ? [cursor] : []),
+    ];
+    const ids =
+      cursor && !now.ids.includes(cursor.id)
+        ? [...now.ids, cursor.id]
+        : now.ids;
+    const preview = previewOf(ids, drawn);
+    if (preview) stroke(preview, drawn, BLUE, 2);
+    ctx.fillStyle = paperInk;
+    for (const point of now.fresh) {
+      const [x, y] = screen(point.coords);
+      dot([x, y], DOT_RADIUS);
+      ctx.font = `${LABEL_SIZE}px Arial, sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(point.name ?? '', x + 6, y - 4);
+    }
+    if (!target) return;
+    const xy = screen(target.coords);
+    if (target.point) {
+      ctx.beginPath();
+      ctx.arc(...xy, 10, 0, Math.PI * 2);
+      ctx.strokeStyle = BLUE;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      if (target.point.name) drawNameChip(ctx, target.point.name, ...xy, width);
+      return;
+    }
+    ctx.fillStyle = BLUE;
+    dot(xy, DOT_RADIUS);
+    if (!host.blank()) drawChip(ctx, numberText(target.coords), ...xy, width);
+  };
+
   /** What the tools show over the drawn graph (`shown()`), in the frame's pixels:
    * the picked and selected marks, handles, frames, the selection box, the eraser's
    * trail and where the next click lands. */
@@ -820,6 +1231,10 @@ export function graphTools(host: ToolHost) {
       ctx.fillRect(from[0], from[1], to[0] - from[0], to[1] - from[1]);
       ctx.strokeRect(from[0], from[1], to[0] - from[0], to[1] - from[1]);
     }
+    if (CONSTRUCTS[tool]) {
+      drawBuilding(list, paperInk, width);
+      return;
+    }
     if (
       !pointer ||
       grab ||
@@ -873,6 +1288,11 @@ export function graphTools(host: ToolHost) {
       ctx.ellipse(ax, ay, r * view.ppuX, r * view.ppuY, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
+    }
+    // Blank paper has no axes to measure from: only where the click lands.
+    if (host.blank()) {
+      dot([ax, ay], 4.5);
+      return;
     }
     const [ox, oy] = screen([0, 0]);
     ctx.lineWidth = 1;
@@ -1048,7 +1468,8 @@ export function graphTools(host: ToolHost) {
           anchor[0] + to[0] - from[0],
           anchor[1] + to[1] - from[1],
         ];
-        const landed = picked.type === 'text' ? dragged : snapPlane(dragged);
+        const landed =
+          picked.type === 'text' || host.blank() ? dragged : snapPlane(dragged);
         const by: Vec = [landed[0] - anchor[0], landed[1] - anchor[1]];
         // One of several selected marks takes them all along.
         grab.preview = movedGroup(
@@ -1240,10 +1661,20 @@ export function graphTools(host: ToolHost) {
         canvas.removeEventListener('dblclick', doubleClick);
       };
     },
+    /** The one point or construction Select has picked, for the bar over it
+     * (Epo 2026-12-05, D1); null while anything else is going on. */
+    chosen() {
+      if (tool !== 'select' || selected.size !== 1 || grab || typing)
+        return null;
+      const [id] = selected;
+      const mark = find(id);
+      return mark && BARRED.has(mark.type) ? mark : null;
+    },
     /** Lets go of what is selected and being typed (Clear all). */
     clear() {
       typing = null;
       openId = null;
+      building = null;
       selected = new Set();
       editing = null;
       hot = null;
@@ -1279,14 +1710,19 @@ export function graphTools(host: ToolHost) {
         return true;
       }
       selected = new Set();
-      if (!openMark()) return false;
+      if (!(openMark() || building)) return false;
+      // Escape drops a polygon being drawn, as it drops an unfinished line.
+      building = null;
       finish();
       return true;
     },
     finish,
-    /** The open line's or curve's Finish button's text, when one is open. */
+    /** The open line's, curve's or polygon's Finish button's text, when one is
+     * open. */
     finishLabel() {
       const open = openMark();
+      if (tool === 'polygon' && building && building.ids.length >= 3)
+        return m.drawing_board_finish_polygon();
       return open?.type === 'curve'
         ? m.drawing_board_finish_curve()
         : open?.type === 'polyline' && !open.arrow
@@ -1298,8 +1734,35 @@ export function graphTools(host: ToolHost) {
     leave() {
       commitLabel();
       openId = null;
+      building = null;
       const list = elements();
       if (!list.every(whole)) write(list.filter(whole));
+    },
+    /** Where an element sits on screen, in the frame's pixels, its marks
+     * included: the bar goes over it. */
+    markBox(mark: GraphElement) {
+      const at = points();
+      const named = namedPoints(mark).flatMap((id) => {
+        const point = at.get(id);
+        return point ? [point] : [];
+      });
+      const spots = [...pointsOf(mark), ...named].map(screen);
+      if (!spots.length) return null;
+      let reach = 0;
+      if (mark.type === 'circle') reach = mark.radius * host.view().ppuX;
+      // An angle's arcs round its vertex, a point's name beside it.
+      else if (mark.type === 'angle' || mark.type === 'point') reach = 28;
+      const centre = mark.type === 'circle' || mark.type === 'angle';
+      const [cx, cy] = spots[mark.type === 'angle' ? 1 : 0];
+      const xs = centre ? [cx - reach, cx + reach] : spots.map(([x]) => x);
+      const ys = centre ? [cy - reach, cy + reach] : spots.map(([, y]) => y);
+      if (mark.type === 'point') ys.push(cy - reach);
+      return {
+        bottom: Math.max(...ys),
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+        top: Math.min(...ys),
+      };
     },
     pick,
     /** Selects one element, as a click on it does (a label row's field
@@ -1336,6 +1799,12 @@ export function graphTools(host: ToolHost) {
     snapped,
     tool: () => tool,
     typing: () => typing,
+    /** One element changed, as one step (the bar's choices). */
+    update(mark: GraphElement) {
+      replace(mark);
+      host.changed();
+      host.redraw();
+    },
   };
 }
 
