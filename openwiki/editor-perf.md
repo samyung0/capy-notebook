@@ -558,7 +558,13 @@ views), alternated with that base for 4 rounds at 340 ms, opened first
 content 0.29-0.35 s sooner on the small DOCX, XLSX and PPTX, cold and warm
 (harness `land/ab-table.md`), almost all of it inside the frame: the bytes
 now arrive about 0.3 s before the runtime frame boots, so the frame, not the
-link, is the open's critical path.
+link, is the open's critical path. On 2 of those 4 cold DOCX opens the viewer
+chunk landed about 10 ms after the file and Suspense's 0.3 s hold returned;
+with Q883 A and Q884 A, against the merge base `15302b952`, the small DOCX
+opened first content 0.47 s sooner cold and 0.49 s warm (paired medians, 4
+rounds, ranges -0.89 to -0.44 and -0.57 to -0.33; harness
+`land/ab2-table.md`), and in every landed open the viewer started 2-7 ms
+after the file reached the frame (the base: 305-319 ms).
 
 ## Drawing board (`pnpm bench:canvas`)
 
