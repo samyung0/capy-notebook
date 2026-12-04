@@ -209,7 +209,16 @@ there. Local runs on the Windows developer PC use it (Q788 A): its antivirus
 (ESET) holds the last 100 KiB of every plain-HTTP answer until the answer ends
 and scans the packed `.zst` faces 0.15-0.5 s more, a different amount each run,
 and leaves HTTPS alone (harness `2026-11-11-q691/ja-link/repro/results.txt`).
-CI runs plain HTTP. It covers one small and one large file per format:
+CI runs plain HTTP. Since Q877 A each origin listens on both loopback
+addresses, `::1` and `127.0.0.1`: Chromium tries localhost's `[::1]` first, and
+on Windows a server listening on IPv4 alone cost every new connection its
+300 ms fallback (two on an open's path, 0.31 s each in the 2026-12-02 View-open
+net logs; Linux refuses at once). The build's app page (`index.html`) also
+gets a 2 px compositor-only repaint animation in its top-left corner, added by
+the web server after the build and never in product code, so a screencast
+gets a frame every vsync and catches first content when it paints instead of
+at the next change on screen (0.3-0.4 s late on DOCX before). The mock link
+read keeps its API delay. It covers one small and one large file per format:
 
 | Format | Small | Large |
 | --- | --- | --- |
