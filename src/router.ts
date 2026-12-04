@@ -70,6 +70,7 @@ import {
   prefetchDashboard,
   prefetchMembers,
   prefetchStudy,
+  preloadShownPanels,
 } from '@/features/workspace/workspacePreload';
 import { checkReleaseOnFocus, loadUpdateOnPathChange } from '@/lib/appRelease';
 import { OfflineError } from '@/lib/errors';
@@ -272,6 +273,7 @@ const workspaceRoute = createRoute({
     // A link naming a file or material starts the file pane's code with the
     // page's, which otherwise loads when a file opens (2026-12-03).
     if (openItemFromSearch(search)) loadCenterContent().catch(() => undefined);
+    preloadShownPanels(location.pathname, search);
     // The open file rides the first wave instead of waiting for the page to
     // render. An open material is left out on purpose: its body is the
     // document itself, and the heavy-document gate must see the list first.

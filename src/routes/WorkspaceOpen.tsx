@@ -113,7 +113,11 @@ import {
   type WorkspaceSection,
   workspaceSections,
 } from '@/features/workspace/WorkspaceRail';
-import { prefetchDashboard } from '@/features/workspace/workspacePreload';
+import {
+  loadChatPanel,
+  loadFilesPanel,
+  prefetchDashboard,
+} from '@/features/workspace/workspacePreload';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { PREF_KEYS, readPref, removePref, writePref } from '@/lib/localPrefs';
@@ -125,12 +129,11 @@ import { preloadWhenIdle } from '@/lib/whenIdle';
 // What a workspace loads after its first page (2026-12-03): the open file's
 // pane when a file opens; the chat, the Files tree, Add file, the settings and
 // Clone once the page is first idle, after its reads, so they then open at
-// once, offline too (2026-11-20, Q681).
+// once, offline too (2026-11-20, Q681). A link that shows the Files tree or a
+// chat starts its code from the route's loader (router.ts).
 const CenterContent = lazy(() =>
   loadCenterContent().then((mod) => ({ default: mod.CenterContent }))
 );
-const loadChatPanel = () => import('@/features/workspace/ChatPanel');
-const loadFilesPanel = () => import('@/features/workspace/FilesPanel');
 const loadAddSource = () => import('@/features/workspace/AddSourceDialog');
 const loadClone = () => import('@/features/workspace/CloneWorkspaceDialog');
 const loadSettings = () =>
