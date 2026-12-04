@@ -67,6 +67,7 @@ import type {
 } from './officeProtocol';
 import { officeSwapPlaces } from './officeSwapPlaces';
 import { SourceTextView } from './SourceTextView';
+import { holdSource, readSourceLinks } from './sourceOpen';
 import { officeRuntimeKey } from './useOfficeRuntime';
 import { pdfAnnotationsQuery } from './usePdfMarks';
 
@@ -253,16 +254,24 @@ function FileViewerContent({
   // (sourceOpen.ts), not here.
   const office = file?.hasBytes ? officeFormatOf(file) : null;
   // The row only says bytes exist; B2 needs a presigned link the
-  // bearer-authenticated API hands out per file.
+  // bearer-authenticated API hands out per file. The first read takes the one
+  // the route started beside the row.
+  const linkFileId = file?.hasBytes && !office ? file.id : '';
   const {
     data: links,
     error: linksError,
     isPending: linksPending,
     isError: linksFailed,
     refetch: refetchLinks,
-  } = useFileLinks(file?.hasBytes && !office ? file.id : '', {
-    errorBoundary: false,
-  });
+  } = useFileLinks(linkFileId, { errorBoundary: false }, () =>
+    readSourceLinks(linkFileId)
+  );
+  // While this view shows the file the route reads no link for it (its loader
+  // runs again on every search change).
+  useEffect(
+    () => (linkFileId ? holdSource(linkFileId) : undefined),
+    [linkFileId]
+  );
   // Private marks need only the file id. Reading them here runs alongside the
   // link fetch instead of after the whole PDF downloads; the overlay draws them
   // once the pages exist, so the document never waits on this.

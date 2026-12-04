@@ -40,8 +40,11 @@ import { keepUndoPayloads, undoPayload } from '@/lib/undoPayloads';
 import { prefetchOfficeFile } from './prefetchOfficeFile';
 import {
   dropSourceOpens,
+  type EarlyRead,
   holdSource,
   prefetchSourceOpen,
+  prefetchSourceView,
+  readSourceLinks,
   type SourceEdit,
   takeSourceOpen,
 } from './sourceOpen';
@@ -136,6 +139,63 @@ describe('opening a source from its route', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  // The route reads the link beside the file's row; the bytes wait for the
+  // row to say the file is an Office file.
+  it('reads the link before the row and downloads once the row says Office', async () => {
+    get.mockImplementation(answer);
+    const office = deferred<EarlyRead>();
+    prefetchSourceView('f_early', office.promise);
+    await vi.waitFor(() =>
+      expect(get).toHaveBeenCalledWith(
+        '/files/f_early/links',
+        expect.anything()
+      )
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetches).toEqual([]);
+    office.resolve('bytes');
+    const open = await takeSourceOpen('f_early', 'view');
+    expect(await open.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it("adds an editor's Edit part to the View read started with the row, downloading once", async () => {
+    get.mockImplementation(answer);
+    post.mockResolvedValue(TOKEN);
+    prefetchSourceView('f_both', Promise.resolve('bytes'));
+    prefetchSourceOpen('f_both', true);
+    const view = await takeSourceOpen('f_both', 'view');
+    const edit = await takeSourceOpen('f_both', 'edit');
+    expect(await view.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(await edit.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(fetches).toHaveLength(1);
+  });
+
+  // Q875 A: a view of a file that is no Office file (a PDF, an image, text)
+  // takes the link its route read beside the row, while it is unexpired.
+  it("hands another file's view the link read beside its row, downloading nothing", async () => {
+    const expiresAt = new Date(Date.now() + 60_000).toJSON();
+    get.mockResolvedValue({ ...LINKS, expiresAt });
+    prefetchSourceView('f_pdf', Promise.resolve('link'));
+    expect((await readSourceLinks('f_pdf')).url).toBe(LINKS.url);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(get).toHaveBeenCalledOnce();
+    expect(fetches).toEqual([]);
+    // Taken once: a refetch reads again.
+    await readSourceLinks('f_pdf');
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the link afresh when the one read beside the row has expired', async () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toJSON();
+    get.mockResolvedValueOnce({ ...LINKS, expiresAt: at(-1000), url: 'old' });
+    get.mockResolvedValueOnce({ ...LINKS, expiresAt: at(60_000) });
+    prefetchSourceView('f_late', Promise.resolve('link'));
+    expect((await readSourceLinks('f_late')).url).toBe(LINKS.url);
+    expect(get).toHaveBeenLastCalledWith('/files/f_late/links');
+  });
+
   it('starts the base download when the session arrives, not after the token', async () => {
     const token = deferred<typeof TOKEN>();
     get.mockImplementation(async () => {
@@ -161,6 +221,8 @@ describe('opening a source from its route', () => {
       preload: false,
     });
     await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
+    // The link is read beside the row; the route decides once its rows answer.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const open = await takeSourceOpen('f_trashed', 'view');
     expect(await open.base).toEqual(new Uint8Array([1, 2, 3]));
     expect(get.mock.calls.map(([path]) => path)).toEqual([

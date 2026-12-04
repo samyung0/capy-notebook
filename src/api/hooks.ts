@@ -1543,8 +1543,17 @@ export const fileLinksQuery = (
     queryKey: qk.fileLinks(fileId, consumer),
     refetchOnReconnect: false,
   });
-export const useFileLinks = (fileId: string, options?: QueryUiOptions) =>
-  useQuery({ ...fileLinksQuery(fileId), meta: queryMeta(options) });
+/** `read` replaces the read: a file's view takes the one its route started. */
+export const useFileLinks = (
+  fileId: string,
+  options?: QueryUiOptions,
+  read?: () => Promise<FileLinks>
+) =>
+  useQuery({
+    ...fileLinksQuery(fileId),
+    ...(read && { queryFn: read }),
+    meta: queryMeta(options),
+  });
 export const sourceUploadPolicyQuery = (wsId?: string) =>
   queryOptions({
     queryFn: () =>
