@@ -3078,6 +3078,15 @@ design, option d), and the nudge's release file on 2026-10-17.
   50 and `OFFICE_PROTOCOL_VERSION` to 16 (`linked-picture`, Capy's show full
   screen, `insert-picture`); `MIN_MATERIAL` stays 46. Its deploy request
   names "client protocol 49 -> 50, source 49 -> 50".
+  The View-open train 2 pin (BetterOffice `capy/view-open-train2`: DOCX
+  View's font decoder built for speed, its passes skip layout fingerprints
+  and the requirements' block copy, and its seed skips the fonts walk and the
+  source-JSON round trip, Q880 A) raised `CLIENT_PROTOCOL` to 51 and
+  `MIN_SOURCE` to 51, so source tabs from before it (protocol 50) reload;
+  `MIN_MATERIAL` stays 46 and `OFFICE_PROTOCOL_VERSION` stays 16 (kept View
+  pages ride an optional `load` field and a new `keep` message, which an
+  older host or runtime ignores). Its deploy request names "client protocol
+  50 -> 51, source 50 -> 51".
 
 #### When to bump
 
