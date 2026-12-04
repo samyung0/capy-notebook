@@ -2,7 +2,7 @@ import type { OfficeFormat } from './officeProtocol';
 
 /** `load` once; `loaded` is the module once it is in. A failed load is
  * forgotten, so the next caller loads again. */
-function chunk<M>(load: () => Promise<M>) {
+export function chunk<M>(load: () => Promise<M>) {
   let loading: Promise<M> | undefined;
   let module: M | undefined;
   const start = () => {

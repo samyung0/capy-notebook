@@ -14,44 +14,62 @@ Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
 
 // What each editor view was told about editing.
 const views = vi.hoisted(() => ({
+  // A test's own DOCX view chunk (officeViewChunks), and whether views read
+  // their link through the real useFileLinks (GET answered by `get`).
+  docxChunk: undefined as unknown,
   edits: [] as [string, boolean][],
   // /me's filesEditable.
   filesEditable: true,
   frozen: false,
+  get: vi.fn(),
   mePending: false,
   // The workspace's owner, and the Retry processing calls and pending ids.
   owner: true,
+  realLinks: false,
   retried: [] as unknown[],
   retrying: [] as string[],
   toasts: [] as string[],
+  urls: [] as string[],
 }));
-vi.mock('@/api/hooks', () => ({
-  fileLinksQuery: () => ({ queryKey: ['file-links'] }),
-  useFileLinks: () => ({
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  api: { get: views.get },
+}));
+vi.mock('@/api/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/hooks')>();
+  const signed = () => ({
     data: { url: 'https://bytes.test/f' },
     isError: false,
     isPending: false,
-  }),
-  useMe: () => ({
-    data: views.mePending ? undefined : { filesEditable: views.filesEditable },
-    isPending: views.mePending,
-  }),
-  useRetryFileProcessing: () => ({
-    mutateAsync: async (request: unknown) => {
-      views.retried.push(request);
-    },
-  }),
-  useRetryingFileIds: () => views.retrying,
-  useWorkspace: (id: string) => ({
-    data: id
-      ? {
-          capabilities: { canEdit: true, canEditContent: true },
-          isOwner: views.owner,
-        }
-      : undefined,
-    isPending: false,
-  }),
-}));
+  });
+  return {
+    fileLinksQuery: () => ({ queryKey: ['file-links'] }),
+    // A test picks one for its whole run, so the hooks keep their order.
+    useFileLinks: (...args: Parameters<typeof actual.useFileLinks>) =>
+      (views.realLinks ? actual.useFileLinks : signed)(...args),
+    useMe: () => ({
+      data: views.mePending
+        ? undefined
+        : { filesEditable: views.filesEditable },
+      isPending: views.mePending,
+    }),
+    useRetryFileProcessing: () => ({
+      mutateAsync: async (request: unknown) => {
+        views.retried.push(request);
+      },
+    }),
+    useRetryingFileIds: () => views.retrying,
+    useWorkspace: (id: string) => ({
+      data: id
+        ? {
+            capabilities: { canEdit: true, canEditContent: true },
+            isOwner: views.owner,
+          }
+        : undefined,
+      isPending: false,
+    }),
+  };
+});
 vi.mock('@/features/workspace/retryProcessing', () => ({
   retryStartedToast: () => views.toasts.push('retry started'),
 }));
@@ -64,6 +82,28 @@ vi.mock('./DocxView', () => ({
     return null;
   },
 }));
+vi.mock('./PdfView', () => ({
+  default: ({ url }: { url: string }) => {
+    views.urls.push(url);
+    return null;
+  },
+}));
+vi.mock('./officeViewChunks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./officeViewChunks')>();
+  return {
+    ...actual,
+    officeViewChunks: {
+      ...actual.officeViewChunks,
+      get docx() {
+        return (
+          (views.docxChunk as
+            | typeof actual.officeViewChunks.docx
+            | undefined) ?? actual.officeViewChunks.docx
+        );
+      },
+    },
+  };
+});
 vi.mock('./SourceTextView', () => ({
   SourceTextView: ({ canEdit }: { canEdit: boolean }) => {
     views.edits.push(['text', canEdit]);
@@ -77,6 +117,10 @@ const { renderToStaticMarkup } = await import('react-dom/server');
 const { FileViewer } = await import('./FileViewer');
 
 afterEach(() => {
+  views.docxChunk = undefined;
+  views.get.mockReset();
+  views.realLinks = false;
+  views.urls.length = 0;
   views.edits.length = 0;
   views.filesEditable = true;
   views.frozen = false;
@@ -107,6 +151,117 @@ it('draws an Office view whose code is in without the Suspense fallback', async 
     </QueryClientProvider>
   );
   expect(views.edits).toEqual([['docx', true]]);
+});
+
+const { chunk } = await import('./officeViewChunks');
+const DocxView = await import('./DocxView');
+
+/** Renders `file` in a fresh root; `client` answers no retry on its own. */
+async function show(file: Partial<SourceFile>) {
+  document.body.innerHTML = '<div id="root"></div>';
+  const root = createRoot(document.getElementById('root') as never);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <FileViewer
+          file={
+            {
+              hasBytes: true,
+              id: 'f_1',
+              kind: 'doc',
+              name: 'notes.docx',
+              revision: 1,
+              workspaceId: 'ws_1',
+              ...file,
+            } as SourceFile
+          }
+        />
+      </QueryClientProvider>
+    )
+  );
+  return root;
+}
+
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+const press = (label: string) =>
+  act(async () => {
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === label)
+      ?.dispatchEvent(new window.Event('click', { bubbles: true }));
+  });
+
+// Q875 A: a view whose code is still loading shows the loader, not a
+// Suspense fallback, and draws once the code arrives.
+it("shows the loader while an Office view's code loads, then draws the view", async () => {
+  let arrive!: () => void;
+  views.docxChunk = chunk(
+    () =>
+      new Promise<typeof DocxView>((resolve) => {
+        arrive = () => resolve(DocxView);
+      })
+  );
+  const root = await show({});
+  expect(views.edits).toEqual([]);
+  expect(document.body.textContent).toContain(m.files_loading_preview());
+  await act(async () => arrive());
+  expect(views.edits).toEqual([['docx', true]]);
+  root.unmount();
+});
+
+it("a failed Office view import reaches the viewer's error boundary, and Retry loads it again", async () => {
+  let attempts = 0;
+  views.docxChunk = chunk(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('chunk failed');
+    return DocxView;
+  });
+  const root = await show({});
+  await settle();
+  expect(views.edits).toEqual([]);
+  await press(m.error_action_retry());
+  await settle();
+  expect(attempts).toBe(2);
+  expect(views.edits).toEqual([['docx', true]]);
+  root.unmount();
+});
+
+// Q875 A: a file that is no Office file has its view take the link read its
+// route started (readSourceLinks), and holds the file meanwhile; a failed
+// read shows the link error, and Retry reads afresh.
+it("a PDF view takes the route's link read, holds the file, and Retry reads afresh", async () => {
+  views.realLinks = true;
+  const { prefetchSourceView } = await import('./sourceOpen');
+  const reads = () =>
+    views.get.mock.calls.filter(([path]) => String(path).endsWith('/links'));
+  views.get.mockImplementation(async (path: string) => {
+    if (!path.endsWith('/links')) return [];
+    if (reads().length === 1) throw new Error('links failed');
+    return {
+      expiresAt: new Date(Date.now() + 60_000).toJSON(),
+      url: 'https://bytes.test/pdf',
+    };
+  });
+  prefetchSourceView('f_pdf', Promise.resolve('link'));
+  const root = await show({ id: 'f_pdf', kind: 'pdf', name: 'notes.pdf' });
+  await settle();
+  expect(reads()).toHaveLength(1);
+  expect(document.body.textContent).toContain(m.error_file_body());
+  // A loader run on a search change reads nothing while the view shows it.
+  prefetchSourceView('f_pdf', Promise.resolve('link'));
+  expect(reads()).toHaveLength(1);
+  await press(m.error_action_retry());
+  await settle();
+  await settle();
+  expect(reads()).toHaveLength(2);
+  expect(views.urls).toEqual(['https://bytes.test/pdf']);
+  root.unmount();
 });
 
 async function open(name: string, workspaceId: string) {

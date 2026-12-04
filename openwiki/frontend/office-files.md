@@ -176,11 +176,16 @@ the `outdated` save strip, and its drafts stay for the reloaded page
   read (one wasted link read, accepted in Q875 A). The bytes start as soon as
   the link or the session names them, once per SHA-256 for both parts (the
   link's `sourceSHA256`, the session's base); that download stops only once
-  both parts have. A hover's preload stops at the file row, and a route left
-  before the row arrives (its loader's abort signal) drops the read. One
-  started open waits at a time: a quick switch to another file aborts the
-  earlier one (its download included), and a part nobody takes within 30 s
-  is dropped. A file a mounted view already shows starts nothing (the loader
+  both parts have. A hover's preload stops at the file row. Leaving the file
+  stops an open no view took, its link read and download included (Q884 A):
+  the routes' `onLeave` names the file left and `onStay` the file the route
+  now names (none once the file closes), through `prefetchOffice.ts`'s
+  `leaveOfficeFile`/`stayOnOfficeFile`. TanStack Router aborts a loader's
+  signal only while that load is still pending (a navigation that replaces
+  it), never once the loader has run: not on a search change, a file switch
+  or leaving, so the signal alone could not stop it. One started open waits
+  at a time: a quick switch to another file aborts the earlier one (its
+  download included), and a part nobody takes within 30 s is dropped. A file a mounted view already shows starts nothing (the loader
   runs again on every search change); leaving it before Edit took its part
   drops that part, so their shared download stops at unmount and a quick
   reopen downloads the base once (Q818 A).
@@ -201,11 +206,14 @@ the `outdated` save strip, and its drafts stay for the reloaded page
 - **No Suspense hold.** A lazy component suspends on its first render even
   when its chunk is in, and React then holds the reveal 300 ms after the
   fallback shows (its fallback throttle), with the main thread idle. So the
-  host's Office view renders the module directly once `officeViewChunks` has
-  it (the route starts the import with the row; `FileLoading` without a
-  Suspense fallback until then), and the runtime's viewers and editors
-  (`runtimeView`) render at once when the boot's head start has their chunk,
-  suspending as before when it has not (Q875 A: about 0.3 s each).
+  host's Office view and the runtime's viewers and editors read their chunk
+  through `useLoadedChunk` instead of `React.lazy`: the view renders at once
+  when its chunk is in (the route starts the host's import with the row, the
+  runtime's boot its own), and while it loads the host shows `FileLoading`
+  and the runtime its `PaneLoading` screen, drawing as soon as the code
+  arrives (Q875 A, Q883 A: about 0.3 s each). A failed import throws to the
+  same error boundary as before; the chunk forgets the failure, so the
+  boundary's Retry loads it again.
 - **Frame.** The runtime frame's URL names the format and the mode it opened
   in (`runtimeFrameUrl`), fixed for the frame's life (a changed `src` would
   reload it; the maintenance pause's drop to View keeps the frame opened for

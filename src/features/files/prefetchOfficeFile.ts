@@ -5,6 +5,10 @@ import { officeFormatOf } from './fileUtils';
 import { officeViewChunks } from './officeViewChunks';
 import { prefetchSourceOpen, prefetchSourceView } from './sourceOpen';
 
+// The route's leave and stay hooks reach the open through this chunk
+// (prefetchOffice.ts).
+export { keepSourceOpen, leaveSourceOpen } from './sourceOpen';
+
 /** What a route loader hands over (TanStack's loader context). */
 interface RouteLoad {
   /** Aborted once the route's match is left. */
@@ -21,8 +25,9 @@ interface RouteLoad {
  * the page to render. The view and the editor take their parts when they
  * mount (`takeSourceOpen`), another file's view takes the link
  * (`readSourceLinks`); a file a view already shows starts nothing. A hover's
- * preload stops at the file row, and a route left before the rows arrive
- * starts no open.
+ * preload stops at the file row. Leaving the file stops an open no view took
+ * (Q884 A: the routes' leave and stay hooks, `prefetchOffice.ts`), and a load
+ * the router abandons while it is still pending starts none.
  */
 export function prefetchOfficeFile(
   qc: QueryClient,

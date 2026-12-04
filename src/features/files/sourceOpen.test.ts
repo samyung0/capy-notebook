@@ -42,6 +42,8 @@ import {
   dropSourceOpens,
   type EarlyRead,
   holdSource,
+  keepSourceOpen,
+  leaveSourceOpen,
   prefetchSourceOpen,
   prefetchSourceView,
   readSourceLinks,
@@ -194,6 +196,39 @@ describe('opening a source from its route', () => {
     prefetchSourceView('f_late', Promise.resolve('link'));
     expect((await readSourceLinks('f_late')).url).toBe(LINKS.url);
     expect(get).toHaveBeenLastCalledWith('/files/f_late/links');
+  });
+
+  // The early read's own signal, from its GET /files/{id}/links.
+  const linkSignal = (fileId: string) =>
+    (
+      get.mock.calls.find(([path]) => path === `/files/${fileId}/links`)?.[1] as
+        | { signal: AbortSignal }
+        | undefined
+    )?.signal;
+
+  it('drops the early read when the row names no bytes or fails, leaving nothing to take', async () => {
+    get.mockImplementation(answer);
+    prefetchSourceView('f_empty', Promise.resolve(null));
+    await vi.waitFor(() => expect(linkSignal('f_empty')?.aborted).toBe(true));
+    prefetchSourceView('f_gone', Promise.reject(new Error('Not found')));
+    await vi.waitFor(() => expect(linkSignal('f_gone')?.aborted).toBe(true));
+    await readSourceLinks('f_gone');
+    expect(get).toHaveBeenLastCalledWith('/files/f_gone/links');
+  });
+
+  // Q884 A: the route's leave and stay hooks stop an open no view took, its
+  // download included, and keep the one for the file the route still names.
+  it('stops the open when its route leaves the file or names another, keeping it while it stays', async () => {
+    get.mockImplementation(answer);
+    prefetchSourceView('f_left', Promise.resolve('bytes'));
+    await vi.waitFor(() => expect(fetches).toHaveLength(1));
+    keepSourceOpen('f_left');
+    expect(fetches[0].signal?.aborted).toBe(false);
+    leaveSourceOpen('f_left');
+    expect(fetches[0].signal?.aborted).toBe(true);
+    prefetchSourceView('f_closed', Promise.resolve('bytes'));
+    keepSourceOpen(undefined);
+    expect(linkSignal('f_closed')?.aborted).toBe(true);
   });
 
   it('starts the base download when the session arrives, not after the token', async () => {

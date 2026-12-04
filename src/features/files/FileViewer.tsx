@@ -34,6 +34,7 @@ import { useAccountFrozen } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
+import { useLoadedChunk } from '@/lib/useLoadedChunk';
 import { audioStartMs } from './citationRegions';
 import {
   FileEmpty,
@@ -102,26 +103,7 @@ function lazyView(node: ReactNode) {
  * later. A failed import throws here, for the error boundary.
  */
 function useOfficeView(format: OfficeFormat) {
-  const chunk = officeViewChunks[format];
-  const [loaded, setLoaded] = useState(() => chunk.loaded());
-  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
-  useEffect(() => {
-    if (loaded) return;
-    let live = true;
-    chunk().then(
-      (module) => {
-        if (live) setLoaded(module);
-      },
-      (error: unknown) => {
-        if (live) setFailure({ error });
-      }
-    );
-    return () => {
-      live = false;
-    };
-  }, [chunk, loaded]);
-  if (failure) throw failure.error;
-  return loaded?.default ?? null;
+  return useLoadedChunk(officeViewChunks[format])?.default ?? null;
 }
 
 /** Seeking past the buffered range re-reads the URL, which may have expired by

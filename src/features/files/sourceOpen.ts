@@ -260,6 +260,18 @@ function dropPending() {
   pending = null;
 }
 
+/** The route left `fileId` (Q884 A): the open it started for it stops, its
+ * download included, unless a view took it. */
+export function leaveSourceOpen(fileId: string) {
+  if (pending?.fileId === fileId) dropPending();
+}
+
+/** The route stays, now naming `fileId` or no file (Q884 A): an open it
+ * started for another file stops, unless a view took it. */
+export function keepSourceOpen(fileId: string | undefined) {
+  if (pending && pending.fileId !== fileId) dropPending();
+}
+
 /** Another account signed in (or none): the open started for the previous
  * one, its room token included, goes untaken. */
 export function dropSourceOpens() {

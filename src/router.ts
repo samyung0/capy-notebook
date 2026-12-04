@@ -44,7 +44,11 @@ import {
 import { AuthShellRoute, RootRoute } from '@/components/app/RouteComponents';
 import { parseThemeSearch } from '@/components/app/themeDrawerSearch';
 import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
-import { prefetchOffice } from '@/features/files/prefetchOffice';
+import {
+  leaveOfficeFile,
+  prefetchOffice,
+  stayOnOfficeFile,
+} from '@/features/files/prefetchOffice';
 import { loadCenterContent } from '@/features/materials/loadCenterContent';
 import {
   openItemFromSearch,
@@ -280,6 +284,9 @@ const workspaceRoute = createRoute({
     // An Office file's open (started above) starts once its row arrives.
     if (deps.file) qc.prefetchQuery(fileQuery(deps.file));
   },
+  // Leaving the file stops the open the loader started (Q884 A).
+  onLeave: ({ loaderDeps }) => leaveOfficeFile(loaderDeps.file),
+  onStay: ({ loaderDeps }) => stayOnOfficeFile(loaderDeps.file),
   path: '/workspaces/$workspaceId',
   staticData: { hideSidebar: true },
   validateSearch: parseWorkspaceOpenSearch,
@@ -497,6 +504,8 @@ const appRoutes = [
       prefetchOffice(qc, params.fileId, { abortController, preload });
       qc.prefetchQuery(fileQuery(params.fileId));
     },
+    onLeave: ({ params }) => leaveOfficeFile(params.fileId),
+    onStay: ({ params }) => stayOnOfficeFile(params.fileId),
     path: '/files/$fileId',
     validateSearch: parseDocumentModeSearch,
   }),
