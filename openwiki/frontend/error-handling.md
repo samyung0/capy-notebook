@@ -467,7 +467,9 @@ fails says nothing: only an open the user asked for shows a toast.
   first idle after the workspace's read, with the chat's Markdown
   (`preloadWhenIdle`), so the page's reads go first and these open at once
   afterwards, offline too. Opened before then, one waits for its code (the
-  Files tree behind `PaneLoading`). A dialog whose code won't load closes with
+  Files tree behind `PaneLoading`); a link that shows the Files tree or a chat
+  starts that panel's code with the page's, from the route's loader
+  (`preloadShownPanels` in `workspacePreload.ts`). A dialog whose code won't load closes with
   the offline toast or the update toast and tries again as it next opens
   (`DialogCodeBoundary`); the Files tree and the chat show the error in their
   own pane (`AppErrorBoundary`), never in place of the workspace. The open
@@ -748,7 +750,12 @@ Stripe published its event before the stream subscribed, after the page had
 read billing (Epo 2026-11-28, Q918, undoing Q917's skip of lists that answered
 while the stream connected). A read still in flight is sent again, as it may
 predate the subscription, and one call covers every key, so the unread count
-(also under the notifications' key) is read once. A connection that succeeds after a failed attempt (a redeploy, a
+(also under the notifications' key) is read once. TanStack resends only a read
+of data a query already holds; a first read still out is joined, and its answer
+clears any invalidation, so `readAgainOnLanding` reads it once more when it
+lands, for the connect and for a `billing` event alike (UAT 2026-12-04: with
+Clerk starting with the page, billing's first read left 26 ms before Stripe's
+webhook saved the card, and the card never showed). A connection that succeeds after a failed attempt (a redeploy, a
 dropped network) also refetches every active query in error, so the error
 states above recover without Retry. There is no polling while disconnected; the workspace lists keep only
 `refetchOnWindowFocus`. A list read carries the client-only `ingestPct` over

@@ -24,6 +24,7 @@ import { FirstLoadLoader } from './components/app/BootLoader';
 import { provideRecoveryWriter } from './features/collaboration/recoveryDownload';
 import { getLocale } from './i18n';
 import { initErrorReporting, reportReactError } from './lib/observability';
+import { startPressFeedback } from './lib/pressFeedback';
 import { whenIdle } from './lib/whenIdle';
 import { router } from './router';
 import { ThemeProvider } from './theme/ThemeProvider';
@@ -43,6 +44,9 @@ initErrorReporting();
 if (signedInBoot)
   for (const route of router.getMatchedRoutes(location.pathname)[0])
     router.loadRouteChunk(route)?.catch(() => undefined);
+
+// Touch presses show as the finger lands (pressFeedback.ts).
+startPressFeedback();
 
 // The recovery strip's file writer, handed in here as the drawing board must
 // never reach it (recoveryDownload.ts).

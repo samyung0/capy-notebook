@@ -139,8 +139,10 @@ function DrawerContent({
             'data-ending-style:transform-(--closed-transform) data-starting-style:transform-(--closed-transform) data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*var(--motion-duration-medium))] data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*var(--motion-duration-medium))] data-ending-style:opacity-[0.9999] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*var(--motion-duration-medium))] data-nested-drawer-swiping:duration-0 data-swiping:duration-0',
             // Axis: y.
             'data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height) data-[swipe-axis=y]:inset-x-0',
-            // Axis: x.
-            'data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row',
+            // Axis: x. A side drawer's height never changes, and a height
+            // transition began mid-slide when it measured itself, running on
+            // the main thread (a phone dropped frames for it).
+            'data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row data-[swipe-axis=x]:transition-[transform,opacity,filter]',
             // Direction: down.
             'data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:origin-bottom data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+var(--drawer-inset,0px)+2px),0)] data-[swipe-direction=down]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height)))]',
             // Direction: up.

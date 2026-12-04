@@ -13,7 +13,6 @@ import type { WorkspaceOpenSearch } from '@/features/materials/openItem';
 import { studyLink } from '@/features/study/studyRoutes';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { useMediaQuery } from '@/lib/useMediaQuery';
 import { TOUR_SAMPLE_SESSION } from './tourSamples';
 import { stopTour, tourPanels } from './tourStore';
 
@@ -41,8 +40,6 @@ type Step = {
   open?: () => boolean;
   /** The part lit; none puts the card in the middle. */
   spot?: () => Found;
-  /** Without its part after the wait, the step still shows, centred. */
-  optional?: boolean;
   /** Buttons outlined inside the lit part. */
   rings?: () => Found[];
   /** A label held open over a button, as its tooltip would be. */
@@ -114,9 +111,6 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
   };
   const inWorkspacePage = (path: string) =>
     path === `/workspaces/${workspaceId}`;
-  // Phones have no mic (the top row lost it, Epo 2026-11-11): the last step
-  // centres at once there, its body without the mic.
-  const phone = useMediaQuery('(max-width: 639.98px)');
   const steps: Step[] = [
     {
       at: inWorkspacePage,
@@ -263,22 +257,11 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
       title: m.tour_settings_title,
     },
     {
+      // Centred, without the mic: the sidebar's voice card is hidden for now
+      // (Epo 2026-12-04).
       at: (path) => path === '/',
-      body: phone ? m.tour_done_body_phone : m.tour_done_body,
+      body: m.tour_done_body_phone,
       go: () => navigate({ to: '/' }),
-      optional: true,
-      // A mic in a scrolled page can still sit at the settings step's offset.
-      prepare: () => {
-        [...document.querySelectorAll('[data-voice-mic]')]
-          .find(shown)
-          ?.scrollIntoView({ block: 'nearest' });
-        return true;
-      },
-      // The rail and the full sidebar each have a mic that opens the account
-      // voice overlay; one shows.
-      spot: phone
-        ? undefined
-        : () => [...document.querySelectorAll('[data-voice-mic]')].find(shown),
       title: m.tour_done_title,
     },
   ];
@@ -327,8 +310,7 @@ export function Tour({ workspaceId }: { workspaceId: string }) {
         frame = requestAnimationFrame(look);
         return;
       }
-      if (step.optional) setCurrent({ index: wanted.index });
-      else pass();
+      pass();
     };
     frame = requestAnimationFrame(look);
     return () => cancelAnimationFrame(frame);
