@@ -65,14 +65,15 @@ impl Refused {
 /// were read, and one read before a fold committed (a superset of the
 /// board's images) is sent before the exact one read after it, which Go
 /// takes at the same version too. The room's checks, its unload and the
-/// pending scan all project a board through [project_durable].
+/// pending scan all project a board through [project_durable]. Agents'
+/// canvas edits take turns on a set of their own (`App::board_edits`).
 #[derive(Default)]
 pub struct Slots(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
 
 impl Slots {
     /// Waits for `material`'s slot.
     #[allow(clippy::unwrap_used)]
-    async fn take<'a>(&'a self, material: &'a str) -> Slot<'a> {
+    pub(crate) async fn take<'a>(&'a self, material: &'a str) -> Slot<'a> {
         let lock = self
             .0
             .lock()
@@ -90,7 +91,7 @@ impl Slots {
 
 /// A material's slot in [Slots], given back when it drops; the entry goes
 /// with the last holder or waiter.
-struct Slot<'a> {
+pub(crate) struct Slot<'a> {
     held: Option<tokio::sync::OwnedMutexGuard<()>>,
     slots: &'a Slots,
     material: &'a str,

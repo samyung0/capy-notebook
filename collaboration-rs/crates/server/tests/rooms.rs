@@ -19072,6 +19072,455 @@ async fn a_fresh_canvas_loads_to_the_first_state() {
     assert_eq!((row.get::<_, i64>(1), row.get::<_, i64>(2)), (1, 1));
 }
 
+// ------------------------------------------------- canvas boards for agents
+
+/// Whether a board's canvas holds element `id` (`prop:elements`' boxed map).
+fn board_element(doc: &Doc, id: &str) -> bool {
+    use yrs::Map as _;
+    let txn = doc.transact();
+    let Some(blocks) = txn.get_map("blocks") else {
+        return false;
+    };
+    blocks.iter(&txn).any(|(_, block)| {
+        let yrs::Out::YMap(block) = block else {
+            return false;
+        };
+        let Some(yrs::Out::YMap(boxed)) = block.get(&txn, "prop:elements") else {
+            return false;
+        };
+        matches!(boxed.get(&txn, "value"), Some(yrs::Out::YMap(elements)) if elements.contains_key(&txn, id))
+    })
+}
+
+/// An agent's board request (`/internal/boards/{read,edit}`).
+fn board_read(user: &str, material: &str) -> serde_json::Value {
+    serde_json::json!({ "actor_user_id": user, "material_id": material })
+}
+
+fn board_edit(
+    user: &str,
+    material: &str,
+    id: &str,
+    hash: &str,
+    ops: serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({
+        "actor_user_id": user,
+        "material_id": material,
+        "operation": { "id": id, "request_hash": hash },
+        "ops": ops,
+    })
+}
+
+/// A receipt's effect once a store wrote it (the room stores it at once).
+async fn stored_effect(env: &Env, operation: &str) -> serde_json::Value {
+    for _ in 0..100 {
+        let row = db(env)
+            .await
+            .query_opt(
+                "SELECT effect FROM agent_operations WHERE id=$1",
+                &[&operation],
+            )
+            .await
+            .expect("receipt");
+        if let Some(row) = row {
+            return row.get(0);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("no receipt for {operation}");
+}
+
+/// A canvas never opened reads as its first state, nothing written; an
+/// agent's edit loads its room (from the first state, stored at version 1),
+/// is admitted and stored with its receipt, and once the room is gone the
+/// stored board reads what the edit answered. A retry of the operation
+/// answers the first answer; the id with other ops is refused. Fails if a
+/// read seeds a row, an edit of a never-opened canvas does not land, or a
+/// retry writes twice.
+#[tokio::test]
+async fn an_agent_reads_and_edits_a_canvas_never_opened() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, material, _room) = canvas(&env).await;
+    let (status, board) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&user, &material),
+    )
+    .await;
+    assert_eq!(status, 200, "{board}");
+    assert_eq!(
+        (board["count"].clone(), board["records"].clone()),
+        (serde_json::json!(0), serde_json::json!([]))
+    );
+    let seeded = db(&env)
+        .await
+        .query_opt(
+            "SELECT 1 FROM material_yjs_documents WHERE material_id=$1",
+            &[&material],
+        )
+        .await
+        .expect("row");
+    assert!(seeded.is_none(), "a read writes nothing");
+
+    let operation = format!("op_{material}");
+    let ops = serde_json::json!([
+        { "op": "add", "record": { "type": "shape", "id": "base", "x": 0, "y": 0, "w": 120, "h": 60, "text": "Base" } },
+        { "op": "add", "record": { "type": "note", "id": "given", "x": 0, "y": 100, "w": 240, "h": 120,
+            "blocks": [{ "type": "h3", "text": "Given" }, { "type": "bulleted", "text": "AB = 5 cm" }] } },
+    ]);
+    let edit = board_edit(&user, &material, &operation, "h1", ops.clone());
+    let (status, answer) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(status, 200, "{answer}");
+    let ids: Vec<&str> = answer["records"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .map(|r| r["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, ["base", "given"]);
+    assert_eq!(answer["removed"], serde_json::json!([]));
+    let effect = stored_effect(&env, &operation).await;
+    assert_eq!(effect["board"], answer, "the receipt carries the answer");
+    assert_eq!(effect["resource"]["materialKind"], "canvas");
+    assert!(stored_version(&env, &material).await >= 2);
+
+    // A retry answers the first answer; the id with other ops is refused.
+    let (status, again) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!((status, again.clone()), (200, answer.clone()));
+    let other = board_edit(&user, &material, &operation, "h2", ops);
+    let (status, refusal) = internal(server.port, "/internal/boards/edit", &other).await;
+    assert_eq!(
+        (status, refusal["code"].clone()),
+        (409, serde_json::json!("invalid_input")),
+        "{refusal}"
+    );
+
+    wait_unloaded(server.port).await;
+    let (status, board) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&user, &material),
+    )
+    .await;
+    assert_eq!(status, 200, "{board}");
+    assert_eq!(board["count"], 2);
+    assert_eq!(board["records"][0]["seen"], answer["records"][0]["seen"]);
+    assert_eq!(
+        board["records"][1]["blocks"][1],
+        serde_json::json!({ "type": "bulleted", "text": "AB = 5 cm" })
+    );
+    // Pages: one record each at a 1-byte budget, cut; one whole by its id.
+    let mut paged = board_read(&user, &material);
+    paged["budget"] = serde_json::json!(1);
+    let (status, first) = internal(server.port, "/internal/boards/read", &paged).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(
+        (
+            first["records"][0]["cut"].clone(),
+            first["next"].clone(),
+            first["count"].clone()
+        ),
+        (
+            serde_json::json!(true),
+            serde_json::json!(1),
+            serde_json::json!(2)
+        )
+    );
+    paged["from"] = serde_json::json!(1);
+    let (_, second) = internal(server.port, "/internal/boards/read", &paged).await;
+    assert_eq!(
+        (second["records"][0]["id"].clone(), second["next"].clone()),
+        (serde_json::json!("given"), serde_json::Value::Null)
+    );
+    let mut one = board_read(&user, &material);
+    one["id"] = serde_json::json!("given");
+    let (_, whole) = internal(server.port, "/internal/boards/read", &one).await;
+    assert_eq!(whole["records"], serde_json::json!([board["records"][1]]));
+    // A retry after the room is gone answers from the stored receipt.
+    let (status, again) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!((status, again), (200, answer));
+    // The whole state, for the viewer.
+    let mut whole = board_read(&user, &material);
+    whole["state"] = serde_json::json!(true);
+    let (status, state) = internal(server.port, "/internal/boards/read", &whole).await;
+    assert_eq!(status, 200);
+    assert_eq!(state["version"], board["version"]);
+    assert!(
+        state["state"]
+            .as_str()
+            .is_some_and(|state| !state.is_empty())
+    );
+}
+
+/// An agent's edit of a board a person has open is admitted by the room as
+/// the person's updates are, and the person's tab receives it; a read takes
+/// the live room's state, the person's unsaved move included; a `seen` the
+/// board moved past refuses the call with the record as it is now. Fails if
+/// an agent's edit misses an open tab, or a read or edit works from a stored
+/// state behind the room.
+#[tokio::test]
+async fn an_agent_edit_reaches_a_loaded_board_room() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, material, room) = canvas(&env).await;
+    let mut tab = Client::at_board(server.port, &room, &user).await;
+    let ops = serde_json::json!([
+        { "op": "add", "record": { "type": "formula", "id": "area", "x": 10, "y": 10, "w": 160, "h": 40, "latex": "\\frac{1}{2}bh" } },
+    ]);
+    let edit = board_edit(&user, &material, &format!("op_{material}"), "h1", ops);
+    let (status, answer) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(status, 200, "{answer}");
+    assert!(
+        tab.settle(|c| board_element(&c.doc, "area")).await,
+        "the tab holds the agent's formula"
+    );
+
+    // The person moves the formula; the read sees it before any store.
+    let moved = tab.edited(|doc| {
+        use yrs::Map as _;
+        let element = {
+            let txn = doc.transact();
+            let blocks = txn.get_map("blocks").expect("blocks");
+            blocks.iter(&txn).find_map(|(_, block)| {
+                let yrs::Out::YMap(block) = block else {
+                    return None;
+                };
+                let Some(yrs::Out::YMap(boxed)) = block.get(&txn, "prop:elements") else {
+                    return None;
+                };
+                let Some(yrs::Out::YMap(elements)) = boxed.get(&txn, "value") else {
+                    return None;
+                };
+                match elements.get(&txn, "area") {
+                    Some(yrs::Out::YMap(element)) => Some(element),
+                    _ => None,
+                }
+            })
+        };
+        let element = element.expect("the formula");
+        element.insert(&mut doc.transact_mut(), "xywh", "[20,20,160,40]");
+    });
+    tab.send(5, &sync(2, &moved)).await;
+    tab.until(6).await.expect("ack");
+    let (status, board) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&user, &material),
+    )
+    .await;
+    assert_eq!(status, 200, "{board}");
+    assert_eq!(board["records"][0]["x"], 20, "{board}");
+
+    // The agent's seen is from before the move.
+    let seen = answer["records"][0]["seen"].clone();
+    let stale =
+        serde_json::json!([{ "op": "edit", "id": "area", "seen": seen, "set": { "latex": "bh" } }]);
+    let edit = board_edit(&user, &material, &format!("op2_{material}"), "h2", stale);
+    let (status, refusal) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(
+        (status, refusal["code"].clone()),
+        (409, serde_json::json!("stale")),
+        "{refusal}"
+    );
+    assert_eq!(refusal["details"]["records"][0]["x"], 20, "{refusal}");
+
+    // The live room's version is its stored copy's once it closes: the
+    // room's contributor markers are no content.
+    drop(tab);
+    wait_unloaded(server.port).await;
+    let (status, stored) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&user, &material),
+    )
+    .await;
+    assert_eq!(status, 200, "{stored}");
+    assert_eq!(stored["version"], board["version"]);
+    assert_eq!(stored["records"], board["records"]);
+}
+
+/// An agent's edit of a closed canvas with stored rows is computed on its
+/// stored board and loads the room once, to admit it; a seen read from the
+/// store holds. Fails if an edit loads the room to compute and again to
+/// admit.
+#[tokio::test]
+async fn an_edit_of_a_closed_canvas_loads_its_room_once() {
+    let Some(env) = env() else { return };
+    let (server, logs) = start_logged(&env).await;
+    let (user, material, room) = canvas(&env).await;
+    let ops = serde_json::json!([
+        { "op": "add", "record": { "type": "shape", "id": "base", "x": 0, "y": 0, "w": 120, "h": 60 } },
+    ]);
+    let edit = board_edit(&user, &material, &format!("op_{material}"), "h1", ops);
+    let (status, answer) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(status, 200, "{answer}");
+    wait_unloaded(server.port).await;
+    assert!(
+        stored_version(&env, &material).await >= 2,
+        "the edit is stored"
+    );
+    assert_eq!(logs.count(&["room_load", &room]), 1);
+
+    let seen = answer["records"][0]["seen"].clone();
+    let ops = serde_json::json!([{ "op": "edit", "id": "base", "seen": seen, "set": { "x": 40 } }]);
+    let edit = board_edit(&user, &material, &format!("op2_{material}"), "h2", ops);
+    let (status, answer) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(status, 200, "{answer}");
+    wait_unloaded(server.port).await;
+    assert_eq!(
+        logs.count(&["room_load", &room]),
+        2,
+        "one load for the second edit"
+    );
+    let (_, board) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&user, &material),
+    )
+    .await;
+    assert_eq!(board["records"][0]["x"], 40, "{board}");
+    assert_eq!(board["version"], answer["version"]);
+}
+
+/// Two agent edits of one canvas at once, each adding a record under the
+/// same id, take turns (`App::board_edits`): one lands, the other is
+/// computed on the board the first left and refused as taking a taken id,
+/// and the board holds one record. Fails if both answer the id (Yjs keeps
+/// one of the two maps, and the losing call reports a record it lost).
+#[tokio::test]
+async fn concurrent_agent_edits_of_one_canvas_take_turns() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let (user, material, _room) = canvas(&env).await;
+    let edit = |n: u32| {
+        let ops = serde_json::json!([
+            { "op": "add", "record": { "type": "shape", "id": "a", "x": n * 100, "y": 0, "w": 50, "h": 50 } },
+        ]);
+        board_edit(&user, &material, &format!("op{n}_{material}"), "h", ops)
+    };
+    let (first, second) = (edit(1), edit(2));
+    let (first, second) = tokio::join!(
+        internal(server.port, "/internal/boards/edit", &first),
+        internal(server.port, "/internal/boards/edit", &second),
+    );
+    let (landed, refused) = if first.0 == 200 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(landed.0, 200, "{}", landed.1);
+    assert_eq!(
+        (refused.0, refused.1["code"].clone()),
+        (409, serde_json::json!("invalid_input")),
+        "{}",
+        refused.1
+    );
+    assert!(
+        refused.1["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("the id a is taken")),
+        "{}",
+        refused.1
+    );
+    let (_, board) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&user, &material),
+    )
+    .await;
+    assert_eq!(board["count"], 1, "{board}");
+    assert_eq!(board["records"][0]["seen"], landed.1["records"][0]["seen"]);
+}
+
+/// The receipt's workspace (`agent_operations.workspace_id`, the effect's
+/// `resource.workspaceId`), once the room stored it.
+async fn receipt_workspace(env: &Env, operation: &str) -> (Option<String>, serde_json::Value) {
+    let effect = stored_effect(env, operation).await;
+    let row = db(env)
+        .await
+        .query_one(
+            "SELECT workspace_id FROM agent_operations WHERE id=$1",
+            &[&operation],
+        )
+        .await
+        .expect("receipt");
+    (row.get(0), effect["resource"]["workspaceId"].clone())
+}
+
+/// The board routes follow the canvas's access: its creator edits it while
+/// it is private, a workspace viewer reads it once shared and an edit of
+/// theirs is refused; a material that is no canvas is refused as
+/// unsupported. An edit names the canvas's workspace only once the canvas
+/// is shared with it (Go's `place`).
+#[tokio::test]
+async fn board_routes_follow_the_canvas_access() {
+    let Some(env) = env() else { return };
+    let server = start(&env).await;
+    let canvas = workspace_canvas(&env).await;
+    let workspace: String = db(&env)
+        .await
+        .query_one(
+            "SELECT canvas_workspace_id FROM materials WHERE id=$1",
+            &[&canvas.material],
+        )
+        .await
+        .expect("canvas")
+        .get(0);
+    let private = format!("op0_{}", canvas.material);
+    let ops = serde_json::json!([{ "op": "add", "record": { "type": "shape", "x": 0, "y": 0, "w": 1, "h": 1 } }]);
+    let edit = board_edit(&canvas.creator, &canvas.material, &private, "h", ops);
+    let (status, answer) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        receipt_workspace(&env, &private).await,
+        (None, serde_json::json!(""))
+    );
+    share_canvas(&env, &canvas.material, true).await;
+    let (status, board) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&canvas.viewer, &canvas.material),
+    )
+    .await;
+    assert_eq!(status, 200, "{board}");
+    let ops = serde_json::json!([{ "op": "add", "record": { "type": "shape", "x": 0, "y": 0, "w": 1, "h": 1 } }]);
+    let edit = board_edit(
+        &canvas.viewer,
+        &canvas.material,
+        &format!("op_{}", canvas.material),
+        "h",
+        ops.clone(),
+    );
+    let (status, refusal) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(
+        (status, refusal["code"].clone()),
+        (403, serde_json::json!("lifecycle_rejected")),
+        "{refusal}"
+    );
+    let shared = format!("op2_{}", canvas.material);
+    let edit = board_edit(&canvas.editor, &canvas.material, &shared, "h", ops);
+    let (status, answer) = internal(server.port, "/internal/boards/edit", &edit).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        receipt_workspace(&env, &shared).await,
+        (Some(workspace.clone()), serde_json::json!(workspace))
+    );
+    let (user, note) = note(&env, "text").await;
+    let (status, refusal) = internal(
+        server.port,
+        "/internal/boards/read",
+        &board_read(&user, &note),
+    )
+    .await;
+    assert_eq!(
+        (status, refusal["code"].clone()),
+        (409, serde_json::json!("unsupported_operation")),
+        "{refusal}"
+    );
+}
+
 /// The board work limit's gauges on `/metrics`, (held, queue), once
 /// `check` holds for them or 2 s passed.
 async fn board_work(port: u16, check: impl Fn((u64, u64)) -> bool) -> (u64, u64) {

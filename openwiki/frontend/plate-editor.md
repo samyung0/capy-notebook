@@ -6776,9 +6776,21 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     materials list, since the workspace's own materials read carries none.
   - **Board catalog** (Epo 2026-11-09): `server/internal/boardcatalog` lists every
     canvas element and block a board may hold, which board takes each (`question`, a
-    drawing answer's board; `workspace`, the workspace canvas) and the limits above.
-    `pnpm gen:openapi` writes it to `src/api/board.generated.ts` (`BOARD_CATALOG`);
-    `TestGeneratedFileIsCurrent` fails when it's stale. `mountDrawingBoard`,
+    drawing answer's board; `workspace`, the workspace canvas), each one's stored keys
+    (`keys`: name, required, may hold `undefined`, and a value name such as `colour`,
+    `enum:shapeType`, `upTo:LATEX_MAX` or `keyed:BARS_MAX:bar`; the names are listed in
+    the package's `Values`), BlockSuite's enums (`enums`) and the limits above. A card's
+    own props carry `card:link`, `card:material` or `card:picture`, which checks them
+    together. Its `defaults` are what BlockSuite's `addElement` writes for each element
+    type beyond its inputs (a shape's `radius`, a text's font): BlockSuite fills an
+    element's defaults only as it adds one, never on load (a block's missing props are
+    filled on load), and its renderer reads them unchecked (rough.js draws NaN from a
+    rect with no `radius`), so collab's board writer writes them on an agent's add; the
+    corpus test holds them equal to BlockSuite's own. `pnpm gen:openapi` writes it to `src/api/board.generated.ts`
+    (`BOARD_CATALOG`) and, for collab's board writer, to
+    `collaboration-rs/crates/server/src/board_catalog.rs` (canvas over MCP,
+    todo-canvas-mcp.md §6.1); `TestGeneratedFilesAreCurrent` fails when either is
+    stale. `mountDrawingBoard`,
     `checkSavedBoard` and `drawBoardPreview` take the board, and the limits in
     `boardData.ts` come from it, as does the picture emoji list (`emoji`, read by
     `boardPictureData.ts`). Its `props` give a block flavour a prop on some boards
@@ -6787,7 +6799,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     parts, Epo 2026-11-23). The server keeps a saved board as opaque bytes and
     checks no canvas room's content (below), so the browser is the only reader.
   - **The board's rules** (2026-11-22): `src/features/blocksuite/boardRules.ts`, read by
-    the load check, the live board's placeholders, the preview and `keepToCatalog`. A
+    the load check, the live board's placeholders, the preview and `keepToCatalog`. Its
+    tables are built from the catalog's keys and a rule per value name (`NAMED`,
+    `ITEMS`, `CARDS`), typed by the names the catalog uses, so a name added in Go fails
+    the type check until it has a rule. A
     corpus test (`boardRules.corpus.test.ts`) builds what every tool, editor and paste
     writes through BlockSuite's own model code and holds it fitting, and one broken case
     per rule not. An element or block is

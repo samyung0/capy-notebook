@@ -103,6 +103,10 @@ pub type MemberKey = (u64, u64);
 /// [RoomCmd::Snapshot].
 pub struct IsBoard;
 
+/// A board's updates in order and the mark they were read at: a loaded
+/// room's (`board::Board::mark`), or a stored board's (`board_agent`).
+pub type MarkedBoard = (Vec<Vec<u8>>, String);
+
 /// Messages to a room task.
 pub enum RoomCmd {
     Join {
@@ -187,6 +191,14 @@ pub enum RoomCmd {
     /// a detailed read's live note content (Q417).
     /// A board holds no note content and says so.
     LiveNote(oneshot::Sender<Result<Option<Vec<u8>>, IsBoard>>),
+    /// A board room's whole board as updates in order, as a joiner holding
+    /// nothing receives it (`board::Board::join`), with its mark
+    /// (`board::Board::mark`), for an agent's board read or edit
+    /// (`board_agent`); a document room has none.
+    BoardState(oneshot::Sender<Result<MarkedBoard, String>>),
+    /// A board room's mark alone (`board::Board::mark`): whether a board read
+    /// built before still holds. None in a document room.
+    BoardMark(oneshot::Sender<Option<String>>),
     /// A server edit committed beside the room's stores.
     ServiceEdit(Box<ServiceEdit>),
     /// A children pass for an update this room holds (`children.rs`).
@@ -2117,6 +2129,32 @@ impl Room {
                     State::Doc(_) => Ok(None),
                 };
                 let _ = reply.send(state);
+            }
+            RoomCmd::BoardState(reply) => {
+                let state = match &self.state {
+                    // Nothing diffed for a joiner holding nothing: the base,
+                    // the rows and the recent updates as held, the markers.
+                    State::Board(board) => board
+                        .join(&StateVector::default())
+                        .map(|join| {
+                            let updates = join
+                                .updates
+                                .into_iter()
+                                .chain([join.step2])
+                                .map(std::borrow::Cow::into_owned)
+                                .collect();
+                            (updates, board.mark())
+                        })
+                        .map_err(|error| error.to_string()),
+                    State::Doc(_) => Err("not a board room".to_owned()),
+                };
+                let _ = reply.send(state);
+            }
+            RoomCmd::BoardMark(reply) => {
+                let _ = reply.send(match &self.state {
+                    State::Board(board) => Some(board.mark()),
+                    State::Doc(_) => None,
+                });
             }
             RoomCmd::ServiceEdit(edit) => self.service_edit(*edit),
             RoomCmd::Items(parts) => self.follow_items(&parts),

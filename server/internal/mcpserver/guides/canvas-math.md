@@ -1,0 +1,67 @@
+# Planes, formulas and charts
+
+## plane
+
+A coordinate plane card with axes and a grid, drawing a graph:
+
+```
+{"type": "plane", "x": 0, "y": 0, "w": 240, "h": 200, "ppu": 40, "x0": -1, "y0": 4,
+ "elements": [{"id": "A", "type": "point", "coords": [0, 0], "name": "A"},
+              {"id": "B", "type": "point", "coords": [4, 0], "name": "B"},
+              {"id": "C", "type": "point", "coords": [0, 3], "name": "C"},
+              {"id": "ABC", "type": "polygon", "points": ["A", "B", "C"], "shade": true}]}
+```
+
+- x0 and y0 are the graph coordinates at the card's top left corner and ppu the pixels a graph unit takes on both axes, so the card shows x from x0 to x0 + w/ppu and y from y0 down to y0 − h/ppu. Pick x0 a little left of and y0 a little above what you draw, then w, h and ppu to fit it: the triangle above, x from 0 to 4 and y from 0 to 3, shows whole with a unit to spare on each side. A point on the card's edge is cut in half, and one past it does not show.
+- `"polar": true` draws rings and spokes in place of the square grid. fit is the editor's: leave it out.
+- elements: up to {{.Limit.ELEMENTS_MAX}}, each with an id unique in the plane (up to {{.GraphID}} characters). `"hidden": true` keeps one undrawn. No other keys than these:
+  - expression: latex, a formula row as typed in Capy, up to {{.GraphFormula}} characters: `y=` a function of x (`y=0.5x^{2}-3`) or an equation in x and y (`x^{2}+y^{2}=4`), a restriction inside it (`"latex": "y=x^{2}\\left\\lbrace 0\\le x\\le 2\\right\\rbrace"`, each backslash doubled in JSON). Capy does not check it: a row it cannot read draws nothing.
+  - point: coords `[x, y]`; name optional, up to {{.GraphName}} characters, its label.
+  - line (through two points) and segment (between them): points, two point ids; a segment's ticks (1 to 3 marks segments of equal length) and arrow (an arrowhead at its second point) are optional.
+  - polygon: points, 3 to {{.GraphPolygon}} point ids; shade fills it.
+  - circle: center, a point id, and radius, a number above 0.
+  - angle: points, three point ids with the vertex in the middle; label optional.
+  - arc and sector: center, a point id, and points, two other point ids, drawn counterclockwise from the first; a sector may shade.
+  - text: coords and text (up to {{.GraphLabel}} characters). formula: coords and latex (up to {{.GraphLatex}} characters), drawn as math. Each takes size, {{.TextMin}} to {{.TextMax}} pixels, optional.
+  - polyline and curve: coords, 1 to {{.GraphPath}} points `[x, y]`; a curve's handles, optional, give each point a pair of Bézier handles `[[x, y], [x, y]]`. ellipse: center `[x, y]` and radii `[rx, ry]`.
+  - dash: true draws an expression, line, segment, polygon, circle, arc, sector, polyline, curve or ellipse dashed; arrow: true puts an arrowhead at a polyline's last point.
+- Elements name points by id, each once in a list, and only points of the same plane.
+
+An edit's elements replace the list whole: send every element, changed or not.
+
+Keys: {{.Keys.plane}}.
+
+## formula
+
+LaTeX drawn as math, up to {{.Limit.LATEX_MAX}} characters:
+
+```
+{"type": "formula", "latex": "A=\\frac{1}{2}bh", "x": 0, "y": 220, "w": 110, "h": 80}
+```
+
+Its glyphs stretch to fill the box, so a box of the wrong shape squashes them. The editor sizes a new one to the formula at 24 px with 8 px above and below: about 50 high for one line and 80 with a fraction, and about 15 wide for each letter or digit, 36 for each `=`, `+` or `−` with its spaces, plus 4. To make it larger, scale w and h together.
+
+Keys: {{.Keys.formula}}.
+
+## chart
+
+A bar chart or a pie:
+
+```
+{"type": "chart", "kind": "bar", "x": 0, "y": 0, "w": 420, "h": 300, "axisMax": 40, "axisStep": 10,
+ "bars": [{"id": "a", "value": 32, "label": "Mon", "fill": "#84cfff"},
+          {"id": "b", "value": 18, "label": "Tue", "fill": "#84cfff"}]}
+```
+
+- A bar chart's bars: up to {{.Limit.BARS_MAX}}, each its id, value, label (up to {{.Limit.LABEL_LENGTH_MAX}} characters) and fill (a colour; without one the bar is not filled). axisMax is the axis's top, up to {{.Limit.AXIS_MAX}}, a taller bar stopping there, and axisStep the gap between its gridlines. The editor makes one 420 × 300.
+- A pie's spokes: up to {{.Limit.SPOKES_MAX}}, each its id, angle and fill. Angles are degrees clockwise from 12 o'clock. Each slice runs clockwise from one spoke to the next, filled with its first spoke's fill (none leaves it empty); one spoke makes the whole circle one slice. Its radius is half of the smaller of w and h, less 14; the editor makes one 300 × 300.
+- A pie's labels: up to {{.Limit.LABELS_MAX}}, each its id, text (up to {{.Limit.LABEL_LENGTH_MAX}} characters), angle and reach, its distance from the centre as a share of the radius (0.6 sits inside a slice), and size, {{.Limit.TEXT_SIZE_MIN}} to {{.Limit.TEXT_SIZE_MAX}} pixels (12 unless set).
+- Give the lists of the kind drawn; a bar chart's spokes and labels and a pie's bars stay empty.
+
+```
+{"type": "chart", "kind": "pie", "x": 0, "y": 0, "w": 300, "h": 300,
+ "spokes": [{"id": "s1", "angle": 0, "fill": "#84cfff"}, {"id": "s2", "angle": 216, "fill": "#fcd34d"}],
+ "labels": [{"id": "l1", "text": "60%", "angle": 108, "reach": 0.6}, {"id": "l2", "text": "40%", "angle": 288, "reach": 0.6}]}
+```
+
+Keys: {{.Keys.chart}}.

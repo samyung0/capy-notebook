@@ -364,7 +364,8 @@ study run the app's own routes as the caller (read class); `get_guide`
 **Guides** (Epo 2026-12-05, "a new tool for getting the docs on notes/the
 app/uploading/etc processes where we can give a better description rather
 than fitting everything in the fetch tool"). `get_guide` takes `topic`
-(`notes`, `quizzes`, `flashcards` or `uploads`, `agenttools.MCPGuideTopics`)
+(`notes`, `quizzes`, `flashcards`, `uploads` or a canvas page, below;
+`agenttools.MCPGuideTopics`)
 and answers `{topic, guide}`, the topic's page in markdown:
 `mcpserver/guides/<topic>.md`, embedded in the binary and filled in once at
 start (`text/template`, `missingkey=error`) with the limits from the code
@@ -375,7 +376,9 @@ that enforces them (`imagecheck`, `fieldlimits`, `embeds`' table-view caps,
 `update_block`, the table-view and graph JSON (`create_note`'s description
 points there), images and audio. Quizzes: the question format's bounds, ids, images, graded
 quizzes. Flashcards: cards and their images. Uploads: file kinds, image and
-audio rules, the PUT's answers. The server instructions name it, as do
+audio rules, the PUT's answers. The canvas pages (Canvases, below) take
+their keys, enums, defaults and limits from the board catalog
+(`canvasGuideData`). The server instructions name it, as do
 `create_note` and `create_upload_link`. It is MCP-only text, tuned without
 approval rounds (D17).
 
@@ -410,7 +413,7 @@ app and `view_pages` reads a submission's file:
 | Tool | Class | Reads | Result |
 |---|---|---|---|
 | `search` | read | account chat's hybrid search (`search_account`, its reranker's `score` kept on each hit it scored: Epo 2026-12-03, "maybe add a confidence/any score for the search response for agents if possible") over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check. A note outside workspaces is never indexed ([agentic-retrieval](agentic-retrieval.md)), so the description sends the agent to `fetch` for one (MCP testing on UAT, 2026-12-03) | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, `score` (the reranker's relevance, 0 to 1 to two places, absent on a hit it did not score: the reranker off, busy or failed, or the hit past its 20 candidates), a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
-| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text, the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
+| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text, the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. A canvas: its board as records (Canvases, below) |
 | `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment; with `asset_ids` alone, up to four images of notes, quizzes and flashcard sets, each admitted as `download_file`'s `asset_id` is, read from the bucket and fitted as a question's figure is for the grader (JPEG, 1568 px), in Go (`viewAssets`, Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"). The schema requires neither `file_id` nor `asset_ids` (a top-level `oneOf` is refused by some clients): Go refuses a call with neither or both | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`; assets': `images` naming each `asset_id` and `name`, and `images_unreadable` for one whose object cannot be read); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
 
 **Other people's text** (§8). An outside agent holds what Capy returns next
@@ -934,6 +937,148 @@ Undo (D14): an undo payload a receipt carries is dropped.
   (a new note, quiz or set) or `edit_document` (any change to an existing
   one), the item's workspace (from its access row, or where it was created)
   and the material.
+
+## Canvases
+
+Agents read and draw on canvas materials over MCP only (Epo 2026-12-05: the
+in-app chat agent gets no canvas tools). The plan and its decisions are in
+`todo-canvas-mcp.md`; the decisions are also in `human/mcp.md`.
+
+**Which canvases:** every canvas material, workspace or personal. The app's
+own rules apply: a canvas is private to its creator until shared, viewers
+can't edit, and a payer at the storage limit makes it view-only.
+
+**Tools:**
+- **`fetch`** on a canvas returns the board as records (`mcpserver/canvas.go`).
+  It reads `GET /api/canvases/{id}/records?from=&budget=36000`: collab pages
+  the records and cuts one over the budget alone to `{cut, id, type, seen,
+  x, y, w, h}`. The cursor is collab's `next`, the next record's place in
+  z-order. Collab counts the JSON unescaped, so Go ends a page early when its
+  escaped text would pass 36,000 bytes, and cuts a lone record the same way.
+  - With `block_id`, fetch reads one record whole (`?record=<id>`; unknown is
+    collab's 409 `not_found`), its JSON paged by `<offset>.<mark>` cursors as
+    a note's block is: a record changed between pages is refused.
+- **The routes** `GET /api/canvases/{id}/records` and `POST …/edit` answer
+  only MCP's in-process requests (`auth.Dispatched`): any other request is
+  404, and both are hidden from the OpenAPI document. MCP's rate classes are
+  their only limits.
+- **`list_files`** lists canvases, kind `canvas`. It sends `canvases=true`, which
+  the Files page never sends, so the Files page is unchanged.
+- **`edit_canvas`** `{file_id, ops}` and **`create_canvas`**
+  `{title, workspace_id | "none", ops?}` call `POST /api/canvases/{id}/edit`.
+  - Before collab sees the ops, Go fills in a material card's `kind` and
+    `title` (an add, a replace, or an edit's `set` naming `materialId`), and
+    checks the card: the caller can open the material, and it's a quiz or set
+    of the canvas's workspace, or a film file there.
+  - An edit's `set` naming `title` or `kind` without `materialId` is refused
+    on a material card. Go knows the card from an earlier op of the call, or
+    reads the record (`?record=`); a group's title and a chart's kind pass.
+  - Go also checks that every image `asset` is one of the canvas's own image
+    assets.
+  - The operation id is `RequestOperationID(user, call)`, so a retried call
+    gets its first answer. The request hash is over the ops as the agent sent
+    them, before the cards are filled in.
+- **`create_upload_link`** takes a canvas as `material_id`, for images only.
+- **`view_pages`** doesn't take canvases. The agent reads text, as with Miro
+  and Excalidraw.
+
+**Records** (`board_agent/records.rs`) are the stored keys, with these changes:
+- `x`, `y`, `w`, `h` instead of the `xywh` string;
+- text keys as plain strings;
+- keyed lists as arrays;
+- a group's members and a mind map's nodes as lists;
+- strokes as their box and point count;
+- `seen`, a hash of the stored content.
+
+Reading lists records in z-order with the board's `version`, `bounds` and
+`count`.
+
+**Ops** are `add`, `edit`, `replace` and `remove`, at most 50 a call, all or
+none (`board_agent/write.rs`).
+- `edit`, `replace` and `remove` carry the target's `seen`. A changed target
+  refuses the whole call as `stale` and shows it as it is now.
+- These are refused:
+  - a locked element (`locked`);
+  - a removal another element still names (`referenced`);
+  - adding a freehand stroke or a KLIPY picture (Epo: strokes and GIFs are
+    read-only for agents);
+  - changing a stroke's `w`, `h` or `lineWidth`, or replacing a stroke:
+    BlockSuite fits a stroke's points to a new size only for a person's own
+    change, so agents move and turn strokes only;
+  - a mind map left with no nodes (the browser draws it as a placeholder).
+- There's no Undo (D14).
+
+**Collab** (`collaboration-rs/crates/server/src/board_agent/`):
+- `POST /internal/boards/read` and `/internal/boards/edit` use the documents
+  routes' secret.
+- **Edits** run on a scratch document built from the board room's live state,
+  under the board work permit. The update is then admitted through the room
+  as an agent edit, with the same board checks as a person's update. A canvas
+  that was never opened starts from `BOARD_FIRST_STATE`.
+- **One edit per canvas at a time**, from its snapshot to its admission
+  (`App::board_edits`, in process: collab runs as one service). Two calls
+  adding the same id, or passing the same `seen`, never both land. People's
+  edits meanwhile are not waited for: `seen` covers the records an op names.
+- **A loaded room that doesn't answer** within 10 s refuses the read or edit
+  with 409 `unavailable_target` ("try again shortly"), which the gateway
+  passes to the agent. The saved board is read only when no room is loaded,
+  since it lacks the room's unsaved updates.
+- **The receipt** is stored with the update in `agent_operations`, under kind
+  `edit_document`: the kind check allows nothing else, and the answer is in
+  `effect.board`.
+- **What's written** is checked against the board catalog's key table.
+- **Defaults:** each new element starts from the catalog's `defaults`, which
+  BlockSuite's `addElement` writes and its loader doesn't fill in. Without
+  them, its renderer throws on a shape with no `radius`.
+- `boardRules.corpus.test.ts` holds the defaults equal to BlockSuite's, and
+  `boardAgentWrites.test.ts` runs the browser's board checks over the agent
+  boards fixture (`crates/server/fixtures/agent-boards.json`).
+
+**The viewer App** (MCP Apps, `io.modelcontextprotocol/ui`):
+- `edit_canvas` and `create_canvas` carry
+  `_meta.ui.resourceUri: "ui://capy/canvas"` (`MCPTool.Viewer`), and their
+  results carry the `file_id`, `title` and `url` the page reads.
+- **Served** as the resource `ui://capy/canvas` (`text/html;profile=mcp-app`,
+  go:embed, `_meta.ui.prefersBorder`; no CSP domains, as the page loads
+  nothing) on every scope's server, which advertises the extension with that
+  MIME type in its capabilities (`mcpserver/viewer.go`).
+- **`view_canvas`** `{file_id}` (`MCPTool.AppOnly`: `_meta.ui.visibility:
+  ["app"]`; read class) reads `GET /api/canvases/{id}/records?state=true` as
+  the user. The board goes to the page in the result's `_meta`, under
+  `capy/viewer` (`{state, title}`; `call.viewer`, `viewerKey`): MCP Apps
+  names no key there, only that a result's `_meta` is "not intended for model
+  context" (spec 2026-01-26, Data Passing, Best Practices). The budget counts
+  only the content and `structuredContent`, both a one-line `{note}`, so a
+  4 MiB board goes through whole and stays out of the model's reach even in
+  a host that hands `structuredContent` on. It logs no read.
+- **Clients without MCP Apps:** under protocol 2026-07-28 every request
+  carries the client's capabilities. A client that leaves out the extension
+  gets the spec's text-only fallback: `tools/list` drops `view_canvas` and
+  every `_meta.ui` (`withoutApps`), and a call to `view_canvas` is refused
+  (`bind`, `runsApps`). Under an older protocol a request carries none (the
+  server is stateless; initialize came on another request), so the client
+  gets everything. A host there that lists `view_canvas` to the model gets
+  only its note, the board being in `_meta`; its description sends agents to
+  `fetch`.
+- **The page** (`server/internal/mcpserver/viewer/canvas.html`, built by
+  `pnpm gen:mcp-viewer` from `src/mcp-viewer/`) calls the app-only tool
+  `view_canvas` for the board's saved state. It draws the board with
+  `drawBoardPreview`'s detail option: plane labels and formulas as math, link
+  cards as their address, emoji, and mind maps' lines (one grey curve each;
+  BlockSuite draws them from the tree and never stores them). Images and GIFs
+  stay grey boxes, as the page fetches nothing. It has an Open in Capy button
+  (`ui/open-link`).
+- **Limits:**
+  - It's view-only.
+  - The model sees none of it.
+  - Hosts without MCP Apps (Codex and Claude Code, checked Oct–Nov 2026) show
+    only the result's JSON and link.
+- **No `fetch`:** `fetch` has no viewer, because a tool's UI shows on every
+  call and `fetch` reads every kind of item.
+
+**The guide:** `get_guide` serves the canvas pages `canvas`, `canvas-shapes`,
+`canvas-math`, `canvas-cards` and `canvas-mindmaps`. Their key lists, enums,
+limits and defaults come from the board catalog.
 
 ## Download links
 

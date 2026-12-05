@@ -45,7 +45,8 @@ func TestMCPCatalog(t *testing.T) {
 	}
 	for _, name := range []string{"list_workspaces", "list_files", "download_file", "browse_bank",
 		"list_chats", "list_notifications", "get_account", "get_guide", "search", "fetch", "view_pages",
-		"create_note", "save_questions", "save_flashcards", "edit_document"} {
+		"create_note", "save_questions", "save_flashcards", "edit_document", "edit_canvas", "create_canvas",
+		"view_canvas"} {
 		if !mcpNames[name] {
 			t.Errorf("no MCP tool %s", name)
 		}
@@ -71,6 +72,20 @@ func TestMCPCatalog(t *testing.T) {
 		if tool.ReadOnly || tool.Idempotent || tool.Destructive != destructive {
 			t.Errorf("%s annotations = %+v", name, tool)
 		}
+	}
+	// Canvas over MCP (todo-canvas-mcp.md §6.5, D9): two Go writes of at most
+	// 50 ops a call, edit_canvas destructive as it removes, neither heavy.
+	for name, destructive := range map[string]bool{"edit_canvas": true, "create_canvas": false} {
+		tool := byName[name]
+		ops, _ := tool.InputSchema["properties"].(map[string]any)["ops"].(map[string]any)
+		if tool.Pipeline || tool.Heavy || tool.ReadOnly || tool.Idempotent || tool.Destructive != destructive ||
+			ops["maxItems"] != MCPCanvasOpsMax || tool.Viewer != MCPCanvasViewer {
+			t.Errorf("%s = %+v", name, tool)
+		}
+	}
+	// The viewer's own read (§6.6): a Go read only the page calls.
+	if view := byName["view_canvas"]; !view.AppOnly || !view.ReadOnly || view.Pipeline || view.Viewer != "" {
+		t.Errorf("view_canvas = %+v", view)
 	}
 }
 

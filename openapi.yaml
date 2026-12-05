@@ -14075,6 +14075,13 @@ paths:
           schema:
             description: Opaque cursor from the previous page
             type: string
+        - description: "Also the canvases the caller holds, kind canvas: its own, and with scope all the ones shared with its workspaces (MCP's list_files; the Files page lists them on their own page)"
+          explode: false
+          in: query
+          name: canvases
+          schema:
+            description: "Also the canvases the caller holds, kind canvas: its own, and with scope all the ones shared with its workspaces (MCP's list_files; the Files page lists them on their own page)"
+            type: boolean
       responses:
         "200":
           content:

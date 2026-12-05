@@ -5324,7 +5324,8 @@ export const ListItemsQueryParams = zod.object({
   "sort": zod.enum(['added', 'name', 'size', 'kind', 'workspace']).default(listItemsQuerySortDefault),
   "dir": zod.enum(['asc', 'desc']).default(listItemsQueryDirDefault),
   "limit": zod.int().min(1).max(listItemsQueryLimitMax).default(listItemsQueryLimitDefault),
-  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
+  "cursor": zod.string().optional().describe('Opaque cursor from the previous page'),
+  "canvases": zod.boolean().optional().describe('Also the canvases the caller holds, kind canvas: its own, and with scope all the ones shared with its workspaces (MCP\'s list_files; the Files page lists them on their own page)')
 })
 
 export const ListItemsResponse = zod.object({

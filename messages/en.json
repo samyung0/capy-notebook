@@ -3851,5 +3851,10 @@
   "film_turn_axis": "Turn a quarter about {axis}",
   "film_check": "Check",
   "film_correct": "Correct: it's on the target.",
-  "film_not_yet": "Not yet: {distance} units off."
+  "film_not_yet": "Not yet: {distance} units off.",
+  "mcp_canvas_open": "Open in Capy",
+  "mcp_canvas_loading": "Loading canvas",
+  "mcp_canvas_unreadable": "This canvas can't be shown here.",
+  "mcp_canvas_failed": "The canvas couldn't be loaded.",
+  "mcp_canvas_none": "No canvas to show."
 }
