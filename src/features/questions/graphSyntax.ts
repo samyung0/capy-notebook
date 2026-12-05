@@ -931,12 +931,20 @@ function parsedOf(
   }
 }
 
+/** The point names a row gives or uses. */
+function namesIn(row: GraphRow) {
+  if (row.kind !== 'expression') return [];
+  if (row.parsed?.kind === 'point') return [row.parsed.name];
+  return row.parsed?.kind === 'command' ? row.parsed.points : [];
+}
+
 /** The rows following a figure's elements (Epo 2026-11-16, live figures): a
- * row whose element is unchanged stays as typed, and a row holding what the
- * figure does not have yet (`typing`) stays as it is, where the elements put
- * it or, lacking one, where it was; the rest come from the elements, and a
- * row whose element went goes. `built` is the rows' own elements by id. The
- * same rows when nothing changed. */
+ * row whose element is unchanged stays as typed while its point names are the
+ * ones the figure's own rows give (a co-editor's new point or rename can take
+ * a name), and a row holding what the figure does not have yet (`typing`)
+ * stays as it is, where the elements put it or, lacking one, where it was;
+ * the rest come from the elements, and a row whose element went goes. `built`
+ * is the rows' own elements by id. The same rows when nothing changed. */
 export function reconcileRows(
   rows: GraphRow[],
   elements: GraphElement[],
@@ -948,7 +956,9 @@ export function reconcileRows(
   const next = rowsFromElements(elements).map((row, i) => {
     const local = held.get(row.key);
     return local &&
-      (typing(row.key) || sameJson(built.get(row.key), elements[i]))
+      (typing(row.key) ||
+        (sameJson(built.get(row.key), elements[i]) &&
+          sameJson(namesIn(local), namesIn(row))))
       ? local
       : row;
   });
@@ -1028,8 +1038,13 @@ function toElement(
     return { id, latex: parsed.latex, type: 'expression' };
   const points = parsed.points.map((name) => {
     const point = ids.get(name);
-    if (!point) throw new RowError(m.question_ui_graph_row_undefined({ name }));
-    return point;
+    if (point) return point;
+    // No name: the stored element stands on a point a co-editor deleted.
+    throw new RowError(
+      name
+        ? m.question_ui_graph_row_undefined({ name })
+        : m.question_ui_graph_row_point_deleted()
+    );
   });
   if (new Set(points).size !== points.length)
     throw new RowError(m.question_ui_select_different_points());

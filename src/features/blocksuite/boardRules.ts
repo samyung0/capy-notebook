@@ -324,22 +324,32 @@ const nested = (fields: Record<string, Field>): Rule => {
 
 /** A keyed list: a map of item id to the item and its order key (Epo 2026-11-16,
  * D10: a plane's elements; 2026-11-22: a chart's bars, labels and lines), up to
- * twice its `cap`, each item as `fits` takes it. */
-const keyed = (cap: number, fits: (item: Fields) => boolean): Rule => {
+ * twice its `cap` in each `group` (a solid's marks, by the kind they were made
+ * on), each item as `fits` takes it. */
+const keyed = (
+  cap: number,
+  fits: (item: Fields) => boolean,
+  group: (item: Fields) => unknown = () => null
+): Rule => {
   const entry = (value: Stored, id: string) =>
     value.kind === 'plain' &&
     isObject(value.value) &&
     isString(value.value.order) &&
     isObject(value.value.element) &&
     value.value.element.id === id &&
-    fits(value.value.element);
+    fits(value.value.element)
+      ? value.value.element
+      : null;
   return (value) => {
     if (value.kind !== 'map') return false;
-    let count = 0;
+    const counts = new Map<unknown, number>();
     for (const [key, item] of entries(value.value)) {
-      count += 1;
-      if (count > mergedCap(cap) || !isId(key) || !entry(item, key))
-        return false;
+      const element = isId(key) && entry(item, key);
+      if (!element) return false;
+      const at = group(element);
+      const count = (counts.get(at) ?? 0) + 1;
+      if (count > mergedCap(cap)) return false;
+      counts.set(at, count);
     }
     return true;
   };
@@ -491,11 +501,11 @@ const ELEMENTS: Record<string, Table> = {
     xywh: req(place),
   }),
   // A 3D solid (Epo 2026-12-05, B1): its kind with exactly its sizes, its turn,
-  // its hidden edges and its keyed marks.
+  // its hidden edges and its keyed marks, capped on each kind they were made on.
   solid: element({
     form: req(plain(isSolidForm)),
     hiddenEdges: req(enumOf(HIDDEN_EDGES)),
-    marks: req(keyed(SOLID_MARKS_MAX, isSolidMark)),
+    marks: req(keyed(SOLID_MARKS_MAX, isSolidMark, ({ kind }) => kind)),
     pitch: req(plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX)),
     rotate: opt(number),
     xywh: req(place),

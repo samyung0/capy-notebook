@@ -11,6 +11,8 @@ import {
   DEFAULT_TURN,
   NEW_FORMS,
   nameId,
+  SOLID_MARKS_MAX,
+  type SolidKind,
   type SolidMark,
 } from '@/features/solid/figure';
 import { toBase64 } from './base64';
@@ -53,10 +55,10 @@ function tab() {
 }
 
 const MARKS: SolidMark[] = [
-  { at: 0, id: nameId(0), text: 'P', type: 'name' },
-  { from: 0, id: 'ag', to: 6, type: 'segment' },
-  { at: [6, 0, 2], id: 'th', text: 'θ', type: 'angle' },
-  { edge: [0, 1], id: 'w', text: '6 cm', type: 'length' },
+  { at: 0, id: nameId('cuboid', 0), kind: 'cuboid', text: 'P', type: 'name' },
+  { from: 0, id: 'ag', kind: 'cuboid', to: 6, type: 'segment' },
+  { at: [6, 0, 2], id: 'th', kind: 'cuboid', text: 'θ', type: 'angle' },
+  { edge: [0, 1], id: 'w', kind: 'cuboid', text: '6 cm', type: 'length' },
 ];
 
 it('stores a placed solid and its marks as the board rules take them', () => {
@@ -100,12 +102,36 @@ it("refuses a solid with another kind's sizes, a turn past the pole or a bad mar
     { pitch: 95 },
     { hiddenEdges: 'faint' },
     {
-      marks: keyedMap([{ from: 0, id: 's', to: 9, type: 'segment' }]),
+      marks: keyedMap([
+        { from: 0, id: 's', kind: 'cuboid', to: 9, type: 'segment' },
+      ]),
     },
   ])
     expect(() => checkSavedBoard(savedSolid(fields), 'question')).toThrow(
       BoardLoadError
     );
+});
+
+it('takes up to twice the mark cap on each kind the marks were made on', () => {
+  const segments = (kind: SolidKind, count: number): SolidMark[] =>
+    Array.from({ length: count }, (_, i) => ({
+      from: 0,
+      id: `${kind}-${i}`,
+      kind,
+      to: 1,
+      type: 'segment',
+    }));
+  const full = 2 * SOLID_MARKS_MAX;
+  const marks = [...segments('cuboid', full), ...segments('cube', full)];
+  expect(() =>
+    checkSavedBoard(savedSolid({ marks: keyedMap(marks) }), 'question')
+  ).not.toThrow();
+  expect(() =>
+    checkSavedBoard(
+      savedSolid({ marks: keyedMap(segments('cube', full + 1)) }),
+      'question'
+    )
+  ).toThrow(BoardLoadError);
 });
 
 it('previews a solid as its card draws it: edges, dashed ones, names and marks', () => {

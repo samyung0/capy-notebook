@@ -4,7 +4,6 @@ import {
   addChartItem,
   deleteGraphElement,
   liveFigure,
-  moveGraphElement,
   type QuizDocs,
   removeChartItem,
   setChartCell,
@@ -28,9 +27,6 @@ export function roomFigureBinding(
       addChartItem(docs, at, axis, index, name),
     deleteElement: (id) => {
       deleteGraphElement(docs, at, id);
-    },
-    moveElement: (id, index) => {
-      moveGraphElement(docs, at, id, index);
     },
     read: () => liveFigure(docs, at),
     remove,

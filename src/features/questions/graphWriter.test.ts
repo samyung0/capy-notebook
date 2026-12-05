@@ -37,10 +37,6 @@ function setup(start: GraphElement[]) {
       calls('delete', id);
       binding.deleteElement(id);
     },
-    moveElement: (id, index) => {
-      calls('move', id, index);
-      binding.moveElement(id, index);
-    },
     setElement: (element) => {
       calls('set', element.id);
       binding.setElement(element);
@@ -145,16 +141,40 @@ it('keeps a row that gives no element unwritten and typing until it does', () =>
   frame();
   expect(calls).not.toHaveBeenCalled();
   expect(writer.typing('C')).toBe(true);
-  // Now it draws, between A and B: it goes in at its row's place.
+  // Now it draws, between A and B: it goes in last, moving no one.
   local.elements = [point('A', 0), point('C', 5), point('B', 1)];
   writer.touch(['C']);
   frame();
-  expect(calls.mock.calls).toEqual([
-    ['set', 'C'],
-    ['move', 'C', 1],
-  ]);
-  expect(elements()).toEqual(local.elements);
+  expect(calls.mock.calls).toEqual([['set', 'C']]);
+  expect(elements().map(({ id }) => id)).toEqual(['A', 'B', 'C']);
   expect(writer.typing('C')).toBe(false);
+});
+
+it('writes new rows together, or holds them all while they would pass the cap', () => {
+  const start = Array.from(
+    { length: QUESTION_GRAPH_ELEMENTS_MAX - 2 },
+    (_, i) => point(`P${i}`, i)
+  );
+  const { calls, frame, local, refused, writer } = setup(start);
+  // A segment on two new points: three new elements, one past the cap.
+  const step: GraphElement[] = [
+    point('S', 1),
+    point('T', 2),
+    { id: 'seg', points: ['S', 'T'], type: 'segment' },
+  ];
+  local.elements = [...start, ...step];
+  writer.touch(['S', 'T', 'seg']);
+  frame();
+  expect(calls).not.toHaveBeenCalled();
+  expect([...refused.mock.calls[0][0].keys()]).toEqual(['S', 'T', 'seg']);
+  // Without one of the points the step fits.
+  local.elements = [...start, point('S', 1), point('T', 2)];
+  writer.touch(['S', 'T']);
+  frame();
+  expect(calls.mock.calls).toEqual([
+    ['set', 'S'],
+    ['set', 'T'],
+  ]);
 });
 
 it('puts a new row after a row that cannot draw but keeps its element', () => {

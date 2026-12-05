@@ -43,7 +43,6 @@ import {
 } from '@/features/solid/figure';
 import { FONT, paintFigure } from '@/features/solid/paint';
 import { m } from '@/i18n';
-import { appended } from './boardChart';
 import { PAPER } from './boardData';
 import { holdBoardViewer, openBoardEditor, toolTip } from './boardEditorShell';
 import {
@@ -136,16 +135,17 @@ const samePoint = (a: PointRef, b: PointRef) =>
     : (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
 /** `list` with `mark` in place of the one with its id, or added at the end;
  * null when that passes the cap, which is said as a full plane says it. */
+/** The marks with `mark` in place or added, or null past its kind's cap. */
 const withMark = (list: SolidMark[], mark: SolidMark) => {
   if (list.some(({ id }) => id === mark.id))
     return list.map((one) => (one.id === mark.id ? mark : one));
-  const next = appended(list, mark, SOLID_MARKS_MAX);
-  if (!next)
-    userToast({
-      title: m.drawing_board_solid_marks_max({ max: SOLID_MARKS_MAX }),
-      variant: 'error',
-    });
-  return next;
+  if (list.filter(({ kind }) => kind === mark.kind).length < SOLID_MARKS_MAX)
+    return [...list, mark];
+  userToast({
+    title: m.drawing_board_solid_marks_max({ max: SOLID_MARKS_MAX }),
+    variant: 'error',
+  });
+  return null;
 };
 const withoutMark = (list: SolidMark[], id: string) =>
   list.filter((one) => one.id !== id);
@@ -278,6 +278,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let frame = 0;
   let tool: Tool = 'select';
   let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
+  /** Whether it was turned here: only then does leaving write the turn. */
+  let turned = false;
   /** A segment's or angle's points picked so far. */
   let picked: PointRef[] = [];
   let pickedKind = model.form.kind;
@@ -294,15 +296,21 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     text: string;
   } | null = null;
   const theme = gfx.std.get(ThemeProvider);
+  /** The marks made on its kind as it is now. */
+  const shown = () =>
+    model.markList.filter(({ kind }) => kind === model.form.kind);
 
   const shell = openBoardEditor(gfx, model.id, {
+    // The marks in view: other kinds' stay for a change back.
     clear: {
-      empty: () => !model.markList.length,
+      empty: () => !shown().length,
       run: () => {
         typing = null;
         picked = [];
         chosen = null;
-        writeMarks([]);
+        writeMarks(
+          model.markList.filter(({ kind }) => kind !== model.form.kind)
+        );
         drawControls();
       },
     },
@@ -326,8 +334,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       cancelAnimationFrame(frame);
       resizes.disconnect();
       removed?.unsubscribe();
-      // Where it was left, outside the undo history, as a plane's view.
+      // Where it was left, outside the undo history, as a plane's view; not
+      // turned here, a peer's turn stays.
       if (
+        turned &&
         gfx.getElementById(model.id) &&
         (turn.yaw !== model.yaw || turn.pitch !== model.pitch)
       )
@@ -342,11 +352,13 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return !!found;
     },
     onUpdate: () => {
-      // Undo or a peer changed the kind: the corners half picked are another
-      // solid's.
+      // Undo or a peer changed the kind: the corners half picked, the mark
+      // chosen and a name or label being typed are another solid's.
       if (model.form.kind !== pickedKind) {
         pickedKind = model.form.kind;
         picked = [];
+        chosen = null;
+        typing = null;
       }
       drawControls();
       redraw();
@@ -459,15 +471,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
   /** A corner's name typed: its letter back takes the name away. */
-  const rename = (corner: number, letter: string) => (text: string) => {
-    const marks = model.markList;
-    const id = nameId(corner);
-    writeMarks(
-      text === letter
-        ? withoutMark(marks, id)
-        : withMark(marks, { at: corner, id, text, type: 'name' })
-    );
-  };
+  const rename =
+    (kind: SolidKind, corner: number, letter: string) => (text: string) => {
+      const marks = model.markList;
+      const id = nameId(kind, corner);
+      writeMarks(
+        text === letter
+          ? withoutMark(marks, id)
+          : withMark(marks, { at: corner, id, kind, text, type: 'name' })
+      );
+    };
   /** A label's text typed onto its mark as it reads now: none takes a length
    * away and leaves an angle its arc. */
   const relabel =
@@ -490,13 +503,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const p = projection();
     const figure = figureOf(p, model.hiddenEdges, model.markList);
     const marks = model.markList;
+    const { kind } = model.form;
     if (tool === 'select' || tool === 'erase') {
       const mark = markAt(figure, at);
       const name = mark ? null : nameAt(figure, at);
       if (tool === 'erase') {
+        const nameMark = name && nameId(kind, name.corner);
         if (mark) writeMarks(withoutMark(marks, mark.id));
-        else if (name && marks.some(({ id }) => id === nameId(name.corner)))
-          writeMarks(withoutMark(marks, nameId(name.corner)));
+        else if (nameMark && marks.some(({ id }) => id === nameMark))
+          writeMarks(withoutMark(marks, nameMark));
         return;
       }
       chosen = mark?.id ?? null;
@@ -506,7 +521,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           name.at,
           name.text,
           FONT.name,
-          rename(name.corner, p.mesh.names[name.corner])
+          rename(kind, name.corner, p.mesh.names[name.corner])
         );
       else if (
         mark &&
@@ -520,7 +535,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (tool === 'label') {
       const edge = edgeAt(p, at);
       if (!edge) return;
-      const on = marks.find(
+      const on = shown().find(
         (one) => one.type === 'length' && samePoint(one.edge, edge)
       );
       const place = lengthLabelAt(p, edge);
@@ -540,6 +555,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
                 withMark(model.markList, {
                   edge,
                   id: crypto.randomUUID(),
+                  kind,
                   text,
                   type: 'length',
                 })
@@ -561,7 +577,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (tool === 'segment' && picked.length === 2) {
       const [from, to] = picked;
       picked = [];
-      const twin = marks.some(
+      const twin = shown().some(
         (one) =>
           one.type === 'segment' &&
           ((samePoint(one.from, from) && samePoint(one.to, to)) ||
@@ -572,6 +588,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           withMark(marks, {
             from,
             id: crypto.randomUUID(),
+            kind,
             to,
             type: 'segment',
           })
@@ -580,7 +597,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       const at = picked as [number, number, number];
       picked = [];
       const id = crypto.randomUUID();
-      const next = withMark(marks, { at, id, text: 'θ', type: 'angle' });
+      const next = withMark(marks, { at, id, kind, text: 'θ', type: 'angle' });
       writeMarks(next);
       // Its label typed at once, into the same step.
       const label = next
@@ -603,6 +620,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   const setTurn = (next: Turn) => {
     turn = settledTurn(next);
+    turned = true;
     redraw();
   };
 
@@ -706,10 +724,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     typing = null;
     picked = [];
     chosen = null;
-    // Its corners are another solid's: what was added goes with the old one.
+    // Its marks stay with the old kind, drawn again on a change back.
     shell.write(() => {
       model.form = NEW_FORMS[kind];
-      model.writeMarks([]);
     });
   };
   /** A size typed, kept in range; what isn't a number puts the size back. */

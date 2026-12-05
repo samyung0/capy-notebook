@@ -1115,8 +1115,8 @@ both rooms (`src/features/figures/figureMap.ts`, its Y.Map helpers in
 element entries have one writer wherever they are held, quiz, note and the
 canvas plane alike, and so do a canvas chart's bars, pie labels and pie
 lines (`writeElements` in `src/features/graph/keyed.ts`, for any item with
-an id; D10, Epo 2026-11-22; the one-entry `setElement` and `moveElement` go
-through it too): an element
+an id; D10, Epo 2026-11-22; the one-entry `setElement` goes through it
+too): an element
 alike its stored one (the same object, or equal JSON, as a note's Slate value
 hands fresh objects) keeps its entry, and order keys come from `risingOrders`
 (`src/lib/orderKey.ts`), which keeps every held key that still rises in the
@@ -5016,7 +5016,7 @@ footer, at the end of the row after Remove block; phones show the row after
 the content) only closes it. It reads and writes the figure through one
 binding (`FigureBinding` in `src/features/questions/figureBinding.ts`: `read`,
 `subscribe`, `setFields`, `setBoard`, `setElement`, `deleteElement`,
-`moveElement`, `addChartItem`, `removeChartItem`,
+`addChartItem`, `removeChartItem`,
 `setChartName`, `setChartCell`, `remove`), so its editors (`GraphEditor`,
 `ChartEditor` in `BlockEditor.tsx`) know no quiz: a live quiz's figure binds
 its room entry (`figureRoom(docs).bind`, `roomFigureBinding.ts`, each call one
@@ -5037,13 +5037,16 @@ row once and the canvas redraws on the next frame) and are written by
 `graphWriter.ts`: a row typed into, restyled, dragged or left unable to draw
 is touched, and on the next frame its element is written if it differs from
 the figure's (at most once a frame however fast it is typed, nothing when
-unchanged; a new one goes last, then to its row's place, counted by the
-figure's elements of the rows above it, a row that cannot draw now included).
+unchanged; a new one goes last and stays there: moving it in among a
+co-editor's adds made at the same moment would re-key their entries, whole,
+over a third person's edit, Epo 2026-12-05).
 Every existing row is written: readers draw every element up to twice the cap,
 which two people's adds at once may reach (Epo 2026-11-22), on a quiz graph, a
-note graph and a canvas plane alike. A new row's element is not written while
-the figure already holds 100 (`graphFull`, checked as the figure reads when
-written): it is named with `question_ui_graph_elements_max` and keeps its text.
+note graph and a canvas plane alike. New rows' elements are not written while
+together they would take the figure past 100 (`graphFull`, checked as the
+figure reads when written): they wait together, so a tool's step (a segment
+and its new points) is never half written, each named with
+`question_ui_graph_elements_max` and keeping its text.
 While a row waits so, the writer writes again on each co-editor's change to the
 figure (its own writes are skipped), so a row started before a co-editor filled
 the last place goes in on its own once a delete makes room;
@@ -5057,7 +5060,15 @@ and issue while the dialog is open, and when the dialog closes the room keeps
 the element's last drawable form (none for a row never drawable). A co-editor's
 change reaches every row (`reconcileRows` in `graphSyntax.ts`: changed,
 added, removed and reordered elements) except one holding what the figure
-does not have yet, which keeps its text until it is written; element ids are
+does not have yet, which keeps its text until it is written. An unchanged
+row keeps its text only while its point names are the ones the figure's own
+rows give (`rowsFromElements`): a co-editor's new point or rename can take a
+name (two people's Segment tools each naming new points A and B), and then
+every point and construction row is retyped on the figure's names, so no
+row reads a name as another point (Epo 2026-12-05). A row standing on a
+point a co-editor deleted reads "A point this uses was deleted"
+(`question_ui_graph_row_point_deleted`); it stays, as deleting it would
+remove a peer's work. Element ids are
 the rows' keys and never change. A tool's mark or move is written once on
 drop (only the elements it changed), a pan or zoom writes the view once it settles, and a co-editor's view
 waits while a gesture is under way. Axes and grid write on change; typed
@@ -6229,9 +6240,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   its `form` (kind and sizes as one value, so two people's edits never mix a kind with
   another's sizes; 1 to 20 units, `SOLID_SIZE_MIN`/`MAX`), its turn (`yaw`, and `pitch`
   within ±89.9°; −34° and 24° to start), `hiddenEdges` (dashed, hidden or shown) and
-  `marks`, a keyed list of at most `SOLID_MARKS_MAX` (32) corner names, segments between
-  corners or edge middles, angle labels and lengths, each text up to `SOLID_TEXT_MAX`
-  (16). It is drawn in parallel projection only (P1), one drawing for the card, its
+  `marks`, a keyed list of corner names, segments between corners or edge middles, angle
+  labels and lengths, each text up to `SOLID_TEXT_MAX` (16). Each mark holds the `kind`
+  it was made on and is drawn, hit and counted on that kind only (`figureOf`), at most
+  `SOLID_MARKS_MAX` (32) a kind, and a name's id is its kind's corner's (`nameId`); the
+  board rules keep twice the cap a kind (Epo 2026-12-05). It is drawn in parallel projection only (P1), one drawing for the card, its
   editor, Look around, the stamp and the preview: a face faces the viewer by its outward
   normal, a sharp edge hides only when every face beside it faces away, a smooth side
   (a cylinder's or cone's) draws only where it is the outline, and a segment through the
@@ -6244,19 +6257,23 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   Segment, Angle, Label, Erase, then Reset, Front, Side and Top along the foot (the views
   on a second row under 420 px, the panel below the top row under 380 px). A drag on
   empty paper turns the solid half a degree a pixel; the turn is written on leaving,
-  outside the undo history, and each mark or panel change is one undo step. Corners are
+  outside the undo history, and only when it was turned there, so a peer's turn stays;
+  each mark or panel change is one undo step. Corners are
   named ABCD below and EFGH above (a prism ABCDEF, a pyramid ABCD and V, a sphere O; a
   cylinder and cone have none, so marks have nothing to land on); an emptied name hides
   it, a new length is offered as `{length} cm`, Erase works by click (a drag turns), and
-  changing the kind clears the marks. **Look around** (K1): a solid on a read-only board,
+  changing the kind keeps the marks with the old kind, drawn again on a change back
+  (a kind change that loses to a peer's size edit so deletes nothing); Clear all clears
+  the kind in view. **Look around** (K1): a solid on a read-only board,
   or a locked one under Select, shows the button on hover or after a tap; its viewer
   holds only Drag to turn, Done and Reset, Front, Side and Top, and saves nothing
   (`holdBoardViewer` in `boardEditorShell.ts`). The button's hit test runs only on a board
   holding a solid, under Select or read-only, with no editor open. In the editor the
   keys are S Segment, N Angle (as in the plane), T Label and E Erase; `openBoardEditor`'s
   key handler lets keys through to a focused `<select>`, whose value follows Undo and
-  peers. A mark past the cap is refused with a toast, as a full plane says it, and a
-  corner half picked for a segment or angle is let go when the kind changes.
+  peers. A mark past the cap is refused with a toast, as a full plane says it, and when
+  the kind changes (here, by Undo or by a peer) the corners half picked, the mark chosen
+  and a name or label being typed are let go.
 - **Plane cards** (`boardPlane.ts`) are a `plane` canvas element holding a view (top left
   corner in plane units, board pixels per unit) and its marks, drawn by the graph engine
   (`drawGraph` in `src/features/graph/draw.ts`, the one renderer every graph shares,

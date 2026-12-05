@@ -411,9 +411,10 @@ func labelled(head, tail string) string {
 	return head + ": " + tail
 }
 
-// graphElementText is one graph element as stored: its type, then a formula
-// row's LaTeX as typed, its points (by name, else coordinates), text, label
-// or formula's LaTeX. An element naming a point that is gone is left out, as a merged graph is
+// graphElementText is one graph element as stored: its type (with a segment's
+// or angle's label, and "reflex" for a reflex angle), then a formula row's
+// LaTeX as typed, its points (by name, else coordinates), text, label or
+// formula's LaTeX. An element naming a point that is gone is left out, as a merged graph is
 // repaired on read, and so is a mark without text (a stroke, curve or
 // ellipse).
 func graphElementText(e map[string]any, points map[string]string) string {
@@ -440,12 +441,15 @@ func graphElementText(e map[string]any, points map[string]string) string {
 		if name := field(e, "name"); name != "" {
 			typ += " " + name
 		}
-	case "line", "segment", "polygon":
+	case "line", "polygon":
 		body, ok = refs(strs(e["points"])...)
-	case "angle":
+	case "segment", "angle":
 		body, ok = refs(strs(e["points"])...)
 		if label := field(e, "label"); label != "" {
 			typ += " " + label
+		}
+		if reflex, _ := e["reflex"].(bool); reflex {
+			typ += " reflex"
 		}
 	case "circle":
 		var center string

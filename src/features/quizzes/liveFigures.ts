@@ -8,7 +8,6 @@ import {
   type FigureType,
   isFigureType,
   type LiveFigure,
-  moveElement,
   readFigure,
   removeChartItem as removeChartItemIn,
   setBoardField,
@@ -160,16 +159,6 @@ export function deleteGraphElement(
   id: string
 ): boolean {
   return edit(docs, at, (entry) => deleteElement(entry, id));
-}
-
-/** Moves a graph element to `index` in the drawing order. */
-export function moveGraphElement(
-  docs: QuizDocs,
-  at: FigureAt,
-  id: string,
-  index: number
-): boolean {
-  return edit(docs, at, (entry) => moveElement(entry, id, index));
 }
 
 /** Adds a series or label named `name` at `index`; its values start empty.

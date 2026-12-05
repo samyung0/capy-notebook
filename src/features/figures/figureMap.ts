@@ -390,23 +390,6 @@ export function deleteElement(map: YMap, id: string) {
   mapAt(map, 'elements')?.delete(id);
 }
 
-/** `list` with the item at `from` moved to `to` (clamped). */
-function moved<T>(list: T[], from: number, to: number) {
-  const next = list.filter((_, i) => i !== from);
-  next.splice(Math.max(0, Math.min(to, next.length)), 0, list[from]);
-  return next;
-}
-
-/** Moves a graph element to `index` in the drawing order: it alone takes a
- * new key between its neighbours (`writeElements`). */
-export function moveElement(map: YMap, id: string, index: number) {
-  const elements = mapAt(map, 'elements');
-  if (!elements) return;
-  const list = elementsIn(elements);
-  const at = list.findIndex((item) => item.id === id);
-  if (at >= 0) writeElements(elements, moved(list, at, index));
-}
-
 /** A chart's series (rows) or labels (columns). */
 export type ChartAxis = 'series' | 'labels';
 

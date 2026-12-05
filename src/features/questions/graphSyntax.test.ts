@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { m } from '@/i18n';
 import {
   buildElements,
   type GraphRow,
@@ -313,6 +314,57 @@ describe('reconcileRows', () => {
       reconcile(rows, [point('b', 1)], ['a']).map((row) => row.key)
     ).toEqual(['a', 'b']);
   });
+
+  it('renames its rows when a co-editor’s new points take their names', () => {
+    const segment = (id: string, points: [string, string]): GraphElement => ({
+      id,
+      points,
+      type: 'segment',
+    });
+    const ours = [
+      { ...point('x', 4), name: 'A' },
+      { ...point('y', 5), name: 'B' },
+      segment('s', ['x', 'y']),
+    ];
+    const rows = rowsFromElements(ours);
+    const merged = [point('a', 0), point('b', 1), segment('t', ['a', 'b'])];
+    merged.push(...ours);
+    const next = reconcile(rows, merged);
+    expect(next.map((row) => row.kind === 'expression' && row.latex)).toEqual(
+      rowsFromElements(merged).map(
+        (row) => row.kind === 'expression' && row.latex
+      )
+    );
+    expect(buildElements(next)).toEqual({
+      elements: merged,
+      errors: new Map(),
+    });
+  });
+
+  it('follows a co-editor’s rename in the rows that use the point', () => {
+    const elements: GraphElement[] = [
+      point('a', 0),
+      point('b', 1),
+      { id: 's', points: ['a', 'b'], type: 'segment' },
+    ];
+    const rows = rowsFromElements(elements);
+    const renamed = [{ ...point('a', 0), name: 'Q' }, ...elements.slice(1)];
+    const next = reconcile(rows, renamed);
+    expect(next[2].kind === 'expression' && next[2].latex).toBe(
+      '\\operatorname{segment}\\left(Q,B\\right)'
+    );
+    expect(buildElements(next).elements).toEqual(renamed);
+  });
+});
+
+it('says a row stands on a deleted point', () => {
+  const rows = rowsFromElements([
+    { coords: [0, 0], id: 'b', name: 'B', type: 'point' },
+    { id: 's', points: ['gone', 'b'], type: 'segment' },
+  ]);
+  expect(buildElements(rows).errors.get('s')).toBe(
+    m.question_ui_graph_row_point_deleted()
+  );
 });
 
 describe('scientific numbers', () => {

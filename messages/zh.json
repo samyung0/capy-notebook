@@ -2143,6 +2143,7 @@
   "question_ui_graph_row_not_yet": "暂不支持这种写法。",
   "question_ui_graph_row_needs_number": "这里需要一个数字。",
   "question_ui_graph_row_undefined": "{name} 未定义。",
+  "question_ui_graph_row_point_deleted": "这里用到的一个点已被删除。",
   "question_ui_graph_row_domain": "限制范围要写两端，例如 0 ≤ x ≤ 4。",
   "question_ui_graph_row_circle": "圆要写成一个点和半径，例如 circle(A, 3)。",
   "question_ui_graph_row_points": "请检查 {command} 中的点。",

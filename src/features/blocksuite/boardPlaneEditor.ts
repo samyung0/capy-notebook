@@ -64,12 +64,6 @@ function planeBinding(
     addChartItem: none('chart'),
     deleteElement: (id) =>
       writeList(list().filter((element) => element.id !== id)),
-    moveElement: (id, index) => {
-      const element = list().find((each) => each.id === id);
-      if (!element) return;
-      const rest = list().filter((each) => each !== element);
-      writeList([...rest.slice(0, index), element, ...rest.slice(index)]);
-    },
     read: () => {
       if (!gfx.getElementById(model.id)) return null;
       const now = { blank: model.blank, list: list(), polar: model.polar };

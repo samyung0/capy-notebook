@@ -2250,6 +2250,7 @@
   "question_ui_graph_row_not_yet": "This kind of row isn't supported yet.",
   "question_ui_graph_row_needs_number": "Use a number here.",
   "question_ui_graph_row_undefined": "{name} isn't defined.",
+  "question_ui_graph_row_point_deleted": "A point this uses was deleted.",
   "question_ui_graph_row_domain": "Give both ends of the restriction, like 0 ≤ x ≤ 4.",
   "question_ui_graph_row_circle": "Write a circle as a point and a radius, like circle(A, 3).",
   "question_ui_graph_row_points": "Check the points in {command}.",

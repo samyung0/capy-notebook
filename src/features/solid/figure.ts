@@ -96,14 +96,18 @@ export type HiddenEdges = (typeof HIDDEN_EDGES)[number];
 /** A corner by its index, or the middle of the edge between two corners. */
 export type PointRef = number | [number, number];
 /** What the editor adds: a corner's own name, a segment joining two points, an
- * angle at the middle of three corners, and an edge's length label. A name's id
- * is its corner's (`nameId`), so two renames of one corner are one value. */
-export type SolidMark =
+ * angle at the middle of three corners, and an edge's length label. Each holds
+ * the kind it was made on and is drawn on that kind only, so a kind change
+ * keeps it for a change back (Epo 2026-12-05). A name's id is its kind's
+ * corner's (`nameId`), so two renames of one corner are one value. */
+export type SolidMark = { kind: SolidKind } & (
   | { at: number; id: string; text: string; type: 'name' }
   | { from: PointRef; id: string; to: PointRef; type: 'segment' }
   | { at: [number, number, number]; id: string; text: string; type: 'angle' }
-  | { edge: [number, number]; id: string; text: string; type: 'length' };
-export const nameId = (corner: number) => `name-${corner}`;
+  | { edge: [number, number]; id: string; text: string; type: 'length' }
+);
+export const nameId = (kind: SolidKind, corner: number) =>
+  `name-${kind}-${corner}`;
 
 /** The most corners a kind has (a cuboid's); a mark names none past them. */
 export const CORNERS_MAX = 8;
@@ -152,26 +156,27 @@ const isPoint = (value: unknown) => isCorner(value) || isPair(value);
 const isText = (value: unknown) =>
   typeof value === 'string' && value.length <= SOLID_TEXT_MAX;
 
-/** A stored mark, by its type's keys alone: which corners a kind has is the
- * drawing's to read, as a peer may change the kind as a mark is added. */
+/** A stored mark, by its kind and its type's keys: which corners the kind has
+ * is the drawing's to read. */
 export function isSolidMark(mark: Record<string, unknown>) {
+  if (!isSolidKind(mark.kind)) return false;
   switch (mark.type) {
     case 'name':
       return (
-        keysAre(mark, ['at', 'id', 'text', 'type']) &&
+        keysAre(mark, ['at', 'id', 'kind', 'text', 'type']) &&
         isCorner(mark.at) &&
-        mark.id === nameId(mark.at) &&
+        mark.id === nameId(mark.kind, mark.at) &&
         isText(mark.text)
       );
     case 'segment':
       return (
-        keysAre(mark, ['from', 'id', 'to', 'type']) &&
+        keysAre(mark, ['from', 'id', 'kind', 'to', 'type']) &&
         isPoint(mark.from) &&
         isPoint(mark.to)
       );
     case 'angle':
       return (
-        keysAre(mark, ['at', 'id', 'text', 'type']) &&
+        keysAre(mark, ['at', 'id', 'kind', 'text', 'type']) &&
         Array.isArray(mark.at) &&
         mark.at.length === 3 &&
         mark.at.every(isCorner) &&
@@ -180,7 +185,7 @@ export function isSolidMark(mark: Record<string, unknown>) {
       );
     case 'length':
       return (
-        keysAre(mark, ['edge', 'id', 'text', 'type']) &&
+        keysAre(mark, ['edge', 'id', 'kind', 'text', 'type']) &&
         isPair(mark.edge) &&
         isText(mark.text)
       );
@@ -474,8 +479,8 @@ export function chain(pairs: [number, number][]) {
  * sphere's centre; none on a cylinder or cone. */
 export const namedPoints = ({ mesh }: Projection) => mesh.names.length;
 
-/** A mark's point in the solid, or null where this kind has no such point (a
- * peer changed the kind as it was added). */
+/** A mark's point in the solid, or null where this kind has no such point (the
+ * board rules check corners up to a cuboid's only). */
 export function pointOf(p: Projection, ref: PointRef): Vec3 | null {
   const count = namedPoints(p);
   const { vertices } = p.mesh;
@@ -540,12 +545,14 @@ export type Figure = {
   names: { at: Vec; corner: number; text: string }[];
 };
 
+/** The solid and the marks made on its kind. */
 export function figureOf(
   p: Projection,
   look: HiddenEdges,
-  marks: readonly SolidMark[]
+  stored: readonly SolidMark[]
 ): Figure {
   const { form, mesh, points, shown } = p;
+  const marks = stored.filter(({ kind }) => kind === form.kind);
   const edges: Vec[][] = [];
   const hidden: Vec[][] = [];
   let circle: Figure['circle'] = null;

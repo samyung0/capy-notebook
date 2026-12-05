@@ -105,8 +105,8 @@ it('keeps a turn short of the poles and within a turn', () => {
 
 it('draws a segment through the inside whole, one on a face behind dashed', () => {
   const marks: SolidMark[] = [
-    { from: 0, id: 'ag', to: 6, type: 'segment' },
-    { from: 0, id: 'ac', to: 2, type: 'segment' },
+    { from: 0, id: 'ag', kind: 'cuboid', to: 6, type: 'segment' },
+    { from: 0, id: 'ac', kind: 'cuboid', to: 2, type: 'segment' },
   ];
   const dashed = (pitch: number) =>
     Object.fromEntries(
@@ -125,8 +125,8 @@ it('draws a segment through the inside whole, one on a face behind dashed', () =
 it("marks an angle's arc and label, and an edge's length out from the solid", () => {
   const p = project(cuboid, DEFAULT_TURN, FRAME, 'box', 36);
   const [angle, length] = figureOf(p, 'dashed', [
-    { at: [6, 0, 2], id: 'a', text: 'θ', type: 'angle' },
-    { edge: [0, 1], id: 'l', text: '6 cm', type: 'length' },
+    { at: [6, 0, 2], id: 'a', kind: 'cuboid', text: 'θ', type: 'angle' },
+    { edge: [0, 1], id: 'l', kind: 'cuboid', text: '6 cm', type: 'length' },
   ]).marks;
   expect(angle.arc).toHaveLength(17);
   expect(angle.label?.text).toBe('θ');
@@ -150,8 +150,20 @@ it('names corners ABCD below and EFGH above, as renamed or hidden', () => {
   expect(names([])).toBe('ABCDEFGH');
   expect(
     names([
-      { at: 0, id: nameId(0), text: 'P', type: 'name' },
-      { at: 7, id: nameId(7), text: '', type: 'name' },
+      {
+        at: 0,
+        id: nameId('cuboid', 0),
+        kind: 'cuboid',
+        text: 'P',
+        type: 'name',
+      },
+      {
+        at: 7,
+        id: nameId('cuboid', 7),
+        kind: 'cuboid',
+        text: '',
+        type: 'name',
+      },
     ])
   ).toBe('PBCDEFG');
   expect(draw(NEW_FORMS.pyramid).names.map(({ text }) => text)).toEqual([
@@ -161,10 +173,20 @@ it('names corners ABCD below and EFGH above, as renamed or hidden', () => {
 
 it('leaves out a mark on a corner the kind lacks', () => {
   const figure = draw(NEW_FORMS.prism, DEFAULT_TURN, 'dashed', [
-    { from: 0, id: 's', to: 6, type: 'segment' },
-    { from: 0, id: 't', to: [3, 4], type: 'segment' },
+    { from: 0, id: 's', kind: 'prism', to: 6, type: 'segment' },
+    { from: 0, id: 't', kind: 'prism', to: [3, 4], type: 'segment' },
   ]);
   expect(figure.marks.map(({ id }) => id)).toEqual(['t']);
+});
+
+it('draws only the marks made on its kind', () => {
+  const figure = draw(NEW_FORMS.prism, DEFAULT_TURN, 'dashed', [
+    { from: 0, id: 'cube', kind: 'cube', to: 1, type: 'segment' },
+    { at: 0, id: nameId('cube', 0), kind: 'cube', text: 'P', type: 'name' },
+    { from: 0, id: 'prism', kind: 'prism', to: 1, type: 'segment' },
+  ]);
+  expect(figure.marks.map(({ id }) => id)).toEqual(['prism']);
+  expect(figure.names[0].text).toBe('A');
 });
 
 it('takes a form with exactly its kind’s sizes, each from 1 to 20', () => {
@@ -179,19 +201,27 @@ it('takes a form with exactly its kind’s sizes, each from 1 to 20', () => {
 
 it("takes each mark by its type's keys", () => {
   const fits: Record<string, unknown>[] = [
-    { at: 3, id: nameId(3), text: 'D', type: 'name' },
-    { from: 0, id: 's', to: [1, 5], type: 'segment' },
-    { at: [6, 0, 2], id: 'a', text: 'θ', type: 'angle' },
-    { edge: [0, 1], id: 'l', text: '6 cm', type: 'length' },
+    { at: 3, id: nameId('cube', 3), kind: 'cube', text: 'D', type: 'name' },
+    { from: 0, id: 's', kind: 'cube', to: [1, 5], type: 'segment' },
+    { at: [6, 0, 2], id: 'a', kind: 'cube', text: 'θ', type: 'angle' },
+    { edge: [0, 1], id: 'l', kind: 'cube', text: '6 cm', type: 'length' },
   ];
   for (const mark of fits) expect(isSolidMark(mark)).toBe(true);
   for (const mark of [
-    { at: 3, id: 'name-4', text: 'D', type: 'name' },
-    { from: 0, id: 's', to: 8, type: 'segment' },
-    { from: 0, id: 's', to: [1, 1], type: 'segment' },
-    { at: [6, 0, 6], id: 'a', text: 'θ', type: 'angle' },
-    { edge: [0, 1], id: 'l', text: 'x'.repeat(17), type: 'length' },
-    { edge: [0, 1], id: 'l', text: '6', type: 'length', x: 1 },
+    { at: 3, id: nameId('prism', 3), kind: 'cube', text: 'D', type: 'name' },
+    { from: 0, id: 's', to: 1, type: 'segment' },
+    { from: 0, id: 's', kind: 'torus', to: 1, type: 'segment' },
+    { from: 0, id: 's', kind: 'cube', to: 8, type: 'segment' },
+    { from: 0, id: 's', kind: 'cube', to: [1, 1], type: 'segment' },
+    { at: [6, 0, 6], id: 'a', kind: 'cube', text: 'θ', type: 'angle' },
+    {
+      edge: [0, 1],
+      id: 'l',
+      kind: 'cube',
+      text: 'x'.repeat(17),
+      type: 'length',
+    },
+    { edge: [0, 1], id: 'l', kind: 'cube', text: '6', type: 'length', x: 1 },
   ])
     expect(isSolidMark(mark)).toBe(false);
 });
