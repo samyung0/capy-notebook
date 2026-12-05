@@ -1,9 +1,23 @@
 package agenttools
 
 import (
+	"fmt"
+
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 )
+
+// uploadImageRules is what an image of a note or quiz must be, as the
+// editor-asset reservation and its header check take it (editorAssetRules,
+// imagecheck.CheckEditorImage, the plan catalog's ImageBytes of 2 MiB on every
+// plan). The app's browser shrinks and re-encodes an image to fit
+// (src/lib/fitImage.ts); an MCP upload is not, so the agent does it (Epo
+// 2026-12-05, "yes add").
+var uploadImageRules = fmt.Sprintf("A note's or quiz's image is PNG, JPEG, GIF or WebP (SVG, AVIF, "+
+	"HEIC, BMP and TIFF are refused), at most 2 MiB and %d px on each side. Capy does not shrink or "+
+	"convert it as the app does in the browser: resize or re-encode a larger or other image first, "+
+	"for example with sips or ImageMagick. ", imagecheck.MaxSide)
 
 // The Go write tools (todo-mcp.md §5 rows 9, 10 and 15–21), each running the
 // app's own routes as the user in internal/mcpserver. They need capy:write
@@ -156,7 +170,7 @@ func mcpWriteDefinitions() []Definition {
 				"or material_id for an image or audio clip of a note or quiz. An audio file uploaded as a " +
 				"file needs duration_seconds, measured from the local file, for example with ffprobe -v error " +
 				"-show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at most two " +
-				"hours); a note's or quiz's audio clip needs none. The app's checks run first: where it goes, " +
+				"hours); a note's or quiz's audio clip needs none. " + uploadImageRules + "The app's checks run first: where it goes, " +
 				"its type and size, the user's storage and credits. Returns a link good for 15 minutes and " +
 				"one upload, and a curl command that sends the file with PUT, such as curl --fail-with-body " +
 				"-T 'notes.pdf' '<url>': -T names the local file, read from the current directory, so run it " +

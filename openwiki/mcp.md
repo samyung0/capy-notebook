@@ -328,7 +328,9 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   `mine`, the report's `attemptId` and `userId`), `get_study`'s views and
   `list_attempts`' rows; `save_questions` carries the stored question format
   in short (checked against `questions.Validate`), `create_upload_link` the
-  PUT's 201 answer and a `curl` example, `save_assignment` the create fields
+  PUT's 201 answer and a `curl` example, and what a note's or quiz's image
+  must be (PNG, JPEG, GIF or WebP, 2 MiB, `imagecheck.MaxSide` a side), as no
+  browser shrinks or re-encodes it first (Epo 2026-12-05), `save_assignment` the create fields
   only a graded quiz needs and that a create without `draft` publishes,
   `download_file` what an early read of a member's own work answers and what
   to tell them, `list_files` the trash's scope (what the user pays for, or a
