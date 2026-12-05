@@ -14,6 +14,7 @@ import (
 	"github.com/stripe/stripe-go/v82"
 
 	"github.com/samyung0/capy-notebook/server/internal/billing"
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/integrations"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
@@ -337,6 +338,13 @@ func (a *api) explore(ctx context.Context, in *exploreInput) (*exploreOutput, er
 	})
 	if err != nil {
 		return nil, hErr(err)
+	}
+	covers := make([]*cover.Cover, len(page.Items))
+	for i := range page.Items {
+		covers[i] = page.Items[i].Cover
+	}
+	if err := a.signCovers(ctx, covers...); err != nil {
+		return nil, err
 	}
 	return &exploreOutput{Body: page}, nil
 }

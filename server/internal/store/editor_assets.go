@@ -24,18 +24,20 @@ type EditorAsset struct {
 	// AssignmentID names the assignment a frozen copy's image belongs to.
 	AssignmentID string `json:"-"`
 	// BankQuestionID names the item bank question an image belongs to.
-	BankQuestionID string     `json:"-"`
-	UserID         string     `json:"-"`
-	CreatedBy      *string    `json:"-"`
-	Name           string     `json:"name"`
-	Purpose        string     `json:"purpose"`
-	ObjectPath     string     `json:"-"`
-	ContentType    string     `json:"contentType"`
-	SizeBytes      int64      `json:"sizeBytes"`
-	Status         string     `json:"status"`
-	ETag           string     `json:"-"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	CompletedAt    *time.Time `json:"completedAt,omitempty"`
+	BankQuestionID string `json:"-"`
+	// ItemBankID names the item bank whose cover image it is (covers.go).
+	ItemBankID  string     `json:"-"`
+	UserID      string     `json:"-"`
+	CreatedBy   *string    `json:"-"`
+	Name        string     `json:"name"`
+	Purpose     string     `json:"purpose"`
+	ObjectPath  string     `json:"-"`
+	ContentType string     `json:"contentType"`
+	SizeBytes   int64      `json:"sizeBytes"`
+	Status      string     `json:"status"`
+	ETag        string     `json:"-"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
 	// Trashed: its material's save stopped using it; it is restored when the
 	// material uses it again and purged a day after (PurgeTrashedEditorAssets).
 	Trashed bool `json:"-"`
@@ -49,6 +51,8 @@ type EditorAssetUpload struct {
 	AssetID     string
 	WorkspaceID string
 	MaterialID  string
+	// ItemBankID is a bank cover's upload's bank.
+	ItemBankID string
 	// UserID is charged for the reservation: its uploader (M16), who is also
 	// CreatedBy, the only account that completes it.
 	UserID       string
@@ -62,13 +66,15 @@ type EditorAssetUpload struct {
 }
 
 // NewEditorAssetReservation names the material that uploads it, and its
-// workspace when it has one. The uploader pays (Epo 2026-10-24, M16). The
-// material's saves and purge delete it.
+// workspace when it has one; a cover image (Purpose "cover") names its item
+// instead, a workspace alone or a bank (AssetScope). The uploader pays (Epo
+// 2026-10-24, M16). The material's saves and purge delete it.
 type NewEditorAssetReservation struct {
 	AssetID      string
 	UploadID     string
 	WorkspaceID  string
 	MaterialID   string
+	BankID       string
 	CreatedBy    string
 	Name         string
 	Purpose      string
@@ -86,11 +92,12 @@ func (s *Store) CreateEditorAssetReservation(ctx context.Context, in NewEditorAs
 	}
 	defer tx.Rollback(ctx)
 
-	ownerID, err := s.lockEditorAssetScopeTx(ctx, tx, in.WorkspaceID, in.MaterialID, in.CreatedBy)
+	scope := AssetScope{WorkspaceID: in.WorkspaceID, MaterialID: in.MaterialID, BankID: in.BankID, Cover: in.Purpose == "cover"}
+	ownerID, err := s.lockAssetScopeTx(ctx, tx, scope, in.CreatedBy)
 	if err != nil {
 		return EditorAsset{}, EditorAssetUpload{}, err
 	}
-	if err := s.assertMaterialNotFullTx(ctx, tx, in.MaterialID); err != nil {
+	if err := s.assertMaterialNotFullTx(ctx, tx, scope); err != nil {
 		return EditorAsset{}, EditorAssetUpload{}, err
 	}
 	if err := s.reserveStorageTx(ctx, tx, ownerID, in.DeclaredSize); err != nil {
@@ -104,17 +111,17 @@ func (s *Store) CreateEditorAssetReservation(ctx context.Context, in NewEditorAs
 		finalPath = in.ObjectPath
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
-		(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')`,
-		in.AssetID, nullStr(in.WorkspaceID), nullStr(in.MaterialID), ownerID, in.CreatedBy, in.Name, in.Purpose,
+		(id, workspace_id, material_id, item_bank_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending')`,
+		in.AssetID, nullStr(in.WorkspaceID), nullStr(in.MaterialID), nullStr(in.BankID), ownerID, in.CreatedBy, in.Name, in.Purpose,
 		finalPath, in.ContentType, in.DeclaredSize); err != nil {
 		return EditorAsset{}, EditorAssetUpload{}, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO upload_sessions
-		(id, target, asset_id, workspace_id, material_id, user_id, created_by, object_path, final_path,
+		(id, target, asset_id, workspace_id, material_id, item_bank_id, user_id, created_by, object_path, final_path,
 		 content_type, declared_size, reserved_size, expires_at)
-		VALUES ($1,'editor_asset',$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11)`,
-		in.UploadID, in.AssetID, nullStr(in.WorkspaceID), nullStr(in.MaterialID), ownerID, nullStr(in.CreatedBy),
+		VALUES ($1,'editor_asset',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12)`,
+		in.UploadID, in.AssetID, nullStr(in.WorkspaceID), nullStr(in.MaterialID), nullStr(in.BankID), ownerID, nullStr(in.CreatedBy),
 		in.ObjectPath, finalPath, in.ContentType, in.DeclaredSize, in.ExpiresAt); err != nil {
 		return EditorAsset{}, EditorAssetUpload{}, err
 	}
@@ -132,29 +139,67 @@ func (s *Store) CreateEditorAssetReservation(ctx context.Context, in NewEditorAs
 // AssertEditorAssetRoom runs an editor-asset upload's reservation gates (the
 // scope's locks and the payer's storage) and rolls back, for the upload's
 // create before it waits for the upload class. The reservation still gates.
-func (s *Store) AssertEditorAssetRoom(ctx context.Context, workspaceID, materialID, actorID string, size int64) error {
+func (s *Store) AssertEditorAssetRoom(ctx context.Context, scope AssetScope, actorID string, size int64) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	payerID, err := s.lockEditorAssetScopeTx(ctx, tx, workspaceID, materialID, actorID)
+	payerID, err := s.lockAssetScopeTx(ctx, tx, scope, actorID)
 	if err != nil {
 		return err
 	}
-	if err := s.assertMaterialNotFullTx(ctx, tx, materialID); err != nil {
+	if err := s.assertMaterialNotFullTx(ctx, tx, scope); err != nil {
 		return err
 	}
 	return s.gateStorageTx(ctx, tx, payerID, size)
 }
 
+// AssetScope is what an editor-asset upload belongs to: a material (and its
+// workspace), or for a cover image its item, a workspace alone or a bank.
+type AssetScope struct {
+	WorkspaceID, MaterialID, BankID string
+	// Cover: the upload is the item's cover image (covers.go).
+	Cover bool
+}
+
+// lockAssetScopeTx admits an editor-asset write for the actor and returns its
+// payer, the actor. A material's assets, cover included, take its editors
+// (lockEditorAssetScopeTx). A workspace's or bank's cover image takes who
+// edits the item's details: a workspace's owner and editor members
+// (UpdateWorkspace), a bank's owner (UpdateItemBank); both on an editable
+// account, as is the workspace's owner's.
+func (s *Store) lockAssetScopeTx(ctx context.Context, tx pgx.Tx, scope AssetScope, actorID string) (string, error) {
+	switch {
+	case scope.BankID != "":
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, scope.BankID, BankOwner, true); err != nil {
+			return "", err
+		}
+		return actorID, nil
+	case scope.Cover && scope.MaterialID == "":
+		ownerID, err := s.lockWorkspaceMemberEditorTx(ctx, tx, scope.WorkspaceID, actorID)
+		if err != nil {
+			return "", err
+		}
+		if err := s.assertEditableTx(ctx, tx, ownerID, actorID); err != nil {
+			return "", HideOtherAccountLock(err, actorID)
+		}
+		return actorID, nil
+	}
+	return s.lockEditorAssetScopeTx(ctx, tx, scope.WorkspaceID, scope.MaterialID, actorID)
+}
+
 // assertMaterialNotFullTx refuses a new image or audio clip for a material
 // that is view-only because its own payer is at its storage limit: its
 // content could not save the node, so nobody is charged for it (M16). The
-// scope lock refuses a frozen payer.
-func (s *Store) assertMaterialNotFullTx(ctx context.Context, tx pgx.Tx, materialID string) error {
+// scope lock refuses a frozen payer. A cover image is no node of the content
+// and its uploader pays for it, so only the uploader's storage gates it.
+func (s *Store) assertMaterialNotFullTx(ctx context.Context, tx pgx.Tx, scope AssetScope) error {
+	if scope.MaterialID == "" || scope.Cover {
+		return nil
+	}
 	var payerID string
-	err := tx.QueryRow(ctx, `SELECT owner_user_id FROM materials WHERE id=$1`, materialID).Scan(&payerID)
+	err := tx.QueryRow(ctx, `SELECT owner_user_id FROM materials WHERE id=$1`, scope.MaterialID).Scan(&payerID)
 	if isNoRows(err) {
 		return ErrNotFound
 	}
@@ -164,12 +209,13 @@ func (s *Store) assertMaterialNotFullTx(ctx context.Context, tx pgx.Tx, material
 	return s.storageFullErr(ctx, tx, payerID)
 }
 
-const editorAssetCols = `id, COALESCE(workspace_id,''), COALESCE(material_id,''), COALESCE(assignment_id,''), COALESCE(bank_question_id,''), user_id, created_by, name, purpose, object_path,
+const editorAssetCols = `id, COALESCE(workspace_id,''), COALESCE(material_id,''), COALESCE(assignment_id,''), COALESCE(bank_question_id,''),
+	COALESCE(item_bank_id,''), user_id, created_by, name, purpose, object_path,
 	content_type, size_bytes, status, COALESCE(etag,''), created_at, completed_at, trashed_at IS NOT NULL`
 
 func scanEditorAsset(row interface{ Scan(...any) error }) (EditorAsset, error) {
 	var asset EditorAsset
-	err := row.Scan(&asset.ID, &asset.WorkspaceID, &asset.MaterialID, &asset.AssignmentID, &asset.BankQuestionID, &asset.UserID, &asset.CreatedBy, &asset.Name,
+	err := row.Scan(&asset.ID, &asset.WorkspaceID, &asset.MaterialID, &asset.AssignmentID, &asset.BankQuestionID, &asset.ItemBankID, &asset.UserID, &asset.CreatedBy, &asset.Name,
 		&asset.Purpose, &asset.ObjectPath, &asset.ContentType, &asset.SizeBytes, &asset.Status,
 		&asset.ETag, &asset.CreatedAt, &asset.CompletedAt, &asset.Trashed)
 	return asset, err
@@ -193,12 +239,12 @@ func (s *Store) EditorAssetObjectPath(ctx context.Context, assetID string) (stri
 	return objectPath, err
 }
 
-const editorAssetUploadCols = `id, asset_id, COALESCE(workspace_id,''), COALESCE(material_id,''), user_id,
+const editorAssetUploadCols = `id, asset_id, COALESCE(workspace_id,''), COALESCE(material_id,''), COALESCE(item_bank_id,''), user_id,
 	COALESCE(created_by,''), object_path, final_path, content_type, declared_size, status, expires_at`
 
 func scanEditorAssetUpload(row interface{ Scan(...any) error }) (EditorAssetUpload, error) {
 	var upload EditorAssetUpload
-	err := row.Scan(&upload.ID, &upload.AssetID, &upload.WorkspaceID, &upload.MaterialID, &upload.UserID,
+	err := row.Scan(&upload.ID, &upload.AssetID, &upload.WorkspaceID, &upload.MaterialID, &upload.ItemBankID, &upload.UserID,
 		&upload.CreatedBy, &upload.ObjectPath, &upload.FinalPath, &upload.ContentType, &upload.DeclaredSize,
 		&upload.Status, &upload.ExpiresAt)
 	return upload, err
@@ -227,11 +273,13 @@ func (s *Store) FinalizeEditorAssetUpload(ctx context.Context, uploadID, etag st
 	}
 	defer tx.Rollback(ctx)
 
-	var workspaceID, materialID, storedOwnerID string
+	var scope AssetScope
+	var storedOwnerID string
 	var createdBy *string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(workspace_id,''), COALESCE(material_id,''), user_id, created_by`+
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(workspace_id,''), COALESCE(material_id,''), COALESCE(item_bank_id,''),
+			EXISTS (SELECT 1 FROM editor_assets a WHERE a.id=asset_id AND a.purpose='cover'), user_id, created_by`+
 		editorAssetUploadFrom+`id=$1`, uploadID).
-		Scan(&workspaceID, &materialID, &storedOwnerID, &createdBy); err != nil {
+		Scan(&scope.WorkspaceID, &scope.MaterialID, &scope.BankID, &scope.Cover, &storedOwnerID, &createdBy); err != nil {
 		if isNoRows(err) {
 			return EditorAsset{}, ErrNotFound
 		}
@@ -241,7 +289,7 @@ func (s *Store) FinalizeEditorAssetUpload(ctx context.Context, uploadID, etag st
 	if createdBy != nil {
 		actorID = *createdBy
 	}
-	ownerID, err := s.lockEditorAssetScopeTx(ctx, tx, workspaceID, materialID, actorID)
+	ownerID, err := s.lockAssetScopeTx(ctx, tx, scope, actorID)
 	if err != nil {
 		return EditorAsset{}, err
 	}
@@ -272,8 +320,10 @@ func (s *Store) FinalizeEditorAssetUpload(ctx context.Context, uploadID, etag st
 		return EditorAsset{}, ErrEditorAssetUploadExpired
 	}
 
+	// A cover image waits in the trash until a cover names it (applyCoverTx).
 	if _, err := tx.Exec(ctx, `UPDATE editor_assets
-		SET status='ready', etag=$2, completed_at=now() WHERE id=$1 AND status='pending'`,
+		SET status='ready', etag=$2, completed_at=now(), trashed_at=CASE WHEN purpose='cover' THEN now() END
+		WHERE id=$1 AND status='pending'`,
 		upload.AssetID, etag); err != nil {
 		return EditorAsset{}, err
 	}
@@ -376,15 +426,18 @@ func (s *Store) EditorAssetMaterial(ctx context.Context, id, uploaderID string) 
 // (or after a pasted copy is made), and a collaborator's save in that window
 // must not trash it. An image removed within that minute is trashed by a
 // later save. Quizzes follow the same rule.
+//
+// A quiz's or set's cover image is no node of its content: it follows the
+// cover (applyCoverTx), never the content.
 func pruneMaterialAssetsTx(ctx context.Context, tx pgx.Tx, materialID string, kept []string) error {
 	kept = append([]string{}, kept...)
 	if _, err := tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=NULL
-		WHERE material_id=$1 AND trashed_at IS NOT NULL AND id = ANY($2::text[])`,
+		WHERE material_id=$1 AND purpose<>'cover' AND trashed_at IS NOT NULL AND id = ANY($2::text[])`,
 		materialID, kept); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE editor_assets SET trashed_at=now()
-		WHERE material_id=$1 AND status='ready' AND trashed_at IS NULL AND id <> ALL($2::text[])
+		WHERE material_id=$1 AND purpose<>'cover' AND status='ready' AND trashed_at IS NULL AND id <> ALL($2::text[])
 		  AND completed_at < now() - interval '60 seconds'`,
 		materialID, kept)
 	return err
@@ -513,7 +566,9 @@ func (s *Store) AdoptEditorAssets(
 	var paths []string
 	var bytes int64
 	for _, asset := range sources {
-		if asset.AssignmentID != "" {
+		// A frozen copy's image stays its assignment's; a cover image is no
+		// node of any content.
+		if asset.AssignmentID != "" || asset.Purpose == "cover" {
 			continue
 		}
 		if asset.MaterialID == materialID {
@@ -600,8 +655,8 @@ func (s *Store) EditsAssetQuiz(ctx context.Context, actorID string, asset Editor
 
 // editorAssetReadable admits the readers of what the asset belongs to: its
 // material, so a hidden item's and an assigned quiz's rules hold for its images;
-// a frozen copy's assignment; an item bank question's bank; or for a row with
-// none of them, its workspace.
+// a frozen copy's assignment; an item bank question's bank; a bank cover's
+// bank; or for a row with none of them, its workspace.
 func (s *Store) editorAssetReadable(ctx context.Context, q rowQueryer, actorID string, asset EditorAsset) (bool, error) {
 	var err error
 	readable := true
@@ -612,6 +667,8 @@ func (s *Store) editorAssetReadable(ctx context.Context, q rowQueryer, actorID s
 		readable, err = s.frozenAssetReadable(ctx, q, actorID, asset)
 	case asset.BankQuestionID != "":
 		readable, err = s.bankAssetReadable(ctx, q, actorID, asset)
+	case asset.ItemBankID != "":
+		_, err = s.itemBankRole(ctx, q, actorID, asset.ItemBankID, BankViewer, bankNoLock)
 	case asset.WorkspaceID != "":
 		var effective WorkspaceRole
 		_, effective, err = workspaceRoles(ctx, q, actorID, asset.WorkspaceID)
@@ -730,9 +787,15 @@ func (s *Store) lockEditorAssetScopeTx(ctx context.Context, tx pgx.Tx, workspace
 // sits (M16). The Files page's Embeds tab lists it under its note's title:
 // one the caller can open opens that note, one it cannot is deleted there.
 type EditorAssetItem struct {
-	ID        string    `json:"assetId"`
-	Name      string    `json:"name"`
-	Purpose   string    `json:"purpose" enum:"image,audio"`
+	ID      string `json:"assetId"`
+	Name    string `json:"name"`
+	Purpose string `json:"purpose" enum:"image,audio,cover"`
+	// CoverOf is a cover image's item kind (covers.go): a quiz's or set's sits
+	// in it as MaterialID; a workspace's names WorkspaceID, a bank's BankID,
+	// and MaterialTitle is that item's name.
+	CoverOf string `json:"coverOf,omitempty" enum:"workspace,bank,quiz,flashcards" doc:"A cover image's item: workspace, bank, quiz or flashcards; materialTitle is its name"`
+	// BankID is a bank cover's bank, to open; empty when LostAccess.
+	BankID    string    `json:"bankId,omitempty"`
 	SizeBytes int64     `json:"sizeBytes"`
 	CreatedAt time.Time `json:"createdAt"`
 	// MaterialID is the note, quiz or set it sits in (an embedded quiz's or
@@ -747,8 +810,8 @@ type EditorAssetItem struct {
 	// WorkspaceID is that note's workspace, for its icon; empty for a
 	// standalone note and when LostAccess.
 	WorkspaceID string `json:"workspaceId,omitempty"`
-	// LostAccess: the caller can no longer open its note (lostAccessSQL), or
-	// no longer reads its item bank (bankReadableSQL).
+	// LostAccess: the caller can no longer open its note or workspace
+	// (lostAccessSQL), or no longer reads its item bank (bankReadableSQL).
 	LostAccess bool `json:"lostAccess"`
 	// Bank: it sits in an item bank question (Epo 2026-11-14), with no
 	// material or workspace to open.
@@ -781,7 +844,8 @@ type EditorAssetFilter struct {
 var editorAssetSort = listSort{column: "a.created_at", kind: "time"}
 
 // ListEditorAssets pages, newest first, through the images and audio the user
-// pays for (editor_assets_payer_idx), in materials and in item bank questions.
+// pays for (editor_assets_payer_idx), in materials and in item bank questions,
+// and the cover images it uploaded for workspaces, banks, quizzes and sets.
 // Media in a trashed note or set it can still open are left out: they go with
 // that material's trash and purge.
 func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAssetFilter) (EditorAssetPage, error) {
@@ -806,22 +870,35 @@ func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAss
 	args = append(args, limit+1)
 	rows, err := s.pool.Query(ctx, `SELECT a.id, a.name, a.purpose, a.size_bytes, a.created_at,
 			CASE WHEN l.lost THEN '' ELSE COALESCE(top.id, '') END, COALESCE(top.kind, 'quiz'),
-			COALESCE(`+embedHomeTitleSQL("top", "$1")+`, ''),
+			CASE WHEN vw.id IS NOT NULL THEN `+workspaceNameSQL("vw.id", "vw.name")+`
+				ELSE COALESCE(vb.name, `+embedHomeTitleSQL("top", "$1")+`, '') END,
 			-- A canvas's image is filed under the workspace it is the Canvas tab of.
-			`+workspaceNameSQL("COALESCE(top.workspace_id, top.canvas_workspace_id)",
-		"COALESCE((SELECT cw.name FROM workspaces cw WHERE cw.id=top.canvas_workspace_id), top.workspace_name, '')")+`,
-			CASE WHEN l.lost THEN '' ELSE COALESCE(top.workspace_id, top.canvas_workspace_id, '') END, l.lost,
-			COALESCE(a.thumbnail_key,''), q.id IS NOT NULL
+			CASE WHEN vw.id IS NOT NULL THEN `+workspaceNameSQL("vw.id", "vw.name")+`
+				ELSE `+workspaceNameSQL("COALESCE(top.workspace_id, top.canvas_workspace_id)",
+		"COALESCE((SELECT cw.name FROM workspaces cw WHERE cw.id=top.canvas_workspace_id), top.workspace_name, '')")+` END,
+			CASE WHEN l.lost THEN '' ELSE COALESCE(top.workspace_id, top.canvas_workspace_id, vw.id, '') END, l.lost,
+			COALESCE(a.thumbnail_key,''), q.id IS NOT NULL,
+			CASE WHEN a.purpose<>'cover' THEN '' WHEN vw.id IS NOT NULL THEN 'workspace' WHEN vb.id IS NOT NULL THEN 'bank'
+				ELSE COALESCE(m.kind::text, '') END,
+			CASE WHEN l.lost THEN '' ELSE COALESCE(vb.id, '') END
 		FROM editor_assets a
 		LEFT JOIN materials m ON m.id=a.material_id
 		LEFT JOIN materials top ON top.id=COALESCE(m.parent_material_id, m.id)
 		LEFT JOIN item_bank_questions q ON q.id=a.bank_question_id
-		-- A bank's image is lost once its payer no longer reads the bank.
-		CROSS JOIN LATERAL (SELECT CASE WHEN q.id IS NULL THEN `+embedHomeLostSQL("top", "$1")+`
-			ELSE NOT `+bankReadableSQL("q.bank_id", "$1")+` END AS lost) l
-		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND (m.id IS NOT NULL OR q.id IS NOT NULL)
+		-- A workspace's or bank's cover image (covers.go).
+		LEFT JOIN workspaces vw ON vw.id=a.workspace_id AND a.purpose='cover' AND a.material_id IS NULL
+		LEFT JOIN item_banks vb ON vb.id=a.item_bank_id
+		-- A bank's image is lost once its payer no longer reads the bank, a
+		-- workspace's cover once they no longer open the workspace.
+		CROSS JOIN LATERAL (SELECT CASE
+			WHEN q.id IS NOT NULL THEN NOT `+bankReadableSQL("q.bank_id", "$1")+`
+			WHEN vb.id IS NOT NULL THEN NOT `+bankReadableSQL("vb.id", "$1")+`
+			WHEN vw.id IS NOT NULL THEN `+lostAccessSQL("vw.id", "$1")+`
+			ELSE `+embedHomeLostSQL("top", "$1")+` END AS lost) l
+		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL
+			AND (m.id IS NOT NULL OR q.id IS NOT NULL OR vw.id IS NOT NULL OR vb.id IS NOT NULL)
 			-- A drawn sample answer's board goes with its quiz, never alone.
-			AND a.purpose IN ('image','audio') AND `+filter+clause+
+			AND a.purpose IN ('image','audio','cover') AND `+filter+clause+
 		orderClause(editorAssetSort, "a.id", false)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return EditorAssetPage{}, err
@@ -830,7 +907,7 @@ func (s *Store) ListEditorAssets(ctx context.Context, userID string, f EditorAss
 		var item EditorAssetItem
 		err := row.Scan(&item.ID, &item.Name, &item.Purpose, &item.SizeBytes, &item.CreatedAt,
 			&item.MaterialID, &item.MaterialKind, &item.MaterialTitle, &item.WorkspaceName, &item.WorkspaceID, &item.LostAccess,
-			&item.ThumbnailKey, &item.Bank)
+			&item.ThumbnailKey, &item.Bank, &item.CoverOf, &item.BankID)
 		return item, err
 	})
 	if err != nil {

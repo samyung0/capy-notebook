@@ -439,8 +439,7 @@ CREATE INDEX item_bank_questions_bank_idx ON item_bank_questions(bank_id, create
 
 ## Later (Epo 2026-12-03)
 
-- Go over the workspace, question bank, quiz and flashcard card designs again.
-- Let a question bank, quiz or flashcard set choose a banner (cover), shown over
-  its default card look, as workspaces have; "can do later".
+- (Done 2026-12-05) Card designs and covers for banks, quizzes and flashcard
+  sets, with uploaded images.
 - Explore Filter by subject and level, and a verified badge, once items carry a
   subject and an official account publishes.

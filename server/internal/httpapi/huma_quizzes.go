@@ -144,8 +144,13 @@ func (a *api) updateQuizMetadata(ctx context.Context, in *updateQuizMetadataInpu
 	if err := a.assertMaterialOwner(ctx, in.ID); err != nil {
 		return nil, hErr(err)
 	}
+	coverArt, clearCover, err := in.Body.CoverPatch.Check()
+	if err != nil {
+		return nil, err
+	}
 	res, err := a.s.UpdateQuizMetadata(ctx, in.ID, store.QuizMetadataPatch{
-		Name: apimodel.Str(in.Body.Name), Topics: in.Body.Topics, UpdatedBy: userID(ctx),
+		Name: apimodel.Str(in.Body.Name), Topics: in.Body.Topics, Cover: coverArt, ClearCover: clearCover,
+		UpdatedBy: userID(ctx),
 	})
 	if err != nil {
 		return nil, hErr(err)
@@ -188,6 +193,9 @@ func (a *api) quizOutputWithAccess(ctx context.Context, id string, res store.Qui
 	}
 	if out.Body.RemovedAssetIDs, err = a.s.MissingEditorAssetIDs(ctx, assetIDs); err != nil {
 		return nil, hErr(err)
+	}
+	if err := a.signCovers(ctx, out.Body.Cover); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

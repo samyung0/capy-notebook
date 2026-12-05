@@ -13,6 +13,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
+import { IconButton } from '@/components/ui/IconButton';
 import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { userToast } from '@/components/ui/userToast';
 import {
@@ -22,6 +23,7 @@ import {
 } from '@/features/explore/ExploreCard';
 import { QuestionPreview } from '@/features/itemBanks/BankQuestionItems';
 import { BankQuestions } from '@/features/itemBanks/BankQuestions';
+import { BankMenu } from '@/features/itemBanks/BankRows';
 import { BankShareDialog } from '@/features/itemBanks/BankShareDialog';
 import {
   bankName,
@@ -265,13 +267,35 @@ export default function ItemBankPage() {
           <PageHeader
             actions={
               bank.role === 'owner' ? (
-                <Button
-                  iconLeft="link"
-                  onClick={() => setSharing(true)}
-                  variant="outline"
-                >
-                  {m.action_share()}
-                </Button>
+                // Share, then the ⋮ with Change cover (board PickOpen).
+                <div className="flex items-center gap-2">
+                  <Button
+                    iconLeft="link"
+                    onClick={() => setSharing(true)}
+                    variant="outline"
+                  >
+                    {m.action_share()}
+                  </Button>
+                  <BankMenu
+                    bank={bank}
+                    onDeleted={() => void navigate({ to: '/question-banks' })}
+                    onDuplicated={(copy) =>
+                      void navigate({
+                        params: { bankId: copy.id },
+                        to: '/question-banks/$bankId',
+                      })
+                    }
+                    share={false}
+                    trigger={
+                      <IconButton
+                        className="size-(--control-h) p-0"
+                        icon="moreVertical"
+                        label={m.a11y_open_menu()}
+                        variant="outline"
+                      />
+                    }
+                  />
+                </div>
               ) : (
                 <Button
                   disabled={duplicating}

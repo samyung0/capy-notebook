@@ -178,6 +178,36 @@ and `questions_per_item_bank`, Epo 2026-12-03, question-bank.md), each within
 the quiz bounds; one copy moves at most 64 MiB of question JSON
 (`BankCopyMaxBytes`).
 
+**Cover images** (Epo 2026-12-05, thumbnails.md Cover images). An image cover
+of a workspace, item bank, quiz or flashcard set is an `editor_assets` row of
+purpose `cover` owned by the item: a workspace's names the workspace and no
+material, a quiz's or set's names the material (and its workspace), a bank's
+names `item_bank_id` (migration 0209) and nothing else. It is uploaded through
+the item's cover-uploads route (`/api/workspaces/{id}/cover-uploads`,
+`/api/item-banks/{id}/cover-uploads`, `/api/materials/{id}/cover-uploads`),
+charged to its uploader and capped by the uploader's plan image cap
+(`EditorAssetBytes`), checked as an editor image is (imagecheck) and counted
+with images in the storage breakdown. Only the uploader's storage gates it: a
+quiz or set whose payer is at its limit still takes an editor's cover upload,
+as its details patch takes the cover. A finished upload waits in the trash
+until a cover names it, so one never used goes with the trash sweep a day
+later; setting a cover takes it out, and replacing or removing the cover
+deletes the image the old cover showed, which releases its bytes at once
+(another editor's upload not yet used is left to the sweep). Deleting the item
+deletes its cover image. A clone of a workspace, quiz or flashcard set (a
+workspace's quizzes and sets too) and a bank's duplicate keep an image cover
+as a new row over the same object, charged to whoever copies it past
+`gateStorageTx` as a clone's assets are; a workspace clone's image cover must
+be its source's. Cover images are left out of everything that follows
+content: content saves never trash them, pastes never adopt them, frozen
+copies and question copies never take them, MCP places none in a question
+(`material_asset_ids`), and no small copy is made. The uploader's Files page
+lists each with its embeds (`purpose: "cover"`, `coverOf` the item's kind,
+`materialTitle` its name; `materialId`, `workspaceId` or `bankId` to open it),
+lost once they no longer read the item, and they delete it there
+(`DELETE /api/editor-assets/{id}`) as any image they pay for. The item then
+keeps its cover with no image (thumbnails.md Cover images).
+
 A graded quiz's own quiz (study-progress.md, The owned quiz) is charged to
 whoever made it, as any material is, and goes with their account purge (Epo
 2026-11-14). It is made with its graded quiz (Epo 2026-11-16), so none is

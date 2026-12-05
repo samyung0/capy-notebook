@@ -14,7 +14,7 @@ export interface ExploreItem {
   author: ExploreAuthor;
   /** Flashcard sets, from the stored preview */
   cardCount?: number;
-  /** Workspaces: the card's cover art; absent means none */
+  /** The card's cover art, any kind; absent means none, the kind's default look */
   cover?: Cover;
   createdAt: string;
   /** Banks */

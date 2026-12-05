@@ -1834,8 +1834,9 @@ async def item_authors(
 
 async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]:
     """The asset ids among these that are live editor assets of the material
-    (a quiz's images and drawings), for MCP's save_questions, whose image
-    blocks may name only the quiz's own assets (todo-mcp.md §5 Build notes)."""
+    (a quiz's images and drawings, never its cover image), for MCP's
+    save_questions, whose image blocks may name only the quiz's own assets
+    (todo-mcp.md §5 Build notes)."""
     if not asset_ids:
         return set()
     db = await pool()
@@ -1844,7 +1845,7 @@ async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]
             """
             SELECT id FROM editor_assets
             WHERE material_id = %s AND id = ANY(%s)
-              AND status = 'ready' AND trashed_at IS NULL
+              AND status = 'ready' AND trashed_at IS NULL AND purpose <> 'cover'
             """,
             (material_id, list(asset_ids)),
         )

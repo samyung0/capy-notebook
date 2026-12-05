@@ -1,5 +1,11 @@
 import { HttpResponse, http } from 'msw';
-import type { ExploreCounts, ExploreItem, ExploreItemKind } from '@/api/types';
+import type {
+  ExploreAuthor,
+  ExploreCounts,
+  ExploreItem,
+  ExploreItemKind,
+} from '@/api/types';
+import { materialCover } from './covers';
 import {
   materialPreview,
   materials,
@@ -28,11 +34,16 @@ const workspaceItems = (): ExploreItem[] =>
     ...(ws.cover ? { cover: ws.cover } : {}),
   }));
 
-/** Explore's public quizzes and sets: their material rows, with the stored
- * preview Files draws and its count. */
-const materialItems = (): ExploreItem[] =>
+/** Explore's public quizzes and sets, others' and the caller's own
+ * standalone ones: their material rows, with the stored preview Files draws,
+ * its count and their cover. */
+const materialItems = (me: ExploreAuthor): ExploreItem[] =>
   materials.flatMap((mt): ExploreItem[] => {
-    const author = publicMaterialAuthors[mt.id];
+    const author =
+      publicMaterialAuthors[mt.id] ??
+      (mt.isOwner && mt.privacy === 'public' && !mt.workspaceId
+        ? me
+        : undefined);
     const preview = materialPreview(mt);
     if (
       !(author && preview && (mt.kind === 'quiz' || mt.kind === 'flashcards'))
@@ -47,6 +58,7 @@ const materialItems = (): ExploreItem[] =>
         name: mt.title,
         preview,
         updatedAt: mt.updatedAt,
+        ...materialCover(mt.id),
         ...(mt.workspaceId ? { workspaceId: mt.workspaceId } : {}),
         ...(preview.kind === 'quiz'
           ? { questionCount: preview.questionCount }
@@ -106,7 +118,10 @@ function typos(name: string, q: string) {
 const unprocessable = (detail: string) =>
   HttpResponse.json({ detail, status: 422 }, { status: 422 });
 
-export const exploreHandlers = (banks: () => ExploreItem[]) => [
+export const exploreHandlers = (
+  me: () => ExploreAuthor,
+  banks: (me: ExploreAuthor) => ExploreItem[]
+) => [
   http.get('/api/explore', ({ request }) => {
     const search = new URL(request.url).searchParams;
     const kind = search.get('kind');
@@ -115,9 +130,11 @@ export const exploreHandlers = (banks: () => ExploreItem[]) => [
     const sort = search.get('sort') ?? 'newest';
     if (sort === 'match' && !q) return unprocessable('match needs q');
     const author = search.get('author');
-    const every = [...workspaceItems(), ...banks(), ...materialItems()].filter(
-      (item) => !author || item.author.id === author
-    );
+    const every = [
+      ...workspaceItems(),
+      ...banks(me()),
+      ...materialItems(me()),
+    ].filter((item) => !author || item.author.id === author);
     const hits = q
       ? every.filter((item) => typos(searchName(item), q) !== undefined)
       : every;

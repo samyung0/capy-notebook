@@ -39,6 +39,8 @@ import type {
   Topic,
   TrashItem,
   UpdateConversationReq,
+  UpdateFlashcardSetReq,
+  UpdateQuizMetadataReq,
   Workspace,
   WorkspaceActivity,
   WorkspaceDashboard,
@@ -99,6 +101,12 @@ import {
   sourceRoomState,
   sourceSessionHeld,
 } from './collaboration';
+import {
+  coverUploadHandlers,
+  coverWrite,
+  signedCover,
+  writeMaterialCover,
+} from './covers';
 import * as db from './db';
 import { uid } from './db';
 import {
@@ -1057,6 +1065,7 @@ export const handlers = [
   }),
   ...questionBankHandlers,
   ...editorAssetHandlers,
+  ...coverUploadHandlers,
   ...mockBucketHandlers,
   ...canvasHandlers((id) => db.workspaces.find((ws) => ws.id === id)),
   ...itemBankHandlers(
@@ -1772,6 +1781,7 @@ export const handlers = [
       shareRole: 'viewer',
       tags: resolveTags('workspace', body.tags),
       topicCount: 0,
+      ...(body.cover ? { cover: signedCover(body.cover) } : {}),
     };
     db.workspaces.unshift(ws);
     return HttpResponse.json(ws, { status: 201 });
@@ -1796,8 +1806,7 @@ export const handlers = [
     if (body.name !== undefined) ws.name = body.name;
     if (body.description !== undefined) ws.description = body.description;
     if (body.iconId !== undefined) ws.iconId = body.iconId;
-    if (body.cover !== undefined) ws.cover = body.cover;
-    if (body.clearCover) ws.cover = undefined;
+    ws.cover = coverWrite(body, ws.cover);
     return HttpResponse.json(ws);
   }),
   http.patch('/api/workspaces/:id/sharing', async ({ params, request }) => {
@@ -2140,7 +2149,7 @@ export const handlers = [
     const newId = uid('ws');
     const workspace: Workspace = {
       ...source,
-      cover: body.cover,
+      cover: signedCover(body.cover),
       createdAt: new Date().toISOString(),
       description: body.description ?? '',
       iconId: body.iconId ?? source.iconId,
@@ -3557,9 +3566,10 @@ export const handlers = [
       (item) => item.id === params.id && item.kind === 'quiz'
     );
     if (!material) return new HttpResponse(null, { status: 404 });
-    const body = (await request.json()) as Partial<EditableQuiz>;
+    const body = (await request.json()) as UpdateQuizMetadataReq;
     if (body.name !== undefined) material.title = body.name;
     if (body.topics !== undefined) material.scopeTopics = body.topics;
+    writeMaterialCover(material.id, body);
     return HttpResponse.json(db.quizFromMaterial(material));
   }),
   http.patch('/api/quizzes/:id/sharing', async ({ params, request }) => {
@@ -3742,9 +3752,10 @@ export const handlers = [
       (item) => item.id === params.id && item.kind === 'flashcards'
     );
     if (!material) return new HttpResponse(null, { status: 404 });
-    const body = (await request.json()) as Partial<FlashcardSet>;
+    const body = (await request.json()) as UpdateFlashcardSetReq;
     if (body.name !== undefined) material.title = body.name;
     if (body.color !== undefined) material.color = body.color;
+    writeMaterialCover(material.id, body);
     return HttpResponse.json(db.flashcardSetFromMaterial(material));
   }),
   http.patch('/api/flashcards/:id/sharing', async ({ params, request }) => {
@@ -3834,12 +3845,13 @@ export const handlers = [
   }),
 
   /* ---------------- explore ---------------- */
-  ...exploreHandlers(() =>
-    exploreMockBanks({
+  ...exploreHandlers(
+    () => ({
       avatarUrl: db.user.avatarUrl,
       id: db.user.id,
       name: db.user.name,
-    })
+    }),
+    exploreMockBanks
   ),
 
   /* ---------------- billing ---------------- */

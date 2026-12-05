@@ -3,14 +3,17 @@ import { exploreQueryQMax } from '@/api/gen/validatorLimits';
 import { useExplore } from '@/api/hooks';
 import type { ExploreCounts, ExploreKind, ExploreSort } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
-import { ItemGrid, ItemSkeletonGrid } from '@/components/app/ItemCard';
 import { ListEnd } from '@/components/app/ListEnd';
 import { ListToolbar, type SortOption } from '@/components/app/ListToolbar';
 import { PageBody, PageHeader, PagePanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Tabs } from '@/components/ui/Tabs';
-import { ExploreCard } from '@/features/explore/ExploreCard';
+import {
+  ExploreCard,
+  ExploreGrid,
+  ExploreSkeletonGrid,
+} from '@/features/explore/ExploreCard';
 import {
   exploreParams,
   startsOrClears,
@@ -144,7 +147,7 @@ export default function Explore() {
         {waitsForConnection(fetchStatus, data) ? (
           <QueryPausedState />
         ) : isPending ? (
-          <ItemSkeletonGrid count={8} />
+          <ExploreSkeletonGrid count={8} />
         ) : isError ? (
           <ErrorState
             className="h-auto py-20"
@@ -159,7 +162,7 @@ export default function Explore() {
           </p>
         ) : (
           <div className="flex flex-col gap-3" ref={revealRef}>
-            <ItemGrid>
+            <ExploreGrid>
               {items.map((item) => (
                 <ExploreCard
                   item={item}
@@ -167,7 +170,7 @@ export default function Explore() {
                   match={q.toLocaleLowerCase() || undefined}
                 />
               ))}
-            </ItemGrid>
+            </ExploreGrid>
             <ListEnd
               fetchNextPage={fetchNextPage}
               hasNextPage={hasNextPage}

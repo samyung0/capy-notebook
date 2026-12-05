@@ -381,6 +381,7 @@ type Quiz struct {
 	ParentMaterialID string `json:"parentMaterialId,omitempty"`
 	// Provenance credits the library books the quiz was written from.
 	Provenance *store.Provenance `json:"provenance,omitempty"`
+	Cover      *cover.Cover      `json:"cover,omitempty" doc:"The card's cover art; absent means none"`
 	// IsOwner and CanEdit are request-scoped. Explicit workspace editors can
 	// edit while link/public visitors cannot. CanEditContent is CanEdit unless
 	// the storage owner is at its limit.
@@ -397,7 +398,7 @@ func FromQuiz(q store.Quiz) Quiz {
 		ID:       q.ID, Name: q.Name, WorkspaceID: q.WorkspaceID, WorkspaceName: q.WorkspaceName,
 		Topics: q.Topics, Questions: decodeQuestions(q.Questions), CreatedAt: q.CreatedAt,
 		Privacy: q.Privacy, SharePath: q.SharePath, OnlyYou: q.OnlyYou, ParentMaterialID: q.ParentMaterialID, Provenance: q.Provenance,
-		IsOwner: q.IsOwner, CanEdit: q.CanEdit, CanEditContent: q.CanEditContent,
+		Cover: q.Cover, IsOwner: q.IsOwner, CanEdit: q.CanEdit, CanEditContent: q.CanEditContent,
 	}
 	if out.Topics == nil {
 		out.Topics = []string{}

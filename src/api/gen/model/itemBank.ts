@@ -4,6 +4,7 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { Cover } from './cover.ts';
 import type { ExploreAuthor } from './exploreAuthor.ts';
 import type { ItemBankPrivacy } from './itemBankPrivacy.ts';
 import type { ItemBankRole } from './itemBankRole.ts';
@@ -15,6 +16,8 @@ export interface ItemBank {
   readonly $schema?: string;
   /** Questions in it */
   count: number;
+  /** The card's cover art; absent means none */
+  cover?: Cover;
   description: string;
   id: string;
   isDefault: boolean;

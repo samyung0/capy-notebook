@@ -61,7 +61,13 @@ async def test_material_asset_ids_names_only_the_materials_live_assets(_test_inf
         return f"{prefix}_{secrets.token_hex(6)}"
 
     ada, ws, quiz, other = new("u"), new("ws"), new("m"), new("m")
-    own, pending, trashed, foreign = new("ea"), new("ea"), new("ea"), new("ea")
+    own, pending, trashed, foreign, cover = (
+        new("ea"),
+        new("ea"),
+        new("ea"),
+        new("ea"),
+        new("ea"),
+    )
     with psycopg.connect(_test_infra, autocommit=True) as conn:
         conn.execute(
             "INSERT INTO users (id, name, email) VALUES (%s, 'Ada', %s)",
@@ -76,22 +82,25 @@ async def test_material_asset_ids_names_only_the_materials_live_assets(_test_inf
             "VALUES (%s, %s, %s, %s, 'quiz', 'Quiz'), (%s, %s, %s, %s, 'quiz', 'Other')",
             (quiz, ws, ada, ada, other, ws, ada, ada),
         )
-        for asset, material, status, trashed_at in (
-            (own, quiz, "ready", None),
-            (pending, quiz, "pending", None),
-            (trashed, quiz, "ready", "2026-12-01"),
-            (foreign, other, "ready", None),
+        for asset, material, purpose, status, trashed_at in (
+            (own, quiz, "image", "ready", None),
+            (pending, quiz, "image", "pending", None),
+            (trashed, quiz, "image", "ready", "2026-12-01"),
+            (foreign, other, "image", "ready", None),
+            # The quiz's cover image is no question image.
+            (cover, quiz, "cover", "ready", None),
         ):
             conn.execute(
                 "INSERT INTO editor_assets (id, workspace_id, material_id, user_id, name, "
                 "purpose, object_path, content_type, size_bytes, status, completed_at, "
-                "trashed_at) VALUES (%s, %s, %s, %s, 'a.png', 'image', %s, 'image/png', 10, "
+                "trashed_at) VALUES (%s, %s, %s, %s, 'a.png', %s, %s, 'image/png', 10, "
                 "%s, CASE WHEN %s = 'ready' THEN now() END, %s)",
                 (
                     asset,
                     ws,
                     material,
                     ada,
+                    purpose,
                     f"assets/{asset}",
                     status,
                     status,
@@ -99,7 +108,7 @@ async def test_material_asset_ids_names_only_the_materials_live_assets(_test_inf
                 ),
             )
     try:
-        ids = [own, pending, trashed, foreign, "ea_missing"]
+        ids = [own, pending, trashed, foreign, cover, "ea_missing"]
         assert await store.material_asset_ids(quiz, ids) == {own}
         assert await store.material_asset_ids(quiz, []) == set()
     finally:

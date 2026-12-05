@@ -138,3 +138,57 @@ DROP TRIGGER workspaces_clone_count_cleanup ON workspaces;
 DROP TRIGGER materials_clone_count_cleanup ON materials;
 DROP FUNCTION cleanup_clone_count_trigger();
 DROP TABLE workspace_clone_counts, material_clone_counts;
+
+-- Covers (Epo 2026-12-05, "Cards and banners"): a bank, quiz or flashcard set
+-- takes card art as a workspace does (migration 0068); NULL is none, the
+-- item's default look. The shape is package cover's, checked by the API. Only
+-- quizzes and flashcard sets of the materials take one. Kept here while 0209
+-- is branch-local, since the banks it covers are new in it.
+ALTER TABLE item_banks ADD COLUMN cover jsonb;
+ALTER TABLE materials
+  ADD COLUMN cover jsonb,
+  ADD CONSTRAINT materials_cover_kind_check CHECK (cover IS NULL OR kind IN ('quiz','flashcards'));
+
+-- An image cover names an uploaded image, an editor asset of purpose 'cover'
+-- owned by its item: a workspace's (workspace_id alone), a material's
+-- (material_id, and its workspace) or a bank's (item_bank_id, new here). The
+-- uploader pays and the row follows its item's deletion, as other editor
+-- assets do; replacing or removing the cover deletes it.
+ALTER TABLE editor_assets
+  ADD COLUMN item_bank_id text REFERENCES item_banks(id) ON DELETE CASCADE,
+  ADD CONSTRAINT editor_assets_id_item_bank_key UNIQUE (id, item_bank_id),
+  ADD CONSTRAINT editor_assets_item_bank_cover_check CHECK (
+    item_bank_id IS NULL OR (purpose = 'cover' AND workspace_id IS NULL AND material_id IS NULL
+      AND assignment_id IS NULL AND bank_question_id IS NULL)),
+  DROP CONSTRAINT editor_assets_owner_check,
+  ADD CONSTRAINT editor_assets_owner_check CHECK (
+    workspace_id IS NOT NULL OR material_id IS NOT NULL OR assignment_id IS NOT NULL
+      OR bank_question_id IS NOT NULL OR item_bank_id IS NOT NULL),
+  DROP CONSTRAINT editor_assets_purpose_check,
+  ADD CONSTRAINT editor_assets_purpose_check
+    CHECK (purpose IN ('image','audio','pdf','file','board','cover')),
+  DROP CONSTRAINT editor_assets_size_check,
+  ADD CONSTRAINT editor_assets_size_check CHECK (
+    (purpose IN ('image','cover') AND size_bytes <= 20971520) OR
+    (purpose='audio' AND size_bytes <= 104857600) OR
+    (purpose='pdf' AND size_bytes <= 52428800) OR
+    (purpose='file' AND size_bytes <= 104857600) OR
+    (purpose='board' AND size_bytes <= 409600)
+  );
+CREATE INDEX editor_assets_item_bank_idx ON editor_assets(item_bank_id) WHERE item_bank_id IS NOT NULL;
+
+-- A bank cover's upload names the bank, and deleting its pending asset takes
+-- the reservation with it, as the (asset_id, material_id) key does (0048).
+ALTER TABLE upload_sessions
+  ADD COLUMN item_bank_id text REFERENCES item_banks(id) ON DELETE CASCADE,
+  ADD CONSTRAINT upload_sessions_asset_item_bank_fkey
+    FOREIGN KEY (asset_id, item_bank_id) REFERENCES editor_assets(id, item_bank_id) ON DELETE CASCADE,
+  DROP CONSTRAINT upload_sessions_scope_check,
+  ADD CONSTRAINT upload_sessions_scope_check CHECK (
+    CASE WHEN target = 'editor_asset'
+      THEN workspace_id IS NOT NULL OR material_id IS NOT NULL OR item_bank_id IS NOT NULL
+      ELSE material_id IS NULL AND item_bank_id IS NULL AND (workspace_id IS NOT NULL OR topic_id IS NULL)
+    END);
+-- Deleting a bank finds its open uploads by it (upload_sessions_material_idx, 0048).
+CREATE INDEX upload_sessions_item_bank_idx
+  ON upload_sessions(item_bank_id) WHERE item_bank_id IS NOT NULL;

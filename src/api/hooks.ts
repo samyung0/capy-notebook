@@ -35,6 +35,7 @@ import {
   trackItemCloned,
 } from '@/lib/analytics';
 import { MATERIAL_TOKEN_STALE_MS, NOTIFICATION_PAGE_SIZE } from '@/lib/const';
+import { coverPatch } from '@/lib/coverArt';
 import { dropOpen, type OpenKey, takeOpen } from '@/lib/sentOpens';
 import { holdsNoteCopy } from '@/lib/sourceCache';
 import {
@@ -81,6 +82,7 @@ import type {
   ContentOrderItem,
   Conversation,
   ConversationPage,
+  CoverConfig,
   CreateBlankFileReq,
   CreateCommentReq,
   CreateDiscussionReq,
@@ -95,6 +97,7 @@ import type {
   Customization,
   DeletionPreflight,
   EditableQuiz,
+  EditorAssetItem,
   ExplorePage,
   ExploreParams,
   Extraction,
@@ -1399,6 +1402,8 @@ export function useUpdateWorkspace() {
         qc.invalidateQueries({ queryKey: qk.workspace(v.id) }),
         qc.invalidateQueries({ queryKey: qk.todo }),
         qc.invalidateQueries({ queryKey: ['tags'] }),
+        // A public workspace's card on Explore shows its name and cover.
+        qc.invalidateQueries({ queryKey: qk.exploreAll }),
       ]);
     },
   });
@@ -1795,15 +1800,22 @@ export const useItems = (params: ItemListParams = {}) =>
   });
 
 /** Deletes one of them at once, wherever it sits: nothing restores it, and
- * its note shows it as removed by its uploader. */
+ * its note shows it as removed by its uploader. A cover image's item then
+ * shows its default look wherever its card is drawn. */
 export function useDeleteEditorAsset() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (assetId: string) =>
+    mutationFn: ({ assetId }: Pick<EditorAssetItem, 'assetId' | 'purpose'>) =>
       api.del<void>(`/editor-assets/${encodeURIComponent(assetId)}`),
-    onSuccess: () => {
+    onSuccess: (_d, { purpose }) => {
       qc.invalidateQueries({ queryKey: qk.itemsRoot });
       qc.invalidateQueries({ queryKey: qk.usage });
+      if (purpose === 'cover') {
+        qc.invalidateQueries({ queryKey: ['workspaces'] });
+        qc.invalidateQueries({ queryKey: ['item-banks'] });
+        invalidateAllMaterials(qc);
+        qc.invalidateQueries({ queryKey: qk.exploreAll });
+      }
     },
   });
 }
@@ -3388,6 +3400,38 @@ function invalidateQuiz(qc: ReturnType<typeof useQueryClient>, id: string) {
   qc.invalidateQueries({ queryKey: qk.quiz(id) });
   qc.invalidateQueries({ queryKey: qk.material(id) });
   invalidateAllMaterials(qc);
+}
+
+/** Sets a quiz's or flashcard set's card cover, or removes it (null); its
+ * Files card and its Explore card show it. */
+export function useSetMaterialCover() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      cover,
+      id,
+      kind,
+    }: {
+      cover: CoverConfig | null;
+      id: string;
+      kind: 'quiz' | 'flashcards';
+    }) =>
+      api.patch<Quiz | FlashcardSet>(
+        `/${kind === 'quiz' ? 'quizzes' : 'flashcards'}/${id}/metadata`,
+        coverPatch(cover)
+      ),
+    // Recent (qk.recent) goes stale on every write (queryClient.ts).
+    onSuccess: ({ workspaceId }, v) => {
+      if (v.kind === 'quiz') invalidateQuiz(qc, v.id);
+      else {
+        qc.invalidateQueries({ queryKey: qk.flashcardSet(v.id) });
+        invalidateAllMaterials(qc);
+      }
+      if (workspaceId)
+        qc.invalidateQueries({ queryKey: qk.filesRecent(workspaceId) });
+      qc.invalidateQueries({ queryKey: qk.exploreAll });
+    },
+  });
 }
 
 export function useUpdateQuizSharing() {

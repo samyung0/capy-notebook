@@ -15,6 +15,7 @@ workerScope.onmessage = async ({ data }: MessageEvent<FitRequest>) => {
   try {
     post({
       file: await fitImage(data.file, data.maxBytes, {
+        maxSide: data.maxSide,
         png: data.png,
         quality: data.quality,
       }),

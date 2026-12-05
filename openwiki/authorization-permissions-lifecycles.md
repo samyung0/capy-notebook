@@ -1452,7 +1452,8 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
 - **What each role may do.** Viewers read the bank, answer keys included,
   copy its questions into quizzes and into banks they edit, and duplicate it.
   Editors also add, edit, delete and move out questions. The owner alone
-  renames and describes it, changes its privacy and shares, and deletes it.
+  renames and describes it, sets its cover (Covers, below), changes its
+  privacy and shares, and deletes it.
   Every account has one default bank (My bank), made by a trigger on `users`,
   which cannot be renamed or deleted (422) but shares like any other.
 - **Sharing with a workspace** needs the owner to be that workspace's staff
@@ -1498,6 +1499,39 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
 
 Sources: [item bank routes](../server/internal/httpapi/huma_item_banks.go) and
 [item bank store](../server/internal/store/item_banks.go).
+
+### Covers
+
+Workspaces, item banks, quizzes and flashcard sets take cover art, a style or
+an uploaded image (Epo 2026-12-05; thumbnails.md Cover images; storage in
+backend-storage-quota.md Cover images). No other material takes one (422).
+
+- **Who sets it**: whoever edits the item's details, through its details
+  patch (`cover` sets it, `clearCover: true` removes it, both at once is 422):
+  a workspace's owner and editor members (`PATCH /api/workspaces/{id}`), a
+  bank's owner (`PATCH /api/item-banks/{bankId}`), a quiz's or set's owners
+  and effective editors (`PATCH /api/quizzes/{id}/metadata`,
+  `PATCH /api/flashcards/{id}/metadata`). The item's cover-uploads route
+  admits the same people, and an image cover must name a finished cover upload
+  of the same item (422 otherwise), so no item shows another's image; saving
+  the cover it already has passes even once that image is gone. Others get
+  the routes' usual 403 or 404.
+- **Frozen accounts** may remove a cover, a recovery action, but neither set
+  one nor upload an image (`account_over_quota`), on what they or a frozen
+  payer own.
+- **Reading**: the cover comes with every read of the item, and an image
+  cover's link is signed only for items the caller reads, so it follows the
+  item's read rule (a stranger gets a public item's).
+- **Payer**: the uploader pays for an uploaded image; a clone or duplicate
+  keeps it as its own row charged to whoever copies it. The uploader sees each
+  on their Files page, named after its item, and deletes it there, also after
+  losing access to the item (an editor member removed from the workspace).
+  Item editors remove an image by changing or removing the cover.
+
+Sources: [cover store](../server/internal/store/covers.go),
+[cover uploads](../server/internal/httpapi/editor_assets.go),
+[store test](../server/internal/store/covers_test.go),
+[route test](../server/internal/httpapi/covers_test.go).
 
 ### Drawing answers
 
@@ -2274,7 +2308,10 @@ Sources: [lifecycle states and gate methods](../server/internal/store/account_st
   and deletes them from its Files page, where they are listed under a note it
   can no longer open, or under an item bank it no longer edits (Epo
   2026-11-14); deleting its account deletes them. The
-  note, and study screens, then show each as removed by its uploader.
+  note, and study screens, then show each as removed by its uploader. A cover
+  image it uploaded (Covers, above) is listed the same way under its
+  workspace, bank, quiz or set; once deleted, the item keeps its cover's
+  colour.
 - Nobody adds bytes to another user's bill, except the embedded quiz or set
   row itself, charged to its note's payer; the images in it are the account's
   that added them, pasted copies included, and members' submitted work, which
@@ -2288,7 +2325,9 @@ Sources: [lifecycle states and gate methods](../server/internal/store/account_st
   though organizing it still works; the rest of the workspace stays editable.
   A material's view-only state follows only its own payer: an editor at its
   limit just cannot add images or audio to it, and nobody adds them to a
-  material whose payer is frozen or at its limit.
+  material whose payer is frozen or at its limit. A cover image is no content:
+  a quiz or set whose payer is at its limit still takes an editor's cover,
+  charged to that editor.
 
 ### What the gate checks
 

@@ -1,6 +1,7 @@
 import { HttpResponse, http } from 'msw';
 import type {
   AssignmentFormReq,
+  CoverConfig,
   ExploreAuthor,
   ExploreItem,
   ItemBank,
@@ -11,6 +12,7 @@ import type {
   ItemBankShareRole,
   Material,
   PlanTier,
+  UpdateItemBankReq,
   Workspace,
 } from '@/api/types';
 import { PLAN_LIMITS } from '@/features/billing/planLimits';
@@ -18,6 +20,7 @@ import type { Question } from '@/features/questions/types';
 import { learnerView } from './answerKeys';
 import { addMockGradedQuiz } from './assignments';
 import { biologyQuizQuestions } from './biologyQuiz';
+import { coverWrite, demoImageCover } from './covers';
 import {
   exploreAuthors,
   heartQuestions,
@@ -33,6 +36,8 @@ import {
  * three of others' reach them through Biology 101 (a link bank of theirs only
  * once its link is redeemed), and five public ones only through Explore. */
 interface MockBank {
+  /** Its card cover as reads answer it (signedCover). */
+  cover?: CoverConfig;
   description: string;
   id: string;
   isDefault: boolean;
@@ -203,6 +208,7 @@ const banks: MockBank[] = [
     updatedAt: at(4),
   },
   {
+    cover: { color: '#1b9e6f', kind: 'math', style: 'doodles' },
     // A chart over a multi-part open question.
     description: 'Light, carbon dioxide and temperature as limiting factors.',
     id: 'bk_pub_plants',
@@ -239,6 +245,7 @@ const banks: MockBank[] = [
     updatedAt: at(24 * 11),
   },
   {
+    cover: demoImageCover('cells', '#7c1d3f', 0.5, 0.4),
     // An image: one diagram, three questions.
     description: 'Chambers, valves and vessels from one labelled diagram.',
     id: 'bk_pub_heart',
@@ -251,6 +258,7 @@ const banks: MockBank[] = [
     updatedAt: at(9),
   },
   {
+    cover: { color: '#c48a00', pattern: 'squares', style: 'geo' },
     // Matching, and 120 questions.
     description: 'Cell structure and function for AP Biology Unit 2.',
     id: 'bk_pub_ap',
@@ -263,6 +271,7 @@ const banks: MockBank[] = [
     updatedAt: at(24 * 7),
   },
   {
+    cover: { color: '#7866cf', kind: 'math', style: 'symbols' },
     // LaTeX, and no description.
     description: '',
     id: 'bk_pub_quad',
@@ -329,6 +338,7 @@ export function exploreMockBanks(me: ExploreAuthor): ExploreItem[] {
       );
       return {
         author: bank.owner === 'me' ? me : bank.owner,
+        ...(bank.cover ? { cover: bank.cover } : {}),
         createdAt: newest.at(-1)?.createdAt ?? bank.updatedAt,
         description: bank.description,
         id: bank.id,
@@ -398,6 +408,7 @@ export const itemBankHandlers = (
     const owner = role === 'owner';
     return {
       count: bank.questions.length,
+      ...(bank.cover ? { cover: bank.cover } : {}),
       description: bank.description,
       id: bank.id,
       isDefault: bank.isDefault,
@@ -548,16 +559,13 @@ export const itemBankHandlers = (
     http.patch('/api/item-banks/:bankId', async ({ params, request }) => {
       const { bank, error } = find(params.bankId, 'owner');
       if (error) return error;
-      const body = (await request.json()) as {
-        description?: string;
-        name?: string;
-        privacy?: ItemBankPrivacy;
-      };
+      const body = (await request.json()) as UpdateItemBankReq;
       if (body.name !== undefined && bank.isDefault)
         return unprocessable('the default bank cannot be renamed or deleted');
       if (body.name !== undefined) bank.name = body.name;
       if (body.description !== undefined) bank.description = body.description;
       if (body.privacy) bank.privacy = body.privacy;
+      bank.cover = coverWrite(body, bank.cover);
       // Back to private, its link stops admitting anyone.
       if (bank.privacy === 'private') grants.delete(bank.id);
       touch(bank);
@@ -595,6 +603,8 @@ export const itemBankHandlers = (
           bank.description
         );
         copy.questions = bank.questions.map(fresh);
+        // Its cover too, an image one over its own copy (store/covers.go).
+        copy.cover = bank.cover;
         return HttpResponse.json(view(copy), { status: 201 });
       }
     ),

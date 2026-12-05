@@ -1485,6 +1485,13 @@ who pays for copies is in
   trigger on `users`, its name empty: its owner sees "My bank", anyone it is
   shared with "<owner>’s bank", `bankName`). It cannot be renamed or deleted
   (422) but shares like any other.
+- **Cover** (Epo 2026-12-05): a bank may carry cover art, `item_banks.cover`,
+  as workspaces, quizzes and flashcard sets do: a style or an uploaded image
+  (`POST /api/item-banks/{id}/cover-uploads`, then `cover` in the settings
+  `PATCH`; `clearCover: true` removes it). Its owner sets it; a frozen owner
+  may only remove it. Bank reads and lists carry it (an image cover's
+  `imageUrl` signed), and a duplicate keeps it, an image charged to whoever
+  duplicates. Details: [thumbnails.md](thumbnails.md#cover-images).
 - **Caps** follow the plan (Epo 2026-12-03): an account owns 5 banks on Free
   and 50 on Pro, its default included, and a bank holds 100 questions on Free
   and 2,000 on Pro by its owner's plan, whoever adds to it
@@ -1694,8 +1701,11 @@ visitors get 401.
   cursor is 400.
 
 Every item has `id`, `kind`, `name`, `createdAt`, `updatedAt` and `author`
-(`id`, `name`, `avatarUrl`, resolved as users' are). A workspace adds `cover`,
-`iconId` and `fileCount` (files a visitor sees); a bank `description`,
+(`id`, `name`, `avatarUrl`, resolved as users' are), and `cover` when the
+item has one (Epo 2026-12-05: any kind; an image cover with its signed
+`imageUrl`, [thumbnails.md](thumbnails.md#cover-images)); a card with a cover
+shows only the cover. A workspace adds `iconId` and `fileCount` (files a
+visitor sees); a bank `description`,
 `isDefault` (its name is then empty; the app names it), `questionCount` and
 `question`, its newest question answer-free (`LearnerViewsSeeded` on the bank's
 id, so a card draws the same view on every load), absent for an empty bank; a
@@ -1728,23 +1738,84 @@ stored for offline (`persisted`). Every bank write (`refresh` in
 `src/api/itemBanks.ts`: a bank's details, privacy, deletion, duplicate, and
 its questions made, edited, deleted, copied or moved) and a workspace's,
 quiz's or flashcard set's privacy change invalidate every Explore list
-(`qk.exploreAll`), More from included. The grid is `ItemGrid` (four columns at
-1440px, two on phones) with `ListEnd`; loading, paused, failed and empty
-states are the list pages' (`common_no_matches` / `common_nothing_yet`).
-`ExploreCard` draws a bank, quiz or set as an `ItemCard` with its author over
-a two-line title (the query marked), the kind and its count below, and a
-bank's newest question as a stacked page (`QuestionPreview stacked`) or a
-material's stored preview; a workspace as a cover card (its cover, the
-author top-left, the title and "Workspace · N files" bottom-left) of the same
-height: white text over a dark fade on dark art, near-black over a pale foot
-on light art (paper, shelf; `paint.light`, as covers elsewhere), and the
-theme's text on the plain fallback of a workspace with no cover. MSW's demo
-set (`src/mocks/publicMaterials.ts`, `db.ts`, `itemBanks.ts`, `explore.ts`)
-holds ten workspaces (personal and class, every cover style and two without,
-names from "Ethics" to one past two lines, 0 to 46 files), ten banks (a
-default one, 1 to 120 questions, each led by another question type), six
-quizzes and six flashcard sets, each opening to its content; its search
-tolerates typos as the server's `search_typos` does. Cards open the item in the app:
+(`qk.exploreAll`), More from included, as does a cover set on a bank, quiz
+or flashcard set. The grid is `ExploreGrid` (`ItemGrid`'s columns with a 20px
+gap: four 267px cards at 1440px, two on phones) with `ListEnd`; loading,
+paused, failed and empty states are the list pages' (`common_no_matches` /
+`common_nothing_yet`), the skeletons the cards' shape.
+
+`ExploreCard` (Epo 2026-12-05, "Cards and banners" direction 1 round 2) is
+one landscape block per item, 16:10 (3:2 on a phone's narrower card, for the
+text), so every card in a row is the same height: the author's picture and
+name top-left, the title (two lines) and a plain kind line ("Quiz · 20
+questions", no icons) bottom-left. With a cover (`shownCover`) the block is
+only the cover: style art or an image cover's image cropped around its focal
+point (`CoverFill`), white text over a dark fade, or near-black over a pale
+one on light style art (paper, shelf; `paint.light`, as covers elsewhere).
+Without one the kind's tint (workspace the accent-1 tint, bank info, flashcard
+set success, quiz Catppuccin peach over the card colour; all follow the theme)
+carries the default picture between the author and the title, faded into the
+tint under the text: a bank's newest question on stacked pages
+(`QuestionPreview stacked`), a quiz's first question and two choices on a
+page, a set's first card with one tilted behind; a workspace without a cover
+is its tint alone. An image cover whose image is gone (no `imageUrl`) shows
+the default look. The query is marked in a title on a tint. The face
+(`ExploreCardFace`, `exploreFace`) is also the cover picker's preview.
+
+**Covers** (Epo 2026-12-05): a bank's owner sets its cover from the ⋮ on the
+bank's page (beside Share; Change cover, Edit details, Duplicate, Delete) and
+in the bank list (`BankMenu`); a quiz's or flashcard set's editors from its ⋮
+in Files (`useBlockActions`, owners) and in a workspace's file tree and the
+open item's header (`ContentActions`); a workspace's managers in Workspace
+settings (`CoverField`). Each opens `CoverPicker`
+(`src/features/workspace/CoverPicker.tsx`, `src/features/explore/ItemCoverDialog.tsx`),
+mounted when opened: tabs Covers (every style, its variants, colours and
+Shuffle) and Upload (none for a workspace not made yet). Upload takes a
+dropped or chosen image, shrinks it in a worker (`fitCoverImage`: WebP, JPEG
+on Safari, long side 1600px, the 2 MiB image cap), samples its average colour
+as the cover's `color`, and shows it whole in a frame with a window of the
+card's 16:10 shape over it (`FocalFrame`): dragging, or the arrow keys on its
+handle (a slider along that one axis, Home and End its ends), moves the
+window along the axis the image has room on, which is the focal point
+`x`/`y`; the card preview beside it follows. Replace image and Remove image
+change only the draft. Use cover uploads a new image through the item's
+cover-uploads route (`uploadCoverImage`, the editor-asset upload flow) and
+saves `cover` with its asset; Remove cover sends `clearCover` (`coverPatch`;
+writes never send `imageUrl`). The upload happens once: a save that fails
+keeps its asset for the next try. While either saves the picker cannot be
+closed, and nothing saves once it is gone. A picked image shows by a local
+`blob:` link, which the picker revokes when it closes unless Use cover handed
+it out: Workspace settings keeps showing it until the form saves
+(`CoverField` owns it and revokes it when another cover replaces it or the
+form closes), and a bank, quiz or set revokes it once the server has saved
+(`revokeLocalImage`). An image that fails to load in the picker leaves the
+drop box. Workspace settings sends `cover` only when the field changed
+(`submittedValues`); a new workspace's or copy's art cover takes its preview's
+seed, an image cover none, and Clone starts from the source's shown cover
+(`shownCover`: none once its image is gone). Files' grid shows a quiz's or
+set's cover in place of its preview (`Thumbnail.cover`), its count pill kept.
+The uploader's cover images are rows of the Files list (`EmbedItem`, purpose
+`cover`): "Cover of" their item (`materialTitle`, a default bank My bank)
+with the image icon, opening the item (`materialId`,
+`workspaceId` or `bankId` by `coverOf`) and deleted for good like an embed;
+the item then shows its default look, and the delete refreshes workspaces,
+banks, materials and Explore.
+
+MSW's demo set (`src/mocks/publicMaterials.ts`, `db.ts`, `itemBanks.ts`,
+`explore.ts`, `covers.ts`) holds ten workspaces (personal and class, every
+cover style, an image cover and two without, names from "Ethics" to one past
+two lines, 0 to 46 files), ten banks (a default one, 1 to 120 questions, each
+led by another question type; style and image covers on four), six
+quizzes and six flashcard sets (style covers, the demo images and none),
+each opening to its content, and the caller's own public standalone quizzes
+and sets; its search tolerates typos as the server's `search_typos` does. The
+three cover-uploads routes keep an upload's bytes as an object URL for the
+tab, and every cover write (`coverWrite`) stores the cover with its link, so
+Change cover works end to end on the caller's banks, quizzes, sets and
+workspaces (the demo images are generated abstract art in
+`src/mocks/fixtures/covers/`; a reload resets them, as all mock data). The
+caller's own image cover on Shared cell biology cards is a Files row
+(`coverEmbed`); deleting it leaves the set's cover without its link. Cards open the item in the app:
 `/workspaces/$id`, `/question-banks/$bankId`, `/materials/$id`,
 `/flashcards/$id`. There is no Filter (subject and level wait for the data)
 and no verified badge.

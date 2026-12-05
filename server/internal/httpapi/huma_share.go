@@ -157,6 +157,9 @@ func (a *api) cloneWorkspace(ctx context.Context, in *cloneWorkspaceInput) (*clo
 		return nil, storedContentError(ctx, in.ID, err)
 	}
 	a.copyCloneThumbnails(ctx, copies)
+	if err := a.signCovers(ctx, ws.Cover); err != nil {
+		return nil, err
+	}
 	return &cloneWorkspaceOutput{Body: apimodel.CloneWorkspaceResp{
 		Workspace:        apimodel.FromWorkspace(ws),
 		SkippedMaterials: skipped,

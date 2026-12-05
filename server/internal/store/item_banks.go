@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/planlimits"
@@ -123,6 +124,7 @@ type ItemBank struct {
 	Role        ItemBankRole    `json:"role"`
 	Privacy     ItemBankPrivacy `json:"privacy"`
 	Count       int             `json:"count" doc:"Questions in it"`
+	Cover       *cover.Cover    `json:"cover,omitempty" doc:"The card's cover art; absent means none"`
 	Owner       ExploreAuthor   `json:"owner" doc:"Its owner; the id finds their other public banks on Explore"`
 	UpdatedAt   time.Time       `json:"updatedAt" doc:"When it or one of its questions last changed"`
 	// PublicOnly: the caller reaches it only because it is public, with no
@@ -145,19 +147,22 @@ type ItemBankShare struct {
 }
 
 // ItemBankPatch changes a bank's settings; nil leaves a field as it is.
+// Cover replaces its cover and ClearCover removes it.
 type ItemBankPatch struct {
 	Name        *string
 	Description *string
 	Privacy     *ItemBankPrivacy
+	Cover       *cover.Cover
+	ClearCover  bool
 }
 
 // adds is true when the patch adds content or exposure to a bank that is now
-// current: a name, a description, or a wider audience (private to link or
-// public, link to public). That needs an editable account; narrowing (public
-// to link, anything to private) is a recovery action a frozen account keeps,
-// as for workspaces and quizzes.
+// current: a name, a description, a cover, or a wider audience (private to
+// link or public, link to public). That needs an editable account; narrowing
+// (public to link, anything to private) and removing the cover are recovery
+// actions a frozen account keeps, as for workspaces and quizzes.
 func (p ItemBankPatch) adds(current ItemBankPrivacy) bool {
-	return p.Name != nil || p.Description != nil ||
+	return p.Name != nil || p.Description != nil || p.Cover != nil ||
 		(p.Privacy != nil && bankAudience(*p.Privacy) > bankAudience(current))
 }
 
@@ -257,12 +262,12 @@ func bankReadableSQL(idExpr, user string) string {
 
 // itemBankCols reads bank alias b for the caller $1, owner alias owner.
 var itemBankCols = `b.id, b.name, b.description, b.is_default, b.privacy, b.updated_at,
-	(SELECT count(*) FROM item_bank_questions q WHERE q.bank_id=b.id), owner.id AS owner_id, ` + authorCols + `, ` + bankRoleSQL("b", "$1")
+	(SELECT count(*) FROM item_bank_questions q WHERE q.bank_id=b.id), b.cover, owner.id AS owner_id, ` + authorCols + `, ` + bankRoleSQL("b", "$1")
 
 func scanItemBank(row pgx.CollectableRow) (ItemBank, error) {
 	bank := ItemBank{Shares: []ItemBankShare{}}
 	err := row.Scan(&bank.ID, &bank.Name, &bank.Description, &bank.IsDefault, &bank.Privacy,
-		&bank.UpdatedAt, &bank.Count, &bank.Owner.ID, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role)
+		&bank.UpdatedAt, &bank.Count, &bank.Cover, &bank.Owner.ID, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role)
 	bank.publicOnly()
 	return bank, err
 }
@@ -432,7 +437,7 @@ func (s *Store) WorkspaceItemBanks(ctx context.Context, actorID, wsID string) ([
 	banks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ItemBank, error) {
 		bank := ItemBank{Shares: []ItemBankShare{}}
 		return bank, row.Scan(&bank.ID, &bank.Name, &bank.Description, &bank.IsDefault, &bank.Privacy,
-			&bank.UpdatedAt, &bank.Count, &bank.Owner.ID, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role, &bank.WorkspaceRole)
+			&bank.UpdatedAt, &bank.Count, &bank.Cover, &bank.Owner.ID, &bank.Owner.Name, &bank.Owner.AvatarURL, &bank.Role, &bank.WorkspaceRole)
 	})
 	if err != nil {
 		return nil, err
@@ -558,10 +563,20 @@ func (s *Store) UpdateItemBank(ctx context.Context, actorID, bankID string, patc
 		if patch.Name != nil && access.IsDefault {
 			return ErrDefaultItemBank
 		}
-		if _, err := tx.Exec(ctx, `UPDATE item_banks SET name=COALESCE($2,name),
-				description=COALESCE($3,description), privacy=COALESCE($4,privacy), updated_at=now()
-			WHERE id=$1`, bankID, patch.Name, patch.Description, patch.Privacy); err != nil {
+		var storedCover *cover.Cover
+		if err := tx.QueryRow(ctx, `SELECT cover FROM item_banks WHERE id=$1`, bankID).Scan(&storedCover); err != nil {
 			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE item_banks SET name=COALESCE($2,name),
+				description=COALESCE($3,description), privacy=COALESCE($4,privacy),
+				cover=CASE WHEN $6 THEN NULL ELSE COALESCE($5::jsonb,cover) END, updated_at=now()
+			WHERE id=$1`, bankID, patch.Name, patch.Description, patch.Privacy, patch.Cover.Stored(), patch.ClearCover); err != nil {
+			return err
+		}
+		if patch.Cover != nil || patch.ClearCover {
+			if err := syncCoverTx(ctx, tx, coverOwner{bankID: bankID}, storedCover, patch.Cover); err != nil {
+				return err
+			}
 		}
 		bank, err = s.getItemBank(ctx, tx, actorID, bankID)
 		return err
@@ -649,8 +664,9 @@ func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name str
 			return err
 		}
 		var description, ownerName string
-		if err := tx.QueryRow(ctx, `SELECT b.description, owner.name FROM item_banks b JOIN users owner ON owner.id=b.user_id
-			WHERE b.id=$1`, bankID).Scan(&description, &ownerName); err != nil {
+		var sourceCover *cover.Cover
+		if err := tx.QueryRow(ctx, `SELECT b.description, owner.name, b.cover FROM item_banks b JOIN users owner ON owner.id=b.user_id
+			WHERE b.id=$1`, bankID).Scan(&description, &ownerName, &sourceCover); err != nil {
 			return err
 		}
 		if name == "" {
@@ -662,6 +678,17 @@ func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name str
 		}
 		if _, err := s.copyBankQuestionsTx(ctx, tx, actorID, bankID, id, nil, false); err != nil {
 			return err
+		}
+		// The copy keeps the cover, an image one as its own row charged to
+		// the caller.
+		if sourceCover != nil {
+			copied, err := s.copyCoverTx(ctx, tx, sourceCover, coverOwner{bankID: bankID}, coverOwner{bankID: id}, actorID)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE item_banks SET cover=$2 WHERE id=$1`, id, copied); err != nil {
+				return err
+			}
 		}
 		bank, err = s.getItemBank(ctx, tx, actorID, id)
 		return err
@@ -1149,7 +1176,7 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 			idMap[asset.ID] = asset.ID
 			continue
 		}
-		ok := asset.Status == "ready" && asset.SizeBytes <= from.limits.EditorAssetBytes(asset.Purpose)
+		ok := asset.Status == "ready" && asset.Purpose != "cover" && asset.SizeBytes <= from.limits.EditorAssetBytes(asset.Purpose)
 		if ok && from.from != "" {
 			ok = asset.BankQuestionID == from.from
 		} else if ok {

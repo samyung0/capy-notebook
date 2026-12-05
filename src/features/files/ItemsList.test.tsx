@@ -185,6 +185,35 @@ it('lists files, submissions, blocks and embeds as one list', () => {
 
 // All files lists other members' blocks: they open, study and clone there,
 // and only their owner renames or deletes them.
+// A cover image the caller uploaded (Epo 2026-12-05) is named after its item
+// and deleted for good, its item losing the image.
+it('lists a cover image by its item', () => {
+  const cover: Item = {
+    embed: {
+      assetId: 'ea_2',
+      coverOf: 'bank',
+      createdAt: at,
+      lostAccess: false,
+      materialKind: 'quiz',
+      materialTitle: '',
+      name: 'cells.webp',
+      purpose: 'cover',
+      sizeBytes: 2048,
+      workspaceName: '',
+    },
+    type: 'embed',
+  };
+  list.items = [cover];
+  const html = render();
+  expect(html).toContain(
+    `aria-label="Select ${m.files_cover_of({ name: m.bank_my_bank() })}"`
+  );
+  expect(html).toContain(`${m.file_kind_image()} · 2 KB`);
+  expect(deleteCopy([cover]).body).toBe(
+    m.files_cover_delete_body({ name: 'cells.webp' })
+  );
+});
+
 it("offers another member's block only what the caller may do", () => {
   list.items = [block({})];
   const own = render();

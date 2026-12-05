@@ -4,11 +4,16 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { Cover } from './cover.ts';
 import type { ItemBankPrivacy } from './itemBankPrivacy.ts';
 
 export interface UpdateItemBankReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** true removes the cover; refused together with cover */
+  clearCover?: boolean;
+  /** Replaces the card's cover art */
+  cover?: Cover;
   /** @maxLength 500 */
   description?: string;
   /**

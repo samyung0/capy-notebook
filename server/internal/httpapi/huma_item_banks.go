@@ -56,6 +56,7 @@ type UpdateItemBankReq struct {
 	Name        *apimodel.ItemBankName        `json:"name,omitempty" minLength:"1" doc:"Not for the default bank"`
 	Description *apimodel.ItemBankDescription `json:"description,omitempty"`
 	Privacy     *store.ItemBankPrivacy        `json:"privacy,omitempty"`
+	apimodel.CoverPatch
 }
 
 type updateItemBankInput struct {
@@ -233,6 +234,9 @@ func (a *api) listItemBanks(ctx context.Context, _ *struct{}) (*itemBanksOutput,
 	if err != nil {
 		return nil, hErr(err)
 	}
+	if err := a.signBankCovers(ctx, banks); err != nil {
+		return nil, err
+	}
 	out := &itemBanksOutput{}
 	out.Body.Items = banks
 	return out, nil
@@ -242,6 +246,9 @@ func (a *api) listWorkspaceItemBanks(ctx context.Context, in *workspaceItemBanks
 	banks, err := a.s.WorkspaceItemBanks(ctx, userID(ctx), in.ID)
 	if err != nil {
 		return nil, hErr(err)
+	}
+	if err := a.signBankCovers(ctx, banks); err != nil {
+		return nil, err
 	}
 	out := &itemBanksOutput{}
 	out.Body.Items = banks
@@ -260,7 +267,7 @@ func (a *api) createItemBank(ctx context.Context, in *createItemBankInput) (*ite
 	if err != nil {
 		return nil, bankError(err)
 	}
-	return &itemBankOutput{Body: bank}, nil
+	return a.bankOutput(ctx, bank)
 }
 
 func (a *api) getItemBank(ctx context.Context, in *bankIDPath) (*itemBankOutput, error) {
@@ -268,7 +275,7 @@ func (a *api) getItemBank(ctx context.Context, in *bankIDPath) (*itemBankOutput,
 	if err != nil {
 		return nil, hErr(err)
 	}
-	return &itemBankOutput{Body: bank}, nil
+	return a.bankOutput(ctx, bank)
 }
 
 func (a *api) updateItemBank(ctx context.Context, in *updateItemBankInput) (*itemBankOutput, error) {
@@ -285,8 +292,13 @@ func (a *api) updateItemBank(ctx context.Context, in *updateItemBankInput) (*ite
 		patch.Description = &description
 	}
 	patch.Privacy = in.Body.Privacy
-	// Narrowing its privacy is what a frozen account keeps; the store refuses
-	// the rest of a frozen account's changes against the privacy it reads.
+	var err error
+	if patch.Cover, patch.ClearCover, err = in.Body.CoverPatch.Check(); err != nil {
+		return nil, err
+	}
+	// Narrowing its privacy and removing its cover are what a frozen account
+	// keeps; the store refuses the rest of a frozen account's changes against
+	// the privacy it reads.
 	if err := a.requireAccountMutate(ctx); err != nil {
 		return nil, err
 	}
@@ -294,7 +306,7 @@ func (a *api) updateItemBank(ctx context.Context, in *updateItemBankInput) (*ite
 	if err != nil {
 		return nil, bankError(err)
 	}
-	return &itemBankOutput{Body: bank}, nil
+	return a.bankOutput(ctx, bank)
 }
 
 func (a *api) deleteItemBank(ctx context.Context, in *bankIDPath) (*Empty, error) {
@@ -315,7 +327,7 @@ func (a *api) shareItemBank(ctx context.Context, in *shareItemBankInput) (*itemB
 	if err != nil {
 		return nil, bankError(err)
 	}
-	return &itemBankOutput{Body: bank}, nil
+	return a.bankOutput(ctx, bank)
 }
 
 func (a *api) unshareItemBank(ctx context.Context, in *itemBankShareInput) (*Empty, error) {
@@ -336,7 +348,7 @@ func (a *api) duplicateItemBank(ctx context.Context, in *duplicateItemBankInput)
 	if err != nil {
 		return nil, bankError(err)
 	}
-	return &itemBankOutput{Body: bank}, nil
+	return a.bankOutput(ctx, bank)
 }
 
 func (a *api) copyItemBankQuestions(ctx context.Context, in *copyItemBankQuestionsInput) (*copyItemBankQuestionsOutput, error) {

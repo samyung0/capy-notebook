@@ -2571,8 +2571,17 @@ components:
     Cover:
       additionalProperties: false
       properties:
+        asset:
+          description: "An image cover's image: the editor asset id its cover upload answered"
+          maxLength: 64
+          type: string
         color:
+          description: The art's colour; an image cover's shows while its image loads
           pattern: ^#[0-9a-f]{6}$
+          type: string
+        imageUrl:
+          description: An image cover's image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item's default look
+          readOnly: true
           type: string
         kind:
           description: The symbols, icons or paper of a symbols, doodles or paper cover
@@ -2602,7 +2611,20 @@ components:
             - type
             - geo
             - hero
+            - image
           type: string
+        x:
+          description: An image cover's focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)
+          format: double
+          maximum: 1
+          minimum: 0
+          type: number
+        "y":
+          description: An image cover's focal point down the image, 0 the top and 1 the bottom
+          format: double
+          maximum: 1
+          minimum: 0
+          type: number
       required:
         - style
         - color
@@ -3336,6 +3358,16 @@ components:
           type: string
         bank:
           type: boolean
+        bankId:
+          type: string
+        coverOf:
+          description: "A cover image's item: workspace, bank, quiz or flashcards; materialTitle is its name"
+          enum:
+            - workspace
+            - bank
+            - quiz
+            - flashcards
+          type: string
         createdAt:
           format: date-time
           type: string
@@ -3353,6 +3385,7 @@ components:
           enum:
             - image
             - audio
+            - cover
           type: string
         sizeBytes:
           format: int64
@@ -3554,7 +3587,7 @@ components:
           type: integer
         cover:
           $ref: "#/components/schemas/Cover"
-          description: "Workspaces: the card's cover art; absent means none"
+          description: The card's cover art, any kind; absent means none, the kind's default look
         createdAt:
           format: date-time
           type: string
@@ -4100,6 +4133,9 @@ components:
           type: integer
         color:
           $ref: "#/components/schemas/UserColor"
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
         id:
           type: string
         isOwner:
@@ -4678,6 +4714,9 @@ components:
           description: Questions in it
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
         description:
           type: string
         id:
@@ -5657,6 +5696,9 @@ components:
         cardCount:
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: A quiz's or flashcard set's cover art, which its card shows instead of its preview; absent means none
         createdAt:
           format: date-time
           type: string
@@ -6957,6 +6999,9 @@ components:
           type: boolean
         canEditContent:
           type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
         createdAt:
           format: date-time
           type: string
@@ -9766,8 +9811,14 @@ components:
           format: uri
           readOnly: true
           type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
         color:
           $ref: "#/components/schemas/UserColor"
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
         name:
           maxLength: 120
           minLength: 1
@@ -9782,6 +9833,12 @@ components:
           format: uri
           readOnly: true
           type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
         description:
           maxLength: 500
           type: string
@@ -9864,6 +9921,12 @@ components:
           format: uri
           readOnly: true
           type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
         name:
           maxLength: 120
           minLength: 1

@@ -52,9 +52,11 @@ type TopicPatch struct {
 	Order       *int    `json:"order"`
 }
 type QuizMetadataPatch struct {
-	Name      *string   `json:"name"`
-	Topics    *[]string `json:"topics"`
-	UpdatedBy string    `json:"-"`
+	Name       *string      `json:"name"`
+	Topics     *[]string    `json:"topics"`
+	Cover      *cover.Cover `json:"-"`
+	ClearCover bool         `json:"-"`
+	UpdatedBy  string       `json:"-"`
 }
 type TaskPatch struct {
 	Title *string `json:"title"`
@@ -509,6 +511,10 @@ func (s *Store) createWorkspaceTx(ctx context.Context, tx pgx.Tx, userID string,
 	if input.IconID != nil && !ValidIconID(*input.IconID) {
 		return "", ErrNotFound
 	}
+	// A new workspace has no cover upload yet: its image cover comes after.
+	if input.Cover.IsImage() {
+		return "", ErrCoverImage
+	}
 	// Workspaces themselves do not consume storage bytes, so they miss the
 	// gateStorageTx path used by files and materials. Still enforce lifecycle.
 	status, err := s.accountAccess(ctx, tx, userID)
@@ -540,13 +546,14 @@ func (s *Store) createWorkspaceTx(ctx context.Context, tx pgx.Tx, userID string,
 }
 
 // setWorkspaceAppearanceTx applies a new workspace's optional icon,
-// description and cover; omitted ones keep the column defaults.
+// description and cover; omitted ones keep the column defaults. An image
+// cover is a clone's copy of its source's (copyCoverTx).
 func setWorkspaceAppearanceTx(ctx context.Context, tx pgx.Tx, id string, input WorkspaceCreate) error {
 	if input.IconID == nil && input.Description == nil && input.Cover == nil {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `UPDATE workspaces SET icon_id=COALESCE($2,icon_id), description=COALESCE($3,description), cover=COALESCE($4::jsonb,cover) WHERE id=$1`,
-		id, input.IconID, input.Description, input.Cover)
+		id, input.IconID, input.Description, input.Cover.Stored())
 	return err
 }
 
@@ -705,7 +712,17 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 	if p.AutoProcess != nil && userID != ownerID {
 		return Workspace{}, ErrForbidden
 	}
-	if err := s.assertEditableTx(ctx, tx, ownerID, userID); err != nil {
+	// Removing the cover alone is a recovery action a frozen account keeps.
+	clearsCoverOnly := p.ClearCover && p.Cover == nil && p.Name == nil && p.Description == nil &&
+		p.AutoProcess == nil && p.IconID == nil && p.Tags == nil
+	if !clearsCoverOnly {
+		if err := s.assertEditableTx(ctx, tx, ownerID, userID); err != nil {
+			return Workspace{}, err
+		}
+	}
+	// The row is locked (lockWorkspaceMemberEditorTx).
+	var storedCover *cover.Cover
+	if err := tx.QueryRow(ctx, `SELECT cover FROM workspaces WHERE id=$1`, id).Scan(&storedCover); err != nil {
 		return Workspace{}, err
 	}
 
@@ -713,12 +730,17 @@ func (s *Store) UpdateWorkspace(ctx context.Context, userID, id string, p Worksp
 		name=COALESCE($2,name), description=COALESCE($3,description),
 		auto_process=COALESCE($4,auto_process), icon_id=COALESCE($5,icon_id),
 		cover=CASE WHEN $7 THEN NULL ELSE COALESCE($6::jsonb,cover) END WHERE id=$1`,
-		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover, p.ClearCover)
+		id, p.Name, p.Description, p.AutoProcess, p.IconID, p.Cover.Stored(), p.ClearCover)
 	if err != nil {
 		return Workspace{}, err
 	}
 	if ct.RowsAffected() == 0 {
 		return Workspace{}, ErrNotFound
+	}
+	if p.Cover != nil || p.ClearCover {
+		if err := syncCoverTx(ctx, tx, coverOwner{workspaceID: id}, storedCover, p.Cover); err != nil {
+			return Workspace{}, err
+		}
 	}
 	if p.Tags != nil {
 		// Workspace tags live in the owner's tag namespace whoever edits them.
@@ -1371,13 +1393,13 @@ func (s *Store) UpdateFile(ctx context.Context, actorID, id string, p FilePatch)
 
 /* ------------------------------------------------------------- materials */
 
-const materialCols = `id, COALESCE(created_by,''), owner_user_id, COALESCE(workspace_id,''), workspace_name, kind, title, content, topic_id, position, scope_topics, scope_file_names, privacy, color, created_at, updated_at, revision, size_bytes, node_count, max_depth, provenance, COALESCE(parent_material_id,''), hidden, COALESCE(practice_workspace_id,''), practice_topic_id, COALESCE(canvas_workspace_id,''), COALESCE(assignment_id,'')`
-const materialColsM = `m.id, COALESCE(m.created_by,''), m.owner_user_id, COALESCE(m.workspace_id,''), m.workspace_name, m.kind, m.title, m.content, m.topic_id, m.position, m.scope_topics, m.scope_file_names, m.privacy, m.color, m.created_at, m.updated_at, m.revision, m.size_bytes, m.node_count, m.max_depth, m.provenance, COALESCE(m.parent_material_id,''), m.hidden, COALESCE(m.practice_workspace_id,''), m.practice_topic_id, COALESCE(m.canvas_workspace_id,''), COALESCE(m.assignment_id,'')`
+const materialCols = `id, COALESCE(created_by,''), owner_user_id, COALESCE(workspace_id,''), workspace_name, kind, title, content, topic_id, position, scope_topics, scope_file_names, privacy, color, created_at, updated_at, revision, size_bytes, node_count, max_depth, provenance, COALESCE(parent_material_id,''), hidden, COALESCE(practice_workspace_id,''), practice_topic_id, COALESCE(canvas_workspace_id,''), COALESCE(assignment_id,''), cover`
+const materialColsM = `m.id, COALESCE(m.created_by,''), m.owner_user_id, COALESCE(m.workspace_id,''), m.workspace_name, m.kind, m.title, m.content, m.topic_id, m.position, m.scope_topics, m.scope_file_names, m.privacy, m.color, m.created_at, m.updated_at, m.revision, m.size_bytes, m.node_count, m.max_depth, m.provenance, COALESCE(m.parent_material_id,''), m.hidden, COALESCE(m.practice_workspace_id,''), m.practice_topic_id, COALESCE(m.canvas_workspace_id,''), COALESCE(m.assignment_id,''), m.cover`
 
 func scanMaterial(row pgx.Row) (Material, error) {
 	var mt Material
 	var provenance []byte
-	err := row.Scan(&mt.ID, &mt.CreatedBy, &mt.OwnerUserID, &mt.WorkspaceID, &mt.WorkspaceName, &mt.Kind, &mt.Title, &mt.Content, &mt.TopicID, &mt.Position, &mt.ScopeTopics, &mt.ScopeFileNames, &mt.Privacy, &mt.Color, &mt.CreatedAt, &mt.UpdatedAt, &mt.Revision, &mt.SizeBytes, &mt.NodeCount, &mt.MaxDepth, &provenance, &mt.ParentMaterialID, &mt.Hidden, &mt.PracticeWorkspaceID, &mt.PracticeTopicID, &mt.CanvasWorkspaceID, &mt.AssignmentID)
+	err := row.Scan(&mt.ID, &mt.CreatedBy, &mt.OwnerUserID, &mt.WorkspaceID, &mt.WorkspaceName, &mt.Kind, &mt.Title, &mt.Content, &mt.TopicID, &mt.Position, &mt.ScopeTopics, &mt.ScopeFileNames, &mt.Privacy, &mt.Color, &mt.CreatedAt, &mt.UpdatedAt, &mt.Revision, &mt.SizeBytes, &mt.NodeCount, &mt.MaxDepth, &provenance, &mt.ParentMaterialID, &mt.Hidden, &mt.PracticeWorkspaceID, &mt.PracticeTopicID, &mt.CanvasWorkspaceID, &mt.AssignmentID, &mt.Cover)
 	if mt.ScopeTopics == nil {
 		mt.ScopeTopics = []string{}
 	}
@@ -1894,7 +1916,10 @@ type MaterialPatch struct {
 	ScopeTopics      *[]string
 	ScopeFileNames   *[]string
 	Privacy          *Privacy
-	UpdatedBy        string
+	// Cover replaces a quiz's or flashcard set's cover; ClearCover removes it.
+	Cover      *cover.Cover
+	ClearCover bool
+	UpdatedBy  string
 }
 
 func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) (Material, error) {
@@ -1916,6 +1941,10 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	}
 	if p.Color != nil {
 		add("color", *p.Color)
+	}
+	coverChange := p.Cover != nil || p.ClearCover
+	if coverChange {
+		add("cover", p.Cover.Stored())
 	}
 	if p.Content != nil {
 		if err := s.pool.QueryRow(ctx, `SELECT kind, revision, content, owner_user_id
@@ -2076,10 +2105,19 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	if kind == MaterialCanvas && !canvasAdmin(ownerID, p.UpdatedBy) {
 		return Material{}, ErrForbidden
 	}
+	if coverChange && kind != MaterialQuiz && kind != MaterialFlashcards {
+		return Material{}, ErrCoverKind
+	}
+	// Removing the cover alone is a recovery action a frozen account keeps.
+	clearsCoverOnly := p.ClearCover && len(sets) == 1
 	if workspaceID != nil {
 		// The payer (ownerID) is charged by size_bytes, so its row joins the
 		// owner's and the actor's.
-		if _, err := s.lockWorkspaceEditorMutationTx(ctx, tx, *workspaceID, p.UpdatedBy, ownerID); err != nil {
+		lock := s.lockWorkspaceEditorMutationTx
+		if clearsCoverOnly {
+			lock = s.lockWorkspaceEditorRecoveryTx
+		}
+		if _, err := lock(ctx, tx, *workspaceID, p.UpdatedBy, ownerID); err != nil {
 			return Material{}, err
 		}
 	} else {
@@ -2089,8 +2127,9 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	}
 	var lockedOwnerID string
 	var privacy Privacy
-	if err := tx.QueryRow(ctx, `SELECT owner_user_id, privacy
-		FROM materials WHERE id=$1 AND trashed_at IS NULL FOR UPDATE`, id).Scan(&lockedOwnerID, &privacy); err != nil {
+	var storedCover *cover.Cover
+	if err := tx.QueryRow(ctx, `SELECT owner_user_id, privacy, cover
+		FROM materials WHERE id=$1 AND trashed_at IS NULL FOR UPDATE`, id).Scan(&lockedOwnerID, &privacy, &storedCover); err != nil {
 		if isNoRows(err) {
 			return Material{}, ErrNotFound
 		}
@@ -2104,7 +2143,7 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	narrowsOnly := p.Privacy != nil && len(sets) == 1 &&
 		!(*p.Privacy == PrivacyPublic && privacy != PrivacyPublic) &&
 		!(*p.Privacy == PrivacyLink && privacy == PrivacyPrivate)
-	if !narrowsOnly {
+	if !narrowsOnly && !clearsCoverOnly {
 		if err := s.assertEditableTx(ctx, tx, ownerID, p.UpdatedBy); err != nil {
 			return Material{}, HideOtherAccountLock(err, p.UpdatedBy)
 		}
@@ -2120,6 +2159,11 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 			return Material{}, ErrConflict
 		}
 		return Material{}, ErrNotFound
+	}
+	if coverChange {
+		if err := syncCoverTx(ctx, tx, coverOwner{materialID: id}, storedCover, p.Cover); err != nil {
+			return Material{}, err
+		}
 	}
 	if p.Content != nil && contentKind == "flashcards" {
 		if err := syncFlashcardCardsTx(ctx, tx, id, contentCardIDs); err != nil {
@@ -2229,7 +2273,7 @@ func (s *Store) quizFromMaterial(mt Material) (Quiz, error) {
 		Revision: mt.Revision,
 		ID:       mt.ID, Name: mt.Title, WorkspaceID: mt.WorkspaceID, WorkspaceName: mt.WorkspaceName,
 		Topics: topics, ScopeFileNames: mt.ScopeFileNames, Questions: questions, CreatedAt: mt.CreatedAt,
-		Privacy: mt.Privacy, TimeLimitMin: timeLimit, Provenance: mt.Provenance, ParentMaterialID: mt.ParentMaterialID,
+		Privacy: mt.Privacy, TimeLimitMin: timeLimit, Provenance: mt.Provenance, ParentMaterialID: mt.ParentMaterialID, Cover: mt.Cover,
 		SharePath: materialSharePath(s.shareLinkSecret, string(mt.Kind), mt.ID, mt.WorkspaceID, mt.ParentMaterialID),
 		OnlyYou:   mt.PracticeWorkspaceID != "",
 		IsOwner:   mt.IsOwner, CanEdit: mt.Capabilities.CanEdit, CanEditContent: mt.Capabilities.CanEditContent,
@@ -2287,7 +2331,7 @@ func (s *Store) UpdateQuizMetadata(ctx context.Context, id string, p QuizMetadat
 		topics = &empty
 	}
 	if _, err := s.UpdateMaterial(ctx, id, MaterialPatch{
-		Title: p.Name, ScopeTopics: topics, UpdatedBy: p.UpdatedBy,
+		Title: p.Name, ScopeTopics: topics, Cover: p.Cover, ClearCover: p.ClearCover, UpdatedBy: p.UpdatedBy,
 	}); err != nil {
 		return Quiz{}, err
 	}
@@ -2591,14 +2635,14 @@ const flashcardSetStatsExpr = `
 
 // flashcardSetCols is the column list scanFlashcardSetRow reads.
 const flashcardSetCols = `m.id, m.title, COALESCE(m.workspace_id,''), m.workspace_name, m.color, m.privacy,` +
-	flashcardSetStatsExpr + `, m.provenance, m.revision, COALESCE(m.parent_material_id,'')`
+	flashcardSetStatsExpr + `, m.provenance, m.revision, COALESCE(m.parent_material_id,''), m.cover`
 
 // scanFlashcardSetRow reads flashcardSetCols.
 func scanFlashcardSetRow(row pgx.Row) (FlashcardSet, error) {
 	var d FlashcardSet
 	var provenance []byte
 	err := row.Scan(&d.ID, &d.Name, &d.WorkspaceID, &d.WorkspaceName, &d.Color,
-		&d.Privacy, &d.CardCount, &provenance, &d.Revision, &d.ParentMaterialID)
+		&d.Privacy, &d.CardCount, &provenance, &d.Revision, &d.ParentMaterialID, &d.Cover)
 	if err == nil {
 		d.Provenance, err = decodeProvenance(provenance)
 	}

@@ -11,6 +11,7 @@ import type {
   AttemptCard,
   CalendarEvent,
   Conversation,
+  CoverConfig,
   EditableQuiz,
   ExploreAuthor,
   FileChange,
@@ -78,6 +79,7 @@ import {
   fixtureResult,
   mockChatModel,
 } from './chatFixtures';
+import { demoImageCover, materialCover, materialCovers } from './covers';
 import { dialogFiles, dialogSourceFile } from './dialogFiles';
 import {
   buildDrawingQuizNoteValue,
@@ -3313,7 +3315,7 @@ export const publicWorkspaces: Workspace[] = [
     sharePath: '/w/pub_ws_jp.bWYNadSp75-wEx_6',
   }),
   visitedWorkspace({
-    cover: { color: '#1f6f8b', style: 'type' },
+    cover: demoImageCover('waves', '#14708a', 0.5, 0.6),
     createdAt: hours(30),
     description: 'Wave equations, interference and the physics of sound.',
     fileCount: 7,
@@ -3736,6 +3738,21 @@ addPublicMaterial(exploreAuthors.rivera, {
   updatedAt: hours(20),
 });
 
+// Card covers (Epo 2026-12-05): style art, the demo images and none, on
+// others' public quizzes and sets and two of the caller's own (Files).
+const demoCovers: [string, CoverConfig][] = [
+  ['pub_qz_1', { color: '#2a78d6', pattern: 'graphPaper', style: 'hero' }],
+  ['pub_qz_4', { color: '#f8efc9', kind: 'latin', style: 'paper' }],
+  ['pub_qz_5', { color: '#5b6472', pattern: 'plaid', style: 'geo' }],
+  ['pub_qz_6', demoImageCover('waves', '#14708a', 0.5, 0.6)],
+  ['pub_dk_1', demoImageCover('hills', '#a8496a', 0.5, 0.7)],
+  ['pub_dk_3', { color: '#d0505e', kind: 'kana', style: 'symbols' }],
+  ['pub_dk_5', { color: '#7866cf', pattern: 'xEquals', style: 'hero' }],
+  ['qz_shared', { color: '#eb6834', pattern: 'hexagons', style: 'geo' }],
+  ['dk_shared', demoImageCover('own', '#7c1d3f', 0.5, 0.45)],
+];
+for (const [id, cover] of demoCovers) materialCovers.set(id, cover);
+
 /* ---------------- editor matrix fixtures (e2e/editor) ---------------- */
 if (import.meta.env.VITE_E2E_EDITOR_SEED === 'true') {
   conversations.push({
@@ -4005,6 +4022,7 @@ export function quizFromMaterial(mt: Material): EditableQuiz {
     revision: mt.revision,
     sharePath: mockSharePath(mt),
     ...(ownPractice.has(mt.id) ? { onlyYou: true } : {}),
+    ...materialCover(mt.id),
     workspaceId: mt.workspaceId,
     workspaceName: mt.workspaceName,
   };
@@ -4077,6 +4095,7 @@ export function flashcardSetFromMaterial(mt: Material): FlashcardSet {
     privacy: mt.privacy,
     revision: mt.revision,
     sharePath: mockSharePath(mt),
+    ...materialCover(mt.id),
     workspaceId: mt.workspaceId,
     workspaceName: mt.workspaceName,
   };
@@ -4097,6 +4116,7 @@ export function materialListItem(mt: Material): MaterialListItem {
     privacy: mt.privacy,
     sharePath: mockSharePath(mt),
     sizeBytes: mt.contentBytes,
+    ...materialCover(mt.id),
     title: mt.title,
     topicId: mt.topicId,
     topicName: topics.find((c) => c.id === mt.topicId)?.name ?? '',

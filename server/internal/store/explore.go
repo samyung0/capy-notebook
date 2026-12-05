@@ -71,10 +71,10 @@ type ExploreItem struct {
 	CreatedAt time.Time     `json:"createdAt"`
 	UpdatedAt time.Time     `json:"updatedAt" doc:"When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change"`
 	Author    ExploreAuthor `json:"author"`
+	Cover     *cover.Cover  `json:"cover,omitempty" doc:"The card's cover art, any kind; absent means none, the kind's default look"`
 	// Workspace.
-	Cover     *cover.Cover `json:"cover,omitempty" doc:"Workspaces: the card's cover art; absent means none"`
-	IconID    string       `json:"iconId,omitempty" doc:"Workspaces"`
-	FileCount *int         `json:"fileCount,omitempty" doc:"Workspaces: the files a visitor sees"`
+	IconID    string `json:"iconId,omitempty" doc:"Workspaces"`
+	FileCount *int   `json:"fileCount,omitempty" doc:"Workspaces: the files a visitor sees"`
 	// Bank.
 	IsDefault   bool           `json:"isDefault,omitempty" doc:"Banks: its author's default bank, with no name of its own"`
 	Description string         `json:"description,omitempty" doc:"Banks"`
@@ -284,7 +284,7 @@ func (s *Store) Explore(ctx context.Context, f ExploreFilter) (ExplorePage, erro
 				'kind', x.kind, 'id', x.id, 'name', COALESCE(w.name, b.name, m.title),
 				'createdAt', x.created_at, 'updatedAt', ` + updated + `,
 				'author', json_build_object('id', owner.id, 'name', ` + authorNameSQL + `, 'avatarUrl', ` + authorAvatarSQL + `),
-				'cover', w.cover, 'iconId', COALESCE(w.icon_id,''),
+				'cover', COALESCE(w.cover, b.cover, m.cover), 'iconId', COALESCE(w.icon_id,''),
 				'fileCount', CASE WHEN w.id IS NOT NULL THEN (SELECT count(*) FROM files f WHERE f.workspace_id=w.id
 					AND f.trashed_at IS NULL AND NOT f.hidden AND f.submission_position IS NULL) END,
 				'isDefault', COALESCE(b.is_default, false), 'description', COALESCE(b.description, ''),

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -82,8 +84,7 @@ type UpdateWorkspaceReq struct {
 	Name        *WorkspaceName        `json:"name,omitempty" minLength:"1"`
 	IconID      *IconID               `json:"iconId,omitempty" minLength:"1"`
 	Tags        *[]TagInput           `json:"tags,omitempty" maxItems:"5" doc:"Tags; at most 5"`
-	Cover       *cover.Cover          `json:"cover,omitempty" doc:"Replaces the card's cover art"`
-	ClearCover  *bool                 `json:"clearCover,omitempty" doc:"true removes the cover; refused together with cover"`
+	CoverPatch
 }
 
 // UpdateWorkspaceSharingReq updates visibility and nonmember permissions.
@@ -231,6 +232,30 @@ type CreateQuizReq struct {
 type UpdateQuizMetadataReq struct {
 	Name   *MaterialTitle `json:"name,omitempty" minLength:"1"`
 	Topics *[]string      `json:"topics,omitempty"`
+	CoverPatch
+}
+
+// CoverPatch changes an item's cover art in its details patch: cover sets it
+// (an image cover names an upload of this item's cover-uploads route),
+// clearCover removes it.
+type CoverPatch struct {
+	Cover      *cover.Cover `json:"cover,omitempty" doc:"Replaces the card's cover art"`
+	ClearCover *bool        `json:"clearCover,omitempty" doc:"true removes the cover; refused together with cover"`
+}
+
+// Check refuses a cover with clearCover and a cover that is not valid art.
+func (p CoverPatch) Check() (*cover.Cover, bool, error) {
+	clear := p.ClearCover != nil && *p.ClearCover
+	if p.Cover == nil {
+		return nil, clear, nil
+	}
+	if clear {
+		return nil, false, huma.Error422UnprocessableEntity("send cover or clearCover, not both")
+	}
+	if err := p.Cover.Check(); err != nil {
+		return nil, false, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return p.Cover, false, nil
 }
 
 // Answers maps part ids to a learner's answers; questions.ScorePart documents
@@ -423,6 +448,7 @@ type SourceImportStatus struct {
 type UpdateFlashcardSetReq struct {
 	Name  *MaterialTitle   `json:"name,omitempty" minLength:"1"`
 	Color *store.UserColor `json:"color,omitempty"`
+	CoverPatch
 }
 
 type CreateEventReq struct {

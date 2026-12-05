@@ -171,6 +171,7 @@ export * from './drawingsDeletedOutputBody.ts';
 export * from './drawingUpload.ts';
 export * from './duplicateItemBankReq.ts';
 export * from './editorAssetItem.ts';
+export * from './editorAssetItemCoverOf.ts';
 export * from './editorAssetItemPurpose.ts';
 export * from './envelope.ts';
 export * from './envelopeValueItem.ts';

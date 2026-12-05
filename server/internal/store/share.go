@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/models"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
@@ -708,7 +709,7 @@ func snapshotStandaloneCloneAssets(
 	rows, err := tx.Query(ctx, `SELECT id, name, purpose, object_path, content_type,
 		size_bytes, status, COALESCE(etag,''), created_at, completed_at
 		FROM editor_assets
-		WHERE id=ANY($1) AND status='ready' AND trashed_at IS NULL AND (
+		WHERE id=ANY($1) AND status='ready' AND trashed_at IS NULL AND purpose<>'cover' AND (
 			($2 <> '' AND workspace_id=$2) OR
 			($2 = '' AND material_id=ANY($3))
 		)`, ids, source.WorkspaceID, materialIDs)
@@ -1040,7 +1041,9 @@ func (s *Store) snapshotWorkspaceForClone(
 		`SELECT id, COALESCE(material_id,''), name, purpose, object_path, content_type, size_bytes,
 			status, COALESCE(etag,''), created_at, completed_at
 		 FROM editor_assets a
-		 WHERE workspace_id=$1 AND status='ready' AND trashed_at IS NULL AND assignment_id IS NULL AND (material_id IS NULL OR EXISTS (
+		 -- Covers copy with what they cover (copyCoverTx).
+		 WHERE workspace_id=$1 AND status='ready' AND trashed_at IS NULL AND assignment_id IS NULL AND purpose<>'cover'
+		   AND (material_id IS NULL OR EXISTS (
 			SELECT 1 FROM materials m LEFT JOIN materials p ON p.id=m.parent_material_id
 			WHERE m.id=a.material_id AND m.trashed_at IS NULL AND ($2 OR NOT COALESCE(p.hidden, m.hidden))
 				AND COALESCE(p.assignment_id, m.assignment_id) IS NULL))
@@ -1491,6 +1494,19 @@ func (s *Store) cloneWorkspaceOnce(
 	if err := s.insertWorkspaceTx(ctx, tx, newID, userID, input.Name, input.Tags, cloneKind(src.Kind, member), srcEmbed); err != nil {
 		return "", nil, 0, err
 	}
+	// The dialog prefills the source's cover; an image one must be the
+	// source's, which the copy gets as its own row (copyCoverTx). Once that
+	// image is gone the copy has no cover and shows its default look.
+	if input.Cover.IsImage() {
+		if !keepsImage(src.Cover, input.Cover) {
+			return "", nil, 0, ErrCoverImage
+		}
+		copied, err := s.copyCoverTx(ctx, tx, input.Cover, coverOwner{workspaceID: srcID}, coverOwner{workspaceID: newID}, userID)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		input.Cover = copied
+	}
 	if err := setWorkspaceAppearanceTx(ctx, tx, newID, input); err != nil {
 		return "", nil, 0, err
 	}
@@ -1597,6 +1613,9 @@ func (s *Store) cloneWorkspaceOnce(
 				nid, userID, newID, input.Name, mt.Kind, title, json.RawMessage(content), topicID,
 				mt.Position, mt.ScopeTopics, mt.ScopeFileNames, mt.Color, metrics.NodeCount,
 				metrics.MaxDepth, createdAt, mt.Revision, provenance, parentID, materialSnapshot.preview, mt.Hidden); err != nil {
+				return "", nil, 0, err
+			}
+			if err := s.cloneMaterialCoverTx(ctx, tx, mt, coverOwner{workspaceID: newID, materialID: nid}, userID); err != nil {
 				return "", nil, 0, err
 			}
 			for _, cid := range materialSnapshot.cardIDs {
@@ -2386,6 +2405,9 @@ func (s *Store) cloneMaterialOnce(
 	if err := insert(root, target.Name, dest.topicID, nil, scopeTopics, scopeFileNames); err != nil {
 		return "", err
 	}
+	if err := s.cloneMaterialCoverTx(ctx, tx, src, coverOwner{workspaceID: dest.workspaceID, materialID: root.newID}, dest.payerID); err != nil {
+		return "", err
+	}
 	if err := markCreatedTx(ctx, tx, userID, OpenMaterial, root.newID); err != nil {
 		return "", err
 	}
@@ -2508,9 +2530,11 @@ func lockCloneAccountsTx(
 
 // FlashcardSetPatch carries the mutable flashcardSet fields (the flashcardSet is a flashcards material).
 type FlashcardSetPatch struct {
-	Name      *string
-	Color     *UserColor
-	UpdatedBy string
+	Name       *string
+	Color      *UserColor
+	Cover      *cover.Cover
+	ClearCover bool
+	UpdatedBy  string
 }
 
 // UpdateFlashcardSet changes relational metadata only. Flashcard content and
@@ -2531,7 +2555,7 @@ func (s *Store) UpdateFlashcardSet(ctx context.Context, id string, p FlashcardSe
 	if p.Color != nil {
 		color = *p.Color
 	}
-	materialPatch := MaterialPatch{UpdatedBy: p.UpdatedBy}
+	materialPatch := MaterialPatch{Cover: p.Cover, ClearCover: p.ClearCover, UpdatedBy: p.UpdatedBy}
 	if p.Name != nil && *p.Name != mt.Title {
 		materialPatch.Title = &title
 	}

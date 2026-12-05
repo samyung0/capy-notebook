@@ -316,6 +316,8 @@ type Quiz struct {
 	// Provenance is the source material's attribution record; the attempt page
 	// renders it as a footer.
 	Provenance *Provenance `json:"provenance,omitempty"`
+	// Cover is the card's art (Material.Cover).
+	Cover *cover.Cover `json:"-"`
 	// IsOwner and CanEdit are request-scoped capabilities, not persisted quiz
 	// attributes. Explicit workspace editors can edit without owning it.
 	// CanEditContent is CanEdit unless the storage owner is at its limit.
@@ -399,6 +401,8 @@ type FlashcardSet struct {
 	// Provenance is the source material's attribution record; the study page
 	// renders it as a footer.
 	Provenance *Provenance `json:"provenance,omitempty"`
+	// Cover is the card's art (Material.Cover).
+	Cover *cover.Cover `json:"cover,omitempty" doc:"The card's cover art; absent means none"`
 	// IsOwner and CanEdit are request-scoped capabilities. Explicit workspace
 	// editors can edit without owning it; link/public visitors cannot.
 	// CanEditContent (the cards) is CanEdit unless the storage owner is at its
@@ -460,6 +464,9 @@ type Material struct {
 	// ParentMaterialID is set on a quiz or flashcard set embedded in a note.
 	// The note owns its lifecycle and access; see embedded.go.
 	ParentMaterialID string `json:"parentMaterialId,omitempty"`
+	// Cover is a quiz's or flashcard set's card art (Epo 2026-12-05); nil
+	// means none, the default look.
+	Cover *cover.Cover `json:"-"`
 	// Hidden from members: only the workspace's owners and editors list,
 	// open or search it (Epo 2026-11-03). An embedded item follows its note.
 	Hidden bool `json:"hidden,omitempty"`

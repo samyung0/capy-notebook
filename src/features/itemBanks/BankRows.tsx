@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useDeleteItemBank, useDuplicateItemBank } from '@/api/itemBanks';
 import type { ItemBank } from '@/api/types';
 import { ItemCard, ItemList } from '@/components/app/ItemCard';
@@ -8,6 +8,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
 import { Menu, type MenuItem } from '@/components/ui/Menu';
+import { BankCoverDialog } from '@/features/explore/ItemCoverDialog';
 import { relativeTime } from '@/features/materials/MaterialListCard';
 import { m } from '@/i18n';
 import { BankFormDialog } from './BankFormDialog';
@@ -48,18 +49,26 @@ export function sortBanks(
   });
 }
 
-/** A bank's ⋮ (Epo 2026-12-03, board Banks): Edit details and Share for its
- * owner, Duplicate for everyone, Delete for its owner but never My bank. */
+/** A bank's ⋮ (Epo 2026-12-03, board Banks): Change cover (Epo 2026-12-05,
+ * board PickOpen), Edit details and Share for its owner, Duplicate for
+ * everyone, Delete for its owner but never My bank. The bank's page passes
+ * its header's `trigger` and leaves out Share, which sits beside it. */
 export function BankMenu({
   bank,
   onDeleted,
   onDuplicated,
+  share = true,
+  trigger,
 }: {
   bank: ItemBank;
   onDeleted?: () => void;
   onDuplicated?: (copy: ItemBank) => void;
+  share?: boolean;
+  trigger?: ReactNode;
 }) {
-  const [open, setOpen] = useState<'edit' | 'share' | 'delete' | null>(null);
+  const [open, setOpen] = useState<
+    'cover' | 'edit' | 'share' | 'delete' | null
+  >(null);
   const { isPending: duplicating, mutate: duplicate } = useDuplicateItemBank();
   const { isPending: deleting, mutate: remove } = useDeleteItemBank();
   const owner = bank.role === 'owner';
@@ -67,15 +76,24 @@ export function BankMenu({
     ...(owner
       ? [
           {
+            icon: 'image' as const,
+            label: m.cover_change(),
+            onClick: () => setOpen('cover'),
+          },
+          {
             icon: 'pencil' as const,
             label: m.bank_edit_details(),
             onClick: () => setOpen('edit'),
           },
-          {
-            icon: 'link' as const,
-            label: m.action_share(),
-            onClick: () => setOpen('share'),
-          },
+          ...(share
+            ? [
+                {
+                  icon: 'link' as const,
+                  label: m.action_share(),
+                  onClick: () => setOpen('share'),
+                },
+              ]
+            : []),
         ]
       : []),
     {
@@ -99,7 +117,10 @@ export function BankMenu({
   ];
   return (
     <>
-      <Menu align="end" items={items} />
+      <Menu align="end" items={items} trigger={trigger} />
+      {open === 'cover' && (
+        <BankCoverDialog bank={bank} onClose={() => setOpen(null)} />
+      )}
       {open === 'edit' && (
         <BankFormDialog bank={bank} onClose={() => setOpen(null)} open />
       )}

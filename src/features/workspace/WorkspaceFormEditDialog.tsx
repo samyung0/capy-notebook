@@ -1,4 +1,5 @@
 import type { UpdateWorkspaceReq, Workspace } from '@/api/types';
+import { coverPatch } from '@/lib/coverArt';
 import { WorkspaceFormDialog } from './WorkspaceFormDialog';
 
 export function WorkspaceFormEditDialog({
@@ -15,13 +16,14 @@ export function WorkspaceFormEditDialog({
     <WorkspaceFormDialog
       {...props}
       mode="edit"
-      // None goes out as clearCover; the API refuses cover: null. The kind is
-      // fixed at creation (Epo 2026-12-01), so it never goes out.
+      // The cover goes out only when changed (submittedValues), None as
+      // clearCover (coverPatch). The kind is fixed at creation (Epo
+      // 2026-12-01), so it never goes out.
       onSubmit={({ cover, kind: _kind, ...values }) =>
         onSubmit({
           ...values,
           tags: values.tags ?? [],
-          ...(cover ? { cover } : { clearCover: true }),
+          ...(cover === undefined ? {} : coverPatch(cover)),
         })
       }
     />

@@ -47,11 +47,12 @@ type Limits struct {
 	BankQuestions int
 }
 
-// EditorAssetBytes caps one editor asset of the purpose: an image takes the
-// image cap, audio the per-file cap uploads take (Epo 2026-10-15).
+// EditorAssetBytes caps one editor asset of the purpose: an image (a cover
+// image too) takes the image cap, audio the per-file cap uploads take (Epo
+// 2026-10-15).
 func (l Limits) EditorAssetBytes(purpose string) int64 {
 	switch purpose {
-	case "image":
+	case "image", "cover":
 		return l.ImageBytes
 	case "board":
 		// A canvas's or a drawn sample answer's board: a drawing's own cap,

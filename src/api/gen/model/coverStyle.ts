@@ -16,4 +16,5 @@ export const CoverStyle = {
   type: 'type',
   geo: 'geo',
   hero: 'hero',
+  image: 'image',
 } as const;
