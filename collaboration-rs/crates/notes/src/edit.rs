@@ -7,7 +7,7 @@
 //! The caller commits the state with the receipt; the edit's Undo reverts its
 //! Yjs items in the live room (`ydoc::undo`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -94,6 +94,17 @@ pub enum DocumentCommand {
         block_id: String,
         expected_text: String,
         blocks: Vec<Value>,
+    },
+    /// A chart's, plot's, graph's or table view's `block` changed in place,
+    /// under its id (MCP's update_block, Epo 2026-12-05): see
+    /// [updated_block]. The room's writers then write only what differs, so
+    /// a person's edit to another entry stays.
+    UpdateBlock {
+        block_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        block: Option<Map<String, Value>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remove: Option<BTreeMap<String, Vec<String>>>,
     },
     ReplaceChild {
         parent_type: String,
@@ -521,6 +532,149 @@ fn surviving(candidates: &[String], exists: impl Fn(&str) -> bool) -> Option<Str
     candidates.iter().rev().find(|id| exists(id)).cloned()
 }
 
+/// The lists update_block merges by id in a block of `kind`: a graph's
+/// elements, a table view's columns, rows and views. A chart's or plot's
+/// lists have no ids, so its block is sent whole (no lists). None: a block
+/// update_block does not change.
+fn id_lists(kind: &str) -> Option<&'static [&'static str]> {
+    match kind {
+        "chart" | "plot" => Some(&[]),
+        "graph" => Some(&["elements"]),
+        crate::table_view::TYPE => Some(&["columns", "rows", "views"]),
+        _ => None,
+    }
+}
+
+/// update_block's change to `held`. A chart or plot: `patch` is its whole
+/// block. A graph or table view: each key of `patch` replaces its own, null
+/// removing it, except the lists keyed by id, whose entries merge by id: an
+/// entry with a new id goes at the end, one with an existing id changes only
+/// the keys sent (null removing a key, such as a row's cell). Then `remove`
+/// takes entries out of those lists by id; a removed table view column takes
+/// its cells and the sorts naming it, as deleting a column in the app does
+/// (`deleteColumn`). An id already gone refuses the edit.
+fn updated_block(
+    kind: &str,
+    lists: &[&str],
+    held: &Value,
+    patch: &Map<String, Value>,
+    remove: &BTreeMap<String, Vec<String>>,
+) -> Result<Value, EditError> {
+    if lists.is_empty() {
+        if remove.values().any(|ids| !ids.is_empty()) {
+            return edit(
+                InvalidInput,
+                format!("a {kind}'s lists have no ids: send its whole block, without remove"),
+            );
+        }
+        return Ok(Value::Object(patch.clone()));
+    }
+    let mut next = held.as_object().cloned().unwrap_or_default();
+    let id_of = |entry: &Value| entry.get("id").and_then(Value::as_str).map(str::to_owned);
+    for (key, value) in patch {
+        if !lists.contains(&key.as_str()) {
+            if value.is_null() {
+                next.remove(key);
+            } else {
+                next.insert(key.clone(), value.clone());
+            }
+            continue;
+        }
+        let Some(entries) = value.as_array() else {
+            return edit(
+                InvalidInput,
+                format!("block.{key} is a list of entries, each with its id"),
+            );
+        };
+        let Some(list) = next
+            .entry(key.clone())
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+        else {
+            return edit(InvalidInput, format!("the {kind}'s {key} is not a list"));
+        };
+        for entry in entries {
+            let (Some(fields), Some(id)) = (entry.as_object(), id_of(entry)) else {
+                return edit(
+                    InvalidInput,
+                    format!("each entry of block.{key} needs its id"),
+                );
+            };
+            match list
+                .iter_mut()
+                .find(|held| id_of(held).as_deref() == Some(id.as_str()))
+                .and_then(Value::as_object_mut)
+            {
+                Some(held) => {
+                    for (field, value) in fields {
+                        if value.is_null() {
+                            held.remove(field);
+                        } else {
+                            held.insert(field.clone(), value.clone());
+                        }
+                    }
+                }
+                None => list.push(Value::Object(
+                    fields
+                        .iter()
+                        .filter(|(_, value)| !value.is_null())
+                        .map(|(field, value)| (field.clone(), value.clone()))
+                        .collect(),
+                )),
+            }
+        }
+    }
+    for (key, ids) in remove {
+        if !lists.contains(&key.as_str()) {
+            return edit(
+                InvalidInput,
+                format!("remove names a {kind}'s {}", lists.join(", ")),
+            );
+        }
+        for id in ids {
+            let list = next.get_mut(key).and_then(Value::as_array_mut);
+            let Some((list, at)) = list.and_then(|list| {
+                let at = list
+                    .iter()
+                    .position(|entry| id_of(entry).as_deref() == Some(id))?;
+                Some((list, at))
+            }) else {
+                return edit(StaleTarget, format!("the {kind}'s {key} hold no {id}"));
+            };
+            list.remove(at);
+            if kind == crate::table_view::TYPE && key == "columns" {
+                drop_column(&mut next, id);
+            }
+        }
+    }
+    Ok(Value::Object(next))
+}
+
+/// A gone table view column's cells and the view sorts naming it.
+fn drop_column(block: &mut Map<String, Value>, column: &str) {
+    for row in block
+        .get_mut("rows")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(row) = row.as_object_mut() {
+            row.remove(column);
+        }
+    }
+    for view in block
+        .get_mut("views")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        let sorted = view.pointer("/sort/columnId").and_then(Value::as_str) == Some(column);
+        if let (true, Some(view)) = (sorted, view.as_object_mut()) {
+            view.remove("sort");
+        }
+    }
+}
+
 fn assert_node_shape(node: &Value, what: &str) -> Result<(), EditError> {
     if !node.is_object()
         || stable_id(node).is_empty()
@@ -856,6 +1010,37 @@ fn run_command(
             // replacement.
             before.extend(ids);
             removed.insert(block_id.clone(), before);
+        }
+        DocumentCommand::UpdateBlock {
+            block_id,
+            block: patch,
+            remove,
+        } => {
+            let (node, index) = target_block(editor, block_id)?;
+            let kind = js_string(node.get("type"));
+            let Some(lists) = id_lists(&kind) else {
+                return edit(
+                    UnsupportedOperation,
+                    format!(
+                        "update_block changes a chart, plot, graph or table view, not a {kind}; rewrite it with replace_block"
+                    ),
+                );
+            };
+            let (patch, remove) = (
+                patch.clone().unwrap_or_default(),
+                remove.clone().unwrap_or_default(),
+            );
+            if patch.is_empty() && remove.values().all(Vec::is_empty) {
+                return edit(InvalidInput, "update_block needs block or remove");
+            }
+            let held = node.get("block").cloned().unwrap_or(Value::Null);
+            let next = updated_block(&kind, lists, &held, &patch, &remove)?;
+            let mut updated = node.clone();
+            updated["block"] = next.clone();
+            assert_node_shape(&updated, "update_block")?;
+            if next != held {
+                editor.set_nodes_at(vec![index], &Map::from_iter([("block".to_owned(), next)]))?;
+            }
         }
         DocumentCommand::ReplaceChild {
             parent_type,

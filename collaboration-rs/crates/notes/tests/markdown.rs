@@ -213,6 +213,32 @@ fn a_table_view_fence_becomes_a_table_view() {
     assert_eq!(value[1]["block"], block);
 }
 
+/// A ```graph fence (an MCP note write, Epo 2026-12-05) becomes the graph
+/// its JSON describes: get_guide's notes example, with a restricted formula
+/// row, which an agent's edit and the store take.
+#[test]
+fn a_graph_fence_becomes_a_graph() {
+    let converter = Converter::new(&bundle()).unwrap();
+    let block = serde_json::json!({
+        "type": "graph", "width": 480, "height": 320, "description": "y = x² with the chord AB",
+        "board": { "bbox": [-4, 9, 4, -1], "axis": true, "grid": true },
+        "elements": [
+            { "id": "f", "type": "expression", "latex": "y=x^{2}" },
+            { "id": "A", "type": "point", "coords": [1, 1], "name": "A" },
+            { "id": "B", "type": "point", "coords": [2, 4], "name": "B" },
+            { "id": "AB", "type": "segment", "points": ["A", "B"], "dash": true },
+            { "id": "g", "type": "expression", "latex": r"y=x^{2}\left\lbrace 0\le x\le 2\right\rbrace" },
+        ],
+    });
+    let source = format!("Intro\n\n```graph\n{block}\n```\n");
+    let converted = converter.convert(&source).unwrap();
+    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
+    let value = serde_json::to_value(&converted.document.value).unwrap();
+    assert_eq!(value[1]["type"], "graph");
+    assert_eq!(value[1]["block"], block);
+    notes::material::figure_block("graph", &block).unwrap();
+}
+
 fn strip_ids(value: &mut Value) {
     match value {
         Value::Object(map) => {

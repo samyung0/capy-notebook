@@ -369,11 +369,11 @@ and answers `{topic, guide}`, the topic's page in markdown:
 `mcpserver/guides/<topic>.md`, embedded in the binary and filled in once at
 start (`text/template`, `missingkey=error`) with the limits from the code
 that enforces them (`imagecheck`, `fieldlimits`, `embeds`' table-view caps,
-`MCPEditCommandsMax`). Notes: every catalog block, what `fetch` shows of it,
-which ones an agent writes and how, the read-only ones (HTML embed, graph,
-drawing board, video, film, table of contents), editing, the table-view JSON
-(moved there from `create_note`'s description, which points to it), images
-and audio. Quizzes: the question format's bounds, ids, images, graded
+`MCPEditCommandsMax`, the graph bounds). Notes: every catalog block, what
+`fetch` shows of it, which ones an agent writes and how, the read-only ones
+(HTML embed, drawing board, video, film, table of contents), editing with
+`update_block`, the table-view and graph JSON (`create_note`'s description
+points there), images and audio. Quizzes: the question format's bounds, ids, images, graded
 quizzes. Flashcards: cards and their images. Uploads: file kinds, image and
 audio rules, the PUT's answers. The server instructions name it, as do
 `create_note` and `create_upload_link`. It is MCP-only text, tuned without
@@ -410,7 +410,7 @@ app and `view_pages` reads a submission's file:
 | Tool | Class | Reads | Result |
 |---|---|---|---|
 | `search` | read | account chat's hybrid search (`search_account`, its reranker's `score` kept on each hit it scored: Epo 2026-12-03, "maybe add a confidence/any score for the search response for agents if possible") over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check. A note outside workspaces is never indexed ([agentic-retrieval](agentic-retrieval.md)), so the description sends the agent to `fetch` for one (MCP testing on UAT, 2026-12-03) | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, `score` (the reranker's relevance, 0 to 1 to two places, absent on a hit it did not score: the reranker off, busy or failed, or the hit past its 20 candidates), a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
-| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
+| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor into its text (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
 | `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment; with `asset_ids` alone, up to four images of notes, quizzes and flashcard sets, each admitted as `download_file`'s `asset_id` is, read from the bucket and fitted as a question's figure is for the grader (JPEG, 1568 px), in Go (`viewAssets`, Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"). The schema requires neither `file_id` nor `asset_ids` (a top-level `oneOf` is refused by some clients): Go refuses a call with neither or both | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`; assets': `images` naming each `asset_id` and `name`, and `images_unreadable` for one whose object cannot be read); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
 
 **Other people's text** (§8). An outside agent holds what Capy returns next
@@ -785,7 +785,7 @@ Undo (D14): an undo payload a receipt carries is dropped.
 | `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, a ```` ```table-view ```` fence a table view, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
 | `save_questions` | without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question. An added question's parts get fresh ids from the call id too (`p_`, as its own `q_`): answers are keyed by part id, which the validator holds unique across a quiz (Epo 2026-12-03, "Tool renames them"); a replacement keeps the part ids sent, and the room refuses a question naming a part id another question of the quiz holds (`refuse_claimed_parts` in `items::quiz::apply_commands`, `invalid_input` "part id … belongs to question …"), which would otherwise overwrite that question's answer key (MCP testing on UAT, 2026-12-03) | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id`, `parts` (its part ids) and `replaced`, in the order sent |
 | `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card. A card's `image` (Epo 2026-12-05, card images) is an image asset of the set (`store.material_asset_ids` with purpose `image`; a new set has none, so it is refused on a create): `add_card` puts it on the new card (`materialdoc.CardNode`), `replace_card` sets it, null removing it (sent to the room as `""`, `ReplaceCard.image`) and left out keeping it. `fetch` of a set shows each card's `image` (MCP's inspect sends `assets`, and Go adds it from the set's live projection, `cardImages`); the chat's read is unchanged | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
-| `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
+| `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `update_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
 
 - **Creates.** `workspace_id` is a workspace or `"none"` (outside
   workspaces, where `topic_id` is refused), and a create needs a non-blank
@@ -862,11 +862,41 @@ Undo (D14): an undo payload a receipt carries is dropped.
   edits merge entry by entry, and a write stops at the caps an editor stops
   at (`CheckWritten` on a create, `check_written` on an edit). `fetch` shows
   one as `[id] (table_view)` with no text and its block JSON, summed up past
-  5,000 characters (`format: "plate"` gives it whole while it fits a page),
-  so a `replace_block` expects `""` and rewrites the whole block as one
-  fence under a new id: an edit someone makes to the old block while the
-  call runs is lost with it. The chat agent writes none (its format is
-  unchanged, D17; the catalog's `edit.agent` stays empty).
+  5,000 characters with a pointer to `fetch`'s `block_id`, which reads it
+  whole (the `fetch` row). `update_block` changes it in place; a `replace_block`
+  expects `""` and rewrites the whole block as one fence under a new id, so
+  an edit someone makes to the old block while the call runs is lost with it.
+  The chat agent writes none (its format is unchanged, D17; the catalog's
+  `edit.agent` stays empty).
+- **Graphs** (Epo 2026-12-05, "the graph should be quite easy to write?",
+  then "sure"). The editor's importer already read a ```` ```graph ```` fence
+  (`customBlockNode`, the question block's schema) and the Rust edit checks it
+  with `material::figure_block`; MCP now says so: `create_note`'s note format
+  names the fence and `get_guide`'s notes topic gives the graph JSON (board,
+  every element kind, the `fieldlimits` bounds), which `save_questions` points
+  to for a quiz's graph block too. A formula row's LaTeX is not checked
+  anywhere (Epo 2026-11-18): one the browser cannot read draws nothing. The
+  chat's format is unchanged.
+- **update_block** (Epo 2026-12-05, "do we not have like a
+  edit_block/delete/insert block over replace block? (so id stays the same",
+  then "sure"). MCP's `edit_document` takes `{type: update_block, block_id,
+  block?, remove?}` for a top-level chart, plot, graph or table view, with no
+  expected text. Go passes `block` and `remove` through
+  (`normalizeMaterialCommands`; the chat's tool and its `supported:` lines do
+  not name it). Rust's `DocumentCommand::UpdateBlock` merges them into the
+  block the document holds (`updated_block`): a chart or plot takes `block`
+  whole; a graph or table view takes each key of `block`, null removing it,
+  except the lists keyed by id (`elements`; `columns`, `rows`, `views`),
+  whose entries merge by id (a new id appended, an existing one changing
+  only the keys sent, null removing a key), then `remove`'s ids by list,
+  where a removed column takes its cells and the sorts naming it
+  (`deleteColumn`'s rule); an id already gone refuses. The result is checked
+  whole as an insert is (`assert_node_shape`) and written with `set_nodes_at`,
+  whose `SetNode` goes through `figure_map::sync` or the table view's
+  `edit_map`: only what differs from the document is written, so a person's
+  edit to another entry while the call runs stays (`figure_map.rs`,
+  `table_view.rs` tests). `undo_cost` bounds it by the block and what it
+  sends.
 - **Expectations** are recomputed at edit time (§4): a removed question's
   `expected_text` must equal one of its text blocks whole (whitespace
   collapsed on both sides), or be `""` for a question with no text block,

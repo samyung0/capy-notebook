@@ -230,8 +230,9 @@ func mcpFetch() *MCPTool {
 		"names, showing plain text, math as $tex$, diagrams as Mermaid source and an image as " +
 		"![caption](asset:<id>), its caption as the alt text, an image inside columns, a callout " +
 		"or a table listed under its block the same way (download_file or view_pages shows an image " +
-		"by that asset id, as a quiz's image block's assetId); format plate returns its " +
-		"Plate JSON nodes instead. A quiz or flashcard set, as it is now: its questions or cards as " +
+		"by that asset id, as a quiz's image block's assetId), a chart's, plot's, graph's or table " +
+		"view's JSON under block: (summed up when long: block_id reads that block whole); format plate " +
+		"returns its Plate JSON nodes instead. A quiz or flashcard set, as it is now: its questions or cards as " +
 		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
 		"edit it. part comments: a note's comment threads, each with the block it is anchored to, " +
 		"for the note's owner and editors only, each comment with its author. part annotations: the " +
@@ -245,6 +246,8 @@ func mcpFetch() *MCPTool {
 			"Content only.", "blocks", "plate"),
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
+		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
+			"(a large table view), a page at a time. Content in blocks only."),
 		"cursor": cursor("next_cursor from the previous page of the same read."),
 	}, "id")
 	return &m

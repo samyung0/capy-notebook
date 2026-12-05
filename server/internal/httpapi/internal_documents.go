@@ -1091,7 +1091,12 @@ type rawCommand struct {
 	// it and absent keeping it (Epo 2026-12-05). The pipeline has checked it
 	// is the set's own image.
 	Image json.RawMessage `json:"image"`
-	raw   json.RawMessage `json:"-"`
+	// Block and Remove are MCP's update_block (Epo 2026-12-05): the fields
+	// to change of a chart, plot, graph or table view, and the entries to
+	// remove by list. The collaboration server merges them into the block.
+	Block  map[string]any      `json:"block"`
+	Remove map[string][]string `json:"remove"`
+	raw    json.RawMessage     `json:"-"`
 }
 
 // cardImage reads a card command's image: set says it was sent, asset is ""
@@ -1188,6 +1193,16 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				return nil, kindRefusal(c.Type, kind, materialOperations(kind))
 			}
 			normalized = map[string]any{"type": "remove_block", "blockId": c.BlockID, "expectedText": c.ExpectedText}
+		case "update_block":
+			// MCP only (its edit_document offers it); the chat's tool and its
+			// "supported:" lines do not name it.
+			if kind != "note" {
+				return nil, kindRefusal(c.Type, kind, materialOperations(kind))
+			}
+			if strings.TrimSpace(c.BlockID) == "" {
+				return nil, refusal(agenttools.ErrInvalidInput, "update_block needs block_id")
+			}
+			normalized = map[string]any{"type": "update_block", "blockId": c.BlockID, "block": c.Block, "remove": c.Remove}
 		case "replace_card", "add_card", "remove_card":
 			if kind != "flashcards" {
 				return nil, kindRefusal(c.Type, kind, materialOperations(kind))

@@ -808,6 +808,13 @@ def test_edit_document_sends_block_edits_expecting_what_fetch_shows(http, monkey
                     "after_block_id": "end",
                     "markdown": "## More",
                 },
+                # A table view changed in place by id expects no text.
+                {
+                    "type": "update_block",
+                    "block_id": "tv",
+                    "block": {"rows": [{"id": "r1", "status": None}]},
+                    "remove": {"views": ["v2"]},
+                },
             ],
         },
     )
@@ -843,6 +850,12 @@ def test_edit_document_sends_block_edits_expecting_what_fetch_shows(http, monkey
                         "type": "insert_markdown",
                         "after_block_id": "end",
                         "markdown": "## More",
+                    },
+                    {
+                        "type": "update_block",
+                        "block_id": "tv",
+                        "block": {"rows": [{"id": "r1", "status": None}]},
+                        "remove": {"views": ["v2"]},
                     },
                 ],
             },

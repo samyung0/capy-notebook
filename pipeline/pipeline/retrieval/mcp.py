@@ -255,7 +255,7 @@ def _cost(text: str) -> int:
     )
 
 
-CUT = "\n[cut: this block is longer than one result]"
+CUT = "\n[cut: this block is longer than one result; fetch with its block_id reads it whole]"
 
 
 def _cut(text: str, budget: int) -> str:
@@ -389,7 +389,15 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     rid = str(args["id"])
     start = _cursor(args.get("cursor"))
     row = await _item(c, rid)
-    if row["kind"] == "source_file":
+    block_id = args.get("block_id")
+    if block_id and (
+        row["kind"] == "source_file"
+        or row.get("materialKind") in ("quiz", "flashcards", "canvas")
+    ):
+        raise Refused("block_id reads one block of a note.")
+    if block_id:
+        out = await _fetch_block(c, row, str(block_id), start)
+    elif row["kind"] == "source_file":
         out = await _fetch_file(c, row, start)
     elif row.get("materialKind") == "canvas":
         raise Refused("Canvases cannot be read yet.")
@@ -467,14 +475,30 @@ async def _fetch_file(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
     return out
 
 
-def _block(block: dict[str, Any]) -> str:
+def _block_json(printed: str, whole: bool) -> str:
+    """A figure's or table view's block JSON: whole for a block_id read (Epo
+    2026-12-05), else as the chat's inspect shows it, summed up past
+    tools.FIGURE_JSON_CHARS with a pointer to the whole read."""
+    if whole:
+        try:
+            return _compact(json.loads(printed))
+        except ValueError:
+            return printed
+    view = tools._figure_view(printed)
+    if view.endswith(" characters of JSON)"):  # _figure_view's summary
+        view += "; fetch with this block_id reads it whole"
+    return view
+
+
+def _block(block: dict[str, Any], whole: bool = False) -> str:
     """A note block as fetch shows it: ``[id] (type) text``, its children
-    indented, a figure's JSON (summed up past 5,000 characters, as the chat's
-    inspect does), its caption, an embedded quiz's or set's id. An image or
-    audio clip shows as the markdown that places it,
-    ``![caption](asset:<id>)`` (Epo 2026-12-02; audio 2026-12-05), its caption
-    as the alt text the converter reads back, and so does each one inside
-    columns, a callout or a table, under its block."""
+    indented, a figure's or table view's JSON (summed up past 5,000
+    characters, as the chat's inspect does, unless whole), its caption, an
+    embedded quiz's or set's id. An image or audio clip shows as the markdown
+    that places it, ``![caption](asset:<id>)`` (Epo 2026-12-02; audio
+    2026-12-05), its caption as the alt text the converter reads back, and
+    so does each one inside columns, a callout or a table, under its
+    block."""
     props = block.get("properties") or {}
     flags = " [media]" if props.get("media") else ""
     text = block.get("text") or ""
@@ -487,7 +511,7 @@ def _block(block: dict[str, Any]) -> str:
             f"    [{child.get('id')}] ({child.get('type')}) {child.get('text') or ''}"
         )
     if props.get("block") is not None:
-        lines.append(f"    block: {tools._figure_view(str(props['block']))}")
+        lines.append(f"    block: {_block_json(str(props['block']), whole)}")
     if props.get("caption") and not image:
         lines.append(f"    caption: {props['caption']}")
     for nested in block.get("images") or []:
@@ -532,6 +556,44 @@ async def _fetch_note(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
     }
     if len(lines) < len(blocks) or body.get("nextStart") is not None:
         out["next_cursor"] = str(shown)
+    return out
+
+
+async def _fetch_block(
+    c: Call, row: dict[str, Any], block_id: str, start: int
+) -> dict[str, Any]:
+    """One top-level block of a note as fetch shows it, its figure's or table
+    view's JSON whole, a page at a time: the cursor is where in its text the
+    page starts (Epo 2026-12-05)."""
+    rid = row["id"]
+    title, found, at = "", None, 0
+    while found is None and at is not None:
+        body = await _inspect(c, rid, start=int(at), count=INSPECT_PAGE, assets=True)
+        title = body.get("title") or title
+        blocks = body.get("blocks") or []
+        found = next((b for b in blocks if str(b.get("id")) == block_id), None)
+        at = body.get("nextStart")
+    if found is None:
+        raise Refused(
+            f"The note has no top-level block {block_id}; fetch it for its block ids."
+        )
+    text = _block(found, whole=True)
+    if start and start >= len(text):
+        raise Refused("The cursor is past the block's end.")
+    page = text[start:]
+    n = len(page)
+    while _cost(page[:n]) > TEXT_BUDGET:
+        n = n * TEXT_BUDGET // _cost(page[:n]) * 9 // 10
+    out: dict[str, Any] = {
+        "id": rid,
+        "title": title,
+        "url": c.url("material", rid),
+        "kind": row.get("materialKind") or "note",
+        "text": page[:n],
+        "metadata": {"format": "blocks", "block_id": block_id, **_place(row)},
+    }
+    if start + n < len(text):
+        out["next_cursor"] = str(start + n)
     return out
 
 

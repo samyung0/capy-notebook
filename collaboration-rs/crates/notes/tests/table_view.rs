@@ -485,3 +485,47 @@ fn two_writers_deleting_the_last_two_views_both_go_in() {
     assert_eq!(held[0]["block"]["views"], json!([]));
     material::assert_canonical(&held, "note").unwrap();
 }
+
+/// MCP's update_block (Epo 2026-12-05) changes a table view under its id,
+/// sending only what changes: the title, a cell of one row, a new row, and a
+/// removed column, which takes its cells and the sort naming it. Made on a
+/// copy of the room while a person edits another cell of the same row
+/// there, both land, and the store takes the result.
+#[test]
+fn update_block_changes_a_table_view_in_place_beside_a_peer_edit() {
+    let mut block = small();
+    block["views"][0]["sort"] = json!({ "columnId": "c_mark", "dir": "asc" });
+    let room = open(&[node("tv", block)]);
+    let agent = common::doc(&common::state(&room), 5);
+    let title = edit(&room, 3, |peer| {
+        let row = entry(peer, &list(peer, 0, "rows"), 0);
+        row.insert(&mut peer.transact_mut(), "c_title", "Krebs cycle");
+    });
+    assert_eq!(admit(&room, &title).unwrap(), Admission::Accepted);
+    let command = DocumentCommand::UpdateBlock {
+        block_id: "tv".into(),
+        block: json!({
+            "title": "Revision",
+            "rows": [{ "id": "r_1", "c_status": "o_1" }, { "id": "r_2", "c_title": "Glycolysis" }],
+        })
+        .as_object()
+        .cloned(),
+        remove: Some([("columns".to_owned(), vec!["c_mark".to_owned()])].into()),
+    };
+    let root = agent.get_or_insert_text(plate::CONTENT_ROOT);
+    notes::edit::apply_material_commands(&mut agent.transact_mut(), &root, &[command]).unwrap();
+    let update = agent
+        .transact()
+        .encode_state_as_update_v1(&room.transact().state_vector());
+    assert_eq!(admit(&room, &update).unwrap(), Admission::Accepted);
+    let mut expected = small();
+    expected["title"] = json!("Revision");
+    expected["columns"].as_array_mut().unwrap().pop();
+    expected["rows"] = json!([
+        { "id": "r_1", "c_title": "Krebs cycle", "c_status": "o_1" },
+        { "id": "r_2", "c_title": "Glycolysis" },
+    ]);
+    let held = plate::value(&room.transact()).unwrap();
+    assert_eq!(held, [node("tv", expected)]);
+    material::assert_canonical(&held, "note").unwrap();
+}

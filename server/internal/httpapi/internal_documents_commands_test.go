@@ -47,6 +47,27 @@ func TestReplaceBlockConvertsItsMarkdown(t *testing.T) {
 	}
 }
 
+// update_block (MCP, Epo 2026-12-05) reaches the collaboration server as
+// sent, its block and removals for it to merge; only a note takes it.
+func TestUpdateBlockPassesItsChangeThrough(t *testing.T) {
+	sent := `{"type":"update_block","block_id":"tv","block":{"rows":[{"id":"r1","c":null}]},"remove":{"views":["v2"]}}`
+	commands, err := normalizeMaterialCommands("note", []json.RawMessage{json.RawMessage(sent)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"block":{"rows":[{"c":null,"id":"r1"}]},"blockId":"tv","remove":{"views":["v2"]},"type":"update_block"}`
+	if string(commands[0]) != want {
+		t.Fatalf("normalized = %s", commands[0])
+	}
+	for _, kind := range []string{"quiz", "diagram"} {
+		_, err := normalizeMaterialCommands(kind, []json.RawMessage{json.RawMessage(sent)}, nil)
+		var refused *store.EditRefusal
+		if !errors.As(err, &refused) || refused.Code != agenttools.ErrUnsupportedOperation {
+			t.Fatalf("%s: %v", kind, err)
+		}
+	}
+}
+
 // A mindmap's or diagram's Mermaid block changes through replace_block, as a
 // note's does; set_mermaid is gone and nothing else edits them (Epo
 // 2026-10-21). The converted markdown must be that one mermaid block: a

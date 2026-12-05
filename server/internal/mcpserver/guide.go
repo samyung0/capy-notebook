@@ -42,6 +42,19 @@ var guides = func() map[string]string {
 		"TableID":       embeds.TableViewIDMax,
 		"TableName":     embeds.TableViewNameMax,
 		"TableCount":    embeds.TableViewMaxCount,
+		"GraphMinSide":  fieldlimits.QuestionGraphDimensionMin,
+		"GraphMaxSide":  fieldlimits.QuestionGraphDimensionMax,
+		"Description":   fieldlimits.QuestionDescription,
+		"GraphElements": fieldlimits.QuestionGraphElements,
+		"GraphID":       fieldlimits.QuestionID,
+		"GraphFormula":  fieldlimits.QuestionGraphExpression,
+		"GraphName":     fieldlimits.QuestionGraphName,
+		"GraphPolygon":  fieldlimits.QuestionGraphPolygon,
+		"GraphLabel":    fieldlimits.QuestionGraphLabel,
+		"GraphLatex":    fieldlimits.QuestionGraphLatex,
+		"GraphPath":     fieldlimits.QuestionGraphPath,
+		"TextMin":       fieldlimits.QuestionGraphTextSizeMin,
+		"TextMax":       fieldlimits.QuestionGraphTextSizeMax,
 	}
 	out := map[string]string{}
 	for _, topic := range agenttools.MCPGuideTopics {

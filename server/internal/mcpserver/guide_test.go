@@ -16,19 +16,21 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 	t.Cleanup(srv.Close)
 	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, map[string]any{"scope": "capy:read"}))
 
-	for topic, holds := range map[string]string{
-		"notes":      "at most 20 table views",
-		"quizzes":    "at most 150 parts in all",
-		"flashcards": "at most 200 characters, a back 1000",
-		"uploads":    "at most 5 million pixels",
+	for topic, holds := range map[string][]string{
+		"notes":      {"at most 20 table views", "whole pixels, 120 to 1200", "up to 100, each with an id"},
+		"quizzes":    {"at most 150 parts in all"},
+		"flashcards": {"at most 200 characters, a back 1000"},
+		"uploads":    {"at most 5 million pixels"},
 	} {
 		res := callTool(t, session, "get_guide", map[string]any{"topic": topic})
 		var out getGuideOut
 		if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil {
 			t.Fatalf("%s: %+v", topic, res.Content)
 		}
-		if out.Topic != topic || !strings.Contains(out.Guide, holds) || strings.Contains(out.Guide, "{{") {
-			t.Errorf("%s guide:\n%s", topic, out.Guide)
+		for _, text := range holds {
+			if out.Topic != topic || !strings.Contains(out.Guide, text) || strings.Contains(out.Guide, "{{") {
+				t.Errorf("%s guide lacks %q:\n%s", topic, text, out.Guide)
+			}
 		}
 	}
 }

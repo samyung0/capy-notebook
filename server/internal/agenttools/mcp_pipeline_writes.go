@@ -19,12 +19,13 @@ func pipelineWrite(title string, destructive bool) MCPTool {
 }
 
 // noteMarkdown is the markdown a note is written in on MCP: the editor's
-// import, with quiz fences in the stored question format, table views (their
-// JSON in get_guide's notes topic, Epo 2026-12-05), and the note's own
+// import, with quiz fences in the stored question format, graphs and table
+// views (their JSON in get_guide's notes topic, Epo 2026-12-05), and the note's own
 // uploaded images and audio by asset id, with no html-embed (Epo 2026-12-02).
 var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold " +
-	noteFigureFences + "```table-view fences (records shown as a table or kanban board; get_guide's notes " +
-	"topic gives their JSON), ```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
+	noteFigureFences + "```graph fences (a coordinate plane of formula rows, points and what is built on " +
+	"them; get_guide's notes topic gives their JSON), ```table-view fences (records shown as a table or " +
+	"kanban board; their JSON is in the same topic), ```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
 	"format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), " +
 	"each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to " +
 	"the note (create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), " +
@@ -67,8 +68,9 @@ func mcpCreateNote() *MCPTool {
 const MCPEditCommandsMax = 20
 
 // mcpEditCommands are edit_document's commands on MCP: a note's block edits
-// as the chat sends them, and removals of a question or a card, which expect
-// what fetch shows of them.
+// as the chat sends them, update_block (MCP only, Epo 2026-12-05: a figure or
+// table view changed in place by id), and removals of a question or a card,
+// which expect what fetch shows of them.
 func mcpEditCommands() map[string]any {
 	variant := func(name, desc string, props map[string]any, required ...string) map[string]any {
 		props["type"] = map[string]any{"const": name}
@@ -82,6 +84,13 @@ func mcpEditCommands() map[string]any {
 	}
 	markdown := map[string]any{"type": "string", "minLength": 1, "maxLength": 200_000,
 		"description": "Note markdown, as create_note takes it."}
+	remove := obj(map[string]any{
+		"elements": idList("A graph's element ids.", 1, 0),
+		"columns":  idList("A table view's column ids; each takes its cells and the sorts naming it.", 1, 0),
+		"rows":     idList("A table view's row ids.", 1, 0),
+		"views":    idList("A table view's view ids.", 1, 0),
+	})
+	remove["description"] = "Entries to take out of a graph or table view, by list and id, after block applies."
 	return map[string]any{"oneOf": []any{
 		variant("replace_text", "A note: replace text inside one block, keeping the block's formatting, "+
 			"links and math; prefer it to replace_block.", map[string]any{
@@ -89,10 +98,9 @@ func mcpEditCommands() map[string]any {
 			"expected_text": expected("The exact text to replace as fetch shows it in that block, without math; it must occur there once."),
 			"text":          expected("The plain replacement text; empty deletes the expected text."),
 		}, "target_id", "expected_text", "text"),
-		variant("replace_block", "A note: rewrite one block from markdown (formatting fetch does not show "+
-			"is lost); a table view, whose text is \"\", as one ```table-view fence of its whole block, the "+
-			"JSON fetch shows (format plate's where fetch sums a large one up). A mind map or diagram: its "+
-			"one block, as one ```mermaid fence.", map[string]any{
+		variant("replace_block", "A note: rewrite one block from markdown as a new block (formatting fetch "+
+			"does not show is lost); a chart, plot, graph or table view changes in place with update_block. "+
+			"A mind map or diagram: its one block, as one ```mermaid fence.", map[string]any{
 			"block_id":      block,
 			"expected_text": expected("The block's whole text as fetch shows it."),
 			"markdown":      markdown,
@@ -102,6 +110,18 @@ func mcpEditCommands() map[string]any {
 				"description": `Insert after this block; "end" appends after the last block, null inserts at the start.`},
 			"markdown": markdown,
 		}, "after_block_id", "markdown"),
+		variant("update_block", "A note: change a chart, plot, graph or table view in place, under its id, "+
+			"sending only what changes. It expects no text: what it does not send stays as people left "+
+			"it.", map[string]any{
+			"block_id": block,
+			"block": map[string]any{"type": "object", "additionalProperties": true,
+				"description": "What changes, in the JSON fetch shows under block:. A chart or plot: its " +
+					"whole block. A graph or table view: each key sent replaces its own (null removes it), " +
+					"except the lists keyed by id (a graph's elements; a table view's columns, rows and " +
+					"views), whose entries merge by id: a new id is added at the end, an existing one " +
+					"changes only the keys sent, null removing one (such as a row's cell)."},
+			"remove": remove,
+		}, "block_id"),
 		variant("remove_block", "A note: remove one block, media included.", map[string]any{
 			"block_id":      block,
 			"expected_text": expected("The block's whole text as fetch shows it."),
@@ -123,9 +143,9 @@ func mcpEditDocument() *MCPTool {
 	m.Description = "Change a note's content, or remove a quiz's questions or a set's cards; to add or " +
 		"replace questions and cards use save_questions and save_flashcards, and to rename, move or " +
 		"hide an item update_item. It edits the item as it is now. Each command names " +
-		"its target by the id fetch shows and the text it expects there, and one stale expectation " +
+		"its target by the id fetch shows and, but for update_block, the text it expects there; one stale expectation " +
 		"refuses the whole call, saying what the target holds now. A note takes replace_text, " +
-		"replace_block, insert_markdown and remove_block; a mind map or diagram replace_block on its " +
+		"replace_block, update_block, insert_markdown and remove_block; a mind map or diagram replace_block on its " +
 		"one block; a quiz remove_question; a flashcard set remove_card. Edits save at once and people editing " +
 		"see them land. There is no undo: reverse an edit with the opposite one. Returns the ids of " +
 		"the blocks the markdown became (block_ids_cut: true when they are too many for one result)."
@@ -190,7 +210,8 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", " +
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
 				"false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), " +
-				"description}; for a chart, plot or graph, fetch a quiz holding one. An answer is {type, …}: " +
+				"description}; a chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph " +
+				"fence holds (get_guide's notes topic). An answer is {type, …}: " +
 				"mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; " +
 				"boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or " +
 				"[one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering " +

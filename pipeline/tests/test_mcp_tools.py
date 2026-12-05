@@ -488,6 +488,58 @@ async def test_fetch_cuts_a_block_or_question_alone_over_a_page(monkeypatch):
     assert mcp._cost(out["text"]) <= 400
 
 
+async def test_fetch_reads_one_block_whole_by_block_id(monkeypatch):
+    # Epo 2026-12-05: a table view past FIGURE_JSON_CHARS is summed up in a
+    # note's read, pointing at block_id, which reads that block alone with its
+    # JSON whole, a page at a time.
+    rows = [{"id": f"r{i}", "name": f"Topic {i}"} for i in range(200)]
+    block = {
+        "title": "Reading",
+        "columns": [{"id": "name", "name": "Name", "kind": "title"}],
+        "rows": rows,
+        "views": [],
+    }
+    table = {
+        "id": "tv",
+        "type": "table_view",
+        "text": "",
+        "properties": {"block": json.dumps(block)},
+    }
+    paragraph = {"id": "p1", "type": "p", "text": "Intro"}
+    pages = [
+        {"title": "N", "blocks": [paragraph, paragraph], "total": 3, "nextStart": 2},
+        {"title": "N", "blocks": [table], "total": 3, "nextStart": None},
+    ]
+    _gateway(
+        monkeypatch,
+        Gateway(
+            [
+                _row("material", "m_1", materialKind="note"),
+                _row("material", "m_q", materialKind="quiz"),
+            ],
+            {"m_1": pages},
+        ),
+    )
+    out = await mcp._fetch({"id": "m_1", "cursor": "2"}, _mcp_call())
+    assert out["text"].endswith(
+        "characters of JSON); fetch with this block_id reads it whole"
+    )
+    monkeypatch.setattr(mcp, "TEXT_BUDGET", 3000)
+    text, cursor = "", None
+    while True:
+        args = {"id": "m_1", "block_id": "tv"} | ({"cursor": cursor} if cursor else {})
+        out = await mcp._fetch(args, _mcp_call())
+        assert mcp._cost(out["text"]) <= 3000
+        assert out["metadata"]["block_id"] == "tv"
+        text += out["text"]
+        cursor = out.get("next_cursor")
+        if not cursor:
+            break
+    assert text == f"[tv] (table_view) \n    block: {mcp._compact(block)}"
+    with pytest.raises(mcp.Refused, match="one block of a note"):
+        await mcp._fetch({"id": "m_q", "block_id": "q1"}, _mcp_call())
+
+
 def _passage_row(idx: int, text: str, page: int) -> dict[str, Any]:
     return {
         "chunk_idx": idx,

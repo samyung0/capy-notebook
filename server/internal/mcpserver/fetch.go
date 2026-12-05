@@ -44,6 +44,9 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 		if format == "plate" && part != "" && part != "content" {
 			return nil, refusal("format plate goes with part content only")
 		}
+		if block, _ := args["block_id"].(string); block != "" && (format == "plate" || part != "" && part != "content") {
+			return nil, refusal("block_id reads a note's content in blocks only")
+		}
 		if err := t.heldBack(ctx, c, id); err != nil {
 			return nil, err
 		}
