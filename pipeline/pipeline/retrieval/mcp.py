@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import itertools
 import json
 from collections.abc import Callable
@@ -387,16 +388,17 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     if args.get("format") == "plate" or args.get("part") not in (None, "content"):
         raise Refused("The gateway reads format plate, comments and annotations.")
     rid = str(args["id"])
-    start = _cursor(args.get("cursor"))
-    row = await _item(c, rid)
     block_id = args.get("block_id")
+    # A block read's cursor carries its text's mark (_fetch_block).
+    start = 0 if block_id else _cursor(args.get("cursor"))
+    row = await _item(c, rid)
     if block_id and (
         row["kind"] == "source_file"
         or row.get("materialKind") in ("quiz", "flashcards", "canvas")
     ):
         raise Refused("block_id reads one block of a note.")
     if block_id:
-        out = await _fetch_block(c, row, str(block_id), start)
+        out = await _fetch_block(c, row, str(block_id), args.get("cursor"))
     elif row["kind"] == "source_file":
         out = await _fetch_file(c, row, start)
     elif row.get("materialKind") == "canvas":
@@ -559,12 +561,19 @@ async def _fetch_note(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
     return out
 
 
+def _mark(text: str) -> str:
+    """A short hash of a block's text, so a later page knows it is the same."""
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
 async def _fetch_block(
-    c: Call, row: dict[str, Any], block_id: str, start: int
+    c: Call, row: dict[str, Any], block_id: str, cursor: Any
 ) -> dict[str, Any]:
     """One top-level block of a note as fetch shows it, its figure's or table
-    view's JSON whole, a page at a time: the cursor is where in its text the
-    page starts (Epo 2026-12-05)."""
+    view's JSON whole, a page at a time (Epo 2026-12-05). The cursor is
+    ``<offset>.<mark>``: where in the block's text the page starts, and that
+    text's mark, so a block someone changed between pages is refused rather
+    than joined from two versions."""
     rid = row["id"]
     title, found, at = "", None, 0
     while found is None and at is not None:
@@ -578,8 +587,18 @@ async def _fetch_block(
             f"The note has no top-level block {block_id}; fetch it for its block ids."
         )
     text = _block(found, whole=True)
-    if start and start >= len(text):
-        raise Refused("The cursor is past the block's end.")
+    start = 0
+    if cursor is not None:
+        at, _, mark = str(cursor).partition(".")
+        if not at.isdigit() or not mark:
+            raise Refused("The cursor is not one this read gave.")
+        if mark != _mark(text):
+            raise Refused(
+                "The block changed since the last page: read it again without a cursor."
+            )
+        start = int(at)
+        if start >= len(text):
+            raise Refused("The cursor is past the block's end.")
     page = text[start:]
     n = len(page)
     while _cost(page[:n]) > TEXT_BUDGET:
@@ -593,7 +612,7 @@ async def _fetch_block(
         "metadata": {"format": "blocks", "block_id": block_id, **_place(row)},
     }
     if start + n < len(text):
-        out["next_cursor"] = str(start + n)
+        out["next_cursor"] = f"{start + n}.{_mark(text)}"
     return out
 
 

@@ -1065,8 +1065,9 @@ fn update_block_changes_a_figure_in_place_beside_a_peer_edit() {
 }
 
 /// update_block refuses a change the block's rules refuse (a segment to a
-/// point it removed), an id that is gone, remove on a chart, and a block it
-/// does not change, saying which it changes; the room keeps its block.
+/// point it removed), an id that is gone or named twice, remove on a chart,
+/// and a block it does not change, saying which it changes; the room keeps
+/// its block.
 #[test]
 fn update_block_refuses_what_a_writer_may_not_store() {
     let room = room(&[figure(graph()), figure(chart()), paragraph("intro")]);
@@ -1088,6 +1089,15 @@ fn update_block_refuses_what_a_writer_may_not_store() {
             json!({ "elements": ["p9"] })
         )),
         "the graph's elements hold no p9"
+    );
+    assert_eq!(
+        message(update_block(
+            &room,
+            "f_graph",
+            json!({}),
+            json!({ "elements": ["s1", "s1"] })
+        )),
+        "remove names s1 twice in elements"
     );
     assert_eq!(
         message(update_block(

@@ -491,7 +491,8 @@ async def test_fetch_cuts_a_block_or_question_alone_over_a_page(monkeypatch):
 async def test_fetch_reads_one_block_whole_by_block_id(monkeypatch):
     # Epo 2026-12-05: a table view past FIGURE_JSON_CHARS is summed up in a
     # note's read, pointing at block_id, which reads that block alone with its
-    # JSON whole, a page at a time.
+    # JSON whole, a page at a time; a block gone or changed between pages is
+    # refused.
     rows = [{"id": f"r{i}", "name": f"Topic {i}"} for i in range(200)]
     block = {
         "title": "Reading",
@@ -538,6 +539,17 @@ async def test_fetch_reads_one_block_whole_by_block_id(monkeypatch):
     assert text == f"[tv] (table_view) \n    block: {mcp._compact(block)}"
     with pytest.raises(mcp.Refused, match="one block of a note"):
         await mcp._fetch({"id": "m_q", "block_id": "q1"}, _mcp_call())
+    with pytest.raises(mcp.Refused, match="no top-level block b9"):
+        await mcp._fetch({"id": "m_1", "block_id": "b9"}, _mcp_call())
+    # A page after someone changed the block is refused, not joined.
+    first = await mcp._fetch({"id": "m_1", "block_id": "tv"}, _mcp_call())
+    rows[3]["name"] = "Topic three, renamed"
+    table["properties"]["block"] = json.dumps(block)
+    with pytest.raises(mcp.Refused, match="changed since the last page"):
+        await mcp._fetch(
+            {"id": "m_1", "block_id": "tv", "cursor": first["next_cursor"]},
+            _mcp_call(),
+        )
 
 
 def _passage_row(idx: int, text: str, page: int) -> dict[str, Any]:

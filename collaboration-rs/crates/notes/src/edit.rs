@@ -631,7 +631,10 @@ fn updated_block(
                 format!("remove names a {kind}'s {}", lists.join(", ")),
             );
         }
-        for id in ids {
+        for (i, id) in ids.iter().enumerate() {
+            if ids[..i].contains(id) {
+                return edit(InvalidInput, format!("remove names {id} twice in {key}"));
+            }
             let list = next.get_mut(key).and_then(Value::as_array_mut);
             let Some((list, at)) = list.and_then(|list| {
                 let at = list

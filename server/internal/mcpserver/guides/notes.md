@@ -41,7 +41,7 @@ A mind map or diagram is one Mermaid block: change it with replace_block and one
 - A chart or plot: block is its whole block, as fetch shows it.
 - A graph or table view: each key of block replaces its own, null removing it, except the lists keyed by id (a graph's `elements`; a table view's `columns`, `rows` and `views`). Their entries merge by id: an entry with a new id goes at the end, one with an existing id changes only the keys sent, null removing a key (such as a row's cell).
 - remove takes entries out of those lists by id, after block applies. A removed column takes its cells and the sorts naming it. An id already gone refuses the call.
-- The result must still be a block you could write. People editing other entries meanwhile keep their edits; two edits to the same key keep the later one.
+- The result must still be a block you could write. Only what changes is written, so a person editing another graph element, another row, column or view, or another cell of the same row meanwhile keeps that edit. A graph element, a select column's options and a view's sort are written whole: two edits to one of them at once keep one.
 
 ## Table views
 
@@ -82,7 +82,7 @@ A graph is a coordinate plane Capy draws: formula rows, points and what is built
 - width and height: whole pixels, {{.GraphMinSide}} to {{.GraphMaxSide}}. description: optional, up to {{.Description}} characters, saying what the graph shows.
 - board: bbox is the window shown, `[left, top, right, bottom]` (left below right, top above bottom); axis and grid true or false; `"polar": true` draws rings and spokes in place of the square grid.
 - elements: up to {{.GraphElements}}, each with an id unique in the graph (up to {{.GraphID}} characters). `"hidden": true` keeps one undrawn. No other keys than these:
-  - expression: latex, a formula row as typed in Capy, up to {{.GraphFormula}} characters: `y=` a function of x (`y=0.5x^{2}-3`) or an equation in x and y (`x^{2}+y^{2}=4`), a restriction inside it (`y=x^{2}\left\lbrace 0\le x\le 2\right\rbrace` in JSON). Capy does not check it: a row it cannot read draws nothing.
+  - expression: latex, a formula row as typed in Capy, up to {{.GraphFormula}} characters: `y=` a function of x (`y=0.5x^{2}-3`) or an equation in x and y (`x^{2}+y^{2}=4`), a restriction inside it (`"latex": "y=x^{2}\\left\\lbrace 0\\le x\\le 2\\right\\rbrace"`, each backslash doubled in JSON). Capy does not check it: a row it cannot read draws nothing.
   - point: coords `[x, y]`; name optional, up to {{.GraphName}} characters, its label.
   - line (through two points) and segment (between them): points, two point ids; a segment's ticks (1 to 3 marks segments of equal length) and arrow (an arrowhead at its second point) are optional.
   - polygon: points, 3 to {{.GraphPolygon}} point ids; shade fills it.
