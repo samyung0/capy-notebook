@@ -938,13 +938,16 @@ function namesIn(row: GraphRow) {
   return row.parsed?.kind === 'command' ? row.parsed.points : [];
 }
 
-/** The rows following a figure's elements (Epo 2026-11-16, live figures): a
- * row whose element is unchanged stays as typed while its point names are the
- * ones the figure's own rows give (a co-editor's new point or rename can take
- * a name), and a row holding what the figure does not have yet (`typing`)
- * stays as it is, where the elements put it or, lacking one, where it was;
- * the rest come from the elements, and a row whose element went goes. `built`
- * is the rows' own elements by id. The same rows when nothing changed. */
+/** The rows following a figure's elements (Epo 2026-11-16, live figures).
+ * Names come from the figure as this editor will write it: a row holding what
+ * the figure does not have yet (`typing`: typed, restyled or dragged here and
+ * not written) gives its own element, where the figure has it or, new, where
+ * the row was. A row keeps its text while its element is unchanged (or its
+ * own) and its point names are the ones those rows give, as a co-editor's new
+ * point or rename can take a name (Epo 2026-12-05); otherwise it is retyped
+ * on them, still standing on the points it was built on. A typing row that
+ * builds nothing stays as it is; a row whose element went goes. `built` is
+ * the rows' own elements by id. The same rows when nothing changed. */
 export function reconcileRows(
   rows: GraphRow[],
   elements: GraphElement[],
@@ -952,18 +955,24 @@ export function reconcileRows(
   typing: (key: string) => boolean
 ): GraphRow[] {
   const held = new Map(rows.map((row) => [row.key, row]));
-  const ids = new Set(elements.map((element) => element.id));
-  const next = rowsFromElements(elements).map((row, i) => {
+  const stored = new Set(elements.map((element) => element.id));
+  const view = elements.map(
+    (element) => (typing(element.id) && built.get(element.id)) || element
+  );
+  rows.forEach((row, at) => {
+    const element = built.get(row.key);
+    if (element && !stored.has(row.key) && typing(row.key))
+      view.splice(Math.min(at, view.length), 0, element);
+  });
+  const next = rowsFromElements(view).map((row, i) => {
     const local = held.get(row.key);
-    return local &&
-      (typing(row.key) ||
-        (sameJson(built.get(row.key), elements[i]) &&
-          sameJson(namesIn(local), namesIn(row))))
-      ? local
-      : row;
+    if (!local) return row;
+    if (typing(row.key) && !built.has(row.key)) return local;
+    const kept = typing(row.key) || sameJson(built.get(row.key), view[i]);
+    return kept && sameJson(namesIn(local), namesIn(row)) ? local : row;
   });
   rows.forEach((row, at) => {
-    if (!ids.has(row.key) && typing(row.key))
+    if (!(stored.has(row.key) || built.has(row.key)) && typing(row.key))
       next.splice(Math.min(at, next.length), 0, row);
   });
   return next.length === rows.length && next.every((row, i) => row === rows[i])

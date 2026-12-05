@@ -341,6 +341,34 @@ describe('reconcileRows', () => {
     });
   });
 
+  it('keeps a restyle waiting for its frame on its own point when a co-editor’s point takes the name', () => {
+    const a: GraphElement = {
+      coords: [1, 1],
+      id: 'a',
+      name: 'A',
+      type: 'point',
+    };
+    const circle: GraphElement = {
+      center: 'a',
+      id: 'c',
+      radius: 2,
+      type: 'circle',
+    };
+    // Dashed here, not written yet; the co-editor's A sorts first.
+    const rows = rowsFromElements([a, { ...circle, dash: true }]);
+    const peer: GraphElement = {
+      coords: [5, 5],
+      id: 'p',
+      name: 'A',
+      type: 'point',
+    };
+    const next = reconcile(rows, [peer, a, circle], ['c']);
+    expect(buildElements(next)).toEqual({
+      elements: [peer, a, { ...circle, dash: true }],
+      errors: new Map(),
+    });
+  });
+
   it('follows a co-editor’s rename in the rows that use the point', () => {
     const elements: GraphElement[] = [
       point('a', 0),

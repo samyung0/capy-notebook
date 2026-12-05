@@ -5060,12 +5060,17 @@ and issue while the dialog is open, and when the dialog closes the room keeps
 the element's last drawable form (none for a row never drawable). A co-editor's
 change reaches every row (`reconcileRows` in `graphSyntax.ts`: changed,
 added, removed and reordered elements) except one holding what the figure
-does not have yet, which keeps its text until it is written. An unchanged
-row keeps its text only while its point names are the ones the figure's own
-rows give (`rowsFromElements`): a co-editor's new point or rename can take a
-name (two people's Segment tools each naming new points A and B), and then
-every point and construction row is retyped on the figure's names, so no
-row reads a name as another point (Epo 2026-12-05). A row standing on a
+does not have yet, which keeps its text until it is written. Names come
+from the figure as the editor will write it (`rowsFromElements` over the
+figure's elements, with each row not yet written giving its own: a restyle,
+drag or tool step waiting for its frame, or a new row where it was). A row
+keeps its text only while its point names are the ones those rows give: a
+co-editor's new point or rename can take a name (two people's Segment tools
+each naming new points A and B, a rename landing in the frame before a
+restyle is written), and then the row is retyped on those names, still on
+the points it was built on, so no row reads a name as another point and no
+write moves a construction onto a peer's point (Epo 2026-12-05). A row being
+typed that builds nothing keeps its text. A row standing on a
 point a co-editor deleted reads "A point this uses was deleted"
 (`question_ui_graph_row_point_deleted`); it stays, as deleting it would
 remove a peer's work. Element ids are

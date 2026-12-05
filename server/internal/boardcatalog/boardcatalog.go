@@ -116,7 +116,8 @@ func Get() Catalog {
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,
 			"TEXT_SIZE_MAX": fieldlimits.QuestionGraphTextSizeMax,
 			// A solid card's sizes (its editor steps them by 0.5), its added names,
-			// segments, angles and lengths, and their text: about 1 KB a solid.
+			// segments, angles and lengths, capped on each kind they were made on,
+			// and their text: about 4 KB a kind.
 			"SOLID_SIZE_MIN":  1,
 			"SOLID_SIZE_MAX":  20,
 			"SOLID_MARKS_MAX": 32,

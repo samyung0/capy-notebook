@@ -134,8 +134,7 @@ const samePoint = (a: PointRef, b: PointRef) =>
     ? a === b
     : (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
 /** `list` with `mark` in place of the one with its id, or added at the end;
- * null when that passes the cap, which is said as a full plane says it. */
-/** The marks with `mark` in place or added, or null past its kind's cap. */
+ * null past its kind's cap, which is said as a full plane says it. */
 const withMark = (list: SolidMark[], mark: SolidMark) => {
   if (list.some(({ id }) => id === mark.id))
     return list.map((one) => (one.id === mark.id ? mark : one));
