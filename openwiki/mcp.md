@@ -803,7 +803,15 @@ Undo (D14): an undo payload a receipt carries is dropped.
   placeable, as the save that uses it again would restore it, until the
   purge a day later. The read and the restore hold the rows' locks in one
   transaction, so a purge that deleted one first leaves it refused (and
-  nothing restored), and one restored first is kept. `create_note` refuses one: a new note has no images, so its
+  nothing restored), and one restored first is kept. An audio clip uploaded
+  to the note is placed the same way and becomes an audio block as the
+  editor makes one, without a width (`store.PlaceMaterialMediaAssets`,
+  `materialdoc.ResolveAssetRefs`; Epo 2026-12-05, "Place it in notes");
+  `fetch` shows it as `![caption](asset:<id>)` too (`noteImageProperties`
+  reads audio blocks, and each nested one names its `type`), and
+  `download_file`'s `asset_id` reads its bytes. `create_upload_link` refuses
+  an audio clip for anything but a note (`MCPItemPlace`'s `Kind`): a quiz's
+  questions and a set's cards hold none. `create_note` refuses one: a new note has no images, so its
   description says to create it, upload, then insert. An MCP write refuses
   an html-embed fence; the MCP note format offers none. A chat write's
   `asset:` image keeps what the converter made of it before: a paragraph

@@ -14,7 +14,7 @@ import (
 // plan). The app's browser shrinks and re-encodes an image to fit
 // (src/lib/fitImage.ts); an MCP upload is not, so the agent does it (Epo
 // 2026-12-05, "yes add").
-var uploadImageRules = fmt.Sprintf("A note's or quiz's image is PNG, JPEG, GIF or WebP (SVG, AVIF, "+
+var uploadImageRules = fmt.Sprintf("An image of a note, quiz or flashcard set is PNG, JPEG, GIF or WebP (SVG, AVIF, "+
 	"HEIC, BMP and TIFF are refused), at most 2 MiB and %d px on each side. Capy does not shrink or "+
 	"convert it as the app does in the browser: resize or re-encode a larger or other image first, "+
 	"for example with sips or ImageMagick. ", imagecheck.MaxSide)
@@ -164,10 +164,11 @@ func mcpWriteDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "create_upload_link",
-			Description: "The only way to put a new file into Capy, or an image or audio clip into a note or quiz. " +
+			Description: "The only way to put a new file into Capy, an image into a note, quiz or flashcard set, or " +
+				"an audio clip into a note. " +
 				"Give workspace_id (a workspace the user edits, with topic_id to file it in a topic, or " +
 				"\"none\" for the user's files outside workspaces) for a file Capy then processes for search, " +
-				"or material_id for an image or audio clip of a note or quiz. An audio file uploaded as a " +
+				"or material_id for an image or audio clip of one (a quiz or set holds no audio). An audio file uploaded as a " +
 				"file needs duration_seconds, measured from the local file, for example with ffprobe -v error " +
 				"-show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at most two " +
 				"hours); a note's or quiz's audio clip needs none. " + uploadImageRules + "The app's checks run first: where it goes, " +
@@ -191,7 +192,7 @@ func mcpWriteDefinitions() []Definition {
 			InputSchema: obj(map[string]any{
 				"workspace_id": str(`A workspace id from list_workspaces, or "none": upload a file there.`),
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),
-				"material_id":  str("A note or quiz the user edits: upload an image or audio clip of it."),
+				"material_id":  str("A note, quiz or flashcard set the user edits: upload an image of it, or an audio clip of a note."),
 				"name":         text("The file's name with its extension.", fieldlimits.FileName),
 				"size_bytes":   map[string]any{"type": "integer", "minimum": 1, "description": "The exact size of the bytes the PUT sends; omitted with file."},
 				"content_type": text("The bytes' media type, such as application/pdf; omitted with file.", 255),

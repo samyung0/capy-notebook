@@ -382,6 +382,8 @@ func (s *Store) PruneMCPActivity(ctx context.Context) error {
 type MCPPlace struct {
 	WorkspaceID string
 	TopicID     string
+	// Kind is a material's kind (note, quiz, …); "" for a file or assignment.
+	Kind string
 }
 
 // MCPItemPlace reads where a file, material or assignment is now, trashed or
@@ -390,15 +392,15 @@ type MCPPlace struct {
 // is ErrNotFound.
 func (s *Store) MCPItemPlace(ctx context.Context, item MCPItem) (MCPPlace, error) {
 	query := map[string]string{
-		MCPItemFile:       `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, '') FROM files WHERE id=$1`,
-		MCPItemMaterial:   `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, '') FROM materials WHERE id=$1`,
-		MCPItemAssignment: `SELECT workspace_id, '' FROM assignments WHERE id=$1`,
+		MCPItemFile:       `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, ''), '' FROM files WHERE id=$1`,
+		MCPItemMaterial:   `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, ''), kind FROM materials WHERE id=$1`,
+		MCPItemAssignment: `SELECT workspace_id, '', '' FROM assignments WHERE id=$1`,
 	}[item.Kind]
 	if query == "" {
 		return MCPPlace{}, ErrNotFound
 	}
 	var place MCPPlace
-	err := s.pool.QueryRow(ctx, query, item.ID).Scan(&place.WorkspaceID, &place.TopicID)
+	err := s.pool.QueryRow(ctx, query, item.ID).Scan(&place.WorkspaceID, &place.TopicID, &place.Kind)
 	if isNoRows(err) {
 		return MCPPlace{}, ErrNotFound
 	}

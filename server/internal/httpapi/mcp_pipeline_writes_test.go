@@ -380,6 +380,14 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// An audio clip of the note, placed as an audio block (Epo 2026-12-05).
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO editor_assets
+		(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status,
+		 completed_at)
+		VALUES ('ea_mcp_clip', $1, $2, $3, $3, 'heart.mp3', 'audio', 'editor-assets/ea_mcp_clip', 'audio/mpeg', 20,
+		 'ready', now())`, f.ws.ID, f.note.ID, f.user); err != nil {
+		t.Fatal(err)
+	}
 	// A save of the note that does not use it trashes it, as any save past
 	// its first 60 s does (pruneMaterialAssetsTx).
 	if _, err := f.st.Pool().Exec(ctx, `UPDATE editor_assets SET trashed_at=now()
@@ -432,7 +440,7 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	// Refused with another image that is no image of the note, the trashed
 	// one stays trashed.
 	if status, out := edit("![x](asset:ea_mcp_waited)\n\n![y](asset:ea_none)"); status != http.StatusConflict ||
-		!strings.Contains(fmt.Sprint(out["message"]), "ea_none: not an image uploaded to this note") || !trashed("ea_mcp_waited") {
+		!strings.Contains(fmt.Sprint(out["message"]), "ea_none: not an image or audio clip uploaded to this note") || !trashed("ea_mcp_waited") {
 		t.Fatalf("placed beside a made-up id = %d %v", status, out)
 	}
 	// Placed, the waiting image is restored.
@@ -443,14 +451,23 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	if image, _ := blocks[0].(map[string]any); image["assetId"] != "ea_mcp_waited" {
 		t.Fatalf("the authority got %+v", blocks)
 	}
+	// An audio clip is placed as the editor places one: an audio block.
+	if status, out := edit("![Heartbeat](asset:ea_mcp_clip)"); status != http.StatusOK {
+		t.Fatalf("the clip = %d %v", status, out)
+	}
+	blocks, _ = authority.edits[2].Commands[0]["blocks"].([]any)
+	if clip, _ := blocks[0].(map[string]any); clip["type"] != "audio" || clip["assetId"] != "ea_mcp_clip" ||
+		clip["contentType"] != "audio/mpeg" || clip["width"] != nil {
+		t.Fatalf("the authority got %+v", blocks)
+	}
 	// Purged, it is gone.
 	if _, err := f.st.Pool().Exec(ctx, `DELETE FROM editor_assets WHERE id='ea_mcp_waited'`); err != nil {
 		t.Fatal(err)
 	}
 	for markdown, want := range map[string]string{
-		"![x](asset:ea_mcp_other)":      "ea_mcp_other: not an image uploaded to this note",
-		"![x](asset:ea_mcp_waited)":     "ea_mcp_waited: not an image uploaded to this note",
-		"![x](asset:ea_none)":           "ea_none: not an image uploaded to this note",
+		"![x](asset:ea_mcp_other)":      "ea_mcp_other: not an image or audio clip uploaded to this note",
+		"![x](asset:ea_mcp_waited)":     "ea_mcp_waited: not an image or audio clip uploaded to this note",
+		"![x](asset:ea_none)":           "ea_none: not an image or audio clip uploaded to this note",
 		"```html-embed\n<b>hi</b>\n```": "html-embed fences are not offered over MCP",
 	} {
 		// The edit route answers an edit's refusal 409 with its code.
@@ -464,7 +481,7 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 		!strings.Contains(fmt.Sprint(out["message"]), "a new note has no images yet") {
 		t.Fatalf("a new note's image = %d %v", status, out)
 	}
-	if len(authority.edits) != 2 {
+	if len(authority.edits) != 3 {
 		t.Fatalf("refused edits reached the authority: %d", len(authority.edits))
 	}
 }

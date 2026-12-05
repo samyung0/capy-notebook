@@ -100,6 +100,8 @@ func (k *testKeys) mcpToken(t *testing.T, edit map[string]any) string {
 // MCPConnectionUser's answer; reads collects the read log; sessionErr is
 // BeginMCPSession's answer, and sessions the sessions begun and settled.
 type fakeStore struct {
+	// placeKind is the kind MCPItemPlace gives a material.
+	placeKind  string
 	accounts   map[string]string
 	connErr    error
 	reads      []loggedRead
@@ -256,7 +258,7 @@ func (f *fakeStore) RecordMCPWrite(_ context.Context, call store.MCPCallRef, w s
 }
 
 func (f *fakeStore) MCPItemPlace(context.Context, store.MCPItem) (store.MCPPlace, error) {
-	return store.MCPPlace{WorkspaceID: "ws_1"}, nil
+	return store.MCPPlace{WorkspaceID: "ws_1", Kind: f.placeKind}, nil
 }
 
 func (f *fakeStore) MCPAssignmentsHolding(context.Context, store.MCPItem) ([]store.MCPAssignmentRef, error) {

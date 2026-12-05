@@ -887,14 +887,15 @@ func (a *api) checkFooterLicence(ctx context.Context, mt store.Material, merged,
 // nestingBlocks are the note blocks that hold blocks, an image among them.
 var nestingBlocks = []string{"column_group", "callout", "table"}
 
-// noteImageProperties adds to the image blocks of a note's inspected page the
-// asset each shows (assetId, name) and its caption, which the inspection
-// leaves out, and to a block holding blocks (columns, a callout, a table) the
-// images inside it: read from the note as its live room projects it, so a
-// block the projection does not hold yet keeps none.
+// noteImageProperties adds to the image and audio blocks of a note's
+// inspected page the asset each shows (assetId, name) and its caption, which
+// the inspection leaves out, and to a block holding blocks (columns, a
+// callout, a table) the images and audio inside it: read from the note as its
+// live room projects it, so a block the projection does not hold yet keeps
+// none.
 func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store.InspectedBlock) error {
 	if !slices.ContainsFunc(blocks, func(b store.InspectedBlock) bool {
-		return b.Type == "img" || slices.Contains(nestingBlocks, b.Type)
+		return isMediaBlock(b.Type) || slices.Contains(nestingBlocks, b.Type)
 	}) {
 		return nil
 	}
@@ -920,7 +921,7 @@ func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store
 			continue
 		}
 		image, ok := imageOf(node)
-		if blocks[i].Type != "img" || !ok {
+		if !isMediaBlock(blocks[i].Type) || !ok {
 			continue
 		}
 		if blocks[i].Properties == nil {
@@ -934,12 +935,17 @@ func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store
 	return nil
 }
 
-// imageOf reads an image node with an asset: its id, asset, file name and
-// caption text.
+// isMediaBlock says whether a block type shows an editor asset by id over
+// MCP: an image, or an audio clip (Epo 2026-12-05, "Place it in notes").
+func isMediaBlock(typ string) bool { return typ == "img" || typ == "audio" }
+
+// imageOf reads an image or audio node with an asset: its id, type, asset,
+// file name and caption text.
 func imageOf(node map[string]any) (store.InspectedImage, bool) {
 	var image store.InspectedImage
 	image.AssetID, _ = node["assetId"].(string)
-	if node["type"] != "img" || image.AssetID == "" {
+	image.Type, _ = node["type"].(string)
+	if !isMediaBlock(image.Type) || image.AssetID == "" {
 		return image, false
 	}
 	image.ID, _ = node["id"].(string)

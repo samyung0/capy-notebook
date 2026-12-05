@@ -24,9 +24,10 @@ func pipelineWrite(title string, destructive bool) MCPTool {
 var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold " +
 	noteFigureFences + "```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
 	"format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), " +
-	"each becoming a quiz or flashcard set embedded in the note. An image uploaded to the note " +
-	"(create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), the id " +
-	`its PUT answered (title "small" for half width); any other image becomes a link. No html-embed ` +
+	"each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to " +
+	"the note (create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), " +
+	`the id its PUT answered (title "small" for an image at half width); any other image becomes a ` +
+	`link. No html-embed ` +
 	"fences."
 
 // creating is the create arguments of save_questions and save_flashcards: the

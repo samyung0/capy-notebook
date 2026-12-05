@@ -470,14 +470,15 @@ async def _fetch_file(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
 def _block(block: dict[str, Any]) -> str:
     """A note block as fetch shows it: ``[id] (type) text``, its children
     indented, a figure's JSON (summed up past 5,000 characters, as the chat's
-    inspect does), its caption, an embedded quiz's or set's id. An image shows
-    as the markdown that places it, ``![caption](asset:<id>)`` (Epo
-    2026-12-02), its caption as the alt text the converter reads back, and so
-    does each image inside columns, a callout or a table, under its block."""
+    inspect does), its caption, an embedded quiz's or set's id. An image or
+    audio clip shows as the markdown that places it,
+    ``![caption](asset:<id>)`` (Epo 2026-12-02; audio 2026-12-05), its caption
+    as the alt text the converter reads back, and so does each one inside
+    columns, a callout or a table, under its block."""
     props = block.get("properties") or {}
     flags = " [media]" if props.get("media") else ""
     text = block.get("text") or ""
-    image = block.get("type") == "img" and props.get("assetId")
+    image = block.get("type") in ("img", "audio") and props.get("assetId")
     if image:
         flags, text = "", f"![{props.get('caption') or ''}](asset:{props['assetId']})"
     lines = [f"[{block.get('id')}] ({block.get('type')}){flags} {text}"]
@@ -491,7 +492,7 @@ def _block(block: dict[str, Any]) -> str:
         lines.append(f"    caption: {props['caption']}")
     for nested in block.get("images") or []:
         lines.append(
-            f"    [{nested.get('id')}] (img) "
+            f"    [{nested.get('id')}] ({nested.get('type') or 'img'}) "
             f"![{nested.get('caption') or ''}](asset:{nested.get('assetId')})"
         )
     if props.get("refKind"):

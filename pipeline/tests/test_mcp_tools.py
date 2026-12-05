@@ -218,11 +218,12 @@ NOTE = {
             "type": "column_group",
             "text": "Left Right",
             "images": [
-                {"id": "b5_i1", "assetId": "ea_2", "name": "left.png"},
+                {"id": "b5_i1", "type": "img", "assetId": "ea_2", "name": "left.png"},
                 {
                     "id": "b5_i2",
+                    "type": "audio",
                     "assetId": "ea_3",
-                    "name": "right.png",
+                    "name": "right.mp3",
                     "caption": "Right",
                 },
             ],
@@ -257,7 +258,7 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
             "[b4] (img) ![A cell](asset:ea_1)\n"
             "[b5] (column_group) Left Right\n"
             "    [b5_i1] (img) ![](asset:ea_2)\n"
-            "    [b5_i2] (img) ![Right](asset:ea_3)",
+            "    [b5_i2] (audio) ![Right](asset:ea_3)",
             "metadata": {
                 "format": "blocks",
                 "blocks": 5,
