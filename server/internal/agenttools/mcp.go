@@ -229,7 +229,8 @@ func mcpFetch() *MCPTool {
 		"that cannot download, such as a chat app. A note, as it is now: its blocks as [id] (type) text, the ids an edit " +
 		"names, showing plain text, math as $tex$, diagrams as Mermaid source and an image as " +
 		"![caption](asset:<id>), its caption as the alt text, an image inside columns, a callout " +
-		"or a table listed under its block the same way; format plate returns its " +
+		"or a table listed under its block the same way (download_file or view_pages shows an image " +
+		"by that asset id, as a quiz's image block's assetId); format plate returns its " +
 		"Plate JSON nodes instead. A quiz or flashcard set, as it is now: its questions or cards as " +
 		"JSON in the stored format, with answers, solutions and mark schemes only when the user may " +
 		"edit it. part comments: a note's comment threads, each with the block it is anchored to, " +
@@ -253,12 +254,15 @@ func mcpViewPages() *MCPTool {
 	m := readOnly("View pages")
 	m.Name, m.Pipeline, m.Heavy = "view_pages", true, true
 	m.Description = "Only for a client that cannot download, such as a chat app: up to 4 pages of a " +
-		"PDF, or an uploaded image as page 1, as images. Wherever a URL can be fetched, download_file " +
-		"and reading the file yourself comes first; for a file's text, fetch. Heavy: 60 heavy calls an " +
-		"hour, uploads included. Any page of a file the user can " +
+		"PDF, or an uploaded image as page 1, as images; or with asset_ids alone, up to 4 images of " +
+		"notes, quizzes and flashcard sets by the asset ids fetch shows. Wherever a URL can be " +
+		"fetched, download_file and reading the file yourself comes first; for a file's text, fetch. " +
+		"Heavy: 60 heavy calls an hour, uploads included. Any page of a file the user can " +
 		"open; with attempt_id or assignment_id, a file handed in for an assignment, as download_file " +
 		"takes them. Word, Excel and PowerPoint files have no pages here: download them, or read " +
 		"their text with fetch."
+	// Either file_id with pages or asset_ids, which Go checks (a top-level
+	// oneOf is refused by some clients).
 	m.InputSchema = obj(map[string]any{
 		"file_id": str("A PDF or image file id, from list_files or search, or a handed-in file's id " +
 			"from get_assignment."),
@@ -270,7 +274,12 @@ func mcpViewPages() *MCPTool {
 		"attempt_id": str("For a file of a paper answered by upload: its attempt's id, from " +
 			"get_assignment (the member's paperFiles, or the report)."),
 		"assignment_id": str("For a file handed in for an assignment (handIn): the assignment's id."),
-	}, "file_id", "pages")
+		"asset_ids": map[string]any{
+			"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
+			"items":       map[string]any{"type": "string", "minLength": 1},
+			"description": "Instead of file_id and pages: images of notes, quizzes and flashcard sets by asset id, from fetch.",
+		},
+	})
 	return &m
 }
 
@@ -301,13 +310,17 @@ func mcpOnlyDefinitions() []Definition {
 				"own once the assignment has closed with grades shown and, for a graded quiz, answers shown; " +
 				"before that the call is refused with \"The user's own submitted work: …\": tell the user they " +
 				"can open it in Capy themselves, and you can read it once the assignment has closed and shows " +
-				"grades. Only uploaded files have bytes: read notes, quizzes and flashcard sets with fetch.",
+				"grades. Only uploaded files have bytes: read notes, quizzes and flashcard sets with fetch. " +
+				"With asset_id instead of file_id, the original of an image or audio clip of a note, quiz " +
+				"or flashcard set, by the asset id fetch shows.",
 			InputSchema: obj(map[string]any{
 				"file_id": str("A file id from list_files, or a handed-in file's id from get_assignment."),
+				"asset_id": str("Instead of file_id: an image or audio clip of a note, quiz or flashcard " +
+					"set, by the asset id fetch shows."),
 				"attempt_id": str("For a file of a paper answered by upload: its attempt's id, from " +
 					"get_assignment (the member's paperFiles, or the report)."),
 				"assignment_id": str("For a file handed in for an assignment (handIn): the assignment's id."),
-			}, "file_id"),
+			}),
 			MCP: &download,
 		}),
 		mcpOnly(Definition{

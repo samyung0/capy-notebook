@@ -305,6 +305,9 @@ func testApp() http.Handler {
 	mux.HandleFunc("GET /api/workspaces/ws_1/members", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, []any{map[string]any{"userId": "user_mcp", "name": "Ada", "role": owner, "createdAt": time.Unix(0, 0)}})
 	})
+	mux.HandleFunc("GET /api/editor-assets/as_1/resolve", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"assetId": "as_1", "url": "https://bucket.example.test/as_1?signed"})
+	})
 	mux.HandleFunc("GET /api/files/f_1/links", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"url": "https://bucket.example.test/f_1?signed"})
 	})
@@ -989,6 +992,11 @@ func TestDownloadRoute(t *testing.T) {
 	paper, _ := links.mint(dlTarget{kind: dlPaper, owner: "at_1", file: "f_p"}, "conn_1")
 	if rec := get(paper); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/f_p?signed" {
 		t.Fatalf("a paper's link: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	// An image of a note resolves through the app's asset resolve route.
+	asset, _ := links.mint(dlTarget{kind: dlAsset, file: "as_1"}, "conn_1")
+	if rec := get(asset); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/as_1?signed" {
+		t.Fatalf("an asset's link: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
 	unreadable, _ := links.mint(dlTarget{file: "f_2"}, "conn_1")
 	unknown, _ := links.mint(dlTarget{file: "f_1"}, "conn_9")

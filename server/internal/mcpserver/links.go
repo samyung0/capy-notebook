@@ -21,7 +21,8 @@ const linkLifetime = time.Hour
 // linkSigner makes and checks download links: /dl/{file}.{connection}.{expiry}.{mac}
 // for a file, /dl/{kind}.{owner}.{file}.{connection}.{expiry}.{mac} for a
 // submission's file (a paper's, its attempt the owner, or a hand-in's, its
-// assignment), the MAC an HMAC-SHA256 under MCP_LINK_SECRET, which only the
+// assignment), /dl/asset.{asset}.{connection}.{expiry}.{mac} for an image or
+// audio clip of a note, quiz or set, the MAC an HMAC-SHA256 under MCP_LINK_SECRET, which only the
 // gateway holds, with a prefix of each shape's own. No table holds them.
 type linkSigner struct {
 	secret []byte
@@ -29,14 +30,17 @@ type linkSigner struct {
 	now    func() time.Time
 }
 
-// The submission kinds a download link names (dlTarget.kind).
+// The kinds a download link names besides a file (dlTarget.kind): a
+// submission's file, or an editor asset.
 const (
 	dlPaper  = "paper"
 	dlHandIn = "handin"
+	dlAsset  = "asset"
 )
 
-// dlTarget is what a download link reads: a file, or a submission's file
-// with its owner (kind dlPaper, owner its attempt; dlHandIn, its assignment).
+// dlTarget is what a download link reads: a file, a submission's file with
+// its owner (kind dlPaper, owner its attempt; dlHandIn, its assignment), or an
+// editor asset (kind dlAsset, file its asset id).
 type dlTarget struct {
 	kind, owner, file string
 }
@@ -49,6 +53,8 @@ func (d dlTarget) route() string {
 		return pathOf("assignment-attempts", d.owner, "paper", d.file, "links")
 	case dlHandIn:
 		return pathOf("assignments", d.owner, "hand-in", d.file, "links")
+	case dlAsset:
+		return pathOf("editor-assets", d.file, "resolve")
 	}
 	return pathOf("files", d.file, "links")
 }
@@ -60,9 +66,12 @@ func (d dlTarget) ids() []string {
 
 func (l *linkSigner) mac(target dlTarget, connectionID, expiry string) string {
 	sum := hmac.New(sha256.New, l.secret)
-	if target.kind == "" {
+	switch target.kind {
+	case "":
 		sum.Write([]byte("mcp-dl:v1:" + target.file + ":" + connectionID + ":" + expiry))
-	} else {
+	case dlAsset:
+		sum.Write([]byte("mcp-dl-asset:v1:" + target.file + ":" + connectionID + ":" + expiry))
+	default:
 		sum.Write([]byte("mcp-dl-submission:v1:" + target.kind + ":" + target.owner + ":" + target.file + ":" +
 			connectionID + ":" + expiry))
 	}
@@ -74,7 +83,11 @@ func (l *linkSigner) mint(target dlTarget, connectionID string) (string, time.Ti
 	expires := l.now().Add(linkLifetime).Truncate(time.Second)
 	expiry := strconv.FormatInt(expires.Unix(), 10)
 	parts := []string{target.file, connectionID, expiry, l.mac(target, connectionID, expiry)}
-	if target.kind != "" {
+	switch target.kind {
+	case "":
+	case dlAsset:
+		parts = append([]string{dlAsset}, parts...)
+	default:
 		parts = append([]string{target.kind, target.owner}, parts...)
 	}
 	return l.origin + "/dl/" + strings.Join(parts, "."), expires
@@ -92,6 +105,8 @@ func (l *linkSigner) open(token string) (target dlTarget, connectionID string, e
 	switch {
 	case len(parts) == 6 && (parts[0] == dlPaper || parts[0] == dlHandIn):
 		target, parts = dlTarget{kind: parts[0], owner: parts[1], file: parts[2]}, parts[2:]
+	case len(parts) == 5 && parts[0] == dlAsset:
+		target, parts = dlTarget{kind: dlAsset, file: parts[1]}, parts[1:]
 	case len(parts) == 4:
 		target = dlTarget{file: parts[0]}
 	default:
@@ -115,7 +130,7 @@ func (l *linkSigner) open(token string) (target dlTarget, connectionID string, e
 // not held back from the user's agent (heldBack: a graded quiz live for
 // them, their own work before its release), and the user still able to read
 // it, as the target's app route checks it (a file's getFileLinks with
-// fileReadOrPayer, a submission's link route), then a 302 to a freshly
+// fileReadOrPayer, a submission's link route, an asset's resolve route), then a 302 to a freshly
 // presigned URL (§5 Build notes; the resolve on click of
 // human/authorization-permissions-lifecycles.md). Revoking the connection
 // stops its links. Each fetch is one request of the user's general
@@ -161,7 +176,14 @@ func (d *downloads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, code, "account unavailable")
 		return
 	}
-	if err := d.tools.heldBack(ctx, &call{userID: userID}, target.ids()...); err != nil {
+	ids := target.ids()
+	if target.kind == dlAsset {
+		// An asset is held back as what it belongs to is.
+		if asset, err := d.store.GetEditorAsset(ctx, target.file); err == nil {
+			ids = []string{asset.MaterialID, asset.AssignmentID}
+		}
+	}
+	if err := d.tools.heldBack(ctx, &call{userID: userID}, ids...); err != nil {
 		var held refusal
 		if errors.As(err, &held) {
 			writeJSON(w, http.StatusForbidden, "download_refused", string(held))
