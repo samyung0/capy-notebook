@@ -3101,6 +3101,7 @@ mod tests {
                     back: None,
                     expected_front: Some("f".repeat(held)),
                     expected_back: None,
+                    image: None,
                 }]),
                 None,
                 &HashSet::new(),
@@ -3508,6 +3509,7 @@ mod tests {
                     back: Some("new back ".repeat(60)),
                     expected_front: Some("front ".repeat(words.min(30))),
                     expected_back: Some("back ".repeat(words)),
+                    image: None,
                 }),
             );
             check(

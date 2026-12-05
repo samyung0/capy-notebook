@@ -351,6 +351,12 @@ func (a *api) internalInspectDocument(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if req.Assets && mt.Kind == store.MaterialFlashcards {
+			if err := a.cardImages(ctx, req.Target.ID, blocks); err != nil {
+				a.fail(w, err)
+				return
+			}
+		}
 		// The agent reads a quiz's keys only for a user who may edit it.
 		if mt.Kind == "quiz" {
 			err := a.s.AssertMaterialEditor(ctx, req.UserID, req.Target.ID)
@@ -935,6 +941,48 @@ func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store
 	return nil
 }
 
+// cardImages adds to each card of a set's inspected page the image asset its
+// front shows (image), which the inspection leaves out, for MCP's fetch (Epo
+// 2026-12-05, card images): read from the set as its live room projects it.
+func (a *api) cardImages(ctx context.Context, id string, blocks []store.InspectedBlock) error {
+	a.projectLive(ctx, id)
+	mt, err := a.s.GetMaterial(ctx, id)
+	if err != nil {
+		return err
+	}
+	cards, err := materialdoc.ExtractFlashcards(mt.Content)
+	if err != nil {
+		return err
+	}
+	images := map[string]string{}
+	for _, card := range cards {
+		if card.Image != nil {
+			images[card.ID] = card.Image.AssetID
+		}
+	}
+	if len(images) == 0 {
+		return nil
+	}
+	for i := range blocks {
+		for j, raw := range blocks[i].Children {
+			var child map[string]any
+			if err := json.Unmarshal(raw, &child); err != nil {
+				return err
+			}
+			cardID, _ := child["id"].(string)
+			asset, ok := images[cardID]
+			if child["type"] != "flashcard" || !ok {
+				continue
+			}
+			child["image"] = asset
+			if blocks[i].Children[j], err = json.Marshal(child); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // isMediaBlock says whether a block type shows an editor asset by id over
 // MCP: an image, or an audio clip (Epo 2026-12-05, "Place it in notes").
 func isMediaBlock(typ string) bool { return typ == "img" || typ == "audio" }
@@ -1022,23 +1070,43 @@ func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, mate
 }
 
 type rawCommand struct {
-	Type            string          `json:"type"`
-	TargetID        string          `json:"target_id"`
-	ExpectedText    string          `json:"expected_text"`
-	Text            string          `json:"text"`
-	Markdown        string          `json:"markdown"`
-	AfterBlockID    *string         `json:"after_block_id"`
-	BlockID         string          `json:"block_id"`
-	CardID          string          `json:"card_id"`
-	Front           *string         `json:"front"`
-	Back            *string         `json:"back"`
-	AfterCardID     *string         `json:"after_card_id"`
-	QuestionID      string          `json:"question_id"`
-	Question        map[string]any  `json:"question"`
-	AfterQuestionID *string         `json:"after_question_id"`
-	ExpectedFront   *string         `json:"expected_front"`
-	ExpectedBack    *string         `json:"expected_back"`
-	raw             json.RawMessage `json:"-"`
+	Type            string         `json:"type"`
+	TargetID        string         `json:"target_id"`
+	ExpectedText    string         `json:"expected_text"`
+	Text            string         `json:"text"`
+	Markdown        string         `json:"markdown"`
+	AfterBlockID    *string        `json:"after_block_id"`
+	BlockID         string         `json:"block_id"`
+	CardID          string         `json:"card_id"`
+	Front           *string        `json:"front"`
+	Back            *string        `json:"back"`
+	AfterCardID     *string        `json:"after_card_id"`
+	QuestionID      string         `json:"question_id"`
+	Question        map[string]any `json:"question"`
+	AfterQuestionID *string        `json:"after_question_id"`
+	ExpectedFront   *string        `json:"expected_front"`
+	ExpectedBack    *string        `json:"expected_back"`
+	// Image is a card's image asset id from MCP's save_flashcards: on
+	// add_card the new card's, on replace_card the one to set, null removing
+	// it and absent keeping it (Epo 2026-12-05). The pipeline has checked it
+	// is the set's own image.
+	Image json.RawMessage `json:"image"`
+	raw   json.RawMessage `json:"-"`
+}
+
+// cardImage reads a card command's image: set says it was sent, asset is ""
+// for null.
+func (c rawCommand) cardImage() (asset string, set bool, err error) {
+	if len(c.Image) == 0 {
+		return "", false, nil
+	}
+	if string(c.Image) == "null" {
+		return "", true, nil
+	}
+	if err := json.Unmarshal(c.Image, &asset); err != nil || strings.TrimSpace(asset) == "" {
+		return "", false, refusal(agenttools.ErrInvalidInput, "%s: image is an asset id or null", c.Type)
+	}
+	return asset, true, nil
 }
 
 func refusal(code agenttools.ErrorCode, format string, args ...any) error {
@@ -1135,6 +1203,10 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 			if err := check(deref(c.Front), deref(c.Back)); err != nil {
 				return nil, refusal(agenttools.ErrInvalidInput, "%s: %v", c.Type, err)
 			}
+			image, imageSet, err := c.cardImage()
+			if err != nil {
+				return nil, err
+			}
 			switch c.Type {
 			case "replace_card":
 				// A side it replaces names what it expects there; a side left out
@@ -1146,14 +1218,23 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				if c.Back != nil && c.ExpectedBack == nil {
 					return nil, refusal(agenttools.ErrInvalidInput, "replace_card: send expected_back with back")
 				}
-				normalized = map[string]any{"type": "replace_card", "cardId": c.CardID, "front": c.Front, "back": c.Back,
+				replace := map[string]any{"type": "replace_card", "cardId": c.CardID, "front": c.Front, "back": c.Back,
 					"expectedFront": c.ExpectedFront, "expectedBack": c.ExpectedBack}
+				// The room takes "" for no image.
+				if imageSet {
+					replace["image"] = image
+				}
+				normalized = replace
 			case "add_card":
 				// An MCP save_flashcards names the card's id, derived from its call
 				// so its cards chain in order and its result names them; the chat
 				// names none and the id is minted.
+				card := materialdoc.Card{ID: c.CardID, Front: deref(c.Front), Back: deref(c.Back)}
+				if image != "" {
+					card.Image = &materialdoc.CardImage{AssetID: image}
+				}
 				normalized = map[string]any{"type": "insert_child", "parentType": "flashcards", "afterNodeId": c.AfterCardID,
-					"node": materialdoc.CardNode(materialdoc.Card{ID: c.CardID, Front: deref(c.Front), Back: deref(c.Back)})}
+					"node": materialdoc.CardNode(card)}
 			default:
 				normalized = map[string]any{"type": "remove_child", "parentType": "flashcards", "nodeId": c.CardID}
 			}

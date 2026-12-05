@@ -168,6 +168,32 @@ func TestReplaceCardSendsOnlyItsSidesWithTheirExpectations(t *testing.T) {
 	}
 }
 
+// MCP's card images (Epo 2026-12-05): add_card's image goes on the new card,
+// replace_card's is sent as the room takes it, "" for null.
+func TestCardCommandsCarryTheirImage(t *testing.T) {
+	commands, err := normalizeMaterialCommands("flashcards", []json.RawMessage{
+		json.RawMessage(`{"type":"add_card","card_id":"c2","front":"Cell","back":"Unit","image":"ea_1"}`),
+		json.RawMessage(`{"type":"replace_card","card_id":"c1","image":null}`),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var add, replace map[string]any
+	if err := json.Unmarshal(commands[0], &add); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(commands[1], &replace); err != nil {
+		t.Fatal(err)
+	}
+	node, _ := add["node"].(map[string]any)
+	if image, _ := node["image"].(map[string]any); image["assetId"] != "ea_1" {
+		t.Fatalf("added card = %v", add)
+	}
+	if image, ok := replace["image"]; !ok || image != "" {
+		t.Fatalf("replace = %v", replace)
+	}
+}
+
 // Converted note blocks the document check refuses reach the model as an
 // invalid_input refusal naming the rule, not an unmapped 500 it reads as an
 // unknown outcome; a refusal already typed passes through.

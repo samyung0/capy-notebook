@@ -123,6 +123,11 @@ pub enum DocumentCommand {
         expected_front: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expected_back: Option<String>,
+        /// The card's image: an asset id sets it, "" removes it, and left
+        /// out it stays as the live set holds it (MCP's save_flashcards, Epo
+        /// 2026-12-05). Go has checked the asset is the set's own image.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        image: Option<String>,
     },
 }
 

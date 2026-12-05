@@ -158,6 +158,9 @@ func mcpPipelineWriteDefinitions() []Definition {
 			"id":    str("A card's id from fetch: replace that card."),
 			"front": text("", fieldlimits.CardFront),
 			"back":  text("", fieldlimits.CardBack),
+			"image": nullable(str("The one image shown on the card's front under its text: the asset id " +
+				"create_upload_link answered for an image uploaded to this set. null removes a replaced " +
+				"card's image; left out, a replaced card keeps its image.")),
 		}, "front", "back"),
 	}
 	return []Definition{
@@ -203,8 +206,10 @@ func mcpPipelineWriteDefinitions() []Definition {
 				`creates a set titled title in a workspace the user edits (filed in topic_id when given) or ` +
 				`outside workspaces with workspace_id "none". With set_id, a card whose id is one of the ` +
 				"set's replaces that card's front and back in place, and every other card is added at the " +
-				"end. edit_document removes cards. Returns the set's id, and with set_id each card's id in " +
-				"the order sent; fetch lists every card with its id.",
+				"end. A card may show one image on its front (image): a new set has none, so create it, " +
+				"upload each image with create_upload_link and the set's id, then add or replace the " +
+				"cards. edit_document removes cards. Returns the set's id, and with set_id each card's id " +
+				"in the order sent; fetch lists every card with its id and image.",
 			InputSchema:        obj(cardProps, "cards"),
 			Mutates:            true,
 			Concurrency:        "mutate",

@@ -1854,10 +1854,13 @@ async def embedded_parents(material_ids: list[str]) -> dict[str, dict[str, str]]
         }
 
 
-async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]:
+async def material_asset_ids(
+    material_id: str, asset_ids: list[str], purpose: str | None = None
+) -> set[str]:
     """The asset ids among these that are live editor assets of the material
-    (a quiz's images and drawings), for MCP's save_questions, whose image
-    blocks may name only the quiz's own assets (todo-mcp.md §5 Build notes)."""
+    (a quiz's images and drawings, a set's card images), of purpose when
+    given, for MCP's save_questions and save_flashcards, which may name only
+    the material's own assets (todo-mcp.md §5 Build notes)."""
     if not asset_ids:
         return set()
     db = await pool()
@@ -1867,8 +1870,9 @@ async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]
             SELECT id FROM editor_assets
             WHERE material_id = %s AND id = ANY(%s)
               AND status = 'ready' AND trashed_at IS NULL
+              AND (%s::text IS NULL OR purpose = %s)
             """,
-            (material_id, list(asset_ids)),
+            (material_id, list(asset_ids), purpose, purpose),
         )
         return {row["id"] for row in await cur.fetchall()}
 

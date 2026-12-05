@@ -537,10 +537,11 @@ async def _fetch_note(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
 
 async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
     """A quiz's questions in the stored format or a set's cards ({id, front,
-    back}) as the inspect route has them now, read whole, with the title."""
+    back, image when its front shows one}) as the inspect route has them now,
+    read whole, with the title."""
     title, items, at = "", [], 0
     while True:
-        body = await _inspect(c, rid, start=at, count=INSPECT_PAGE)
+        body = await _inspect(c, rid, start=at, count=INSPECT_PAGE, assets=True)
         title = body.get("title") or title
         for block in body.get("blocks") or []:
             for child in block.get("children") or []:
@@ -550,13 +551,15 @@ async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
                     items.append(question)
                 elif child.get("type") == "flashcard":
                     sides = json.loads(child["text"])
-                    items.append(
-                        {
-                            "id": child.get("id"),
-                            "front": sides["front"],
-                            "back": sides["back"],
-                        }
-                    )
+                    card = {
+                        "id": child.get("id"),
+                        "front": sides["front"],
+                        "back": sides["back"],
+                    }
+                    # The image its front shows, by asset id (Epo 2026-12-05).
+                    if child.get("image"):
+                        card["image"] = child["image"]
+                    items.append(card)
         if body.get("nextStart") is None:
             return title, items
         at = int(body["nextStart"])
@@ -960,6 +963,27 @@ async def _quiz_assets(quiz_id: str | None, sent: list[dict[str, Any]]) -> None:
         )
 
 
+async def _card_images(set_id: str | None, cards: list[dict[str, Any]]) -> None:
+    """Every image the cards name is one of the set's own images (Epo
+    2026-12-05, card images); a new set has none yet."""
+    named = list(dict.fromkeys(k["image"] for k in cards if k.get("image")))
+    if not named:
+        return
+    if set_id is None:
+        raise Refused(
+            "A new set has no images yet: create it without them, upload each with "
+            "create_upload_link and the set's id as material_id, then add or replace "
+            "the cards with set_id, naming the asset ids it returns as image."
+        )
+    held = await store.material_asset_ids(set_id, named, purpose="image")
+    missing = [a for a in named if a not in held]
+    if missing:
+        raise Refused(
+            f"Not an image of set {set_id}: {', '.join(missing)}. Upload each with "
+            f"create_upload_link and material_id {set_id}, then name the asset id it returns."
+        )
+
+
 async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
     """Create a quiz, or add and replace questions of one (§5 row 12), in
     the stored format: a question naming one of the quiz's ids replaces it,
@@ -1065,6 +1089,7 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
     the call id."""
     cards = args["cards"]
     set_id = args.get("set_id")
+    await _card_images(set_id, cards)
     if not set_id:
         place = _destination(args, "a set")
         title = _title(args, "a set")
@@ -1097,28 +1122,31 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
         if cid in now:
             if any(s["id"] == cid for s in shown):
                 raise Refused(f"cards[{i}]: card {cid} is replaced twice.")
-            commands.append(
-                {
-                    "type": "replace_card",
-                    "card_id": cid,
-                    "front": card["front"],
-                    "back": card["back"],
-                    "expected_front": now[cid]["front"],
-                    "expected_back": now[cid]["back"],
-                }
-            )
+            replace = {
+                "type": "replace_card",
+                "card_id": cid,
+                "front": card["front"],
+                "back": card["back"],
+                "expected_front": now[cid]["front"],
+                "expected_back": now[cid]["back"],
+            }
+            # Left out, its image stays; null removes it.
+            if "image" in card:
+                replace["image"] = card["image"]
+            commands.append(replace)
             shown.append({"id": cid, "replaced": True})
             continue
         fresh = new_id()
-        commands.append(
-            {
-                "type": "add_card",
-                "card_id": fresh,
-                "front": card["front"],
-                "back": card["back"],
-                "after_card_id": anchor,
-            }
-        )
+        add = {
+            "type": "add_card",
+            "card_id": fresh,
+            "front": card["front"],
+            "back": card["back"],
+            "after_card_id": anchor,
+        }
+        if card.get("image"):
+            add["image"] = card["image"]
+        commands.append(add)
         anchor = fresh
         shown.append({"id": fresh, "replaced": False})
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", set_id)
