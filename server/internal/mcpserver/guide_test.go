@@ -1,0 +1,34 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// get_guide answers each topic's page with its limits filled in from the code
+// (Epo 2026-12-05); a capy:read token reads it.
+func TestGuidesAnswerEachTopic(t *testing.T) {
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	k := newTestKeys(t)
+	srv := httptest.NewServer(New(Options{Background: inline, Config: testConfig, Store: st, App: testApp(), fetch: k.fetch}))
+	t.Cleanup(srv.Close)
+	session := connect(t, srv.URL+"/mcp", k.mcpToken(t, map[string]any{"scope": "capy:read"}))
+
+	for topic, holds := range map[string]string{
+		"notes":      "at most 20 table views",
+		"quizzes":    "at most 150 parts in all",
+		"flashcards": "at most 200 characters, a back 1000",
+		"uploads":    "at most 5 million pixels",
+	} {
+		res := callTool(t, session, "get_guide", map[string]any{"topic": topic})
+		var out getGuideOut
+		if res.IsError || json.Unmarshal([]byte(resultText(res)), &out) != nil {
+			t.Fatalf("%s: %+v", topic, res.Content)
+		}
+		if out.Topic != topic || !strings.Contains(out.Guide, holds) || strings.Contains(out.Guide, "{{") {
+			t.Errorf("%s guide:\n%s", topic, out.Guide)
+		}
+	}
+}

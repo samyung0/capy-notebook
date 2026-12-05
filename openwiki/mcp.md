@@ -344,11 +344,12 @@ tests tune them without approval rounds and the chat agent is sent nothing new
 
 ## Tools
 
-Fourteen reads (`capy:read`: read-only, not destructive, idempotent), thirteen
+Fifteen reads (`capy:read`: read-only, not destructive, idempotent), thirteen
 Go writes and four pipeline writes so far (`capy:write`, Writes, Pipeline
 writes and Classes and study below), and `send_feedback`; every tool has
 `openWorldHint: false`. The seven Go reads below and the four of Classes and
-study run the app's own routes as the caller (read class).
+study run the app's own routes as the caller (read class); `get_guide`
+(Guides, below) reads no route.
 
 | Tool | Routes | Result |
 |---|---|---|
@@ -359,6 +360,24 @@ study run the app's own routes as the caller (read class).
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
 | `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read. The app writes each one's sentence from its kind and `data` (`NotificationItem.tsx`), so the description keys every kind and `system` `data.code` to its meaning and data fields (MCP testing 2026-12-03, Epo "Yes, fix all three"); a code added there needs its line here |
 | `get_account` | `GET /api/me`, `/api/billing` (its credits only), `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end, and the credits as Billing has them: `credits_used_micros`, `credits_limit_micros`, `credits_purchased_micros`, `credits_period_start`), this period's credits by surface, and the usage events, paged |
+
+**Guides** (Epo 2026-12-05, "a new tool for getting the docs on notes/the
+app/uploading/etc processes where we can give a better description rather
+than fitting everything in the fetch tool"). `get_guide` takes `topic`
+(`notes`, `quizzes`, `flashcards` or `uploads`, `agenttools.MCPGuideTopics`)
+and answers `{topic, guide}`, the topic's page in markdown:
+`mcpserver/guides/<topic>.md`, embedded in the binary and filled in once at
+start (`text/template`, `missingkey=error`) with the limits from the code
+that enforces them (`imagecheck`, `fieldlimits`, `embeds`' table-view caps,
+`MCPEditCommandsMax`). Notes: every catalog block, what `fetch` shows of it,
+which ones an agent writes and how, the read-only ones (HTML embed, graph,
+drawing board, video, film, table of contents), editing, the table-view JSON
+(moved there from `create_note`'s description, which points to it), images
+and audio. Quizzes: the question format's bounds, ids, images, graded
+quizzes. Flashcards: cards and their images. Uploads: file kinds, image and
+audio rules, the PUT's answers. The server instructions name it, as do
+`create_note` and `create_upload_link`. It is MCP-only text, tuned without
+approval rounds (D17).
 
 **Feedback** (Epo 2026-12-03). `send_feedback` takes `message`, plain text of
 1 to 5,000 characters (`fieldlimits.MCPFeedback`), for Capy's developers, and
@@ -784,10 +803,14 @@ Undo (D14): an undo payload a receipt carries is dropped.
 - **Questions** are sent in the stored format `fetch` returns, up to 150 a
   call (`QuizParts`, a whole quiz), each checked by Go's validator. Every
   editor asset a question names (images, drawn canvases' boards and pictures,
-  drawn sample answers: Go's `questions.AssetIDs`) must be a ready, untrashed
-  asset of the target quiz (`store.material_asset_ids`), so a new quiz takes
-  none: its images are uploaded with `create_upload_link` and `material_id`
-  and added in a second call.
+  drawn sample answers: Go's `questions.AssetIDs`) must be a ready asset of
+  the target quiz (`store.material_asset_ids`), so a new quiz takes none: its
+  images are uploaded with `create_upload_link` and `material_id` and added
+  in a second call. One a save trashed for going unused 60 s
+  (`pruneMaterialAssetsTx`; an agent that uploads several, then places them
+  one call at a time, has its own earlier call trash the rest) and not purged
+  yet counts and is restored as it is checked, as a note's placement restores
+  it (`PlaceMaterialMediaAssets`); a card's image the same.
 - **Images** (Epo 2026-12-02, "images only and leave html-embed out, less
   risk"). A note's markdown places an image already uploaded to that note
   (`create_upload_link` with `material_id`) as `![caption](asset:<asset
@@ -826,10 +849,10 @@ Undo (D14): an undo payload a receipt carries is dropped.
   it (`noteImageProperties`); the chat's inspect sends no `assets` and reads
   as before.
 - **Table views** (Epo 2026-12-05, "table view should be doable"). The MCP
-  note format (`noteMarkdown`'s `tableViewFence`) offers the editor's
-  ```` ```table-view ```` fence, the block as JSON with its kinds and caps
-  (embeds.md, Table views), in `create_note`, `insert_markdown` and
-  `replace_block`. The converter makes it a `table_view`; one it keeps as a
+  note format offers the editor's ```` ```table-view ```` fence, the block
+  as JSON with its kinds and caps (embeds.md, Table views; `get_guide`'s
+  notes topic gives them, `create_note`'s description points there), in
+  `create_note`, `insert_markdown` and `replace_block`. The converter makes it a `table_view`; one it keeps as a
   code block (not JSON, or no block a writer may store) is refused with the
   rule it breaks in Go's validator words (`materialdoc.KeptTableViewFence`,
   in `placeAssetImages`). The Rust edit checks an inserted table view's block

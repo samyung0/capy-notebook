@@ -284,6 +284,10 @@ func mcpViewPages() *MCPTool {
 }
 
 // mcpOnlyDefinitions are the MCP tools with no chat counterpart.
+// MCPGuideTopics are get_guide's topics, one page each in
+// internal/mcpserver/guides (Epo 2026-12-05).
+var MCPGuideTopics = []string{"notes", "quizzes", "flashcards", "uploads"}
+
 func mcpOnlyDefinitions() []Definition {
 	download := readOnly("Download a file")
 	bank := readOnly("Browse the question bank")
@@ -294,6 +298,7 @@ func mcpOnlyDefinitions() []Definition {
 	// has in the app, so whether to ask the user first is the client's call
 	// (Epo 2026-12-03).
 	feedback := MCPTool{Title: "Send feedback", ReadOnly: true}
+	guide := readOnly("Read a guide")
 	return append([]Definition{
 		mcpOnly(Definition{
 			Name: "download_file",
@@ -402,6 +407,19 @@ func mcpOnlyDefinitions() []Definition {
 				"message": text("The feedback, in plain text.", fieldlimits.MCPFeedback),
 			}, "message"),
 			MCP: &feedback,
+		}),
+		mcpOnly(Definition{
+			Name: "get_guide",
+			Description: "How Capy's items work with these tools, in more depth than their descriptions: " +
+				"notes (every block a note holds, what fetch shows of each, which you can write and how, " +
+				"table views, placing images and audio), quizzes (the question format, ids, images, " +
+				"graded quizzes), flashcards (cards and their images) and uploads (file types, image and " +
+				"audio rules, the PUT's answers). Read a topic before writing that kind of item, or when " +
+				"a write is refused and its description does not say why.",
+			InputSchema: obj(map[string]any{
+				"topic": map[string]any{"type": "string", "enum": MCPGuideTopics},
+			}, "topic"),
+			MCP: &guide,
 		}),
 	}, slices.Concat(mcpWriteDefinitions(), mcpPipelineWriteDefinitions(), mcpClassDefinitions())...)
 }

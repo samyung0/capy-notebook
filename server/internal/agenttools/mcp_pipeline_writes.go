@@ -1,11 +1,6 @@
 package agenttools
 
-import (
-	"fmt"
-
-	"github.com/samyung0/capy-notebook/server/internal/embeds"
-	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
-)
+import "github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 
 // The pipeline writes (todo-mcp.md §5 rows 11–14): create_note rides on
 // create_material and edit_document on its chat definition, each with an MCP
@@ -23,36 +18,18 @@ func pipelineWrite(title string, destructive bool) MCPTool {
 	return m
 }
 
-// tableViewFence is a table view's fence on MCP (Epo 2026-12-05): its block
-// as JSON, as the editor's import reads it (src/features/notes/tableView/model.ts),
-// at the caps a writer stops at.
-var tableViewFence = fmt.Sprintf("```table-view fences for records people sort, group and edit in "+
-	`the app as a table or a kanban board, JSON {"title", "columns": 1 to %d [{"id", "name", "kind": `+
-	`"title" (exactly one column)|"text"|"number"|"select"|"date"|"checkbox", "options" on a select `+
-	`column only: up to %d [{"id", "name", "color": "gray"|"brown"|"orange"|"yellow"|"green"|"blue"|`+
-	`"purple"|"pink"|"red"}]}], "rows": up to %d [{"id", and one key per filled cell, a column's id: `+
-	`text of up to %d characters, a number of at most %d either way, a select option's id, a `+
-	`"YYYY-MM-DD" date or true/false}], "views": up to %d [{"id", "name", "kind": "table"|"kanban", `+
-	`"groupBy"?: a select column's id on a kanban, "sort"?: {"columnId", "dir": "asc"|"desc"}}]}, the `+
-	`first view the one a reader sees; ids are 1 to %d letters, digits, _ or -, starting with a letter `+
-	`or digit and unique in their list (no column "id"), names and the title up to %d characters, at `+
-	`most %d table views a note; `,
-	embeds.TableViewColumnsMax, embeds.TableViewOptionsMax, embeds.TableViewRowsMax, embeds.TableViewCellMax,
-	int64(embeds.TableViewNumberMax), embeds.TableViewViewsMax, embeds.TableViewIDMax, embeds.TableViewNameMax,
-	embeds.TableViewMaxCount)
-
 // noteMarkdown is the markdown a note is written in on MCP: the editor's
-// import, with quiz fences in the stored question format, table views, and
-// the note's own uploaded images by asset id, with no html-embed (Epo
-// 2026-12-02).
+// import, with quiz fences in the stored question format, table views (their
+// JSON in get_guide's notes topic, Epo 2026-12-05), and the note's own
+// uploaded images and audio by asset id, with no html-embed (Epo 2026-12-02).
 var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold " +
-	noteFigureFences + tableViewFence + "```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
+	noteFigureFences + "```table-view fences (records shown as a table or kanban board; get_guide's notes " +
+	"topic gives their JSON), ```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
 	"format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), " +
 	"each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to " +
 	"the note (create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), " +
 	`the id its PUT answered (title "small" for an image at half width); any other image becomes a ` +
-	`link. No html-embed ` +
-	"fences."
+	"link. No html-embed fences."
 
 // creating is the create arguments of save_questions and save_flashcards: the
 // retrieval service needs workspace_id and title to create, and refuses them
@@ -85,6 +62,9 @@ func mcpCreateNote() *MCPTool {
 	}, "workspace_id", "title", "markdown")
 	return &m
 }
+
+// MCPEditCommandsMax is how many commands one edit_document call holds.
+const MCPEditCommandsMax = 20
 
 // mcpEditCommands are edit_document's commands on MCP: a note's block edits
 // as the chat sends them, and removals of a question or a card, which expect
@@ -152,7 +132,7 @@ func mcpEditDocument() *MCPTool {
 	m.InputSchema = obj(map[string]any{
 		"id": str("The note's, quiz's or set's id, from list_files or search."),
 		"commands": map[string]any{
-			"type": "array", "minItems": 1, "maxItems": 20, "items": mcpEditCommands(),
+			"type": "array", "minItems": 1, "maxItems": MCPEditCommandsMax, "items": mcpEditCommands(),
 		},
 	}, "id", "commands")
 	return &m

@@ -89,6 +89,7 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"list_notifications":   bind(t, t.listNotifications),
 		"get_account":          bind(t, t.getAccount),
 		"send_feedback":        bind(t, t.sendFeedback),
+		"get_guide":            bind(t, t.getGuide),
 		"save_workspace":       bind(t, t.saveWorkspace),
 		"save_topic":           bind(t, t.saveTopic),
 		"update_item":          bind(t, t.updateItem),

@@ -849,6 +849,7 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"list_notifications":   reflect.TypeFor[listNotificationsIn](),
 		"get_account":          reflect.TypeFor[getAccountIn](),
 		"send_feedback":        reflect.TypeFor[sendFeedbackIn](),
+		"get_guide":            reflect.TypeFor[getGuideIn](),
 		"save_workspace":       reflect.TypeFor[saveWorkspaceIn](),
 		"save_topic":           reflect.TypeFor[saveTopicIn](),
 		"update_item":          reflect.TypeFor[updateItemIn](),
