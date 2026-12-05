@@ -542,13 +542,20 @@ fn assert_node_shape(node: &Value, what: &str) -> Result<(), EditError> {
     }
     // A figure an edit writes is checked whole, as outside a room: what a
     // merge may leave in a room (no series, a pie without a positive total)
-    // is no block an agent writes (Epo 2026-10-18).
+    // is no block an agent writes (Epo 2026-10-18). A table view (an MCP
+    // write, Epo 2026-12-05) keeps the writers' rules; its caps are
+    // `material::check_written`'s.
     let kind = js_string(node.get("type"));
     let block = node.get("block").unwrap_or(&Value::Null);
-    if crate::plate::holds_map(&kind, "block")
-        && let Err(error) = crate::material::figure_block(&kind, block)
-    {
-        return edit(InvalidInput, format!("{what}: {}", error.0));
+    let checked = if kind == crate::table_view::TYPE {
+        crate::table_view::block(block)
+    } else if crate::figure_map::is_figure(&kind) {
+        crate::material::figure_block(&kind, block).map_err(|error| error.0)
+    } else {
+        Ok(())
+    };
+    if let Err(message) = checked {
+        return edit(InvalidInput, format!("{what}: {message}"));
     }
     Ok(())
 }

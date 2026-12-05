@@ -324,9 +324,10 @@ func TestMCPPipelineWritesMatrix(t *testing.T) {
 
 // mcpMarkdown stands in for the collaboration service's markdown converter
 // on the MCP write tests: each blank-line-separated block becomes a
-// paragraph, `![caption](asset:<id>)` an image whose assetId is the reference
-// and an ```html-embed fence an html_embed block, the shapes the real
-// converter returns.
+// paragraph, `![caption](asset:<id>)` an image whose assetId is the reference,
+// an ```html-embed fence an html_embed block and a ```table-view fence the
+// code block the real converter keeps when it is no table view, the shapes
+// the real converter returns.
 func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Markdown string `json:"markdown"`
@@ -342,6 +343,10 @@ func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 		} else if html, ok := strings.CutPrefix(block, "```html-embed\n"); ok {
 			node = map[string]any{"type": "html_embed", "id": id, "html": strings.TrimSuffix(html, "\n```"),
 				"children": []any{map[string]any{"text": ""}}}
+		} else if body, ok := strings.CutPrefix(block, "```table-view\n"); ok {
+			line := map[string]any{"type": "code_line", "id": id + "_line",
+				"children": []any{map[string]any{"text": strings.TrimSuffix(body, "\n```")}}}
+			node = map[string]any{"type": "code_block", "id": id, "lang": "table-view", "children": []any{line}}
 		}
 		value = append(value, node)
 	}
@@ -352,7 +357,8 @@ func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 // places an image already uploaded to the note by `asset:<id>`, which
 // reaches the authority as the note's image with its name, type and size; an
 // image of another note, a purged one or one not uploaded is refused naming
-// it, as is an html-embed fence, and a new note has no images to place. One
+// it, as is an html-embed fence and a table-view fence that is no table view
+// (saying why, Epo 2026-12-05), and a new note has no images to place. One
 // a save trashed for going unused (an agent that uploads, then waits) is
 // restored as it is placed, as the editor's save restores it.
 func TestMCPNoteImagesByAssetID(t *testing.T) {
@@ -469,6 +475,8 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 		"![x](asset:ea_mcp_waited)":     "ea_mcp_waited: not an image or audio clip uploaded to this note",
 		"![x](asset:ea_none)":           "ea_none: not an image or audio clip uploaded to this note",
 		"```html-embed\n<b>hi</b>\n```": "html-embed fences are not offered over MCP",
+		"```table-view\n" + `{"title": "T", "columns": [{"id": "a", "name": "A", "kind": "text"}], "rows": [], "views": []}` +
+			"\n```": "the ```table-view fence is not a table view: table view needs exactly one title column",
 	} {
 		// The edit route answers an edit's refusal 409 with its code.
 		if status, out := edit(markdown); status != http.StatusConflict || out["code"] != "invalid_input" ||

@@ -175,6 +175,44 @@ fn agent_images_keep_figures_and_link_the_rest() {
     assert!(!text.contains(r#""url":"javascript:"#), "{text}");
 }
 
+/// A ```table-view fence (an MCP note write, Epo 2026-12-05) becomes the
+/// table view its JSON describes, which the store takes.
+#[test]
+fn a_table_view_fence_becomes_a_table_view() {
+    let converter = Converter::new(&bundle()).unwrap();
+    let block = serde_json::json!({
+        "title": "Reading list",
+        "columns": [
+            { "id": "book", "name": "Book", "kind": "title" },
+            { "id": "status", "name": "Status", "kind": "select", "options": [
+                { "id": "todo", "name": "To read", "color": "gray" },
+                { "id": "read", "name": "Read", "color": "green" },
+            ] },
+            { "id": "pages", "name": "Pages", "kind": "number" },
+            { "id": "due", "name": "Due", "kind": "date" },
+            { "id": "notes", "name": "Notes", "kind": "text" },
+            { "id": "fav", "name": "Favourite", "kind": "checkbox" },
+        ],
+        "rows": [
+            { "id": "r1", "book": "Dune", "status": "read", "pages": 412, "due": "2026-12-01", "fav": true },
+            { "id": "r2", "book": "Emma", "status": "todo", "notes": "Chapter 3 first" },
+        ],
+        "views": [
+            { "id": "table", "name": "All", "kind": "table", "sort": { "columnId": "due", "dir": "asc" } },
+            { "id": "board", "name": "By status", "kind": "kanban", "groupBy": "status" },
+        ],
+    });
+    let source = format!(
+        "# Books\n\n```table-view\n{}\n```\n",
+        serde_json::to_string_pretty(&block).unwrap()
+    );
+    let converted = converter.convert(&source).unwrap();
+    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
+    let value = serde_json::to_value(&converted.document.value).unwrap();
+    assert_eq!(value[1]["type"], "table_view");
+    assert_eq!(value[1]["block"], block);
+}
+
 fn strip_ids(value: &mut Value) {
     match value {
         Value::Object(map) => {

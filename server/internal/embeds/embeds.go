@@ -461,7 +461,8 @@ func Embeds() []Embed {
 			Edit:          Edit{User: []string{SurfaceNote, SurfaceQuiz}, Agent: []string{}},
 		},
 		{
-			// The agent reads a table view (index text) but writes none yet.
+			// The chat agent reads a table view (index text) but writes none;
+			// MCP's note writes take its fence (Epo 2026-12-05).
 			Kind: "table_view", Class: ClassLiveMap, Element: "table_view",
 			Fence:    Fence{Lang: "table-view", Body: "json"},
 			Surfaces: []string{SurfaceNote, SurfaceShare, SurfaceExport},
