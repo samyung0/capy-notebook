@@ -3075,6 +3075,77 @@ mod tests {
         );
     }
 
+    /// MCP's update_block holds a table view's lists to their caps as an
+    /// editor does: one at its row cap takes no new row, while one a merge
+    /// took past its view cap takes an edit that adds no view, and refuses
+    /// one that does. Fails if an update may grow a list past its cap, or
+    /// refuses a block a merge left past one.
+    #[test]
+    fn an_updated_table_view_grows_no_list_past_its_cap() {
+        use notes::catalog::{TABLE_VIEW_ROWS_MAX, TABLE_VIEW_VIEWS_MAX};
+        let table = |rows: usize, views: usize| {
+            json!({
+                "type": "table_view", "id": "tv", "children": [{ "text": "" }],
+                "block": {
+                    "title": "Topics",
+                    "columns": [{ "id": "name", "name": "Name", "kind": "title" }],
+                    "rows": (0..rows).map(|i| json!({ "id": format!("r{i}"), "name": "x" })).collect::<Vec<_>>(),
+                    "views": (0..views).map(|i| json!({ "id": format!("v{i}"), "name": "V", "kind": "table" })).collect::<Vec<_>>(),
+                },
+            })
+        };
+        let update = |held: serde_json::Value, block: serde_json::Value| {
+            compute(
+                Model::Note.state_from_value(&[held]),
+                Vec::new(),
+                None,
+                "note".into(),
+                Change::Commands(vec![notes::edit::DocumentCommand::UpdateBlock {
+                    block_id: "tv".into(),
+                    block: block.as_object().cloned(),
+                    remove: None,
+                }]),
+                None,
+                &HashSet::new(),
+                false,
+            )
+        };
+        let refused = |result: Result<_, DocumentError>, want: String| {
+            let refusal = result.err();
+            assert!(
+                matches!(&refusal, Some(DocumentError::Edit { code, message, .. })
+                    if code == "invalid_input" && *message == want),
+                "{refusal:?}"
+            );
+        };
+        let row = json!({ "rows": [{ "id": "new", "name": "New" }] });
+        refused(
+            update(table(TABLE_VIEW_ROWS_MAX, 1), row.clone()),
+            format!(
+                "invalid material document: {} table view rows over {TABLE_VIEW_ROWS_MAX}",
+                TABLE_VIEW_ROWS_MAX + 1
+            ),
+        );
+        let past = TABLE_VIEW_VIEWS_MAX + 2;
+        let kept = update(table(1, past), row).map(|computed| computed.value);
+        assert!(
+            kept.as_ref().is_ok_and(|value| {
+                let block = &value[0]["block"];
+                block["views"].as_array().unwrap().len() == past
+                    && block["rows"][1] == json!({ "id": "new", "name": "New" })
+            }),
+            "{kept:?}"
+        );
+        let view = json!({ "views": [{ "id": "vn", "name": "V", "kind": "table" }] });
+        refused(
+            update(table(1, past), view),
+            format!(
+                "invalid material document: {} views in a table view over {TABLE_VIEW_VIEWS_MAX}",
+                past + 1
+            ),
+        );
+    }
+
     /// An agent's replace_card holds a face to its cap against what the card
     /// held: a front two people's typing took to 250 characters may be cut to
     /// 240, while a front at the cap may not grow. Fails if the card's held
@@ -3101,6 +3172,7 @@ mod tests {
                     back: None,
                     expected_front: Some("f".repeat(held)),
                     expected_back: None,
+                    image: None,
                 }]),
                 None,
                 &HashSet::new(),
@@ -3508,6 +3580,7 @@ mod tests {
                     back: Some("new back ".repeat(60)),
                     expected_front: Some("front ".repeat(words.min(30))),
                     expected_back: Some("back ".repeat(words)),
+                    image: None,
                 }),
             );
             check(
@@ -3552,6 +3625,73 @@ mod tests {
         );
         assert!(kept.is_some(), "the captioned rewrite was refused");
         check("replace_block", kept);
+
+        // An update (MCP) writes what differs from the block it names: a
+        // table view's long cell, a new row, a removed row and a removed
+        // column with its cells; a graph's moved point and removed segment.
+        let rows: Vec<_> = (0..40)
+            .map(|i| json!({ "id": format!("r{i}"), "name": format!("Topic {i}"), "notes": "Read it. ".repeat(20) }))
+            .collect();
+        let tables = Model::Note.state_from_value(&[json!({
+            "type": "table_view", "id": "tv", "children": [{ "text": "" }],
+            "block": {
+                "title": "Topics",
+                "columns": [
+                    { "id": "name", "name": "Name", "kind": "title" },
+                    { "id": "notes", "name": "Notes", "kind": "text" },
+                ],
+                "rows": rows, "views": [{ "id": "v1", "name": "All", "kind": "table" }],
+            },
+        })]);
+        let changed = cost_and_sent(
+            "note",
+            &tables,
+            None,
+            vec![DocumentCommand::UpdateBlock {
+                block_id: "tv".into(),
+                block: json!({ "rows": [
+                    { "id": "r1", "name": "A much longer name. ".repeat(40) },
+                    { "id": "rn", "name": "New" },
+                ] })
+                .as_object()
+                .cloned(),
+                remove: Some(
+                    [
+                        ("rows".to_owned(), vec!["r2".to_owned()]),
+                        ("columns".to_owned(), vec!["notes".to_owned()]),
+                    ]
+                    .into(),
+                ),
+            }],
+        );
+        assert!(changed.is_some(), "the table view update was refused");
+        check("update_block", changed);
+        let graph = Model::Note.state_from_value(&[json!({
+            "type": "graph", "id": "g1", "children": [{ "text": "" }],
+            "block": {
+                "type": "graph", "width": 320, "height": 190,
+                "board": { "bbox": [-5, 5, 5, -5], "axis": true, "grid": true },
+                "elements": [
+                    { "type": "point", "id": "p1", "coords": [0, 0] },
+                    { "type": "point", "id": "p2", "coords": [1, 1] },
+                    { "type": "segment", "id": "s1", "points": ["p1", "p2"] },
+                ],
+            },
+        })]);
+        let moved = cost_and_sent(
+            "note",
+            &graph,
+            None,
+            vec![DocumentCommand::UpdateBlock {
+                block_id: "g1".into(),
+                block: json!({ "elements": [{ "id": "p2", "coords": [3, 2] }] })
+                    .as_object()
+                    .cloned(),
+                remove: Some([("elements".to_owned(), vec!["s1".to_owned()])].into()),
+            }],
+        );
+        assert!(moved.is_some(), "the graph update was refused");
+        check("update_block", moved);
 
         let question = |id: &str, words: usize| {
             json!({
@@ -3609,6 +3749,7 @@ mod tests {
         for name in [
             "remove_block",
             "replace_block",
+            "update_block",
             "insert_block",
             "replace_text",
             "replace_card",

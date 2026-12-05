@@ -486,7 +486,9 @@ replaced whole. Every layer follows one spec; the browser's shared model is
   title and the same table (a real table in Word).
 - **Markdown.** The `table-view` fence carries the block as JSON and round
   trips; a fence that is not JSON or not a block a writer may store stays a
-  code block. Agents write none (`edit.agent` is empty).
+  code block. The chat agent writes none (`edit.agent` is empty); MCP's
+  note writes take the fence and refuse one kept as code, naming the rule
+  it breaks (Epo 2026-12-05, mcp.md Pipeline writes).
 - **Server layers.** Go's `materialdoc.validateTableView` (every write; the
   count in `validate`), the collaboration store's `notes::table_view::block`
   (through `assert_canonical`, Go's messages word for word) and room

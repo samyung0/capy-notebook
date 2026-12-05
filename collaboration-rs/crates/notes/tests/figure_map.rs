@@ -1011,3 +1011,109 @@ fn a_deep_map_chain_is_placed_within_a_bounded_walk() {
     });
     assert!(refused, "a deep chain went in");
 }
+
+/// MCP's update_block on `doc`'s block `id` (`apply_material_commands`).
+fn update_block(
+    doc: &Doc,
+    id: &str,
+    block: Value,
+    remove: Value,
+) -> Result<(), notes::edit::EditError> {
+    let command = notes::edit::DocumentCommand::UpdateBlock {
+        block_id: id.into(),
+        block: block.as_object().cloned(),
+        remove: serde_json::from_value(remove).unwrap(),
+    };
+    let root = doc.get_or_insert_text(plate::CONTENT_ROOT);
+    notes::edit::apply_material_commands(&mut doc.transact_mut(), &root, &[command]).map(|_| ())
+}
+
+/// MCP's update_block (Epo 2026-12-05) changes a graph under its id, sending
+/// only what changes: an element sent by id changes the keys sent, a new one
+/// goes at the end, a removed one goes. Made on a copy of the room while a
+/// person moves another point there, both land, since only what differs is
+/// written. A chart takes its whole block, still under its id.
+#[test]
+fn update_block_changes_a_figure_in_place_beside_a_peer_edit() {
+    let room = room(&[figure(graph()), figure(chart())]);
+    let agent = common::doc(&common::state(&room), 5);
+    write_graph(&room, |elements| {
+        element(elements, "p1")["coords"] = json!([-1, -1])
+    });
+    update_block(
+        &agent,
+        "f_graph",
+        json!({ "elements": [
+            { "id": "p2", "coords": [2, 2] },
+            { "id": "t1", "type": "text", "coords": [0, 3], "text": "Peak" },
+        ] }),
+        json!({ "elements": ["s1"] }),
+    )
+    .unwrap();
+    common::apply(&room, &edit_since(&agent, &room));
+    let mut graph = graph();
+    graph["elements"] = json!([
+        { "type": "point", "id": "p1", "coords": [-1, -1] },
+        { "type": "point", "id": "p2", "coords": [2, 2] },
+        { "type": "text", "id": "t1", "coords": [0, 3], "text": "Peak" },
+    ]);
+    let mut chart = chart();
+    chart["title"] = json!("Revenue");
+    update_block(&room, "f_chart", chart.clone(), json!({})).unwrap();
+    assert_eq!(projected(&room), [figure(graph), figure(chart)]);
+    material::assert_canonical(&projected(&room), "note").unwrap();
+}
+
+/// update_block refuses a change the block's rules refuse (a segment to a
+/// point it removed), an id that is gone or named twice, remove on a chart,
+/// and a block it does not change, saying which it changes; the room keeps
+/// its block.
+#[test]
+fn update_block_refuses_what_a_writer_may_not_store() {
+    let room = room(&[figure(graph()), figure(chart()), paragraph("intro")]);
+    let message = |result: Result<(), notes::edit::EditError>| result.unwrap_err().to_string();
+    assert_eq!(
+        message(update_block(
+            &room,
+            "f_graph",
+            json!({}),
+            json!({ "elements": ["p1"] })
+        )),
+        "update_block: Lines must refer to existing points."
+    );
+    assert_eq!(
+        message(update_block(
+            &room,
+            "f_graph",
+            json!({}),
+            json!({ "elements": ["p9"] })
+        )),
+        "the graph's elements hold no p9"
+    );
+    assert_eq!(
+        message(update_block(
+            &room,
+            "f_graph",
+            json!({}),
+            json!({ "elements": ["s1", "s1"] })
+        )),
+        "remove names s1 twice in elements"
+    );
+    assert_eq!(
+        message(update_block(
+            &room,
+            "f_chart",
+            chart(),
+            json!({ "series": ["A"] })
+        )),
+        "a chart's lists have no ids: send its whole block, without remove"
+    );
+    assert_eq!(
+        message(update_block(&room, "p1", json!({ "text": "x" }), json!({}))),
+        "update_block changes a chart, plot, graph or table view, not a p; rewrite it with replace_block"
+    );
+    assert_eq!(
+        projected(&room),
+        [figure(graph()), figure(chart()), paragraph("intro")]
+    );
+}

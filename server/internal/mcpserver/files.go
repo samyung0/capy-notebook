@@ -7,8 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
+	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -161,7 +165,8 @@ func trashRow(row store.TrashItem) item {
 }
 
 type downloadFileIn struct {
-	FileID       string `json:"file_id"`
+	FileID       string `json:"file_id,omitempty"`
+	AssetID      string `json:"asset_id,omitempty"`
 	AttemptID    string `json:"attempt_id,omitempty"`
 	AssignmentID string `json:"assignment_id,omitempty"`
 }
@@ -170,7 +175,7 @@ type downloadFileOut struct {
 	URL       string    `json:"url" jsonschema:"Fetch it, following redirects, within the hour"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Name      string    `json:"name"`
-	Kind      string    `json:"kind" jsonschema:"The file's kind, such as pdf or docx"`
+	Kind      string    `json:"kind" jsonschema:"The file's kind, such as pdf or docx; an asset's image or audio"`
 	SizeBytes int64     `json:"size_bytes"`
 	SHA256    string    `json:"sha256,omitempty" jsonschema:"The SHA-256 of the bytes, when recorded"`
 	Curl      string    `json:"curl" jsonschema:"A shell command that saves the file under its name"`
@@ -223,6 +228,22 @@ func (t *tools) readSubmission(ctx context.Context, c *call, target dlTarget, pa
 // every fetch runs the same route again. So minting and fetching admit the
 // same people.
 func (t *tools) downloadFile(ctx context.Context, c *call, in downloadFileIn) (downloadFileOut, error) {
+	if in.AssetID != "" {
+		if in.FileID != "" || in.AttemptID != "" || in.AssignmentID != "" {
+			return downloadFileOut{}, refusal("give asset_id alone, or file_id")
+		}
+		asset, err := t.readAsset(ctx, c, in.AssetID)
+		if err != nil {
+			return downloadFileOut{}, err
+		}
+		out := downloadFileOut{Name: asset.Name, Kind: asset.Purpose, SizeBytes: asset.SizeBytes}
+		out.URL, out.ExpiresAt = t.links.mint(dlTarget{kind: dlAsset, file: asset.ID}, c.connectionID)
+		out.Curl = "curl -fL -o " + shellQuote(strings.ReplaceAll(out.Name, "/", "_")) + " " + shellQuote(out.URL)
+		return out, nil
+	}
+	if in.FileID == "" {
+		return downloadFileOut{}, refusal("give file_id, or asset_id")
+	}
 	target, err := submissionTarget(in.FileID, in.AttemptID, in.AssignmentID)
 	if err != nil {
 		return downloadFileOut{}, err
@@ -250,15 +271,105 @@ func (t *tools) downloadFile(ctx context.Context, c *call, in downloadFileIn) (d
 	return out, nil
 }
 
+// readAsset admits the read of an image or audio clip of a note, quiz or
+// flashcard set by its asset id, as the app opens it: its resolve route as
+// the user (EditorAssetReadable: whoever may open what it belongs to), then
+// heldBack on its material or assignment, against which the read is logged
+// (Epo 2026-12-05, "give a way for agent to see every single picture that
+// they have an asset id to").
+func (t *tools) readAsset(ctx context.Context, c *call, assetID string) (store.EditorAsset, error) {
+	if err := t.get(ctx, c, pathOf("editor-assets", assetID, "resolve"), nil, nil); err != nil {
+		return store.EditorAsset{}, err
+	}
+	asset, err := t.store.GetEditorAsset(ctx, assetID)
+	if errors.Is(err, store.ErrNotFound) {
+		return asset, refusal("not found or not allowed")
+	}
+	if err != nil {
+		return asset, err
+	}
+	if err := t.heldBack(ctx, c, asset.MaterialID, asset.AssignmentID); err != nil {
+		return asset, err
+	}
+	item := store.MCPItem{Kind: store.MCPItemMaterial, ID: asset.MaterialID}
+	if asset.MaterialID == "" {
+		item = assignmentItem(asset.AssignmentID)
+	}
+	c.touch(asset.WorkspaceID, item)
+	return asset, nil
+}
+
+type assetShown struct {
+	AssetID string `json:"asset_id"`
+	Name    string `json:"name"`
+}
+
+// viewAssets shows images of notes, quizzes and sets after the JSON, each
+// fitted as a question's figure is for the grader. Every id is admitted
+// first; one whose object cannot be read is named in images_unreadable and
+// the rest are shown.
+func (t *tools) viewAssets(ctx context.Context, c *call, ids []string) (map[string]any, error) {
+	assets := make([]store.EditorAsset, 0, len(ids))
+	for _, id := range ids {
+		asset, err := t.readAsset(ctx, c, id)
+		if err != nil {
+			return nil, err
+		}
+		if asset.Purpose != "image" {
+			return nil, refusal("asset " + id + " is " + asset.Purpose + ", not an image: download_file takes it")
+		}
+		assets = append(assets, asset)
+	}
+	if t.blob == nil {
+		return nil, errors.New("mcpserver: no blob store for images")
+	}
+	shown, unreadable := []assetShown{}, []assetShown{}
+	for _, asset := range assets {
+		ref := assetShown{AssetID: asset.ID, Name: asset.Name}
+		raw, err := t.readBlob(ctx, asset.ObjectPath, figureReadMax)
+		var data []byte
+		if err == nil {
+			data, err = assetthumb.Fit(raw, figureEdge, figureQuality)
+		}
+		if err != nil {
+			obs.Log(ctx).Warn("mcp asset image unreadable", "asset", asset.ID, "error", obs.ScrubText(err.Error()))
+			unreadable = append(unreadable, ref)
+			continue
+		}
+		c.content = append(c.content, &mcp.ImageContent{Data: data, MIMEType: "image/jpeg"})
+		shown = append(shown, ref)
+	}
+	out := map[string]any{"images": shown}
+	if len(unreadable) > 0 {
+		out["images_unreadable"] = unreadable
+	}
+	return out, nil
+}
+
 // viewPages is view_pages: a file's pages through the retrieval service
-// (pipelineTool), or with attempt_id or assignment_id a submission's file,
+// (pipelineTool); with attempt_id or assignment_id a submission's file,
 // admitted by its link route (readSubmission) and drawn as a paper's pages
-// are (renderPaper). A submission's Word or text file has no pages here.
+// are (renderPaper); or with asset_ids images of notes, quizzes and sets
+// (viewAssets). A submission's Word or text file has no pages here.
 func (t *tools) viewPages(entry agenttools.MCPEntry) handler[map[string]any, any] {
 	files := t.pipelineTool(entry)
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
 		attemptID, _ := args["attempt_id"].(string)
 		assignmentID, _ := args["assignment_id"].(string)
+		if list, ok := args["asset_ids"].([]any); ok {
+			if args["file_id"] != nil || args["pages"] != nil || attemptID != "" || assignmentID != "" {
+				return nil, refusal("give asset_ids alone, or file_id with pages")
+			}
+			ids := make([]string, 0, len(list))
+			for _, raw := range list {
+				id, _ := raw.(string)
+				ids = append(ids, id)
+			}
+			return t.viewAssets(ctx, c, ids)
+		}
+		if args["file_id"] == nil || args["pages"] == nil {
+			return nil, refusal("give file_id with pages, or asset_ids")
+		}
 		if attemptID == "" && assignmentID == "" {
 			return files(ctx, c, args)
 		}

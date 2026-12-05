@@ -19,12 +19,14 @@ const FigureRefPrefix = "figure:"
 // (ResolveAssetRefs).
 const AssetRefPrefix = "asset:"
 
-// FigureAsset is the editor asset a figure or asset image points at.
+// FigureAsset is the editor asset a figure or asset image points at. Audio
+// marks an audio clip, which an asset reference places as an audio block.
 type FigureAsset struct {
 	ID          string
 	Name        string
 	ContentType string
 	SizeBytes   int64
+	Audio       bool
 }
 
 // FigureRefs lists the figure ids a converted document's images name, once
@@ -57,8 +59,10 @@ func ResolveFigureRefs(raw string, assets map[string]FigureAsset) (string, error
 	return resolveImageRefs(raw, FigureRefPrefix, assets, "figure %s has no stored image")
 }
 
-// ResolveAssetRefs does the same for asset images, assets holding the note's
-// own images among the ids named. One not among them is ErrInvalid.
+// ResolveAssetRefs does the same for asset references, assets holding the
+// note's own images and audio clips among the ids named: an audio clip's
+// becomes an audio block, as the editor makes one (mediaNodeFromAsset), with
+// no width. One not among them is ErrInvalid.
 func ResolveAssetRefs(raw string, assets map[string]FigureAsset) (string, error) {
 	return resolveImageRefs(raw, AssetRefPrefix, assets, "asset %s is not an image of this note")
 }
@@ -79,6 +83,10 @@ func resolveImageRefs(raw, prefix string, assets map[string]FigureAsset, missing
 		node["name"] = asset.Name
 		node["contentType"] = asset.ContentType
 		node["sizeBytes"] = asset.SizeBytes
+		if asset.Audio {
+			node["type"] = "audio"
+			delete(node, "width")
+		}
 	})
 	if missing != "" {
 		return "", fmt.Errorf("%w: "+missingFormat, ErrInvalid, missing)

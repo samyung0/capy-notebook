@@ -426,3 +426,17 @@ func TestAudioUploadsCarryTheirDuration(t *testing.T) {
 		t.Fatalf("a clip's duration = %s", resultText(res))
 	}
 }
+
+// Only a note places an audio clip over MCP (Epo 2026-12-05, "Place it in
+// notes"), so a quiz's audio upload is refused before the app's check runs;
+// a note's goes on to it.
+func TestAudioClipsGoToNotes(t *testing.T) {
+	for kind, refused := range map[string]bool{"note": false, "quiz": true} {
+		_, session := uploadHandler(t, newUploadApp(t), &fakeStore{accounts: map[string]string{"user_mcp": ""}, placeKind: kind})
+		res := callTool(t, session, "create_upload_link", map[string]any{"material_id": "mat_1", "name": "clip.mp3",
+			"size_bytes": 3, "content_type": "audio/mpeg"})
+		if strings.Contains(resultText(res), "only a note holds an audio clip") != refused {
+			t.Errorf("a %s's audio = %s", kind, resultText(res))
+		}
+	}
+}

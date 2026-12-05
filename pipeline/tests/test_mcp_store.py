@@ -56,7 +56,9 @@ async def test_item_authors_and_unindexed_notes(_test_infra):
             conn.execute("DELETE FROM users WHERE id = ANY(%s)", ([ada, ben],))
 
 
-async def test_material_asset_ids_names_only_the_materials_live_assets(_test_infra):
+async def test_material_asset_ids_names_the_materials_ready_assets(
+    _test_infra,
+):
     def new(prefix: str) -> str:
         return f"{prefix}_{secrets.token_hex(6)}"
 
@@ -100,7 +102,7 @@ async def test_material_asset_ids_names_only_the_materials_live_assets(_test_inf
             )
     try:
         ids = [own, pending, trashed, foreign, "ea_missing"]
-        assert await store.material_asset_ids(quiz, ids) == {own}
+        assert await store.material_asset_ids(quiz, ids) == {own, trashed}
         assert await store.material_asset_ids(quiz, []) == set()
     finally:
         with psycopg.connect(_test_infra, autocommit=True) as conn:

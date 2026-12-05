@@ -19,7 +19,9 @@ Writes save at once and others see them live; confirm a change members will see 
 
 Times: results give RFC 3339 in UTC, and Capy stores no time zone. Read and write times ("Friday 5pm", "this week") in the user's local time, with its offset; ask when unsure.
 
-Uploads: create_upload_link, then run its curl line (in ChatGPT, pass the attached file as file). A note's image: upload it with the note's id as material_id, then place ![caption](asset:<id>) with edit_document.
+Uploads: create_upload_link, then run its curl line (in ChatGPT, pass the attached file as file). A note's image or audio clip: upload it with the note's id as material_id, then place ![caption](asset:<id>) with edit_document.
+
+Guides: get_guide explains notes (every block and which you can write), quizzes, flashcards and uploads in more depth than the tool descriptions; read a topic before writing that kind of item.
 
 Classes: staff make, publish and mark assignments and graded quizzes, and read submitted work. A member's agent reads their details and the user's own state (mine), and ticks To do as the app does: a plain assignment's tick is its done, which staff see; anything else is only checked off, never submitted. Students answer and hand in work in Capy. A student's own items go in a personal workspace they edit, or "none". Held from a member's agent: a graded quiz while it is open and unsubmitted or an attempt of theirs runs, and their submitted work until the assignment has closed and shows grades (and answers, for a graded quiz). Asked to do a graded quiz, say Capy keeps it from agents and the student takes it in Capy; offer to help them revise.
 

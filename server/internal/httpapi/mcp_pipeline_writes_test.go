@@ -324,9 +324,10 @@ func TestMCPPipelineWritesMatrix(t *testing.T) {
 
 // mcpMarkdown stands in for the collaboration service's markdown converter
 // on the MCP write tests: each blank-line-separated block becomes a
-// paragraph, `![caption](asset:<id>)` an image whose assetId is the reference
-// and an ```html-embed fence an html_embed block, the shapes the real
-// converter returns.
+// paragraph, `![caption](asset:<id>)` an image whose assetId is the reference,
+// an ```html-embed fence an html_embed block and a ```table-view fence the
+// code block the real converter keeps when it is no table view, the shapes
+// the real converter returns.
 func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Markdown string `json:"markdown"`
@@ -342,6 +343,10 @@ func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 		} else if html, ok := strings.CutPrefix(block, "```html-embed\n"); ok {
 			node = map[string]any{"type": "html_embed", "id": id, "html": strings.TrimSuffix(html, "\n```"),
 				"children": []any{map[string]any{"text": ""}}}
+		} else if body, ok := strings.CutPrefix(block, "```table-view\n"); ok {
+			line := map[string]any{"type": "code_line", "id": id + "_line",
+				"children": []any{map[string]any{"text": strings.TrimSuffix(body, "\n```")}}}
+			node = map[string]any{"type": "code_block", "id": id, "lang": "table-view", "children": []any{line}}
 		}
 		value = append(value, node)
 	}
@@ -352,7 +357,8 @@ func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 // places an image already uploaded to the note by `asset:<id>`, which
 // reaches the authority as the note's image with its name, type and size; an
 // image of another note, a purged one or one not uploaded is refused naming
-// it, as is an html-embed fence, and a new note has no images to place. One
+// it, as is an html-embed fence and a table-view fence that is no table view
+// (saying why, Epo 2026-12-05), and a new note has no images to place. One
 // a save trashed for going unused (an agent that uploads, then waits) is
 // restored as it is placed, as the editor's save restores it.
 func TestMCPNoteImagesByAssetID(t *testing.T) {
@@ -379,6 +385,14 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 			 now() - $5::interval)`, id, f.ws.ID, place.material, f.user, place.age); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// An audio clip of the note, placed as an audio block (Epo 2026-12-05).
+	if _, err := f.st.Pool().Exec(ctx, `INSERT INTO editor_assets
+		(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status,
+		 completed_at)
+		VALUES ('ea_mcp_clip', $1, $2, $3, $3, 'heart.mp3', 'audio', 'editor-assets/ea_mcp_clip', 'audio/mpeg', 20,
+		 'ready', now())`, f.ws.ID, f.note.ID, f.user); err != nil {
+		t.Fatal(err)
 	}
 	// A save of the note that does not use it trashes it, as any save past
 	// its first 60 s does (pruneMaterialAssetsTx).
@@ -432,7 +446,7 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	// Refused with another image that is no image of the note, the trashed
 	// one stays trashed.
 	if status, out := edit("![x](asset:ea_mcp_waited)\n\n![y](asset:ea_none)"); status != http.StatusConflict ||
-		!strings.Contains(fmt.Sprint(out["message"]), "ea_none: not an image uploaded to this note") || !trashed("ea_mcp_waited") {
+		!strings.Contains(fmt.Sprint(out["message"]), "ea_none: not an image or audio clip uploaded to this note") || !trashed("ea_mcp_waited") {
 		t.Fatalf("placed beside a made-up id = %d %v", status, out)
 	}
 	// Placed, the waiting image is restored.
@@ -443,15 +457,26 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 	if image, _ := blocks[0].(map[string]any); image["assetId"] != "ea_mcp_waited" {
 		t.Fatalf("the authority got %+v", blocks)
 	}
+	// An audio clip is placed as the editor places one: an audio block.
+	if status, out := edit("![Heartbeat](asset:ea_mcp_clip)"); status != http.StatusOK {
+		t.Fatalf("the clip = %d %v", status, out)
+	}
+	blocks, _ = authority.edits[2].Commands[0]["blocks"].([]any)
+	if clip, _ := blocks[0].(map[string]any); clip["type"] != "audio" || clip["assetId"] != "ea_mcp_clip" ||
+		clip["contentType"] != "audio/mpeg" || clip["width"] != nil {
+		t.Fatalf("the authority got %+v", blocks)
+	}
 	// Purged, it is gone.
 	if _, err := f.st.Pool().Exec(ctx, `DELETE FROM editor_assets WHERE id='ea_mcp_waited'`); err != nil {
 		t.Fatal(err)
 	}
 	for markdown, want := range map[string]string{
-		"![x](asset:ea_mcp_other)":      "ea_mcp_other: not an image uploaded to this note",
-		"![x](asset:ea_mcp_waited)":     "ea_mcp_waited: not an image uploaded to this note",
-		"![x](asset:ea_none)":           "ea_none: not an image uploaded to this note",
+		"![x](asset:ea_mcp_other)":      "ea_mcp_other: not an image or audio clip uploaded to this note",
+		"![x](asset:ea_mcp_waited)":     "ea_mcp_waited: not an image or audio clip uploaded to this note",
+		"![x](asset:ea_none)":           "ea_none: not an image or audio clip uploaded to this note",
 		"```html-embed\n<b>hi</b>\n```": "html-embed fences are not offered over MCP",
+		"```table-view\n" + `{"title": "T", "columns": [{"id": "a", "name": "A", "kind": "text"}], "rows": [], "views": []}` +
+			"\n```": "the ```table-view fence is not a table view: table view needs exactly one title column",
 	} {
 		// The edit route answers an edit's refusal 409 with its code.
 		if status, out := edit(markdown); status != http.StatusConflict || out["code"] != "invalid_input" ||
@@ -464,7 +489,7 @@ func TestMCPNoteImagesByAssetID(t *testing.T) {
 		!strings.Contains(fmt.Sprint(out["message"]), "a new note has no images yet") {
 		t.Fatalf("a new note's image = %d %v", status, out)
 	}
-	if len(authority.edits) != 2 {
+	if len(authority.edits) != 3 {
 		t.Fatalf("refused edits reached the authority: %d", len(authority.edits))
 	}
 }

@@ -175,6 +175,70 @@ fn agent_images_keep_figures_and_link_the_rest() {
     assert!(!text.contains(r#""url":"javascript:"#), "{text}");
 }
 
+/// A ```table-view fence (an MCP note write, Epo 2026-12-05) becomes the
+/// table view its JSON describes, which the store takes.
+#[test]
+fn a_table_view_fence_becomes_a_table_view() {
+    let converter = Converter::new(&bundle()).unwrap();
+    let block = serde_json::json!({
+        "title": "Reading list",
+        "columns": [
+            { "id": "book", "name": "Book", "kind": "title" },
+            { "id": "status", "name": "Status", "kind": "select", "options": [
+                { "id": "todo", "name": "To read", "color": "gray" },
+                { "id": "read", "name": "Read", "color": "green" },
+            ] },
+            { "id": "pages", "name": "Pages", "kind": "number" },
+            { "id": "due", "name": "Due", "kind": "date" },
+            { "id": "notes", "name": "Notes", "kind": "text" },
+            { "id": "fav", "name": "Favourite", "kind": "checkbox" },
+        ],
+        "rows": [
+            { "id": "r1", "book": "Dune", "status": "read", "pages": 412, "due": "2026-12-01", "fav": true },
+            { "id": "r2", "book": "Emma", "status": "todo", "notes": "Chapter 3 first" },
+        ],
+        "views": [
+            { "id": "table", "name": "All", "kind": "table", "sort": { "columnId": "due", "dir": "asc" } },
+            { "id": "board", "name": "By status", "kind": "kanban", "groupBy": "status" },
+        ],
+    });
+    let source = format!(
+        "# Books\n\n```table-view\n{}\n```\n",
+        serde_json::to_string_pretty(&block).unwrap()
+    );
+    let converted = converter.convert(&source).unwrap();
+    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
+    let value = serde_json::to_value(&converted.document.value).unwrap();
+    assert_eq!(value[1]["type"], "table_view");
+    assert_eq!(value[1]["block"], block);
+}
+
+/// A ```graph fence (an MCP note write, Epo 2026-12-05) becomes the graph
+/// its JSON describes: get_guide's notes example, with a restricted formula
+/// row, which an agent's edit and the store take.
+#[test]
+fn a_graph_fence_becomes_a_graph() {
+    let converter = Converter::new(&bundle()).unwrap();
+    let block = serde_json::json!({
+        "type": "graph", "width": 480, "height": 320, "description": "y = x² with the chord AB",
+        "board": { "bbox": [-4, 9, 4, -1], "axis": true, "grid": true },
+        "elements": [
+            { "id": "f", "type": "expression", "latex": "y=x^{2}" },
+            { "id": "A", "type": "point", "coords": [1, 1], "name": "A" },
+            { "id": "B", "type": "point", "coords": [2, 4], "name": "B" },
+            { "id": "AB", "type": "segment", "points": ["A", "B"], "dash": true },
+            { "id": "g", "type": "expression", "latex": r"y=x^{2}\left\lbrace 0\le x\le 2\right\rbrace" },
+        ],
+    });
+    let source = format!("Intro\n\n```graph\n{block}\n```\n");
+    let converted = converter.convert(&source).unwrap();
+    notes::material::assert_canonical(&converted.document.value, "note").unwrap();
+    let value = serde_json::to_value(&converted.document.value).unwrap();
+    assert_eq!(value[1]["type"], "graph");
+    assert_eq!(value[1]["block"], block);
+    notes::material::figure_block("graph", &block).unwrap();
+}
+
 fn strip_ids(value: &mut Value) {
     match value {
         Value::Object(map) => {

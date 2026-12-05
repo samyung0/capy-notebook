@@ -884,19 +884,19 @@ func (s *Store) DeleteEditorAsset(ctx context.Context, payerID, assetID string) 
 	})
 }
 
-// PlaceMaterialImageAssets are the ones of ids that are images uploaded to
-// material and ready: what an MCP agent may place in it by `asset:<id>`
-// (materialdoc.AssetRefPrefix). One a save trashed for going unused 60 s
+// PlaceMaterialMediaAssets are the ones of ids that are images or audio clips
+// uploaded to material and ready: what an MCP agent may place in it by
+// `asset:<id>` (materialdoc.AssetRefPrefix; audio since Epo 2026-12-05, "Place it in notes"). One a save trashed for going unused 60 s
 // (pruneMaterialAssetsTx) but not purged yet counts, and when every id is
 // one it is restored, as the save that uses it again would restore it from
 // the editor; a purged one is gone. The rows are locked while they are read
 // and restored, so PurgeTrashedEditorAssets either deleted one first (it is
 // missing, and nothing is restored) or finds it restored and keeps it.
-func (s *Store) PlaceMaterialImageAssets(ctx context.Context, materialID string, ids []string) (map[string]EditorAsset, error) {
+func (s *Store) PlaceMaterialMediaAssets(ctx context.Context, materialID string, ids []string) (map[string]EditorAsset, error) {
 	assets := map[string]EditorAsset{}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+editorAssetCols+` FROM editor_assets
-			WHERE material_id=$1 AND id = ANY($2) AND purpose='image' AND status='ready'
+			WHERE material_id=$1 AND id = ANY($2) AND purpose IN ('image', 'audio') AND status='ready'
 			FOR UPDATE`, materialID, ids)
 		if err != nil {
 			return err

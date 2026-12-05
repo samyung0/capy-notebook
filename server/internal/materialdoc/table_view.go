@@ -1,6 +1,7 @@
 package materialdoc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -94,6 +95,30 @@ func tableViewList(what string, value any, least, most int) ([]map[string]any, e
 		out[i] = item
 	}
 	return out, nil
+}
+
+// KeptTableViewFence reports whether node is a ```table-view fence the
+// editor's import kept as a code block, which it does with one that is no
+// block a writer may store (src/features/notes/markdown.ts), and says why:
+// its body is not JSON, or the rule its JSON breaks.
+func KeptTableViewFence(node map[string]any) (string, bool) {
+	if node["type"] != "code_block" || node["lang"] != "table-view" {
+		return "", false
+	}
+	lines := make([]string, 0, len(children(node)))
+	for _, line := range children(node) {
+		lines = append(lines, nodeText(line))
+	}
+	dec := json.NewDecoder(strings.NewReader(strings.Join(lines, "\n")))
+	dec.UseNumber()
+	var block any
+	if err := dec.Decode(&block); err != nil {
+		return fmt.Sprintf("its body is not JSON (%v)", err), true
+	}
+	if err := validateTableView(map[string]any{"id": "fence", "block": block}); err != nil {
+		return err.Error(), true
+	}
+	return "its JSON is no table view block", true
 }
 
 func validateTableView(node map[string]any) error {

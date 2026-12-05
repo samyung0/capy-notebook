@@ -44,7 +44,7 @@ func TestMCPCatalog(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	for _, name := range []string{"list_workspaces", "list_files", "download_file", "browse_bank",
-		"list_chats", "list_notifications", "get_account", "search", "fetch", "view_pages",
+		"list_chats", "list_notifications", "get_account", "get_guide", "search", "fetch", "view_pages",
 		"create_note", "save_questions", "save_flashcards", "edit_document"} {
 		if !mcpNames[name] {
 			t.Errorf("no MCP tool %s", name)

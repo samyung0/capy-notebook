@@ -96,7 +96,9 @@ type InspectedBlock struct {
 // InspectedImage is an image of a note: its block, the asset it shows and
 // its caption.
 type InspectedImage struct {
-	ID      string `json:"id"`
+	ID string `json:"id"`
+	// Type is img, or audio for an audio clip.
+	Type    string `json:"type"`
 	AssetID string `json:"assetId"`
 	Name    string `json:"name"`
 	Caption string `json:"caption,omitempty"`

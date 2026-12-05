@@ -808,6 +808,13 @@ def test_edit_document_sends_block_edits_expecting_what_fetch_shows(http, monkey
                     "after_block_id": "end",
                     "markdown": "## More",
                 },
+                # A table view changed in place by id expects no text.
+                {
+                    "type": "update_block",
+                    "block_id": "tv",
+                    "block": {"rows": [{"id": "r1", "status": None}]},
+                    "remove": {"views": ["v2"]},
+                },
             ],
         },
     )
@@ -843,6 +850,12 @@ def test_edit_document_sends_block_edits_expecting_what_fetch_shows(http, monkey
                         "type": "insert_markdown",
                         "after_block_id": "end",
                         "markdown": "## More",
+                    },
+                    {
+                        "type": "update_block",
+                        "block_id": "tv",
+                        "block": {"rows": [{"id": "r1", "status": None}]},
+                        "remove": {"views": ["v2"]},
                     },
                 ],
             },
@@ -970,3 +983,35 @@ def test_edit_document_refuses_what_the_user_cannot_open(http, monkeypatch):
     )
     assert (status, body["message"]) == (404, "not found or not allowed")
     assert writes.posts == []
+
+
+def test_save_flashcards_sets_and_removes_card_images(http, monkeypatch):
+    """A card names one of the set's own images by asset id; null removes a
+    replaced card's (Epo 2026-12-05, card images)."""
+
+    async def material_asset_ids(
+        material_id: str, ids: list[str], purpose: str | None = None
+    ) -> set[str]:
+        assert (material_id, purpose) == ("m_s", "image")
+        return {"ea_card"}
+
+    monkeypatch.setattr(store, "material_asset_ids", material_asset_ids)
+    writes = Writes(_receipt("m_s", "flashcards", "Terms"))
+    gateway = Gateway(
+        [_row("m_s", "flashcards")], {"m_s": _set(("c_1", "Osmosis", "Water"))}
+    )
+    _fakes(monkeypatch, gateway, writes)
+    status, _ = _post(
+        http,
+        "save_flashcards",
+        {
+            "set_id": "m_s",
+            "cards": [
+                {"id": "c_1", "front": "Osmosis", "back": "Water", "image": None},
+                {"front": "Cell", "back": "Unit of life", "image": "ea_card"},
+            ],
+        },
+    )
+    assert status == 200
+    replace, add = writes.posts[0][1]["commands"]
+    assert replace["image"] is None and add["image"] == "ea_card"
