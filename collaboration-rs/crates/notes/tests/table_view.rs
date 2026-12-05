@@ -4,7 +4,8 @@
 //! (`materialdoc.validateTableView`), a room holds its block as a live map
 //! whose columns, rows and views merge entry by entry, and admission takes
 //! what a merge leaves but refuses, as the update arrives, what the store
-//! would (two title columns, a 21st table view). The index text is tested on
+//! would (two title columns, a 21st table view). An agent's edit writes one
+//! as that live map (MCP, Epo 2026-12-05). The index text is tested on
 //! the golden fixtures (`tests/index_text.rs`, `table-views.json`).
 
 mod common;
@@ -17,6 +18,7 @@ use notes::catalog::{
     TABLE_VIEW_NAME_MAX, TABLE_VIEW_NUMBER_MAX, TABLE_VIEW_OPTIONS_MAX, TABLE_VIEW_ROWS_MAX,
     TABLE_VIEW_VIEWS_MAX,
 };
+use notes::edit::DocumentCommand;
 use notes::limits::{self, Admission, Refusal, Validator};
 use notes::slate::{Operation, Root};
 use notes::{material, plate, slate_yjs};
@@ -390,6 +392,50 @@ fn admission_merges_entries_and_refuses_what_the_store_would() {
         slate_yjs::apply_ops(&mut txn, y_root, &mut root, &[op]).unwrap();
     });
     refused(admit(&full_room, &insert), limits::TOO_MANY_TABLE_VIEWS);
+}
+
+/// An agent's edit (an MCP note write, Epo 2026-12-05) inserts a table view
+/// and rewrites it with replace_block, expecting the empty text fetch shows:
+/// the room holds its block as a live map, columns, rows and views lists of
+/// maps, the store takes it, and a person's cell edit after it merges.
+#[test]
+fn an_agent_edit_writes_a_table_view_people_then_edit() {
+    let paragraph = json!({ "type": "p", "id": "b1", "children": [{ "text": "intro" }] });
+    let room = open(std::slice::from_ref(&paragraph));
+    let apply = |command: DocumentCommand| {
+        let root = room.get_or_insert_text(plate::CONTENT_ROOT);
+        notes::edit::apply_material_commands(&mut room.transact_mut(), &root, &[command]).unwrap();
+    };
+    apply(DocumentCommand::InsertBlock {
+        after_block_id: Some("b1".into()),
+        blocks: vec![node("tv", small())],
+    });
+    assert_eq!(
+        plate::value(&room.transact()).unwrap(),
+        [paragraph.clone(), node("tv", small())]
+    );
+    let mut rewritten = small();
+    rewritten["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "r_2", "c_title": "Glycolysis", "c_status": "o_1" }));
+    apply(DocumentCommand::ReplaceBlock {
+        block_id: "tv".into(),
+        expected_text: String::new(),
+        blocks: vec![node("tv2", rewritten.clone())],
+    });
+    let held = plate::value(&room.transact()).unwrap();
+    assert_eq!(held, [paragraph, node("tv2", rewritten)]);
+    material::assert_canonical(&held, "note").unwrap();
+    let cell = edit(&room, 3, |peer| {
+        let rows = list(peer, 1, "rows");
+        entry(peer, &rows, 1).insert(&mut peer.transact_mut(), "c_mark", 8.0);
+    });
+    assert_eq!(admit(&room, &cell).unwrap(), Admission::Accepted);
+    assert_eq!(
+        plate::value(&room.transact()).unwrap()[1]["block"]["rows"][1],
+        json!({ "id": "r_2", "c_title": "Glycolysis", "c_status": "o_1", "c_mark": 8 })
+    );
 }
 
 /// A row's cells are its own keys (Revision 2): two writers editing

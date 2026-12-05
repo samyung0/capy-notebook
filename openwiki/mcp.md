@@ -761,7 +761,7 @@ Undo (D14): an undo payload a receipt carries is dropped.
 
 | Tool | Writes | Result |
 |---|---|---|
-| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
+| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, a ```` ```table-view ```` fence a table view, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
 | `save_questions` | without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question. An added question's parts get fresh ids from the call id too (`p_`, as its own `q_`): answers are keyed by part id, which the validator holds unique across a quiz (Epo 2026-12-03, "Tool renames them"); a replacement keeps the part ids sent, and the room refuses a question naming a part id another question of the quiz holds (`refuse_claimed_parts` in `items::quiz::apply_commands`, `invalid_input` "part id … belongs to question …"), which would otherwise overwrite that question's answer key (MCP testing on UAT, 2026-12-03) | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id`, `parts` (its part ids) and `replaced`, in the order sent |
 | `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
 | `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
@@ -815,6 +815,24 @@ Undo (D14): an undo payload a receipt carries is dropped.
   or the nested images (`images`), from the note as its live room projects
   it (`noteImageProperties`); the chat's inspect sends no `assets` and reads
   as before.
+- **Table views** (Epo 2026-12-05, "table view should be doable"). The MCP
+  note format (`noteMarkdown`'s `tableViewFence`) offers the editor's
+  ```` ```table-view ```` fence, the block as JSON with its kinds and caps
+  (embeds.md, Table views), in `create_note`, `insert_markdown` and
+  `replace_block`. The converter makes it a `table_view`; one it keeps as a
+  code block (not JSON, or no block a writer may store) is refused with the
+  rule it breaks in Go's validator words (`materialdoc.KeptTableViewFence`,
+  in `placeAssetImages`). The Rust edit checks an inserted table view's block
+  with `table_view::block`; it took one for a figure before and refused every
+  table view. The room holds the block as its live map, so people's later
+  edits merge entry by entry, and a write stops at the caps an editor stops
+  at (`CheckWritten` on a create, `check_written` on an edit). `fetch` shows
+  one as `[id] (table_view)` with no text and its block JSON, summed up past
+  5,000 characters (`format: "plate"` gives it whole while it fits a page),
+  so a `replace_block` expects `""` and rewrites the whole block as one
+  fence under a new id: an edit someone makes to the old block while the
+  call runs is lost with it. The chat agent writes none (its format is
+  unchanged, D17; the catalog's `edit.agent` stays empty).
 - **Expectations** are recomputed at edit time (§4): a removed question's
   `expected_text` must equal one of its text blocks whole (whitespace
   collapsed on both sides), or be `""` for a question with no text block,
@@ -1154,8 +1172,9 @@ filters and per-app reach, another member's chat unnamed to the owner, the
 internal routes' actor binding and call token check),
 `server/internal/httpapi/mcp_pipeline_writes_test.go` (the pipeline writes'
 account-scope creates and the edits through the real internal routes with
-the MCP actor, a replay that writes once, and the matrix for viewer, frozen,
-suspended, revoked and lapsed),
+the MCP actor, a replay that writes once, the matrix for viewer, frozen,
+suspended, revoked and lapsed, and the note images and fences an MCP write
+refuses),
 `server/internal/httpapi/mcp_pipeline_test.go` (tools 3–5 with a fake
 retrieval service reading through the real internal routes: the matrix for
 owner, editor, viewer, stranger, frozen and suspended, quiz keys, the heavy
