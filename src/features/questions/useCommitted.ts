@@ -26,11 +26,13 @@ export function useCommitted(value: string, commit: (text: string) => void) {
     },
     []
   );
+  // Read through the ref, so a `cancel` just before a blur leaves nothing.
   const done = () => {
-    if (typed === null) return;
+    const text = latest.current.typed;
+    if (text === null) return;
     latest.current.typed = null;
     setTyped(null);
-    commit(typed);
+    commit(text);
   };
   const cancel = () => {
     latest.current.typed = null;
