@@ -1861,19 +1861,19 @@ async def material_asset_ids(
     (a quiz's images and drawings, a set's card images), of purpose when
     given, for MCP's save_questions and save_flashcards, which may name only
     the material's own assets (todo-mcp.md §5 Build notes). One a save
-    trashed for going unused 60 s but not purged yet counts and is restored,
-    as Go's PlaceMaterialMediaAssets does for a note: the purge either
-    deleted it first or finds it restored."""
+    trashed for going unused 60 s but not purged yet counts: the write that
+    names it restores it, as every content write restores the assets it
+    names (Go's pruneMaterialAssetsTx), and a refused call leaves it
+    trashed."""
     if not asset_ids:
         return set()
     db = await pool()
     async with db.connection() as conn:
         cur = await conn.execute(
             """
-            UPDATE editor_assets SET trashed_at = NULL
+            SELECT id FROM editor_assets
             WHERE material_id = %s AND id = ANY(%s) AND status = 'ready'
               AND (%s::text IS NULL OR purpose = %s)
-            RETURNING id
             """,
             (material_id, list(asset_ids), purpose, purpose),
         )

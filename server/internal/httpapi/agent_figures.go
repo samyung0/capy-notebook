@@ -101,7 +101,7 @@ func (a *api) placeAssetImages(ctx context.Context, actor writeActor, materialID
 		if err != nil {
 			return "", err
 		}
-		for _, node := range doc.Value {
+		for _, node := range materialdoc.Nodes(doc.Value) {
 			if node["type"] == materialdoc.HTMLEmbedType {
 				return "", refusal(agenttools.ErrInvalidInput, "html-embed fences are not offered over MCP: write "+
 					"the content as markdown")

@@ -65,4 +65,4 @@ fetch shows a table view as `(table_view)` with no text and its JSON under `bloc
 
 An upload the note does not use is set aside by the note's next save once it is a minute old, and deleted a day later; placing it before then brings it back.
 
-To see what an image shows, view_pages with asset_ids (up to four, as images in the result) or download_file with asset_id (the original, audio too). Both take any asset id fetch shows.
+To see what an image shows, view_pages with asset_ids (up to four images, shown in the result). download_file with asset_id links the original of any image or audio clip fetch shows.

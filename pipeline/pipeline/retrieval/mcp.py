@@ -1089,8 +1089,8 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
     the call id."""
     cards = args["cards"]
     set_id = args.get("set_id")
-    await _card_images(set_id, cards)
     if not set_id:
+        await _card_images(None, cards)
         place = _destination(args, "a set")
         title = _title(args, "a set")
         c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
@@ -1111,6 +1111,7 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
         return out
     _existing(args, "set_id", "a set")
     row = await _material(c, set_id, "flashcards", "set_id")
+    await _card_images(set_id, cards)
     title, held = await _stored_items(c, set_id)
     now = {card["id"]: card for card in held}
     anchor = held[-1]["id"] if held else None

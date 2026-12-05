@@ -809,8 +809,9 @@ Undo (D14): an undo payload a receipt carries is dropped.
   in a second call. One a save trashed for going unused 60 s
   (`pruneMaterialAssetsTx`; an agent that uploads several, then places them
   one call at a time, has its own earlier call trash the rest) and not purged
-  yet counts and is restored as it is checked, as a note's placement restores
-  it (`PlaceMaterialMediaAssets`); a card's image the same.
+  yet counts, and the write that names it restores it (every content write
+  restores the assets it names); a refused call leaves it trashed. A card's
+  image the same, checked only after the set is found to be the caller's.
 - **Images** (Epo 2026-12-02, "images only and leave html-embed out, less
   risk"). A note's markdown places an image already uploaded to that note
   (`create_upload_link` with `material_id`) as `![caption](asset:<asset

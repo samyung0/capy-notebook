@@ -295,7 +295,11 @@ func TestAssetsAreSeenByTheirIDs(t *testing.T) {
 			Status: "ready", ObjectPath: "editor-assets/as_img"},
 		"as_clip": {ID: "as_clip", WorkspaceID: "ws_1", MaterialID: "m_note", Name: "clip.mp3", Purpose: "audio",
 			Status: "ready", SizeBytes: 10},
-	}}
+		// An image of a live graded quiz's quiz, and of a graded quiz's
+		// frozen copy, which belongs to its assignment alone.
+		"as_live":   {ID: "as_live", MaterialID: "m_live", Name: "q.png", Purpose: "image", Status: "ready"},
+		"as_frozen": {ID: "as_frozen", AssignmentID: "as_quiz", Name: "q.png", Purpose: "image", Status: "ready"},
+	}, live: map[string]bool{"m_live": true, "as_quiz": true}}
 	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{"editor-assets/as_img": pngOf(t)})
 
 	res := callTool(t, session, "view_pages", map[string]any{"asset_ids": []string{"as_img"}})
@@ -325,5 +329,17 @@ func TestAssetsAreSeenByTheirIDs(t *testing.T) {
 	}
 	if !strings.Contains(link.URL, "/dl/asset.as_clip.") || link.Kind != "audio" || link.Name != "clip.mp3" {
 		t.Fatalf("download_file = %+v", link)
+	}
+
+	// Held back as what they belong to is, by both tools.
+	for _, id := range []string{"as_live", "as_frozen"} {
+		for tool, args := range map[string]map[string]any{
+			"view_pages":    {"asset_ids": []string{id}},
+			"download_file": {"asset_id": id},
+		} {
+			if res := callTool(t, session, tool, args); !res.IsError || !strings.Contains(resultText(res), "graded quiz") {
+				t.Errorf("%s of %s: %s", tool, id, resultText(res))
+			}
+		}
 	}
 }

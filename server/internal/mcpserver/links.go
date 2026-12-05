@@ -179,9 +179,16 @@ func (d *downloads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ids := target.ids()
 	if target.kind == dlAsset {
 		// An asset is held back as what it belongs to is.
-		if asset, err := d.store.GetEditorAsset(ctx, target.file); err == nil {
-			ids = []string{asset.MaterialID, asset.AssignmentID}
+		asset, err := d.store.GetEditorAsset(ctx, target.file)
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSON(w, http.StatusNotFound, "download_refused", "not found or not allowed")
+			return
 		}
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, "download_unavailable", "download unavailable")
+			return
+		}
+		ids = []string{asset.MaterialID, asset.AssignmentID}
 	}
 	if err := d.tools.heldBack(ctx, &call{userID: userID}, ids...); err != nil {
 		var held refusal

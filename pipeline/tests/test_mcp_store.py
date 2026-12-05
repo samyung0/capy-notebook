@@ -56,7 +56,7 @@ async def test_item_authors_and_unindexed_notes(_test_infra):
             conn.execute("DELETE FROM users WHERE id = ANY(%s)", ([ada, ben],))
 
 
-async def test_material_asset_ids_names_and_restores_the_materials_ready_assets(
+async def test_material_asset_ids_names_the_materials_ready_assets(
     _test_infra,
 ):
     def new(prefix: str) -> str:
@@ -104,11 +104,6 @@ async def test_material_asset_ids_names_and_restores_the_materials_ready_assets(
         ids = [own, pending, trashed, foreign, "ea_missing"]
         assert await store.material_asset_ids(quiz, ids) == {own, trashed}
         assert await store.material_asset_ids(quiz, []) == set()
-        with psycopg.connect(_test_infra) as conn:
-            restored = conn.execute(
-                "SELECT trashed_at IS NULL FROM editor_assets WHERE id = %s", (trashed,)
-            ).fetchone()
-        assert restored == (True,)
     finally:
         with psycopg.connect(_test_infra, autocommit=True) as conn:
             conn.execute("DELETE FROM workspaces WHERE id = %s", (ws,))

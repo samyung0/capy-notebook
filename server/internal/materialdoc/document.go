@@ -1859,6 +1859,16 @@ func hasTextDescendant(node map[string]any) bool {
 	return false
 }
 
+// Nodes are nodes and every node under them, depth first.
+func Nodes(nodes []map[string]any) []map[string]any {
+	var out []map[string]any
+	for _, node := range nodes {
+		out = append(out, node)
+		out = append(out, Nodes(children(node))...)
+	}
+	return out
+}
+
 func children(node map[string]any) []map[string]any {
 	raw, _ := node["children"].([]any)
 	values := make([]map[string]any, 0, len(raw))
