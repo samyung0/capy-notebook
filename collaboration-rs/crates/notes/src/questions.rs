@@ -551,10 +551,11 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
         }
         "arc" | "sector" => {
             let sector = kind == "sector";
+            // clockwise: the arc the other way round (Swap ends).
             let extra: &[&str] = if sector {
-                &["shade", "dash", "hidden"]
+                &["shade", "dash", "hidden", "clockwise"]
             } else {
-                &["dash", "hidden"]
+                &["dash", "hidden", "clockwise"]
             };
             strict(map, what, &["center", "id", "points", "type"], extra)?;
             center = Some(identifier(&map["center"], what)?);
@@ -564,6 +565,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             if sector {
                 optional(map, "shade", |v| boolean(v, what))?;
             }
+            optional(map, "clockwise", |v| boolean(v, what))?;
             style(map, what)?;
             if sector { "sector" } else { "arc" }
         }

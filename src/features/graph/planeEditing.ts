@@ -11,6 +11,9 @@ import type { Vec } from './model';
 export type PlaneEditing = {
   /** The card's elements and paper, written a step at a time. */
   binding: FigureBinding;
+  /** The Geometry piece's blank paper (Epo 2026-12-05, A2): no grid to land
+   * on, so its tools place marks where clicked. */
+  blank: boolean;
   /** The camera the card shows: the plane point at its middle and its scale,
    * the menu's 100%. */
   camera: { centre: Vec; ppu: number };

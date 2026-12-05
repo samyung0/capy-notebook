@@ -420,9 +420,9 @@ export function graphTools(host: ToolHost) {
     host.blank() ? loose(px) : snapPlane(plane(px));
   /** Off the grid, as a label or formula is placed: to a tenth of its small step,
    * so no float dust is stored or shown in a row. */
-  const loose = (px: Vec): Vec => {
+  const loose = (px: Vec): Vec => tenths(plane(px));
+  const tenths = ([x, y]: Vec): Vec => {
     const [stepX, stepY] = minors();
-    const [x, y] = plane(px);
     return [snapTo(x, stepX / 10), snapTo(y, stepY / 10)];
   };
   const numberText = ([x, y]: Vec) => {
@@ -768,6 +768,7 @@ export function graphTools(host: ToolHost) {
    * which is written once it has all its points (a polygon once it closes on
    * its first), and the tool goes back to Select as the others do. */
   const construct = (px: Vec) => {
+    keepStanding();
     if (tool === 'angle' && !building && !pointUnder(px)) {
       const shape = polygonAt(px);
       if (shape) {
@@ -801,6 +802,15 @@ export function graphTools(host: ToolHost) {
     host.redraw();
   };
 
+  /** Drops from the construction under way a point that Undo or a peer took
+   * away, so the next click carries on from the points still there. */
+  const keepStanding = () => {
+    if (!building) return;
+    const here = points();
+    const fresh = new Set(building.fresh.map(({ id }) => id));
+    const ids = building.ids.filter((id) => here.has(id) || fresh.has(id));
+    if (ids.length !== building.ids.length) building = { ...building, ids };
+  };
   /** Ends the open mark, and a polygon with three corners or more. Like AFFiNE's
    * shape and connector tools, the tool then goes back to the plain one; Point
    * stays on, like AFFiNE's pen, as it never opens one. */
@@ -809,6 +819,7 @@ export function graphTools(host: ToolHost) {
     openId = null;
     if (open && !whole(open))
       write(elements().filter((mark) => mark.id !== open.id));
+    keepStanding();
     if (tool === 'polygon' && building && building.ids.length >= 3) build();
     building = null;
     tool = 'select';
@@ -1218,7 +1229,7 @@ export function graphTools(host: ToolHost) {
     if (bendHover && !grab) ring(bendHover, 5);
     const frameBox = inFrame && boxOf(inFrame);
     if (frameBox) drawTextFrame(ctx, frameBox, host.accent(), ringFill());
-    if (preview && grab?.index != null) {
+    if (preview && grab?.index != null && !host.blank()) {
       const at = pointsOf(preview[0])[grab.index];
       if (at) drawChip(ctx, numberText(at), ...screen(at), width);
     }
@@ -1468,8 +1479,10 @@ export function graphTools(host: ToolHost) {
           anchor[0] + to[0] - from[0],
           anchor[1] + to[1] - from[1],
         ];
-        const landed =
-          picked.type === 'text' || host.blank() ? dragged : snapPlane(dragged);
+        let landed = snapPlane(dragged);
+        if (picked.type === 'text') landed = dragged;
+        // Blank paper (A2): where it's dragged, to a tenth of a step as clicks.
+        else if (host.blank()) landed = tenths(dragged);
         const by: Vec = [landed[0] - anchor[0], landed[1] - anchor[1]];
         // One of several selected marks takes them all along.
         grab.preview = movedGroup(
@@ -1711,8 +1724,8 @@ export function graphTools(host: ToolHost) {
       }
       selected = new Set();
       if (!(openMark() || building)) return false;
-      // Escape drops a polygon being drawn, as it drops an unfinished line.
-      building = null;
+      // Escape ends a polygon of three corners or more as Finish does, as it
+      // ends a curve; a construction short of its points goes.
       finish();
       return true;
     },
@@ -1729,11 +1742,13 @@ export function graphTools(host: ToolHost) {
           ? m.drawing_board_finish_line()
           : null;
     },
-    /** Leaving the editor: the label typed is written, and a line or curve with one
-     * point goes. */
+    /** Leaving the editor: the label typed is written, a polygon of three
+     * corners or more is kept, and a line or curve with one point goes. */
     leave() {
       commitLabel();
       openId = null;
+      keepStanding();
+      if (tool === 'polygon' && building && building.ids.length >= 3) build();
       building = null;
       const list = elements();
       if (!list.every(whole)) write(list.filter(whole));

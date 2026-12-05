@@ -9,8 +9,9 @@ import {
   markEquation,
   curveSegments as segmentsOf,
 } from './curves';
-import { textBox } from './draw';
+import { ANGLE_RADIUS, ARC_GAP, textBox } from './draw';
 import { formulaBox, laidOut } from './formula';
+import { angleSweep, arcSweep } from './measure';
 import { type GraphElement, isFreeMark, type Vec } from './model';
 import { toPlane, toScreen, type View } from './view';
 
@@ -162,13 +163,9 @@ export function pathOf(mark: PathMark, perSegment = 16): Vec[] {
   });
 }
 
-/** Round `center` from the direction of `from` counterclockwise to `to`'s, at
- * `from`'s distance, as an arc or sector is drawn. */
-function arcPath(center: Vec, from: Vec, to: Vec): Vec[] {
-  const r = Math.hypot(from[0] - center[0], from[1] - center[1]);
-  const start = Math.atan2(from[1] - center[1], from[0] - center[0]);
-  let end = Math.atan2(to[1] - center[1], to[0] - center[0]);
-  if (end <= start) end += Math.PI * 2;
+/** An arc's way round `center`, as it is drawn (`arcSweep`). */
+function arcPath(center: Vec, from: Vec, to: Vec, clockwise?: boolean): Vec[] {
+  const { end, r, start } = arcSweep(center, from, to, clockwise);
   return Array.from({ length: 49 }, (_, i): Vec => {
     const turn = start + ((end - start) * i) / 48;
     return [center[0] + r * Math.cos(turn), center[1] + r * Math.sin(turn)];
@@ -202,11 +199,18 @@ function constructionPath(
         }),
       };
     case 'arc':
-      return { infinite: false, path: arcPath(at[0], at[1], at[2]) };
+      return {
+        infinite: false,
+        path: arcPath(at[0], at[1], at[2], element.clockwise),
+      };
     case 'sector':
       return {
         infinite: false,
-        path: [at[0], ...arcPath(at[0], at[1], at[2]), at[0]],
+        path: [
+          at[0],
+          ...arcPath(at[0], at[1], at[2], element.clockwise),
+          at[0],
+        ],
       };
     default:
       return null;
@@ -236,8 +240,39 @@ function fromLine([a, b]: Vec[], [x, y]: Vec) {
   return Math.abs((x - a[0]) * dy - (y - a[1]) * dx) / length;
 }
 
-/** An angle's arc, in screen pixels round its middle point, as it is drawn. */
-const ANGLE_REACH = 24;
+/** How far an angle's arcs are from a pixel, in screen pixels: only within
+ * its own sweep, as it is drawn, so two angles at one corner are told apart;
+ * beyond it, from the arcs' ends. */
+function toAngle(
+  angle: Extract<GraphElement, { type: 'angle' }>,
+  px: Vec,
+  view: View,
+  points: ReadonlyMap<string, Vec>
+) {
+  const [first, vertex, second] = angle.points.map((id) => {
+    const at = points.get(id);
+    return at && toScreen(view, at);
+  });
+  if (!(first && vertex && second)) return Number.POSITIVE_INFINITY;
+  const arm = ([x, y]: Vec): Vec => [x - vertex[0], y - vertex[1]];
+  const { a1, sweep } = angleSweep(arm(first), arm(second), angle.reflex);
+  const inner = ANGLE_RADIUS;
+  const outer = ANGLE_RADIUS + ((angle.arcs ?? 1) - 1) * ARC_GAP;
+  const [dx, dy] = arm(px);
+  const r = Math.hypot(dx, dy);
+  // The pointer's turn from the first arm, the way the arcs go.
+  let turn = Math.atan2(dy, dx) - a1;
+  if (sweep >= 0) turn = ((turn % TAU) + TAU) % TAU;
+  else turn = -(((-turn % TAU) + TAU) % TAU);
+  if (sweep >= 0 ? turn <= sweep : turn >= sweep)
+    return r < inner ? inner - r : Math.max(0, r - outer);
+  return Math.min(
+    ...[a1, a1 + sweep].map((end) =>
+      Math.hypot(dx - Math.cos(end) * inner, dy - Math.sin(end) * inner)
+    )
+  );
+}
+const TAU = Math.PI * 2;
 
 /** How far an element's stroke is from a pixel, in screen pixels: a formula
  * row's curve is only looked for within `reach` pixels, where any of it in
@@ -286,12 +321,7 @@ export function distanceTo(
     element.type === 'ellipse'
   )
     return alongPath(screen(pathOf(element)), px);
-  if (element.type === 'angle') {
-    const vertex = points.get(element.points[1]);
-    if (!vertex) return Number.POSITIVE_INFINITY;
-    const [x, y] = toScreen(view, vertex);
-    return Math.abs(Math.hypot(px[0] - x, px[1] - y) - ANGLE_REACH);
-  }
+  if (element.type === 'angle') return toAngle(element, px, view, points);
   const drawn = constructionPath(element, points);
   if (!drawn) return Number.POSITIVE_INFINITY;
   const path = screen(drawn.path);

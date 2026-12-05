@@ -3,7 +3,9 @@ import { ThemeProvider } from '@blocksuite/affine/shared/services';
 import type { GfxController } from '@blocksuite/affine/std/gfx';
 import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { html, nothing, render } from 'lit';
+import { live } from 'lit/directives/live.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+import { userToast } from '@/components/ui/userToast';
 import {
   type Box,
   DEFAULT_TURN,
@@ -100,7 +102,7 @@ const TOOLS: { icon: string; id: Tool; key: string; label: () => string }[] = [
     key: 'S',
     label: m.drawing_board_solid_segment,
   },
-  { icon: 'angle', id: 'angle', key: 'A', label: m.drawing_board_solid_angle },
+  { icon: 'angle', id: 'angle', key: 'N', label: m.drawing_board_solid_angle },
   { icon: 'label', id: 'label', key: 'T', label: m.drawing_board_solid_label },
   { icon: 'erase', id: 'erase', key: 'E', label: m.drawing_board_solid_erase },
 ];
@@ -133,11 +135,18 @@ const samePoint = (a: PointRef, b: PointRef) =>
     ? a === b
     : (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
 /** `list` with `mark` in place of the one with its id, or added at the end;
- * null when that passes the cap. */
-const withMark = (list: SolidMark[], mark: SolidMark) =>
-  list.some(({ id }) => id === mark.id)
-    ? list.map((one) => (one.id === mark.id ? mark : one))
-    : appended(list, mark, SOLID_MARKS_MAX);
+ * null when that passes the cap, which is said as a full plane says it. */
+const withMark = (list: SolidMark[], mark: SolidMark) => {
+  if (list.some(({ id }) => id === mark.id))
+    return list.map((one) => (one.id === mark.id ? mark : one));
+  const next = appended(list, mark, SOLID_MARKS_MAX);
+  if (!next)
+    userToast({
+      title: m.drawing_board_solid_marks_max({ max: SOLID_MARKS_MAX }),
+      variant: 'error',
+    });
+  return next;
+};
 const withoutMark = (list: SolidMark[], id: string) =>
   list.filter((one) => one.id !== id);
 
@@ -271,6 +280,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
   /** A segment's or angle's points picked so far. */
   let picked: PointRef[] = [];
+  let pickedKind = model.form.kind;
   /** The added mark Select picked, by id: Delete removes it. */
   let chosen: string | null = null;
   let pointer: Vec | null = null;
@@ -332,6 +342,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return !!found;
     },
     onUpdate: () => {
+      // Undo or a peer changed the kind: the corners half picked are another
+      // solid's.
+      if (model.form.kind !== pickedKind) {
+        pickedKind = model.form.kind;
+        picked = [];
+      }
       drawControls();
       redraw();
     },
@@ -725,7 +741,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       html`<div class="capy-solid-panel">
           <label>
             <span>${m.drawing_board_solid_kind()}</span>
-            <select @change=${setKind}>
+            <select .value=${live(form.kind)} @change=${setKind}>
               ${SOLID_KINDS.map(
                 (kind) =>
                   html`<option value=${kind} ?selected=${kind === form.kind}>
@@ -756,7 +772,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           )}
           <label>
             <span>${m.drawing_board_solid_hidden_edges()}</span>
-            <select @change=${setLook}>
+            <select .value=${live(model.hiddenEdges)} @change=${setLook}>
               ${HIDDEN_EDGES.map(
                 (look) =>
                   html`<option
@@ -971,6 +987,17 @@ export function watchLookAround(gfx: GfxController, board: HTMLElement) {
       (model.isLocked() &&
         gfx.tool.currentToolName$.peek() === DefaultTool.toolName));
   const solidAt = (clientX: number, clientY: number) => {
+    // A hit test only where a solid could be looked around: none on most
+    // boards, none under another tool, none past an open editor.
+    if (
+      board.hasAttribute('data-editor-open') ||
+      !gfx.surface?.getElementsByType('solid').length ||
+      !(
+        gfx.doc.readonly ||
+        gfx.tool.currentToolName$.peek() === DefaultTool.toolName
+      )
+    )
+      return null;
     const [x, y] = gfx.viewport.toModelCoordFromClientCoord([clientX, clientY]);
     return gfx.getElementByPoint(x, y, { all: true }).find(lookable) ?? null;
   };

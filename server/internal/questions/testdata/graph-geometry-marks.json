@@ -62,6 +62,21 @@
             "ticks": 1
           },
           {
+            "type": "arc",
+            "id": "turned",
+            "center": "o",
+            "points": ["a", "b"],
+            "clockwise": true
+          },
+          {
+            "type": "sector",
+            "id": "slice",
+            "center": "o",
+            "points": ["a", "b"],
+            "shade": true,
+            "clockwise": false
+          },
+          {
             "type": "segment",
             "id": "ob",
             "points": ["o", "b"],
@@ -70,7 +85,7 @@
         ],
         "width": 320,
         "height": 190,
-        "description": "Exam-style marks: a bare vertex, measured and typed labels, equal-angle arcs"
+        "description": "Exam-style marks: a bare vertex, measured and typed labels, equal-angle arcs, an arc and a sector each way round"
       }
     ],
     "parts": [

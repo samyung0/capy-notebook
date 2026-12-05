@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as limits from '@/api/limits.generated';
 import { BlockToolbar } from '@/components/ui/BlockToolbar';
 import { Icon } from '@/components/ui/Icon';
+import { Input } from '@/components/ui/Input';
 import {
   Popover,
   PopoverClose,
@@ -30,6 +31,7 @@ import {
 } from '@/features/graph/tools';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
+import { useCommitted } from './useCommitted';
 
 export function ToolIcon({
   className,
@@ -48,15 +50,28 @@ export function ToolIcon({
   );
 }
 
-/** The row's buttons and its group popovers: 36 px buttons and icons of 24,
- * 32 px under 380 px so its nine fit a 360 px phone. */
-const ROW_SIZES =
-  '@min-[380px]:[--toolbar-button:36px] [--toolbar-button:32px] [--toolbar-icon:24px] sm:p-1 sm:[--toolbar-button:36px]';
-/** A group's corner mark, as GeoGebra's toolboxes show one. */
-const GROUP_MARK =
-  "relative before:pointer-events-none before:absolute before:size-0 before:right-[3px] before:bottom-[3px] before:border-b-[5px] before:border-b-fg-muted before:border-l-[5px] before:border-l-transparent before:content-['']";
-
 type Offered = (typeof TOOLS)[number];
+
+/** The row and its group popovers: 36 px buttons and icons of 24, 32 px
+ * under 380 px so its nine fit a 360 px phone. */
+function RowBar({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <BlockToolbar
+      className={cn(
+        '@min-[380px]:[--toolbar-button:36px] [--toolbar-button:32px] [--toolbar-icon:24px] sm:p-1 sm:[--toolbar-button:36px]',
+        className
+      )}
+    >
+      {children}
+    </BlockToolbar>
+  );
+}
 
 /** The tool row (C1): Select, Point, Segment ▸ Segment, Line, Vector,
  * Polygon, Circle ▸ Circle, Arc, Sector, Ellipse, Angle, Curve, Text ▸
@@ -98,7 +113,7 @@ export function GraphToolRow({
   }
   const pick = (id: Tool) => tools.pick(id);
   return (
-    <BlockToolbar className={cn(ROW_SIZES, className)}>
+    <RowBar className={className}>
       {buttons.map((button) => {
         if (!('members' in button))
           return (
@@ -127,7 +142,8 @@ export function GraphToolRow({
             <PopoverTrigger asChild>
               <ToolbarButton
                 active={members.some(({ id }) => id === active)}
-                className={GROUP_MARK}
+                // A group's corner mark, as GeoGebra's toolboxes show one.
+                className="relative before:pointer-events-none before:absolute before:right-[3px] before:bottom-[3px] before:size-0 before:border-b-[5px] before:border-b-fg-muted before:border-l-[5px] before:border-l-transparent before:content-['']"
                 label={shown.label()}
                 onClick={() => pick(shown.id)}
                 shortcut={shown.key}
@@ -142,7 +158,7 @@ export function GraphToolRow({
               side="top"
               sideOffset={8}
             >
-              <BlockToolbar className={ROW_SIZES}>
+              <RowBar>
                 {members.map((tool) => (
                   <ToolbarButton
                     active={active === tool.id}
@@ -159,12 +175,12 @@ export function GraphToolRow({
                     <ToolIcon name={tool.icon} />
                   </ToolbarButton>
                 ))}
-              </BlockToolbar>
+              </RowBar>
             </PopoverContent>
           </Popover>
         );
       })}
-    </BlockToolbar>
+    </RowBar>
   );
 }
 
@@ -182,12 +198,7 @@ type Barred = Extract<
   }
 >;
 
-/** The bar's buttons: 32 px with icons of 20, text buttons as wide as their
- * words. */
-const BAR_SIZES =
-  '[--toolbar-button:32px] [--toolbar-icon:20px] p-[3px] sm:p-[3px] sm:[--toolbar-button:32px]';
-const WORDS = 'w-auto px-1.5 text-[13px]';
-/** The mock's small icons: arcs at a vertex, dashes, a chevron. */
+/** The mock's small icons: arcs at a vertex and dashes. */
 const svg = (paths: string, size = 20) =>
   `<svg aria-hidden="true" fill="none" height="${size}" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewBox="0 0 ${size} ${size}" width="${size}">${paths}</svg>`;
 const ARC_ICONS = [
@@ -196,25 +207,39 @@ const ARC_ICONS = [
   '<path d="M3 16h14M3 16l9-11"/><path d="M7 16a4 4 0 0 0-1.5-3M10 16a7 7 0 0 0-2.5-5.4M13 16a10 10 0 0 0-3.6-7.7"/>',
 ];
 const DASHES = '<path d="M3 10h3M9 10h3M15 10h2"/>';
-const CHEVRON = '<path d="M2 4l4 4 4-4"/>';
-const Glyph = ({ paths, size }: { paths: string; size?: number }) => (
+const Glyph = ({ paths }: { paths: string }) => (
   <span
     aria-hidden
     className="contents"
-    dangerouslySetInnerHTML={{ __html: svg(paths, size) }}
+    dangerouslySetInnerHTML={{ __html: svg(paths) }}
   />
 );
-const Chevron = () => (
-  <span className="[&_svg]:size-3!">
-    <Glyph paths={CHEVRON} size={12} />
-  </span>
-);
+/** A button of words, as wide as they are; its words are its label. With
+ * `dropdown`, its menu's small chevron after them, as the mock draws it. */
+function WordButton({
+  className,
+  dropdown,
+  ...props
+}: React.ComponentProps<typeof ToolbarButton>) {
+  return (
+    <ToolbarButton
+      className={cn(
+        'w-auto px-1.5 text-[13px]',
+        dropdown && 'gap-1.5 [&_svg]:size-3',
+        className
+      )}
+      dropdown={dropdown}
+      tooltip={false}
+      {...props}
+    />
+  );
+}
 const Divider = () => (
   <Separator className="mx-0.5 h-5 self-center" orientation="vertical" />
 );
 
 /** Text typed in place on the bar: a point's name or a label, written when
- * left or on Enter; Escape puts it back. */
+ * left or on Enter (`useCommitted`); Escape puts it back. */
 function TextField({
   focus,
   label,
@@ -226,33 +251,31 @@ function TextField({
   onCommit: (text: string) => void;
   value: string;
 }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  const { cancel, input } = useCommitted(value, (text) => {
+    if (text.trim() !== value) onCommit(text.trim());
+  });
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (focus) field.current?.select();
   }, [focus]);
   return (
-    <input
+    <Input
       aria-label={label}
-      className="h-8 w-16 rounded-(--radius-toolbar-button) border border-line bg-transparent px-2 text-[13px] text-fg outline-none focus:border-action-accent"
+      className="text-[13px]"
       maxLength={limits.QUESTION_GRAPH_NAME_MAX}
-      onBlur={() => {
-        if (text !== value) onCommit(text.trim());
-      }}
-      onChange={(event) => setText(event.target.value)}
+      ref={field}
+      size="sm"
+      wrapperClassName="h-8 w-16 bg-transparent"
+      {...input}
       onKeyDown={(event) => {
         // Kept from the editor, which would close on Escape.
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          setText(value);
+          cancel();
           event.currentTarget.blur();
-        } else if (event.key === 'Enter') event.currentTarget.blur();
+        } else input.onKeyDown(event);
       }}
-      ref={field}
-      type="text"
-      value={text}
     />
   );
 }
@@ -294,15 +317,13 @@ function LabelChoice({
     <>
       <Popover>
         <PopoverTrigger asChild>
-          <ToolbarButton
+          <WordButton
             active={mode !== 'none'}
-            className={cn(WORDS, 'gap-1.5')}
+            dropdown
             label={m.graph_mark_label()}
-            tooltip={false}
           >
             {shown}
-            <Chevron />
-          </ToolbarButton>
+          </WordButton>
         </PopoverTrigger>
         <ToolbarPopoverContent align="start" className="w-50">
           {measures && (
@@ -374,18 +395,17 @@ function Flag({
   const on = name === 'dotless' ? !record.dotless : Boolean(record[name]);
   const turned = name === 'dotless' ? on : !on;
   const { [name]: _, ...rest } = record;
+  const Button = words ? WordButton : ToolbarButton;
   return (
-    <ToolbarButton
+    <Button
       active={on}
-      className={cn(words && WORDS)}
       label={label}
       onClick={() =>
         onUpdate((turned ? { ...rest, [name]: true } : rest) as GraphElement)
       }
-      tooltip={!words}
     >
       {children}
-    </ToolbarButton>
+    </Button>
   );
 }
 
@@ -507,14 +527,13 @@ export function GraphMarkBar({
           <Divider />
           <Popover>
             <PopoverTrigger asChild>
-              <ToolbarButton
+              <WordButton
                 active={Boolean(mark.ticks)}
-                className={cn(WORDS, 'gap-1.5')}
+                dropdown
                 label={m.graph_mark_ticks()}
               >
                 | ‖
-                <Chevron />
-              </ToolbarButton>
+              </WordButton>
             </PopoverTrigger>
             <ToolbarPopoverContent align="start" className="w-40">
               {['0', '|', '‖', '⫴'].map((glyph, ticks) => {
@@ -553,17 +572,17 @@ export function GraphMarkBar({
             </Flag>
           )}
           {dashed(mark)}
-          <ToolbarButton
-            className={WORDS}
+          <WordButton
             label={m.graph_mark_swap_ends()}
-            // The other way round: a minor sector becomes the major one.
-            onClick={() =>
-              onUpdate({ ...mark, points: [mark.points[1], mark.points[0]] })
-            }
-            tooltip={false}
+            // The other way round on the same circle: a minor sector becomes
+            // the major one.
+            onClick={() => {
+              const { clockwise, ...rest } = mark;
+              onUpdate(clockwise ? rest : { ...rest, clockwise: true });
+            }}
           >
             {m.graph_mark_swap_ends()}
-          </ToolbarButton>
+          </WordButton>
         </>
       );
       break;
@@ -591,7 +610,8 @@ export function GraphMarkBar({
   }
   return (
     <BlockToolbar
-      className={cn('absolute top-0 left-0 z-10 gap-0.5', BAR_SIZES)}
+      // 32 px buttons with icons of 20.
+      className="absolute top-0 left-0 z-10 gap-0.5 p-[3px] [--toolbar-button:32px] [--toolbar-icon:20px] sm:p-[3px] sm:[--toolbar-button:32px]"
       ref={barRef}
     >
       {body}

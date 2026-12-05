@@ -9,7 +9,7 @@ import {
   markEquation,
 } from './curves';
 import { formulaAt, formulaBox, type ReplayContext, replay } from './formula';
-import { angleLabel, segmentLabel } from './measure';
+import { angleLabel, angleSweep, arcSweep, segmentLabel } from './measure';
 import {
   type Frame,
   type Graph,
@@ -58,8 +58,8 @@ const ARROW_LENGTH = 12;
 const ARROW_SPREAD = Math.PI / 7;
 /** An angle's arc and right-angle square, in screen pixels, and the gap
  * between the arcs marking equal angles. */
-const ANGLE_RADIUS = 24;
-const ARC_GAP = 4;
+export const ANGLE_RADIUS = 24;
+export const ARC_GAP = 4;
 /** A segment's label, off its middle. */
 const SEGMENT_LABEL_GAP = 14;
 const DASH = [7, 5];
@@ -455,14 +455,20 @@ function drawElements(
   }
 }
 
-/** The middle of the points constructions are built on. */
+/** The middle of the points constructions are built on, once a draw (each
+ * draw makes its own points map). */
+const middles = new WeakMap<Map<string, Vec>, Vec>();
 const middleOf = (points: Map<string, Vec>): Vec => {
+  const known = middles.get(points);
+  if (known) return known;
   let [x, y] = [0, 0];
   for (const [px, py] of points.values()) {
     x += px;
     y += py;
   }
-  return points.size ? [x / points.size, y / points.size] : [0, 0];
+  const middle: Vec = points.size ? [x / points.size, y / points.size] : [0, 0];
+  middles.set(points, middle);
+  return middle;
 };
 
 const pointsById = (elements: GraphElement[]) =>
@@ -666,12 +672,7 @@ function drawElement(
       const center = points.get(element.center);
       const [from, to] = element.points.map((id) => points.get(id));
       if (!(center && from && to)) break;
-      // Counterclockwise from the first point round to the second's direction,
-      // at the first point's distance.
-      const r = Math.hypot(from[0] - center[0], from[1] - center[1]);
-      const start = Math.atan2(from[1] - center[1], from[0] - center[0]);
-      let end = Math.atan2(to[1] - center[1], to[0] - center[0]);
-      if (end <= start) end += Math.PI * 2;
+      const { end, r, start } = arcSweep(center, from, to, element.clockwise);
       const [cx, cy] = S(center);
       ctx.beginPath();
       if (element.type === 'sector') ctx.moveTo(cx, cy);
@@ -724,11 +725,7 @@ function drawElement(
       } else {
         // The arc under 180°, whichever way round that is on screen, or the
         // rest of the turn when reflex; equal angles take 2 or 3 arcs.
-        const a1 = Math.atan2(u1[1], u1[0]);
-        let sweep = Math.atan2(u2[1], u2[0]) - a1;
-        if (sweep > Math.PI) sweep -= Math.PI * 2;
-        if (sweep < -Math.PI) sweep += Math.PI * 2;
-        if (element.reflex) sweep -= Math.sign(sweep || 1) * Math.PI * 2;
+        const { a1, sweep } = angleSweep(u1, u2, element.reflex);
         for (let k = 0; k < arcs; k++) {
           const r = ANGLE_RADIUS + k * ARC_GAP;
           ctx.moveTo(v[0] + Math.cos(a1) * r, v[1] + Math.sin(a1) * r);

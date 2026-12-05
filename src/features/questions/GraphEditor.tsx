@@ -139,15 +139,14 @@ const sameBox = (a: number[], b: number[]) =>
  * no frame, so the plane fills the editor's room, and the board keeps its
  * camera and its undo history. */
 export type PlaneMode = {
+  /** The Geometry piece's blank paper (Epo 2026-12-05, A2). */
+  blank: boolean;
   camera: Camera;
   /** The camera after each pan or zoom, for the board to write on leaving. */
   onCamera: (camera: Camera) => void;
   history: UndoTarget;
   /** The rows' list: workspace canvases only (Epo 2026-11-13, L2). */
   list: boolean;
-  /** Measured angle sizes and lengths: not on a student's answer (Epo
-   * 2026-12-05, L1). */
-  measures: boolean;
   /** Set by the editor: writes what it holds (a row typed, a label, an open
    * mark, the camera), for the host to run before the board closes. */
   leaving: { current: (() => void) | null };
@@ -169,6 +168,7 @@ type Camera = { centre: Vec; ppu: number };
 export const GraphEditor = memo(function GraphEditor({
   binding,
   descriptionMax,
+  measures,
   onDone,
   onRemove,
   plane,
@@ -176,6 +176,9 @@ export const GraphEditor = memo(function GraphEditor({
   binding: FigureBinding;
   /** A figure's description bound: the bank's longer one or everyone else's. */
   descriptionMax?: number;
+  /** Measured angle sizes and lengths: not on a student's answer (Epo
+   * 2026-12-05, L1). */
+  measures: boolean;
   onDone: () => void;
   /** Takes a figure out of where it lives. */
   onRemove?: () => void;
@@ -487,6 +490,7 @@ export const GraphEditor = memo(function GraphEditor({
         handle={stage}
         hooks={hooks}
         list={list}
+        measures={measures}
         onClear={
           // Clear all where the history can take it back (Epo 2026-11-13).
           plane
@@ -770,24 +774,27 @@ export const GraphEditor = memo(function GraphEditor({
                       ))}
                     </>
                   )}
-                  {/* Rings and spokes, as the canvas's polar plane has them. */}
-                  <SelectField
-                    label={m.question_ui_graph_paper()}
-                    onChange={(next) =>
-                      binding.setBoard('polar', next === 'polar' || undefined)
-                    }
-                    options={[
-                      {
-                        label: m.question_ui_graph_paper_square(),
-                        value: 'square',
-                      },
-                      {
-                        label: m.question_ui_graph_paper_polar(),
-                        value: 'polar',
-                      },
-                    ]}
-                    value={block.board.polar ? 'polar' : 'square'}
-                  />
+                  {/* Rings and spokes, as the canvas's polar plane has them;
+                      blank paper has neither (Epo 2026-12-05, A2). */}
+                  {!plane?.blank && (
+                    <SelectField
+                      label={m.question_ui_graph_paper()}
+                      onChange={(next) =>
+                        binding.setBoard('polar', next === 'polar' || undefined)
+                      }
+                      options={[
+                        {
+                          label: m.question_ui_graph_paper_square(),
+                          value: 'square',
+                        },
+                        {
+                          label: m.question_ui_graph_paper_polar(),
+                          value: 'polar',
+                        },
+                      ]}
+                      value={block.board.polar ? 'polar' : 'square'}
+                    />
+                  )}
                 </div>
                 {descriptionMax !== undefined && (
                   <CommitField
@@ -869,7 +876,6 @@ type StageHooks = {
   refused: () => void;
 };
 
-/** A tool icon, the canvas plane's (graph/toolIcons.ts). */
 /** The live graph filling the editor, as the canvas plane always has (Epo
  * 2026-11-17: the plane's editor is the one editor). The list, the corners and
  * the tools float over it. A figure's view is the stretch of its stored size
@@ -884,6 +890,7 @@ function GraphStage({
   handle,
   hooks,
   list,
+  measures,
   onClear,
   onDone,
   onRemove,
@@ -896,6 +903,7 @@ function GraphStage({
   hooks: StageHooks;
   /** Where the rows' list sits: the tools ride above a phone's sheet. */
   list: '' | 'floating' | 'sheet';
+  measures: boolean;
   /** The menu's Clear all, last, where Undo can take it back. */
   onClear?: () => void;
   onDone: () => void;
@@ -926,6 +934,7 @@ function GraphStage({
     graph,
     hooks,
     list,
+    measures,
     /** The scale the editor opened on: the menu's 100%. */
     opened: 0,
     paper: PAPER.light,
@@ -937,6 +946,7 @@ function GraphStage({
   });
   live.current.hooks = hooks;
   live.current.list = list;
+  live.current.measures = measures;
   live.current.plane = plane;
   live.current.drawable = drawable;
   const zoomRange = () => (live.current.plane ? PLANE_ZOOM : QUESTION_ZOOM);
@@ -1135,12 +1145,9 @@ function GraphStage({
     const tools = graphTools({
       accent: () =>
         getComputedStyle(target).getPropertyValue('--color-action-accent'),
-      // No grid or axes to land on: the Geometry card's blank paper (Epo
-      // 2026-12-05, A2), or a figure with both off.
-      blank: () => {
-        const { board } = live.current.graph;
-        return !(board.grid || board.axis || board.polar);
-      },
+      // The Geometry card's blank paper (Epo 2026-12-05, A2); a figure with
+      // its grid and axes hidden still lands on the grid.
+      blank: () => live.current.plane?.blank === true,
       canvas: target,
       changed: () => {
         toolsChanged();
@@ -1157,7 +1164,7 @@ function GraphStage({
         const rect = target.getBoundingClientRect();
         return [event.clientX - rect.left, event.clientY - rect.top];
       },
-      measures: () => live.current.plane?.measures ?? true,
+      measures: () => live.current.measures,
       polar: () => Boolean(live.current.graph.board.polar),
       redraw,
       refused: () => live.current.hooks.refused(),
@@ -1571,7 +1578,7 @@ function GraphStage({
           }}
           key={chosen.id}
           mark={chosen}
-          measures={plane?.measures ?? true}
+          measures={measures}
           onDelete={() => tools.deleteSelected()}
           onUpdate={(mark) => tools.update(mark)}
           points={pointsById(graph.elements)}

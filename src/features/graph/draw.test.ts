@@ -164,6 +164,20 @@ describe('each element kind draws its path', () => {
       'M100 100L100 60A40 40 0 1 0 140 100Z',
     ]);
     expect(svg).toContain('fill-opacity="0.15"');
+    // Swapped ends (Epo 2026-12-05): the other way round the same circle,
+    // the first point's, though the second lies off it.
+    const far = point('f', [0, 2]);
+    expect(
+      ink(
+        drawn(o, p, far, {
+          center: 'o',
+          clockwise: true,
+          id: 'a',
+          points: ['p', 'f'],
+          type: 'arc',
+        })
+      )
+    ).toEqual(['M100 60A40 40 0 1 0 140 100']);
   });
 
   it('an angle draws its arc, or its square at 90°, with its label inside', () => {

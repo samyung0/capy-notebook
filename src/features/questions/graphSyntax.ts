@@ -756,7 +756,7 @@ export const COMMAND_SHORTCUTS = Object.fromEntries(
 /** Per-row look the typed text does not carry. `label` is a point's,
  * segment's or angle's label; for points `undefined` means the row name and ''
  * none. The marks the graph editor's selection bar sets (Epo 2026-12-05, D1)
- * are kept: `dotless`, `measure`, `arcs` and `reflex`. */
+ * are kept: `dotless`, `measure`, `arcs`, `reflex` and `clockwise`. */
 export type RowStyle = {
   dash?: boolean;
   ticks?: number;
@@ -769,6 +769,7 @@ export type RowStyle = {
   measure?: boolean;
   arcs?: number;
   reflex?: boolean;
+  clockwise?: boolean;
 };
 
 export type GraphRow =
@@ -799,13 +800,13 @@ export type GraphRow =
 
 const STYLE_KEYS: Record<RowElement['type'], (keyof RowStyle)[]> = {
   angle: ['hidden', 'label', 'measure', 'arcs', 'reflex'],
-  arc: ['dash', 'hidden'],
+  arc: ['dash', 'hidden', 'clockwise'],
   circle: ['dash', 'hidden'],
   expression: ['dash', 'hidden'],
   line: ['dash', 'hidden'],
   point: ['hidden', 'dotless'],
   polygon: ['dash', 'shade', 'hidden'],
-  sector: ['dash', 'shade', 'hidden'],
+  sector: ['dash', 'shade', 'hidden', 'clockwise'],
   segment: ['dash', 'ticks', 'arrow', 'hidden', 'label', 'measure'],
   text: ['hidden'],
 };
@@ -1082,7 +1083,9 @@ const rowName = (row: GraphRow | undefined) =>
  * moved point keeps its row's name, a renamed one takes the new name where it
  * can be a row's (else as its label, the row's name kept), and its look
  * (hidden, dotless) follows the point. A new point's row is named as the tool
- * named it. */
+ * named it, unless another row holds that name (a point renamed from the bar
+ * keeps its row's name): then the name is its label, as a rename that can't be
+ * a row's is. */
 function toolPointRow(
   element: Extract<GraphElement, { type: 'point' }>,
   row: GraphRow | undefined,
@@ -1091,15 +1094,16 @@ function toolPointRow(
   const expression = row?.kind === 'expression' ? row : undefined;
   const before = rowName(row);
   const shown = expression?.style.label ?? before ?? '';
+  const wanted = element.name ?? '';
+  const fits =
+    POINT_NAME.test(wanted) && !RESERVED.has(wanted) && !taken.has(wanted);
   let name = expression ? before : element.name;
   let label = expression?.style.label;
-  const wanted = element.name ?? '';
   if (expression && wanted !== shown) {
-    const fits =
-      POINT_NAME.test(wanted) && !RESERVED.has(wanted) && !taken.has(wanted);
     if (fits) [name, label] = [wanted, undefined];
     else label = wanted;
-  }
+  } else if (!expression && wanted && !fits)
+    [name, label] = [undefined, wanted];
   return {
     key: element.id,
     kind: 'expression',

@@ -6251,8 +6251,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   changing the kind clears the marks. **Look around** (K1): a solid on a read-only board,
   or a locked one under Select, shows the button on hover or after a tap; its viewer
   holds only Drag to turn, Done and Reset, Front, Side and Top, and saves nothing
-  (`holdBoardViewer` in `boardEditorShell.ts`, which also lets keys through to a focused
-  `<select>`).
+  (`holdBoardViewer` in `boardEditorShell.ts`). The button's hit test runs only on a board
+  holding a solid, under Select or read-only, with no editor open. In the editor the
+  keys are S Segment, N Angle (as in the plane), T Label and E Erase; `openBoardEditor`'s
+  key handler lets keys through to a focused `<select>`, whose value follows Undo and
+  peers. A mark past the cap is refused with a toast, as a full plane says it, and a
+  corner half picked for a segment or angle is let go when the kind changes.
 - **Plane cards** (`boardPlane.ts`) are a `plane` canvas element holding a view (top left
   corner in plane units, board pixels per unit) and its marks, drawn by the graph engine
   (`drawGraph` in `src/features/graph/draw.ts`, the one renderer every graph shares,
@@ -6309,8 +6313,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   a ring crosses a spoke. A **blank** card (`blank: true`, put down by the Geometry piece;
   Epo 2026-12-05, A2, amending the 2026-11-16 rule that a plane always shows its grid and
   axes) draws neither on the card, the preview or in its editor (`planeBinding` gives the
-  editor `axis` and `grid` off), where marks land where clicked, to a tenth of the small
-  step, with no coordinate chip or crosshair.
+  editor `axis` and `grid` off, and the editor its `blank`), where marks land and drag
+  where the pointer puts them, to a tenth of the small step, with no coordinate chip or
+  crosshair, and the objects list offers no Paper. Only this card is blank paper: a quiz
+  or note figure with its grid and axes hidden still lands on the grid.
 - **Editing a plane** (Epo 2026-11-17: one graph editor for the canvas, notes and
   quizzes): the plane opens in `GraphEditor` (`src/features/questions/GraphEditor.tsx`),
   the editor quiz and note graphs use. `boardPlaneEditor.ts` gives it the card as a
@@ -6433,7 +6439,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   one undo step, and the tool goes back to Select: Segment two points, Circle its centre
   then a point it passes through (its radius is stored, so that second point is not
   kept), Arc and Sector the centre, start and end, Angle arm, vertex, arm, and Polygon
-  until its first point is clicked again or Finish polygon (a polygon of three or more).
+  until its first point is clicked again or Finish polygon; Escape, another tool and Done
+  end it the same way (a polygon of three or more; fewer corners go). A point Undo or a
+  peer takes away mid-construction drops out of it, and the next click carries on.
   While building, the pending points draw with their names, the construction so far
   draws dashed in blue, and the target rings blue with a name chip (`drawNameChip`).
   Angle clicked on or inside a polygon marks every corner not yet marked, the corners
@@ -6445,7 +6453,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`src/features/graph/measure.ts`: degrees to a tenth, lengths to a hundredth, no
   trailing zeros), so a dragged point updates them. An angle draws 1 to 3 concentric
   `arcs` (equal angles, as `ticks` mark equal sides), the square only for a right angle
-  of one arc, and `reflex` sweeps the long way with its size outside; a segment draws its
+  of one arc, and `reflex` sweeps the long way with its size outside (`angleSweep` in
+  `measure.ts`, shared by the drawing and the hit test, so an angle is picked only within
+  its own sweep and two at one corner are told apart); a segment draws its
   `label` or measured length beside its middle, away from the figure's middle; a
   `dotless` point draws only its name, as exam figures print vertices. The rows follow
   (`rowsAfterEdit`): a construction becomes its command over its points' row names, an
@@ -6456,11 +6466,16 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   text and formulas winning under the pointer) gets a small bar over it, below it where
   there's no room, kept inside the plane (`markBox`, placed each paint). An angle's holds
   its label (Size with its value, Text…, None), one, two or three arcs and Reflex; a
-  point's its name (a valid untaken row name renames it, anything else becomes its label)
-  and Dot; a segment's its label (Length, Text…, None), its ticks and Dashed; an arc's
-  Dashed and Swap ends, a sector's Shade too; a polygon's Shade and Dashed; a circle's
-  Dashed; each ends with Delete. Each choice is one undo step. A typed name or label
-  commits on Enter or leaving, Escape puts it back without closing the editor.
+  point's its name (a valid untaken row name renames it, anything else becomes its label;
+  a new point whose name a row already holds keeps it as its label) and Dot; a segment's
+  its label (Length, Text…, None), its ticks and Dashed; an arc's Dashed and Swap ends,
+  a sector's Shade too; a polygon's Shade and Dashed; a circle's Dashed; each ends with
+  Delete. Swap ends toggles `clockwise` (Epo 2026-12-05): the arc or sector runs the
+  other way round the same circle, its radius still the first point's (`arcSweep`). Each
+  choice is one undo step. A typed name or label is an `Input` committed on Enter or
+  leaving (`useCommitted`); Escape puts it back without closing the editor. Which
+  editors measure is the host's (`GraphEditor`'s required `measures`: a teacher's figure
+  dialog passes true, the board's plane its `answering` flag's opposite).
 - **Bending a curve** (Epo 2026-11-13, K1 and K2, both boards): a curve may store
   `handles`, an [in, out] pair of plane points per point; with none it keeps the
   automatic bend, so saved curves draw as before. Select on a curve's point picks it and

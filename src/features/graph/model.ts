@@ -61,17 +61,21 @@ type Construction =
       hidden?: boolean;
     }
   | ({
-      /** Counterclockwise from the first point to the second around `center`. */
+      /** Counterclockwise from the first point to the second around `center`,
+       * or with `clockwise` the other way round (the bar's Swap ends, Epo
+       * 2026-12-05), at the first point's distance. */
       type: 'arc';
       id: string;
       center: string;
       points: [string, string];
+      clockwise?: boolean;
     } & Style)
   | ({
       type: 'sector';
       id: string;
       center: string;
       points: [string, string];
+      clockwise?: boolean;
       shade?: boolean;
     } & Style)
   | ({

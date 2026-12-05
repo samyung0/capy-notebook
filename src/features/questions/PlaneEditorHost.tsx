@@ -46,11 +46,11 @@ export function usePlaneEditor() {
   const plane = useMemo(
     (): PlaneMode | null =>
       editing && {
+        blank: editing.blank,
         camera: editing.camera,
         history: editing.history,
         leaving,
         list: editing.list,
-        measures: editing.measures,
         onCamera: (next) => {
           camera.current = next;
         },
@@ -71,6 +71,7 @@ export function usePlaneEditor() {
       >
         <GraphEditor
           binding={editing.binding}
+          measures={editing.measures}
           onDone={() => close.current()}
           plane={plane}
         />

@@ -427,6 +427,25 @@ describe('rows after a tool', () => {
     expect(buildElements(next).elements).toEqual(renamed);
   });
 
+  it('keeps a new point apart from one renamed from the bar to a name no row takes', () => {
+    const renamed = elements.map((element) =>
+      element.id === 'A' && element.type === 'point'
+        ? { ...element, name: "A'" }
+        : element
+    );
+    const shown = buildElements(rowsAfterEdit(rows, elements, renamed));
+    const fresh: GraphElement[] = [
+      { coords: [8, 4], id: 'c', name: 'A', type: 'point' },
+      { id: 'g', points: ['B', 'c'], type: 'segment' },
+    ];
+    const next = rowsAfterEdit(
+      rowsAfterEdit(rows, elements, renamed),
+      shown.elements,
+      [...shown.elements, ...fresh]
+    );
+    expect(buildElements(next).elements).toEqual([...shown.elements, ...fresh]);
+  });
+
   it("lists a free mark as the plane does, a line's two points typed in place", () => {
     const line: GraphElement = {
       coords: [

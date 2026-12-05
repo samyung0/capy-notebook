@@ -24,6 +24,32 @@ export function angleDegrees(
   return reflex ? 360 - degrees : degrees;
 }
 
+/** An arc's or sector's circle and sweep: its radius is the first point's
+ * distance, and it turns counterclockwise from `start` to `end` (radians,
+ * `end` above `start`): from the first point round to the second, or the
+ * other way round when `clockwise`. */
+export function arcSweep(center: Vec, from: Vec, to: Vec, clockwise = false) {
+  const r = Math.hypot(from[0] - center[0], from[1] - center[1]);
+  const angle = ([x, y]: Vec) => Math.atan2(y - center[1], x - center[0]);
+  const start = angle(clockwise ? to : from);
+  let end = angle(clockwise ? from : to);
+  if (end <= start) end += Math.PI * 2;
+  return { end, r, start };
+}
+
+/** An angle's arcs on screen: from its first arm's direction `a1` turning
+ * `sweep` radians (negative clockwise) to its second arm, the way under 180°
+ * or, when `reflex`, the rest of the turn. `u1` and `u2` are the arms'
+ * directions in screen pixels. */
+export function angleSweep(u1: Vec, u2: Vec, reflex = false) {
+  const a1 = Math.atan2(u1[1], u1[0]);
+  let sweep = Math.atan2(u2[1], u2[0]) - a1;
+  if (sweep > Math.PI) sweep -= Math.PI * 2;
+  if (sweep < -Math.PI) sweep += Math.PI * 2;
+  if (reflex) sweep -= Math.sign(sweep || 1) * Math.PI * 2;
+  return { a1, sweep };
+}
+
 /** To a tenth, without a trailing `.0`: `60°`, `37.5°`. */
 export const degreesText = (degrees: number) =>
   `${Number(degrees.toFixed(1))}°`;

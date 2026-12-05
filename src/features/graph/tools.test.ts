@@ -367,6 +367,66 @@ describe('geometry tools (Epo 2026-12-05)', () => {
     expect(coords[1]).toBeCloseTo(0.95);
   });
 
+  it('carries on a construction whose point Undo took away', () => {
+    const { click, state, tools } = setup([at('A', [1, 1])]);
+    tools.pick('segment');
+    click(px(1, 1));
+    state.elements = [];
+    click(px(3, 4));
+    expect(state.elements).toEqual([]);
+    click(px(5, 4));
+    expect(state.elements.at(-1)).toMatchObject({ type: 'segment' });
+    expect(state.elements).toHaveLength(3);
+  });
+
+  it('keeps a polygon of three corners on Escape and on leaving', () => {
+    const { click, state, tools } = setup();
+    tools.pick('polygon');
+    for (const corner of [px(0, 0), px(4, 0), px(4, 3)]) click(corner);
+    tools.escape();
+    expect(state.elements.at(-1)).toMatchObject({ type: 'polygon' });
+    tools.pick('polygon');
+    for (const corner of [px(5, 5), px(8, 5), px(8, 8)]) click(corner);
+    tools.leave();
+    expect(
+      state.elements.filter(({ type }) => type === 'polygon')
+    ).toHaveLength(2);
+  });
+
+  it('picks an angle within its own sweep, two at one corner apart', () => {
+    const { click, tools } = setup([
+      at('O', [5, 5]),
+      at('R', [7, 5]),
+      at('U', [5, 7]),
+      at('L', [3, 5]),
+      { id: 'first', points: ['R', 'O', 'U'], type: 'angle' },
+      { id: 'second', points: ['U', 'O', 'L'], type: 'angle' },
+    ]);
+    const [x, y] = px(5, 5);
+    const off = 24 * Math.SQRT1_2;
+    click([x + off, y - off]);
+    expect(tools.chosen()).toMatchObject({ id: 'first' });
+    click([x - off, y - off]);
+    expect(tools.chosen()).toMatchObject({ id: 'second' });
+  });
+
+  it('drags a mark on blank paper to a tenth of a step, as a click lands', () => {
+    const { drag, state } = setup(
+      [
+        at('A', [1, 1]),
+        at('B', [5, 1]),
+        { id: 'AB', points: ['A', 'B'], type: 'segment' },
+      ],
+      { blank: true }
+    );
+    const [x, y] = px(3, 1);
+    drag([x, y], [x + 16.5, y - 10.3]);
+    const [a] = state.elements;
+    const coords = a.type === 'point' ? a.coords : [0, 0];
+    expect(coords[0]).toBeCloseTo(1.4, 9);
+    expect(coords[1]).toBeCloseTo(1.25, 9);
+  });
+
   it('picks the one mark Select has chosen for its bar', () => {
     const { click, tools } = setup([
       at('A', [1, 1]),

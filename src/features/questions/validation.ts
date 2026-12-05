@@ -234,6 +234,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     center: identifier,
+    clockwise: z.boolean().optional(),
     id: identifier,
     points: z.tuple([identifier, identifier]),
     type: z.literal('arc'),
@@ -241,6 +242,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     center: identifier,
+    clockwise: z.boolean().optional(),
     id: identifier,
     points: z.tuple([identifier, identifier]),
     shade: z.boolean().optional(),

@@ -168,6 +168,7 @@ function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
   let closed = false;
   dismiss = opener.open({
     binding: planeBinding(gfx, model, session.write),
+    blank: model.blank,
     camera: {
       centre: [
         model.x0 + width / 2 / model.ppu,

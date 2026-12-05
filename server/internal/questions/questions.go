@@ -1010,11 +1010,12 @@ func graph(b map[string]any, policy Policy) error {
 			required += " points"
 			optional += " label measure arcs reflex"
 		case "arc":
+			// clockwise: the arc the other way round (Swap ends).
 			required += " center points"
-			optional += " dash"
+			optional += " dash clockwise"
 		case "sector":
 			required += " center points"
-			optional += " dash shade"
+			optional += " dash shade clockwise"
 		case "polygon":
 			required += " points"
 			optional += " dash shade"
@@ -1025,7 +1026,8 @@ func graph(b map[string]any, policy Policy) error {
 			return err
 		}
 		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") ||
-			!optionalBool(e, "dotless") || !optionalBool(e, "measure") || !optionalBool(e, "reflex") {
+			!optionalBool(e, "dotless") || !optionalBool(e, "measure") || !optionalBool(e, "reflex") ||
+			!optionalBool(e, "clockwise") {
 			return fail("invalid graph flag")
 		}
 		if size, exists := e["size"]; exists {
