@@ -3,6 +3,7 @@ import {
   circleAt,
   distanceTo,
   ellipseHandles,
+  heldOnArcs,
   movedGroup,
   pointsById,
   pullEllipse,
@@ -91,5 +92,50 @@ describe('pullEllipse', () => {
     expect(
       pullEllipse({ ...circle, radii: [2, 1] }, 2, [-3, 1], true).radii
     ).toEqual([4, 2]);
+  });
+});
+
+describe('heldOnArcs (Epo 2026-12-06, E1)', () => {
+  const point = (id: string, x: number, y: number): GraphElement => ({
+    coords: [x, y],
+    id,
+    type: 'point',
+  });
+  const arc = (id: string, center: string, start: string, end: string) =>
+    ({ center, id, points: [start, end], type: 'arc' }) as GraphElement;
+
+  it("carries an arc built on another's end, whatever their order", () => {
+    // O at 0; A, B and C on the circle of radius 1, arc 2 standing on arc 1's end.
+    const elements = [
+      point('O', 0, 0),
+      point('A', 1, 0),
+      point('B', 0, 1),
+      point('C', -1, 0),
+      arc('second', 'O', 'B', 'C'),
+      arc('first', 'O', 'A', 'B'),
+    ];
+    const out = heldOnArcs(elements, [point('A', 2, 0)]);
+    expect(pointsById(out)).toEqual(
+      new Map([
+        ['A', [2, 0]],
+        ['B', [0, 2]],
+        ['C', [-2, 0]],
+      ])
+    );
+  });
+
+  it('leaves an end two arcs share where it is', () => {
+    const elements = [
+      point('O', 0, 0),
+      point('A', 1, 0),
+      point('P', 2, 0),
+      point('Q', 3, 0),
+      point('E', 0, 1),
+      arc('one', 'O', 'A', 'E'),
+      arc('two', 'P', 'Q', 'E'),
+    ];
+    expect(heldOnArcs(elements, [point('A', 2, 0)])).toEqual([
+      point('A', 2, 0),
+    ]);
   });
 });

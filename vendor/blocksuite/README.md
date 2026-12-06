@@ -1243,19 +1243,23 @@ Outside this directory, for BlockSuite:
 86. A shape holds marks drawn over it (Epo 2026-12-06, N1; marked `Capy (local
     change 86)`). `affine/model` `elements/shape/shape.ts` adds an observed
     `marks` field, a Y.Map of the app's keyed shape marks
-    (`src/features/blocksuite/shapeMarks.ts`), unset until the first mark;
-    `propsToY` turns a pasted plain object into a Y.Map, and a change inside it
-    bumps `marksSeen` and emits `elementUpdated` with `marks`. `affine/gfx/shape`
+    (`src/features/blocksuite/shapeMarks.ts`) that every new shape is made with,
+    as a group's `children` (so two people's first marks go into one map, and
+    Undo of a first mark takes only the mark); `propsToY` turns a pasted plain
+    object into a Y.Map, and a change inside it bumps `marksSeen` and emits
+    `elementUpdated` with `marks`. `affine/gfx/shape`
     `element-renderer/shape/index.ts` exports `shapeMarksPainter`, which the app
-    sets (`boardShapeMarks.ts`); the renderer calls it after the shape and before
-    its text, in the shape's own turned frame. Two `framework/std` fixes let the
-    field be observed: `decorators/observer.ts` no longer warns for an unset
-    value, and `syncElementFromY` in `element-model.ts` starts observing a Y.Map
-    or Y.Array a peer sets on an element, as a local set does (upstream observed
-    only values set in this tab, so a peer's first marks map was never watched
-    and later marks never redrew). Pinned by "reads and redraws a peer's marks,
-    from the first one on" in `src/features/blocksuite/boardShapeMarks.test.ts`
-    and the shape-marks cases of `boardRules.corpus.test.ts`.
+    sets (`boardShapeMarks.ts`); for a shape whose map holds anything the
+    renderer keeps `matrix` before the shape renderers move it, and after the
+    shape and before its text sets the shape's frame (its box inside half the
+    stroke, turned about its middle) for the painter, as `rect` leaves another
+    frame behind. Two `framework/std` fixes let the field be observed:
+    `decorators/observer.ts` no longer warns for an unset value, and
+    `syncElementFromY` in `element-model.ts` starts observing a Y.Map or Y.Array
+    a peer sets on an element, as a local set does (upstream observed only
+    values set in this tab). Pinned by the three cases of
+    `src/features/blocksuite/boardShapeMarks.test.ts` and the shape-marks cases
+    of `boardRules.corpus.test.ts`.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

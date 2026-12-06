@@ -149,10 +149,12 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
   accessor fontWeight!: FontWeight;
 
   /** Capy (local change 86): the board's marks on a circle or a flat polygon
-   * (Epo 2026-12-06, N1), one entry per mark id; none until the first. */
+   * (Epo 2026-12-06, N1), one entry per mark id. The map comes with the shape,
+   * as a group's children do, so two people's first marks go into one map;
+   * a shape another writer made may lack it. */
   @observe(observeMarks)
   @field()
-  accessor marks: Y.Map<unknown> | undefined = undefined;
+  accessor marks: Y.Map<unknown> | undefined = new Y.Map<unknown>();
 
   @field(false as false | number)
   accessor maxWidth: false | number = false;

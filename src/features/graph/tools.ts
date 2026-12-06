@@ -204,9 +204,14 @@ export const toolsFor = (polar: boolean, only?: readonly Tool[] | null) =>
 /** A canvas shape's marks (Epo 2026-12-06, N1): its points sit only on its
  * outline, at its centre or on a corner, and it offers its own tools. */
 export type ShapeHold = {
-  /** Where a point at `coords` sits: a new one (`id` null) lands on the
-   * outline or on a ready-made point near it, a centre or corner stays put,
-   * and any other slides round the outline. */
+  /** Whether a point is the shape's own and stays: a ready-made centre or
+   * corner not stored, which the eraser and Delete leave. */
+  fixed(id: string): boolean;
+  /** Stores a ready-made point as it is, so the board draws it. */
+  keep(id: string): void;
+  /** Where a point at `coords` sits: a new one (`id` null) lands at the
+   * nearest place on the outline, a centre or corner stays put, and any other
+   * slides round the outline. */
   pin(coords: Vec, id: string | null): Vec;
   tools: readonly Tool[];
 };
@@ -622,9 +627,13 @@ export function graphTools(host: ToolHost) {
   };
   const replace = (mark: GraphElement) =>
     write(elements().map((old) => (old.id === mark.id ? mark : old)));
+  /** Whether a point stays when erased: a shape's own (N1). */
+  const fixed = (id: string) => shape()?.fixed(id) ?? false;
   /** Takes these away, and what is built on them. */
   const remove = (ids: ReadonlySet<string>) => {
-    const gone = withDependents(elements(), ids);
+    const kept = [...ids].filter((id) => !fixed(id));
+    if (!kept.length) return;
+    const gone = withDependents(elements(), new Set(kept));
     write(elements().filter(({ id }) => !gone.has(id)));
   };
 
@@ -647,6 +656,17 @@ export function graphTools(host: ToolHost) {
     }
     return best;
   };
+  /** On a shape (N1), the point already at `coords`: a press past a corner
+   * lands on that corner, and joins the point there rather than doubling it. */
+  const pointOn = (coords: Vec) =>
+    shape()
+      ? ([...elements(), ...(building?.fresh ?? [])].find(
+          (element): element is Point =>
+            element.type === 'point' &&
+            !element.hidden &&
+            samePoint(element.coords, coords)
+        ) ?? null)
+      : null;
   /** Where a geometry tool's click lands (S1): on the point under it, else a
    * stroke's own point under it or where it was clicked; an arc's or
    * sector's new end on its circle (E1). */
@@ -655,10 +675,13 @@ export function graphTools(host: ToolHost) {
     if (point) return { coords: point.coords, point };
     const under = pointAt(px);
     const mark = under && find(under.id);
-    return {
-      coords: arcEnd(mark && under ? pointsOf(mark)[under.index] : snapped(px)),
-      point: null,
-    };
+    const coords = arcEnd(
+      mark && under ? pointsOf(mark)[under.index] : snapped(px)
+    );
+    const there = pointOn(coords);
+    return there
+      ? { coords: there.coords, point: there }
+      : { coords, point: null };
   };
   /** An arc's or sector's third click puts its new end on the circle round
    * the first point through the second (Epo 2026-12-06, E1). On a shape the
@@ -931,10 +954,12 @@ export function graphTools(host: ToolHost) {
     }
     const at = exact ?? snapped(px);
     const open = openMark();
-    // On a shape (N1) a press on a point keeps that point (a ready-made centre
-    // or corner is stored so), rather than adding one over it.
-    const kept = tool === 'point' && shape() ? pointUnder(px) : null;
-    if (kept) replace({ ...kept });
+    // On a shape (N1) a press on a point, or where it lands on one, keeps
+    // that point (a ready-made centre or corner is stored so) rather than
+    // adding one over it.
+    const hold = tool === 'point' ? shape() : null;
+    const kept = hold && (pointUnder(px) ?? pointOn(at));
+    if (hold && kept) hold.keep(kept.id);
     else if (tool === 'point')
       add({
         coords: at,
@@ -1017,7 +1042,7 @@ export function graphTools(host: ToolHost) {
   const eraseNear = (px: Vec) => {
     for (const mark of elements())
       if (
-        !mark.hidden &&
+        !(mark.hidden || fixed(mark.id)) &&
         (mark.type === 'formula'
           ? onFormula(mark, px)
           : distanceTo(mark, px, host.view(), points(), ERASER_SIZE / 2) <=

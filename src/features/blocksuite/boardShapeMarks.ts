@@ -4,9 +4,13 @@
  * plane card is (R1), with the shape's outline under the marks and its points
  * held on it. The model is shapeMarks.ts. */
 import { shapeMarksPainter } from '@blocksuite/affine/gfx/shape';
-import type { ShapeElementModel } from '@blocksuite/affine/model';
+import {
+  MindmapElementModel,
+  type ShapeElementModel,
+} from '@blocksuite/affine/model';
 import type { GfxController } from '@blocksuite/affine/std/gfx';
 import * as Y from 'yjs';
+import { userToast } from '@/components/ui/userToast';
 import { drawMarks } from '@/features/graph/draw';
 import {
   type ElementEntry,
@@ -22,6 +26,7 @@ import type {
   BoundFigure,
   FigureBinding,
 } from '@/features/questions/figureBinding';
+import { m } from '@/i18n';
 import { cardPaper } from './boardData';
 import { boardEditorSession } from './boardEditorShell';
 import { planeOpenerOf } from './boardPlaneEditor';
@@ -40,22 +45,38 @@ import {
   takesMarks,
 } from './shapeMarks';
 
-/** The marks in order, read once per change to them. */
+/** Whether the Marks editor opens on a shape: one that takes marks, not
+ * locked and not a mind map's node. */
+export const marksOpenOn = (model: ShapeElementModel) =>
+  takesMarks(model) &&
+  !model.isLocked() &&
+  !(model.group instanceof MindmapElementModel);
+
+/** The marks in order, read once per change to them; the map itself is part
+ * of the key, as an Undo or a peer may take it away or bring another. */
 const lists = new WeakMap<
   ShapeElementModel,
-  { list: ShapeMark[]; seen: number }
+  { list: ShapeMark[]; map: unknown; seen: number }
 >();
 export function markListOf(model: ShapeElementModel): ShapeMark[] {
   const known = lists.get(model);
-  if (known?.seen === model.marksSeen) return known.list;
+  const map = model.marks;
+  if (known?.seen === model.marksSeen && known.map === map) return known.list;
   const entries: [string, ElementEntry<ShapeMark>][] = [];
-  for (const [id, value] of model.marks?.entries() ?? [])
+  for (const [id, value] of map?.entries() ?? [])
     if (isElementEntry(value, id))
       entries.push([id, value as ElementEntry<ShapeMark>]);
   const list = readElements(entries);
-  lists.set(model, { list, seen: model.marksSeen });
+  lists.set(model, { list, map, seen: model.marksSeen });
   return list;
 }
+
+/** Whether `id` is one of the shape's ready-made points (centre, corners). */
+const isReady = (shape: MarkedShape, id: string) =>
+  readyPlaces(shape).some((ready) => ready.id === id);
+/** Whether a mark with this id is stored on the shape. */
+const isStored = (model: ShapeElementModel, id: string) =>
+  markListOf(model).some((mark) => mark.id === id);
 
 /** The outline of a shape that takes marks, as BlockSuite draws it now. */
 const outlineOfModel = (model: ShapeElementModel) => {
@@ -114,8 +135,8 @@ shapeMarksPainter.paint = (model, ctx, renderer) => {
   );
 };
 
-/** Makes the shape hold `next`, writing only the marks that changed; its
- * first mark brings the map they are kept in. */
+/** Makes the shape hold `next`, writing only the marks that changed. A shape
+ * comes with its map; one another writer made without it gets it here. */
 function writeMarks(model: ShapeElementModel, next: ShapeMark[]) {
   model.surface.store.transact(() => {
     if (!model.marks) model.marks = new Y.Map();
@@ -148,8 +169,12 @@ function outlineElements(outline: Outline): GraphElement[] {
  * from A, as no stored point is named. */
 function editedElements(model: ShapeElementModel, outline: Outline) {
   const shape = model.shapeType as MarkedShape;
-  const marks = marksToGraph(markListOf(model), shape, outline);
-  const stored = new Set(marks.map(({ id }) => id));
+  const stored = new Set(markListOf(model).map(({ id }) => id));
+  // The board's unnamed stand-ins for ready-made points not stored give way
+  // to the named ones.
+  const marks = marksToGraph(markListOf(model), shape, outline).filter(
+    ({ id }) => stored.has(id) || !isReady(shape, id)
+  );
   const ready: GraphElement[] = [];
   for (const { at, id } of readyPlaces(shape)) {
     const coords = placeAt(outline, at);
@@ -180,7 +205,7 @@ function shapeBinding(
   shapeType: MarkedShape,
   editing: ShapeEditing,
   write: (change: () => void) => void
-): FigureBinding {
+): FigureBinding & { keep(id: string): void } {
   let seen: unknown[] | null = null;
   let figure: BoundFigure | null = null;
   const live = () =>
@@ -203,6 +228,14 @@ function shapeBinding(
           marks().filter((mark) => mark.id !== id)
         )
       );
+    },
+    /** Stores a ready-made point as it is shown, so the board draws it. */
+    keep: (id) => {
+      if (!(live() && isReady(shapeType, id)) || isStored(model, id)) return;
+      const point = shown().find((each) => each.id === id);
+      const mark =
+        point && markOfGraph(point, shapeType, outlineOfModel(model));
+      if (mark) write(() => writeMarks(model, [...marks(), mark]));
     },
     read: () => {
       if (!live()) return null;
@@ -252,11 +285,18 @@ function shapeBinding(
         if (next.some((each) => each.id === id)) continue;
         const point = shown().find((each) => each.id === id);
         const kept = point && markOfGraph(point, shapeType, outline);
-        if (kept && readyPlaces(shapeType).some((ready) => ready.id === id))
-          next.push(kept);
+        if (kept && isReady(shapeType, id)) next.push(kept);
       }
-      const held = next.filter((each) => each.shape === shapeType).length;
-      if (held > SHAPE_MARKS_MAX && held > now.length) return;
+      const count = (list: ShapeMark[]) =>
+        list.filter((each) => each.shape === shapeType).length;
+      // The editor refuses past its cap first; this holds what it misses.
+      if (count(next) > SHAPE_MARKS_MAX && count(next) > count(now)) {
+        userToast({
+          title: m.question_ui_graph_elements_max({ max: SHAPE_MARKS_MAX }),
+          variant: 'error',
+        });
+        return;
+      }
       write(() => writeMarks(model, next));
     },
     setFields: none('fields'),
@@ -279,7 +319,7 @@ function shapeBinding(
  * 2026-12-06, N1): the shape fills most of it, and it closes once the shape
  * goes or changes type. */
 export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
-  if (!takesMarks(model)) return;
+  if (!marksOpenOn(model)) return;
   const opener = planeOpenerOf(gfx);
   if (!opener) throw new Error('This board has no page to edit its shapes on');
   const shapeType = model.shapeType as MarkedShape;
@@ -302,17 +342,24 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
   const outline = outlineOfModel(model);
   const editing: ShapeEditing = {
     hold: {
+      // A ready-made point not stored has nothing to erase.
+      fixed: (id) => isReady(shapeType, id) && !isStored(model, id),
+      keep: (id) => binding.keep(id),
       // A centre or corner stays where it is; any other point slides round
       // the outline as it is now.
       pin: (coords: Vec, id: string | null) => {
         const now = outlineOfModel(model);
         const ready = readyPlaces(shapeType).find((each) => each.id === id);
-        return placeAt(now, ready?.at ?? nearestPlace(now, coords)) ?? coords;
+        const at = placeAt(now, ready?.at ?? nearestPlace(now, coords));
+        // The editor closes as the shape changes type, before any pin.
+        if (!at) throw new Error(`A ${shapeType} has no such place`);
+        return at;
       },
       tools: shapeTools(shapeType),
     },
     outline: outlineElements(outline),
   };
+  const binding = shapeBinding(gfx, model, shapeType, editing, session.write);
   const [w, h] = outline.span;
   const room = session.board.getBoundingClientRect();
   const ppu = Math.min(
@@ -336,7 +383,7 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
   });
   let closed = false;
   dismiss = opener.open({
-    binding: shapeBinding(gfx, model, shapeType, editing, session.write),
+    binding,
     blank: true,
     camera: { centre: [0, 0], ppu },
     close: () => {

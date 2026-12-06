@@ -744,7 +744,6 @@ const CASES: Case[] = [
         const shape = tab.surface.getElementById(id) as ShapeElementModel;
         return (list: Record<string, unknown>[]) =>
           tab.store.transact(() => {
-            shape.marks = new Y.Map();
             writeElements(
               shape.marks as Y.Map<ElementEntry<ShapeMark>>,
               list.map((each) => ({ ...each, shape: made })) as ShapeMark[]
@@ -807,7 +806,6 @@ const CASES: Case[] = [
       }) as string;
       const shape = tab.surface.getElementById(id) as ShapeElementModel;
       tab.store.transact(() => {
-        shape.marks = new Y.Map();
         writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
           {
             center: 'triangle-0',
@@ -828,7 +826,6 @@ const CASES: Case[] = [
       }) as string;
       const shape = tab.surface.getElementById(id) as ShapeElementModel;
       tab.store.transact(() => {
-        shape.marks = new Y.Map();
         writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
           { at: 3, id: 'p', shape: 'triangle', type: 'point' },
         ]);

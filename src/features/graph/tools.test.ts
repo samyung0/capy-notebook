@@ -484,8 +484,11 @@ describe("an arc's end on its circle (Epo 2026-12-06, E1)", () => {
 });
 
 describe("a shape's marks (Epo 2026-12-06, N1)", () => {
-  // A circle of radius 2 round (5, 5), its centre O fixed.
+  // A circle of radius 2 round (5, 5), its centre O ready-made and not stored.
+  const kept: string[] = [];
   const hold: ShapeHold = {
+    fixed: (id) => id === 'O',
+    keep: (id) => kept.push(id),
     pin: ([x, y], id) => {
       if (id === 'O') return [5, 5];
       const d = Math.hypot(x - 5, y - 5) || 1;
@@ -515,13 +518,42 @@ describe("a shape's marks (Epo 2026-12-06, N1)", () => {
     expect(state.elements[1]).toMatchObject({ coords: [5, 7] });
   });
 
-  it('keeps a ready-made point a Point press lands on, adding none over it', () => {
+  it('stores a ready-made point a Point press lands on, adding none over it', () => {
+    kept.length = 0;
     const { click, state, tools } = setup(centre, { shape: hold });
     tools.pick('point');
     click(px(5, 5));
-    expect(state.elements).toHaveLength(1);
-    expect(state.elements[0]).not.toBe(centre[0]);
-    expect(state.elements[0]).toEqual(centre[0]);
+    expect(kept).toEqual(['O']);
+    expect(state.writes).toBe(0);
+  });
+
+  it('joins the point a press past it lands on, rather than doubling it', () => {
+    const { click, state, tools } = setup(
+      [...centre, { coords: [7, 5], id: 'A', name: 'A', type: 'point' }],
+      { shape: hold }
+    );
+    tools.pick('segment');
+    click(px(12, 5));
+    click(px(5, 12));
+    expect(state.elements).toHaveLength(4);
+    expect(state.elements[3]).toMatchObject({
+      points: ['A', expect.any(String)],
+      type: 'segment',
+    });
+  });
+
+  it('leaves a ready-made point not stored to the eraser, taking only what stands on it', () => {
+    const { drag, state, tools } = setup(
+      [
+        ...centre,
+        { coords: [7, 5], id: 'A', name: 'A', type: 'point' },
+        { id: 'OA', points: ['O', 'A'], type: 'segment' },
+      ],
+      { shape: hold }
+    );
+    tools.pick('erase');
+    drag(px(5, 5), px(5, 5.1));
+    expect(state.elements.map(({ id }) => id)).toEqual(['O', 'A']);
   });
 
   it('offers only its own tools by key', () => {

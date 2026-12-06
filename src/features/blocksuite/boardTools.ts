@@ -26,7 +26,6 @@ import {
   isInlineNote,
   isTransparent,
   MAX_IMAGE_WIDTH,
-  MindmapElementModel,
   MindmapStyle,
   NoteBlockModel,
   PointStyle,
@@ -150,7 +149,7 @@ import {
   type PlaneElementModel,
 } from './boardPlane';
 import type { BoardKind } from './boardRules';
-import { openShapeMarks } from './boardShapeMarks';
+import { marksOpenOn, openShapeMarks } from './boardShapeMarks';
 import {
   addSolid,
   HIDDEN_EDGE_NAMES,
@@ -160,7 +159,6 @@ import {
   SOLID_KIND_NAMES,
   type SolidElementModel,
 } from './boardSolid';
-import { takesMarks } from './shapeMarks';
 
 type Vec = [number, number];
 
@@ -1232,9 +1230,7 @@ const marksAction = {
       !(
         models.length === 1 &&
         model instanceof ShapeElementModel &&
-        takesMarks(model) &&
-        !model.isLocked() &&
-        !(model.group instanceof MindmapElementModel)
+        marksOpenOn(model)
       )
     )
       return null;

@@ -11,7 +11,6 @@
  * stretched with the box where it is drawn, so its arcs and sectors keep to
  * its outline however it is resized. */
 import * as limits from '@/api/limits.generated';
-import type { ElementEntry } from '@/features/graph/keyed';
 import type { GraphElement, Vec } from '@/features/graph/model';
 import type { Tool } from '@/features/graph/tools';
 import { graphElementSchema } from '@/features/questions/validation';
@@ -237,7 +236,6 @@ export type ShapePoint = Omit<GraphPoint, 'coords'> & { at: Place };
 export type ShapeMark = (ShapePoint | GraphText | Built) & {
   shape: MarkedShape;
 };
-export type ShapeMarkEntries = Record<string, ElementEntry<ShapeMark>>;
 
 /** The most marks a shape holds on each type: a graph's own cap. */
 export const SHAPE_MARKS_MAX = limits.QUESTION_GRAPH_ELEMENTS_MAX;
@@ -252,7 +250,10 @@ export const shapeTools = (shape: MarkedShape): Tool[] =>
     : ['select', 'point', 'segment', 'angle', 'label', 'erase'];
 
 /** The marks made on `shape` as graph elements on its outline; a point whose
- * place the outline has not is left out, and what stands on it with it. */
+ * place the outline has not is left out, and what stands on it with it. A
+ * centre or corner is always there: one something stands on but not stored
+ * (a peer's Undo took it while another built on it) comes as a hidden point,
+ * so what stands on it still draws. */
 export function marksToGraph(
   marks: readonly ShapeMark[],
   shape: MarkedShape,
@@ -261,6 +262,7 @@ export function marksToGraph(
   const [width, height] = outline.span;
   const out: GraphElement[] = [];
   const placed = new Set<string>();
+  const ready = new Map(readyPlaces(shape).map(({ at, id }) => [id, at]));
   for (const mark of marks) {
     if (mark.shape !== shape) continue;
     if (mark.type === 'point') {
@@ -285,7 +287,15 @@ export function marksToGraph(
       rest.type === 'arc' || rest.type === 'sector'
         ? [rest.center, ...rest.points]
         : rest.points;
-    if (ids.every((id) => placed.has(id))) out.push(rest);
+    if (!ids.every((id) => placed.has(id) || ready.has(id))) continue;
+    for (const id of ids) {
+      const at = ready.get(id);
+      const coords = at === undefined ? null : placeAt(outline, at);
+      if (placed.has(id) || !coords) continue;
+      placed.add(id);
+      out.unshift({ coords, hidden: true, id, type: 'point' });
+    }
+    out.push(rest);
   }
   return out;
 }

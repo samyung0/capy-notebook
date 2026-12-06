@@ -193,7 +193,7 @@ import { setPlaneOpener } from './boardPlaneEditor';
 import { boardPresenceView } from './boardPresenceView';
 import { readOnlyCopy, TapPanTool } from './boardReadOnly';
 import type { BoardKind } from './boardRules';
-import { openShapeMarks } from './boardShapeMarks';
+import { marksOpenOn, openShapeMarks } from './boardShapeMarks';
 import { openSolid, SolidElementModel, solidExtensions } from './boardSolid';
 import { watchLookAround } from './boardSolidEditor';
 import {
@@ -219,7 +219,6 @@ import {
   questionCopy,
 } from './questionLock';
 import { followTextEditors, openRoomStore } from './roomStore';
-import { takesMarks } from './shapeMarks';
 
 // BlockSuite's notices show in the app's own toast (local change 33), in the
 // app's language (chromeLabels.ts). They come as bare English strings, a refusal
@@ -1373,11 +1372,7 @@ export function mountDrawingBoard(
       if (element instanceof PlaneElementModel) openPlane(gfx, element);
       else if (element instanceof ChartElementModel) openChart(gfx, element);
       else if (element instanceof SolidElementModel) openSolid(gfx, element);
-      else if (
-        element instanceof ShapeElementModel &&
-        takesMarks(element) &&
-        !element.isLocked()
-      )
+      else if (element instanceof ShapeElementModel && marksOpenOn(element))
         openShapeMarks(gfx, element);
       else return false;
       // A plane's editor or a shape's marks (the page's, `.capy-graph-editor`),

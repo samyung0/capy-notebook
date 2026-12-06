@@ -53,8 +53,8 @@ const shapeRenderers: Record<
 };
 
 /** Capy (local change 86): what draws a shape's marks, which the board sets.
- * It draws in the frame the shape was just drawn in: its box inside half the
- * stroke, turned with it. */
+ * It draws in the shape's frame: its box inside half the stroke, turned with
+ * it (set here, as `rect` leaves another frame behind). */
 export const shapeMarksPainter: {
   paint:
     | ((
@@ -89,13 +89,26 @@ export const shape: ElementRenderer<ShapeElementModel> = (
   );
   const colors = { color, fillColor, strokeColor };
 
+  // Capy (local change 86): the renderers move `matrix`, so a marked shape's
+  // is kept first.
+  const marked = model.marks?.size ? DOMMatrix.fromMatrix(matrix) : null;
+
   shapeRenderers[model.shapeType](model, ctx, matrix, renderer, rc, colors);
 
-  // Capy (local change 86): the board's marks, over the shape in its frame and
-  // under its text.
-  if (model.marks) {
+  // Capy (local change 86): the board's marks, over the shape and under its
+  // text.
+  if (marked && shapeMarksPainter.paint) {
+    const [, , w, h] = model.deserializedXYWH;
+    const offset = Math.max(model.strokeWidth, 0) / 2;
+    const [cx, cy] = [w / 2 - offset, h / 2 - offset];
     ctx.save();
-    shapeMarksPainter.paint?.(model, ctx, renderer);
+    ctx.setTransform(
+      marked
+        .translateSelf(offset + cx, offset + cy)
+        .rotateSelf(model.rotate)
+        .translateSelf(-cx, -cy)
+    );
+    shapeMarksPainter.paint(model, ctx, renderer);
     ctx.restore();
   }
 

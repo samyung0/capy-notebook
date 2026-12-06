@@ -125,6 +125,26 @@ describe('marks as the editor sees them', () => {
     ]);
   });
 
+  it('draws what stands on a corner not stored, the corner hidden', () => {
+    const segment: ShapeMark = {
+      id: 's',
+      points: ['triangle-0', 'd'],
+      shape: 'triangle',
+      type: 'segment',
+    };
+    expect(
+      marksToGraph(
+        [{ at: 0.5, id: 'd', shape: 'triangle', type: 'point' }, segment],
+        'triangle',
+        triangle
+      )
+    ).toEqual([
+      { coords: [-100, -50], hidden: true, id: 'triangle-0', type: 'point' },
+      { coords: [0, -50], id: 'd', type: 'point' },
+      { id: 's', points: ['triangle-0', 'd'], type: 'segment' },
+    ]);
+  });
+
   it('stores a dragged point at its place on the outline, a centre at its own', () => {
     const moved: GraphElement = {
       coords: [0, 70],

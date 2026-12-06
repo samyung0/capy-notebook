@@ -657,8 +657,10 @@ export function onCircle(centre: Vec, start: Vec, toward: Vec): Vec {
 /** `changed` (moved copies of some of `elements`) with each arc's and
  * sector's end kept on its circle (E1): an end dragged slides round in the
  * direction it was dragged, and an end whose centre or start moved is carried
- * round in the direction it had. A typed row can still put an end off its
- * circle; it stays there until one of the three points moves. */
+ * round in the direction it had, after whatever carried that centre or start
+ * (an arc built on another's end follows it). An end two arcs share can't be
+ * on both circles, so it stays where it is put; a typed row can still put an
+ * end off its circle, where it stays until one of the three points moves. */
 export function heldOnArcs(
   elements: readonly GraphElement[],
   changed: readonly GraphElement[]
@@ -666,24 +668,39 @@ export function heldOnArcs(
   const out = new Map(changed.map((mark) => [mark.id, mark]));
   const before = pointsById(elements);
   const after = pointsById(elements.map((mark) => out.get(mark.id) ?? mark));
-  for (const arc of elements) {
-    if (arc.type !== 'arc' && arc.type !== 'sector') continue;
-    const [centre, start, end] = [arc.center, ...arc.points];
-    if (end === centre || end === start) continue;
-    if (![centre, start, end].some((id) => out.has(id))) continue;
-    const [a, b, c] = [after.get(centre), after.get(start), after.get(end)];
-    const [a0, c0] = [before.get(centre), before.get(end)];
-    const point =
-      out.get(end) ?? elements.find((mark) => mark.id === end && mark);
-    if (!(a && b && c && point?.type === 'point')) continue;
-    const toward: Vec =
-      out.has(end) || !(a0 && c0)
-        ? c
-        : [a[0] + c0[0] - a0[0], a[1] + c0[1] - a0[1]];
-    const coords = onCircle(a, b, toward);
-    if (same(coords, point.coords)) continue;
-    out.set(end, { ...point, coords });
-    after.set(end, coords);
+  const dragged = pointsById(changed);
+  const ends = new Map<string, number>();
+  const arcs: Extract<GraphElement, { type: 'arc' | 'sector' }>[] = [];
+  for (const arc of elements)
+    if (arc.type === 'arc' || arc.type === 'sector') {
+      arcs.push(arc);
+      ends.set(arc.points[1], (ends.get(arc.points[1]) ?? 0) + 1);
+    }
+  // Again until nothing moves, so a chain settles in any order; at most a
+  // pass an arc, which a loop of arcs would otherwise turn round forever.
+  for (let pass = 0; pass <= arcs.length; pass++) {
+    let moving = false;
+    for (const arc of arcs) {
+      const [centre, start, end] = [arc.center, ...arc.points];
+      if (end === centre || end === start || (ends.get(end) ?? 0) > 1) continue;
+      if (![centre, start, end].some((id) => out.has(id))) continue;
+      const [a, b] = [after.get(centre), after.get(start)];
+      const [a0, c0] = [before.get(centre), before.get(end)];
+      const point =
+        out.get(end) ?? elements.find((mark) => mark.id === end && mark);
+      if (!(a && b && point?.type === 'point')) continue;
+      const toward: Vec =
+        dragged.get(end) ??
+        (a0 && c0
+          ? [a[0] + c0[0] - a0[0], a[1] + c0[1] - a0[1]]
+          : point.coords);
+      const coords = onCircle(a, b, toward);
+      if (same(coords, point.coords)) continue;
+      out.set(end, { ...point, coords });
+      after.set(end, coords);
+      moving = true;
+    }
+    if (!moving) break;
   }
   return [...out.values()];
 }
