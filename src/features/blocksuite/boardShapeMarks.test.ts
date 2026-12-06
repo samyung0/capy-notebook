@@ -2,6 +2,7 @@ import { RootStoreExtension } from '@blocksuite/affine/blocks/root/store';
 import type { SurfaceBlockModel } from '@blocksuite/affine/blocks/surface';
 import { SurfaceStoreExtension } from '@blocksuite/affine/blocks/surface/store';
 import { StoreExtensionManager } from '@blocksuite/affine/ext-loader';
+import { shapeMarksPainter } from '@blocksuite/affine/gfx/shape';
 import { ShapeStoreExtension } from '@blocksuite/affine/gfx/shape/store';
 import { ShapeElementModel } from '@blocksuite/affine/model';
 import { MemoryBlobSource } from '@blocksuite/affine/sync';
@@ -10,7 +11,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type ElementEntry, writeElements } from '@/features/graph/keyed';
 import { boardFirstState } from './boardFirstState';
-import { markListOf } from './boardShapeMarks';
+import { draggedCorners, markListOf } from './boardShapeMarks';
 import { unknownStore } from './boardUnknown';
 import { openRoomStore } from './roomStore';
 import type { ShapeMark } from './shapeMarks';
@@ -129,5 +130,61 @@ it("takes a shape's first mark away on Undo", () => {
   expect(markListOf(shapes[0])).toHaveLength(1);
   stores[0].undo();
   expect(markListOf(shapes[0])).toEqual([]);
+  dispose();
+});
+
+/** A square `rect` 100 wide at (0, 0), no stroke, holding `marks`. */
+function square(marks: ShapeMark[]) {
+  const { dispose, store, surface } = tab();
+  const id = surface.addElement({
+    shapeType: 'rect',
+    strokeWidth: 0,
+    type: 'shape',
+    xywh: '[0,0,100,100]',
+  });
+  const shape = surface.getElementById(id);
+  if (!(shape instanceof ShapeElementModel)) throw new Error('no shape');
+  store.transact(() =>
+    writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, marks)
+  );
+  return { dispose, shape };
+}
+
+it('makes a dragged square a polygon of its own corners, its marks staying put (F1)', () => {
+  const { dispose, shape } = square([
+    { at: 2, id: 'rect-2', name: 'C', shape: 'rect', type: 'point' },
+    // Free, at the box's top middle.
+    { at: [0, 0.5], id: 'f', shape: 'rect', type: 'point' },
+    { id: 's', points: ['rect-0', 'f'], shape: 'rect', type: 'segment' },
+    // Left from an earlier life as a polygon: replaced.
+    { at: [0, 0], id: 'old', shape: 'polygon', type: 'point' },
+  ]);
+  // Corner 2 (top right, at (50, 50) in the frame) out to (150, 50).
+  const next = draggedCorners(shape, new Map([[2, [150, 50]]]));
+  expect(next).toMatchObject({
+    by: [50, 0],
+    corners: [
+      [0, 1],
+      [0.5, 1],
+      [1, 0],
+      [0, 0],
+    ],
+    xywh: '[0,0,200,100]',
+  });
+  expect(next?.marks).toEqual([
+    { at: 2, id: 'polygon-2', name: 'C', shape: 'polygon', type: 'point' },
+    // Still at (0, 50) in the old frame: (−50, 50) in the new one.
+    { at: [-0.25, 0.5], id: 'f', shape: 'polygon', type: 'point' },
+    { id: 's', points: ['polygon-0', 'f'], shape: 'polygon', type: 'segment' },
+  ]);
+  dispose();
+});
+
+it("reaches as far as its marks, from the shape's top left (F1)", () => {
+  const { dispose, shape } = square([
+    { at: [1.5, 0], id: 'f', shape: 'rect', type: 'point' },
+  ]);
+  // 1.5 boxes right of the middle: 200 from the left edge.
+  expect(shapeMarksPainter.extent?.(shape)).toEqual([200, 50, 0, 0]);
   dispose();
 });

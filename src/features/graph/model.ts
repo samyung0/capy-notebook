@@ -8,6 +8,34 @@ export type Vec = [number, number];
 
 type Style = { dash?: boolean; hidden?: boolean };
 
+/** What keeps a point where it was caught (Epo 2026-12-06, P3–P5); its
+ * `coords` are written where the rule puts it, so a reader that knows no rule
+ * still draws it there.
+ * - `on`: on a segment, line or polygon (`t` the side's number plus the share
+ *   of it; a segment's or line's from its first point), or a circle, arc or
+ *   sector (`t` degrees round its centre).
+ * - `cross`: where two of those cross; `pick` which crossing, by `crossings`'
+ *   order.
+ * - `touch`: where a tangent from point `from` touches circle `of`; `pick`
+ *   which of the two.
+ * - `equal`: as far from point `from` as points `of` are apart, `turn`
+ *   degrees round from it.
+ * - `angle`: at vertex `at`, turned from point `from` by angle `of`'s size
+ *   (clockwise or not), `far` from the vertex. */
+export type PointRule =
+  | { kind: 'on'; of: string; t: number }
+  | { kind: 'cross'; of: [string, string]; pick: number }
+  | { kind: 'touch'; of: string; from: string; pick: number }
+  | { kind: 'equal'; of: [string, string]; from: string; turn: number }
+  | {
+      kind: 'angle';
+      of: string;
+      at: string;
+      from: string;
+      far: number;
+      clockwise?: boolean;
+    };
+
 /** The constructions: a formula row, points, and what is built on points
  * named by id. A segment may take an arrowhead at its second point and a
  * label a text size in pixels, as the plane's vector and label do. A formula
@@ -24,6 +52,7 @@ type Construction =
       /** Its name without the dot, as exam figures print vertices. */
       dotless?: boolean;
       hidden?: boolean;
+      rule?: PointRule;
     }
   | ({ type: 'line'; id: string; points: [string, string] } & Style)
   | ({

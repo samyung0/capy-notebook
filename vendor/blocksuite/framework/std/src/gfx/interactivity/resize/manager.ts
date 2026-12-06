@@ -7,6 +7,8 @@ import {
 } from '@blocksuite/global/gfx';
 
 import type { GfxController } from '../..';
+// Capy (local change 88)
+import { boxInFigure, figureOf } from '../../figure';
 import type { GfxModel } from '../../model/model';
 
 export type ResizeHandle =
@@ -31,6 +33,13 @@ export const DEFAULT_HANDLES: ResizeHandle[] = [
 ];
 
 type ReadonlyIBound = Readonly<Required<IBound>>;
+
+/** Capy (local change 88): an element's figure (its box with what it draws
+ * past it), or its box `orig` when it draws inside it. */
+function figureAt(el: GfxModel, orig: ReadonlyIBound): ReadonlyIBound {
+  const figure = figureOf(el);
+  return figure === el ? orig : { ...figure, rotate: figure.rotate ?? 0 };
+}
 
 export interface OptionResize {
   elements: GfxModel[];
@@ -226,15 +235,18 @@ export class ResizeController {
       h: el.h,
       rotate: el.rotate,
     }));
+    // Capy (local change 88): the handles sit on the figures, which scale
+    // with their boxes.
+    const figures = elements.map((el, i) => figureAt(el, originals[i]));
     const originalBound: IBound =
-      originals.length > 1
-        ? getCommonBoundWithRotation(originals)
+      figures.length > 1
+        ? getCommonBoundWithRotation(figures)
         : {
-            x: originals[0].x,
-            y: originals[0].y,
-            w: originals[0].w,
-            h: originals[0].h,
-            rotate: originals[0].rotate,
+            x: figures[0].x,
+            y: figures[0].y,
+            w: figures[0].w,
+            h: figures[0].h,
+            rotate: figures[0].rotate,
           };
     const startPt = this.gfx.viewport.toModelCoordFromClientCoord([
       event.clientX,
@@ -286,6 +298,7 @@ export class ResizeController {
       if (elements.length === 1) {
         this.resizeSingle(
           originals[0],
+          figures[0],
           elements[0],
           shouldLockRatio,
           transform,
@@ -325,6 +338,9 @@ export class ResizeController {
   }
 
   private resizeSingle(
+    box: ReadonlyIBound,
+    // Capy (local change 88): the figure the handles sit on, `box` itself
+    // for most elements; the box keeps its place in it.
     orig: ReadonlyIBound,
     model: GfxModel,
     lockRatio: boolean,
@@ -369,6 +385,18 @@ export class ResizeController {
       return p.matrixTransform(restoreM);
     });
 
+    let newBound = new Bound(
+      Math.min(topLeft.x, bottomRight.x),
+      Math.min(bottomRight.y, topLeft.y),
+      Math.abs(bottomRight.x - topLeft.x),
+      Math.abs(bottomRight.y - topLeft.y)
+    );
+    // Capy (local change 88): the figure scaled, its box with it.
+    if (orig !== box)
+      newBound = Bound.from(
+        boxInFigure(box, orig, newBound, scaleX, scaleY, orig.rotate)
+      );
+
     updateCallback({
       lockRatio,
       scaleX,
@@ -376,13 +404,8 @@ export class ResizeController {
       data: [
         {
           model: model,
-          originalBound: new Bound(orig.x, orig.y, orig.w, orig.h),
-          newBound: new Bound(
-            Math.min(topLeft.x, bottomRight.x),
-            Math.min(bottomRight.y, topLeft.y),
-            Math.abs(bottomRight.x - topLeft.x),
-            Math.abs(bottomRight.y - topLeft.y)
-          ),
+          originalBound: new Bound(box.x, box.y, box.w, box.h),
+          newBound,
           lockRatio: lockRatio,
           matrix: finalM,
         },
@@ -442,6 +465,8 @@ export class ResizeController {
       h: el.h,
       rotate: el.rotate,
     }));
+    // Capy (local change 88): a selection turns about its figures' middle.
+    const figures = elements.map((el, i) => figureAt(el, originals[i]));
 
     const startPt = this.gfx.viewport.toModelCoordFromClientCoord([
       event.clientX,
@@ -457,6 +482,7 @@ export class ResizeController {
       if (elements.length > 1) {
         this.rotateMulti({
           origs: originals,
+          figures,
           models: elements,
           startPt,
           currentPt,
@@ -466,6 +492,7 @@ export class ResizeController {
       } else {
         this.rotateSingle({
           orig: originals[0],
+          figure: figures[0],
           model: elements[0],
           startPt,
           currentPt,
@@ -508,17 +535,21 @@ export class ResizeController {
 
   private rotateSingle(option: {
     orig: ReadonlyIBound;
+    figure: ReadonlyIBound;
     model: GfxModel;
     startPt: IVec;
     currentPt: IVec;
     snap: boolean;
     onRotateUpdate?: RotateOption['onRotateUpdate'];
   }) {
-    const { orig, model, startPt, currentPt, snap, onRotateUpdate } = option;
+    const { orig, figure, model, startPt, currentPt, snap, onRotateUpdate } =
+      option;
 
+    // Capy (local change 88): about the figure's middle, its box's for most
+    // elements.
     const center = {
-      x: orig.x + orig.w / 2,
-      y: orig.y + orig.h / 2,
+      x: figure.x + figure.w / 2,
+      y: figure.y + figure.h / 2,
     };
     const toLocalM = new DOMMatrix().translate(-center.x, -center.y);
     const toLocal = (p: DOMPoint) => p.matrixTransform(toLocalM);
@@ -542,6 +573,11 @@ export class ResizeController {
       .translate(center.x, center.y)
       .rotate(targetRotate - orig.rotate)
       .translate(-center.x, -center.y);
+    // Capy (local change 88): a box off its figure's middle goes round it.
+    const middle = new DOMPoint(
+      orig.x + orig.w / 2,
+      orig.y + orig.h / 2
+    ).matrixTransform(rotateM);
 
     onRotateUpdate?.({
       delta: deltaDeg,
@@ -549,7 +585,12 @@ export class ResizeController {
         {
           model,
           originalBound: new Bound(orig.x, orig.y, orig.w, orig.h),
-          newBound: new Bound(orig.x, orig.y, orig.w, orig.h),
+          newBound: new Bound(
+            middle.x - orig.w / 2,
+            middle.y - orig.h / 2,
+            orig.w,
+            orig.h
+          ),
           originalRotate: orig.rotate,
           newRotate: targetRotate,
           matrix: rotateM,
@@ -560,6 +601,7 @@ export class ResizeController {
 
   private rotateMulti(option: {
     origs: ReadonlyIBound[];
+    figures: ReadonlyIBound[];
     models: GfxModel[];
     startPt: IVec;
     currentPt: IVec;
@@ -567,7 +609,8 @@ export class ResizeController {
     onRotateUpdate?: RotateOption['onRotateUpdate'];
   }) {
     const { models, startPt, currentPt, onRotateUpdate } = option;
-    const commonBound = getCommonBoundWithRotation(option.origs);
+    // Capy (local change 88)
+    const commonBound = getCommonBoundWithRotation(option.figures);
 
     const center = {
       x: commonBound.x + commonBound.w / 2,

@@ -1,5 +1,9 @@
 import type { Options } from '@blocksuite/affine-block-surface';
-import { POLYGON_SHAPES, type ShapeStyle } from '@blocksuite/affine-model';
+import {
+  POLYGON_SHAPES,
+  type ShapeStyle,
+  ShapeType,
+} from '@blocksuite/affine-model';
 import type { XYWH } from '@blocksuite/global/gfx';
 
 import { DiamondShape } from './diamond';
@@ -15,7 +19,9 @@ export class ShapeFactory {
     xywh: XYWH,
     type: string,
     options: Options,
-    shapeStyle: ShapeStyle
+    shapeStyle: ShapeStyle,
+    // Capy (local change 87): a `polygon`'s own corners.
+    corners?: [number, number][]
   ): Shape {
     switch (type) {
       case 'rect':
@@ -29,9 +35,9 @@ export class ShapeFactory {
       case 'roundedRect':
         return new RoundedRectShape(xywh, type, options, shapeStyle);
       default:
-        // Capy (local change 46): the board's polygons.
-        if (POLYGON_SHAPES[type])
-          return new PolygonShape(xywh, type, options, shapeStyle);
+        // Capy (local change 46): the board's polygons (87: and a `polygon`).
+        if (POLYGON_SHAPES[type] || type === ShapeType.Polygon)
+          return new PolygonShape(xywh, type, options, shapeStyle, corners);
         throw new Error(`Unknown shape type: ${type}`);
     }
   }

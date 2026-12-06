@@ -4,7 +4,7 @@ import {
   isShapeMark,
   markOfGraph,
   marksToGraph,
-  nearestPlace,
+  outlineElement,
   outlineOf,
   placeAt,
   readyPlaces,
@@ -39,12 +39,41 @@ describe('outlines (Epo 2026-12-06, N1)', () => {
         [0, 50],
       ],
     });
-    expect(readyPlaces('triangle').map(({ id }) => id)).toEqual([
+    expect(readyPlaces('triangle', 3).map(({ id }) => id)).toEqual([
       'triangle-0',
       'triangle-1',
       'triangle-2',
     ]);
-    expect(readyPlaces('ellipse')).toEqual([{ at: 'centre', id: 'ellipse-o' }]);
+    expect(readyPlaces('ellipse', 0)).toEqual([
+      { at: 'centre', id: 'ellipse-o' },
+    ]);
+  });
+
+  it("reads a polygon's own corners, in mark order (F1)", () => {
+    const own = outlineOf({
+      corners: [
+        [0, 1],
+        [1, 1],
+        [1, 0],
+      ],
+      h: 100,
+      shapeType: 'polygon',
+      strokeWidth: 0,
+      w: 100,
+    });
+    expect(own).toMatchObject({
+      corners: [
+        [-50, -50],
+        [50, -50],
+        [50, 50],
+      ],
+    });
+    expect(outlineElement('polygon', own)).toEqual({
+      hidden: true,
+      id: 'polygon-outline',
+      points: ['polygon-0', 'polygon-1', 'polygon-2'],
+      type: 'polygon',
+    });
   });
 
   it('draws a stretched circle round, as wide as its mean side', () => {
@@ -69,11 +98,9 @@ describe('outlines (Epo 2026-12-06, N1)', () => {
 });
 
 describe('places', () => {
-  it('puts a point round a circle by its angle, and back', () => {
+  it('puts a point round a circle by its angle', () => {
     expect(placeAt(circle, 90)).toEqual([0, 50]);
     expect(placeAt(circle, 'centre')).toEqual([0, 0]);
-    expect(nearestPlace(circle, [-30, -30])).toBe(225);
-    expect(nearestPlace(circle, [10, 0])).toBe(0);
   });
 
   it("puts a point on a polygon's side by its share, a whole number a corner", () => {
@@ -81,9 +108,10 @@ describe('places', () => {
     expect(placeAt(triangle, 2)).toEqual([0, 50]);
     expect(placeAt(triangle, 'centre')).toBeNull();
     expect(placeAt(triangle, 3)).toBeNull();
-    // Below the base: its nearest point; past the last corner, the first.
-    expect(nearestPlace(triangle, [50, -80])).toBe(0.75);
-    expect(nearestPlace(triangle, [-120, -60])).toBe(0);
+  });
+
+  it('puts any other point at its shares of the box (F1)', () => {
+    expect(placeAt(triangle, [0.25, -1])).toEqual([50, -100]);
   });
 });
 
@@ -116,10 +144,16 @@ describe('marks as the editor sees them', () => {
     { id: 'g', points: ['a', 'gone'], shape: 'ellipse', type: 'segment' },
   ];
 
-  it("puts points on the outline and labels on the box's shares", () => {
+  it("puts points on the outline, standing on it, and labels on the box's shares", () => {
     expect(marksToGraph(marks, 'ellipse', circle)).toEqual([
       { coords: [0, 0], id: 'ellipse-o', name: 'O', type: 'point' },
-      { coords: [-50, 0], id: 'a', name: 'A', type: 'point' },
+      {
+        coords: [-50, 0],
+        id: 'a',
+        name: 'A',
+        rule: { kind: 'on', of: 'ellipse-outline', t: 180 },
+        type: 'point',
+      },
       { coords: [25, -50], id: 't', text: 'r', type: 'text' },
       { id: 's', points: ['ellipse-o', 'a'], type: 'segment' },
     ]);
@@ -140,22 +174,41 @@ describe('marks as the editor sees them', () => {
       )
     ).toEqual([
       { coords: [-100, -50], hidden: true, id: 'triangle-0', type: 'point' },
-      { coords: [0, -50], id: 'd', type: 'point' },
+      {
+        coords: [0, -50],
+        id: 'd',
+        rule: { kind: 'on', of: 'triangle-outline', t: 0.5 },
+        type: 'point',
+      },
       { id: 's', points: ['triangle-0', 'd'], type: 'segment' },
     ]);
   });
 
-  it('stores a dragged point at its place on the outline, a centre at its own', () => {
-    const moved: GraphElement = {
-      coords: [0, 70],
+  it('stores a point on the outline at its place, any other at its shares, a centre at its own', () => {
+    const on: GraphElement = {
+      coords: [0, 50],
       id: 'a',
       name: 'A',
+      rule: { kind: 'on', of: 'ellipse-outline', t: 450 },
       type: 'point',
     };
-    expect(markOfGraph(moved, 'ellipse', circle)).toEqual({
+    expect(markOfGraph(on, 'ellipse', circle)).toEqual({
       at: 90,
       id: 'a',
       name: 'A',
+      shape: 'ellipse',
+      type: 'point',
+    });
+    const free: GraphElement = {
+      coords: [0, 70],
+      id: 'b',
+      rule: { kind: 'on', of: 's', t: 0.5 },
+      type: 'point',
+    };
+    expect(markOfGraph(free, 'ellipse', circle)).toEqual({
+      at: [0, 0.7],
+      id: 'b',
+      rule: { kind: 'on', of: 's', t: 0.5 },
       shape: 'ellipse',
       type: 'point',
     });
@@ -182,6 +235,20 @@ describe('marks as the editor sees them', () => {
         circle
       )
     ).toBeNull();
+  });
+
+  it("keeps an added circle's radius as a share of the box's mean side", () => {
+    const added: GraphElement = {
+      center: 'ellipse-o',
+      id: 'c',
+      radius: 25,
+      type: 'circle',
+    };
+    const stored = markOfGraph(added, 'ellipse', circle);
+    expect(stored).toMatchObject({ radius: 0.25, shape: 'ellipse' });
+    expect(
+      marksToGraph(stored ? [stored] : [], 'ellipse', circle).at(-1)
+    ).toEqual(added);
   });
 });
 
@@ -210,11 +277,8 @@ describe('the board rules', () => {
     ).toBe(true);
   });
 
-  it('refuses a place the shape has not, an arc off a circle, an unknown kind', () => {
+  it('takes an arc on any circle, a free point by its shares, added shapes (F1)', () => {
     for (const mark of [
-      { at: 360, id: 'a', shape: 'ellipse', type: 'point' },
-      { at: 'centre', id: 'a', shape: 'rect', type: 'point' },
-      { at: 4, id: 'a', shape: 'rect', type: 'point' },
       {
         center: 'rect-0',
         id: 'arc',
@@ -222,6 +286,24 @@ describe('the board rules', () => {
         shape: 'rect',
         type: 'arc',
       },
+      { at: [1.5, -0.2], id: 'f', shape: 'polygon', type: 'point' },
+      { center: 'rect-0', id: 'c', radius: 0.3, shape: 'rect', type: 'circle' },
+      {
+        id: 'q',
+        points: ['rect-0', 'rect-1', 'f'],
+        shape: 'rect',
+        type: 'polygon',
+      },
+    ])
+      expect(isShapeMark(mark)).toBe(true);
+  });
+
+  it('refuses a place the shape has not, a point or label far off, an unknown kind', () => {
+    for (const mark of [
+      { at: 360, id: 'a', shape: 'ellipse', type: 'point' },
+      { at: 'centre', id: 'a', shape: 'rect', type: 'point' },
+      { at: 4, id: 'a', shape: 'rect', type: 'point' },
+      { at: [3, 0], id: 'a', shape: 'rect', type: 'point' },
       { coords: [3, 0], id: 't', shape: 'rect', text: 'far', type: 'text' },
       { coords: [[0, 0]], id: 'l', shape: 'rect', type: 'polyline' },
       { at: 1, id: 'p', shape: 'star', type: 'point' },

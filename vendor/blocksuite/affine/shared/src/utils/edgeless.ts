@@ -2,11 +2,29 @@ import { FrameBlockModel, GroupElementModel } from '@blocksuite/affine-model';
 import {
   deserializeXYWH,
   getQuadBoundWithRotation,
+  type XYWH,
 } from '@blocksuite/global/gfx';
-import type { GfxBlockElementModel, GfxModel } from '@blocksuite/std/gfx';
+import {
+  figureOf,
+  type GfxBlockElementModel,
+  type GfxModel,
+} from '@blocksuite/std/gfx';
 import type { BlockModel } from '@blocksuite/store';
 
-export function getSelectedRect(selected: GfxModel[]): DOMRect {
+/** Capy (local change 88): the selection box takes each element's figure, its
+ * box with what it draws past it (a shape's marks); a text editor over an
+ * element takes its box. */
+function boxOf(element: GfxModel, figures: boolean): XYWH {
+  const figure = figures ? figureOf(element) : element;
+  if (figure === element) return deserializeXYWH(element.xywh);
+  return [figure.x, figure.y, figure.w, figure.h];
+}
+
+export function getSelectedRect(
+  selected: GfxModel[],
+  // Capy (local change 88)
+  figures = false
+): DOMRect {
   if (selected.length === 0) {
     return new DOMRect();
   }
@@ -21,14 +39,14 @@ export function getSelectedRect(selected: GfxModel[]): DOMRect {
   selected = [...new Set([...selected, ...lockedElementsByFrame])];
 
   if (selected.length === 1) {
-    const [x, y, w, h] = deserializeXYWH(selected[0].xywh);
+    const [x, y, w, h] = boxOf(selected[0], figures);
     return new DOMRect(x, y, w, h);
   }
 
   return getElementsWithoutGroup(selected).reduce(
     (bounds, selectable, index) => {
       const rotate = isTopLevelBlock(selectable) ? 0 : selectable.rotate;
-      const [x, y, w, h] = deserializeXYWH(selectable.xywh);
+      const [x, y, w, h] = boxOf(selectable, figures);
       let { left, top, right, bottom } = getQuadBoundWithRotation({
         x,
         y,

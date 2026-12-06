@@ -21,6 +21,12 @@ import {
 } from '@/components/ui/ToolbarPopover';
 import { angleLabel, segmentLabel } from '@/features/graph/measure';
 import type { GraphElement, Vec } from '@/features/graph/model';
+import {
+  BOARD_POLYGONS,
+  type BoardPolygon,
+  type ShapePick,
+  SIDES,
+} from '@/features/graph/shapeKinds';
 import { toolIcon } from '@/features/graph/toolIcons';
 import {
   type GraphTools,
@@ -73,10 +79,132 @@ function RowBar({
   );
 }
 
+/** The Shapes panel's tiles (Epo 2026-12-06, F1, N1): the board's
+ * polygons, a regular polygon and Polygon, the mock's icons. */
+const SHAPE_TILES: Record<BoardPolygon | 'regular', [() => string, string]> = {
+  diamond: [m.drawing_board_diamond, '<path d="M12 4l8 8-8 8-8-8z"/>'],
+  hexagon: [m.drawing_board_hexagon, '<path d="M8 5h8l4 7-4 7H8l-4-7z"/>'],
+  parallelogram: [
+    m.drawing_board_parallelogram,
+    '<path d="M8 6h12l-4 12H4z"/>',
+  ],
+  pentagon: [m.drawing_board_pentagon, '<path d="M12 4l8 6-3 9H7l-3-9z"/>'],
+  rect: [m.drawing_board_square, '<rect x="5" y="5" width="14" height="14"/>'],
+  regular: [
+    m.drawing_board_regular_polygon,
+    '<path d="M12 3.5l6.6 3.2 1.6 7.1-4.5 5.7H8.3l-4.5-5.7 1.6-7.1z"/>',
+  ],
+  rightTriangle: [m.drawing_board_right_triangle, '<path d="M5 5v14h14z"/>'],
+  trapezium: [m.drawing_board_trapezium, '<path d="M8 6h8l4 12H4z"/>'],
+  triangle: [m.drawing_board_triangle, '<path d="M12 5l8 14H4z"/>'],
+};
+const POLYGON_TILE =
+  '<path d="M4 17l5-11 11 4-4 9z"/><circle cx="4" cy="17" r="1.6" fill="currentColor"/><circle cx="9" cy="6" r="1.6" fill="currentColor"/><circle cx="20" cy="10" r="1.6" fill="currentColor"/><circle cx="16" cy="19" r="1.6" fill="currentColor"/>';
+const Tile = ({ paths }: { paths: string }) => (
+  <span
+    aria-hidden
+    className="contents"
+    dangerouslySetInnerHTML={{ __html: svg(paths, 24) }}
+  />
+);
+
+/** Shapes (F1): a button with the picked tile and its word, opening the
+ * tiles and the regular polygon's Sides above the row. A tile picks the
+ * Shapes tool, which stands it on a side (K1); Polygon is clicked corner by
+ * corner. */
+function ShapesButton({ tools }: { tools: GraphTools }) {
+  const [open, setOpen] = useState(false);
+  const active = tools.tool();
+  const pick = tools.shapePick();
+  const choose = (next: ShapePick) => {
+    tools.pickShape(next);
+    setOpen(false);
+  };
+  const tile = active === 'polygon' ? POLYGON_TILE : SHAPE_TILES[pick.kind][1];
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <PopoverTrigger asChild>
+        <WordButton
+          active={active === 'shape' || active === 'polygon'}
+          label={m.drawing_board_shapes()}
+        >
+          <Tile paths={tile} />
+          {m.drawing_board_shapes()}
+        </WordButton>
+      </PopoverTrigger>
+      <ToolbarPopoverContent
+        className="flex w-fit flex-col gap-1.5 p-2 text-[12px] text-fg-muted"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        side="top"
+        sideOffset={8}
+      >
+        <div className="grid grid-cols-[repeat(5,30px)] gap-1 [--toolbar-button:30px] [--toolbar-icon:18px]">
+          {[...BOARD_POLYGONS, 'regular' as const].map((kind) => (
+            <ToolbarButton
+              active={active === 'shape' && pick.kind === kind}
+              key={kind}
+              label={SHAPE_TILES[kind][0]()}
+              onClick={() => choose({ ...pick, kind })}
+              tooltipSide="top"
+            >
+              <Tile paths={SHAPE_TILES[kind][1]} />
+            </ToolbarButton>
+          ))}
+          <ToolbarButton
+            active={active === 'polygon'}
+            label={m.drawing_board_polygon_by_corners()}
+            onClick={() => {
+              tools.pick('polygon');
+              setOpen(false);
+            }}
+            tooltipSide="top"
+          >
+            <Tile paths={POLYGON_TILE} />
+          </ToolbarButton>
+        </div>
+        <div className="flex items-center gap-1.5 [--toolbar-button:22px] [--toolbar-icon:14px]">
+          {m.drawing_board_sides()}
+          <ToolbarButton
+            className="border border-line"
+            disabled={pick.sides <= SIDES.min}
+            label={m.drawing_board_sides_fewer()}
+            onClick={() =>
+              tools.pickShape({
+                kind: 'regular',
+                sides: Math.max(SIDES.min, pick.sides - 1),
+              })
+            }
+            tooltip={false}
+          >
+            <Icon name="minus" />
+          </ToolbarButton>
+          <b className="min-w-3.5 text-center text-fg">{pick.sides}</b>
+          <ToolbarButton
+            className="border border-line"
+            disabled={pick.sides >= SIDES.max}
+            label={m.drawing_board_sides_more()}
+            onClick={() =>
+              tools.pickShape({
+                kind: 'regular',
+                sides: Math.min(SIDES.max, pick.sides + 1),
+              })
+            }
+            tooltip={false}
+          >
+            <Icon name="plus" />
+          </ToolbarButton>
+        </div>
+      </ToolbarPopoverContent>
+    </Popover>
+  );
+}
+
 /** The tool row (C1): Select, Point, Segment ▸ Segment, Line, Vector,
  * Polygon, Circle ▸ Circle, Arc, Sector, Ellipse, Angle, Curve, Text ▸
  * Label, Formula, Erase. A group's button picks the tool it shows and opens
- * its tools above the row; it keeps the one last picked. */
+ * its tools above the row; it keeps the one last picked. A shape's figure
+ * (Epo 2026-12-06, F1) offers its own tools, Shapes after Segment holding
+ * Polygon. */
 export function GraphToolRow({
   className,
   only,
@@ -84,7 +212,7 @@ export function GraphToolRow({
   tools,
 }: {
   className?: string;
-  /** A shape's own tools (Epo 2026-12-06, N1), in one flat row. */
+  /** A shape's own tools. */
   only?: readonly Tool[];
   polar: boolean;
   tools: GraphTools;
@@ -100,24 +228,40 @@ export function GraphToolRow({
         now[group] === active ? now : { ...now, [group]: active }
       );
   }, [active]);
-  const offered = toolsFor(polar, only);
-  const buttons: (Offered | { group: ToolGroup; members: Offered[] })[] = [];
+  const shapes = Boolean(only?.includes('shape'));
+  const offered = toolsFor(polar, only).filter(
+    ({ id }) => !(shapes && id === 'polygon')
+  );
+  const buttons: (
+    | Offered
+    | { group: ToolGroup; members: Offered[] }
+    | { shapes: true }
+  )[] = [];
   for (const each of offered) {
-    if (!each.group || only) buttons.push(each);
+    const members = offered.filter(
+      ({ group }) => group && group === each.group
+    );
+    if (!each.group || members.length < 2) buttons.push(each);
     else if (
       !buttons.some(
         (button) => 'members' in button && button.group === each.group
       )
     )
-      buttons.push({
-        group: each.group,
-        members: offered.filter(({ group }) => group === each.group),
-      });
+      buttons.push({ group: each.group, members });
+    // Shapes after Segment's button.
+    if (
+      shapes &&
+      each.group === 'segment' &&
+      !buttons.some((b) => 'shapes' in b)
+    )
+      buttons.push({ shapes: true });
   }
   const pick = (id: Tool) => tools.pick(id);
   return (
     <RowBar className={className}>
       {buttons.map((button) => {
+        if ('shapes' in button)
+          return <ShapesButton key="shapes" tools={tools} />;
         if (!('members' in button))
           return (
             <ToolbarButton

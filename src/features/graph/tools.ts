@@ -9,6 +9,7 @@
 import * as limits from '@/api/limits.generated';
 import { m } from '@/i18n';
 import { sameJson } from '@/lib/sameJson';
+import { type Caught, catchAt, type Guide } from './catching';
 import { DOT_RADIUS, POLAR_SPOKE, strokeElement, textBox } from './draw';
 import {
   type Bend,
@@ -37,15 +38,19 @@ import {
   whole,
   withDependents,
 } from './marks';
+import { degreesText } from './measure';
 import { FORMULA_SIZE, type GraphElement, LABEL_SIZE, type Vec } from './model';
 import {
   CORNER_CURSOR,
   draggedSize,
   drawChip,
   drawNameChip,
+  drawTagChip,
   drawTextFrame,
   frameCornerAt,
 } from './overlay';
+import { movable, settle, slid } from './rules';
+import { cornersOnSide, type ShapePick } from './shapeKinds';
 import {
   axisNumber,
   minorStep,
@@ -62,6 +67,7 @@ export type Tool =
   | 'line'
   | 'vector'
   | 'polygon'
+  | 'shape'
   | 'circle'
   | 'arc'
   | 'sector'
@@ -155,6 +161,9 @@ export const TOOLS: {
   { icon: 'erase', id: 'erase', key: 'E', label: m.drawing_board_erase_mark },
 ];
 
+/** A key that types an angle's size (P1). */
+const ANGLE_KEY = /^[0-9.]$/;
+
 /** The points each geometry tool takes; a polygon takes them until it closes
  * on its first. */
 const CONSTRUCTS: Partial<Record<Tool, number>> = {
@@ -164,6 +173,8 @@ const CONSTRUCTS: Partial<Record<Tool, number>> = {
   polygon: Number.POSITIVE_INFINITY,
   sector: 3,
   segment: 2,
+  // A Shapes polygon stands on a side, from corner to corner (K1).
+  shape: 2,
 };
 type Point = Extract<GraphElement, { type: 'point' }>;
 /** The kinds a bar over the selection sets (D1). */
@@ -201,18 +212,21 @@ export const toolsFor = (polar: boolean, only?: readonly Tool[] | null) =>
     ? TOOLS.filter(({ id }) => only.includes(id))
     : TOOLS.filter(({ id }) => !(polar && id === 'ellipse'));
 
-/** A canvas shape's marks (Epo 2026-12-06, N1): its points sit only on its
- * outline, at its centre or on a corner, and it offers its own tools. */
+/** A canvas shape's figure (Epo 2026-12-06, N1 and F1): points go anywhere,
+ * the shape's outline catches them as a side or circle does, and it offers
+ * its own tools. */
 export type ShapeHold = {
-  /** Whether a point is the shape's own and stays: a ready-made centre or
-   * corner not stored, which the eraser and Delete leave. */
+  /** Whether a point is the shape's own: a ready-made centre or corner not
+   * stored, which the eraser and Delete leave. */
   fixed(id: string): boolean;
   /** Stores a ready-made point as it is, so the board draws it. */
   keep(id: string): void;
-  /** Where a point at `coords` sits: a new one (`id` null) lands at the
-   * nearest place on the outline, a centre or corner stays put, and any other
-   * slides round the outline. */
-  pin(coords: Vec, id: string | null): Vec;
+  /** The shape's outline as hidden elements on its ready-made points, which
+   * points catch on and stand on (`on` it). */
+  outline(): GraphElement[];
+  /** Whether a point stays where it is however it is dragged: a circle's
+   * centre (a corner drags, F1). */
+  still(id: string): boolean;
   tools: readonly Tool[];
 };
 
@@ -329,9 +343,6 @@ export type ToolHost = {
   /** A pointer event's place in the frame's pixels. */
   local(event: MouseEvent): Vec;
   polar(): boolean;
-  /** Blank paper (Epo 2026-12-05, A2): no grid or axes to land on, so marks go
-   * where they are put and no coordinates show. */
-  blank(): boolean;
   /** Whether sizes and lengths may be measured: not on a student's answer,
    * where they would answer the question (Epo 2026-12-05, L1). */
   measures(): boolean;
@@ -407,6 +418,15 @@ export function graphTools(host: ToolHost) {
    * new named ones, written with what is built on them once it is whole, so
    * it is one step. */
   let building: { fresh: Point[]; ids: string[] } | null = null;
+  /** A number typed for the next point's angle (Epo 2026-12-06, P1). */
+  let typedAngle: string | null = null;
+  /** What the Shapes tool builds (F1, N1); the panel shows a triangle and
+   * eight sides until one is picked, as the mock and the board's panel do. */
+  let shapePick: ShapePick = { kind: 'triangle', sides: 8 };
+  /** Alt held: the next point catches on nothing (P7). */
+  let free = false;
+  /** What the point being dragged caught, for the overlay. */
+  let dragCaught: Caught | null = null;
 
   const elements = () => host.elements();
   const find = (id: string | undefined) =>
@@ -438,11 +458,9 @@ export function graphTools(host: ToolHost) {
     return [r * Math.cos(t), r * Math.sin(t)];
   };
   const shape = () => host.shape?.() ?? null;
-  const snapped = (px: Vec) => {
-    const hold = shape();
-    if (hold) return hold.pin(loose(px), null);
-    return host.blank() ? loose(px) : snapPlane(plane(px));
-  };
+  /** Where a pixel lands with nothing caught: the grid, or on a shape's
+   * figure (N1), which has no grid or axes, where it is. */
+  const snapped = (px: Vec) => (shape() ? loose(px) : snapPlane(plane(px)));
   /** Off the grid, as a label or formula is placed: to a tenth of its small step,
    * so no float dust is stored or shown in a row. */
   const loose = (px: Vec): Vec => tenths(plane(px));
@@ -616,7 +634,16 @@ export function graphTools(host: ToolHost) {
     return mark && corner !== null ? { corner, id: mark.id } : null;
   };
 
-  const write = (next: GraphElement[]) => host.write(next);
+  /** Every write puts ruled points where their rules say (P3–P5). */
+  /** Ruled points put where their rules put them, the shape's outline among
+   * what they may stand on (P3). */
+  const settled = (list: GraphElement[]) => {
+    const extra = outline();
+    return extra.length
+      ? settle([...extra, ...list]).slice(extra.length)
+      : settle(list);
+  };
+  const write = (next: GraphElement[]) => host.write(settled(next));
   const add = (mark: GraphElement) => {
     if (host.full()) {
       host.refused();
@@ -667,21 +694,68 @@ export function graphTools(host: ToolHost) {
             samePoint(element.coords, coords)
         ) ?? null)
       : null;
-  /** Where a geometry tool's click lands (S1): on the point under it, else a
-   * stroke's own point under it or where it was clicked; an arc's or
-   * sector's new end on its circle (E1). */
-  const landAt = (px: Vec) => {
-    const point = pointUnder(px);
-    if (point) return { coords: point.coords, point };
-    const under = pointAt(px);
-    const mark = under && find(under.id);
-    const coords = arcEnd(
-      mark && under ? pointsOf(mark)[under.index] : snapped(px)
-    );
+  const pointById = (id: string | undefined) =>
+    (find(id) as Point | undefined) ??
+    building?.fresh.find((point) => point.id === id) ??
+    null;
+  /** What the next point follows (P1): the construction's last point, the
+   * polygon's side before it, or the arc's centre and start whose sweep is
+   * read; an angle's vertex is read from its first arm. */
+  const followed = () => {
+    const ids = building?.ids ?? [];
+    const coordsOf = (id: string | undefined) => pointById(id)?.coords ?? null;
+    if ((tool === 'arc' || tool === 'sector') && ids.length === 2) {
+      const [centre, start] = ids.map(coordsOf);
+      return {
+        arc: centre && start ? { centre, start } : null,
+        before: null,
+        from: pointById(ids[0]),
+      };
+    }
+    const reads =
+      (tool === 'polygon' && ids.length >= 2) ||
+      (tool === 'angle' && ids.length === 2);
+    return {
+      arc: null,
+      before: reads ? coordsOf(ids.at(-2)) : null,
+      from: pointById(ids.at(-1)),
+    };
+  };
+  /** The shape's outline (N1), which catches points as a side or circle. */
+  const outline = () => shape()?.outline() ?? [];
+  /** Where a pixel lands and what holds it there (board 11): `exclude` is
+   * what a dragged point is part of, which it can't stand on. */
+  const catchHere = (
+    px: Vec,
+    follow: ReturnType<typeof followed> | null,
+    exclude: ReadonlySet<string> = new Set()
+  ) =>
+    catchAt(px, {
+      arc: follow?.arc ?? null,
+      base: snapped,
+      before: follow?.before ?? null,
+      elements: [...outline(), ...elements()],
+      exclude,
+      free,
+      fresh: building?.fresh ?? [],
+      from: follow?.from ?? null,
+      typed: follow?.from ? typedAngle : null,
+      view: host.view(),
+    });
+  /** Where a geometry tool's click lands (S1, board 11): on the point under
+   * it, else what it catches, else the grid or where it was clicked; an
+   * arc's or sector's new end on its circle (E1). */
+  const landAt = (px: Vec): Caught => {
+    const caught = catchHere(px, followed());
+    if (caught.point) return caught;
+    const coords = arcEnd(caught.coords);
     const there = pointOn(coords);
-    return there
-      ? { coords: there.coords, point: there }
-      : { coords, point: null };
+    if (there)
+      return { ...caught, coords: there.coords, point: there, rule: null };
+    // Put back on the arc's circle, it no longer stands where it caught.
+    return samePoint(coords, caught.coords)
+      ? caught
+      : { ...caught, coords, rule: null, tag: null };
   };
   /** An arc's or sector's third click puts its new end on the circle round
    * the first point through the second (Epo 2026-12-06, E1). On a shape the
@@ -700,28 +774,54 @@ export function graphTools(host: ToolHost) {
     const [centre, start] = building.ids.map((id) => at.get(id));
     return centre && start ? onCircle(centre, start, coords) : coords;
   };
-  /** Moved copies with what holds them put right: on a shape each point back
-   * on the outline (N1), elsewhere each arc's end on its circle (E1). */
+  /** Moved copies with what holds them put right: each arc's end on its
+   * circle (E1), each ruled point where its rule puts it (P3–P5). */
   const holdMoved = (changed: GraphElement[]): GraphElement[] => {
-    const hold = shape();
-    if (!hold) return heldOnArcs(elements(), changed);
-    return changed.flatMap((mark): GraphElement[] => {
-      if (mark.type !== 'point') return [mark];
-      const coords = hold.pin(mark.coords, mark.id);
-      const now = find(mark.id);
-      return now?.type === 'point' && samePoint(now.coords, coords)
-        ? []
-        : [{ ...mark, coords }];
-    });
+    // A shape's still points stay where its outline puts them (N1, F1).
+    const moving = changed.filter(
+      (mark) => !(mark.type === 'point' && shape()?.still(mark.id))
+    );
+    const carried = new Map(
+      heldOnArcs(elements(), moving).map((mark) => [mark.id, mark])
+    );
+    const before = elements();
+    return settled(before.map((mark) => carried.get(mark.id) ?? mark)).filter(
+      (mark, i) => mark !== before[i]
+    );
   };
-  /** The geometry tool's next point: the one landed on, or a new named one. */
+  /** A point dragged to a pixel (board 11): along what it stands on, or
+   * catching anew as a placed point does; a crossing or touching point
+   * stays. */
+  const dragPoint = (point: Point, px: Vec): GraphElement[] => {
+    dragCaught = null;
+    if (!movable(point)) return [];
+    if (point.rule)
+      return holdMoved([slid(point, plane(px), [...outline(), ...elements()])]);
+    // Not onto what it is part of, which would chase itself.
+    const caught = catchHere(
+      px,
+      null,
+      withDependents([...outline(), ...elements()], new Set([point.id]))
+    );
+    dragCaught = caught;
+    const lands = caught.point && caught.point.id !== point.id;
+    const next: Point = {
+      ...point,
+      coords: lands && caught.point ? caught.point.coords : caught.coords,
+      ...(caught.rule && !lands && { rule: caught.rule }),
+    };
+    return holdMoved([next]);
+  };
+  /** The geometry tool's next point: the one landed on, or a new named one
+   * holding what it caught. */
   const landing = (px: Vec): Point => {
-    const { coords, point } = landAt(px);
+    const { coords, point, rule } = landAt(px);
     return (
       point ?? {
         coords,
         id: newId(),
         name: freePointName([...elements(), ...(building?.fresh ?? [])]),
+        ...(rule && { rule }),
         type: 'point',
       }
     );
@@ -771,15 +871,107 @@ export function graphTools(host: ToolHost) {
   const build = () => {
     const now = building;
     building = null;
+    typedAngle = null;
     if (!now) return;
     const at = new Map([
       ...points(),
       ...now.fresh.map((point) => [point.id, point.coords] as const),
     ]);
-    const mark = constructionOn(now.ids, at);
+    const corners = tool === 'shape' ? shapeCorners(now, at) : [];
+    const mark: Built | null =
+      tool === 'shape'
+        ? {
+            id: newId(),
+            points: [...now.ids, ...corners.map(({ id }) => id)],
+            type: 'polygon',
+          }
+        : constructionOn(now.ids, at);
     if (!mark) return;
     const used = new Set(namedPoints(mark));
-    addAll([...now.fresh.filter(({ id }) => used.has(id)), mark]);
+    const fresh = [...now.fresh.filter(({ id }) => used.has(id)), ...corners];
+    const next = matched([...elements(), ...fresh, mark], fresh);
+    if (next.length > limits.QUESTION_GRAPH_ELEMENTS_MAX) {
+      host.refused();
+      return;
+    }
+    write(next);
+  };
+  /** A Shapes polygon's corners past the two pressed (K1), named on from
+   * the next free name. */
+  const shapeCorners = (
+    now: { fresh: Point[]; ids: string[] },
+    at: ReadonlyMap<string, Vec>
+  ): Point[] => {
+    const [a, b] = now.ids.map((id) => at.get(id));
+    if (!(a && b) || samePoint(a, b)) return [];
+    const named: GraphElement[] = [...elements(), ...now.fresh];
+    return cornersOnSide(shapePick, a, b)
+      .slice(2)
+      .map(([x, y]) => {
+        const point: Point = {
+          coords: [tidy(x), tidy(y)],
+          id: newId(),
+          name: freePointName(named),
+          type: 'point',
+        };
+        named.push(point);
+        return point;
+      });
+  };
+  /** Sides and angles caught equal while building (P5) wear matching ticks
+   * and arcs: the count the one it equals has, else the first not in use. A
+   * polygon's side takes a segment over it to carry its ticks. */
+  const matched = (list: GraphElement[], fresh: Point[]): GraphElement[] => {
+    let out = list;
+    const sideOf = (a: string, b: string) =>
+      out.find(
+        (mark): mark is Extract<GraphElement, { type: 'segment' }> =>
+          mark.type === 'segment' &&
+          ((mark.points[0] === a && mark.points[1] === b) ||
+            (mark.points[0] === b && mark.points[1] === a))
+      );
+    const tick = (a: string, b: string, ticks: number) => {
+      const side = sideOf(a, b);
+      out = side
+        ? out.map((mark) => (mark === side ? { ...side, ticks } : mark))
+        : [...out, { id: newId(), points: [a, b], ticks, type: 'segment' }];
+    };
+    for (const { id, rule } of fresh) {
+      if (rule?.kind === 'equal') {
+        const used = new Set(
+          out.flatMap((mark) =>
+            mark.type === 'segment' && mark.ticks ? [mark.ticks] : []
+          )
+        );
+        const ticks =
+          sideOf(...rule.of)?.ticks ?? [1, 2, 3].find((n) => !used.has(n)) ?? 1;
+        tick(rule.of[0], rule.of[1], ticks);
+        tick(rule.from, id, ticks);
+      } else if (rule?.kind === 'angle') {
+        const like = out.find((mark) => mark.id === rule.of);
+        if (like?.type !== 'angle') continue;
+        const used = new Set(
+          out.flatMap((mark) =>
+            mark.type === 'angle' && mark.arcs ? [mark.arcs] : []
+          )
+        );
+        const arcs =
+          like.arcs && like.arcs > 1
+            ? like.arcs
+            : ([2, 3].find((n) => !used.has(n)) ?? 2);
+        out = [
+          ...out.map((mark) => (mark === like ? { ...like, arcs } : mark)),
+          {
+            arcs,
+            id: newId(),
+            points: [rule.from, rule.at, id],
+            type: 'angle',
+            ...(host.measures() && { measure: true }),
+          },
+        ];
+      }
+    }
+    return out;
   };
   /** The polygon a pixel is on or inside, for Angle to mark all its corners. */
   const polygonAt = (px: Vec) =>
@@ -853,6 +1045,7 @@ export function graphTools(host: ToolHost) {
       }
     }
     const point = landing(px);
+    typedAngle = null;
     const now = building ?? { fresh: [], ids: [] };
     if (tool === 'polygon' && now.ids.length >= 3 && point.id === now.ids[0]) {
       finish();
@@ -897,6 +1090,7 @@ export function graphTools(host: ToolHost) {
     keepStanding();
     if (tool === 'polygon' && building && building.ids.length >= 3) build();
     building = null;
+    typedAngle = null;
     tool = 'select';
     pointer = null;
     host.changed();
@@ -954,20 +1148,22 @@ export function graphTools(host: ToolHost) {
     }
     const at = exact ?? snapped(px);
     const open = openMark();
-    // On a shape (N1) a press on a point, or where it lands on one, keeps
-    // that point (a ready-made centre or corner is stored so) rather than
-    // adding one over it.
-    const hold = tool === 'point' ? shape() : null;
-    const kept = hold && (pointUnder(px) ?? pointOn(at));
-    if (hold && kept) hold.keep(kept.id);
-    else if (tool === 'point')
-      add({
-        coords: at,
-        id: newId(),
-        name: freePointName(elements()),
-        type: 'point',
-      });
-    else if (tool === 'ellipse') addCircle(at, tickStep(host.view().ppuX));
+    if (tool === 'point') {
+      // What it catches (board 11). A press on a point, or where it lands
+      // on one, adds none over it; on a shape (N1) it keeps that point (a
+      // ready-made centre or corner is stored so).
+      const caught = exact ? null : landAt(px);
+      const on = caught?.point ?? pointOn(at);
+      if (on) shape()?.keep(on.id);
+      else
+        add({
+          coords: caught?.coords ?? at,
+          id: newId(),
+          name: freePointName(elements()),
+          ...(caught?.rule && { rule: caught.rule }),
+          type: 'point',
+        });
+    } else if (tool === 'ellipse') addCircle(at, tickStep(host.view().ppuX));
     else if (tool === 'line' || tool === 'vector' || tool === 'curve') {
       if (
         (open?.type === 'polyline' || open?.type === 'curve') &&
@@ -1188,6 +1384,18 @@ export function graphTools(host: ToolHost) {
     list: GraphElement[]
   ): GraphElement | null => {
     const id = 'preview';
+    if (tool === 'shape') {
+      const at = pointsById(list);
+      const [a, b] = ids.map((point) => at.get(point));
+      return ids.length === 2 && a && b && !samePoint(a, b)
+        ? {
+            coords: [...cornersOnSide(shapePick, a, b), a],
+            dash: true,
+            id,
+            type: 'polyline',
+          }
+        : null;
+    }
     if (tool === 'polygon') {
       const at = pointsById(list);
       const coords = ids.flatMap((point) => {
@@ -1242,20 +1450,91 @@ export function graphTools(host: ToolHost) {
       ctx.textBaseline = 'bottom';
       ctx.fillText(point.name ?? '', x + 6, y - 4);
     }
-    if (!target) return;
-    const xy = screen(target.coords);
-    if (target.point) {
+    if (target) drawLanding(target, drawn, width);
+  };
+  /** Where the next point lands: a blue ring and the name of a point it
+   * lands on, else a blue dot with the tag of what it caught (or its
+   * coordinates on a grid), and the guides (board 11). */
+  const drawLanding = (caught: Caught, list: GraphElement[], width: number) => {
+    drawGuides(caught, list, width);
+    const xy = screen(caught.coords);
+    if (caught.point) {
       ctx.beginPath();
       ctx.arc(...xy, 10, 0, Math.PI * 2);
       ctx.strokeStyle = BLUE;
       ctx.lineWidth = 2;
       ctx.stroke();
-      if (target.point.name) drawNameChip(ctx, target.point.name, ...xy, width);
+      if (caught.point.name) drawNameChip(ctx, caught.point.name, ...xy, width);
       return;
     }
     ctx.fillStyle = BLUE;
     dot(xy, DOT_RADIUS);
-    if (!host.blank()) drawChip(ctx, numberText(target.coords), ...xy, width);
+    if (caught.tag) drawNameChip(ctx, caught.tag, ...xy, width);
+    else if (!shape()) drawChip(ctx, numberText(caught.coords), ...xy, width);
+  };
+  const toward = (from: Vec, to: Vec): Vec => {
+    const d = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+    return [(to[0] - from[0]) / d, (to[1] - from[1]) / d];
+  };
+  /** A right-angle square at `at` along two directions, `k` pixels a side. */
+  const square = (at: Vec, u: Vec, v: Vec, k: number) => {
+    ctx.beginPath();
+    ctx.moveTo(at[0] + u[0] * k, at[1] + u[1] * k);
+    ctx.lineTo(at[0] + (u[0] + v[0]) * k, at[1] + (u[1] + v[1]) * k);
+    ctx.lineTo(at[0] + v[0] * k, at[1] + v[1] * k);
+    ctx.stroke();
+  };
+  /** What a catch shows (board 11): the angle reading at its corner, the
+   * element it caught on lit, a dotted line to the point it lines up with,
+   * a tangent's right angle. */
+  const drawGuides = (caught: Caught, list: GraphElement[], width: number) => {
+    const all = [...outline(), ...list];
+    for (const guide of caught.guides) {
+      ctx.strokeStyle = BLUE;
+      ctx.lineWidth = 1.5;
+      if (guide.kind === 'lit') {
+        const mark = all.find(({ id }) => id === guide.id);
+        if (mark) stroke({ ...mark, hidden: false }, all, HALO, 8);
+      } else if (guide.kind === 'dotted') {
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 4]);
+        ctx.beginPath();
+        ctx.moveTo(...guide.from);
+        ctx.lineTo(...guide.to);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (guide.kind === 'square') {
+        const at = screen(guide.at);
+        const [u, v] = guide.toward.map((xy) => toward(at, screen(xy)));
+        square(at, u, v, 10);
+      } else drawTurn(guide, width);
+    }
+  };
+  /** The angle reading (P1): its arc, or the square at 90°, and its size in
+   * a chip; the number typed while it is being typed. */
+  const drawTurn = (guide: Extract<Guide, { kind: 'turn' }>, width: number) => {
+    const [vx, vy] = guide.vertex;
+    const end = guide.start + guide.sweep;
+    if (guide.right)
+      square(
+        guide.vertex,
+        [Math.cos(guide.start), Math.sin(guide.start)],
+        [Math.cos(end), Math.sin(end)],
+        12
+      );
+    else {
+      ctx.beginPath();
+      ctx.arc(vx, vy, 40, guide.start, end, guide.sweep < 0);
+      ctx.stroke();
+    }
+    const middle = guide.start + guide.sweep / 2;
+    drawTagChip(
+      ctx,
+      guide.typed === null ? degreesText(guide.degrees) : `${guide.typed}°`,
+      vx + 62 * Math.cos(middle),
+      vy + 62 * Math.sin(middle),
+      width
+    );
   };
 
   /** What the tools show over the drawn graph (`shown()`), in the frame's pixels:
@@ -1308,9 +1587,14 @@ export function graphTools(host: ToolHost) {
       if (drawn?.type === 'curve') drawHandles(drawn, editing.index);
     }
     if (bendHover && !grab) ring(bendHover, 5);
+    if (preview && dragCaught) {
+      drawGuides(dragCaught, list, width);
+      if (dragCaught.tag)
+        drawNameChip(ctx, dragCaught.tag, ...screen(dragCaught.coords), width);
+    }
     const frameBox = inFrame && boxOf(inFrame);
     if (frameBox) drawTextFrame(ctx, frameBox, host.accent(), ringFill());
-    if (preview && grab?.index != null && !host.blank()) {
+    if (preview && grab?.index != null && !shape()) {
       const at = pointsOf(preview[0])[grab.index];
       if (at) drawChip(ctx, numberText(at), ...screen(at), width);
     }
@@ -1335,6 +1619,10 @@ export function graphTools(host: ToolHost) {
       tool === 'label'
     )
       return;
+    if (tool === 'point') {
+      drawLanding(landAt(pointer), list, width);
+      return;
+    }
     // Over a point, the next click lands on it (closing a curve on its first, say).
     const under = hover?.index != null && find(hover.id);
     const at =
@@ -1381,8 +1669,8 @@ export function graphTools(host: ToolHost) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    // Blank paper has no axes to measure from: only where the click lands.
-    if (host.blank()) {
+    // A shape's figure has no axes to measure from: only where it lands.
+    if (shape()) {
       dot([ax, ay], 4.5);
       return;
     }
@@ -1417,6 +1705,13 @@ export function graphTools(host: ToolHost) {
     }
     pressed = true;
     pointer = at;
+    free = event.altKey;
+    // A Shapes press lands its first corner; the release lands the next, or
+    // a click waits for one (K1).
+    if (tool === 'shape' && !building) {
+      construct(at);
+      return;
+    }
     if (tool === 'erase') {
       erasing = new Set();
       host.trail.start(at);
@@ -1466,6 +1761,7 @@ export function graphTools(host: ToolHost) {
   };
   const move = (event: PointerEvent) => {
     const at = host.local(event);
+    free = event.altKey;
     const last = pointers.get(event.pointerId);
     if (last) pointers.set(event.pointerId, at);
     // The gestures have a middle-button drag or a pinch.
@@ -1554,6 +1850,16 @@ export function graphTools(host: ToolHost) {
         picked.type === 'ellipse'
           ? picked.center
           : (pointsOf(picked)[0] ?? points().get(namedPoints(picked)[0]));
+      // A point on its own catches as a placed one does (board 11).
+      if (
+        picked.type === 'point' &&
+        !(selected.has(picked.id) && selected.size > 1)
+      ) {
+        grab.preview = dragPoint(picked, at);
+        canvas.style.cursor = 'grabbing';
+        host.redraw();
+        return;
+      }
       if (grab.index === null) {
         if (!anchor) return;
         const dragged: Vec = [
@@ -1562,8 +1868,9 @@ export function graphTools(host: ToolHost) {
         ];
         let landed = snapPlane(dragged);
         if (picked.type === 'text') landed = dragged;
-        // Blank paper (A2): where it's dragged, to a tenth of a step as clicks.
-        else if (host.blank()) landed = tenths(dragged);
+        // On a shape's figure, where it's dragged, to a tenth of a step as
+        // clicks land.
+        else if (shape()) landed = tenths(dragged);
         const by: Vec = [landed[0] - anchor[0], landed[1] - anchor[1]];
         // One of several selected marks takes them all along.
         grab.preview = holdMoved(
@@ -1608,6 +1915,7 @@ export function graphTools(host: ToolHost) {
     boxing = null;
     const held = grab;
     grab = null;
+    dragCaught = null;
     canvas.style.cursor = '';
     const sized = sizing;
     sizing = null;
@@ -1694,6 +2002,7 @@ export function graphTools(host: ToolHost) {
     pointers.delete(event.pointerId);
     pressed = false;
     grab = null;
+    dragCaught = null;
     sizing = null;
     erasing = null;
     boxing = null;
@@ -1793,6 +2102,11 @@ export function graphTools(host: ToolHost) {
     /** Escape: ends the label being typed, lets go of the selection or ends the open
      * mark, in that order; false when there was none. */
     escape() {
+      if (typedAngle !== null) {
+        typedAngle = null;
+        host.redraw();
+        return true;
+      }
       if (typing) {
         typing = null;
         host.changed();
@@ -1864,7 +2178,38 @@ export function graphTools(host: ToolHost) {
         top: Math.min(...ys),
       };
     },
+    /** Arrow keys (P7): what is selected moves a pixel, ten with Shift (the
+     * caller's step), a ruled point along what it stands on; true when there
+     * was something to move. */
+    nudge(dx: number, dy: number) {
+      const list = elements();
+      const group = new Set(
+        list.filter(({ id }) => selected.has(id)).map(({ id }) => id)
+      );
+      if (tool !== 'select' || !group.size) return false;
+      const view = host.view();
+      const by: Vec = [dx / view.ppuX, -dy / view.ppuY];
+      const changed = holdMoved(
+        movedGroup(list, group, by).map((mark) =>
+          mark.type === 'point' && mark.rule
+            ? slid(mark, mark.coords, [...outline(), ...list])
+            : mark
+        )
+      ).filter((mark) => !sameJson(mark, find(mark.id)));
+      if (changed.length)
+        write(
+          list.map((mark) => changed.find(({ id }) => id === mark.id) ?? mark)
+        );
+      host.redraw();
+      return true;
+    },
     pick,
+    /** Picks the Shapes tool with what it builds (F1, N1). */
+    pickShape(next: ShapePick) {
+      pick('shape');
+      shapePick = next;
+      host.changed();
+    },
     /** Selects one element, as a click on it does (a label row's field
      * focused, Epo 2026-11-18). */
     select(id: string | null, add = false) {
@@ -1888,6 +2233,8 @@ export function graphTools(host: ToolHost) {
       hot = id;
       host.redraw();
     },
+    /** What the Shapes tool builds. */
+    shapePick: () => shapePick,
     /** A tool's letter key (`P`), true when it was one. */
     shortcut(key: string) {
       const found = toolsFor(host.polar(), shape()?.tools).find(
@@ -1900,6 +2247,21 @@ export function graphTools(host: ToolHost) {
     /** A pixel on the graph landed on its grid, as the tools land points. */
     snapped,
     tool: () => tool,
+    /** A key while a point is being placed (P1): digits and a point type its
+     * angle, Backspace takes one back, Enter places it there; true when the
+     * key was taken. */
+    typeAngle(key: string) {
+      if (!(CONSTRUCTS[tool] && building?.ids.length && pointer)) return false;
+      if (ANGLE_KEY.test(key)) {
+        typedAngle = `${typedAngle ?? ''}${key}`.slice(0, 6);
+      } else if (key === 'Backspace' && typedAngle) {
+        typedAngle = typedAngle.slice(0, -1) || null;
+      } else if (key === 'Enter' && typedAngle) {
+        construct(pointer);
+      } else return false;
+      host.redraw();
+      return true;
+    },
     typing: () => typing,
     /** One element changed, as one step (the bar's choices). */
     update(mark: GraphElement) {

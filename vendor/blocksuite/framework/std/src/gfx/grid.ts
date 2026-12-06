@@ -472,7 +472,12 @@ export class GridManager extends GfxExtension {
             payload.props['responseExtension']
           ) {
             this.update(surface.getElementById(payload.id)!);
+            return;
           }
+          // Capy (local change 88): a figure (`elementBound`) moves with any
+          // change to what it draws past its box (a shape's marks, its turn).
+          const element = surface.getElementById(payload.id);
+          if (element?.drawnXYWH) this.update(element);
         })
       );
 

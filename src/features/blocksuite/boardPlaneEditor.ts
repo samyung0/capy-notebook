@@ -45,8 +45,7 @@ function planeBinding(
   model: PlaneElementModel,
   write: (change: () => void, join?: boolean) => void
 ): FigureBinding {
-  let seen: { blank: boolean; list: GraphElement[]; polar: boolean } | null =
-    null;
+  let seen: { list: GraphElement[]; polar: boolean } | null = null;
   let figure: BoundFigure | null = null;
   /** The element a row being typed in last wrote. */
   let typed: string | null = null;
@@ -70,27 +69,21 @@ function planeBinding(
       writeList(list().filter((element) => element.id !== id)),
     read: () => {
       if (!gfx.getElementById(model.id)) return null;
-      const now = { blank: model.blank, list: list(), polar: model.polar };
-      if (
-        !figure ||
-        seen?.list !== now.list ||
-        seen.polar !== now.polar ||
-        seen.blank !== now.blank
-      ) {
+      const now = { list: list(), polar: model.polar };
+      if (!figure || seen?.list !== now.list || seen.polar !== now.polar) {
         seen = now;
         const [, , width, height] = model.deserializedXYWH;
         figure = {
           block: {
-            // Blank paper has neither grid nor axes (Epo 2026-12-05, A2).
             board: {
-              axis: !now.blank,
+              axis: true,
               bbox: [
                 model.x0,
                 model.y0,
                 model.x0 + width / model.ppu,
                 model.y0 - height / model.ppu,
               ],
-              grid: !now.blank,
+              grid: true,
               polar: now.polar,
             },
             elements: now.list,
@@ -166,7 +159,6 @@ function openPlaneEditor(gfx: GfxController, model: PlaneElementModel) {
   let closed = false;
   dismiss = opener.open({
     binding: planeBinding(gfx, model, session.write),
-    blank: model.blank,
     camera: {
       centre: [
         model.x0 + width / 2 / model.ppu,

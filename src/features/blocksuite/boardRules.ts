@@ -3,13 +3,12 @@ import { BOARD_CATALOG } from '@/api/board.generated';
 import { mergedCap } from '@/api/mergedCap';
 import { YOUTUBE_ID } from '@/features/materials/youtubeUrl';
 import { graphElementSchema } from '@/features/questions/validation';
+import { HIDDEN_EDGES, PITCH_MAX } from '@/features/solid/figure';
 import {
-  HIDDEN_EDGES,
   isSolidForm,
   isSolidMark,
-  PITCH_MAX,
   SOLID_MARKS_MAX,
-} from '@/features/solid/figure';
+} from '@/features/solid/form';
 import {
   AXIS_MAX,
   BARS_MAX,
@@ -22,6 +21,7 @@ import {
   SPOKES_MAX,
 } from './boardData';
 import { isKlipyMedia, isListedEmoji, isWebAddress } from './boardPictureData';
+import { isPolygonCorners } from './polygonShape';
 import { isShapeMark, SHAPE_MARKS_MAX } from './shapeMarks';
 import { isStrokePoints } from './strokePoints';
 
@@ -102,6 +102,7 @@ export const ENUMS = {
     'trapezium',
     'pentagon',
     'hexagon',
+    'polygon',
   ],
   strokeStyle: ['dash', 'none', 'solid'],
   textAlign: ['center', 'left', 'right'],
@@ -325,7 +326,7 @@ const nested = (fields: Record<string, Field>): Rule => {
 
 /** A keyed list: a map of item id to the item and its order key (Epo 2026-11-16,
  * D10: a plane's elements; 2026-11-22: a chart's bars, labels and lines), up to
- * twice its `cap` in each `group` (a solid's marks, by the kind they were made
+ * twice its `cap` in each `group` (a solid's marks, by the parts they were made
  * on), each item as `fits` takes it. */
 const keyed = (
   cap: number,
@@ -391,8 +392,10 @@ const ELEMENT = {
   seed: opt(number),
   type: req(string),
 };
-const element = (fields: Record<string, Field>) =>
-  table({ ...ELEMENT, ...fields });
+const element = (
+  fields: Record<string, Field>,
+  whole?: (map: Y.Map<unknown>) => boolean
+) => table({ ...ELEMENT, ...fields }, whole);
 const STROKE = element({
   color: opt(colour),
   lineWidth: opt(number),
@@ -463,8 +466,6 @@ const ELEMENTS: Record<string, Table> = {
     style: req(enumOf(ENUMS.mindmapStyle)),
   }),
   plane: element({
-    // Blank paper: the Geometry card (Epo 2026-12-05, A2).
-    blank: opt(boolean),
     elements: req(keyed(ELEMENTS_MAX, planeElementFits)),
     fit: opt(boolean),
     polar: opt(boolean),
@@ -474,42 +475,52 @@ const ELEMENTS: Record<string, Table> = {
     xywh: req(place),
     y0: req(number),
   }),
-  shape: element({
-    color: opt(colour),
-    fillColor: opt(colour),
-    filled: opt(boolean),
-    fontFamily: opt(string),
-    fontSize: opt(number),
-    fontStyle: opt(enumOf(ENUMS.fontStyle)),
-    fontWeight: opt(enumOf(ENUMS.fontWeight)),
-    // A circle's or flat polygon's marks (Epo 2026-12-06, N1), capped on each
-    // shape type they were made on.
-    marks: opt(keyed(SHAPE_MARKS_MAX, isShapeMark, ({ shape }) => shape)),
-    maxWidth: opt(plain((value) => value === false || finite(value))),
-    padding: opt(plain(isPair)),
-    radius: opt(number),
-    rotate: opt(number),
-    roughness: opt(number),
-    shadow: opt(plain(isShadow)),
-    shapeStyle: opt(enumOf(ENUMS.shapeStyle)),
-    // The renderer and the hit test pick by it; BlockSuite always stores it.
-    shapeType: req(enumOf(ENUMS.shapeType)),
-    strokeColor: opt(colour),
-    strokeStyle: opt(enumOf(ENUMS.strokeStyle)),
-    strokeWidth: opt(number),
-    text: opt(text),
-    textAlign: opt(enumOf(ENUMS.textAlign)),
-    textHorizontalAlign: opt(enumOf(ENUMS.textAlign)),
-    textResizing: opt(enumOf(ENUMS.textResizing)),
-    textVerticalAlign: opt(enumOf(ENUMS.textVerticalAlign)),
-    xywh: req(place),
-  }),
-  // A 3D solid (Epo 2026-12-05, B1): its kind with exactly its sizes, its turn,
-  // its hidden edges and its keyed marks, capped on each kind they were made on.
+  shape: element(
+    {
+      color: opt(colour),
+      // A `polygon`'s own corners (vendored local change 87); other types
+      // ignore them.
+      corners: opt(plain(isPolygonCorners)),
+      fillColor: opt(colour),
+      filled: opt(boolean),
+      fontFamily: opt(string),
+      fontSize: opt(number),
+      fontStyle: opt(enumOf(ENUMS.fontStyle)),
+      fontWeight: opt(enumOf(ENUMS.fontWeight)),
+      // A circle's or flat polygon's marks (Epo 2026-12-06, N1), capped on each
+      // shape type they were made on.
+      marks: opt(keyed(SHAPE_MARKS_MAX, isShapeMark, ({ shape }) => shape)),
+      maxWidth: opt(plain((value) => value === false || finite(value))),
+      padding: opt(plain(isPair)),
+      radius: opt(number),
+      rotate: opt(number),
+      roughness: opt(number),
+      shadow: opt(plain(isShadow)),
+      shapeStyle: opt(enumOf(ENUMS.shapeStyle)),
+      // The renderer and the hit test pick by it; BlockSuite always stores it.
+      shapeType: req(enumOf(ENUMS.shapeType)),
+      strokeColor: opt(colour),
+      strokeStyle: opt(enumOf(ENUMS.strokeStyle)),
+      strokeWidth: opt(number),
+      text: opt(text),
+      textAlign: opt(enumOf(ENUMS.textAlign)),
+      textHorizontalAlign: opt(enumOf(ENUMS.textAlign)),
+      textResizing: opt(enumOf(ENUMS.textResizing)),
+      textVerticalAlign: opt(enumOf(ENUMS.textVerticalAlign)),
+      xywh: req(place),
+    },
+    // A `polygon` draws from its corners, so it has them.
+    (shape) =>
+      plainAt(shape, 'shapeType') !== 'polygon' ||
+      isPolygonCorners(plainAt(shape, 'corners'))
+  ),
+  // A 3D solid (Epo 2026-12-05, B1; 2026-12-06, C1): its parts stacked face to
+  // face, each with exactly its sizes, its turn, its hidden edges and its keyed
+  // marks, capped on each run of parts they were made on.
   solid: element({
     form: req(plain(isSolidForm)),
     hiddenEdges: req(enumOf(HIDDEN_EDGES)),
-    marks: req(keyed(SOLID_MARKS_MAX, isSolidMark, ({ kind }) => kind)),
+    marks: req(keyed(SOLID_MARKS_MAX, isSolidMark, ({ on }) => String(on))),
     pitch: req(plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX)),
     rotate: opt(number),
     xywh: req(place),
@@ -542,7 +553,8 @@ export function elementFits(
     holds(board).elements.has(type) &&
     Object.hasOwn(ELEMENTS, type) &&
     isId(id) &&
-    tableFits(element, ELEMENTS[type], id)
+    tableFits(element, ELEMENTS[type], id) &&
+    (ELEMENTS[type].whole?.(element) ?? true)
   );
 }
 

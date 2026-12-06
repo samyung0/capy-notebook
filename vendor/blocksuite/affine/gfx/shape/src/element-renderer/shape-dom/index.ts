@@ -1,7 +1,7 @@
 import type { DomRenderer } from '@blocksuite/affine-block-surface';
 import { isRTL } from '@blocksuite/affine-gfx-text';
 import type { ShapeElementModel } from '@blocksuite/affine-model';
-import { DefaultTheme, POLYGON_SHAPES } from '@blocksuite/affine-model';
+import { cornersOf, DefaultTheme } from '@blocksuite/affine-model';
 import { SVGShapeBuilder } from '@blocksuite/global/gfx';
 
 import { manageClassNames, setStyles } from './utils';
@@ -66,8 +66,8 @@ function applyShapeSpecificStyles(
       element.style.clipPath = 'polygon(50% 0%, 100% 100%, 0% 100%)';
       break;
     default: {
-      // Capy (local change 46): the board's polygons.
-      const corners = POLYGON_SHAPES[model.shapeType];
+      // Capy (local change 46): the board's polygons (87: a `polygon`'s own).
+      const corners = cornersOf(model);
       if (corners)
         element.style.clipPath = `polygon(${corners
           .map(([fx, fy]) => `${fx * 100}% ${fy * 100}%`)
@@ -202,7 +202,8 @@ export const shapeDomRenderer = (
   // Apply shape-specific clipping, border-radius, and potentially clear innerHTML
   applyShapeSpecificStyles(model, element, zoom);
 
-  const corners = POLYGON_SHAPES[model.shapeType];
+  // Capy (local change 87): a `polygon`'s own corners too.
+  const corners = cornersOf(model);
   if (
     model.shapeType === 'diamond' ||
     model.shapeType === 'triangle' ||

@@ -463,16 +463,18 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
         }
         "point" => {
             // dotless: the name without the dot, as exam figures print vertices.
+            // rule: what keeps it where it was caught.
             strict(
                 map,
                 what,
                 &["coords", "id", "type"],
-                &["dotless", "hidden", "name"],
+                &["dotless", "hidden", "name", "rule"],
             )?;
             coords(&map["coords"], what)?;
             optional(map, "dotless", |v| boolean(v, what))?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "name", |v| graph_name(v, what))?;
+            optional(map, "rule", point_rule)?;
             "point"
         }
         "line" | "segment" => {
@@ -651,6 +653,64 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
         points,
         center,
     })
+}
+
+/// What keeps a point where it was caught (Epo 2026-12-06): its shape only.
+/// A rule naming an element that is gone is dropped where it is read, the
+/// point kept where it stands, so a merge that removes the element is never
+/// refused for it.
+fn point_rule(value: &Value) -> Check {
+    let what = "point rule";
+    let map = object(value, what)?;
+    let pair = |key: &str| -> Check {
+        for id in array(&map[key], what, 2, 2)? {
+            identifier(id, what)?;
+        }
+        Ok(())
+    };
+    match map.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "on" => {
+            strict(map, what, &["kind", "of", "t"], &[])?;
+            identifier(&map["of"], what)?;
+            number(&map["t"], what)?;
+        }
+        "cross" => {
+            strict(map, what, &["kind", "of", "pick"], &[])?;
+            pair("of")?;
+            index(&map["pick"], what)?;
+        }
+        "touch" => {
+            strict(map, what, &["from", "kind", "of", "pick"], &[])?;
+            identifier(&map["of"], what)?;
+            identifier(&map["from"], what)?;
+            if index(&map["pick"], what)? > 1.0 {
+                return fail(format!("{what}: pick out of range"));
+            }
+        }
+        "equal" => {
+            strict(map, what, &["from", "kind", "of", "turn"], &[])?;
+            pair("of")?;
+            identifier(&map["from"], what)?;
+            number(&map["turn"], what)?;
+        }
+        "angle" => {
+            strict(
+                map,
+                what,
+                &["at", "far", "from", "kind", "of"],
+                &["clockwise"],
+            )?;
+            for key in ["of", "at", "from"] {
+                identifier(&map[key], what)?;
+            }
+            if number(&map["far"], what)? <= 0.0 {
+                return fail(format!("{what}: far must be positive"));
+            }
+            optional(map, "clockwise", |v| boolean(v, what))?;
+        }
+        _ => return fail(format!("{what}: invalid kind")),
+    }
+    Ok(())
 }
 
 /// A formula row's or a formula's LaTeX: not blank, within the cap.

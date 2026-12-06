@@ -6,14 +6,11 @@ import {
 } from '@/features/graph/keyed';
 import type { GraphElement } from '@/features/graph/model';
 import { EXPORT_PAPER } from '@/features/graph/paper';
+import { POLYGON_CORNERS } from '@/features/graph/shapeKinds';
 import { canvasMeasure, SvgRecorder } from '@/features/graph/svg';
 import { bboxOf, type View } from '@/features/graph/view';
-import {
-  cardFigure,
-  type HiddenEdges,
-  type SolidForm,
-  type SolidMark,
-} from '@/features/solid/figure';
+import { cardFigure, type HiddenEdges } from '@/features/solid/figure';
+import type { SolidForm, SolidMark } from '@/features/solid/form';
 import { figureSvg } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { fromBase64 } from './base64';
@@ -32,11 +29,11 @@ import {
 import { AREA_PROP, areaBox, type Box, unite, type Vec } from './boardGeometry';
 import { BoardLoadError, checkSavedBoard } from './boardLoad';
 import { type BoardKind, type Fields, isPlace } from './boardRules';
+import { isPolygonCorners } from './polygonShape';
 import {
   isMarkedShape,
   marksToGraph,
   outlineOf,
-  POLYGON_CORNERS,
   type ShapeMark,
   takesMarks,
 } from './shapeMarks';
@@ -274,10 +271,14 @@ function drawShape(box: Box, fields: Fields, pen: Pen) {
       outline = `<path d="M${num(x + w / 2)} ${num(y)}L${num(x + w)} ${num(y + h)}L${num(x)} ${num(y + h)}Z" ${paint}/>`;
       break;
     default: {
+      // A `polygon` from its own corners (vendored local change 87), which
+      // the board's rules have checked.
       const corners: Vec[] | undefined =
-        POLYGON_CORNERS[
-          String(fields.shapeType) as keyof typeof POLYGON_CORNERS
-        ];
+        fields.shapeType === 'polygon' && isPolygonCorners(fields.corners)
+          ? fields.corners
+          : POLYGON_CORNERS[
+              String(fields.shapeType) as keyof typeof POLYGON_CORNERS
+            ];
       if (corners) {
         outline = `<path d="${corners
           .map(
@@ -323,7 +324,16 @@ function drawShapeMarks(box: Box, fields: Fields, pen: Pen, n: number) {
   )
     return '';
   // On the box's edge, as the preview draws the outline.
-  const outline = outlineOf({ h: box.h, shapeType, strokeWidth: 0, w: box.w });
+  const outline = outlineOf({
+    corners:
+      shapeType === 'polygon' && isPolygonCorners(fields.corners)
+        ? fields.corners
+        : undefined,
+    h: box.h,
+    shapeType,
+    strokeWidth: 0,
+    w: box.w,
+  });
   const elements = marksToGraph(
     listOf<ShapeMark>(fields.marks),
     shapeType,
@@ -345,7 +355,13 @@ function drawShapeMarks(box: Box, fields: Fields, pen: Pen, n: number) {
       top: (h * k) / 2 / ppuY,
     },
     elements,
-    EXPORT_PAPER
+    EXPORT_PAPER,
+    undefined,
+    // Added shapes in the shape's own line (F1).
+    {
+      ink: colour(fields.strokeColor, INK),
+      width: Math.max(Number(fields.strokeWidth) || 2, pen.pixel) * k,
+    }
   );
   return recorder.nested(box.x - MARK_ROOM, box.y - MARK_ROOM, w, h);
 }
@@ -409,9 +425,9 @@ function drawPlane(box: Box, fields: Fields, pen: Pen, n: number) {
     view,
     {
       board: {
-        axis: fields.blank !== true,
+        axis: true,
         bbox: bboxOf(view, w * k, h * k),
-        grid: fields.blank !== true,
+        grid: true,
         polar: fields.polar === true,
       },
       elements,

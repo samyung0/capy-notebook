@@ -48,6 +48,8 @@ import {
 } from './decorators/index.js';
 // Capy (local change 86)
 import { startObserve } from './decorators/observer.js';
+// Capy (local change 88)
+import { figureOf } from '../../figure.js';
 import type { SurfaceBlockModel } from './surface-model.js';
 
 export type BaseElementProps = {
@@ -116,15 +118,27 @@ export abstract class GfxPrimitiveElementModel<
   }
 
   /**
+   * Capy (local change 88): what this element draws past its box (a shape's
+   * marks), as a box in its own unrotated frame relative to its top left, in
+   * model units; null when it draws inside its box. Its figure (`figureOf`)
+   * is the box with it.
+   */
+  get drawnXYWH(): XYWH | null {
+    return null;
+  }
+
+  /**
    * The bound of the element after rotation.
    * The bound without rotation should be created by `Bound.deserialize(this.xywh)`.
+   * Capy (local change 88): of its figure, with what it draws past its box.
    */
   get elementBound() {
-    if (this.rotate) {
-      return Bound.from(getBoundWithRotation(this));
+    const figure = figureOf(this);
+    if (figure.rotate) {
+      return Bound.from(getBoundWithRotation(figure));
     }
 
-    return Bound.deserialize(this.xywh);
+    return figure === this ? Bound.deserialize(this.xywh) : Bound.from(figure);
   }
 
   get externalBound(): Bound | null {

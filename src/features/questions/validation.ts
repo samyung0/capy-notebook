@@ -170,6 +170,39 @@ const marks = z.number().int().min(1).max(3);
 // A stroke's or curve's points: one while a stroke is drawn on the plane.
 const pathPoints = z.array(coords).min(1).max(limits.QUESTION_GRAPH_PATH_MAX);
 
+/** What keeps a point where it was caught (`PointRule`, Epo 2026-12-06):
+ * its shape only. A rule naming an element that is gone is dropped where it
+ * is read (`settle`), the point kept where it stands, so a merge that removes
+ * the element is never refused for it. */
+const pointRule = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('on'), of: identifier, t: finite }),
+  z.strictObject({
+    kind: z.literal('cross'),
+    of: z.tuple([identifier, identifier]),
+    pick: z.number().int().min(0),
+  }),
+  z.strictObject({
+    from: identifier,
+    kind: z.literal('touch'),
+    of: identifier,
+    pick: z.number().int().min(0).max(1),
+  }),
+  z.strictObject({
+    from: identifier,
+    kind: z.literal('equal'),
+    of: z.tuple([identifier, identifier]),
+    turn: finite,
+  }),
+  z.strictObject({
+    at: identifier,
+    clockwise: z.boolean().optional(),
+    far: finite.positive(),
+    from: identifier,
+    kind: z.literal('angle'),
+    of: identifier,
+  }),
+]);
+
 /** One graph element, the one check every surface runs on each element: quiz,
  * note and bank graphs and the canvas plane's load check (boardLoad.ts). Go
  * `questions.graph` and Rust `questions::graph_element` are the same, on the
@@ -189,6 +222,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     hidden: z.boolean().optional(),
     id: identifier,
     name: graphName.optional(),
+    rule: pointRule.optional(),
     type: z.literal('point'),
   }),
   z.strictObject({

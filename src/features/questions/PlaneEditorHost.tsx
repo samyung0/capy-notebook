@@ -46,7 +46,6 @@ export function usePlaneEditor() {
   const plane = useMemo(
     (): PlaneMode | null =>
       editing && {
-        blank: editing.blank,
         camera: editing.camera,
         history: editing.history,
         leaving,

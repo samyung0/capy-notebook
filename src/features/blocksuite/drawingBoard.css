@@ -1528,6 +1528,40 @@ html.dark:not([data-board-light]) .capy-board {
   width: 76px;
 }
 
+/* A stacked part (Epo 2026-12-06, C1, board 12's panel): "On top" in the quiet
+   colour, then + Solid under the fields, as wide as them. */
+.capy-solid-on-top > span {
+  color: var(--affine-text-secondary-color);
+}
+
+.capy-solid-add {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.capy-solid-add-button {
+  box-sizing: border-box;
+  width: 76px;
+  height: 28px;
+  padding: 0 6px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--affine-background-primary-color);
+  border: 1px solid var(--affine-border-color);
+  border-radius: 6px;
+}
+
+.capy-solid-add-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.capy-solid-add-button:focus-visible {
+  outline: 2px solid var(--affine-primary-color);
+  outline-offset: -1px;
+}
+
 .capy-solid-panel select:focus-visible,
 .capy-solid-panel input:focus-visible {
   outline: 2px solid var(--affine-primary-color);

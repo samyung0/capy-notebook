@@ -2,6 +2,7 @@ import { POLYGON_SHAPES } from '@blocksuite/affine/model';
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { type Keyed, keyedElements } from '@/features/graph/keyed';
+import { POLYGON_CORNERS } from '@/features/graph/shapeKinds';
 import { m } from '@/i18n';
 import { fromBase64, toBase64 } from './base64';
 import {
@@ -13,13 +14,14 @@ import {
 } from './boardFixture';
 import { BoardLoadError } from './boardLoad';
 import { drawBoardPreview } from './boardPreview';
-import { POLYGON_CORNERS } from './shapeMarks';
 import { encodeStrokePoints } from './strokePoints';
 
 const SIZE = { height: 120, width: 180 };
 const SVG_HEAD = /^<svg [^>]*width="180" height="120"/;
 const BLUE_POLYGON =
   /<path d="M[^"]*L[^"]*L[^"]*L[^"]*L[^"]*Z" fill="none" stroke="#1971c2"/;
+const OWN_TRIANGLE =
+  /<path d="M0 700L100 700L25 600Z" fill="none" stroke="#1971c2"/;
 const RED_STROKE = /<path d="([^"]*)" stroke="#e03131"/;
 const INLINE_NOTE_TEXT = /<tspan x="0" [^>]*>Osmosis/;
 const TURNED_NOTE = /transform="rotate\(30 100 20\)"/;
@@ -75,31 +77,6 @@ it("draws a plane's elements as the graph engine does, in the card's place", () 
   );
   expect(svg).toMatch(PLANE_CARD);
   expect(svg).toMatch(INK_STROKE);
-});
-
-it('draws a blank-paper plane without its grid and axes (Epo 2026-12-05, A2)', () => {
-  /** The card's own drawing, from its frame to its end. */
-  const card = (blank: boolean) => {
-    const svg = drawBoardPreview(
-      toBase64(
-        withElements({
-          blank,
-          elements: keyedMap([]),
-          ppu: 30,
-          type: 'plane',
-          x0: -5,
-          xywh: '[0,600,300,200]',
-          y0: 5,
-        })
-      ),
-      SIZE,
-      'question'
-    );
-    const start = svg.search(PLANE_CARD);
-    return svg.slice(start, svg.indexOf('</svg>', start));
-  };
-  expect(card(false)).toContain('stroke="#6f6f6c"');
-  expect(card(true)).not.toContain('stroke="#6f6f6c"');
 });
 
 it("draws a chart's bars and a pie's filled slice from their keyed lists", () => {
@@ -245,6 +222,27 @@ it('draws a polygon shape from the corners the board draws it with', () => {
     'question'
   );
   expect(svg).toMatch(BLUE_POLYGON);
+});
+
+it('draws a `polygon` shape from its own corners (Epo 2026-12-06, N1)', () => {
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        corners: [
+          [0, 1],
+          [1, 1],
+          [0.25, 0],
+        ],
+        shapeType: 'polygon',
+        strokeColor: '#1971c2',
+        type: 'shape',
+        xywh: '[0,600,100,100]',
+      })
+    ),
+    SIZE,
+    'question'
+  );
+  expect(svg).toMatch(OWN_TRIANGLE);
 });
 
 /** The saved board with a note on the page: `background`, its style and any other

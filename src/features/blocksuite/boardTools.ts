@@ -105,10 +105,8 @@ import {
   DEFAULT_TURN,
   type Figure,
   HIDDEN_EDGES,
-  isSolidKind,
-  NEW_FORMS,
-  type SolidKind,
 } from '@/features/solid/figure';
+import { isSolidKind, newForm, type SolidKind } from '@/features/solid/form';
 import { figureSvg } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { errorCopy } from '@/lib/errors';
@@ -159,6 +157,11 @@ import {
   SOLID_KIND_NAMES,
   type SolidElementModel,
 } from './boardSolid';
+import {
+  POLYGON_CORNERS_MAX,
+  POLYGON_CORNERS_MIN,
+  regularPolygon,
+} from './polygonShape';
 
 type Vec = [number, number];
 
@@ -173,6 +176,7 @@ const SHAPE_NAMES: ShapeName[] = [
   ShapeType.Trapezium,
   ShapeType.Pentagon,
   ShapeType.Hexagon,
+  ShapeType.Polygon,
 ];
 
 /** New shapes have no fill and a black outline, so the grid and the strokes under
@@ -360,7 +364,7 @@ function stampMarkup(preset: string, at: Vec, colour: string) {
     const { h, w } = SOLID_CARD;
     let figure = solidStamps.get(preset);
     if (!figure) {
-      figure = cardFigure(NEW_FORMS[preset], DEFAULT_TURN, 'dashed', [], w, h);
+      figure = cardFigure(newForm(preset), DEFAULT_TURN, 'dashed', [], w, h);
       solidStamps.set(preset, figure);
     }
     return figureSvg(figure, { ink: colour, quiet: colour }, [
@@ -505,11 +509,18 @@ export class StampTool extends BaseTool<{ preset: string }> {
 
 // ---------------------------------------------------------------- shapes panel
 
+/** The regular polygon's sides on each board, as last stepped; 8 to start, as
+ * board 10's panel shows (Epo 2026-12-06, N1). */
+const sidesByBoard = new WeakMap<GfxController, number>();
+const sidesOf = (gfx: GfxController) => sidesByBoard.get(gfx) ?? 8;
+
 const shape = (d: string) => svg`${unsafeSVG(d)}`;
 
 type PanelItem = { icon: string; label: () => string } & (
   | { shapeName: ShapeName }
   | { preset: string }
+  // A regular polygon of the panel's number of sides (Epo 2026-12-06, N1).
+  | { regular: true }
 );
 
 const PANEL: { items: PanelItem[]; label: () => string }[] = [
@@ -565,6 +576,11 @@ const PANEL: { items: PanelItem[]; label: () => string }[] = [
         label: m.drawing_board_hexagon,
         shapeName: ShapeType.Hexagon,
       },
+      {
+        icon: '<path d="M12 3.5l6.6 3.2 1.6 7.1-4.5 5.7H8.3l-4.5-5.7 1.6-7.1z"/>',
+        label: m.drawing_board_regular_polygon,
+        regular: true,
+      },
     ],
     label: m.drawing_board_shapes,
   },
@@ -619,6 +635,15 @@ const PANEL: { items: PanelItem[]; label: () => string }[] = [
         [
           'sphere',
           '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12c0 1.7 3.8 3 8.5 3s8.5-1.3 8.5-3"/><path stroke-dasharray="3 2.5" d="M3.5 12c0-1.7 3.8-3 8.5-3s8.5 1.3 8.5 3"/>',
+        ],
+        // Hemisphere and frustum (Epo 2026-12-06, H1), drawn as board 12's.
+        [
+          'hemisphere',
+          '<path d="M3.5 16a8.5 8.5 0 0 1 17 0c0 1.4-3.8 2.5-8.5 2.5S3.5 17.4 3.5 16"/><path stroke-dasharray="3 2.5" d="M3.5 16c0-1.4 3.8-2.5 8.5-2.5s8.5 1.1 8.5 2.5"/>',
+        ],
+        [
+          'frustum',
+          '<ellipse cx="12" cy="5" rx="4" ry="1.5"/><path d="M8 5 4.5 18.5c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5L16 5"/><path stroke-dasharray="3 2.5" d="M4.5 18.5c0-1.4 3.4-2.5 7.5-2.5s7.5 1.1 7.5 2.5"/>',
         ],
       ] as const
     ).map(([preset, icon]) => ({
@@ -805,6 +830,51 @@ class CapyShapePanel extends SignalWatcher(LitElement) {
         padding: 8px 14px 0 8px;
         border-top: 1px solid var(--affine-border-color);
       }
+      /* Board 10's "Sides − 8 +": a small popover under the regular polygon's
+         tile, its right edge on the tile's; its left edge on it where the tile
+         starts a wrapped row (a phone's panel). */
+      .regular {
+        position: relative;
+      }
+      .sides {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px;
+        white-space: nowrap;
+        font-size: 12px;
+        color: var(--affine-text-secondary-color);
+        background: var(--affine-background-overlay-panel-color);
+        border: 1px solid var(--affine-border-color);
+        border-radius: 8px;
+        box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+      }
+      .sides.start {
+        right: auto;
+        left: 0;
+      }
+      .sides button {
+        width: 22px;
+        height: 22px;
+        font-size: 13px;
+        color: var(--affine-icon-color);
+        border: 1px solid var(--affine-border-color);
+        border-radius: 5px;
+      }
+      .sides button:disabled {
+        cursor: default;
+        opacity: 0.4;
+        background: none;
+      }
+      .sides b {
+        min-width: 14px;
+        text-align: center;
+        color: var(--affine-text-primary-color);
+      }
     `,
   ];
 
@@ -814,53 +884,124 @@ class CapyShapePanel extends SignalWatcher(LitElement) {
 
   /** A shape picked here follows the pointer until it is placed: the shape
    * tool draws it on activating, but not when only its shape changes, so it
-   * is drawn again, as AFFiNE's own menu does (Epo 2026-11-12). */
+   * is drawn again, as AFFiNE's own menu does (Epo 2026-11-12). A regular
+   * polygon is a `polygon` shape with its corners (vendored local change
+   * 87), drawn by box as the other shapes are. */
   private pick(item: PanelItem) {
-    if ('shapeName' in item) {
-      this.gfx.tool.setTool(ShapeTool, { shapeName: item.shapeName });
-      const tool = this.gfx.tool.currentTool$.peek();
-      if (tool instanceof ShapeTool) tool.createOverlay();
-    } else this.gfx.tool.setTool(StampTool, { preset: item.preset });
+    if ('preset' in item) {
+      this.gfx.tool.setTool(StampTool, { preset: item.preset });
+      return;
+    }
+    this.gfx.tool.setTool(
+      ShapeTool,
+      'shapeName' in item
+        ? { shapeName: item.shapeName }
+        : {
+            shapeName: ShapeType.Polygon,
+            ...regularPolygon(sidesOf(this.gfx)),
+          }
+    );
+    const tool = this.gfx.tool.currentTool$.peek();
+    if (tool instanceof ShapeTool) tool.createOverlay();
+  }
+
+  /** A step of the regular polygon's sides, which picks it again. */
+  private step(item: PanelItem, by: number) {
+    sidesByBoard.set(this.gfx, sidesOf(this.gfx) + by);
+    this.pick(item);
+    this.requestUpdate();
   }
 
   private pressed(item: PanelItem) {
     const option = this.gfx.tool.currentToolOption$.value;
     if (!option) return false;
-    return 'shapeName' in item
-      ? option.toolType === ShapeTool &&
-          option.options?.shapeName === item.shapeName
-      : option.toolType === StampTool && option.options?.preset === item.preset;
+    if ('preset' in item)
+      return (
+        option.toolType === StampTool && option.options?.preset === item.preset
+      );
+    return (
+      option.toolType === ShapeTool &&
+      option.options?.shapeName ===
+        ('shapeName' in item ? item.shapeName : ShapeType.Polygon)
+    );
+  }
+
+  /** The regular polygon's sides, 3 to 12, under its tile while it is picked
+   * (board 10's "Polygons with more sides"). */
+  private renderSides(item: PanelItem) {
+    const sides = sidesOf(this.gfx);
+    return html`<div
+      class="sides"
+      role="group"
+      aria-label=${m.drawing_board_sides()}
+    >
+      ${m.drawing_board_sides()}
+      <button
+        aria-label=${m.drawing_board_sides_fewer()}
+        ?disabled=${sides <= POLYGON_CORNERS_MIN}
+        title=${m.drawing_board_sides_fewer()}
+        type="button"
+        @click=${() => this.step(item, -1)}
+      >
+        −
+      </button>
+      <b>${sides}</b>
+      <button
+        aria-label=${m.drawing_board_sides_more()}
+        ?disabled=${sides >= POLYGON_CORNERS_MAX}
+        title=${m.drawing_board_sides_more()}
+        type="button"
+        @click=${() => this.step(item, 1)}
+      >
+        +
+      </button>
+    </div>`;
+  }
+
+  private renderItem(item: PanelItem) {
+    const pressed = this.pressed(item);
+    const tile = html`<button
+      aria-label=${item.label()}
+      aria-pressed=${pressed}
+      title=${item.label()}
+      type="button"
+      @click=${() => this.pick(item)}
+    >
+      <svg
+        fill="none"
+        height="22"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="1.5"
+        viewBox="0 0 24 24"
+        width="22"
+      >
+        ${shape(item.icon)}
+      </svg>
+    </button>`;
+    if (!('regular' in item)) return tile;
+    return html`<span class="regular"
+      >${tile}${pressed ? this.renderSides(item) : nothing}</span
+    >`;
   }
 
   private renderGroup(group: (typeof PANEL)[number], wide: boolean) {
     return html`<div class=${wide ? 'group wide' : 'group'}>
       <h3>${group.label()}</h3>
-      <div class="row">
-        ${group.items.map(
-          (item) =>
-            html`<button
-              aria-label=${item.label()}
-              aria-pressed=${this.pressed(item)}
-              title=${item.label()}
-              type="button"
-              @click=${() => this.pick(item)}
-            >
-              <svg
-                fill="none"
-                height="22"
-                stroke="currentColor"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="1.5"
-                viewBox="0 0 24 24"
-                width="22"
-              >
-                ${shape(item.icon)}
-              </svg>
-            </button>`
-        )}
-      </div>
+      <div class="row">${group.items.map((item) => this.renderItem(item))}</div>
     </div>`;
+  }
+
+  /** The Sides popover opens rightwards when there is no room for it left of
+   * the tile's right edge. */
+  override updated() {
+    const sides = this.renderRoot.querySelector<HTMLElement>('.sides');
+    const tile = sides?.parentElement;
+    if (!(sides && tile)) return;
+    const room =
+      tile.getBoundingClientRect().right - this.getBoundingClientRect().left;
+    sides.classList.toggle('start', room < sides.offsetWidth);
   }
 
   override render() {
@@ -1822,7 +1963,6 @@ type PieceKind =
   | 'bar'
   | 'cart'
   | 'deriv'
-  | 'geometry'
   | 'int'
   | 'mindmap'
   | 'pie'
@@ -1852,7 +1992,6 @@ const PIECE_TIPS: Record<PieceKind, { key?: string; tip: () => string }> = {
   bar: { key: 'B', tip: m.drawing_board_bar_chart },
   cart: { key: 'G', tip: m.drawing_board_coordinate_plane },
   deriv: { tip: m.drawing_board_derivative },
-  geometry: { tip: m.drawing_board_geometry },
   int: { tip: m.drawing_board_integral },
   mindmap: { tip: m.drawing_board_mind_map },
   pie: { key: '⇧ B', tip: m.drawing_board_pie_chart },
@@ -1894,20 +2033,6 @@ const GRAPH_PIECES: Piece[] = [
     w: 48,
     x: 6,
     y: 17,
-  },
-  // A set square with its right-angle mark: the plane on blank paper (Epo
-  // 2026-12-05, A2).
-  {
-    body: `<path d="M0 50L0 0L56 50Z" fill="#f6c343"></path><path d="M10 40L10 24L26 40Z" fill="#fff"></path><path d="M0 34a16 16 0 0 1 14 16" fill="none" stroke="#173654" stroke-width="2.2"></path>`,
-    dy: -10,
-    h: 34,
-    hr: 8,
-    kind: 'geometry',
-    r: 4,
-    viewBox: '0 0 56 50',
-    w: 38,
-    x: 58,
-    y: 28,
   },
 ];
 
@@ -2037,14 +2162,9 @@ export function placePiece(gfx: GfxController, kind: PieceKind, [cx, cy]: Vec) {
   if (refusesAdds(gfx.doc)) return;
   const centred = (w: number, h: number) =>
     new Bound(cx - w / 2, cy - h / 2, w, h);
-  if (kind === 'cart' || kind === 'polar' || kind === 'geometry') {
+  if (kind === 'cart' || kind === 'polar') {
     const { h, ppu, w } = NEW_PLANE;
-    const paper = {
-      cart: 'square',
-      geometry: 'blank',
-      polar: 'polar',
-    } as const;
-    finishPlacing(gfx, addPlane(gfx, centred(w, h), ppu, paper[kind]));
+    finishPlacing(gfx, addPlane(gfx, centred(w, h), ppu, kind === 'polar'));
   } else if (kind === 'bar' || kind === 'pie') {
     const { h, w } = NEW_CHART[kind];
     finishPlacing(gfx, addChart(gfx, centred(w, h), kind));

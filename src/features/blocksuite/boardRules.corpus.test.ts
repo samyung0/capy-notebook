@@ -84,6 +84,7 @@ import {
 import type { PlaneElementModel } from './boardPlane';
 import { type BoardKind, ENUMS } from './boardRules';
 import { unknownStore } from './boardUnknown';
+import { POLYGON_CORNERS_MAX, regularPolygon } from './polygonShape';
 import { lockQuestion } from './questionLock';
 import { openRoomStore } from './roomStore';
 import type { ShapeMark } from './shapeMarks';
@@ -535,9 +536,26 @@ const CASES: Case[] = [
       for (const [i, shapeType] of Object.values(ShapeType).entries())
         surface.addElement({
           ...SHAPE,
+          ...(shapeType === ShapeType.Polygon && {
+            corners: regularPolygon(8).corners,
+          }),
           shapeType,
           xywh: `[${i * 120},0,100,100]`,
         });
+    });
+  }),
+  // Epo 2026-12-06 (N1): a regular polygon, its sides then changed.
+  writes('a regular polygon given other corners and a box', async (s) => {
+    await s.editor(({ surface }) => {
+      const id = surface.addElement({
+        ...SHAPE,
+        ...regularPolygon(8),
+        shapeType: ShapeType.Polygon,
+      });
+      surface.updateElement(id, {
+        corners: regularPolygon(5).corners,
+        xywh: '[0,0,105,100]',
+      });
     });
   }),
   writes(
@@ -697,11 +715,10 @@ const CASES: Case[] = [
       );
     });
   }),
-  // Epo 2026-12-05 (A2, L1): the Geometry piece's blank paper and its marks.
-  writes('a blank-paper plane with measured and marked geometry', async (s) => {
+  // Epo 2026-12-05 (L1): measured and marked geometry on a plane.
+  writes('a plane with measured and marked geometry', async (s) => {
     await s.editor((tab) => {
       const id = tab.surface.addElement({
-        blank: true,
         elements: keyedElements([]),
         fit: false,
         polar: false,
@@ -798,7 +815,53 @@ const CASES: Case[] = [
       ]);
     });
   }),
-  misfits('an arc on a triangle', async (s) => {
+  // Epo 2026-12-06 (F1): a triangle's figure with a point off it, kept on a
+  // side, an added square and circle, and an arc on that circle.
+  writes("a triangle's figure with shapes added", async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+      }) as string;
+      const shape = tab.surface.getElementById(id) as ShapeElementModel;
+      const marks: Record<string, unknown>[] = [
+        { at: 0, id: 'triangle-0', name: 'A', type: 'point' },
+        { at: 1, id: 'triangle-1', name: 'B', type: 'point' },
+        { at: [1.2, -0.5], id: 'e', name: 'E', type: 'point' },
+        {
+          at: [0.9, 0.4],
+          id: 'f',
+          name: 'F',
+          rule: {
+            from: 'e',
+            kind: 'equal',
+            of: ['triangle-0', 'triangle-1'],
+            turn: 90,
+          },
+          type: 'point',
+        },
+        {
+          id: 'sq',
+          points: ['triangle-0', 'triangle-1', 'e', 'f'],
+          type: 'polygon',
+        },
+        { center: 'e', id: 'c', radius: 0.3, type: 'circle' },
+        {
+          center: 'e',
+          id: 'arc',
+          points: ['triangle-1', 'f'],
+          type: 'arc',
+        },
+      ];
+      tab.store.transact(() => {
+        writeElements(
+          shape.marks as Y.Map<ElementEntry<ShapeMark>>,
+          marks.map((each) => ({ ...each, shape: 'triangle' })) as ShapeMark[]
+        );
+      });
+    });
+  }),
+  misfits('a point more than two boxes off its shape', async (s) => {
     await s.editor((tab) => {
       const id = tab.surface.addElement({
         ...SHAPE,
@@ -807,13 +870,7 @@ const CASES: Case[] = [
       const shape = tab.surface.getElementById(id) as ShapeElementModel;
       tab.store.transact(() => {
         writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
-          {
-            center: 'triangle-0',
-            id: 'arc',
-            points: ['triangle-1', 'triangle-2'],
-            shape: 'triangle',
-            type: 'arc',
-          },
+          { at: [2.5, 0], id: 'far', shape: 'triangle', type: 'point' },
         ]);
       });
     });
@@ -1526,6 +1583,36 @@ const CASES: Case[] = [
       putElement(doc, 'a', {
         ...SHAPE,
         shadow: { blur: 'soft', color: '#000', offsetX: 0, offsetY: 0 },
+      })
+    );
+  }),
+  misfits('a polygon with no corners', async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', { ...SHAPE, shapeType: ShapeType.Polygon })
+    );
+  }),
+  misfits('a polygon with a corner outside its box', async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', {
+        ...SHAPE,
+        corners: [
+          [0, 1],
+          [1, 1],
+          [0.5, -0.1],
+        ],
+        shapeType: ShapeType.Polygon,
+      })
+    );
+  }),
+  misfits('a polygon of more corners than the cap', async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', {
+        ...SHAPE,
+        corners: Array.from({ length: POLYGON_CORNERS_MAX + 1 }, (_, i) => [
+          i / POLYGON_CORNERS_MAX,
+          i % 2,
+        ]),
+        shapeType: ShapeType.Polygon,
       })
     );
   }),

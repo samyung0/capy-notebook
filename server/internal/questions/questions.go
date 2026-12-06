@@ -164,6 +164,47 @@ func enum(v any, choices string) bool {
 	}
 	return false
 }
+
+// pointRule is what keeps a point where it was caught (Epo 2026-12-06): its
+// shape only. A rule naming an element that is gone is dropped where it is
+// read, the point kept where it stands, so a merge that removes the element
+// is never refused for it.
+func pointRule(v any) error {
+	r, err := obj(v)
+	if err != nil {
+		return fail("invalid point rule")
+	}
+	id := func(key string) bool { return str(r[key], fieldlimits.QuestionID, true) }
+	pair := func(key string) bool {
+		a, ok := array(r[key], 2, 2)
+		return ok && str(a[0], fieldlimits.QuestionID, true) && str(a[1], fieldlimits.QuestionID, true)
+	}
+	finite := func(key string) bool { _, ok := num(r[key]); return ok }
+	pick := func(most float64) bool {
+		n, ok := num(r["pick"])
+		return ok && n >= 0 && n <= most && n == math.Trunc(n)
+	}
+	valid := false
+	switch r["kind"] {
+	case "on":
+		err, valid = keys(r, "kind of t", ""), id("of") && finite("t")
+	case "cross":
+		err, valid = keys(r, "kind of pick", ""), pair("of") && pick(1<<53-1)
+	case "touch":
+		err, valid = keys(r, "kind of from pick", ""), id("of") && id("from") && pick(1)
+	case "equal":
+		err, valid = keys(r, "kind of from turn", ""), pair("of") && id("from") && finite("turn")
+	case "angle":
+		far, ok := num(r["far"])
+		err = keys(r, "kind of at from far", "clockwise")
+		valid = id("of") && id("at") && id("from") && ok && far > 0 && optionalBool(r, "clockwise")
+	}
+	if err != nil || !valid {
+		return fail("invalid point rule")
+	}
+	return nil
+}
+
 func optionalString(m map[string]any, key string, max int) bool {
 	v, ok := m[key]
 	return !ok || str(v, max, false)
@@ -971,9 +1012,10 @@ func graph(b map[string]any, policy Policy) error {
 			required += " latex"
 			optional += " dash"
 		case "point":
-			// dotless: the name without the dot, as exam figures print vertices.
+			// dotless: the name without the dot, as exam figures print vertices;
+			// rule: what keeps it where it was caught.
 			required += " coords"
-			optional += " name dotless"
+			optional += " name dotless rule"
 		case "line":
 			required += " points"
 			optional += " dash"
@@ -1056,6 +1098,11 @@ func graph(b map[string]any, policy Policy) error {
 			}
 			if !optionalString(e, "name", fieldlimits.QuestionGraphName) {
 				return fail("invalid point name")
+			}
+			if rule, exists := e["rule"]; exists {
+				if err := pointRule(rule); err != nil {
+					return err
+				}
 			}
 			if e["type"] == "text" && !str(e["text"], fieldlimits.QuestionGraphLabel, true) {
 				return fail("invalid graph text")

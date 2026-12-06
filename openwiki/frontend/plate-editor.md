@@ -6042,8 +6042,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
 
 - **Toolbar:** AFFiNE's shape pieces in the eraser's fixed colours (CSS variables on
   `.capy-board`), then two slots of pieces drawn like AFFiNE's shapes (Epo 2026-11-08,
-  canvas NsamYcLR4imjm5Xi2fWFj2 "Picked"): Graphs (a polar disc behind a coordinate plane,
-  and since 2026-12-05 a set square, Geometry, which puts down a plane on blank paper)
+  canvas NsamYcLR4imjm5Xi2fWFj2 "Picked"): Graphs (a polar disc behind a coordinate plane;
+  the Geometry set square of 2026-12-05 went with blank paper on 2026-12-06, round 3)
   and Formulas (d/dx, ∫, Σ, √x), then Misc, which holds the charts since 2026-11-10 (the
   Charts slot is gone; the B and Shift+B keys still place a chart). On the workspace
   canvas the Formulas slot is a **GIF & Sticker** slot instead (Epo 2026-11-12, mock
@@ -6172,7 +6172,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   they fill, hold text and connect as a square does; `boardPreview.ts` keeps a copy of
   the corners, checked by its test. A selected shape's Switch shape type menu, and a
   connector's next-shape panel, offer the same ten in the panel's outlines (local change
-  61, Epo 2026-11-13). Diagrams are presets of straight
+  61, Epo 2026-11-13). After the hexagon, a **regular polygon** tile (Epo 2026-12-06, N1,
+  board 10) shows a Sides stepper (− 8 +, 3 to 12; `POLYGON_CORNERS_MIN`/`MAX` from the
+  board catalog) under it while picked, its count kept per board for the session; it
+  places a `polygon` shape (local change 87) whose `corners` are the regular polygon
+  fitted to its box, standing on a flat bottom side (`regularPolygon` in
+  `polygonShape.ts`), clicked at its own width by 100 or drawn by box as the other
+  shapes. A `polygon` stores its corners as shares of the box in the marks' corner order
+  (from the bottom-left-most, anticlockwise as the page shows it); the board rules and
+  the preview take 3 to 12 within the box. Diagrams are presets of straight
   connectors and ellipses in a group (a pen stroke smears at corners); Solids are solid
   cards (below, Epo 2026-12-05). The toolbar's
   square piece is a plain square (local change 43; AFFiNE's was rounded). Clicking the
@@ -6238,88 +6246,219 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   it to the toolbar is passed on to what lies under the pointer: one click both puts the
   piece back and works the button or picks up the next piece.
 - **Solid cards** (Epo 2026-12-05, canvas XcdhqFbj25p9TYRrsEA3xg, B1, R1, P1 and K1;
-  `boardSolid.ts`, drawn by `src/features/solid/figure.ts` and `paint.ts`): Shapes ›
-  Solids holds seven stamps (cube, cuboid, triangular prism, square pyramid, cylinder,
-  cone, sphere). A pick follows the pointer as the real figure; a click places a 300 ×
-  250 card (`SOLID_CARD`) and a drag one of the dragged size. A `solid` element stores
-  its `form` (kind and sizes as one value, so two people's edits never mix a kind with
-  another's sizes; 1 to 20 units, `SOLID_SIZE_MIN`/`MAX`), its turn (`yaw`, and `pitch`
-  within ±89.9°; −34° and 24° to start), `hiddenEdges` (dashed, hidden or shown) and
-  `marks`, a keyed list of corner names, segments between corners or edge middles, angle
-  labels and lengths, each text up to `SOLID_TEXT_MAX` (16). Each mark holds the `kind`
-  it was made on and is drawn, hit and counted on that kind only (`figureOf`), at most
-  `SOLID_MARKS_MAX` (32) a kind, and a name's id is its kind's corner's (`nameId`); the
-  board rules keep twice the cap a kind (Epo 2026-12-05). It is drawn in parallel projection only (P1), one drawing for the card, its
-  editor, Look around, the stamp and the preview: a face faces the viewer by its outward
-  normal, a sharp edge hides only when every face beside it faces away, a smooth side
-  (a cylinder's or cone's) draws only where it is the outline, and a segment through the
-  inside draws solid while one lying in a face is dashed when that face is turned away.
-  The card is a still drawing at its stored turn (R1): it moves, scales and turns flat
-  as a plane card does, resizing scales the drawing only, and its toolbar holds Edit the
-  solid and Hidden edges. A double click or Edit opens the full-screen editor
-  (`boardSolidEditor.ts`) unless the card is locked: a 230 px panel top left (Solid, one
-  number per size in steps of 0.5, Hidden edges), ☰ and Done top right, and Select,
-  Segment, Angle, Label, Erase, then Reset, Front, Side and Top along the foot (the views
-  on a second row under 420 px, the panel below the top row under 380 px). A drag on
-  empty paper turns the solid half a degree a pixel; the turn is written on leaving,
-  outside the undo history, and only when it was turned there, so a peer's turn stays;
-  each mark or panel change is one undo step. Corners are
-  named ABCD below and EFGH above (a prism ABCDEF, a pyramid ABCD and V, a sphere O; a
-  cylinder and cone have none, so marks have nothing to land on); an emptied name hides
-  it, a new length is offered as `{length} cm`, Erase works by click (a drag turns), and
-  changing the kind keeps the marks with the old kind, drawn again on a change back
-  (a kind change that loses to a peer's size edit so deletes nothing); Clear all clears
-  the kind in view. **Look around** (K1): a solid on a read-only board,
-  or a locked one under Select, shows the button on hover or after a tap; its viewer
-  holds only Drag to turn, Done and Reset, Front, Side and Top, and saves nothing
-  (`holdBoardViewer` in `boardEditorShell.ts`). The button's hit test runs only on a board
-  holding a solid, under Select or read-only, with no editor open. In the editor the
-  keys are S Segment, N Angle (as in the plane), T Label and E Erase; `openBoardEditor`'s
-  key handler lets keys through to a focused `<select>`, whose value follows Undo and
-  peers. A mark past the cap is refused with a toast, as a full plane says it, and when
-  the kind changes (here, by Undo or by a peer) the corners half picked, the mark chosen
-  and a name or label being typed are let go.
-- **Marks on a shape** (Epo 2026-12-06, N1, round 2 of canvas XcdhqFbj25p9TYRrsEA3xg;
-  model `shapeMarks.ts`, board side `boardShapeMarks.ts`): a Shapes circle or flat
-  polygon (ellipse, square-cornered rect, triangle, diamond, right triangle,
-  parallelogram, trapezium, pentagon, hexagon; `takesMarks`, not a rounded rect) has a
-  Marks button in its toolbar between Text and Connect (in the
-  `custom:affine:surface:*` module, as the mind map owns the shape's) unless it is
-  locked or a mind map's node (`marksOpenOn`); a double click still edits the shape's
-  text, as upstream (Epo 2026-12-06). The editor is the
-  page's graph editor over the board (`openShapeMarks`, through `planeOpenerOf` and
-  `boardEditorSession`, so one task's writes are one undo step), on blank paper with no
-  objects list, the shape's outline drawn under the marks (`ShapeEditing.outline`) and
-  only the shape's tools in a flat row (`ShapeHold.tools`: Select, Point, Segment, Arc,
-  Sector, Angle, Label, Erase on a circle; no Arc or Sector on a polygon). Every point is
-  held on the outline (`ShapeHold.pin`): a new point lands at the nearest place on it,
-  a dragged point slides round it, and the centre O and the polygon's corners (lettered
-  anticlockwise from the bottom left, as textbooks do) are ready-made points that stay
-  put. A press that lands on a point already there (on it, or past a corner, which
-  pins to that corner) joins it rather than doubling it, and Point on a ready-made
-  point stores it (`ShapeHold.keep`) so the board draws it. The eraser and Delete leave
-  a ready-made point not stored (`ShapeHold.fixed`): it has nothing to take away, and
-  what stands on it is erased itself. A shape's `marks` field is a keyed list
-  (`readElements`/`writeElements`, D10) of graph elements whose points are stored by
-  place, not coordinates: `'centre'`, a circle's angle in degrees anticlockwise from the
-  right, or a polygon's side index plus its share along it (a whole number is a corner),
-  so the marks follow a resize. A ready-made point has a fixed id (`ellipse-o`,
-  `triangle-0`) and is stored only once something stands on it; a construction standing
-  on one that is not stored (a peer's Undo took it while another built on it) draws on a
-  hidden stand-in, so nothing stored goes unseen. The map comes with every new shape,
-  as a group's children do, so two people's first marks go into one map and Undo of a
-  first mark takes only the mark. A label is stored as
-  shares of the box (within 2 boxes of it). A circle's marks use a round frame of radius
-  (W+H)/4 drawn stretched to the box, so on a stretched circle they follow the oval and
-  an angle shows the round circle's value. Each mark holds the `shape` it was made on
-  and shows only on that type, so a type change keeps them for a change back and
-  deletes nothing; the editor closes when the shape goes or changes type. The board
-  rules hold at most `QUESTION_GRAPH_ELEMENTS_MAX` marks a type (twice that kept) and
-  refuse a place the shape has not, or an arc or sector off a circle (`isShapeMark`).
-  The marks draw over the shape and under its text, turned with it, through
-  `shapeMarksPainter` in a frame the renderer sets from the shape (vendored local change
-  86, which also lets BlockSuite observe a Y.Map a peer sets); the preview draws them
-  without labels or turn. There is no right-angle snap.
+  2026-12-06 round 3, S1, C1 and H1 on board 12; `boardSolid.ts`, stored values in
+  `src/features/solid/form.ts`, geometry in `mesh.ts`, drawing in `figure.ts` and
+  `paint.ts`, the editor's catching in `catch.ts`): Shapes › Solids holds nine stamps
+  (cube, cuboid, triangular prism, square pyramid, cylinder, cone, sphere, hemisphere,
+  frustum). A pick follows the pointer as the real figure; a click places a 300 × 250
+  card (`SOLID_CARD`) and a drag one of the dragged size. A `solid` element stores its
+  `form`, its turn (`yaw`, and `pitch` within ±89.9°; −34° and 24° to start),
+  `hiddenEdges` (dashed, hidden or shown) and `marks`.
+  - **Parts** (C1): `form` is one value (so two people's edits never mix a kind with
+    another's sizes) holding the bottom part's kind and sizes (1 to 20 units,
+    `SOLID_SIZE_MIN`/`MAX`; a frustum's bottom radius `r` and top radius `t`), then up to
+    `SOLID_PARTS_MAX` (4) parts in all, each stacked on the top face of the one below:
+    a cylinder's or frustum's circle takes a cone or hemisphere (the rim's radius), a
+    cube's or cuboid's square takes a pyramid or cuboid (the face's size), and each
+    keeps its own height (a hemisphere's is its radius). A cone, pyramid, prism, sphere
+    or hemisphere takes nothing on top. `restack` keeps the parts above a changed one
+    up to the first whose face below no longer takes it. A stacked part shares the
+    corners or rim of the face it stands on; the two faces are inside the whole and
+    draw nothing, so the parts turn, size and lock as one solid.
+  - **Drawing**: parallel projection only (P1), one drawing for the card, its editor,
+    Look around, the stamp and the preview. A face faces the viewer by its outward
+    normal; a sharp edge hides only when every face beside it (inside ones left out)
+    faces away, so the rim under a cone dashes at the back where both sides beside it
+    face away; a smooth side (a cylinder's, cone's or frustum's) draws only where it is
+    the outline; a sphere is its circle and equator, a hemisphere its dome's half
+    circle over its rim, with a dot at its centre. Corners are named bottom up across
+    the parts (ABCD below and EFGH above, a prism ABCDEF, a pyramid's apex V, a sphere
+    O; a stacked cuboid IJKL); a cylinder, cone, frustum or hemisphere has no named
+    corners.
+  - **Marks** (S1): a keyed list of corner names, placed points, segments, angles at
+    three points, the angle between a line and a face (`lineFace`), the angle between
+    two faces (`faceAngle`) and lengths, each text up to `SOLID_TEXT_MAX` (16). A point
+    is stored where it sits on a part: a corner (an apex, a sphere's centre), a share
+    `t` along an edge, or a place on a flat face (shares of a polygon's first and last
+    sides; shares of a disc's radius along x and z, so a rim point is at radius 1),
+    so changing a size keeps it in its place. Each mark holds `on`, the kinds of the
+    parts from the bottom up to the highest it uses, and is drawn, hit and counted only
+    while the parts start with those (`marksOn`): a part stacked on top keeps the marks
+    below, a kind change keeps them for a change back. At most `SOLID_MARKS_MAX` (32)
+    are in view; the board rules keep twice the cap on each `on` (Epo 2026-12-05). A
+    name's id is its corner's (`nameId`, its first part's).
+  - **How marks draw**: a placed point is a dot (3.5) with its name; a ready-made
+    centre a mark uses is a smaller dot. A segment lying in a face dashes while every
+    such face faces away, so does one straight up a round side whose side faces away
+    there, and one through the inside (or in a face two parts share) is drawn whole. A
+    segment standing square on a face at an end, not lying in a face, gets a right
+    angle there against another segment from that point lying in the face, or, through
+    the inside and at its last end, against the face's line best seen (a height). A
+    `lineFace` angle drops the line's far end onto the face's plane, draws the foot
+    line on the face (dashed when it faces away), the dropped line, the right angle at
+    the foot and the arc at the line's end on the face; a `faceAngle` draws, from the
+    shared edge's middle, a line square to the edge in each face as far as the face
+    reaches, and the arc between them. A length sits 30 px past an edge's middle, 14 px
+    beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
+    round part's outline on the screen's left or right.
+  - **Card**: a still drawing at its stored turn (R1): it moves, scales and turns flat
+    as a plane card does, resizing scales the drawing only, and its toolbar holds Edit
+    the solid and Hidden edges.
+  - **Editor** (`boardSolidEditor.ts`): a double click or Edit opens it unless the card
+    is locked: a 230 px panel top left (Solid and its sizes in steps of 0.5; for each
+    stacked part On top, its kind or None, and its Height; + Solid, which stacks the
+    face's first kind and is disabled on a top that takes nothing or at the cap; Hidden
+    edges), ☰ and Done top right, and Select, Point, Segment, Angle, Label, Erase, then
+    Reset, Front, Side and Top along the foot (the views on a second row under 420 px,
+    the panel below the top row under 380 px). A drag on empty paper turns the solid
+    half a degree a pixel; the turn is written on leaving, outside the undo history,
+    and only when it was turned there, so a peer's turn stays; each mark or panel
+    change is one undo step. While placing (Point, Segment, Angle), the pointer catches
+    as board 11's does (`catchAt`): a point first within 16 px (a named corner, a placed
+    point, an apex, an edge's midpoint, a face's centre, for a segment's second point
+    the foot dropped square onto a face and the place straight up a cylinder's or
+    frustum's side), then an edge or rim within 8 px, then the face nearest the viewer;
+    a blue ring and tag name it (midpoint of BC, centre of ABCD, on BC, on ABCD, on
+    circle, perpendicular to ABCD, up the side) and the reading shows a segment's angle
+    to level, or the angle being marked. Point stores the caught place with a name (a
+    centre O, O′…; a midpoint M; an apex V; else the first free letter); a named point
+    takes none. Angle's first click takes a named point (corners, placed points, an
+    apex), else a segment or edge (then a face: one the line has one end on and the
+    other off), else a face with straight sides (then a face sharing an edge with it);
+    a face is picked among those whose outline holds the pointer by the nearest centre,
+    so a face behind is picked near its middle, and lit while hovered. Each new angle's
+    label is typed at once (θ offered). Label takes a segment, an edge or a round
+    part's outline, offering `{length} cm`. An emptied name hides it (a point keeps its
+    dot), Erase works by click (a drag turns) and takes a point by its dot or name, and
+    Clear all clears the marks in view. When the parts change (here, by Undo or by a
+    peer) what was half picked, chosen or being typed is let go. Keys: V Select, P
+    Point, S Segment, N Angle (as in the plane), T Label, E Erase; `openBoardEditor`'s
+    key handler lets keys through to a focused `<select>`, whose value follows Undo and
+    peers. A mark past the cap is refused with a toast, as a full plane says it.
+  - **Look around** (K1): a solid on a read-only board, or a locked one under Select,
+    shows the button on hover or after a tap; its viewer holds only Drag to turn, Done
+    and Reset, Front, Side and Top, and saves nothing (`holdBoardViewer` in
+    `boardEditorShell.ts`). The button's hit test runs only on a board holding a solid,
+    under Select or read-only, with no editor open.
+- **A shape's figure** (Epo 2026-12-06, N1 in round 2 and F1 in round 3 of canvas
+  XcdhqFbj25p9TYRrsEA3xg, "Yes, recommended picks"; model `shapeMarks.ts`, board side
+  `boardShapeMarks.ts`). These shapes take marks (`takesMarks`):
+  - a Shapes circle;
+  - a board polygon: square-cornered rect, triangle, diamond, right triangle,
+    parallelogram, trapezium, pentagon or hexagon;
+  - a `polygon` of its own corners (vendored local change 87).
+
+  A rounded rect takes none. Such a shape has a Marks button in its toolbar between Text
+  and Connect, in the `custom:affine:surface:*` module (the mind map owns the shape's),
+  unless it is locked or a mind map's node (`marksOpenOn`). A double click still edits
+  the shape's text, as upstream. Marks is the geometry editor: there is no Geometry
+  card.
+
+  **The editor.** It is the page's graph editor over the board (`openShapeMarks`, through
+  `planeOpenerOf` and `boardEditorSession`, so one task's writes are one undo step). It
+  opens on blank paper with no objects list, and the shape's outline is drawn under the
+  marks (`ShapeEditing.outline`). The tools are the plane's geometry row
+  (`SHAPE_TOOLS`): Select, Point, Segment ▸ Line, Vector, then **Shapes**, then Circle ▸
+  Arc, Sector, Angle, Label, Erase.
+  - Shapes (`ShapesButton` in `GraphToolBars.tsx`) holds the board's polygons, a regular
+    polygon with a Sides stepper of 3 to 12 (N1), and Polygon, clicked corner by corner.
+  - A Shapes polygon stands on a side (K1, `cornersOnSide` in
+    `src/features/graph/shapeKinds.ts`): press on one corner and release on the next,
+    or click each. It is built on the side's right as the page shows it, so pressing
+    from B to C round a figure lettered anticlockwise puts it outside. A regular polygon
+    is exact; a board polygon keeps its square box's proportions.
+  - Circle, arc and sector work on any circle.
+
+  **Points.** Points go anywhere. The outline is a hidden element, a circle round
+  `ellipse-o` or a polygon on the corners (`outlineElement`, id `<type>-outline`, given
+  to the tools by `ShapeHold.outline`). Points catch on it as on any side or circle, and
+  then slide along it.
+  - The centre O and the corners, lettered anticlockwise from the bottom left, are
+    ready-made points. Point on one stores it (`ShapeHold.keep`) so the board draws it.
+    The eraser and Delete leave one that is not stored (`ShapeHold.fixed`).
+  - The centre stays put (`ShapeHold.still`). Every corner drags, the shape's own too.
+  - Dragging a corner makes the shape a `polygon` (`draggedCorners`), once the step's
+    writes are in:
+    - its box refits round the corners, keeping its turn, its corners stored as shares
+      of the box in mark order;
+    - its marks move to the polygon type, a board polygon's corner and outline ids
+      becoming `polygon-<i>`;
+    - marks left on the polygon type by an earlier life are replaced;
+    - a free point, a label and a circle keep their place on the board;
+    - the editor's camera follows the refit (`ShapeEditing.shifted`) and the editor stays
+      open. It follows any type change (its Undo) and closes only when the shape goes or
+      takes no marks.
+  - Added polygons and circles draw in the shape's line colour and width
+    (`ShapeEditing.stroke`, `drawGraph`'s and `drawMarks`'s `ShapeLine`), on the board,
+    in the editor and in the preview.
+
+  **Storage.** A shape's `marks` field is a keyed list (`readElements`/`writeElements`,
+  D10) of graph elements. A point is stored by its place (`Place`):
+  - `'centre'`;
+  - on the outline: a circle's angle in degrees anticlockwise from the right, or a
+    polygon's side index plus its share along it (a whole number is a corner), so the
+    point follows a resize;
+  - anywhere else: as shares of the box from its middle, y up, within 2 boxes, with the
+    rule that keeps it (P3 to P5).
+
+  A label is stored as shares of the box, and an added circle's radius as a share of the
+  box's mean side. A ready-made point has a fixed id (`ellipse-o`, `triangle-0`) and is
+  stored only once something stands on it. A construction standing on one that is not
+  stored (a peer's Undo took it while another built on it) draws on a hidden stand-in.
+  The map comes with every new shape, so two people's first marks go into one map, and
+  Undo of a first mark takes only the mark. A circle's marks use a round frame of radius
+  (W+H)/4 drawn stretched to the box. Each mark holds the `shape` it was made on and
+  shows only on that type, so a type change from the toolbar keeps them for a change
+  back. The board rules (`isShapeMark`) hold at most `QUESTION_GRAPH_ELEMENTS_MAX` marks
+  a type (twice that kept). They refuse a place the shape has not, a point or label more
+  than 2 boxes out, and a kind a figure does not hold.
+
+  **Drawing.** The marks draw over the shape and under its text, turned with it, through
+  `shapeMarksPainter` (vendored local change 86, which also lets BlockSuite observe a
+  Y.Map a peer sets). The figure reaches as far as its marks (`shapeMarksPainter.extent`,
+  local change 88): the selection box and its handles, resizing (which scales the shape's
+  own box, its marks with it), turning, hit tests (a press on a mark past the outline
+  takes the shape), the grid and culling take the shape's box with it, so the shape stays
+  drawn while only its marks are in view. The preview draws the marks without labels or
+  turn.
+- **Catching while placing** (Epo 2026-12-06, P1 to P5 and P7 of board 11, "Yes,
+  recommended picks"; `src/features/graph/catching.ts`, `rules.ts`). Every geometry tool,
+  Point and a dragged point catch one thing at a time, in this order:
+  1. a point already there (11 px);
+  2. a side's middle, a crossing, or where a tangent from the point it follows touches a
+     circle (11 px);
+  3. a segment, line, polygon side, circle, arc or sector (8 px), the outline of a
+     shape's figure included;
+  4. a direction (6 px): the angle reading's 15° steps, an angle as large as a marked
+     one, parallel or perpendicular to a side, as long as a side, or straight above,
+     below or level with a point.
+
+  Catching shows its guides: the element caught, lit; a dotted line to the point lined
+  up with; a tangent's right angle; and a tag such as "on AB", "midpoint of AB" or
+  "parallel to AB" in place of the coordinates.
+  - **The angle reading** (P1) is always shown at the point the next one follows. It
+    reads from the side before, else the side through that point nearest the pointer,
+    else level, and an arc's or sector's sweep from its start. A right angle shows the
+    square. Typed digits set it exactly (`typeAngle`) and Enter places the point there.
+  - **Rules.** A point caught on a track, at a crossing, at a tangent's touching point,
+    at an equal length or at an equal angle keeps a `rule` (`PointRule` in `model.ts`):
+    `on`, `cross`, `touch`, `equal` or `angle`. Its `coords` are always written where the
+    rule puts it: `settle` runs on every write, so a reader that knows no rule draws it
+    in place.
+    - A dragged ruled point slides along what holds it (`slid`). A crossing or touching
+      point stays.
+    - A rule naming an element that is gone is dropped where it is read, and the point
+      stays where it stands. The validators check a rule's shape only, so a merge that
+      removes the element is never refused.
+    - Parallels, 15° steps, lining up and typed angles only place, with no rule (P2).
+  - **Equal marks** (P5). An equal length ticks both sides with the reference's count,
+    else the first count not in use, a polygon side taking a segment over it to carry
+    them. An equal angle marks both angles with the same arcs.
+  - **Keys** (P7). Alt held catches nothing. The reaches are screen pixels at any zoom.
+    Arrow keys nudge the selection a pixel, ten with Shift (`nudge`), a ruled point along
+    what holds it.
+
+  P6, the snap-to menu, is not built.
 - **Plane cards** (`boardPlane.ts`) are a `plane` canvas element holding a view (top left
   corner in plane units, board pixels per unit) and its marks, drawn by the graph engine
   (`drawGraph` in `src/features/graph/draw.ts`, the one renderer every graph shares,
@@ -6373,13 +6512,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`polar: true`, its origin in the middle) draws rings at the grid's steps, numbered along
   0°, and spokes every 15° (darker every 30°, the axes every 90°) labelled where they
   leave the card; its marks are stored as on any plane, and its editor snaps them to where
-  a ring crosses a spoke. A **blank** card (`blank: true`, put down by the Geometry piece;
-  Epo 2026-12-05, A2, amending the 2026-11-16 rule that a plane always shows its grid and
-  axes) draws neither on the card, the preview or in its editor (`planeBinding` gives the
-  editor `axis` and `grid` off, and the editor its `blank`), where marks land and drag
-  where the pointer puts them, to a tenth of the small step, with no coordinate chip or
-  crosshair, and the objects list offers no Paper. Only this card is blank paper: a quiz
-  or note figure with its grid and axes hidden still lands on the grid.
+  a ring crosses a spoke. A plane always shows its grid and axes (2026-11-16; the blank
+  card of 2026-12-05, A2, went in round 3, Epo 2026-12-06). Blank paper is a shape's
+  Marks editor's alone (the editor's `blank`), where marks land and drag where the
+  pointer puts them, to a tenth of the small step, with no coordinate chip or crosshair;
+  a quiz or note figure with its grid and axes hidden still lands on the grid.
 - **Editing a plane** (Epo 2026-11-17: one graph editor for the canvas, notes and
   quizzes): the plane opens in `GraphEditor` (`src/features/questions/GraphEditor.tsx`),
   the editor quiz and note graphs use. `boardPlaneEditor.ts` gives it the card as a
@@ -6532,7 +6669,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   round at the angle it had (`heldOnArcs`, applied to every drag preview in `tools.ts`
   `holdMoved`, again until nothing moves, so an arc built on another's end follows it in
   any order). An end two arcs share can't be on both circles, so it stays where it is
-  put. Arcs and sectors stay on every plane, square, polar and blank (G1).
+  put. Arcs and sectors stay on square and polar planes and on a shape's marks (G1).
 - **The mark bar** (Epo 2026-12-05, D1, `GraphMarkBar` in `GraphToolBars.tsx`): with
   Select, one picked point or construction (`chosen()`, picked by the nearest stroke,
   text and formulas winning under the pointer) gets a small bar over it, below it where

@@ -6,25 +6,55 @@ import { html, nothing, render } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import { userToast } from '@/components/ui/userToast';
+import { degreesText } from '@/features/graph/measure';
+import { drawNameChip, drawTagChip } from '@/features/graph/overlay';
+import {
+  type Caught,
+  catchAt,
+  faceAt,
+  faceRef,
+  lineAt,
+  NEAR,
+  offLine,
+  samePoint,
+  type Tag,
+} from '@/features/solid/catch';
 import {
   type Box,
   DEFAULT_TURN,
-  edgeLength,
+  degreesAt,
   type Figure,
   type FigureMark,
+  facesBend,
   figureOf,
   HIDDEN_EDGES,
   type HiddenEdges,
-  isSolidForm,
-  lengthLabelAt,
-  markableEdges,
-  NEW_FORMS,
-  namedPoints,
-  nameId,
-  type PointRef,
+  lineOnFace,
   type Projection,
   project,
-  SIZE_KEYS,
+  settledTurn,
+  sideOutlines,
+  TURN_PER_PIXEL,
+  type Turn,
+  type Vec,
+  VIEWS,
+} from '@/features/solid/figure';
+import {
+  type CornerRef,
+  type FaceRef,
+  freeName,
+  isSolidForm,
+  kindsOf,
+  type LengthAt,
+  marksOn,
+  NEW_PARTS,
+  NEW_TOPS,
+  nameId,
+  onFor,
+  type PointRef,
+  partSizes,
+  partsOf,
+  restack,
   SIZE_STEP,
   type SizeKey,
   SOLID_KINDS,
@@ -32,15 +62,18 @@ import {
   SOLID_SIZE_MAX,
   SOLID_SIZE_MIN,
   SOLID_TEXT_MAX,
+  type SolidForm,
   type SolidKind,
   type SolidMark,
-  settledTurn,
+  type SolidPart,
+  type SolidTop,
   sizeOf,
-  TURN_PER_PIXEL,
-  type Turn,
-  type Vec,
-  VIEWS,
-} from '@/features/solid/figure';
+  TOPS,
+  type TopKind,
+  topFaceOf,
+  topsFor,
+} from '@/features/solid/form';
+import { flatOf, length3, pointOf, sub } from '@/features/solid/mesh';
 import { FONT, paintFigure } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { PAPER } from './boardData';
@@ -54,17 +87,15 @@ import {
 } from './boardSolid';
 import { hugeIcon, mathsIcon } from './boardTools';
 
-type Tool = 'select' | 'segment' | 'angle' | 'label' | 'erase';
+type Tool = 'select' | 'point' | 'segment' | 'angle' | 'label' | 'erase';
 
 /** How far a press goes before it turns the solid rather than clicks. */
 const PIXELS_TO_DRAG = 4;
-/** How near a corner or an edge's middle a click lands on it. */
-const SNAP = 16;
-/** How near a line, an arc or an edge a click picks it. */
-const NEAR = 8;
 /** Room the editor leaves round the solid for names and lengths. */
 const PAD = 44;
 const BLUE = '#1e96eb';
+/** A face lit for an angle, as the plane lights a polygon. */
+const LIT_FACE = 'rgba(30, 150, 235, 0.12)';
 
 const SIZE_NAMES: Record<SolidKind, Partial<Record<SizeKey, () => string>>> = {
   cone: { h: m.drawing_board_solid_height, r: m.drawing_board_solid_radius },
@@ -78,6 +109,12 @@ const SIZE_NAMES: Record<SolidKind, Partial<Record<SizeKey, () => string>>> = {
     h: m.drawing_board_solid_height,
     r: m.drawing_board_solid_radius,
   },
+  frustum: {
+    h: m.drawing_board_solid_height,
+    r: m.drawing_board_solid_bottom_radius,
+    t: m.drawing_board_solid_top_radius,
+  },
+  hemisphere: { r: m.drawing_board_solid_radius },
   prism: {
     h: m.drawing_board_solid_height,
     l: m.drawing_board_solid_length,
@@ -87,7 +124,7 @@ const SIZE_NAMES: Record<SolidKind, Partial<Record<SizeKey, () => string>>> = {
   sphere: { r: m.drawing_board_solid_radius },
 };
 
-/** With their keys, shown in their tooltips. */
+/** With their keys, shown in their tooltips: the mock's bar (S1). */
 const TOOLS: { icon: string; id: Tool; key: string; label: () => string }[] = [
   {
     icon: 'select',
@@ -95,6 +132,7 @@ const TOOLS: { icon: string; id: Tool; key: string; label: () => string }[] = [
     key: 'V',
     label: m.drawing_board_solid_select,
   },
+  { icon: 'point', id: 'point', key: 'P', label: m.drawing_board_solid_point },
   {
     icon: 'segment',
     id: 'segment',
@@ -114,31 +152,20 @@ const VIEW_BUTTONS = [
   { label: m.drawing_board_solid_top, turn: VIEWS.top },
 ];
 
-const middle = ([ax, ay]: Vec, [bx, by]: Vec): Vec => [
-  (ax + bx) / 2,
-  (ay + by) / 2,
-];
-/** A pixel's distance from a line between two. */
-function offLine([x, y]: Vec, [ax, ay]: Vec, [bx, by]: Vec) {
-  const [dx, dy] = [bx - ax, by - ay];
-  const t = Math.max(
-    0,
-    Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))
-  );
-  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
-}
 const offPolyline = (at: Vec, line: Vec[]) =>
-  Math.min(...line.slice(1).map((to, i) => offLine(at, line[i], to)));
-const samePoint = (a: PointRef, b: PointRef) =>
-  typeof a === 'number' || typeof b === 'number'
-    ? a === b
-    : (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
+  Math.min(...line.slice(1).map((to, i) => offLine(at, [line[i], to]).off));
+
 /** `list` with `mark` in place of the one with its id, or added at the end;
- * null past its kind's cap, which is said as a full plane says it. */
-const withMark = (list: SolidMark[], mark: SolidMark) => {
+ * null past the cap of marks in view (`kinds`' parts), which is said as a full
+ * plane says it. */
+const withMark = (
+  list: SolidMark[],
+  mark: SolidMark,
+  kinds: readonly SolidKind[]
+) => {
   if (list.some(({ id }) => id === mark.id))
     return list.map((one) => (one.id === mark.id ? mark : one));
-  if (list.filter(({ kind }) => kind === mark.kind).length < SOLID_MARKS_MAX)
+  if (list.filter(({ on }) => marksOn(on, kinds)).length < SOLID_MARKS_MAX)
     return [...list, mark];
   userToast({
     title: m.drawing_board_solid_marks_max({ max: SOLID_MARKS_MAX }),
@@ -146,11 +173,53 @@ const withMark = (list: SolidMark[], mark: SolidMark) => {
   });
   return null;
 };
+/** `list` without the mark, and a segment's length labels with it. */
 const withoutMark = (list: SolidMark[], id: string) =>
-  list.filter((one) => one.id !== id);
+  list.filter(
+    (one) =>
+      one.id !== id &&
+      !(one.type === 'length' && 'segment' in one.at && one.at.segment === id)
+  );
 
 /** A size as its field shows it: whole, or to the half its step gives. */
 const shownLength = (value: number) => String(Number(value.toFixed(2)));
+
+/** What a tag names, as board 11's tags say it. */
+function tagText(tag: Tag) {
+  switch (tag.type) {
+    case 'midpoint':
+      return m.drawing_board_catch_midpoint({ name: tag.of });
+    case 'on':
+      return m.drawing_board_catch_on({ name: tag.of });
+    case 'centre':
+      return tag.of
+        ? m.drawing_board_solid_catch_centre_of({ name: tag.of })
+        : m.drawing_board_solid_catch_centre();
+    case 'perpendicular':
+      return tag.of
+        ? m.drawing_board_catch_perpendicular({ name: tag.of })
+        : m.drawing_board_solid_catch_perpendicular();
+    case 'rim':
+      return m.drawing_board_catch_on_circle();
+    case 'face':
+      return m.drawing_board_solid_catch_on_face();
+    case 'up':
+      return m.drawing_board_solid_catch_up();
+  }
+}
+
+/** Two length places alike. */
+const sameLengthAt = (a: LengthAt, b: LengthAt) => {
+  if ('segment' in a || 'segment' in b)
+    return 'segment' in a && 'segment' in b && a.segment === b.segment;
+  if ('side' in a || 'side' in b)
+    return 'side' in a && 'side' in b && a.part === b.part && a.side === b.side;
+  const [x, y] = [a.edge, b.edge];
+  return (
+    a.part === b.part &&
+    ((x[0] === y[0] && x[1] === y[1]) || (x[0] === y[1] && x[1] === y[0]))
+  );
+};
 
 /** Matches a canvas to its box on the screen; the size to draw at. */
 function fitCanvas(
@@ -264,14 +333,24 @@ const viewButtons = (reset: () => Turn, set: (turn: Turn) => void) =>
       </button>`
   )}`;
 
+/** What an Angle has picked so far: points, a line, or a face. */
+type Picked =
+  | { refs: PointRef[]; type: 'points' }
+  | { line: [PointRef, PointRef]; screen: [Vec, Vec]; type: 'line' }
+  | { face: FaceRef; type: 'face' };
+
 /**
- * A solid full screen (Epo 2026-12-05, R1): a drag on the paper turns it, as
- * Reset, Front, Side and Top do, none of it an undo step (as a plane's view
- * isn't); leaving writes the turn. The panel sets its kind, sizes and hidden
- * edges; Segment joins two corners or edges' middles, Angle marks three corners,
- * Label puts a length on an edge, a click on a name renames it, and Erase takes
- * an added mark away. Each change is one undo step, written at once onto the
- * marks as they are then (a peer's merged in).
+ * A solid full screen (Epo 2026-12-05, R1; 2026-12-06, S1/C1): a drag on the
+ * paper turns it, as Reset, Front, Side and Top do, none of it an undo step (as
+ * a plane's view isn't); leaving writes the turn. The panel sets its parts (the
+ * bottom one's kind and sizes, each stacked part's kind and height, + Solid) and
+ * hidden edges. Point places a point where it catches on the solid; Segment
+ * joins two points; Angle marks three points, a line and a face, or two faces;
+ * Label puts a length on an edge, a segment or a round side's outline; a click
+ * on a name renames it; Erase takes an added mark away. While placing, the
+ * pointer catches as board 11's does, with its tag and the angle reading. Each
+ * change is one undo step, written at once onto the marks as they are then (a
+ * peer's merged in).
  */
 function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let frame = 0;
@@ -279,9 +358,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   let turn = settledTurn({ pitch: model.pitch, yaw: model.yaw });
   /** Whether it was turned here: only then does leaving write the turn. */
   let turned = false;
-  /** A segment's or angle's points picked so far. */
-  let picked: PointRef[] = [];
-  let pickedKind = model.form.kind;
+  let picked: Picked | null = null;
+  const stackKey = () => kindsOf(model.form).join(' ');
+  let pickedOn = stackKey();
   /** The added mark Select picked, by id: Delete removes it. */
   let chosen: string | null = null;
   let pointer: Vec | null = null;
@@ -295,21 +374,23 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     text: string;
   } | null = null;
   const theme = gfx.std.get(ThemeProvider);
-  /** The marks made on its kind as it is now. */
-  const shown = () =>
-    model.markList.filter(({ kind }) => kind === model.form.kind);
+  const kinds = () => kindsOf(model.form);
+  /** The marks made on its parts as they are now. */
+  const shown = () => model.markList.filter(({ on }) => marksOn(on, kinds()));
+  const letGo = () => {
+    picked = null;
+    chosen = null;
+    typing = null;
+  };
 
   const shell = openBoardEditor(gfx, model.id, {
-    // The marks in view: other kinds' stay for a change back.
+    // The marks in view: those of parts not in view stay for a change back.
     clear: {
       empty: () => !shown().length,
       run: () => {
-        typing = null;
-        picked = [];
-        chosen = null;
-        writeMarks(
-          model.markList.filter(({ kind }) => kind !== model.form.kind)
-        );
+        letGo();
+        const now = kinds();
+        writeMarks(model.markList.filter(({ on }) => !marksOn(on, now)));
         drawControls();
       },
     },
@@ -323,7 +404,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (typing) {
         typing = null;
         drawControls();
-      } else if (picked.length) picked = [];
+      } else if (picked) picked = null;
       else if (chosen) chosen = null;
       else return false;
       redraw();
@@ -351,13 +432,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       return !!found;
     },
     onUpdate: () => {
-      // Undo or a peer changed the kind: the corners half picked, the mark
-      // chosen and a name or label being typed are another solid's.
-      if (model.form.kind !== pickedKind) {
-        pickedKind = model.form.kind;
-        picked = [];
-        chosen = null;
-        typing = null;
+      // Undo or a peer changed the parts: what was half picked, chosen or being
+      // typed belongs to another solid.
+      if (stackKey() !== pickedOn) {
+        pickedOn = stackKey();
+        letGo();
       }
       drawControls();
       redraw();
@@ -374,6 +453,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const writeMarks = (next: SolidMark[] | null, join = false) => {
     if (next) shell.write(() => model.writeMarks(next), join);
   };
+  const addMark = (mark: SolidMark, join = false) => {
+    const next = withMark(model.markList, mark, kinds());
+    writeMarks(next, join);
+    return next;
+  };
   const projection = (): Projection =>
     project(
       model.form,
@@ -386,6 +470,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       'ball',
       PAD
     );
+  const figureNow = (p: Projection) =>
+    figureOf(p, model.hiddenEdges, model.markList);
+  /** `on` for a mark on these parts. */
+  const onParts = (parts: number[]) => onFor(kinds(), parts);
 
   // ------------------------------------------------------------ hit tests
 
@@ -398,45 +486,17 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   const inBox = ([x, y]: Vec, box: Box) =>
     x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
-  /** The corner, or with `middles` an edge's middle, nearest a pixel. */
-  const spotAt = (p: Projection, at: Vec, middles: boolean) => {
-    const spots: { at: Vec; ref: PointRef }[] = [];
-    for (let i = 0; i < namedPoints(p); i++)
-      spots.push({ at: p.points[i], ref: i });
-    if (middles)
-      for (const { a, b } of markableEdges(p))
-        spots.push({ at: middle(p.points[a], p.points[b]), ref: [a, b] });
-    let best: (typeof spots)[number] | null = null;
-    let nearest = SNAP;
-    for (const spot of spots) {
-      const off = Math.hypot(spot.at[0] - at[0], spot.at[1] - at[1]);
-      if (off <= nearest) {
-        best = spot;
-        nearest = off;
-      }
-    }
-    return best;
-  };
-  const edgeAt = (p: Projection, at: Vec) => {
-    let best: [number, number] | null = null;
-    let nearest = NEAR;
-    for (const { a, b } of markableEdges(p)) {
-      const off = offLine(at, p.points[a], p.points[b]);
-      if (off <= nearest) {
-        best = [a, b];
-        nearest = off;
-      }
-    }
-    return best;
-  };
   const labelFont = ({ type }: FigureMark) =>
-    type === 'angle' ? FONT.angle : FONT.length;
-  /** The added mark under a pixel: its line, arc or label. */
+    type === 'length' ? FONT.length : FONT.angle;
+  /** The added mark under a pixel: its lines, arc, square, dot or label. */
   const markAt = (figure: Figure, at: Vec) =>
     figure.marks.find(
       (mark) =>
-        (mark.line && offPolyline(at, mark.line) <= NEAR) ||
+        mark.lines?.some(({ line }) => offLine(at, line).off <= NEAR) ||
         (mark.arc && offPolyline(at, mark.arc) <= NEAR) ||
+        mark.squares?.some((square) => offPolyline(at, square) <= NEAR) ||
+        (mark.dot &&
+          Math.hypot(at[0] - mark.dot[0], at[1] - mark.dot[1]) <= NEAR) ||
         (mark.label &&
           inBox(at, labelBox(mark.label.at, mark.label.text, labelFont(mark))))
     ) ?? null;
@@ -444,6 +504,52 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     figure.names.find(({ at: place, text }) =>
       inBox(at, labelBox(place, text, FONT.name))
     ) ?? null;
+  /** What Label puts a length on under a pixel: a segment, an edge, or a round
+   * side's outline, with its length and its line on the screen. */
+  const lengthTargetAt = (p: Projection, figure: Figure, at: Vec) => {
+    const marks = shown();
+    for (const mark of figure.marks) {
+      const line = mark.type === 'segment' && mark.lines?.[0]?.line;
+      const segment = marks.find(({ id }) => id === mark.id);
+      if (
+        !(line && segment?.type === 'segment') ||
+        offLine(at, line).off > NEAR
+      )
+        continue;
+      const [a, b] = [
+        pointOf(p.solid, segment.from),
+        pointOf(p.solid, segment.to),
+      ];
+      if (a && b)
+        return {
+          at: { segment: segment.id } as LengthAt,
+          length: length3(sub(a, b)),
+          on: segment.on,
+          screen: line,
+        };
+    }
+    for (const [, { edge, part }] of p.solid.markable) {
+      const [a, b] = edge.map((corner) => p.solid.parts[part].corners[corner]);
+      const screen: [Vec, Vec] = [p.points[a], p.points[b]];
+      if (offLine(at, screen).off <= NEAR)
+        return {
+          at: { edge, part } as LengthAt,
+          length: length3(sub(p.solid.vertices[a], p.solid.vertices[b])),
+          on: onParts([part]),
+          screen,
+        };
+    }
+    for (const part of p.solid.parts.keys())
+      for (const outline of sideOutlines(p, part))
+        if (offLine(at, outline.line).off <= NEAR)
+          return {
+            at: { part, side: outline.side } as LengthAt,
+            length: outline.length,
+            on: onParts([part]),
+            screen: outline.line,
+          };
+    return null;
+  };
 
   // ------------------------------------------------------------ typing
 
@@ -470,18 +576,21 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     redraw();
   };
   /** A corner's name typed: its letter back takes the name away. */
-  const rename =
-    (kind: SolidKind, corner: number, letter: string) => (text: string) => {
-      const marks = model.markList;
-      const id = nameId(kind, corner);
-      writeMarks(
-        text === letter
-          ? withoutMark(marks, id)
-          : withMark(marks, { at: corner, id, kind, text, type: 'name' })
-      );
-    };
-  /** A label's text typed onto its mark as it reads now: none takes a length
-   * away and leaves an angle its arc. */
+  const rename = (corner: CornerRef, letter: string) => (text: string) => {
+    const on = onParts([corner.part]);
+    const id = nameId(on, corner);
+    writeMarks(
+      text === letter
+        ? withoutMark(model.markList, id)
+        : withMark(
+            model.markList,
+            { at: corner, id, on, text, type: 'name' },
+            kinds()
+          )
+    );
+  };
+  /** A label's or point's text typed onto its mark as it reads now: none takes
+   * a length away and leaves an angle its arc and a point its dot. */
   const relabel =
     (id: string, join = false) =>
     (text: string) => {
@@ -491,127 +600,232 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       writeMarks(
         !text && mark.type === 'length'
           ? withoutMark(marks, id)
-          : withMark(marks, { ...mark, text }),
+          : withMark(marks, { ...mark, text }, kinds()),
         join
       );
     };
+  /** A new angle's label typed at once, into the same step. */
+  const nameAngle = (next: SolidMark[] | null, id: string) => {
+    const label = next
+      ? figureOf(projection(), model.hiddenEdges, next).marks.find(
+          (one) => one.id === id
+        )?.label
+      : null;
+    if (label) openField(label.at, label.text, FONT.angle, relabel(id, true));
+  };
 
   // ------------------------------------------------------------ clicks
 
-  const click = (at: Vec) => {
+  /** What the pointer catches with the tool in hand: Segment's second point
+   * catches from its first; Angle's first takes points alone. */
+  const caughtAt = (p: Projection, figure: Figure, at: Vec): Caught | null => {
+    const first =
+      picked?.type === 'points' && tool === 'segment'
+        ? pointOf(p.solid, picked.refs[0])
+        : null;
+    return catchAt(p, figure, shown(), at, {
+      from: first,
+      points: tool === 'angle' && !picked,
+    });
+  };
+  /** The faces an Angle's next click may take, from what it picked. */
+  const takesFace = (p: Projection) => {
+    if (picked?.type === 'line') {
+      const [a, b] = picked.line.map((ref) => pointOf(p.solid, ref));
+      return (flat: Parameters<typeof lineOnFace>[2]) =>
+        !!(a && b && lineOnFace(p.solid, [a, b], flat));
+    }
+    if (picked?.type === 'face') {
+      const first = flatOf(p.solid, picked.face);
+      return (flat: Parameters<typeof lineOnFace>[2]) =>
+        !!(first && facesBend(p.solid, first, flat));
+    }
+    // A first face: one with straight sides, for an angle with another.
+    return (flat: Parameters<typeof lineOnFace>[2]) => flat.radius === null;
+  };
+
+  const clickSelect = (figure: Figure, at: Vec) => {
+    const mark = markAt(figure, at);
+    const name = mark ? null : nameAt(figure, at);
+    if (tool === 'erase') {
+      const marks = model.markList;
+      if (mark) writeMarks(withoutMark(marks, mark.id));
+      else if (name?.mark) writeMarks(withoutMark(marks, name.mark));
+      else if (name?.corner) {
+        const id = nameId(onParts([name.corner.part]), name.corner);
+        if (marks.some((one) => one.id === id))
+          writeMarks(withoutMark(marks, id));
+      }
+      return;
+    }
+    chosen = mark?.id ?? name?.mark ?? null;
+    const label = mark?.label;
     const p = projection();
-    const figure = figureOf(p, model.hiddenEdges, model.markList);
-    const marks = model.markList;
-    const { kind } = model.form;
-    if (tool === 'select' || tool === 'erase') {
-      const mark = markAt(figure, at);
-      const name = mark ? null : nameAt(figure, at);
-      if (tool === 'erase') {
-        const nameMark = name && nameId(kind, name.corner);
-        if (mark) writeMarks(withoutMark(marks, mark.id));
-        else if (nameMark && marks.some(({ id }) => id === nameMark))
-          writeMarks(withoutMark(marks, nameMark));
+    if (name?.corner) {
+      const { corner } = name;
+      const letter =
+        p.solid.corners.find(
+          ({ ref }) => ref.part === corner.part && ref.corner === corner.corner
+        )?.letter ?? '';
+      openField(name.at, name.text, FONT.name, rename(corner, letter));
+    } else if (name?.mark)
+      openField(name.at, name.text, FONT.name, relabel(name.mark));
+    else if (
+      mark &&
+      label &&
+      inBox(at, labelBox(label.at, label.text, labelFont(mark)))
+    )
+      openField(label.at, label.text, labelFont(mark), relabel(mark.id));
+    redraw();
+  };
+
+  const clickLabel = (p: Projection, figure: Figure, at: Vec) => {
+    const target = lengthTargetAt(p, figure, at);
+    if (!target) return;
+    const on = shown().find(
+      (one) => one.type === 'length' && sameLengthAt(one.at, target.at)
+    );
+    if (on) {
+      const label = figure.marks.find(({ id }) => id === on.id)?.label;
+      if (label) openField(label.at, label.text, FONT.length, relabel(on.id));
+      return;
+    }
+    const text = m.drawing_board_solid_length_is({
+      length: shownLength(target.length),
+    });
+    const mark: SolidMark = {
+      at: target.at,
+      id: crypto.randomUUID(),
+      on: target.on,
+      text,
+      type: 'length',
+    };
+    const place = figureOf(p, model.hiddenEdges, [
+      ...model.markList,
+      mark,
+    ]).marks.find(({ id }) => id === mark.id)?.label?.at;
+    if (place)
+      openField(
+        place,
+        text,
+        FONT.length,
+        (typed) => {
+          if (typed) addMark({ ...mark, text: typed });
+        },
+        true
+      );
+  };
+
+  const clickPoint = (p: Projection, figure: Figure, at: Vec) => {
+    const caught = caughtAt(p, figure, at);
+    if (!caught || caught.named) return;
+    const taken = new Set(figure.names.map(({ text }) => text));
+    addMark({
+      at: caught.ref,
+      id: crypto.randomUUID(),
+      on: onParts([caught.ref.part]),
+      text: freeName(taken, caught.of),
+      type: 'point',
+    });
+  };
+
+  const clickSegment = (p: Projection, figure: Figure, at: Vec) => {
+    const caught = caughtAt(p, figure, at);
+    if (!caught) {
+      picked = null;
+      return;
+    }
+    if (picked?.type !== 'points') {
+      picked = { refs: [caught.ref], type: 'points' };
+      return;
+    }
+    const [from] = picked.refs;
+    const to = caught.ref;
+    if (samePoint(p, from, to)) return;
+    picked = null;
+    const twin = shown().some(
+      (one) =>
+        one.type === 'segment' &&
+        ((samePoint(p, one.from, from) && samePoint(p, one.to, to)) ||
+          (samePoint(p, one.from, to) && samePoint(p, one.to, from)))
+    );
+    if (!twin)
+      addMark({
+        from,
+        id: crypto.randomUUID(),
+        on: onParts([from.part, to.part]),
+        to,
+        type: 'segment',
+      });
+  };
+
+  const clickAngle = (p: Projection, figure: Figure, at: Vec) => {
+    if (!picked) {
+      const caught = caughtAt(p, figure, at);
+      const line = caught ? null : lineAt(p, figure, shown(), at);
+      const flat = caught || line ? null : faceAt(p, at, takesFace(p));
+      if (caught) picked = { refs: [caught.ref], type: 'points' };
+      else if (line) picked = { ...line, type: 'line' };
+      else if (flat) picked = { face: faceRef(p, flat), type: 'face' };
+      return;
+    }
+    const id = crypto.randomUUID();
+    if (picked.type === 'points') {
+      const caught = caughtAt(p, figure, at);
+      if (!caught) {
+        picked = null;
         return;
       }
-      chosen = mark?.id ?? null;
-      const label = mark?.label;
-      if (name)
-        openField(
-          name.at,
-          name.text,
-          FONT.name,
-          rename(kind, name.corner, p.mesh.names[name.corner])
-        );
-      else if (
-        mark &&
-        label &&
-        inBox(at, labelBox(label.at, label.text, labelFont(mark)))
-      )
-        openField(label.at, label.text, labelFont(mark), relabel(mark.id));
-      redraw();
-      return;
-    }
-    if (tool === 'label') {
-      const edge = edgeAt(p, at);
-      if (!edge) return;
-      const on = shown().find(
-        (one) => one.type === 'length' && samePoint(one.edge, edge)
+      if (picked.refs.some((ref) => samePoint(p, ref, caught.ref))) return;
+      const refs = [...picked.refs, caught.ref];
+      if (refs.length < 3) {
+        picked = { refs, type: 'points' };
+        return;
+      }
+      picked = null;
+      const angle = refs as [PointRef, PointRef, PointRef];
+      nameAngle(
+        addMark({
+          at: angle,
+          id,
+          on: onParts(angle.map(({ part }) => part)),
+          text: 'θ',
+          type: 'angle',
+        }),
+        id
       );
-      const place = lengthLabelAt(p, edge);
-      if (on) {
-        const label = figure.marks.find(({ id }) => id === on.id)?.label;
-        if (label) openField(label.at, label.text, FONT.length, relabel(on.id));
-      } else if (place)
-        openField(
-          place,
-          m.drawing_board_solid_length_is({
-            length: shownLength(edgeLength(p, edge)),
-          }),
-          FONT.length,
-          (text) => {
-            if (text)
-              writeMarks(
-                withMark(model.markList, {
-                  edge,
-                  id: crypto.randomUUID(),
-                  kind,
-                  text,
-                  type: 'length',
-                })
-              );
-          },
-          true
-        );
       return;
     }
-    // Segment and Angle: corners (and, for a segment, edges' middles) in turn.
-    const spot = spotAt(p, at, tool === 'segment');
-    if (!spot) {
-      picked = [];
-      redraw();
+    const flat = faceAt(p, at, takesFace(p));
+    const was = picked;
+    picked = null;
+    if (!flat) return;
+    const face = faceRef(p, flat);
+    const mark: SolidMark =
+      was.type === 'line'
+        ? { face, id, line: was.line, on: [], text: 'θ', type: 'lineFace' }
+        : { faces: [was.face, face], id, on: [], text: 'θ', type: 'faceAngle' };
+    mark.on = onParts(partsOf(mark));
+    nameAngle(addMark(mark), id);
+  };
+
+  const click = (at: Vec) => {
+    if (tool === 'select' || tool === 'erase') {
+      clickSelect(figureNow(projection()), at);
       return;
     }
-    if (picked.some((ref) => samePoint(ref, spot.ref))) return;
-    picked = [...picked, spot.ref];
-    if (tool === 'segment' && picked.length === 2) {
-      const [from, to] = picked;
-      picked = [];
-      const twin = shown().some(
-        (one) =>
-          one.type === 'segment' &&
-          ((samePoint(one.from, from) && samePoint(one.to, to)) ||
-            (samePoint(one.from, to) && samePoint(one.to, from)))
-      );
-      if (!twin)
-        writeMarks(
-          withMark(marks, {
-            from,
-            id: crypto.randomUUID(),
-            kind,
-            to,
-            type: 'segment',
-          })
-        );
-    } else if (tool === 'angle' && picked.length === 3) {
-      const at = picked as [number, number, number];
-      picked = [];
-      const id = crypto.randomUUID();
-      const next = withMark(marks, { at, id, kind, text: 'θ', type: 'angle' });
-      writeMarks(next);
-      // Its label typed at once, into the same step.
-      const label = next
-        ? figureOf(projection(), model.hiddenEdges, next).marks.find(
-            (one) => one.id === id
-          )?.label
-        : null;
-      if (label) openField(label.at, 'θ', FONT.angle, relabel(id, true));
-    }
+    const p = projection();
+    const figure = figureNow(p);
+    if (tool === 'label') clickLabel(p, figure, at);
+    else if (tool === 'point') clickPoint(p, figure, at);
+    else if (tool === 'segment') clickSegment(p, figure, at);
+    else clickAngle(p, figure, at);
     redraw();
   };
 
   const pick = (id: Tool) => {
     tool = id;
-    picked = [];
+    picked = null;
     chosen = null;
     pointer = null;
     drawControls();
@@ -635,6 +849,134 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   // ------------------------------------------------------------ drawing
 
+  const strokeLine = (line: Vec[]) => {
+    ctx.beginPath();
+    ctx.moveTo(...line[0]);
+    for (const point of line.slice(1)) ctx.lineTo(...point);
+    ctx.stroke();
+  };
+  const fillFace = (p: Projection, face: FaceRef | null) => {
+    const flat = face && flatOf(p.solid, face);
+    if (!flat) return;
+    ctx.save();
+    ctx.fillStyle = LIT_FACE;
+    ctx.beginPath();
+    const corners = flat.corners.map((id) => p.points[id]);
+    ctx.moveTo(...corners[0]);
+    for (const corner of corners.slice(1)) ctx.lineTo(...corner);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  const dotAt = ([x, y]: Vec, r = 4) => {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  /** What a placing tool shows: the points picked, the line to what the
+   * pointer catches, its ring and tag, and the angle reading. */
+  const drawPlacing = (p: Projection, figure: Figure, width: number) => {
+    const caught = pointer && caughtAt(p, figure, pointer);
+    const pickedPoints =
+      picked?.type === 'points'
+        ? picked.refs.flatMap((ref) => {
+            const at = pointOf(p.solid, ref);
+            return at ? [at] : [];
+          })
+        : [];
+    const chain = pickedPoints.map(p.onScreen);
+    ctx.lineWidth = 1.5;
+    if (chain.length && (tool === 'segment' || tool === 'angle')) {
+      const end = caught?.at ?? pointer;
+      strokeLine([...chain, ...(end ? [end] : [])]);
+    }
+    for (const point of chain) dotAt(point);
+    if (caught) {
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(caught.at[0], caught.at[1], 7, 0, Math.PI * 2);
+      ctx.stroke();
+      if (caught.tag)
+        drawNameChip(ctx, tagText(caught.tag), ...caught.at, width);
+    }
+    // The angle reading: a segment's to level, an angle's as it would be.
+    let reading: { at: Vec; degrees: number } | null = null;
+    if (caught && tool === 'segment' && pickedPoints[0]) {
+      const d = sub(caught.p, pickedPoints[0]);
+      const run = Math.hypot(d[0], d[2]);
+      if (length3(d) > 1e-9)
+        reading = {
+          at: chain[0],
+          degrees: (Math.atan2(Math.abs(d[1]), run) * 180) / Math.PI,
+        };
+    }
+    if (caught && tool === 'angle' && pickedPoints.length === 2) {
+      const [a, v] = pickedPoints;
+      reading = { at: chain[1], degrees: degreesAt(v, a, caught.p) };
+    }
+    if (reading)
+      drawTagChip(
+        ctx,
+        degreesText(reading.degrees),
+        reading.at[0],
+        reading.at[1] + 22,
+        width
+      );
+  };
+
+  /** What Angle shows over lines and faces: the line or face picked, the face
+   * the pointer is over and the angle it would mark. */
+  const drawAngleFaces = (p: Projection, figure: Figure, width: number) => {
+    if (picked?.type === 'points') return;
+    if (picked?.type === 'line') {
+      ctx.lineWidth = 3;
+      strokeLine(picked.screen);
+    }
+    if (picked?.type === 'face') fillFace(p, picked.face);
+    if (!pointer) return;
+    if (!picked) {
+      if (caughtAt(p, figure, pointer)) return;
+      const line = lineAt(p, figure, shown(), pointer);
+      ctx.lineWidth = 3;
+      if (line) strokeLine(line.screen);
+      else {
+        const flat = faceAt(p, pointer, takesFace(p));
+        if (flat) fillFace(p, faceRef(p, flat));
+      }
+      return;
+    }
+    const flat = faceAt(p, pointer, takesFace(p));
+    if (!flat) return;
+    fillFace(p, faceRef(p, flat));
+    let reading: { at: Vec; degrees: number } | null = null;
+    if (picked.type === 'line') {
+      const [a, b] = picked.line.map((ref) => pointOf(p.solid, ref));
+      const found = a && b && lineOnFace(p.solid, [a, b], flat);
+      if (found)
+        reading = {
+          at: p.onScreen(found.near),
+          degrees: degreesAt(found.near, found.far, found.foot),
+        };
+    } else {
+      const first = flatOf(p.solid, picked.face);
+      const bend = first && facesBend(p.solid, first, flat);
+      if (bend)
+        reading = {
+          at: p.onScreen(bend.middle),
+          degrees: degreesAt(bend.middle, ...bend.arms),
+        };
+    }
+    if (reading)
+      drawTagChip(
+        ctx,
+        degreesText(reading.degrees),
+        reading.at[0],
+        reading.at[1] + 22,
+        width
+      );
+  };
+
   const draw = () => {
     frame = 0;
     const { height, width } = shell.sizeCanvas();
@@ -642,7 +984,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     ctx.fillStyle = paper.paper;
     ctx.fillRect(0, 0, width, height);
     const p = projection();
-    const figure = figureOf(p, model.hiddenEdges, model.markList);
+    const figure = figureNow(p);
     paintFigure(ctx, figure, solidInk(paper));
     ctx.save();
     ctx.strokeStyle = BLUE;
@@ -653,16 +995,22 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     if (chosen) lit.add(chosen);
     if (pointer && (tool === 'select' || tool === 'erase')) {
       const hovered = markAt(figure, pointer);
+      const name = hovered ? null : nameAt(figure, pointer);
       if (hovered) lit.add(hovered.id);
+      else if (name?.mark && tool === 'erase') lit.add(name.mark);
     }
     ctx.lineWidth = 3;
     for (const mark of figure.marks) {
       if (!lit.has(mark.id)) continue;
-      const line = mark.line ?? mark.arc;
-      if (line) {
+      for (const { line } of mark.lines ?? []) strokeLine(line);
+      for (const line of [
+        ...(mark.arc ? [mark.arc] : []),
+        ...(mark.squares ?? []),
+      ])
+        strokeLine(line);
+      if (mark.dot) {
         ctx.beginPath();
-        ctx.moveTo(...line[0]);
-        for (const point of line.slice(1)) ctx.lineTo(...point);
+        ctx.arc(mark.dot[0], mark.dot[1], 7, 0, Math.PI * 2);
         ctx.stroke();
       }
       if (mark.label) {
@@ -673,42 +1021,16 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
     }
     if (pointer && tool === 'label') {
-      const edge = edgeAt(p, pointer);
-      if (edge) {
-        ctx.beginPath();
-        ctx.moveTo(...p.points[edge[0]]);
-        ctx.lineTo(...p.points[edge[1]]);
-        ctx.stroke();
-      }
+      const target = lengthTargetAt(p, figure, pointer);
+      if (target) strokeLine(target.screen);
     }
-    if (tool === 'segment' || tool === 'angle') {
-      const at = (ref: PointRef) =>
-        typeof ref === 'number'
-          ? p.points[ref]
-          : middle(p.points[ref[0]], p.points[ref[1]]);
-      const spot = pointer && spotAt(p, pointer, tool === 'segment');
-      ctx.lineWidth = 1.5;
-      const chain = picked.map(at);
-      const end = spot?.at ?? pointer;
-      if (chain.length) {
-        ctx.beginPath();
-        ctx.moveTo(...chain[0]);
-        for (const point of [...chain.slice(1), ...(end ? [end] : [])])
-          ctx.lineTo(...point);
-        ctx.stroke();
-      }
-      for (const point of chain) {
-        ctx.beginPath();
-        ctx.arc(point[0], point[1], 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (spot) {
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(spot.at[0], spot.at[1], 7, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
+    if (tool === 'angle') drawAngleFaces(p, figure, width);
+    if (
+      tool === 'point' ||
+      tool === 'segment' ||
+      (tool === 'angle' && (!picked || picked.type === 'points'))
+    )
+      drawPlacing(p, figure, width);
     ctx.restore();
   };
   const redraw = () => {
@@ -717,29 +1039,51 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   // ------------------------------------------------------------ the panel
 
-  const setKind = (event: Event) => {
-    const kind = (event.target as HTMLSelectElement).value as SolidKind;
-    if (kind === model.form.kind) return;
-    typing = null;
-    picked = [];
-    chosen = null;
-    // Its marks stay with the old kind, drawn again on a change back.
+  /** The parts written as one value, the marks staying with the parts they
+   * were made on. */
+  const writeForm = (next: SolidForm) => {
+    if (!isSolidForm(next)) return;
+    letGo();
     shell.write(() => {
-      model.form = NEW_FORMS[kind];
+      model.form = next;
     });
   };
+  const tops = () => model.form.slice(1) as SolidTop[];
+  const setKind = (event: Event) => {
+    const kind = (event.target as HTMLSelectElement).value as SolidKind;
+    if (kind !== model.form[0].kind)
+      writeForm(restack(NEW_PARTS[kind], tops()));
+  };
+  /** A stacked part's kind, keeping its height; None takes it away. */
+  const setTop = (index: number, event: Event) => {
+    const value = (event.target as HTMLSelectElement).value;
+    const rest = tops();
+    const was = rest[index - 1];
+    if (value === was.kind) return;
+    if (value) {
+      const next = { ...NEW_TOPS[value as TopKind] };
+      if ('h' in next && 'h' in was) next.h = was.h;
+      rest[index - 1] = next;
+    } else rest.splice(index - 1, 1);
+    writeForm(restack(model.form[0], rest));
+  };
+  const addTop = () => {
+    const [kind] = topsFor(model.form);
+    if (kind) writeForm(restack(model.form[0], [...tops(), NEW_TOPS[kind]]));
+  };
   /** A size typed, kept in range; what isn't a number puts the size back. */
-  const setSize = (key: SizeKey, field: HTMLInputElement) => {
+  const setSize = (index: number, key: SizeKey, field: HTMLInputElement) => {
     const { form } = model;
-    const was = sizeOf(form, key);
+    const part = form[index];
+    const was = sizeOf(part, key);
     const typed = field.value.trim() ? Number(field.value) : Number.NaN;
     const value = Math.max(SOLID_SIZE_MIN, Math.min(SOLID_SIZE_MAX, typed));
-    const next = { ...form, [key]: value };
-    field.value = shownLength(isSolidForm(next) ? value : (was ?? value));
-    if (isSolidForm(next) && value !== was)
-      shell.write(() => {
-        model.form = next;
-      });
+    const next = form.map((one, i) =>
+      i === index ? { ...one, [key]: value } : one
+    ) as unknown as SolidForm;
+    const fits = isSolidForm(next);
+    field.value = shownLength(fits ? value : (was ?? value));
+    if (fits && value !== was) writeForm(next);
   };
   const setLook = (event: Event) => {
     const look = (event.target as HTMLSelectElement).value as HiddenEdges;
@@ -749,43 +1093,76 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       });
   };
 
+  const sizeRows = (form: SolidForm, index: number) => {
+    const part: SolidPart = form[index];
+    return partSizes(form, index).map(
+      (key) =>
+        html`<label>
+          <span>${SIZE_NAMES[part.kind][key]?.()}</span>
+          <input
+            inputmode="decimal"
+            max=${SOLID_SIZE_MAX}
+            min=${SOLID_SIZE_MIN}
+            step=${SIZE_STEP}
+            type="number"
+            .value=${shownLength(sizeOf(part, key) ?? 0)}
+            @change=${(event: Event) =>
+              setSize(index, key, event.target as HTMLInputElement)}
+            @keydown=${(event: KeyboardEvent) => {
+              if (event.key === 'Enter')
+                (event.target as HTMLInputElement).blur();
+            }}
+          />
+        </label>`
+    );
+  };
+  /** A stacked part's row: what its face below takes, or None. */
+  const topRow = (form: SolidForm, index: number) => {
+    const face = topFaceOf(form[index - 1]);
+    const kind = form[index].kind;
+    return html`<label class="capy-solid-on-top">
+        <span>${m.drawing_board_solid_on_top()}</span>
+        <select .value=${live(kind)} @change=${(event: Event) => setTop(index, event)}>
+          <option value="">${m.drawing_board_solid_none()}</option>
+          ${(face ? TOPS[face] : []).map(
+            (one) =>
+              html`<option value=${one} ?selected=${one === kind}>
+                ${SOLID_KIND_NAMES[one]()}
+              </option>`
+          )}
+        </select>
+      </label>
+      ${sizeRows(form, index)}`;
+  };
+
   const drawControls = () => {
     root.dataset.tool = tool;
     const { form } = model;
-    const sizes: readonly SizeKey[] = SIZE_KEYS[form.kind];
     render(
       html`<div class="capy-solid-panel">
           <label>
             <span>${m.drawing_board_solid_kind()}</span>
-            <select .value=${live(form.kind)} @change=${setKind}>
+            <select .value=${live(form[0].kind)} @change=${setKind}>
               ${SOLID_KINDS.map(
                 (kind) =>
-                  html`<option value=${kind} ?selected=${kind === form.kind}>
+                  html`<option value=${kind} ?selected=${kind === form[0].kind}>
                     ${SOLID_KIND_NAMES[kind]()}
                   </option>`
               )}
             </select>
           </label>
-          ${sizes.map(
-            (key) =>
-              html`<label>
-                <span>${SIZE_NAMES[form.kind][key]?.()}</span>
-                <input
-                  inputmode="decimal"
-                  max=${SOLID_SIZE_MAX}
-                  min=${SOLID_SIZE_MIN}
-                  step=${SIZE_STEP}
-                  type="number"
-                  .value=${shownLength(sizeOf(form, key) ?? 0)}
-                  @change=${(event: Event) =>
-                    setSize(key, event.target as HTMLInputElement)}
-                  @keydown=${(event: KeyboardEvent) => {
-                    if (event.key === 'Enter')
-                      (event.target as HTMLInputElement).blur();
-                  }}
-                />
-              </label>`
-          )}
+          ${sizeRows(form, 0)}
+          ${form.slice(1).map((_, i) => topRow(form, i + 1))}
+          <div class="capy-solid-add">
+            <button
+              class="capy-solid-add-button"
+              type="button"
+              ?disabled=${!topsFor(form).length}
+              @click=${addTop}
+            >
+              ${m.drawing_board_solid_add()}
+            </button>
+          </div>
           <label>
             <span>${m.drawing_board_solid_hidden_edges()}</span>
             <select .value=${live(model.hiddenEdges)} @change=${setLook}>

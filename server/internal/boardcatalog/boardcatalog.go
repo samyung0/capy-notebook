@@ -115,13 +115,19 @@ func Get() Catalog {
 			// graph label's.
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,
 			"TEXT_SIZE_MAX": fieldlimits.QuestionGraphTextSizeMax,
-			// A solid card's sizes (its editor steps them by 0.5), its added names,
-			// segments, angles and lengths, capped on each kind they were made on,
-			// and their text: about 4 KB a kind.
+			// A solid card's sizes (its editor steps them by 0.5), its parts stacked
+			// face to face, its added names, points, segments, angles and lengths,
+			// capped on each run of parts they were made on, and their text: about
+			// 6 KB a run.
 			"SOLID_SIZE_MIN":  1,
 			"SOLID_SIZE_MAX":  20,
+			"SOLID_PARTS_MAX": 4,
 			"SOLID_MARKS_MAX": 32,
 			"SOLID_TEXT_MAX":  16,
+			// A Shapes polygon with its own corners (a regular polygon, a shape whose
+			// corner was dragged): how many it has, each a share of its box.
+			"SHAPE_CORNERS_MIN": 3,
+			"SHAPE_CORNERS_MAX": 12,
 			// A picture's label (an emoji, a GIF's title) and its link.
 			"PICTURE_LABEL_MAX": 120,
 			"PICTURE_REF_MAX":   2048,

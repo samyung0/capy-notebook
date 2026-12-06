@@ -19,6 +19,8 @@ import {
   GfxClassExtenderIdentifier,
   GfxExtensionIdentifier,
 } from './extension.js';
+// Capy (local change 88)
+import { figureOf } from './figure.js';
 import { GridManager } from './grid.js';
 import { gfxControllerKey } from './identifiers.js';
 import { KeyboardController } from './keyboard.js';
@@ -56,7 +58,8 @@ export class GfxController extends LifeCycleWatcher {
   }
 
   get elementsBound() {
-    return getCommonBoundWithRotation(this.gfxElements);
+    // Capy (local change 88): each element's figure.
+    return getCommonBoundWithRotation(this.gfxElements.map(figureOf));
   }
 
   get gfxElements(): GfxModel[] {

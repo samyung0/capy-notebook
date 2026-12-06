@@ -109,6 +109,11 @@ type Screen = {
   Y: (y: number) => number;
 };
 
+/** A canvas shape's figure (Epo 2026-12-06, F1): its polygons and circles,
+ * and the outline the editor draws (a figure's only polyline or ellipse), in
+ * the shape's own line colour, `width` pixels wide. */
+export type ShapeLine = { ink: string; width: number };
+
 /** Draws `graph` seen through `view` into `frame`: paper, grid, axes, then
  * every element. `refresh` draws again once a formula on it is laid out. */
 export function drawGraph(
@@ -117,7 +122,8 @@ export function drawGraph(
   view: View,
   graph: Graph,
   paper: Paper,
-  refresh: () => void = () => undefined
+  refresh: () => void = () => undefined,
+  shapes?: ShapeLine
 ) {
   const at: Screen = {
     ctx,
@@ -135,7 +141,7 @@ export function drawGraph(
   ctx.clip();
   if (graph.board.polar) drawPolarGrid(at, graph.board);
   else drawSquareGrid(at, graph.board);
-  drawElements(at, graph.elements, refresh);
+  drawElements(at, graph.elements, refresh, shapes);
   ctx.restore();
   ctx.strokeStyle = paper.edge;
   ctx.lineWidth = 1;
@@ -152,7 +158,8 @@ export function drawMarks(
   view: View,
   elements: GraphElement[],
   paper: Paper,
-  refresh: () => void = () => undefined
+  refresh: () => void = () => undefined,
+  shapes?: ShapeLine
 ) {
   drawElements(
     {
@@ -164,7 +171,8 @@ export function drawMarks(
       Y: (y) => frame.y + (view.top - y) * view.ppuY,
     },
     elements,
-    refresh
+    refresh,
+    shapes
   );
 }
 
@@ -458,7 +466,8 @@ type Label = {
 function drawElements(
   at: Screen,
   elements: GraphElement[],
-  refresh: () => void
+  refresh: () => void,
+  shapes?: ShapeLine
 ) {
   const { ctx, paper } = at;
   const points = pointsById(elements);
@@ -468,7 +477,21 @@ function drawElements(
   ctx.fillStyle = paper.ink;
   for (const element of elements) {
     if (element.hidden || element.type === 'point') continue;
-    drawElement(at, element, points, labels, refresh, paper.ink, 2);
+    const own =
+      shapes &&
+      (element.type === 'polygon' ||
+        element.type === 'circle' ||
+        element.type === 'polyline' ||
+        element.type === 'ellipse');
+    drawElement(
+      at,
+      element,
+      points,
+      labels,
+      refresh,
+      own ? shapes.ink : paper.ink,
+      own ? shapes.width : 2
+    );
   }
   drawPoints(at, elements, labels);
   ctx.textBaseline = 'middle';

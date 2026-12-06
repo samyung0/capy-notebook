@@ -32,11 +32,13 @@ import {
   DEFAULT_TURN,
   type Figure,
   type HiddenEdges,
-  NEW_FORMS,
+} from '@/features/solid/figure';
+import {
+  newForm,
   type SolidForm,
   type SolidKind,
   type SolidMark,
-} from '@/features/solid/figure';
+} from '@/features/solid/form';
 import { paintFigure, type SolidInk } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { cardPaper, type Paper } from './boardData';
@@ -46,6 +48,8 @@ export const SOLID_KIND_NAMES: Record<SolidKind, () => string> = {
   cube: m.drawing_board_solid_cube,
   cuboid: m.drawing_board_solid_cuboid,
   cylinder: m.drawing_board_solid_cylinder,
+  frustum: m.drawing_board_solid_frustum,
+  hemisphere: m.drawing_board_solid_hemisphere,
   prism: m.drawing_board_solid_prism,
   pyramid: m.drawing_board_solid_pyramid,
   sphere: m.drawing_board_solid_sphere,
@@ -62,9 +66,9 @@ export const solidInk = (paper: Paper): SolidInk => ({
   quiet: paper.number,
 });
 
-/** What the editor adds (names, segments, angles, lengths), one entry per id as
- * the plane's elements are kept (Epo 2026-11-16, D10), so two people's marks
- * both stay. */
+/** What the editor adds (names, points, segments, angles, lengths), one entry
+ * per id as the plane's elements are kept (Epo 2026-11-16, D10), so two
+ * people's marks both stay. */
 type Entries = Y.Map<ElementEntry<SolidMark>>;
 
 /** A change to the marks reaches no field, so the card says so itself: the
@@ -84,10 +88,10 @@ function observeMarks(
   });
 }
 
-/** A 3D solid (Epo 2026-12-05, B1/R1/P1): its kind and sizes, its turn, how its
- * hidden edges show and what was added to it, drawn as a still picture at that
- * turn. It moves, scales and turns flat on the page as every card does; the turn
- * changes only in its editor. */
+/** A 3D solid (Epo 2026-12-05, B1/R1/P1; 2026-12-06, C1): its parts stacked
+ * face to face, its turn, how its hidden edges show and what was added to it,
+ * drawn as a still picture at that turn. It moves, scales and turns flat on
+ * the page as every card does; the turn changes only in its editor. */
 export class SolidElementModel extends GfxPrimitiveElementModel<{
   form: SolidForm;
   hiddenEdges: HiddenEdges;
@@ -190,7 +194,7 @@ export class SolidElementModel extends GfxPrimitiveElementModel<{
   }
 
   @field()
-  accessor form: SolidForm = NEW_FORMS.cuboid;
+  accessor form: SolidForm = newForm('cuboid');
 
   @field()
   accessor hiddenEdges: HiddenEdges = 'dashed';
@@ -282,7 +286,7 @@ export const solidExtensions = [
 
 export function addSolid(gfx: GfxController, box: Bound, kind: SolidKind) {
   return gfx.surface?.addElement({
-    form: NEW_FORMS[kind],
+    form: newForm(kind),
     hiddenEdges: 'dashed',
     marks: keyedElements<SolidMark>([]),
     pitch: DEFAULT_TURN.pitch,

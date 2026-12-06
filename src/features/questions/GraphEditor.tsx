@@ -109,6 +109,13 @@ const withElements = (rows: GraphRow[]) => ({ rows, ...buildElements(rows) });
 const noSubscribe = () => () => undefined;
 /** Fit's least span, in units, across and up (Epo 2026-11-13). */
 const FIT_SPAN = 10;
+/** Which way each arrow key nudges, in pixels (P7). */
+const ARROW_STEPS: Record<string, Vec> = {
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+};
 
 /** Fit to size on leaving (Epo 2026-11-18): the figure keeps its size and
  * the window takes in its marks, labels and functions (`fitWindow`). */
@@ -140,8 +147,6 @@ const sameBox = (a: number[], b: number[]) =>
  * no frame, so the plane fills the editor's room, and the board keeps its
  * camera and its undo history. */
 export type PlaneMode = {
-  /** The Geometry piece's blank paper (Epo 2026-12-05, A2). */
-  blank: boolean;
   camera: Camera;
   /** The camera after each pan or zoom, for the board to write on leaving. */
   onCamera: (camera: Camera) => void;
@@ -779,8 +784,8 @@ export const GraphEditor = memo(function GraphEditor({
                     </>
                   )}
                   {/* Rings and spokes, as the canvas's polar plane has them;
-                      blank paper has neither (Epo 2026-12-05, A2). */}
-                  {!plane?.blank && (
+                      a shape's figure has neither (Epo 2026-12-06, N1). */}
+                  {!plane?.shape && (
                     <SelectField
                       label={m.question_ui_graph_paper()}
                       onChange={(next) =>
@@ -999,18 +1004,23 @@ function GraphStage({
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.clearRect(0, 0, now.size.w, now.size.h);
     // A shape's outline goes under its marks, out of the tools' reach.
-    const outline = now.plane?.shape?.outline;
+    const figure = now.plane?.shape;
     drawGraph(
       ctx,
       { ...now.size, x: 0, y: 0 },
       now.view,
-      outline
-        ? { ...now.graph, elements: [...outline, ...shown] }
+      figure
+        ? { ...now.graph, elements: [...figure.outline, ...shown] }
         : shown === now.graph.elements
           ? now.graph
           : { ...now.graph, elements: shown },
       now.paper,
-      redraw
+      redraw,
+      // A shape's added shapes in its own line (F1).
+      figure && {
+        ink: figure.stroke.ink,
+        width: figure.stroke.width * now.view.ppuX,
+      }
     );
     now.tools.drawOverlay(now.paper.ink);
     placeBar();
@@ -1154,9 +1164,6 @@ function GraphStage({
     const tools = graphTools({
       accent: () =>
         getComputedStyle(target).getPropertyValue('--color-action-accent'),
-      // The Geometry card's blank paper (Epo 2026-12-05, A2); a figure with
-      // its grid and axes hidden still lands on the grid.
-      blank: () => live.current.plane?.blank === true,
       canvas: target,
       changed: () => {
         toolsChanged();
@@ -1188,6 +1195,20 @@ function GraphStage({
     });
     live.current.tools = tools;
     const detachTools = tools.attach();
+    // A shape's frame moves as a dragged corner refits it (F1): the camera
+    // follows, so the figure stays put on screen.
+    const figure = live.current.plane?.shape;
+    if (figure)
+      figure.shifted = ([dx, dy]) => {
+        const { view } = live.current;
+        if (!view) return;
+        live.current.view = {
+          ...view,
+          left: view.left - dx,
+          top: view.top - dy,
+        };
+        redraw();
+      };
     const detachGestures = attachGestures(
       target,
       {
@@ -1249,7 +1270,21 @@ function GraphStage({
         return;
       }
       if (active !== target) return;
-      if (name === 'escape') {
+      // An angle typed while a point is placed (P1); arrows nudge what is
+      // selected, ten pixels with Shift (P7).
+      const arrow = ARROW_STEPS[event.key];
+      if (!(command || event.altKey) && tools.typeAngle(event.key))
+        event.preventDefault();
+      else if (
+        arrow &&
+        !(command || event.altKey) &&
+        tools.nudge(
+          arrow[0] * (event.shiftKey ? 10 : 1),
+          arrow[1] * (event.shiftKey ? 10 : 1)
+        )
+      )
+        event.preventDefault();
+      else if (name === 'escape') {
         if (!tools.escape()) return;
         event.preventDefault();
         event.stopPropagation();

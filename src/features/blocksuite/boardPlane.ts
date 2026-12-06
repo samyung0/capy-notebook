@@ -35,10 +35,8 @@ import { cardPaper, type Paper } from './boardData';
 import type { Vec } from './boardGeometry';
 
 /** The plane's top left corner in its own units, and board pixels per unit. A polar
- * plane draws rings and spokes round its origin instead of squares (Epo 2026-11-08);
- * the Geometry card's is blank, with no grid or axes (Epo 2026-12-05, A2). */
+ * plane draws rings and spokes round its origin instead of squares (Epo 2026-11-08). */
 export type PlaneView = {
-  blank?: boolean;
   polar?: boolean;
   ppu: number;
   x0: number;
@@ -60,8 +58,7 @@ const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(high, value));
 
 /** A plane seen through `view` in `frame`, drawn by the graph engine as every graph
- * is (Epo 2026-11-16, D5/D14): its grid and axes, which a blank one has none of
- * (Epo 2026-12-05, A2). */
+ * is (Epo 2026-11-16, D5/D14): always its grid and axes. */
 export function drawPlane(
   ctx: CanvasRenderingContext2D,
   frame: Frame,
@@ -74,9 +71,9 @@ export function drawPlane(
   const camera = viewOfPlane(view);
   const graph: Graph = {
     board: {
-      axis: !view.blank,
+      axis: true,
       bbox: bboxOf(camera, frame.w, frame.h),
-      grid: !view.blank,
+      grid: true,
       polar: Boolean(view.polar),
     },
     elements,
@@ -110,7 +107,6 @@ function observeElements(
 }
 
 export class PlaneElementModel extends GfxPrimitiveElementModel<{
-  blank: boolean;
   fit: boolean;
   elements: Entries;
   index: string;
@@ -198,10 +194,6 @@ export class PlaneElementModel extends GfxPrimitiveElementModel<{
 
   @field()
   accessor polar = false;
-
-  /** Blank paper, the Geometry card's (Epo 2026-12-05, A2). */
-  @field()
-  accessor blank = false;
 
   @field()
   accessor ppu = 41;
@@ -307,7 +299,7 @@ export function fitCard(model: PlaneElementModel) {
 export function fitView(model: PlaneElementModel) {
   const { h, w } = Bound.deserialize(model.xywh);
   const ppu = PLANE_HOME_PPU;
-  const { x0, y0 } = homeOf(w, h, ppu, model.polar || model.blank);
+  const { x0, y0 } = homeOf(w, h, ppu, model.polar);
   const box = fitWindow(
     model.elementList,
     { height: h, width: w },
@@ -434,31 +426,27 @@ export const planeExtensions = [
 export const PLANE_HOME_PPU = 30;
 
 /** A card's home window at `ppu`: the origin near its bottom left (in the
- * middle when `centred`, a polar or blank one), where a new card starts. */
-const homeOf = (w: number, h: number, ppu: number, centred: boolean) => ({
-  x0: centred ? -w / 2 / ppu : -1,
-  y0: (h * (centred ? 0.5 : 0.7)) / ppu,
+ * middle when polar), where a new card starts. */
+const homeOf = (w: number, h: number, ppu: number, polar: boolean) => ({
+  x0: polar ? -w / 2 / ppu : -1,
+  y0: (h * (polar ? 0.5 : 0.7)) / ppu,
 });
 
-/** A plane's paper: squares, rings and spokes, or blank (the Geometry card). */
-export type PlanePaper = 'blank' | 'polar' | 'square';
-
 /** A card on the canvas, its plane's origin towards the lower left, or in the middle
- * of a polar or blank one. */
+ * of a polar one. */
 export function addPlane(
   gfx: GfxController,
   box: Bound,
   ppu: number,
-  paper: PlanePaper
+  polar: boolean
 ) {
   return gfx.surface?.addElement({
     elements: keyedElements([]),
     fit: false,
-    polar: paper === 'polar',
-    ...(paper === 'blank' && { blank: true }),
+    polar,
     ppu,
     type: 'plane',
-    ...homeOf(box.w, box.h, ppu, paper !== 'square'),
+    ...homeOf(box.w, box.h, ppu, polar),
     xywh: box.serialize(),
   });
 }

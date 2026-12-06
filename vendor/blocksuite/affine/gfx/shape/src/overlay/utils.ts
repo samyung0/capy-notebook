@@ -1,8 +1,8 @@
 import type { Options } from '@blocksuite/affine-block-surface';
 import {
-  POLYGON_SHAPES,
+  cornersOf,
   shapeMethods,
-  type ShapeType,
+  tracePolygon,
 } from '@blocksuite/affine-model';
 import { Bound, type XYWH } from '@blocksuite/global/gfx';
 
@@ -10,7 +10,9 @@ export const drawGeneralShape = (
   ctx: CanvasRenderingContext2D,
   type: string,
   xywh: XYWH,
-  options: Options
+  options: Options,
+  // Capy (local change 87): a `polygon`'s own corners.
+  own?: [number, number][]
 ) => {
   ctx.setLineDash(options.strokeLineDash ?? []);
   ctx.strokeStyle = options.stroke ?? 'transparent';
@@ -36,10 +38,12 @@ export const drawGeneralShape = (
     case 'roundedRect':
       drawRoundedRect(ctx, xywh);
       break;
-    default:
-      // Capy (local change 46): the board's polygons.
-      if (!POLYGON_SHAPES[type]) throw new Error(`Unknown shape type: ${type}`);
-      shapeMethods[type as ShapeType].draw(ctx, bound);
+    default: {
+      // Capy (local change 46): the board's polygons (87: a `polygon`'s own).
+      const corners = cornersOf({ corners: own, shapeType: type });
+      if (!corners) throw new Error(`Unknown shape type: ${type}`);
+      tracePolygon(ctx, corners, bound);
+    }
   }
 
   ctx.closePath();

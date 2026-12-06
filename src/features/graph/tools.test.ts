@@ -39,7 +39,6 @@ afterEach(() => {
 function setup(
   start: GraphElement[] = [],
   options: {
-    blank?: boolean;
     full?: boolean;
     measures?: boolean;
     shape?: ShapeHold;
@@ -58,7 +57,6 @@ function setup(
   };
   const host: ToolHost = {
     accent: () => '#7c5cff',
-    blank: () => Boolean(options.blank),
     canvas: canvas as unknown as HTMLCanvasElement,
     changed: () => undefined,
     ctx: ctx as unknown as CanvasRenderingContext2D,
@@ -118,6 +116,15 @@ function setup(
 
 /** A pixel for a point on the plane. */
 const px = (x: number, y: number): Vec => [x * 40, (10 - y) * 40];
+
+/** A shape's figure with no outline of its own: no grid to land on. */
+const anyShape: ShapeHold = {
+  fixed: () => false,
+  keep: () => undefined,
+  outline: () => [],
+  still: () => false,
+  tools: ['select', 'point', 'segment', 'polygon', 'angle', 'erase'],
+};
 
 describe('drawing tools', () => {
   it('places a point on the grid', () => {
@@ -363,8 +370,8 @@ describe('geometry tools (Epo 2026-12-05)', () => {
     expect(circle).toMatchObject({ center: centre.id, radius: 5 });
   });
 
-  it('lands off the grid on blank paper', () => {
-    const { click, state, tools } = setup([], { blank: true });
+  it("lands off the grid on a shape's figure", () => {
+    const { click, state, tools } = setup([], { shape: anyShape });
     tools.pick('segment');
     click([46, 362]);
     click(px(3, 4));
@@ -417,14 +424,14 @@ describe('geometry tools (Epo 2026-12-05)', () => {
     expect(tools.chosen()).toMatchObject({ id: 'second' });
   });
 
-  it('drags a mark on blank paper to a tenth of a step, as a click lands', () => {
+  it("drags a mark on a shape's figure to a tenth of a step, as a click lands", () => {
     const { drag, state } = setup(
       [
         at('A', [1, 1]),
         at('B', [5, 1]),
         { id: 'AB', points: ['A', 'B'], type: 'segment' },
       ],
-      { blank: true }
+      { shape: anyShape }
     );
     const [x, y] = px(3, 1);
     drag([x, y], [x + 16.5, y - 10.3]);
@@ -462,12 +469,24 @@ describe("an arc's end on its circle (Epo 2026-12-06, E1)", () => {
     tools.pick('sector');
     click(px(2, 2));
     click(px(5, 2));
-    click(px(3, 6));
+    click(px(4, 5));
     const end = state.elements[2];
     expect(end).toMatchObject({ type: 'point' });
     const [x, y] = end.type === 'point' ? end.coords : [0, 0];
     expect(Math.hypot(x - 2, y - 2)).toBeCloseTo(3, 3);
-    expect((y - 2) / (x - 2)).toBeCloseTo(4, 2);
+    expect((y - 2) / (x - 2)).toBeCloseTo(1.5, 2);
+  });
+
+  it("catches the arc's sweep every 15° (P1)", () => {
+    const { click, state, tools } = setup([at('A', [2, 2]), at('B', [5, 2])]);
+    tools.pick('sector');
+    click(px(2, 2));
+    click(px(5, 2));
+    // 76° round from B: caught at 75°.
+    click(px(3, 6));
+    const end = state.elements[2];
+    const [x, y] = end.type === 'point' ? end.coords : [0, 0];
+    expect(Math.atan2(y - 2, x - 2) / (Math.PI / 180)).toBeCloseTo(75, 2);
   });
 
   it('slides a dragged end round the circle, and carries it when the start moves', () => {
@@ -483,39 +502,50 @@ describe("an arc's end on its circle (Epo 2026-12-06, E1)", () => {
   });
 });
 
-describe("a shape's marks (Epo 2026-12-06, N1)", () => {
+describe("a shape's marks (Epo 2026-12-06, N1, F1)", () => {
   // A circle of radius 2 round (5, 5), its centre O ready-made and not stored.
   const kept: string[] = [];
   const hold: ShapeHold = {
     fixed: (id) => id === 'O',
     keep: (id) => kept.push(id),
-    pin: ([x, y], id) => {
-      if (id === 'O') return [5, 5];
-      const d = Math.hypot(x - 5, y - 5) || 1;
-      return [5 + ((x - 5) / d) * 2, 5 + ((y - 5) / d) * 2];
-    },
+    outline: () => [
+      { center: 'O', hidden: true, id: 's-outline', radius: 2, type: 'circle' },
+    ],
+    still: (id) => id === 'O',
     tools: ['select', 'point', 'segment', 'erase'],
   };
   const centre: GraphElement[] = [
     { coords: [5, 5], id: 'O', name: 'O', type: 'point' },
   ];
+  const onOutline: GraphElement = {
+    coords: [7, 5],
+    id: 'A',
+    name: 'A',
+    rule: { kind: 'on', of: 's-outline', t: 0 },
+    type: 'point',
+  };
 
-  it('lands a new point on the outline, wherever it is clicked', () => {
+  it('places a point anywhere, catching on the outline near it', () => {
     const { click, state, tools } = setup(centre, { shape: hold });
     tools.pick('point');
     click(px(9, 5));
-    expect(state.elements[1]).toMatchObject({ coords: [7, 5], type: 'point' });
+    expect(state.elements[1]).toMatchObject({ coords: [9, 5], type: 'point' });
+    click(px(7.1, 5));
+    expect(state.elements[2]).toMatchObject({
+      coords: [7, 5],
+      rule: { kind: 'on', of: 's-outline', t: 0 },
+    });
   });
 
-  it('keeps a ready-made point where it is, and slides any other round', () => {
-    const { drag, state } = setup(
-      [...centre, { coords: [7, 5], id: 'A', name: 'A', type: 'point' }],
-      { shape: hold }
-    );
+  it('keeps a ready-made point where it is, and slides one on the outline round it', () => {
+    const { drag, state } = setup([...centre, onOutline], { shape: hold });
     drag(px(5, 5), px(6, 6));
     expect(state.writes).toBe(0);
     drag(px(7, 5), px(5, 9));
-    expect(state.elements[1]).toMatchObject({ coords: [5, 7] });
+    expect(state.elements[1]).toMatchObject({
+      coords: [5, 7],
+      rule: { kind: 'on', of: 's-outline', t: 90 },
+    });
   });
 
   it('stores a ready-made point a Point press lands on, adding none over it', () => {
@@ -527,14 +557,13 @@ describe("a shape's marks (Epo 2026-12-06, N1)", () => {
     expect(state.writes).toBe(0);
   });
 
-  it('joins the point a press past it lands on, rather than doubling it', () => {
-    const { click, state, tools } = setup(
-      [...centre, { coords: [7, 5], id: 'A', name: 'A', type: 'point' }],
-      { shape: hold }
-    );
+  it('joins the point a press lands on, rather than doubling it', () => {
+    const { click, state, tools } = setup([...centre, onOutline], {
+      shape: hold,
+    });
     tools.pick('segment');
-    click(px(12, 5));
-    click(px(5, 12));
+    click(px(7.2, 5));
+    click(px(2, 2));
     expect(state.elements).toHaveLength(4);
     expect(state.elements[3]).toMatchObject({
       points: ['A', expect.any(String)],
@@ -645,6 +674,112 @@ describe('select', () => {
     // Its twin turns with it, at its own length: the point stays smooth.
     expect(bent.type === 'curve' && bent.handles?.[1][0][1]).toBeCloseTo(
       2 - 2 / 3 / Math.hypot(2 / 3, 1)
+    );
+  });
+});
+
+describe('precise drawing (Epo 2026-12-06, P1–P7)', () => {
+  const A: GraphElement = { coords: [1, 1], id: 'A', name: 'A', type: 'point' };
+  const B: GraphElement = { coords: [5, 1], id: 'B', name: 'B', type: 'point' };
+  const AB: GraphElement = { id: 'AB', points: ['A', 'B'], type: 'segment' };
+
+  it('places the next point at a typed angle with Enter', () => {
+    const { click, send, state, tools } = setup([A]);
+    tools.pick('segment');
+    click(px(1, 1));
+    send('pointermove', px(4, 3), { buttons: 0 });
+    expect(tools.typeAngle('3')).toBe(true);
+    tools.typeAngle('0');
+    tools.typeAngle('Enter');
+    const end = state.elements[1];
+    const [x, y] = end.type === 'point' ? end.coords : [0, 0];
+    expect(Math.atan2(y - 1, x - 1) / (Math.PI / 180)).toBeCloseTo(30, 2);
+    expect(state.elements[2]).toMatchObject({ type: 'segment' });
+  });
+
+  it('ticks a side drawn as long as another, and keeps it so', () => {
+    const C: GraphElement = {
+      coords: [1, 5],
+      id: 'C',
+      name: 'C',
+      type: 'point',
+    };
+    const { click, state, tools } = setup([A, B, AB, C]);
+    tools.pick('segment');
+    click(px(1, 5));
+    const turn = 40 * (Math.PI / 180);
+    click(px(1 + 4.05 * Math.cos(turn), 5 + 4.05 * Math.sin(turn)));
+    const end = state.elements.find(
+      (mark) => mark.type === 'point' && mark.rule?.kind === 'equal'
+    );
+    expect(end).toBeDefined();
+    const sides = state.elements.filter((mark) => mark.type === 'segment');
+    expect(sides.map((side) => side.type === 'segment' && side.ticks)).toEqual([
+      1, 1,
+    ]);
+  });
+
+  it('catches a dragged point on a side', () => {
+    const P: GraphElement = {
+      coords: [3, 4],
+      id: 'P',
+      name: 'P',
+      type: 'point',
+    };
+    const { drag, state } = setup([A, B, AB, P]);
+    drag(px(3, 4), px(4, 1.1));
+    expect(state.elements[3]).toMatchObject({
+      coords: [4, 1],
+      rule: { kind: 'on', of: 'AB', t: 0.75 },
+    });
+  });
+
+  it('nudges what is selected a pixel at a time, a point on a side along it', () => {
+    const M: GraphElement = {
+      coords: [3, 1],
+      id: 'M',
+      name: 'M',
+      rule: { kind: 'on', of: 'AB', t: 0.5 },
+      type: 'point',
+    };
+    const { click, state, tools } = setup([A, B, AB, M]);
+    click(px(3, 1));
+    expect(tools.selected('M')).toBe(true);
+    expect(tools.nudge(4, 4)).toBe(true);
+    expect(state.elements[3]).toMatchObject({
+      coords: [3.1, 1],
+      rule: { kind: 'on', of: 'AB', t: 0.525 },
+    });
+  });
+});
+
+describe('Shapes on a side (Epo 2026-12-06, K1)', () => {
+  it('builds the picked polygon from a press on one corner to the release on the next', () => {
+    const { drag, state, tools } = setup([]);
+    tools.pickShape({ kind: 'regular', sides: 4 });
+    drag(px(2, 6), px(4, 6));
+    const polygon = state.elements.find((mark) => mark.type === 'polygon');
+    expect(polygon).toMatchObject({ type: 'polygon' });
+    const corners = state.elements.flatMap((mark) =>
+      mark.type === 'point' ? [mark.coords] : []
+    );
+    expect(corners).toEqual([
+      [2, 6],
+      [4, 6],
+      [4, 4],
+      [2, 4],
+    ]);
+    expect(state.writes).toBe(1);
+  });
+
+  it('takes a click for each corner too', () => {
+    const { click, state, tools } = setup([]);
+    tools.pickShape({ kind: 'triangle', sides: 5 });
+    click(px(2, 6));
+    expect(state.writes).toBe(0);
+    click(px(4, 6));
+    expect(state.elements.filter((mark) => mark.type === 'point')).toHaveLength(
+      3
     );
   });
 });

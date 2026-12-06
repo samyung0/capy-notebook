@@ -4,6 +4,7 @@ import type {
   IVec,
   PointLocation,
   SerializedXYWH,
+  XYWH,
 } from '@blocksuite/global/gfx';
 import type { BaseElementProps, PointTestOptions } from '@blocksuite/std/gfx';
 import {
@@ -47,6 +48,8 @@ export type ShapeProps = BaseElementProps & {
   text?: Y.Text;
   // Capy (local change 86)
   marks?: Y.Map<unknown>;
+  // Capy (local change 87)
+  corners?: [number, number][];
   textHorizontalAlign?: TextAlign;
   textVerticalAlign?: TextVerticalAlign;
   textResizing?: TextResizing;
@@ -69,6 +72,17 @@ function observeMarks(
     props: { marks: shape.marks },
   });
 }
+
+/** Capy (local change 88): what a shape's marks reach, which the board sets
+ * through `shapeMarksPainter.extent` (`affine/gfx/shape`): their box in the
+ * shape's unrotated frame relative to its top left, in board units (it may
+ * start before 0 or end past the box), or null. It is read often (each frame
+ * the shape is in view, each pointer move over it), so it should keep its
+ * answer while nothing it reads changes; it must not read `elementBound`,
+ * which reads it. */
+export const shapeMarksReach: {
+  extent: ((model: ShapeElementModel) => XYWH | null) | null;
+} = { extent: null };
 
 export const SHAPE_TEXT_PADDING = 20;
 export const SHAPE_TEXT_VERTICAL_PADDING = 10;
@@ -119,15 +133,47 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
     return shapeMethods[this.shapeType].getRelativePointLocation(point, this);
   }
 
+  /** Capy (local change 88): the box the marks reach past the shape's own. */
+  override get drawnXYWH(): XYWH | null {
+    if (!this.marks?.size) return null;
+    return shapeMarksReach.extent?.(this) ?? null;
+  }
+
   override includesPoint(x: number, y: number, options: PointTestOptions) {
-    return shapeMethods[this.shapeType].includesPoint.call(this, x, y, {
-      ...options,
-      ignoreTransparent: options.ignoreTransparent ?? true,
-    });
+    return (
+      shapeMethods[this.shapeType].includesPoint.call(this, x, y, {
+        ...options,
+        ignoreTransparent: options.ignoreTransparent ?? true,
+      }) || this._onMarks(x, y)
+    );
+  }
+
+  /** Capy (local change 88): a press in the box the marks reach, outside the
+   * shape's own box, takes the shape, as its figure is one element. */
+  private _onMarks(x: number, y: number) {
+    const drawn = this.drawnXYWH;
+    if (!drawn) return false;
+    const [bx, by, w, h] = this.deserializedXYWH;
+    // The point in the shape's unrotated frame, from its top left.
+    const rad = (-(this.rotate ?? 0) * Math.PI) / 180;
+    const mx = x - bx - w / 2;
+    const my = y - by - h / 2;
+    const lx = mx * Math.cos(rad) - my * Math.sin(rad) + w / 2;
+    const ly = mx * Math.sin(rad) + my * Math.cos(rad) + h / 2;
+    const [dx, dy, dw, dh] = drawn;
+    const inBox = lx >= 0 && lx <= w && ly >= 0 && ly <= h;
+    return !inBox && lx >= dx && lx <= dx + dw && ly >= dy && ly <= dy + dh;
   }
 
   @field(DefaultTheme.shapeTextColor)
   accessor color!: Color;
+
+  /** Capy (local change 87): a `polygon`'s corners as fractions of its box, in
+   * the board's mark order (from the bottom-left-most corner, anticlockwise as
+   * the page shows it), so a corner keeps its index as it is dragged. Other
+   * shape types leave it unset and ignore it. */
+  @field()
+  accessor corners: [number, number][] | undefined = undefined;
 
   @field()
   accessor fillColor: Color = DefaultTheme.shapeFillColor;

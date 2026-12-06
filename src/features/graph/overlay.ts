@@ -137,3 +137,29 @@ export function drawNameChip(
   ctx.fillStyle = '#1e96eb';
   ctx.fillText(text, chipX + 7, chipY + 11);
 }
+
+/** An angle's reading while a point is placed (Epo 2026-12-06, P1): blue on
+ * white in a rounded box centred on (x, y), kept inside `width`. */
+export function drawTagChip(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  width: number
+) {
+  ctx.font = '12px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const textWidth = ctx.measureText(text).width + 12;
+  const chipX = Math.max(4, Math.min(width - textWidth - 4, x - textWidth / 2));
+  const chipY = Math.max(4, y - 10);
+  ctx.beginPath();
+  ctx.roundRect(chipX, chipY, textWidth, 20, 4);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.strokeStyle = '#1e96eb';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#1e96eb';
+  ctx.fillText(text, chipX + textWidth / 2, chipY + 10);
+}

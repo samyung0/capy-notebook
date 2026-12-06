@@ -3,12 +3,21 @@ import type { FigureBinding } from '@/features/questions/figureBinding';
 import type { GraphElement, Vec } from './model';
 import type { ShapeHold } from './tools';
 
-/** A canvas shape's marks edited as a plane (Epo 2026-12-06, N1). */
+/** A canvas shape's figure edited as a plane (Epo 2026-12-06, N1, F1). */
 export type ShapeEditing = {
-  /** Keeps its points on the outline and names its tools. */
+  /** The outline as the hidden element points catch on (`hold.outline`). */
+  catching: GraphElement[];
+  /** Its own points and tools. */
   hold: ShapeHold;
   /** The outline, drawn under the marks as elements no tool reaches. */
   outline: GraphElement[];
+  /** The frame's middle moved by `by` frame units (a dragged corner refits
+   * the shape's box): the editor's camera follows, so nothing moves on
+   * screen. The editor sets it. */
+  shifted?: (by: Vec) => void;
+  /** Added shapes (polygons, circles) draw in the shape's line colour, `width`
+   * frame units wide. */
+  stroke: { ink: string; width: number };
 };
 
 /**
@@ -20,9 +29,6 @@ export type ShapeEditing = {
 export type PlaneEditing = {
   /** The card's elements and paper, written a step at a time. */
   binding: FigureBinding;
-  /** The Geometry piece's blank paper (Epo 2026-12-05, A2): no grid to land
-   * on, so its tools place marks where clicked. */
-  blank: boolean;
   /** The camera the card shows: the plane point at its middle and its scale,
    * the menu's 100%. */
   camera: { centre: Vec; ppu: number };

@@ -1152,7 +1152,7 @@ export function mountDrawingBoard(
         gfx,
         new Bound(0, 0, FIRST_PLANE.w, FIRST_PLANE.h),
         FIRST_PLANE.ppu,
-        'square'
+        false
       );
       store.resetHistory();
     }

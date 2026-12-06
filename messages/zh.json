@@ -3405,7 +3405,6 @@
   "drawing_board_sector": "扇形：圆心、起点、终点",
   "drawing_board_angle": "角：边、顶点、边，或点击多边形",
   "drawing_board_finish_polygon": "结束多边形",
-  "drawing_board_geometry": "几何",
   "graph_mark_size": "大小",
   "graph_mark_length": "长度",
   "graph_mark_text": "文字",

@@ -17,8 +17,12 @@ import type {
   ShapeElementModel,
   ShapeType,
 } from '@blocksuite/affine-model';
-import { DefaultTheme, TextAlign } from '@blocksuite/affine-model';
-import type { IBound } from '@blocksuite/global/gfx';
+import {
+  DefaultTheme,
+  shapeMarksReach,
+  TextAlign,
+} from '@blocksuite/affine-model';
+import type { IBound, XYWH } from '@blocksuite/global/gfx';
 import { Bound } from '@blocksuite/global/gfx';
 import { deltaInsertsToChunks } from '@blocksuite/std/inline';
 
@@ -50,11 +54,20 @@ const shapeRenderers: Record<
   trapezium: polygon,
   pentagon: polygon,
   hexagon: polygon,
+  // Capy (local change 87)
+  polygon,
 };
 
 /** Capy (local change 86): what draws a shape's marks, which the board sets.
  * It draws in the shape's frame: its box inside half the stroke, turned with
- * it (set here, as `rect` leaves another frame behind). */
+ * it (set here, as `rect` leaves another frame behind). Local change 88:
+ * `extent` says where they reach, their box `[x, y, w, h]` in the shape's
+ * unrotated frame relative to its top left, in board units (it may start
+ * before 0 or end past the box); the shape's figure is its box with it (the
+ * selection box, resizing, hit tests, the grid and culling take it). It is
+ * read each frame the shape is in view and on each pointer move over it, so
+ * it keeps its answer while nothing it reads changes, and it must not read
+ * `elementBound`, which reads it. Kept by the model (`shapeMarksReach`). */
 export const shapeMarksPainter: {
   paint:
     | ((
@@ -63,7 +76,16 @@ export const shapeMarksPainter: {
         renderer: CanvasRenderer
       ) => void)
     | null;
-} = { paint: null };
+  extent?: (model: ShapeElementModel) => XYWH | null;
+} = {
+  paint: null,
+  get extent() {
+    return shapeMarksReach.extent ?? undefined;
+  },
+  set extent(extent) {
+    shapeMarksReach.extent = extent ?? null;
+  },
+};
 
 export const shape: ElementRenderer<ShapeElementModel> = (
   model,
