@@ -493,8 +493,8 @@ export async function runJourney(
     'billing-load': '/billing',
     'collaboration-token': `${scenarioPath}?material=${scenarioNote}`,
     'dashboard-lists': '/',
-    'deletion-check': '/settings?tab=danger',
-    'deletion-transfer-required': '/settings?tab=danger',
+    'deletion-check': '/settings',
+    'deletion-transfer-required': '/settings',
     explore: '/explore',
     'file-detail': `${scenarioPath}?file=${scenarioText}`,
     'file-links': `${scenarioPath}?file=${scenarioText}`,
@@ -845,7 +845,7 @@ export async function runJourney(
     case 'upload-failed':
     case 'upload-file-cap':
     case 'upload-batch-cap':
-    case 'upload-queue-full':
+    case 'upload-open-cap':
     case 'ingest-slots':
     case 'storage-quota':
     case 'account-locked':
@@ -999,7 +999,7 @@ export async function runJourney(
       await ui.click(m.notifications_mark_all_read());
       return 'Marking read currently has no local error display.';
     case 'deletion-submit':
-      await go('/settings?tab=danger');
+      await go('/settings');
       await ui.click(m.action_delete());
       await ui.fill('input[name="confirmEmail"]', db.user.email);
       fail();

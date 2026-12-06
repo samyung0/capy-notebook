@@ -1,0 +1,770 @@
+[
+ {
+  "name": "julia-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 169.7,
+    "first": 169.7
+   },
+   {
+    "final": 174.3,
+    "first": 174.3
+   },
+   {
+    "final": 170.1,
+    "first": 170.1
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 18.6,
+    "uniform": [
+     1920,
+     1080,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 11.2,
+   "uniform": [
+    1920,
+    1080,
+    100,
+    0
+   ]
+  },
+  "final": 170.1,
+  "first": 170.1,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "mandelbrot-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 188.8,
+    "first": 188.8
+   },
+   {
+    "final": 187.4,
+    "first": 187.4
+   },
+   {
+    "final": 187.6,
+    "first": 187.6
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 36.2,
+    "uniform": [
+     1920,
+     1080,
+     600,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 11.4,
+   "uniform": [
+    1920,
+    1080,
+    100,
+    0
+   ]
+  },
+  "final": 187.6,
+  "first": 187.6,
+  "frameGap": 16.7,
+  "frames": 5,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "newton-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 5.4,
+    "first": null
+   },
+   {
+    "final": 5.6,
+    "first": null
+   },
+   {
+    "final": 6.1,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 5.5,
+   "uniform": [
+    1920,
+    1080,
+    40,
+    0
+   ]
+  },
+  "final": 5.6,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "field-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 1.5,
+    "first": null
+   },
+   {
+    "final": 1.8,
+    "first": null
+   },
+   {
+    "final": 1.5,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 1.4,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    0
+   ]
+  },
+  "final": 1.5,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "ship-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 179.6,
+    "first": 179.6
+   },
+   {
+    "final": 178.3,
+    "first": 178.3
+   },
+   {
+    "final": 178.5,
+    "first": 178.5
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 28,
+    "uniform": [
+     1920,
+     1080,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 9.6,
+   "uniform": [
+    1920,
+    1080,
+    100,
+    0
+   ]
+  },
+  "final": 178.5,
+  "first": 178.5,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "multicorn-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 166.5,
+    "first": 166.5
+   },
+   {
+    "final": 166.4,
+    "first": 166.4
+   },
+   {
+    "final": 164.6,
+    "first": 164.6
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 15,
+    "uniform": [
+     1920,
+     1080,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 7,
+   "uniform": [
+    1920,
+    1080,
+    100,
+    0
+   ]
+  },
+  "final": 166.4,
+  "first": 166.4,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "phoenix-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 167.1,
+    "first": 167.1
+   },
+   {
+    "final": 166.2,
+    "first": 166.2
+   },
+   {
+    "final": 165.3,
+    "first": 165.3
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 15.4,
+    "uniform": [
+     1920,
+     1080,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 5.3,
+   "uniform": [
+    1920,
+    1080,
+    100,
+    0
+   ]
+  },
+  "final": 166.2,
+  "first": 166.2,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "nova-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 13.5,
+    "first": null
+   },
+   {
+    "final": 13.3,
+    "first": null
+   },
+   {
+    "final": 11.4,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 13.2,
+   "uniform": [
+    1920,
+    1080,
+    100,
+    0
+   ]
+  },
+  "final": 13.3,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "heavy-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 728.8,
+    "first": 728.8
+   },
+   {
+    "final": 727.2,
+    "first": 727.2
+   },
+   {
+    "final": 725.8,
+    "first": 725.8
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 575.6,
+    "uniform": [
+     1920,
+     1080,
+     1000,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 244,
+   "uniform": [
+    1920,
+    1080,
+    100,
+    0
+   ]
+  },
+  "final": 727.2,
+  "first": 727.2,
+  "frameGap": 16.8,
+  "frames": 37,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "julia-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 155.6,
+    "first": 155.6
+   },
+   {
+    "final": 157.3,
+    "first": 157.3
+   },
+   {
+    "final": 156,
+    "first": 156
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 4.7,
+    "uniform": [
+     646,
+     364,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 4,
+   "uniform": [
+    646,
+    364,
+    100,
+    0
+   ]
+  },
+  "final": 156,
+  "first": 156,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "mandelbrot-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 163.1,
+    "first": 163.1
+   },
+   {
+    "final": 162.6,
+    "first": 162.6
+   },
+   {
+    "final": 162.6,
+    "first": 162.6
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 11.2,
+    "uniform": [
+     646,
+     364,
+     600,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 3.3,
+   "uniform": [
+    646,
+    364,
+    100,
+    0
+   ]
+  },
+  "final": 162.6,
+  "first": 162.6,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "newton-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 2.1,
+    "first": null
+   },
+   {
+    "final": 1.4,
+    "first": null
+   },
+   {
+    "final": 1.7,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 1.6,
+   "uniform": [
+    646,
+    364,
+    40,
+    0
+   ]
+  },
+  "final": 1.7,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "field-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 1.7,
+    "first": null
+   },
+   {
+    "final": 2,
+    "first": null
+   },
+   {
+    "final": 3.7,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 1.7,
+   "uniform": [
+    646,
+    364,
+    0,
+    0
+   ]
+  },
+  "final": 2,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "ship-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 161.6,
+    "first": 161.6
+   },
+   {
+    "final": 161.9,
+    "first": 161.9
+   },
+   {
+    "final": 161.8,
+    "first": 161.8
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 10.3,
+    "uniform": [
+     646,
+     364,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 5.1,
+   "uniform": [
+    646,
+    364,
+    100,
+    0
+   ]
+  },
+  "final": 161.8,
+  "first": 161.8,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "multicorn-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 156.7,
+    "first": 156.7
+   },
+   {
+    "final": 155.7,
+    "first": 155.7
+   },
+   {
+    "final": 155.7,
+    "first": 155.7
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 4.3,
+    "uniform": [
+     646,
+     364,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 2.9,
+   "uniform": [
+    646,
+    364,
+    100,
+    0
+   ]
+  },
+  "final": 155.7,
+  "first": 155.7,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "phoenix-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 155.9,
+    "first": 155.9
+   },
+   {
+    "final": 157.7,
+    "first": 157.7
+   },
+   {
+    "final": 155,
+    "first": 155
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 4.7,
+    "uniform": [
+     646,
+     364,
+     300,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 2.9,
+   "uniform": [
+    646,
+    364,
+    100,
+    0
+   ]
+  },
+  "final": 155.9,
+  "first": 155.9,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "nova-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 2.8,
+    "first": null
+   },
+   {
+    "final": 2.7,
+    "first": null
+   },
+   {
+    "final": 2.6,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 2.6,
+   "uniform": [
+    646,
+    364,
+    100,
+    0
+   ]
+  },
+  "final": 2.7,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0
+ },
+ {
+  "name": "heavy-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 226.9,
+    "first": 226.9
+   },
+   {
+    "final": 220.9,
+    "first": 220.9
+   },
+   {
+    "final": 221.1,
+    "first": 221.1
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 69.9,
+    "uniform": [
+     646,
+     364,
+     1000,
+     0
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 9.8,
+   "uniform": [
+    646,
+    364,
+    100,
+    0
+   ]
+  },
+  "final": 221.1,
+  "first": 221.1,
+  "frameGap": 16.7,
+  "frames": 7,
+  "storagePeakMB": 0
+ }
+]

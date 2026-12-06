@@ -1138,6 +1138,21 @@ pub struct Room {
     openings: u64,
 }
 
+/// A writer's update as both admission paths read it ([Room::screen],
+/// [Room::read_board]): decoded, then its structs and deleted ranges checked
+/// in clock order (`ydoc::within_clocks`) before anything reads it. The
+/// checks after add a struct's clock and length, and the marker check looks
+/// a deleted range up as sorted: a set written out of order read as
+/// deleting no marker (admission audit 2026-12-01).
+fn decoded(bytes: &[u8]) -> Result<yrs::Update, Outcome> {
+    let Ok(update) = ydoc::decode(bytes) else {
+        return Err(Outcome::refused(Class::Malformed, "malformed update"));
+    };
+    ydoc::within_clocks(&update)
+        .map_err(|error| Outcome::refused(Class::Malformed, error.to_string()))?;
+    Ok(update)
+}
+
 /// Spawns a room task; its handle goes into the registry. `actor` is the
 /// first joiner (a source room loads its session as that user).
 pub fn spawn(app: &Shared, name: &RoomName, id: u64, actor: &str) -> RoomHandle {
@@ -4470,15 +4485,7 @@ impl Room {
         };
         let reason = too_many_pieces(count, bytes, self.group_cap());
         let payloads = match &self.kind {
-            Kindly::Note(_) => vec![
-                json!({
-                    "code": "invalid_document",
-                    "materialId": self.material_id(),
-                    "room": self.name,
-                    "type": "document-rejected",
-                })
-                .to_string(),
-            ],
+            Kindly::Note(_) => vec![invalid_document(self.material_id(), &self.name)],
             Kindly::Source(_) => {
                 let refusal = sources::Refusal::Malformed(reason.clone());
                 match self.source_update_refused(Some(key), &context, &refusal, bytes) {
@@ -4686,9 +4693,7 @@ impl Room {
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let Ok(update) = ydoc::decode(bytes) else {
-            return Err(Outcome::refused(Class::Malformed, "malformed update"));
-        };
+        let update = decoded(bytes)?;
         let State::Board(board) = &self.state else {
             return Err(Outcome::refused(Class::Unavailable, "not a board room"));
         };
@@ -4908,9 +4913,7 @@ impl Room {
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
         }
-        let Ok(update) = ydoc::decode(bytes) else {
-            return Err(Outcome::refused(Class::Malformed, "malformed update"));
-        };
+        let update = decoded(bytes)?;
         // A board's update goes through [Room::admit_board_update].
         let Some(doc) = self.document() else {
             return Err(Outcome::refused(Class::Unavailable, "not a document room"));
@@ -5414,28 +5417,8 @@ impl Room {
         let Kindly::Source(source) = &self.kind else {
             return Outcome::refused(Class::Malformed, refusal.message());
         };
-        let mut payload = json!({
-            "checkpointIds": [],
-            "epoch": source.room.epoch,
-            "fileId": source.room.file_id,
-            "recoverable": false,
-            "type": "source-checkpoint-failed",
-        });
-        // The tab's recovery names the size limit (Q827 A).
-        if matches!(refusal, sources::Refusal::StateBytes) {
-            payload["reason"] = json!(SIZE_REASON);
-        }
-        let payload = payload.to_string();
-        let (cause, class) = match refusal {
-            sources::Refusal::StateBytes => (
-                Cause::new(IncidentKind::OverLimit, SIZE_REASON),
-                Class::Limit,
-            ),
-            _ => (
-                Cause::new(IncidentKind::SaveRefused, "office_update"),
-                Class::Malformed,
-            ),
-        };
+        let (payload, cause, class) =
+            source_refusal(source.room.epoch, &source.room.file_id, refusal);
         if context.token_id != AGENT_TOKEN {
             incidents::record(
                 &self.app,
@@ -5889,14 +5872,8 @@ impl Room {
     /// its state, the writer's editor reloads it on a fresh document and
     /// channel on the same socket, and only this channel closes.
     fn refused_on_entry(&self, reason: String) -> Outcome {
-        let payload = json!({
-            "code": "invalid_document",
-            "materialId": self.material_id(),
-            "room": self.name,
-            "type": "document-rejected",
-        });
         Outcome::Refused {
-            payloads: vec![payload.to_string()],
+            payloads: vec![invalid_document(self.material_id(), &self.name)],
             reason,
             class: Class::Malformed,
         }
@@ -7439,6 +7416,52 @@ fn agent_refusal(outcome: Outcome, undo: bool) -> crate::edits::DocumentError {
     }
 }
 
+/// The `document-rejected` `invalid_document` message a note or item room's
+/// writer hears for an update refused on entry: its editor swaps to a fresh
+/// copy of the room and keeps its edits as a refused draft.
+fn invalid_document(material_id: &str, room: &str) -> String {
+    json!({
+        "code": "invalid_document",
+        "materialId": material_id,
+        "room": room,
+        "type": "document-rejected",
+    })
+    .to_string()
+}
+
+/// What a source room's writer hears for an update `refusal` refuses (an
+/// unrecoverable `source-checkpoint-failed`: its tab resets to the last
+/// saved version, its edits in recovery), and the incident and class it
+/// counts as.
+fn source_refusal(epoch: u64, file_id: &str, refusal: &sources::Refusal) -> (String, Cause, Class) {
+    let mut payload = json!({
+        "checkpointIds": [],
+        "epoch": epoch,
+        "fileId": file_id,
+        "recoverable": false,
+        "type": "source-checkpoint-failed",
+    });
+    // The tab's recovery names the size limit (Q827 A).
+    if matches!(refusal, sources::Refusal::StateBytes) {
+        payload["reason"] = json!(SIZE_REASON);
+    }
+    let (cause, class) = match refusal {
+        sources::Refusal::StateBytes => (
+            Cause::new(IncidentKind::OverLimit, SIZE_REASON),
+            Class::Limit,
+        ),
+        sources::Refusal::Costly(_) => (
+            Cause::new(IncidentKind::SaveRefused, "costly_update"),
+            Class::Malformed,
+        ),
+        _ => (
+            Cause::new(IncidentKind::SaveRefused, "office_update"),
+            Class::Malformed,
+        ),
+    };
+    (payload.to_string(), cause, class)
+}
+
 /// What admission decided about a writer's update.
 enum Verdict {
     Accept,
@@ -8343,6 +8366,145 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// "Cap at 2 s" (Epo 2026-12-02): a text room refuses an update past
+    /// `ydoc::ROOM_WORK` as costly, and its writer hears an unrecoverable
+    /// `source-checkpoint-failed`, counted as `save_refused/costly_update`
+    /// (a text room had refused it as malformed, which closed the channel and
+    /// let the tab resend it). A note or item room's writer hears
+    /// `document-rejected` `invalid_document` for its refusal on entry
+    /// (`model::tests::note_and_item_rooms_refuse_an_update_past_the_room_cap`).
+    /// A room needs Redis to build, so its answers are read from the
+    /// functions it sends them from.
+    #[test]
+    fn a_costly_update_gets_each_rooms_answer() {
+        let room = Doc::with_options(ydoc::doc_options(1));
+        room.get_or_insert_text("source").insert(
+            &mut room.transact_mut(),
+            0,
+            &"x".repeat(1_000_000),
+        );
+        let mut bytes: Vec<u8> = Vec::new();
+        bytes.write_var(0u32);
+        bytes.write_var(1u32);
+        bytes.write_var(1u64);
+        bytes.write_var(10_000u32);
+        for k in 0..10_000u32 {
+            bytes.write_var(100 * k + 1);
+            bytes.write_var(3u32);
+        }
+        let cap = sources::MAX_SOURCE_STATE_BYTES as u64;
+        let mut estimate = sources::Estimate::new(cap);
+        let admitted = sources::admit_update(
+            &room,
+            sources::SourceFormat::Text,
+            &bytes,
+            &mut estimate,
+            cap,
+            2 << 20,
+        );
+        let sources::Admission::Refuse(refusal) = admitted else {
+            panic!("{admitted:?}");
+        };
+        let (payload, cause, class) = super::source_refusal(7, "f1", &refusal);
+        let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(payload["type"], "source-checkpoint-failed");
+        assert_eq!(payload["recoverable"], false);
+        assert!(payload.get("reason").is_none());
+        assert_eq!(
+            (cause.kind.as_str(), cause.reason.as_deref()),
+            ("save_refused", Some("costly_update"))
+        );
+        assert!(matches!(class, crate::drafts::Class::Malformed));
+
+        let note: serde_json::Value =
+            serde_json::from_str(&super::invalid_document("m1", "note:m1")).unwrap();
+        assert_eq!(
+            (&note["type"], &note["code"]),
+            (&json!("document-rejected"), &json!("invalid_document"))
+        );
+    }
+
+    /// Security regression (admission audit 2026-12-01): an update deleting
+    /// the live contributor marker in a delete set written out of order (its
+    /// range before that of a marker the room cleared) passes the marker
+    /// check, which looks ranges up as sorted. Both admission paths take a
+    /// writer's update from [super::decoded], which refuses it as malformed
+    /// first, for a note's document and a board's marker document alike, and
+    /// the marker stays. Fails if that refusal goes. (A room itself needs
+    /// Redis to build, so the paths are not run here; they reach an update
+    /// only through `decoded`.)
+    #[test]
+    fn a_delete_set_out_of_order_is_refused_before_the_marker_check() {
+        let writer = |user: &str| crate::auth::Context {
+            access: crate::auth::Access::Write,
+            expires_at: i64::MAX,
+            token_id: "t".into(),
+            user_id: user.into(),
+            client_id: None,
+            worker_client_id: None,
+            viewer: false,
+            parent: None,
+            identity: Default::default(),
+        };
+        let note = Doc::with_options(ydoc::doc_options(11));
+        note.get_or_insert_text("content")
+            .insert(&mut note.transact_mut(), 0, "hi");
+        let canvas = Doc::with_options(ydoc::doc_options(12));
+        canvas
+            .get_or_insert_map("blocks")
+            .insert(&mut canvas.transact_mut(), "b", "x");
+        let indexes = crate::board::Indexes::of_doc(&canvas.transact());
+        let board = crate::board::Board::new(whole(&canvas), indexes, ClientID::new(13));
+        for (room, state) in [
+            ("note", super::State::Doc(note)),
+            ("board", super::State::Board(Box::new(board))),
+        ] {
+            let doc = state.markers();
+            let mut markers = markers::Markers::new("inst");
+            let clock = |doc: &Doc| {
+                let key = markers::contributors_in(&doc.transact()).unwrap()[0]
+                    .key
+                    .clone();
+                let map = doc.get_or_insert_map(ydoc::CONTRIBUTORS_ROOT);
+                let branch: &yrs::branch::Branch = map.as_ref();
+                branch.entry_item(&key).unwrap().id().clock
+            };
+            markers.write(doc, &writer("u1"));
+            let cleared = clock(doc);
+            let committed = markers.claim(doc).unwrap();
+            markers.clear(doc, &committed).unwrap();
+            markers.write(doc, &writer("u2"));
+            let live = clock(doc);
+            let mut bytes = vec![0u8, 1];
+            bytes.write_var(doc.client_id().get());
+            bytes.write_var(2u32);
+            for clock in [live, cleared] {
+                bytes.write_var(clock);
+                bytes.write_var(1u32);
+            }
+            let update = ydoc::decode(&bytes).unwrap();
+            assert!(
+                markers::check(&doc.transact(), &update, doc.client_id()).is_ok(),
+                "{room}: the marker check alone takes it"
+            );
+            assert!(
+                matches!(
+                    super::decoded(&bytes),
+                    Err(super::Outcome::Refused {
+                        class: crate::drafts::Class::Malformed,
+                        ..
+                    })
+                ),
+                "{room}"
+            );
+            assert_eq!(
+                markers::contributors_in(&doc.transact()).unwrap().len(),
+                1,
+                "{room}"
+            );
         }
     }
 }

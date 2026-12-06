@@ -34,6 +34,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 import psycopg
 import pytest
@@ -185,8 +186,9 @@ class Stack:
         return msg
 
     def upload(self, user: str, workspace_id: str, name: str, data: bytes) -> str:
-        """An upload as the browser sends it: a ticket, then one request with
-        the metadata part before the file part."""
+        """An upload as the browser sends it (src/api/directUpload.ts): a create
+        carrying the metadata, the bytes PUT to the link it answers without the
+        session's headers (an empty file has none), then the complete."""
         path = f"/api/workspaces/{workspace_id}/sources/uploads"
         metadata = {
             "batchId": f"vis-{secrets.token_hex(4)}",
@@ -195,17 +197,16 @@ class Stack:
             "name": name,
             "sizeBytes": len(data),
         }
-        ticket = self.call(user, "POST", path + "/tickets", json=metadata)
-        made = self.call(
-            user,
-            "POST",
-            path,
-            params={"ticket": ticket["ticketId"]},
-            files=[
-                ("metadata", (None, json.dumps(metadata))),
-                ("file", (name, data, metadata["contentType"])),
-            ],
-        )
+        start = self.call(user, "POST", path, json=metadata)
+        if start.get("url"):
+            put = requests.put(
+                urljoin(self.api_url + "/", start["url"]),
+                data=data,
+                headers=start["headers"],
+                timeout=60,
+            )
+            assert put.status_code < 300, f"PUT {start['url']}: {put.text}"
+        made = self.call(user, "POST", f"{path}/{start['uploadId']}/complete")
         return made["id"]
 
     def fixture(self, user: str, workspace_id: str, name: str) -> str:

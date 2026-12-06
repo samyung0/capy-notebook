@@ -37,6 +37,8 @@
  * - STRESS_STACK=external uses a stack someone else started and tears down
  *   (E2E_API_URL, seeded), and leaves its logs to that harness;
  * - STRESS_KINDS (office,plate) is the kinds the rooms cycle through;
+ *   while files are view-only (Q853 A) every phase leaves out the Office and
+ *   text rooms, which refuse edit tokens then;
  * - STRESS_OFFICE_FILES (the DOCX fixture) is the files, relative to the
  *   repository, Office rooms cycle through: DOCX and PPTX peers type into
  *   story text, XLSX peers write their own cells of the first sheet;
@@ -75,6 +77,7 @@ import { encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { RoomProvider } from '../../../src/features/collaboration/roomProvider';
 import { CollabSocket } from '../../../src/features/collaboration/socket';
+import { FILES_EDITABLE } from '../../../e2e/helpers/filesEditable';
 import { buildBiologyLoadTestValue } from '../../../src/mocks/noteContent/loadTest';
 import { nodeHeartbeat } from './nodeHeartbeat';
 
@@ -82,15 +85,21 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const REMOTE = process.env.STRESS_TARGET === 'uat';
 const EXTERNAL = process.env.STRESS_STACK === 'external';
 if (process.env.STRESS_STACK && !EXTERNAL) throw new Error('STRESS_STACK must be external or unset');
-const KINDS = (process.env.STRESS_KINDS ?? 'office,plate').split(',') as Kind[];
+// Office and text rooms are file rooms: while files are view-only (Q853 A)
+// they refuse edit tokens, so every phase leaves them out (Epo 2026-12-03,
+// "Skip file rooms, rerun"); the note rooms still time admission end to end.
+const FILE_KINDS: readonly Kind[] = ['office', 'text'];
+const editable = (kinds: Kind[]) =>
+  FILES_EDITABLE ? kinds : kinds.filter((kind) => !FILE_KINDS.includes(kind));
+const KINDS = editable((process.env.STRESS_KINDS ?? 'office,plate').split(',') as Kind[]);
 if (!KINDS.length || KINDS.some((kind) => kind !== 'office' && kind !== 'plate'))
-  throw new Error('STRESS_KINDS must list office and plate');
+  throw new Error('STRESS_KINDS must list office and plate (office only while files are editable)');
 // The second phase's rooms, one each: the near-limit note and a text source.
-const LIMIT_KINDS = (
-  process.env.STRESS_LIMIT_ROOMS ?? (REMOTE || EXTERNAL ? '' : 'note-limit,text')
-)
-  .split(',')
-  .filter(Boolean) as Kind[];
+const LIMIT_KINDS = editable(
+  (process.env.STRESS_LIMIT_ROOMS ?? (REMOTE || EXTERNAL ? '' : 'note-limit,text'))
+    .split(',')
+    .filter(Boolean) as Kind[]
+);
 if (LIMIT_KINDS.some((kind) => kind !== 'note-limit' && kind !== 'text'))
   throw new Error('STRESS_LIMIT_ROOMS must list note-limit and text');
 // Fewer peers than the first phase: before the per-update bound, the service
@@ -100,11 +109,11 @@ const LIMIT_PEERS = Number(process.env.STRESS_LIMIT_PEERS ?? 5);
 // states stay well inside the e2e owner's 100 MB Free storage quota.
 const TEXT_MIB = Number(process.env.STRESS_TEXT_MIB ?? 4);
 // The cost windows: one room kind at a time, measured on the server.
-const COST_KINDS = (
-  process.env.STRESS_COST_ROOMS ?? (REMOTE || EXTERNAL ? '' : 'office,plate,note-limit,text')
-)
-  .split(',')
-  .filter(Boolean) as Kind[];
+const COST_KINDS = editable(
+  (process.env.STRESS_COST_ROOMS ?? (REMOTE || EXTERNAL ? '' : 'office,plate,note-limit,text'))
+    .split(',')
+    .filter(Boolean) as Kind[]
+);
 if (COST_KINDS.some((kind) => !['office', 'plate', 'note-limit', 'text'].includes(kind)))
   throw new Error('STRESS_COST_ROOMS must list office, plate, note-limit and text');
 const COST_PEERS = Number(process.env.STRESS_COST_PEERS ?? 5);
@@ -164,8 +173,10 @@ interface Room {
   /** Text sources: where markers go, set once the peers joined (see
    * insertMarker). */
   anchors?: Y.RelativePosition[];
-  /** A fresh room token, as the app asks for one on every (re)connect. */
-  token: () => Promise<RoomToken>;
+  /** A fresh room token, as the app asks for one on every (re)connect;
+   * `previous`, the last one the peer used, asks for its client ids again
+   * (Q236), as the app's reconnect does. */
+  token: (previous?: string) => Promise<RoomToken>;
   /** Markers typed into this room: when, and whether the peer was online. */
   typed: Map<string, { at: number; online: boolean }>;
   /** When the watching peer first saw each marker. */
@@ -216,10 +227,26 @@ async function request(
 }
 
 /**
- * The app's upload: a ticket whose turn comes (the gateway runs 32 uploads at
- * once and lines up the rest), then one request streaming the metadata and
- * the bytes through the gateway, which writes them to the bucket (the fake S3
- * locally).
+ * Where this host sends an upload's bytes: the presigned link itself (UAT's
+ * bucket), a served store's path on the API, or locally the fake S3's
+ * published port, since its in-network name does not resolve here; the fake
+ * checks no signature.
+ */
+function bucketUrl(link: string) {
+  const api = process.env.E2E_API_URL;
+  const url = api ? new URL(link, api) : new URL(link);
+  const port = process.env.STRESS_S3_PORT;
+  if (port) {
+    url.protocol = 'http:';
+    url.host = `127.0.0.1:${port}`;
+  }
+  return url;
+}
+
+/**
+ * The app's upload (src/api/directUpload.ts): a create with the metadata
+ * answers a presigned PUT, the bytes go straight to the bucket (the fake S3
+ * locally), and the complete makes the file.
  */
 async function uploadSource(
   call: Call,
@@ -238,16 +265,15 @@ async function uploadSource(
     ...fields,
   };
   const uploads = `/api/workspaces/${workspace}/sources/uploads`;
-  let turn = await call('POST', `${uploads}/tickets`, undefined, metadata);
-  while (Number(turn.position) > 0)
-    turn = await call(
-      'GET',
-      `/api/uploads/tickets/${String(turn.ticketId)}?position=${String(turn.position)}`
-    );
-  const form = new FormData();
-  form.append('metadata', JSON.stringify(metadata));
-  form.append('file', new Blob([bytes], { type: contentType }), name);
-  return call('POST', `${uploads}?ticket=${encodeURIComponent(String(turn.ticketId))}`, form);
+  const start = await call('POST', uploads, undefined, metadata);
+  const put = await fetch(bucketUrl(String(start.url)), {
+    body: bytes,
+    headers: start.headers as Record<string, string>,
+    method: 'PUT',
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!put.ok) throw new Error(`PUT ${name}: ${put.status} ${await put.text()}`);
+  return call('POST', `${uploads}/${String(start.uploadId)}/complete`);
 }
 
 /** Lines of plain text up to `bytes`, the same on every run. */
@@ -319,7 +345,13 @@ async function createWorkspaceRooms(
       format,
       kind,
       seen: new Map(),
-      token: async () => (await call('POST', tokenPath)) as unknown as RoomToken,
+      token: async (previous) =>
+        (await call(
+          'POST',
+          tokenPath,
+          undefined,
+          previous ? { previousToken: previous } : undefined
+        )) as unknown as RoomToken,
       typed: new Map(),
     });
   }
@@ -363,6 +395,8 @@ async function localTarget(): Promise<Target> {
   process.env.E2E_AUTH_SECRET ??= randomBytes(32).toString('hex');
   process.env.SHARE_LINK_SECRET ||= randomBytes(32).toString('hex');
   process.env.STRESS_FAKE_S3 = path.join(root, 'bench/collaboration/scripts/fake-s3.mjs');
+  // Where uploads PUT their bytes from this host (bucketUrl).
+  process.env.STRESS_S3_PORT ??= String(randomPort());
   // The fake S3's certificate, for the name docker-compose.stress.yml gives it.
   const tlsDir = mkdtempSync(path.join(tmpdir(), 'capy-stress-tls-'));
   const openssl = spawnSync(
@@ -926,10 +960,14 @@ async function join(room: Room, name: string): Promise<Peer> {
       if (state) synced();
     },
     socket,
-    // A reconnect asks the API for a fresh token, as the app does.
-    token: async () => {
+    // A reconnect asks the API for a fresh token with its previous one, as
+    // the app does, so the peer keeps its client id (Epo 2026-12-03, "Yes,
+    // fix and rerun"): a fresh id would leave a peer that typed offline
+    // before its first accepted edit refused as unassigned, its edits lost.
+    // The first join takes the token fetched for it.
+    token: async (previous) => {
       try {
-        const value = token ?? (await room.token()).token;
+        const value = token ?? (await room.token(previous)).token;
         token = null;
         return value;
       } catch (error) {

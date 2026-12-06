@@ -122,20 +122,22 @@ func (a *api) workspaceConversation(w http.ResponseWriter, r *http.Request, user
 	return convID, true
 }
 
-// accountDestination checks where an account chat creates: No workspace
-// (""), or a workspace of the actor's scope they edit. ok is false once a
-// response has been written.
-func (a *api) accountDestination(w http.ResponseWriter, r *http.Request, userID, workspaceID string) bool {
+// accountDestination checks where an account call creates: No workspace
+// (""), or a workspace of the actor's scope they edit. One they view is
+// refused; one outside their scope is not found for an MCP call, while a chat
+// turn, whose tools check its scope first, keeps the refusal it was sent
+// before (D17). ok is false once a response has been written.
+func (a *api) accountDestination(w http.ResponseWriter, r *http.Request, userID, workspaceID string, mcp bool) bool {
 	if workspaceID == "" {
 		return true
 	}
 	editable, err := a.s.AccountScopeEditable(r.Context(), userID, workspaceID)
-	if err != nil {
-		a.fail(w, err)
-		return false
-	}
-	if !editable {
+	switch {
+	case errors.Is(err, store.ErrNotFound) && !mcp, err == nil && !editable:
 		accountEditRefusal(w)
+		return false
+	case err != nil:
+		a.fail(w, err)
 		return false
 	}
 	return true

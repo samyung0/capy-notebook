@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -281,5 +282,49 @@ func TestAgentQuizEditStoresItsFigureAsTheQuizImage(t *testing.T) {
 	}
 	if n := assetObjects(t, mem, assetID); n != 1 {
 		t.Fatalf("objects = %d, want 1", n)
+	}
+}
+
+// D17: the chat's writes keep what the converter made of an `asset:<id>`
+// image before MCP placed a note's images by id (Epo 2026-12-02): a
+// paragraph holding a link with no URL, its text the caption or else the
+// reference.
+func TestChatAssetImagesStayLinks(t *testing.T) {
+	h, st := openInternalHTTP(t)
+	msgID := seedAssistantMessage(t, st, "u_editor", "ws_e2e_private")
+	rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret,
+		noteBody(msgID, "call_asset_links", "Links "+msgID, "![A cell](asset:ea_1)\n\n![](asset:ea_2)"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	noteID := decodeReceipt(t, rec).Effect.Resource.ID
+	cleanupMaterial(t, st, noteID)
+	note, err := st.GetMaterial(t.Context(), noteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := materialdoc.Parse(note.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, label := range []string{"A cell", "asset:ea_2"} {
+		raw, _ := json.Marshal(doc.Value[i])
+		var p struct {
+			Type     string `json:"type"`
+			Children []struct {
+				Type     string                  `json:"type"`
+				URL      *string                 `json:"url"`
+				ID       string                  `json:"id"`
+				Children []struct{ Text string } `json:"children"`
+			} `json:"children"`
+		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Type != "p" || len(p.Children) != 1 || p.Children[0].Type != "a" || p.Children[0].URL == nil ||
+			*p.Children[0].URL != "" || p.Children[0].ID == "" || len(p.Children[0].Children) != 1 ||
+			p.Children[0].Children[0].Text != label {
+			t.Fatalf("block %d = %s, want a link reading %q", i, raw, label)
+		}
 	}
 }

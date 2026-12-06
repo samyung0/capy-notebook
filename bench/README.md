@@ -226,6 +226,25 @@ binary value: `collaboration/scripts/pen-points-heap.ts`
 (`pnpm exec tsx bench/collaboration/scripts/pen-points-heap.ts [zoom]`) builds
 the board both ways in yjs and prints the updates' and state's bytes and a
 fresh Y.Doc's heap; the yrs heap figures came from the side bench.
+The [2026-12-02 admission checks run](collaboration/reports/2026-12-02-admission-checks.md)
+times what admission costs a room per update before its apply
+(`collaboration/scripts/admission-latency/`, a standalone cargo crate;
+`run.sh` in release): the note room's `heavy` and `Validator::admit`, an
+item room's `applies_inline` and `Validator::admit`, a source room's
+`applies_inline` and `ydoc::inspect`, typing to near-cap pastes. `run.sh
+capacity` builds the Office engine too and prints which large honest edits
+(replace-all, big pastes and deletions in notes, sets, text files and real
+DOCX, XLSX and PPTX files) each room admits without a work cap, under the
+canvas board's budget (`ydoc::inspect_bounded`) and under the other rooms'
+cap (`ydoc::inspect`, `ydoc::ROOM_WORK`), with the nanoseconds a step of the
+work count costs the trial and the apply (the cap's calibration), and the
+deepest type each kind of document holds.
+`collaboration/scripts/room-load-replay/` (`run.sh`, release, yrs alone)
+times a room's load as `ydoc::Stored::replay` runs it: a base of 20,000 or
+100,000 deleted runs, then 1,000 rows typing or deleting the base's units,
+in one transaction or one per row. Its `Cargo.toml` names the yrs it builds
+against, so the same source measures another yrs; the same report holds its
+numbers on main's yrs and on the fork.
 
 `bench/collaboration/scripts/update-rates.rates.ts` (`pnpm bench:rates`,
 `playwright.rates.config.ts`) measures what one user's editing sends: the
@@ -291,8 +310,8 @@ each get their own cores (`*_CPUSET`), and the pool is `POOL_MAX_CONNS` (8).
 its starter workspace through the Clerk path, then adds a second workspace,
 three notes, a quiz and a flashcard set in each, and one attempt per quiz.
 `seed-files` (with `RATE_LIMIT_DISABLED=true` on the gateway) uploads three
-files to each workspace through the gateway's ticketed line and multipart
-upload as the browser does (`gateway/fixtures`), capturing each DOCX's
+files to each workspace as the browser does (`gateway/fixtures`: a create, the
+bytes PUT to the fake S3's presigned link, a complete), capturing each DOCX's
 thumbnail through its editor route, and makes one user in a hundred heavy:
 seven workspaces of 100 files and 50 more notes each, 150 quiz attempts, 40
 finished review sessions, 150 images in a note and 120 items in the trash.

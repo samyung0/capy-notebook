@@ -3,10 +3,10 @@ import { EDITOR_NOTE, EDITOR_WORKSPACE_ID } from '../../src/mocks/editorSeed';
 import { showChatHistory, showPanelView } from '../helpers/panelView';
 import { m } from '../i18n';
 
-// A workspace opens with Add file's dialog but without the drive pickers' code
-// (MSAL with OneDrive's) or the chat's Markdown code: the pickers load as
-// Import opens (Epo 2026-11-20), the Markdown once the page is idle (Q681), and
-// a note asks for its one room token as it opens (Q618).
+// A workspace opens without the drive pickers' code (MSAL with OneDrive's) or
+// the chat's Markdown code: the pickers load as Import opens (Epo 2026-11-20),
+// the Markdown with Add file, the chat and the Files tree once the page is idle
+// (Q681, 2026-12-03), and a note asks for its one room token as it opens (Q618).
 
 const WORKSPACE = `/workspaces/${EDITOR_WORKSPACE_ID}`;
 const SAVED_CHAT = 'Answer: prose, code + math';
@@ -96,7 +96,7 @@ async function openAddFile(page: Page) {
     .click();
 }
 
-test('a workspace opens with Add file but without its pickers or the chat Markdown, which loads at idle', async ({
+test('a workspace opens without its pickers; Add file and the chat Markdown load at idle', async ({
   page,
 }) => {
   const urls = watchRequests(page);
@@ -107,7 +107,9 @@ test('a workspace opens with Add file but without its pickers or the chat Markdo
   await expect
     .poll(() => asked(urls, 'proseBody').length, { timeout: 30_000 })
     .toBe(1);
-  expect(asked(urls, '/AddSourceDialog')).toHaveLength(1);
+  await expect
+    .poll(() => asked(urls, '/AddSourceDialog').length, { timeout: 30_000 })
+    .toBe(1);
   await showPanelView(page, m.workspace_tab_files());
   await addMenu(page).hover();
   await page.waitForTimeout(1500);
@@ -131,6 +133,7 @@ test('a saved chat opened offline reads formatted, its Markdown loaded at idle',
       '/src/features/workspace/chat/blocks/proseBody.tsx',
       '/src/api/queryClient.ts',
       '/src/api/hooks.ts',
+      '/src/features/workspace/ChatPanel.tsx',
     ];
     const [, { queryClient }, { messagesQuery }] = await Promise.all(
       paths.map((path) => import(path))
@@ -249,8 +252,17 @@ test('a picker whose code will not load says so when pressed, and the dialog sta
 });
 
 test('Add file opens offline at once', async ({ context, page }) => {
+  const urls = watchRequests(page);
   await openWorkspace(page);
   await showPanelView(page, m.workspace_tab_files());
+  // Asked for at idle: its module graph is in before the connection goes.
+  await expect
+    .poll(() => asked(urls, '/AddSourceDialog').length, { timeout: 30_000 })
+    .toBe(1);
+  await page.evaluate(
+    (path) => import(path),
+    '/src/features/workspace/AddSourceDialog.tsx'
+  );
   await context.setOffline(true);
   await openAddFile(page);
   // The page's own offline toast shows; the dialog needs nothing more.

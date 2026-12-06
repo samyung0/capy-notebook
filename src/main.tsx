@@ -15,6 +15,7 @@ import {
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { USE_MSW } from './api/auth';
+import { signedInBoot } from './api/bootCache';
 import { queryClient } from './api/queryClient';
 import { AppErrorBoundary } from './components/app/AppErrorBoundary';
 import { AppToaster } from './components/app/AppToaster';
@@ -23,6 +24,7 @@ import { FirstLoadLoader } from './components/app/BootLoader';
 import { provideRecoveryWriter } from './features/collaboration/recoveryDownload';
 import { getLocale } from './i18n';
 import { initErrorReporting, reportReactError } from './lib/observability';
+import { startPressFeedback } from './lib/pressFeedback';
 import { whenIdle } from './lib/whenIdle';
 import { router } from './router';
 import { ThemeProvider } from './theme/ThemeProvider';
@@ -35,6 +37,16 @@ import { SourceTransferPanel } from './features/workspace/SourceTransferPanel';
 
 // Before the first render, so a crash during mount is still reported.
 initErrorReporting();
+
+// A signed-in page's code starts with the entry, beside Clerk's script and
+// session check, also when nothing stored lets it draw before Clerk answers
+// (2026-10-18). A chunk that fails here fails again where the router loads it.
+if (signedInBoot)
+  for (const route of router.getMatchedRoutes(location.pathname)[0])
+    router.loadRouteChunk(route)?.catch(() => undefined);
+
+// Touch presses show as the finger lands (pressFeedback.ts).
+startPressFeedback();
 
 // The recovery strip's file writer, handed in here as the drawing board must
 // never reach it (recoveryDownload.ts).

@@ -97,6 +97,9 @@ import circleAreaFilmUrl from './fixtures/films/circle_area.cmv?url';
 import descentFilmUrl from './fixtures/films/descent_3d.cmv?url';
 import eulerFilmUrl from './fixtures/films/euler_identity.cmv?url';
 import grabFilmUrl from './fixtures/films/grab_triangle.cmv?url';
+import liveDesignsFilmUrl from './fixtures/films/live_designs.cmv?url';
+import liveFractalsFilmUrl from './fixtures/films/live_fractals.cmv?url';
+import liveFractals2FilmUrl from './fixtures/films/live_fractals_2.cmv?url';
 import liveKindsFilmUrl from './fixtures/films/live_kinds.cmv?url';
 import liveNoSlidesFilmUrl from './fixtures/films/live_no_slides.cmv?url';
 import liveRungsFilmUrl from './fixtures/films/live_rungs.cmv?url';
@@ -718,12 +721,25 @@ export function textUrl(body: string): string {
   return `data:text/plain;charset=utf-8,${encodeURIComponent(body)}`;
 }
 
+/** An Office fixture's link. A bench build's names the bytes' SHA-256,
+ * hashed at build time (vite-bench-sha.ts, Q895 A), as the gateway's does for
+ * every Office upload; dev and e2e links name none. */
+function officeLink(file: { sourceSHA256?: string; sourceURL: string }) {
+  return {
+    url: file.sourceURL,
+    ...(file.sourceSHA256 && { sourceSHA256: file.sourceSHA256 }),
+  };
+}
+
 /** Presigned-link stand-ins per file id, served by the mock links handler.
  * Rows only carry `hasBytes`, like production, so a viewer that reads bytes
  * without asking for links fails here too. */
-export const fileLinks: Record<string, { previewUrl?: string; url: string }> = {
+export const fileLinks: Record<
+  string,
+  { previewUrl?: string; sourceSHA256?: string; url: string }
+> = {
   ...Object.fromEntries(
-    biologyOfficeFixtures.map((file) => [file.id, { url: file.sourceURL }])
+    biologyOfficeFixtures.map((file) => [file.id, officeLink(file)])
   ),
   ...Object.fromEntries(
     ['pending', 'processing', 'failed', 'ready'].map((status) => [
@@ -1104,7 +1120,12 @@ standaloneSeeds.forEach((seed, index) => {
 // 4 and 5 (implicit curve, vector field, streamlines; a surface by height, a
 // parametric surface); "styles" several style trees on one slide (a
 // gradient, widths, opacities, a number showing an area) and a field
-// coloured by its vectors' lengths (Epo 2026-11-30).
+// coloured by its vectors' lengths (Epo 2026-11-30); "designs" an L-system
+// tree and Koch snowflake to reshape and grow and an IFS fern to bend
+// (addendum 3); "fractals" a Julia set, a Mandelbrot zoom, Newton's
+// basins and a colour field the page draws again on the GPU (addendum 4);
+// "fractals 2" Burning Ship, a multicorn, a Phoenix set and a Nova fractal
+// from the film's own complex formula (addendum 5).
 (
   [
     ['f_bio_film_menger', 'Menger slice.cmv', mengerFilmUrl, 2_644_204],
@@ -1124,7 +1145,7 @@ standaloneSeeds.forEach((seed, index) => {
       'f_bio_film_live_kinds',
       'Live sliders, every kind.cmv',
       liveKindsFilmUrl,
-      71_995,
+      68_096,
     ],
     [
       'f_bio_film_live_no_slides',
@@ -1136,15 +1157,33 @@ standaloneSeeds.forEach((seed, index) => {
       'f_bio_film_live_rungs',
       'Live curves and fields.cmv',
       liveRungsFilmUrl,
-      45_477,
+      43_910,
     ],
     [
       'f_bio_film_live_surfaces',
       'Live surfaces.cmv',
       liveSurfacesFilmUrl,
-      29_206,
+      28_221,
     ],
-    ['f_bio_film_live_styles', 'Live styles.cmv', liveStylesFilmUrl, 37_438],
+    ['f_bio_film_live_styles', 'Live styles.cmv', liveStylesFilmUrl, 36_709],
+    [
+      'f_bio_film_live_designs',
+      'Live designs.cmv',
+      liveDesignsFilmUrl,
+      134_014,
+    ],
+    [
+      'f_bio_film_live_fractals',
+      'Live fractals.cmv',
+      liveFractalsFilmUrl,
+      802_255,
+    ],
+    [
+      'f_bio_film_live_fractals_2',
+      'Live fractals 2.cmv',
+      liveFractals2FilmUrl,
+      425_562,
+    ],
     [
       'f_bio_film_shapes_video',
       'Shapes to play with (video).cmv',
@@ -1171,7 +1210,7 @@ standaloneSeeds.forEach((seed, index) => {
   });
 });
 for (const fixture of standaloneOfficeFixtures) {
-  fileLinks[fixture.id] = { url: fixture.sourceURL };
+  fileLinks[fixture.id] = officeLink(fixture);
   files.push({
     addedAt: hours(2),
     hasBytes: true,

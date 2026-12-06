@@ -1,9 +1,9 @@
 // Type-checks the drawing board (tsconfig.board.json). The board imports
-// vendored BlockSuite as .ts sources, so tsc checks them too, and upstream's
+// vendored BlockSuite as .ts sources, so tsrs checks them too, and upstream's
 // sources have errors in this setup (deps their package.json doesn't declare,
 // tag-map augmentations in files nothing imports). Those are pinned per file
 // below: a vendored file with more errors than its pin (one not listed has 0),
-// any other error, or a tsc failure, fails, so an error in Capy's own changes
+// any other error, or a tsrs failure, fails, so an error in Capy's own changes
 // to vendor/blocksuite shows. Lower a pin when its errors go.
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -59,15 +59,13 @@ const VENDORED_ERRORS = {
 };
 
 const root = path.resolve(import.meta.dirname, '..');
-const tsc = path.join(
-  path.dirname(
-    createRequire(import.meta.url).resolve('typescript/package.json')
-  ),
-  'bin/tsc'
+const tsrs = path.join(
+  path.dirname(createRequire(import.meta.url).resolve('tsrs/package.json')),
+  'bin/tsrs'
 );
 const run = spawnSync(
   process.execPath,
-  [tsc, '-p', 'tsconfig.board.json', '--noEmit', '--pretty', 'false'],
+  [tsrs, '-p', 'tsconfig.board.json', '--noEmit', '--pretty', 'false'],
   { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
 );
 if (run.error) {
@@ -89,7 +87,7 @@ for (const d of diagnostics.filter((each) => each.startsWith(VENDOR))) {
   const file = d.slice(VENDOR.length, d.indexOf('('));
   byFile.set(file, [...(byFile.get(file) ?? []), d]);
 }
-// A file past its pin shows all its errors, as tsc can't say which are new.
+// A file past its pin shows all its errors, as tsrs can't say which are new.
 const grown = [...byFile.entries()].filter(
   ([file, list]) => list.length > (VENDORED_ERRORS[file] ?? 0)
 );
@@ -106,7 +104,7 @@ if (run.stderr) {
 process.stdout.write(
   `typecheck:board: ${ours.length} error(s), ${vendored} in ${VENDOR} (${grown.length} file(s) past their pin)\n`
 );
-// tsc exits non-zero on any error, so a failure with nothing parsed (a crash,
+// tsrs exits non-zero on any error, so a failure with nothing parsed (a crash,
 // a bad config printed elsewhere) fails too.
 const failed =
   ours.length > 0 ||

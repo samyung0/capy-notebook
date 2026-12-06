@@ -73,6 +73,17 @@ pinned to 1017's new version fail (ghost text, Make a quiz, page reads), a resta
 of the old registry fails, and old Ops refuses the row. Deploying UAT and then
 ingest at the same commit leaves those failures for the minutes between the two.
 
+The release that brings MCP's `asset:` note images (Epo 2026-12-02,
+`openwiki/mcp.md` Pipeline writes) changes the markdown converter that the
+collaboration image bundles (`src/features/notes/markdownConvert.ts`, built by
+`collaboration-rs/crates/notes/markdown/build.mjs` at image build): deploy the
+gateway first and rebuild the collaboration service in the same release. A
+gateway ahead of the converter takes an MCP `![x](asset:<id>)` back as a link
+paragraph, so the edit succeeds with no image; a converter ahead of the
+gateway hands a chat write's `asset:` image to an older gateway as an image
+whose `assetId` is `asset:<id>`, which it stores (`validateMedia` only checks
+that it is set), leaving a broken image in the note.
+
 Where the two must be split (a manual rollout, a partial rollback), the
 gateway goes first or with the collaboration service, never after it. A text
 checkpoint now carries `preview` (2026-10-13, `thumbnails.md`): a gateway
@@ -126,6 +137,7 @@ operator hostname before traffic reaches its origin.
 | `www.capynotebook.com`     | future redirect to apex                                   | yes        | yes                  |
 | `api.capynotebook.com`     | Go gateway (`server`, :8080)                       | yes        | yes                  |
 | `collab.capynotebook.com`  | capy-sync WebSocket (`collaboration`, :1234)       | yes        | yes                  |
+| `mcp.capynotebook.com`     | Go gateway's MCP endpoint (`server`, :8080, host-gated, §2.5) | yes | yes            |
 | `ops.capynotebook.com` | Go ops API + static dashboard (`ops`, :8082)       | yes        | yes, Access required |
 | retrieval :8001    | Python chat/generate                               | **no**     | —                    |
 | ingest host        | parser + ingest worker + embed                     | **no**     | —                    |
@@ -333,8 +345,9 @@ summary renders keep using the existing `capy-notebook-uat` deployment.
 | More-specific Worker Route | `uat.capynotebook.com/assets/*` → `capy-notebook-assets-uat` (from `wrangler.assets.jsonc`) |
 | Tunnel ingress | Host `uat.capynotebook.com`, path `^/api/`, service `http://127.0.0.1:8080` |
 
-The ingress goes straight to the gateway's loopback port; Go never reads the
-Host header, so no `httpHostHeader` override is needed. Keep this ingress
+The ingress goes straight to the gateway's loopback port; Go reads the Host
+header only to tell the MCP hosts apart (§2.5), so no `httpHostHeader`
+override is needed, and none may name an MCP host. Keep this ingress
 before the tunnel's final `http_status:404` entry and preserve every other
 ingress. There is no public VM port. Keep `uat-api.capynotebook.com` for local
 Vite, server-rendered summary fetches, and Clerk/Stripe webhooks.
@@ -687,6 +700,7 @@ Compose does not bind:
 | `uat-collab` / `collab` | `http://127.0.0.1:1234` |
 | `uat-ops` / `ops` (Access, §2.1) | `http://127.0.0.1:8082` |
 | `uat` / `app`, path `^/api/` (§1.0.1) | `http://127.0.0.1:8080` |
+| `mcp-uat` / `mcp` (§2.5, no `httpHostHeader`) | `http://127.0.0.1:8080` |
 | `uat-deploy` / `deploy` (Access, service token only) | `ssh://127.0.0.1:22` |
 | anything else | `http_status:404` |
 
@@ -1281,7 +1295,7 @@ and the managed WAF rulesets stay off until they are tested on chosen routes
 
 **WAF custom rules.** `capy_block_internal_paths` blocks `/api/internal/` and
 `/internal/` on every public host of both environments (`api`, `uat-api`,
-`app`, `uat`, `collab`, `uat-collab`). Nothing legitimate reaches
+`app`, `uat`, `collab`, `uat-collab`, `mcp`, `mcp-uat`). Nothing legitimate reaches
 them through Cloudflare: retrieval and collaboration call the gateway on the
 Docker network, the ingest hosts over WireGuard (`GATEWAY_URL` on the private
 address), and the local lane over its private routes. A caller that needs an
@@ -1408,7 +1422,7 @@ covers 1 and 2 with the service token):
    without opening the writer database pool.
 
 **Timeouts:** the default 100 s orange-cloud proxy read timeout will cut long
-chat streams. An upload ticket's long poll answers within 25 s, under it.
+chat streams. Upload bytes go to the bucket, not through the API host.
 Parser traffic stays on WireGuard and does not cross Cloudflare. The tunnel
 reaches the gateway directly, with no proxy and no read timeout of its own in
 between.
@@ -1668,6 +1682,90 @@ it; a new script or frame host on a public page goes into `scriptSources` or
 keep their own policies (§2.3, `workers/office/_headers`, the Ops application
 below).
 
+### 2.5 MCP hosts and Clerk OAuth
+
+The MCP endpoint for outside agents (`openwiki/mcp.md`) runs in the gateway
+process on its own hosts: `mcp-uat.capynotebook.com` for UAT and
+`mcp.capynotebook.com` for production (D4). Nothing in this section is done by
+a deploy; do it once per environment, UAT first, in this order.
+
+1. **Clerk: OAuth applications** (the environment's Clerk instance, Dashboard
+   → OAuth applications → Settings; Clerk's names, checked against its docs
+   on 2026-12-01, not against the dashboard):
+   - Under **Client onboarding**, turn on **Publish CIMD support** (Client ID
+     Metadata Documents; Claude and ChatGPT use them) and **Publish DCR
+     support** (dynamic client registration; Cursor and VS Code register only
+     this way). Both are open to any client, with no allowlist (D20). Keep **Require PKCE** on (S256)
+     and the consent screen on; Clerk keeps it on for CIMD and DCR clients.
+   - Keep JWT access tokens on ("Generate access tokens as JWTs"): the
+     gateway verifies tokens itself and cannot read opaque ones.
+   - Add the custom scopes `capy:read` (read the user's Capy content) and
+     `capy:write` (change it), and no others (D5).
+   - Check afterwards that the instance's
+     `https://<frontend api>/.well-known/oauth-authorization-server` lists
+     `"client_id_metadata_document_supported": true`, a `registration_endpoint`,
+     `"none"` in `token_endpoint_auth_methods_supported` (Claude needs both
+     CIMD values or it falls back to DCR) and the two scopes in
+     `scopes_supported`. On 2026-12-01 the dev and UAT instances listed
+     `"none"` and `authorization_response_iss_parameter_supported: true`, but
+     neither CIMD, a registration endpoint nor the scopes.
+2. **Clerk: the MCP server entry** (Dashboard → Agents → MCP servers): add
+   the server with resource URL `https://mcp-uat.capynotebook.com/mcp`
+   (production `https://mcp.capynotebook.com/mcp`), exactly as users will
+   type it, with no trailing slash. Clerk then puts it in each token's `aud`;
+   the gateway compares it byte for byte with `MCP_RESOURCE_URL`.
+3. **Environment.** Generate the download links' key first: add the `app`
+   secret `MCP_LINK_SECRET` (`openssl rand -hex 32`, one value per
+   environment, held by the gateway alone and never given to the site Worker)
+   to `deploy/.env.<env>` and push it (`pnpm env:push`, secret-rotation.md).
+   Then set the three `app` variables in the GitHub environment
+   (`deploy/.env.uat.example` and `.env.prod.example` hold the values):
+   `MCP_HOSTS` (the MCP host name), `MCP_RESOURCE_URL` (the URL from step 2)
+   and `MCP_CLERK_ISSUER` (the instance's Frontend API origin,
+   `https://clerk.uat.capynotebook.com` or `https://clerk.capynotebook.com`).
+   All three or none; with them the gateway refuses to start without a
+   `MCP_LINK_SECRET` of at least 32 characters or without `SUPPORT_EMAIL`
+   (the `app` variable `support@capynotebook.com`, where `send_feedback`'s
+   4-hourly digest goes), and needs `CLERK_SECRET_KEY`, through which it
+   reads the instance's signing keys.
+4. **DNS and tunnel.** Add a public hostname `mcp-uat` (`mcp`) on the
+   environment's tunnel with service `http://127.0.0.1:8080`, like the API
+   host (§1.1 Tunnel ingress); Cloudflare creates the proxied CNAME. Set no
+   `httpHostHeader`: the gateway sends a request to the MCP handler only when
+   its `Host` is an MCP host, and every other host answers 404 to `/mcp`,
+   `/dl/*`, `/ul/*` and `/.well-known/*`; `/healthz` answers on every host.
+   The gateway must keep running in its container (not host networking): the
+   MCP SDK refuses a non-loopback `Host` on a connection that arrives on a
+   loopback address. One gateway process serves the MCP hosts: an upload
+   link's claim lives in that process's memory (`openwiki/mcp.md`, Upload
+   links), so a restart forgets the links of the last 15 minutes (their PUT
+   answers 404 asking the agent for a new link), and a second gateway replica
+   behind the tunnel would answer 404 to the links the other minted. Moving to
+   replicas needs the claims in a shared store first.
+5. **Edge rules.** `capy_block_internal_paths` in `deploy/cloudflare/rules.json`
+   lists both MCP hosts; apply the file and run `--check` (§2). The MCP hosts
+   are not in `capy_backend_hosts_bypass_cache`: none of their responses has a
+   cacheable extension.
+6. **Claude's egress.** Claude's requests, OAuth discovery included, come from
+   `160.79.104.0/21`. No rule may challenge or block that range on the MCP
+   hosts or on the Clerk Frontend API host (Bot Fight Mode, a WAF rule, a
+   challenge), and the `Mcp-Method`, `Mcp-Name` and `MCP-Protocol-Version`
+   request headers must reach the origin unchanged. Claude allows 10 s for
+   discovery, registration and token calls.
+7. **Check** (UAT): `curl -si https://mcp-uat.capynotebook.com/mcp -X POST`
+   answers 401 with `WWW-Authenticate: Bearer resource_metadata="https://mcp-uat.capynotebook.com/.well-known/oauth-protected-resource"`;
+   that URL answers the metadata naming the Clerk issuer;
+   `POST https://uat-api.capynotebook.com/mcp` answers Go's 404 (the gateway
+   serves MCP on the MCP hosts only; the app host's `/mcp` is the Worker's
+   page, not Go). Then connect Claude.ai, ChatGPT, Claude Code and Cursor with
+   a test account, call `list_workspaces`, revoke the connection in Settings →
+   Connected apps and confirm the next call, and one with a freshly refreshed
+   token, answer 403 `connection_revoked` (phase 0's done-when,
+   `todo-mcp.md`). Clerk's sign-in and consent run on the account portal
+   (`accounts.uat`), behind Clerk's own Cloudflare: a headless or embedded
+   browser gets a "not a robot" box there, so sign in from an ordinary
+   browser. First done 2026-12-03 with a scripted DCR client.
+
 ---
 
 ## 3. Origin lockdown
@@ -1821,31 +1919,26 @@ production is set up (Q485).
 3. Set `B2_ENDPOINT` to the S3 API URL without the bucket
    (`https://<account>.eu.r2.cloudflarestorage.com` for an EU bucket),
    `B2_REGION` to `auto`, and `B2_BUCKET`. R2 takes virtual-hosted and
-   path-style addressing, so `B2_FORCE_PATH_STYLE` can stay unset. Set
-   `B2_PRESIGN_TTL` (default
-   900 s: the lifetime of the PUT the collaboration service writes a source
-   refresh candidate with) and `B2_LINK_TTL` (default 300 s: read links, which
-   the browser fetches as soon as they land). Browser uploads no longer use a
-   presigned PUT: they stream through the API host (Epo 2026-10-22), whose
-   Cloudflare proxy accepts request bodies up to 100 MB, above the 30 MiB
-   largest per-file cap. Running uploads share 1 GB of declared size (at
-   most 256 at once), behind a line of tickets the API keeps in its process:
-   run one API instance, or move the line to Redis before scaling it out.
-   Each upload's body spools to the API container's temp directory
-   (`os.CreateTemp`, `/tmp`, on the Docker data disk) before its PUT. Keep
-   about 2 GB free there for upload spools: the 1 GB budget doubles while an
-   old and a new container overlap during a deploy, and a process that dies
-   mid-upload leaves its spools behind until the next start clears them
-   (`RemoveUploadSpools`)
-   ([backend-storage-quota](backend-storage-quota.md#reservations-and-clones)).
-   A deploy whose old and new containers overlap briefly is the same as a
-   restart: a ticket one container issued is a 410 on the other, which the
-   browser shows as the turn passed, and the user adds the file again.
+   path-style addressing, so `B2_FORCE_PATH_STYLE` can stay unset. Keep
+   `B2_PRESIGN_TTL` at its default 900 s: the lifetime of a browser upload's
+   presigned PUT (Epo 2026-12-02: a 15-minute link in a one-hour upload) and
+   of the PUT the collaboration service writes a source refresh candidate
+   with. Set `B2_LINK_TTL` (default 300 s: read links, which the browser
+   fetches as soon as they land). Browser uploads PUT their bytes straight to
+   the bucket and the API only checks and promotes them
+   ([backend-storage-quota](backend-storage-quota.md#reservations-and-clones)),
+   so no upload body crosses the API host's Cloudflare proxy and nothing is
+   held in the API's memory: an API instance can restart or scale out without
+   losing an upload. A complete that reads an upload back (Office, images,
+   films, text) spools it to the container's temp directory for the length of
+   that one request; a process that dies mid-complete leaves the spool until
+   the next start clears it (`RemoveUploadSpools`).
 4. **CORS policy on the bucket.** The browser reads the bucket through
-   presigned GETs, so the bucket itself must allow the SPA origin. Paste the
-   file for the bucket's environment into its CORS policy (Settings → CORS
-   Policy) rather than hand-writing rules. It lists each origin exactly (Q484)
-   and allows GET and HEAD only, since uploads go through the API host:
+   presigned GETs and writes its uploads through presigned PUTs (Epo
+   2026-12-02), so the bucket itself must allow the SPA origin. Paste the file
+   for the bucket's environment into its CORS policy (Settings → CORS Policy)
+   rather than hand-writing rules. It lists each origin exactly (Q484) and
+   allows GET, HEAD and PUT, with the `content-type` header a PUT signs:
 
    | Bucket                | File                      | Origins                                                                            |
    | --------------------- | ------------------------- | ---------------------------------------------------------------------------------- |
@@ -1854,15 +1947,40 @@ production is set up (Q485).
 
    An expired or refused read link answers 403 without CORS headers, so the
    browser sees a failed fetch instead of a readable 403. The viewers already
-   treat any failed fetch of a link as the retryable file error.
+   treat any failed fetch of a link as the retryable file error, and a refused
+   upload PUT reads as an upload that did not finish (`upload_incomplete`).
+
+   **UAT: done 2026-12-02.** UAT's R2 bucket `capynotebook-uat` (EU
+   jurisdiction) carries `deploy/r2-cors.uat.json`: GET, HEAD and PUT for its
+   four origins. A PUT preflight from `https://uat.capynotebook.com` answers
+   204 and one from another origin 403. **Production: to do** when its bucket
+   exists.
+
+   Direct uploads land after UAT's R2 cutover (Epo 2026-12-02): UAT's B2
+   bucket has no PUT rule. Epo's check that R2 enforces a presigned PUT's
+   signed shape passed on 2026-12-02, run on `capynotebook-uat` with UAT's
+   credentials: a PUT presigned by `blob.PresignPut` for an 11-byte
+   `text/plain` body under `incoming/` was refused (403) with another
+   `Content-Type`, with a 12-byte body and with a 10-byte body, and taken
+   (200) with the signed shape; the object was deleted afterwards. The Go
+   suite checks the same refusals against its stand-in S3
+   (`server/internal/blob/blobtest`), which is not R2.
 
 5. **Two lifecycle rules** (Settings → Object lifecycle rules):
-   - prefix `incoming/`: delete objects 1 day after upload. These are drive
-     imports that were never promoted, and converted legacy Office files
-     (`incoming/legacy-convert/`) whose handoff the gateway did not take.
+   - prefix `incoming/`: delete objects 1 day after upload. These are browser
+     uploads and drive imports that were never promoted, and converted legacy
+     Office files (`incoming/legacy-convert/`) whose handoff the gateway did
+     not take. The reaper normally deletes the first two a day after their
+     upload expires, but the rule is required, not a backstop: a browser's
+     PUT link stays valid 15 minutes, so one used again after its upload
+     completed or was released writes a pending key no row queues, and only
+     this rule deletes it.
    - the whole bucket: abort incomplete multipart uploads after 1 day. Edit
      R2's default rule down from 7 days. An aborted multipart upload is billed
      and never shows in the bucket listing.
+
+   **UAT: done 2026-12-02** on `capynotebook-uat` (both rules).
+   **Production: to do** when its bucket exists.
 
    R2 keeps no object versions, so a reaper delete frees the bytes at once and
    no version rule is needed.

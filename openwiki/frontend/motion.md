@@ -26,10 +26,12 @@ The CSS recipes share timing while keeping component semantics separate:
 - Popovers, dropdowns and dropdown submenus share `motion-anchored-popup`: fade,
   97% entry scale, 2px entry blur and a directional 16px entry slide; exit fades
   and shrinks to 99%. Dialogs also get a short 2px entrance blur. Tooltips stay
-  crisp. Drawer blur belongs to its inner content, separate from the
-  root's nested-drawer brightness filter.
-  Its entrance filter follows `data-starting-style` and stays clear after
-  cancelled or nested swipes.
+  crisp. A drawer's content fades in with opacity only as its panel slides
+  (`motion-panel-reveal`), with no blur: a blur transition cannot run on the
+  compositor, so every frame of the slide waited on the main thread, and a
+  Xiaomi 13T dropped about a quarter of them (2026-12-04). Side drawers do not
+  transition height either; one began mid-slide when the drawer measured
+  itself. Bottom drawers keep it for nested stacks.
 - Shared `DialogContent` uses `will-change: transform` while mounted to keep
   its rendering layer stable at animation completion. Without it, Chromium can
   paint body controls 1px higher on the final frame while the title stays fixed,
@@ -83,6 +85,30 @@ over `--motion-duration-fast` with `--motion-ease-smooth-out`, its one child cli
 fades and unblurs, and the chevron turns on the same timing. Padding goes inside that
 child, since padding can't collapse. Under reduced motion the global transition rule
 leaves the fade alone, so the height and chevron jump.
+
+Touch presses: Chrome on Android sets `:active` only as the finger lifts, in
+the frame the action then holds, so on a phone a quick tap showed no press at
+all (the menu button and New workspace in no frame, 2026-12-04).
+`pressFeedback.ts` marks the control under a touch or pen `data-pressing` as it
+lands and removes the mark as it lifts or a scroll takes the touch
+(`pointercancel`). Every control on `BASE_BUTTON_STYLE` carries the `press`
+utility: a tint of its own colour at Material 3's 10% pressed layer (22% on
+solid fills, `--press-tint`, as 10% of their light text barely shows) and the
+0.96 shrink, both on at once and gone over `--motion-duration-micro` with
+`--motion-ease-out`. Nav rows tint without the shrink. A mouse keeps
+`:active` (`pointer-fine:`). MUI and Material Web wait 80 and 150 ms before
+showing a touch press, so a scroll that starts on a button does not flash it;
+this shows it from the first frame instead, and a scroll's start clears it.
+Picked from mock option C (Epo 2026-12-04), retuned to release on lift.
+
+The phone nav drawer (`MobileNavDrawer`) is built once the page is idle and
+kept mounted while closed, so a tap only opens it: built at the tap it held
+that frame for 90–140 ms on the same phone (median 102 ms, 87 ms prebuilt),
+and the first open after a load lost its slide. Nothing in it may animate
+for as long as it is open: the voice card's turning ring (a conic gradient
+rotating under a CSS mask) re-composited every frame and the slide missed 7–12
+of its frames, 2–5 without it, by Chrome's surface's present times in
+SurfaceFlinger (the card is hidden for now, Epo 2026-12-04).
 
 Reduced motion disables keyframes globally. Custom exits use the actual browser
 animation lifetime and remove immediately when no animation runs. Reopening

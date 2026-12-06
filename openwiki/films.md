@@ -11,11 +11,12 @@ exporter is queued in `todo-queue.md`.
 
 | Piece | Where | Does |
 | --- | --- | --- |
-| Exporter | `cmv-manimgx` in https://github.com/samyung0/cmv-manim (`manimgx/`, Python 3.13, MIT) | Runs a scene with ManimGX 0.1.1, writes both forms and keeps the smaller; `cmv-manimgx validate` runs the server's check. Published on its own (Epo 2026-11-27); a ManimGL exporter will join it. |
+| Exporter | `cmv-manimgx` in https://github.com/samyung0/cmv-manim (`manimgx/`, Python 3.13, MIT) | Runs a scene with ManimGX 0.1.1, writes both forms and keeps the smaller, or only the drawn form for a film with interactive or live objects or a view marked `interactive_view()` (a video can only play); `cmv-manimgx validate` runs the server's check. Published on its own (Epo 2026-11-27); a ManimGL exporter will join it. |
+| Preview | `cmv-manimgx preview` and `inspect` in cmv-manim, on a build of this player (`bench/manim/scripts/preview`) | A local page playing a film, or a scene exported again on each save, in Capy's own player; `inspect` writes storyboard PNGs of the frames it shows (headless Chrome). Capy stays the source; cmv-manim ships the build under its MIT license (Epo 2026-12-01). `FilmView`'s `onPlayer` is the build's only hook. |
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
 | Viewer | `src/features/films` (`FilmView`, from `FileViewer`) | A worker reads the film; video films play in `<video>`, drawn films on ManimGX's player, both under Capy's own controls (`FilmPlayer`, below). |
-| Engine | `public/vendor/manimgx/0.1.1-capy.7/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/interactive`: 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
+| Engine | `public/vendor/manimgx/0.1.1-capy.8/`, loaded by `public/films/engine-frame.html` | ManimGX's web player (wasm-bindgen JS, 2.0 MB WebAssembly), without the 24 fonts its own controls are set in (7 MB; Capy hides those controls and a film's text comes as paths, so the engine is given none and sets no words while its face is hidden), built from Capy's fork https://github.com/samyung0/manimgx, branch `capy/players` (on `capy/interactive`): 0.1.1 plus fixes to its GPU memory (it destroys the buffers and textures it replaces or evicts, keeps uploaded images instead of uploading them again each frame and counts them in its budget, grows its buffers by half and moves them on the GPU; `bench/manim/reports/2026-11-27-manimgx-memory.md`), and what Capy's controls need: its face hidden, tagged objects picked, posed, spun and turned (about a pivot, with followers), a 3D view orbited and zoomed, stops shown, scene ↔ canvas mapping, a rate, the Paper theme, a hold at a slide's end, sound started by the page's own Play, and live parts (`livePath`, `liveMesh`, `livePoints`, `liveHide`, `liveStyle`, `liveColors`, `pickAll`) (`engine.ts` types each call). (`THIRD-PARTY-NOTICES.md`; earlier builds are in git history). Each drawn film loads its own copy in a hidden same-origin frame (`loadEngine`), removed with the film: the engine keeps one GPU device and a WebAssembly heap that only grows for its realm's life, so a page-wide engine kept 1.7 GB of GPU memory after every film had gone. |
 
 ## In notes and on the canvas
 
@@ -100,27 +101,39 @@ whole ADTS frames end to end.
   it as ManimGX take messages (`take.ts`), which the player is fed a chunk at
   a time and draws with WebGPU, its own controls hidden (`face(false)`). An
   image track (an image of 65,536 px or more that changes every frame) is
-  decoded with WebCodecs in the worker. Without WebGPU the viewer says so.
+  decoded with WebCodecs in the worker. Without WebGPU (`webGpuReady`: no
+  `navigator.gpu`, or no adapter while WebGPU or hardware acceleration is off
+  or the GPU is blocklisted; a yes is kept for the page, a no asked again) the viewer says so, and the
+  first such film in a tab's session also raises an error toast (no
+  per-browser steps yet).
 
 ## The controls
 
 Epo 2026-11-28 (option D of `artifacts/2026-11-27-film-controls-mocks.html`,
 like a course player such as iSpring's). `FilmPlayer` draws the same controls
 under a drawn film and a video film (`control.ts` makes both a
-`FilmControl`): a thin progress line with a knob, then play, speed, full
-screen and ⋮ on the left. A film with sections (two or more) plays as slides:
+`FilmControl`): a thin progress line with a knob, then play, speed and ⋮
+on the left, and full screen at the far right (Epo 2026-12-01). Full screen centres the film on black down to the bar (no gaps above or below), pads the bar's buttons off the screen's edges and starts with the slides list hidden (its button shows it). A film with sections (two or more) plays as slides:
 the line covers the current slide, the film stops at each slide's end with
 Next ringed (a drawn film on the slide's own last frame, the engine's
 `holdAt`; a video film where the page pauses it), Play at the last slide's
-end starts again from the first, the right side has the slide count, back and Next, and the
+end starts again from the first, the right side has the slide count, back and Next before full screen (back stops on the previous slide's first frame, or a still slide's one frame with its sliders; off on the first slide), and the
 slides are listed beside the film when the player is 860 px or wider
 (hideable), else in a "2/4" menu. A film without sections shows its time
 instead. Space or k plays and pauses; the arrows step slides, or 5 s.
-Clicking the film plays or pauses. Below 520 px the bar tightens and full
-screen moves into ⋮. Bar buttons are borderless with a hover fill (Epo's
-sign-off against the bordered-button rule, for the film bar only); Next stays
-filled, an arrow without its word, and full screen's icon is a size smaller than
-the others (Epo 2026-11-30).
+Clicking the film plays or pauses (the arrow cursor over empty film, the grab hand over what can be taken or turned). Below 520 px the bar tightens. Bar buttons
+are borderless with a hover fill (Epo's sign-off against the bordered-button
+rule, for the film bar only); full screen sits at the far right, its icon a
+size smaller than the others, and Next is an arrow without its word (Epo
+2026-11-30, 2026-12-01). The ⋮ menu's theme choice reads Dark and Light (the
+engine's film colours and its Paper theme). A slide with nothing to narrate can be one frame (`self.add(…)`,
+then `self.wait(1 / config.frame_rate)`): it opens on that frame with its
+sliders, no fade in, since the page counts a slide within 0.1 s of its end as
+stopped there (`AT_END`; a slide shorter than 0.2 s, a still, counts as
+at its end anywhere in it, and Next, back or its row show it stopped instead
+of playing it); the Live fractals mock is four
+such slides. A slide shorter than 0.2 s hides its progress line (invisible,
+keeping its room), since there is nothing to seek.
 
 Slides and captions come from the header, for both forms. Captions are off
 until ⋮ › Captions turns them on; the page draws them over the film. A drawn
@@ -173,7 +186,10 @@ Its addendum (2026-11-30, additive: every v1 film reads the same) adds an
 implicit curve, a vector field, streamlines, a surface z = f(x, y) and a
 parametric surface; addendum 2 (2026-11-30, additive too; Epo: "do the
 general version") adds styles from the sliders, the number kind and a press
-that goes through what can't be held (below).
+that goes through what can't be held; addendum 3 (2026-12-01, additive) adds
+designs: an L-system and an IFS; addendum 4 (2026-12-01, additive) adds
+fractals drawn by the page on the GPU (below); addendum 5 (2026-12-03,
+additive) adds a fractal from the film's own complex formula.
 
 - **`sliders`**, at most 8: `name` (`^[a-z][a-z0-9_]{0,15}$`, not `x`, `y`,
   `t`, `pi`, `e` or a function), `label` (at most 40 characters), `min` <
@@ -228,6 +244,56 @@ that goes through what can't be held (below).
   and 64 subpaths). Glyphs count apart from the 32 KiB, at most 64 KiB
   together. These caps await Epo's sign-off too; the exporter's FORMAT.md
   addendum 2 has every rule.
+- **Addendum 3, designs.** `kind: "lsystem"`: an `axiom` and up to 16
+  `rules` (a letter each; letters and the turtle's `+ - [ ] |`, at most 64,
+  brackets closed in order), `depth` in the sliders (floored, kept to
+  0–`max_depth`, at most 12), and `angle` (degrees), `step`, `heading` and
+  `start` [x, y] in the sliders and `d`, the depth drawn (no slider named
+  `d` there). F and G draw a step, f and g move one, + and − turn by the
+  angle, | turns round, [ and ] keep and take back the turtle's place and
+  heading. No depth up to `max_depth` may grow past 200,000 letters or
+  20,000 drawn steps: the server counts them with each letter's rule (the
+  counts' matrix, never expanding), so a design that explodes is refused
+  at upload. `kind: "ifs"`: 1–8 `maps` (six trees [a, b, c, d, e, f] in the
+  sliders: (x, y) → (ax + by + e, cx + dy + f)), a weight tree per map,
+  `points` (1–100,000), `skip` (0–1,000) and a `seed`: the chaos game from
+  (0, 0), each map picked with mulberry32's next number, so the page draws
+  the very points the exporter's `designs.IFS` made. These caps await Epo's
+  sign-off; the exporter's `FORMAT.md` (now in its repository) has every rule.
+- **Addendum 4, fractals.** `kind: "fractal"` has no `map` and no `style`:
+  a `kernel` (`mandelbrot`, `julia`, `newton` or `field`), a `box` [x0, x1,
+  y0, y1] in scene units (its image's), a `window` of four trees in the
+  sliders (the plane at the box's left, right, bottom and top edges; each
+  pixel's middle is its point), 2–16 sRGB `colors` and an `inside` colour.
+  Mandelbrot and Julia: `iterations` (1–2,000), `power` 2–8 and `cycle` (the
+  iterations a sweep through the colours takes), escaping at |z|² > 256
+  and coloured cyclically by the smooth count; Julia has `c`, two trees.
+  Newton: 3–9 `coefficients` [re, im] trees (degree 2–8), coloured by the
+  angle of the root reached, `inside` where it doesn't converge. Field: `f`
+  in x, y and the sliders over a `range`, coloured linearly. Trees that
+  aren't finite are no value. These caps await Epo's sign-off; the
+  exporter's `FORMAT.md` addendum 4 has every rule.
+- **Addendum 5, iterate fractals.** `kernel: "iterate"` brings its own
+  formula: complex trees `z0` and `c` in `p` (the pixel's point), `i`, `pi`,
+  `e` and the sliders (real), and `step` also in `z`, `c` and `w` (the
+  previous z, first 0), each at most 64 nodes. Its ops are `+ - * / neg`,
+  `re`, `im`, `conj`, `abs`, `exp`, `sin`, `cos`, `sinh`, `cosh` and `^` to a
+  whole number 0–16 or a slider within 0–16 (rounded; no `ln`, `sqrt` or real
+  powers, whose branch cuts land differently in f32 and float64). `stop` is
+  `{escape: R}` (2–10⁴; tested before each step, a z that isn't finite
+  counting as escaped; the smooth count with a `degree`, a whole number or
+  slider 2–16, else plain counts) or `{converge: ε, color: count | angle}`
+  (10⁻¹⁰–10⁻²; a z that isn't finite stays inside; a |z|² past f32's
+  largest counts as not finite in the exporter's numpy too, as on the GPU).
+  Iterations × (the step's weighted cost + 25, a slider power at its
+  costliest whole number, rounded half to even as the shader rounds) is at
+  most 160,000, about 480 ms for a
+  1920×1080 settle draw on an M1 (`bench/manim/reports/
+  2026-12-03-iterate-gpu-cost.md`). A slider may not be named `z`, `c`, `p`,
+  `w`, `i`, `re`, `im` or `conj` beside one. Epo 2026-12-03 took the plan's
+  decisions as recommended (human/films.md); the escape, convergence and GPU
+  caps await his sign-off. The exporter's `FORMAT.md` addendum 5 has every
+  rule.
 - **Trees** are a number, a name (the kind's own variable, a slider, `pi`,
   `e`) or `[op, ...args]`: `+` and `*` take two or more, `-`, `/`, `^` two,
   `neg` one, and the functions are the graph rows' (`graph/calls.ts`: sin …
@@ -239,11 +305,17 @@ that goes through what can't be held (below).
   object, counted at worst before any is drawn (`liveWork`, the server's and
   exporter's alike): each tree's nodes times how often its kind evaluates it
   (a graph's or curve's samples, a Riemann sum's 1000 rectangles, an implicit
-  curve's fine cells times 10 for their corners, edge halvings and saddles, a
+  curve's fine cells times 5: a cell's worst is 10, its corner, edge halvings and
+  saddle, but the coarse pass leaves most cells untouched, the busiest curve
+  measured taking 4.7 and a circle 0.36 (Epo 2026-12-01, ×5); a
   field's arrows, streamlines times steps, a surface's grid corners, once
-  otherwise), a style's trees once per element. About 15 ms of the page's time
+  otherwise; an L-system's trees once plus its longest string's letters and
+  most drawn steps, an IFS's trees once plus 4 a chaos-game iteration), a
+  style's trees once per element. About 15 ms of the page's time
   on an M1; a hostile film once froze a tab for 10 s a move without it
-  (review 2026-12-01). Pending Epo's sign-off.
+  (review 2026-12-01). Signed off by Epo 2026-12-01; the designs' and
+  fractals' own costs in it are pending with their addenda (an iterate
+  fractal's GPU work has its own cap, above).
   Fields a kind doesn't read are let be.
 
 The header's `objects` (`[{id, label, move, rotate, scale, …}]`, as the
@@ -265,6 +337,63 @@ no value (not finite); an area closes each run along y = 0; a rectangle is
 four straight cubics. Null is no value (a point or `n` not finite), where
 the page keeps what it drew. A 2,000-sample graph builds in about 0.1 ms on
 the Mac (10,000 samples 0.5 ms), allocating only the two arrays it returns.
+
+Designs build on the page too (`lsystemBuilder`, `ifsBuilder`). An
+L-system's string is made once per depth and kept; each input walks it with
+the turtle, a straight cubic a step, a subpath each run of steps without a
+move or `]` between them, a step past FAR left out (`livePath`). An IFS's
+points go to the engine's `livePoints`, which writes a point cloud's
+vertices in place while their count stays and keeps the record's colour and
+point size. Measured on the Mac (Node, p50 / p95 of 200 builds): a tree of
+4,096 steps 0.26 / 0.74 ms, a Koch curve of 15,625 steps 0.81 / 1.02 ms,
+30,000 IFS points 0.25 / 0.28 ms, 100,000 1.24 / 1.33 ms. Dragging each
+slider of "Live designs" (input every 8 ms for 3 s, Chrome with WebGPU, at
+1,400 and 360 px wide) held 60 frames a second, a frame's gap at most
+16.8 ms but for one 33 ms frame.
+
+Fractals are drawn by the page, not the engine (`fractal.ts`). Capy writes
+the kernel's WGSL itself from the checked fields (`fractalShader`; authors
+never ship shaders): the colours and constants are baked in, a field's
+tree becomes an f32 expression (`wgslTree`, its numbers `let`s so WGSL
+never refuses a constant expression that overflows, each kept to f32's range
+since WGSL refuses a literal past it), an iterate's trees vec2f expressions
+(`wgslComplex`: `cmul`, `cdiv`, `cexp`… and `cpow`, which squares and
+multiplies, as the exporter's numpy does; a loop of n multiplications took
+five times as long on an M1), and the window and a Julia's c, a Newton
+polynomial's coefficients or a field's or iterate's sliders are evaluated
+each move (`fractalBuilder`) into a uniform buffer. `FractalLayer` puts an
+opaque WebGPU canvas over the box (its corners through `toCanvas`, again
+once a resized frame is drawn), in the film canvas's pixels (never more
+than the film's own), with its own GPU device and pipeline started when
+the film's live objects arrive (`prepare`): the first pipeline on a page
+took 416 ms to make on an M1, later ones 6–57 ms, so a first slider move no
+longer waits for it.
+An iterating kernel (all but the field, which is one draw) refines in
+batches, each pixel's state kept on the GPU in storage buffers (`stateBytes`:
+its status, its z, which holds the colour parameter once coloured, and its w
+when the step reads it; 12 or 20 bytes a pixel, 25–41 MB at 1920×1080, held
+only while it refines). A compute pass (`advance`) gives each running pixel
+the next batch of iterations with the kernel's own maths; the canvas is then
+drawn from the state, a running pixel as `inside`. While a slider moves the
+drag draw is the first batch (100 iterations); 150 ms after the last move the
+refinement continues from it (a still draw, as after a resize, starts with
+10). Each batch is submitted once the last is done, sized to 40 ms of GPU
+time from the last one's (`nextBatch`, at most four times as many; no stored
+calibration); the 10 and the 40 ms await Epo's sign-off. `settled()` (and
+`DrawnPlayer.settled`) resolves once the picture is final: the films
+preview's `capyFilm.show` waits on it. Measured on an M1
+(`bench/manim/reports/2026-12-03-fractal-refine.md`): every final picture
+matched the single-pass one pixel for pixel; the mock films refine in one or two
+batches of 1–26 ms, as quick as before; a heavy step near the GPU cap at
+1920×1080 showed its first refined picture 18 ms after a still draw (was
+504 ms) in batches of 39–41 ms, the final one 15% later (580 ms). It covers whatever the film
+draws over the box (a limit of drawing beside the engine; the report's
+step 9 would put a "shader image" in the engine's draw order). On a 3D
+view, a frame without the object, or with no WebGPU or a lost device, the
+film's own frame shows; playing or seeking lets it go. Dragging each slider
+of "Live fractals" at 1,400 and 360 px held 60 frames a second, no gap over
+16.8 ms; the page's picture matched the exporter's numpy picture (the film's
+own frame at the film's values, and a zoom of 64 checked against numpy).
 
 The addendum's kinds, as the format has them (the exporter's FORMAT.md
 addendum, shared by all three): an implicit curve is traced by the graph
@@ -361,7 +490,15 @@ it is live); and "Live styles.cmv" (Epo 2026-11-30), "Style trees" (a
 graph's colour along a gradient and its width, an area's opacity, a ring's
 width and fill, a dot's colour from three trees, and a number showing the
 area's signed size) and "Field colours" (a field coloured by its vectors'
-lengths as it turns). Their scenes are in `bench/manim/fixtures/live/`.
+lengths as it turns); and "Live designs.cmv" (addendum 3), "Branching tree"
+(an L-system's angle and depth), "Koch snowflake" (grown to depth 5, its
+angle bent) and "Barnsley fern" (an IFS of 30,000 points, its fronds bent);
+and "Live fractals.cmv" (addendum 4), "Julia set" (c's two parts), "Mandelbrot
+zoom" (up to 4,096 times into the seahorse valley), "Newton basins" (z³ +
+(p + qi)z − 1) and "Colour field" (sin(kx)cos(ky) + x/4); and "Live fractals
+2.cmv" (addendum 5), "Burning Ship" (its power), "Multicorn" (conj(z)^m + c),
+"Phoenix" (z² + 0.5667 + kw) and "Nova" (z − a(z³ − 1)/3z² + c, converging). Their scenes are in
+`bench/manim/fixtures/live/`.
 
 ## The take writer
 

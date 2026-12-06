@@ -101,9 +101,16 @@ import {
 } from './collaboration';
 import * as db from './db';
 import { uid } from './db';
+import {
+  cancelMockUpload,
+  mockBucketHandlers,
+  openMockUpload,
+  takeMockUpload,
+} from './directUploads';
 import { editorAssetHandlers, embeds } from './editorAssets';
 import { extractionHandlers, seedExtractionFiles } from './extraction';
 import { itemBankHandlers } from './itemBanks';
+import { mcpHandlers } from './mcp';
 import { membersHandlers } from './members';
 import { convertMockLegacyFile, mockConvertedEvent } from './officeFixtures';
 import { mockPage } from './paging';
@@ -681,6 +688,8 @@ function advanceChanges<T extends { id: string }>(
 
 type SourceUploadMetadata = {
   attemptId?: string;
+  contentType: string;
+  sizeBytes: number;
   handInId?: string;
   topicId?: string | null;
   topicName?: string | null;
@@ -1064,6 +1073,7 @@ export const handlers = [
   }),
   ...questionBankHandlers,
   ...editorAssetHandlers,
+  ...mockBucketHandlers,
   ...canvasHandlers((id) => db.workspaces.find((ws) => ws.id === id)),
   ...itemBankHandlers(
     () => db.workspaces,
@@ -1785,12 +1795,14 @@ export const handlers = [
       tags?: TagInput[];
       clearCover?: boolean;
     };
-    // Auto process and the kind are the owner's alone; the gateway answers
-    // others 404.
-    if (body.autoProcess !== undefined || body.kind !== undefined) {
+    // The kind is fixed at creation (Epo 2026-12-01): the gateway refuses it.
+    if (body.kind !== undefined) {
+      return new HttpResponse(null, { status: 422 });
+    }
+    // Auto process is the owner's alone; the gateway answers others 404.
+    if (body.autoProcess !== undefined) {
       if (!ws.isOwner) return new HttpResponse(null, { status: 404 });
-      ws.autoProcess = body.autoProcess ?? ws.autoProcess;
-      ws.kind = body.kind ?? ws.kind;
+      ws.autoProcess = body.autoProcess;
     }
     if (body.tags !== undefined) ws.tags = resolveTags('workspace', body.tags);
     if (body.name !== undefined) ws.name = body.name;
@@ -3202,37 +3214,53 @@ export const handlers = [
   ),
   // Each source route has an unscoped twin for standalone files (no
   // workspace), which the mocks answer alike with an empty workspace id.
-  // The mock gateway always has a free slot: every ticket's turn is now.
-  ...sourceRoutes('/uploads/tickets').map((path) =>
-    http.post(path, () =>
-      HttpResponse.json({ position: 0, ticketId: 'utk_mock' }, { status: 201 })
-    )
-  ),
   // A file removed before it was sent counts in its batch; mocks keep none.
   ...sourceRoutes('/batches/:batchId/removed').map((path) =>
     http.post(path, () => new HttpResponse(null, { status: 204 }))
   ),
-  // Mirrors the streamed upload: one multipart request, metadata then file.
+  // Mirrors the direct upload: the create checks the metadata and answers a
+  // PUT to the mock bucket; the complete makes the file from its bytes.
   ...sourceRoutes('/uploads').map((path) =>
     http.post(path, async ({ params, request }) => {
       const wsId = typeof params.id === 'string' ? params.id : '';
-      const form = await request.formData();
-      const body = JSON.parse(
-        String(form.get('metadata'))
-      ) as SourceUploadMetadata;
-      const bytes = form.get('file');
-      if (!(bytes instanceof Blob)) {
-        return HttpResponse.json(
-          { message: 'an upload carries its file part' },
-          { status: 400 }
-        );
-      }
+      const body = (await request.json()) as SourceUploadMetadata;
       if ([...body.name].length > updateFileBodyNameMax) {
         return HttpResponse.json(
           { message: 'validation failed' },
           { status: 422 }
         );
       }
+      const expectedKind = getFileKind(body.name, sourceUploadPolicy);
+      if (body.topicId && body.topicName?.trim()) {
+        return HttpResponse.json(
+          { message: 'topicId and topicName cannot both be set' },
+          { status: 400 }
+        );
+      }
+      if (expectedKind === 'unknown' || body.kind !== expectedKind) {
+        return HttpResponse.json(
+          { message: 'unsupported source file type' },
+          { status: 400 }
+        );
+      }
+      // A standalone file has no topic, so its metadata names none.
+      if (!wsId && ('topicId' in body || 'topicName' in body)) {
+        return HttpResponse.json(
+          { message: 'a standalone file has no topic' },
+          { status: 400 }
+        );
+      }
+      return openMockUpload(body);
+    })
+  ),
+  ...sourceRoutes('/uploads/:uploadId/complete').map((path) =>
+    http.post(path, async ({ params }) => {
+      const wsId = typeof params.id === 'string' ? params.id : '';
+      const upload = takeMockUpload<SourceUploadMetadata>(
+        String(params.uploadId)
+      );
+      if (upload instanceof Response) return upload;
+      const { bytes, metadata: body } = upload;
       await delay(500);
       // A hand-in's file (S3): it joins the viewer's hand-in, never the lists.
       if (body.handInId) {
@@ -3290,26 +3318,6 @@ export const handlers = [
       const kind = body.kind as SourceKindFix;
       let topicId = body.topicId ?? null;
       const topicName = body.topicName ?? null;
-      const expectedKind = getFileKind(name, sourceUploadPolicy);
-      if (topicId && topicName?.trim()) {
-        return HttpResponse.json(
-          { message: 'topicId and topicName cannot both be set' },
-          { status: 400 }
-        );
-      }
-      if (expectedKind === 'unknown' || kind !== expectedKind) {
-        return HttpResponse.json(
-          { message: 'unsupported source file type' },
-          { status: 400 }
-        );
-      }
-      // A standalone file has no topic, so its metadata names none.
-      if (!wsId && ('topicId' in body || 'topicName' in body)) {
-        return HttpResponse.json(
-          { message: 'a standalone file has no topic' },
-          { status: 400 }
-        );
-      }
       if (!topicId && topicName?.trim()) {
         const normalizedName = topicName.trim().toLowerCase();
         const existing = db.topics.find(
@@ -3383,6 +3391,9 @@ export const handlers = [
       }, 2000);
       return HttpResponse.json(f, { status: 201 });
     })
+  ),
+  ...sourceRoutes('/uploads/:uploadId').map((path) =>
+    http.delete(path, ({ params }) => cancelMockUpload(String(params.uploadId)))
   ),
   /* ---------------- chat & generate ---------------- */
   /* ---------------- conversations ---------------- */
@@ -3770,6 +3781,8 @@ export const handlers = [
       ? HttpResponse.json(db.cardsFromMaterial(mt))
       : new HttpResponse(null, { status: 404 });
   }),
+  /* ---------------- outside agents (MCP) ---------------- */
+  ...mcpHandlers,
   /* ---------------- study progress and review ---------------- */
   ...membersHandlers,
   ...studyHandlers,

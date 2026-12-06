@@ -47,7 +47,7 @@ validation instead of being remapped.
 | Leave the workspace (remove its own member row)                                             | No    | Yes           | No                 | Yes           | No                 | No           |
 | Member roster (`userId`, `name`, `avatarUrl`, `role`; never email)                          | Yes   | Yes           | No                 | Yes           | No                 | No           |
 | Mention directory (`userId`, `name`, `avatarUrl`)                                           | Yes   | Yes           | Yes                | No            | No                 | No           |
-| Change the workspace's kind, class or personal (below)                                      | Yes   | No            | No                 | No            | No                 | No           |
+| Choose the workspace's kind, class or personal, when making it; it is fixed after (below)    | Yes   | No            | No                 | No            | No                 | No           |
 | Clone the workspace (a class: [viewers don't](#class-clones))                               | Yes   | Yes           | Yes                | Yes           | No                 | No           |
 | Clone one of its files or materials (into a workspace the cloner edits, or standalone; a class: [viewers don't](#class-clones)) | Yes   | Yes           | Yes                | Yes           | No                 | No           |
 | Clone a standalone link/public quiz, flashcards, or material                                | Yes   | —             | —                  | —             | Yes                | No           |
@@ -84,7 +84,7 @@ table read the same in both.
 | An editor member is called | Teaching assistant, in the UI only (the invite's role switch, member rows' role dropdowns and text, the role-changed notification, the transfer confirmation, clone refusals); API, role value and anything sent to a model say editor | Editor |
 | A viewer member is called | Member, in the UI only (the invite's role switch, member rows' role dropdowns and text, the role-changed notification); API, role value and anything sent to a model say viewer | View in the role controls, Viewer in the notification |
 | Clone | Owner, editor members and link or public editors alone, never a viewer member. An owner's or editor member's stays class; a link or public editor's is personal | Any member or editor; stays personal |
-| Change it | The owner, in Workspace settings → General. Nothing is deleted: assignments and reports are hidden until it changes back | The same |
+| Change it | Never: set when the workspace is made and fixed after (Epo 2026-12-01). Workspace settings → General shows the owner the switch disabled, and `PATCH /api/workspaces/{id}` takes no kind (422). Make a new workspace to use one differently | The same |
 
 #### Class clones
 
@@ -128,10 +128,10 @@ alone, made by its owner and editors; nobody sets work for themself (Epo
 | A running attempt | Only their own | Only their own | No | Their own | No |
 | Study → Members and a member's profile: every viewer member's marks, topic labels, practice counts and full storage | Yes | Yes | No | No | No |
 
-Everything else answers 404. A personal workspace hides a class's assignments
-without deleting them, takes no new one (`POST /api/workspaces/{id}/assignments`
-answers 404 there and to a class's viewer members) and lists none; in a personal
-workspace every other assignment route answers 404; Members' store refuses a class's own viewer
+Everything else answers 404. A personal workspace has no assignments: it takes
+no new one (`POST /api/workspaces/{id}/assignments` answers 404 there and to a
+class's viewer members) and lists none; in a personal workspace every other
+assignment route answers 404; Members' store refuses a class's own viewer
 members with `ErrForbidden` (`membersStaff`), which the API answers as 404 like
 the rest (`TestMembersRoutesAuthorize`). Members shows staff a member's practice
 as counts only, never answers; its Frequently wrong lists prompts from the class's
@@ -828,7 +828,7 @@ the caller can edit) and then opens the same Add file dialog for it.
   deleted or deletion-pending). There is no file share link, no public file
   and no Explore entry; every link, anonymous and member path stays refused.
 - Routes mirror the workspace ones without the workspace segment:
-  `/api/sources/uploads[/tickets]`, `/api/sources/batches/{batchId}/removed`,
+  `/api/sources/uploads[/{uploadId}[/complete]]`, `/api/sources/batches/{batchId}/removed`,
   `/api/sources/import`, `/api/sources/import-inspect`,
   `/api/sources/import-content`, `/api/sources/imports/{jobId}`. A topic is
   refused (400). The reservation runs the owner's account and storage gates
@@ -1428,6 +1428,12 @@ Details live in [study-progress.md](study-progress.md).
   [question-bank.md](question-bank.md#comments)) hold the author's name and
   address until the digest sends them and for 30 days after (Q302); a
   deletion-pending author's notices are held and `PurgeUser` deletes them.
+- MCP feedback (`mcp_feedback`, see [mcp.md](mcp.md)): an outside agent's
+  `send_feedback` message, kept with its user and connection until the
+  account is deleted. The 4-hourly digest emails it to `SUPPORT_EMAIL` with
+  the author's name and email (read at send time); a deletion-pending author's
+  messages are held, and `PurgeUser` deletes the rows, while the emailed copy
+  stays in the support inbox. Not charged to storage.
 - Signed-out visitors keep their study in the browser only (see Anonymous
   quizzes and flashcards); they record nothing on the bank.
 
@@ -1459,8 +1465,10 @@ Sources: [item bank routes](../server/internal/httpapi/huma_item_banks.go) and
 
 ### Drawing answers
 
-A drawing part's answer is its saved board (and, while its part waits on the
-AI, a marking image), stored under `drawings/<attempt or user>/`, charged to
+A drawing part's answer is its saved board and its picture (the marking
+image: an assignment's kept with the attempt, Epo 2026-12-02; a practice
+check's while its part waits on the AI), stored under
+`drawings/<attempt or user>/`, charged to
 the person attempting in practice and to no one in an assignment (Epo
 2026-11-25; see [study-progress.md](study-progress.md) and
 [backend-storage-quota.md](backend-storage-quota.md#drawing-answers)).
@@ -1469,17 +1477,19 @@ the person attempting in practice and to no one in an assignment (Epo
   writes nothing to the bucket until `CheckAssignmentDrawing` passes: the
   caller's own running attempt, in a class they still belong to, the attempt's
   time not run out, a drawing part of its frozen copy, and the caller's account
-  state; storage never blocks it (Epo 2026-11-08) and it is charged to no one
-  (Epo 2026-11-25). A part answering in the canvas above takes
+  state; storage never blocks it (Epo 2026-11-08) and it never charges the
+  member (Epo 2026-11-25); once the attempt is submitted and the assignment
+  billed it goes on the maker's storage (Epo 2026-12-01,
+  [backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)). A part answering in the canvas above takes
   none unless it is the first part answering there, whose drawing answers
   them all (`drawingPartIn`, `questions.DrawingParts`; Epo 2026-11-23); a
   practice check sending one under another is refused the same way
   (`planGrading`, 422). Another member's attempt, an unknown one or a
   malformed id (the id names the bucket folder: at most 64 of `[A-Za-z0-9_-]`)
-  is refused first; the save checks it all again in its transaction. Marked by
-  hand, no marking image is made in the browser (`drawingImages` on the
-  attempt) or written. `DELETE` on the same path (Done on an emptied board)
-  takes the same checks.
+  is refused first; the save checks it all again in its transaction. The
+  browser makes the picture under every marking, manual included, and the
+  server keeps it (Epo 2026-12-02). `DELETE` on the same path (Done on an
+  emptied board) takes the same checks.
 - **Writing (practice Check).** The boards a check sends are written under the
   learner's own folder after marking, and only once the learner's storage has
   room for them and their images (`AssertStorageRoom`, before any model is paid
@@ -1665,10 +1675,11 @@ and its assignment (cascade), never list in search, Recent, account chat
 (`AccountDocuments`, `AccountDocumentAccess` and the pipeline's standalone
 legs skip `submission_position`) or the trash path, and open read only for their
 member (no editing session: `SourceSession` reads, and `sourceActorsAllowed`
-refuses an edit with 403; Q714, finding 4). Once submitted they are kept as
-handed in for good (Epo 2026-11-25, as Google Classroom and Canvas keep a
-turned-in file): the Files page lists them read only, with no Delete, their
-member's PDF marks are refused (`annotationLock`, 403), and a rename or move
+refuses an edit with 403; Q714, finding 4). Once submitted their member keeps
+them as handed in (Epo 2026-11-25, as Google Classroom and Canvas keep a
+turned-in file), and only staff delete them, from the Submission files tab
+(below, Epo 2026-12-02), not the Files page (Epo 2026-11-26): their member has no
+Delete, their member's PDF marks are refused (`annotationLock`, 403), and a rename or move
 answers 404 (`UpdateFile`, `readMovingFilesTx`), since staff may grade at any
 time after the due date. An upload session remembers it was a submission
 (`upload_sessions.submission`), so one whose attempt or assignment was deleted
@@ -1690,9 +1701,9 @@ uploads off while the member has hand-in files.
 `GET /api/assignments/{id}/hand-in/{fileId}/links` signs a file for its member
 and, once handed in, for the class's owners and editors (`HandInFileBlob`).
 The files go with the assignment (cascade) and with the member as they leave the
-class. Handed-in files list on the Files page at once, read only for good like a
-submitted paper's (no Delete, no marks); files a member added but never handed
-in list once the assignment closes, and only those can be deleted
+class. Handed-in files list on the Assignments page's Submission files tab
+(below), not on the Files page; files a member added but never handed in list
+on the Files page once the assignment closes, and only those can be deleted
 (`DELETE /api/papers/{id}`, `DeleteLeftHandIn`). Like a paper's they are out of
 account chat. They
 are stored as uploaded and never parsed, so a legacy Office file handed in is
@@ -1700,6 +1711,30 @@ not converted and stays a `.doc`, `.xls` or `.ppt`: Retry processing refuses
 a hand-in's file (`409 revision_conflict`), which the file viewer's Convert
 button cannot know
 ([frontend/office-files.md](frontend/office-files.md#legacy-office-files)).
+
+The Assignments page's Submission files tab (Epo 2026-12-02,
+`GET /api/workspaces/{id}/submission-files`, `ListSubmissions`) lists a
+class's submissions with uploaded files, a submitted paper's and a handed-in
+hand-in's: every member's for the class's owner and editors, the caller's own
+for any other member, nothing for a link or public visitor. Only owners and
+editors delete, a whole submission's files at once
+(`DELETE /api/workspaces/{id}/submission-files/{assignmentId}/{memberId}`,
+`TrashSubmission`, Epo "staff only"), only submitted work, and not while its
+paper is not read yet, a failed read included (409 `paper_reading`; the member's attempts are held
+`FOR SHARE` from that check to the trash, so none is submitted in between); a
+member still never takes back what they submitted. The files go to the trash (`trashed_at`,
+`purge_after` 30 days on, one `trash_episode_id`, purged by `SweepDueTrash`)
+but no page lists them: `ListTrash`, restore and purge by id, and the trash
+readers (`TrashedFile`, `fileWorkspace`, a trashed file's marks) skip
+submission rows, while Grading, the member's page, the AI's paper read and the
+file links (`paperFiles`, `handInFiles`, `paperTextGap`, `PaperFileBlob`,
+`HandInFileBlob`) skip trashed ones. Support restores a submission within the
+30 days by clearing its files' trash fields (`UPDATE files SET
+trashed_at=NULL, trashed_by=NULL, trash_episode_id=NULL, purge_after=NULL
+WHERE trash_episode_id=…`); they then show again and count on their maker's
+bill again
+([backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)),
+though an ingest job the delete cancelled does not restart.
 
 Sources: [drawing routes](../server/internal/httpapi/drawings.go) and
 [drawing store](../server/internal/store/drawings.go).
@@ -1991,6 +2026,14 @@ origin (`OPS_ORIGIN`), and refuses to start with Clerk on outside development
 without it. Clerk's new-device check stays off, so sign-in has no device-trust
 step.
 
+The session path, and the Ops API's Clerk check with it, also refuses any
+token that is not session-shaped: one without `sid`, or carrying `aud`,
+`scope`, `scp` or `client_id` (todo-mcp.md §2; `auth.SessionToken`), since
+clerk-sdk-go checks no audience and Clerk signs its OAuth access tokens for
+outside agents with the same instance key. Those tokens are taken only at
+`/mcp` on the MCP hosts (`openwiki/mcp.md`), which admits existing accounts
+only and provisions nothing.
+
 Every Clerk-authenticated request reads the account once
 (`ClerkSession` in `store/account_state.go`): the lifecycle verdict, whether
 the starter workspace is pending and whether the profile is due. The API reads
@@ -2055,7 +2098,20 @@ sends visitors Clerk finds signed out to `/sign-in?redirect_url=<path>`,
 through the router (no page load); Clerk's `RedirectToSignIn` would put the
 URL in the hash, which the auth pages do not read. Clerk's prebuilt UI is never
 downloaded (`prefetchUI={false}`); one loader, index.html's, shows until the
-first page draws (`BootLoader`) (Q905). Once a session is active, the landing's signed-in effect is the only
+first page draws (`BootLoader`) (Q905). A visitor whose `__client_uat`
+cookies show a session starts clerk-js with the document: an inline script
+first in index.html's head (`vite-clerk-script.ts`) adds Clerk's script at its
+exact version (`CLERK_JS_VERSION` in `src/features/auth/clerkVersion.ts`,
+bumped by hand), which Clerk's loader adopts, and `ClerkProvider` (the
+`InternalClerkProvider` export, whose type takes the version) asks for the same
+build, so no visit pays the `@6` tag's no-store redirect (2026-12-03). A
+signed-out visitor gets no tag: the sign-in form draws without Clerk. On a
+signed-in page with such cookies, the page's route code starts with the entry
+(`src/main.tsx`) and the page draws from the last account's stored cache while
+Clerk confirms the session (`src/api/bootCache.ts`, 2026-10-18): its requests
+wait for Clerk's token (`holdAuthTokens`, `src/api/auth.ts`) and then go with
+it; if Clerk answers signed out they never go and `AuthGate` moves to
+sign-in; another account clears the client first. Once a session is active, the landing's signed-in effect is the only
 redirect to the destination; `finalize` does not navigate. Links between auth
 pages use SPA navigation and preserve search parameters. Sign-up and new-password
 forms require 12 characters with a digit and a symbol; sign-in only checks
@@ -2125,11 +2181,10 @@ instead, so the phone mic is not covered. The question step opens the workspace'
 lighting the centre panel and outlining the header's Undo, Redo and save state
 and the open card (the tour opens the first); without a quiz it opens the
 welcome note's embedded one, whose first question opens in place, the
-block's Undo, Redo, live state and open card lit instead. The last step lights the mic that opens the
-account voice overlay: the voice card on the rail or the full sidebar. A step
-whose part this width lacks (side panels on phones, and this mic, since the
-phone top row has none since Epo 2026-11-11) or whose note is missing is
-passed over.
+block's Undo, Redo, live state and open card lit instead. The last step, centred,
+says the tour is done; it lit the sidebar's voice card until that card was
+hidden for now (Epo 2026-12-04). A step whose part this width lacks (side
+panels on phones) or whose note is missing is passed over.
 
 Where the starter workspace has nothing yet, the tour shows examples
 (`guide/tourSamples.ts`, labelled Example) only while it runs for that
@@ -2198,8 +2253,12 @@ Sources: [lifecycle states and gate methods](../server/internal/store/account_st
   note, and study screens, then show each as removed by its uploader.
 - Nobody adds bytes to another user's bill, except the embedded quiz or set
   row itself, charged to its note's payer; the images in it are the account's
-  that added them, pasted copies included. Charges never move: not on leaving,
-  removal, account deletion or an owner's transfer.
+  that added them, pasted copies included, and members' submitted work, which
+  goes on the maker of its Assignment or graded quiz once that is billed (Epo
+  2026-12-01). Charges never move: not on leaving, removal, account deletion or
+  an owner's transfer, except that bill, which moves to the class owner when
+  its maker leaves or is removed and to nobody when that account is deleted
+  ([backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)).
 - A frozen account edits nowhere, and nobody edits what a frozen account pays
   for. Nobody edits the content of an account at or over its limit either,
   though organizing it still works; the rest of the workspace stays editable.
@@ -2251,9 +2310,9 @@ live row references them.
 
 | Stage                                | Database/storage effect                                                                                                                                                                                            | Bucket effect                                                                        | Background cleanup                                                                   |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Upload reserved                      | Creates a pending `upload_sessions` row and reserves the declared bytes against the uploader (a drive import's row too)                                                                                            | A browser upload's gateway PUTs its stable key; the import worker writes `incoming/` | Pending session is eligible for expiry after its deadline                            |
-| Upload finalized                     | Creates the source file or editor asset, converts reserved bytes into used bytes, and marks the session completed                                                                                                  | A drive import's incoming object is promoted to its stable `sources/` key            | Completed session remains temporarily as an idempotency record                       |
-| Upload failed/abandoned/expired      | Marks the session expired and releases its storage reservation (a failed browser upload at once, in its request)                                                                                                   | Both paths are queued, with a 24-hour grace; the reaper deletes once nothing references them | Upload sweeper runs at startup and every minute, up to 100 expired sessions per pass |
+| Upload reserved                      | Creates a pending `upload_sessions` row and reserves the declared bytes against the uploader (a drive import's row too)                                                                                            | The browser PUTs its upload's `incoming/` key through a presigned link; the import worker writes `incoming/` | Pending session is eligible for expiry after its deadline                            |
+| Upload finalized                     | Creates the source file or editor asset, converts reserved bytes into used bytes, and marks the session completed                                                                                                  | The incoming object is promoted to its stable key (`sources/`, `editor-assets/`)       | Completed session remains temporarily as an idempotency record                       |
+| Upload failed/abandoned/expired      | Marks the session expired and releases its storage reservation (a refused complete or a cancel at once)                                                                                                            | Both paths are queued, with a 24-hour grace; the reaper deletes once nothing references them | Upload sweeper runs at startup and every minute, up to 100 expired sessions per pass |
 | File/asset deleted                   | Logical row is deleted; workspace deletion and account purge do this through foreign-key cascades too. Pending/running parse, ingest, import, and provider reservations are cancelled at the same boundary.        | The path is queued only when its last database reference disappears                  | Blob reaper runs at startup and every minute                                         |
 | Shared blob still referenced         | One row/reference is removed, but the remaining clone/reference keeps the blob live                                                                                                                                | Object is not deleted                                                                | Reaper re-checks references before every claim                                       |
 | Stable object has no database record | No row exists to enqueue it, for example after a request dies between PUT and row creation                                                                                                                         | Object remains in the bucket                                                         | Monthly orphan sweep reports it after 48 hours; it currently **does not delete it**  |
@@ -2287,15 +2346,18 @@ Source uploads and editor assets share the `upload_sessions` table but use
 different targets. Reserving an upload immediately reserves its declared bytes
 against the uploader. Editor assets upload through their material, so
 only that material's editors can reserve them, and every asset names it. A
-browser upload is one request through the gateway (Epo 2026-10-22,
-[backend-storage-quota](backend-storage-quota.md#reservations-and-clones)): it
-reserves, spools and hashes the bytes, writes them to the stable key in one
-bounded PUT and finalizes in the same request, so no browser ever holds a
-bucket URL it could write with and only its own uploader can finish an upload.
-A failure in that request releases the reservation and queues the key for the
-reaper. The upload first takes a ticket in the gateway's line, which only the
-same editors can take and only its own user can spend, on its own route
-([backend-storage-quota](backend-storage-quota.md#reservations-and-clones)).
+browser upload goes straight to the bucket (Epo 2026-12-02,
+[backend-storage-quota](backend-storage-quota.md#reservations-and-clones)):
+its create, which only those editors can make, reserves storage and answers a
+presigned PUT of the upload's own `incoming/{uploadId}/…` key, signed for its
+declared type and size and lasting 15 minutes. The browser holds no link to
+any stable key. Only the upload's own creator can complete or cancel it
+(`ClientUpload`, `GetEditorAssetUpload` with the creator and material
+checked; anyone else gets the non-disclosing 404). The complete claims the
+upload (one complete at a time), promotes the object to the stable key, which
+no link can write, then checks it there, reads back what its checks need and
+finalizes; a refusal or failure there, a cancel, or the session's expiry
+releases the reservation and queues both keys for the reaper.
 A drive import completes separately (`internalCompleteSourceImport`):
 finalization promotes the object from a temporary `incoming/` key, creates the
 durable resource row, and marks the upload session completed. Finalization is
@@ -2331,18 +2393,21 @@ The swap and its storage gate are in
 
 The upload sweeper runs once on server startup and every minute afterward. It
 finds pending sessions whose deadline has passed (a drive import's, or a
-browser upload whose gateway died mid-request: its deadline is an hour,
-`uploadSessionTTL`), marks each one expired, releases the owner's reserved
+browser upload never completed or cancelled: its deadline is an hour after its
+create, `uploadSessionTTL`), marks each one expired, releases the owner's reserved
 bytes, and queues both the incoming and stable destination paths in the same
 transaction. Both paths are included because a late or partially completed
 request may have written either one.
 
 Queued upload paths are delayed by a further 24-hour grace, so a late write
-(an import worker's, or a PUT that answered after its 60 s bound) is collected
-rather than appearing after cleanup has already run. Independently, a bucket lifecycle rule
+(an import worker's, or a browser PUT still landing on a link signed up to 15
+minutes earlier) is collected rather than appearing after cleanup has already
+run. Independently, a bucket lifecycle rule
 expires `incoming/` objects after one day. The
-database sweep repairs quota/accounting state; the bucket rule is the final
-backstop for temporary objects that never obtained a database session.
+database sweep repairs quota/accounting state; the bucket rule is required,
+not a backstop: it takes temporary objects that never obtained a database
+session, and a pending key a browser's PUT link (valid 15 minutes) writes
+again after its upload completed or was released, which no row queues.
 
 Object keys name their blob with 128 random bits (`store.ObjectKeyID`): the
 `final_path` uniqueness lasts only as long as the session row, and a deck's
@@ -2539,7 +2604,7 @@ five hits of each kind; the dialog shows each kind under its own heading.
 
 The Files page shows one list (Epo 2026-11-09, `GET /api/items`,
 `store.ListItems`): to the user a file is any of them, so uploaded files, the
-files it handed in (submitted papers and handed-in files, read only; hand-in files left unhanded once the assignment closes, deletable), its blocks (notes, quizzes,
+hand-in files it left unhanded once the assignment closed (deletable; handed-in work, papers and assignment drawings show on the assignment's page, Epo 2026-11-26), its blocks (notes, quizzes,
 flashcard sets) and the images and audio it added to notes page, sort and
 filter together, beside the Canvas and Trash tabs, which share its toolbar
 and filters (Epo 2026-11-26: Trash's Kind, Location and Workspace, Canvas's

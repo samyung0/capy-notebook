@@ -14,6 +14,7 @@ export interface AssignmentManage {
   assigned: number;
   assignees: string[];
   average?: number;
+  billedToMe: boolean;
   done: number;
   graded: number;
   gradesReleasedAt?: string;

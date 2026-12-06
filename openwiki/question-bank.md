@@ -589,8 +589,9 @@ practice board stays on the device until Check, which sends the board and its
 image with the answers; an assignment's goes up on Done (`PUT
 /api/assignment-attempts/{id}/drawings/{partId}`). The part's answer is then
 `{"drawing": id}`. The person attempting pays for a practice board (Epo
-2026-11-06), through the storage gate; an assignment's is charged to no one
-(Epo 2026-11-25). The parts answering in one canvas share one drawing
+2026-11-06), through the storage gate; an assignment's never charges the
+member (Epo 2026-11-25) and goes on its maker's storage once submitted and
+billed (Epo 2026-12-01). The parts answering in one canvas share one drawing
 (Epo 2026-11-23), kept and stored once under the first of them in question
 order, their drawing part (`drawingParts` in `drawing/canvasParts.ts`, Go
 `questions.DrawingParts`): a check's answers, Done's `PUT
@@ -621,9 +622,11 @@ drawings it sent, read from the checked question (`forgetDrawingDrafts` in
 `canvasParts.ts`), and an assignment's Done its board's. A part switched to
 New thus leaves the stem's drawing to the next part answering there and
 starts on an empty canvas of its own; a part that answered on its own canvas
-and now shares loses that drawing. The marking image is kept only while its part waits on
-marking (Not marked), and never under "Manual grading only". No picture of a
-drawing is stored: answers, results, Approve, the report and Files › Canvas draw
+and now shares loses that drawing. An assignment's marking image is made under
+every marking, "Manual grading only" included, and kept with the attempt for
+Regrade with AI and a teacher's MCP agent (Epo 2026-12-02); a practice check's
+is kept only while its part waits on marking (Not marked). No picture of a
+drawing is shown: answers, results, Approve, the report and Files › Canvas draw
 it from the board (`drawBoardPreview`, `DrawingPreview`), fetched through `GET
 /api/drawings/{id}` by the member or the assignment's staff. A practice board goes
 when its quiz is deleted for good, an assignment's with the assignment; a leaving

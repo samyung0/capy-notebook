@@ -1,6 +1,11 @@
 import { HttpResponse, http } from 'msw';
 import type { EditorAssetItem } from '@/api/types';
 import { fromBase64, toBase64 } from '@/features/blocksuite/base64';
+import {
+  cancelMockUpload,
+  openMockUpload,
+  takeMockUpload,
+} from './directUploads';
 
 // Inline SVG so the seed needs no binary fixture or network.
 const cellDiagram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
@@ -42,6 +47,13 @@ const assets: Record<string, { name: string; url: string }> = {
 /** A seeded picture, an SVG, served under `id`: e.g. a drawn canvas's. */
 export const mockSvgAsset = (id: string, name: string, svg: string) => {
   assets[id] = { name, url: svgUrl(svg) };
+};
+
+type MockAssetUpload = {
+  contentType: string;
+  name: string;
+  purpose: 'image' | 'audio' | 'board';
+  sizeBytes: number;
 };
 
 // Uploads keep their bytes as an object URL so resolve serves them back.
@@ -114,23 +126,18 @@ export const editorAssetHandlers = [
     if (!asset) return new HttpResponse(null, { status: 404 });
     return new HttpResponse(await (await fetch(asset.url)).blob());
   }),
-  // The mock gateway always has a free slot: every ticket's turn is now.
-  http.post('/api/materials/:id/editor-assets/uploads/tickets', () =>
-    HttpResponse.json({ position: 0, ticketId: 'utk_mock' }, { status: 201 })
-  ),
-  // Mirrors the streamed upload: one multipart request, metadata then file.
+  // Mirrors the direct upload: the create answers a PUT to the mock bucket,
+  // and the complete makes the asset from its bytes.
+  http.post('/api/materials/:id/editor-assets/uploads', async ({ request }) => {
+    const body = (await request.json()) as MockAssetUpload;
+    return openMockUpload(body);
+  }),
   http.post(
-    '/api/materials/:id/editor-assets/uploads',
-    async ({ params, request }) => {
-      const form = await request.formData();
-      const body = JSON.parse(String(form.get('metadata'))) as {
-        contentType: string;
-        name: string;
-        purpose: 'image' | 'audio' | 'board';
-      };
-      const bytes = form.get('file');
-      if (!(bytes instanceof Blob))
-        return new HttpResponse(null, { status: 400 });
+    '/api/materials/:id/editor-assets/uploads/:uploadId/complete',
+    ({ params }) => {
+      const upload = takeMockUpload<MockAssetUpload>(String(params.uploadId));
+      if (upload instanceof Response) return upload;
+      const { bytes, metadata: body } = upload;
       const id = `asset_mock_${crypto.randomUUID()}`;
       uploads.set(id, { ...body, materialId: String(params.id) });
       assets[id] = { name: body.name, url: URL.createObjectURL(bytes) };
@@ -149,6 +156,10 @@ export const editorAssetHandlers = [
         { status: 201 }
       );
     }
+  ),
+  http.delete(
+    '/api/materials/:id/editor-assets/uploads/:uploadId',
+    ({ params }) => cancelMockUpload(String(params.uploadId))
   ),
   http.delete('/api/editor-assets/:id', ({ params }) => {
     const i = embeds.findIndex((item) => item.assetId === params.id);

@@ -77,6 +77,10 @@ type User struct {
 
 type (
 	Topic              = store.Topic
+	MCPConnection      = store.MCPConnection
+	MCPWorkspaceCall   = store.MCPWorkspaceCall
+	MCPCallPage        = store.MCPWorkspaceCallPage
+	MCPCallFilters     = store.MCPCallFilters
 	File               = store.File
 	FilePage           = store.FilePage
 	MaterialListItem   = store.MaterialListItem
@@ -109,6 +113,13 @@ type (
 	Region             = store.Region
 	MaterialRef        = store.MaterialRef
 )
+
+// MCPConnectionList is Settings → Connected apps: the address to add in an
+// agent app, and the caller's connections.
+type MCPConnectionList struct {
+	URL         string          `json:"url,omitempty" doc:"The address users give their agent app (MCP_RESOURCE_URL); absent where this deployment serves no MCP"`
+	Connections []MCPConnection `json:"connections" nullable:"false" doc:"Newest first, revoked and lapsed ones included"`
+}
 
 type ModelThinking struct {
 	Levels  []string `json:"levels" nullable:"false"`
@@ -616,6 +627,13 @@ type FileLinks struct {
 	// SourceSHA256 is the SHA-256 recorded for the bytes (files.source_sha256),
 	// the key of this device's copy of them; absent when none was recorded.
 	SourceSHA256 string `json:"sourceSHA256,omitempty"`
+	// Name, Kind, SizeBytes and WorkspaceID name the bytes for a download,
+	// with the same read check as the links (a payer who lost access
+	// included): an MCP download link is minted from them.
+	Name        string         `json:"name,omitempty"`
+	Kind        store.FileKind `json:"kind,omitempty"`
+	SizeBytes   int64          `json:"sizeBytes,omitempty"`
+	WorkspaceID string         `json:"workspaceId,omitempty" doc:"Absent for a file outside workspaces"`
 }
 
 // Invoice is one Stripe invoice on the Subscription tab. Total is in the

@@ -37,6 +37,13 @@ const (
 	// takes a save or a submit: the browser submits at zero or on hearing it
 	// closed, and the request takes a moment.
 	assignmentGrace = 15 * time.Second
+	// assignmentHardClose: this long after its bill lands an assignment closes
+	// for good, late work stopping and Reopen refused, so a full maker's storage
+	// stops growing through submissions that are never blocked (Epo 2026-12-01).
+	assignmentHardClose = 30 * 24 * time.Hour
+	// handInLeftoverAge: this long after an assignment closes, the hand-in files
+	// a member added but never submitted are removed (Epo 2026-12-01).
+	handInLeftoverAge = 24 * time.Hour
 	// assignmentNoteMax caps a comment on an answer.
 	assignmentNoteMax = 2000
 )
@@ -44,6 +51,8 @@ const (
 var (
 	// ErrAssignmentClosed refuses starting or submitting after the owner closed it.
 	ErrAssignmentClosed = errors.New("this assignment is closed")
+	// ErrAssignmentClosedForGood refuses reopening one past its hard close.
+	ErrAssignmentClosedForGood = errors.New("this assignment closed for good 30 days after its due date or close")
 	// ErrAssignmentNoAttempts refuses a start with every attempt used.
 	ErrAssignmentNoAttempts = errors.New("no attempts are left on this assignment")
 	// ErrPaperHandedIn: a member hands in one paper, and then answers no more
@@ -84,7 +93,10 @@ type Assignment struct {
 	ClosedAt *time.Time `json:"closedAt,omitempty"`
 	// Closed: as ClosedAt, for either kind (Epo 2026-11-09, "same rules").
 	Closed bool `json:"closed"`
-	Draft  bool `json:"draft"`
+	// ClosedForGood: 30 days past its bill (assignmentHardClose), it takes no
+	// late work and no Reopen (Epo 2026-12-01).
+	ClosedForGood bool `json:"closedForGood"`
+	Draft         bool `json:"draft"`
 	// NoLate: it closes itself at the due date. Off, late work is open until it
 	// is closed by hand, with a marked one's LatePenaltyPct (0, 20 or 50) off
 	// its mark.
@@ -141,7 +153,11 @@ type AssignmentFile struct {
 
 // AssignmentManage is what its owner and teaching assistants read.
 type AssignmentManage struct {
-	QuizID *string `json:"quizId,omitempty"`
+	// BilledToMe: the reader pays for its submitted work (assignments.bill_to:
+	// its maker, the class owner once the maker left), so their full storage
+	// refuses publishing it (Epo 2026-12-01).
+	BilledToMe bool    `json:"billedToMe"`
+	QuizID     *string `json:"quizId,omitempty"`
 	// QuizTitle is its quiz's current title, for the edit form.
 	QuizTitle string `json:"quizTitle,omitempty"`
 	// QuizChanged: its quiz's content was saved after it was last published,
@@ -369,11 +385,25 @@ func workspaceStanding(ctx context.Context, q rowQueryer, userID, wsID string) (
 }
 
 var assignmentCols = `a.id, a.workspace_id, a.kind, a.title, a.posted_at, COALESCE(NULLIF(u.name,''), u.id, ''),
-	a.due_at, a.closed_at, a.no_late, a.late_penalty_pct, a.draft, a.time_limit_min, a.attempts_allowed, a.question_count, a.total_marks::float8,
+	a.due_at, a.closed_at, a.no_late, a.late_penalty_pct, a.draft, a.time_limit_min, a.attempts_allowed,
+	` + draftCountsSQL + `,
 	a.source_quiz_id, COALESCE(m.title,''), m.topic_id,
 	a.assign_all, a.marking, a.answers_shown, a.grades_shown, a.grades_released_at, a.shuffle, a.allow_uploads, a.upload_only,
-	COALESCE(NOT a.draft AND m.updated_at > a.posted_at, false), m.updated_at, a.points, a.paper_file,
+	COALESCE(NOT a.draft AND m.updated_at > a.posted_at, false), m.updated_at, a.points, a.paper_file, a.billed_at, a.bill_to,
 	` + questionTopicsSQL
+
+// draftCountsSQL is assignment a's question count and total marks: a draft
+// graded quiz's read from its quiz as it stands, its parts' marks summed as
+// publishing does (questionMarks), so a draft does not read empty (Epo
+// 2026-12-03, "Count from its quiz"); otherwise as publishing froze them. A
+// file's draft holds its copy and no quiz.
+const draftCountsSQL = `CASE WHEN a.draft AND m.id IS NOT NULL
+		THEN jsonb_array_length(jsonb_path_query_array(m.content, 'lax $.value[*].children[*].question'))
+		ELSE a.question_count END,
+	CASE WHEN a.draft AND m.id IS NOT NULL
+		THEN (SELECT COALESCE(sum((v #>> '{}')::float8), 0) FROM jsonb_array_elements(
+			jsonb_path_query_array(m.content, 'lax $.value[*].children[*].question.parts[*].marks')) v)
+		ELSE a.total_marks::float8 END`
 
 // questionTopicIDsSQL is every topic id assignment a's questions name as
 // their own (Epo 2026-11-15): the posted questions, or a draft's quiz as it
@@ -406,13 +436,16 @@ func (s *Store) readAssignments(ctx context.Context, userID string, staff bool, 
 		var manage AssignmentManage
 		var topicID *string
 		var questionTopics []string
+		var billed *time.Time
+		var billTo *string
 		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.Kind, &a.Title, &a.PostedAt, &a.PostedBy,
 			&a.DueAt, &a.ClosedAt, &a.NoLate, &a.LatePenaltyPct, &a.Draft, &a.TimeLimitMin, &a.Attempts, &a.Questions, &a.Marks,
 			&manage.QuizID, &manage.QuizTitle, &topicID,
-			&manage.AssignAll, &manage.Marking, &manage.ShowAnswers, &manage.ShowGrades, &manage.GradesReleasedAt, &manage.Shuffle, &a.AllowUploads, &a.UploadOnly, &manage.QuizChanged, &manage.QuizUpdatedAt, &a.Points, &a.PaperFile, &questionTopics); err != nil {
+			&manage.AssignAll, &manage.Marking, &manage.ShowAnswers, &manage.ShowGrades, &manage.GradesReleasedAt, &manage.Shuffle, &a.AllowUploads, &a.UploadOnly, &manage.QuizChanged, &manage.QuizUpdatedAt, &a.Points, &a.PaperFile, &billed, &billTo, &questionTopics); err != nil {
 			return nil, err
 		}
 		a.ClosedAt = assignmentClosedAt(a.NoLate, a.DueAt, a.ClosedAt, now)
+		a.ClosedForGood = closedForGood(billed, now)
 		a.GradesHidden = gradesHidden(manage.ShowGrades, manage.GradesReleasedAt)
 		a.Closed = a.ClosedAt != nil
 		a.TopicIDs, a.Files = []string{}, []AssignmentFile{}
@@ -422,6 +455,7 @@ func (s *Store) readAssignments(ctx context.Context, userID string, staff bool, 
 		a.TopicIDs = append(a.TopicIDs, questionTopics...)
 		manage.Assignees = []string{}
 		if staff {
+			manage.BilledToMe = billTo != nil && *billTo == userID
 			a.Manage = &manage
 		}
 		list = append(list, a)
@@ -470,6 +504,11 @@ func assignmentClosedAt(noLate bool, due, closed *time.Time, now time.Time) *tim
 		return due
 	}
 	return closed
+}
+
+// closedForGood: its hard close has passed (assignmentHardClose after the bill).
+func closedForGood(billed *time.Time, now time.Time) bool {
+	return billed != nil && !now.Before(billed.Add(assignmentHardClose))
 }
 
 // gradesHidden: grades wait for staff to release them.
@@ -1121,6 +1160,11 @@ func (s *Store) checkNewAssignmentTx(ctx context.Context, tx pgx.Tx, actorID, ws
 	if err := checkAssignmentForm(ctx, tx, wsID, actorID, form); err != nil {
 		return err
 	}
+	// Its submitted work will be billed to its maker: one whose storage is full
+	// makes none (Epo 2026-12-01).
+	if err := s.storageFullErr(ctx, tx, actorID); err != nil {
+		return err
+	}
 	return assertAssignmentRoomTx(ctx, tx, wsID, true, !form.Draft, now)
 }
 
@@ -1133,9 +1177,10 @@ func (s *Store) createAssignmentTx(ctx context.Context, tx pgx.Tx, actorID, wsID
 		return "", err
 	}
 	id := uid("as")
-	if _, err := tx.Exec(ctx, `INSERT INTO assignments (id, workspace_id, created_by, kind, title, source_quiz_id,
+	// Its maker pays for the work submitted to it, once billed (Epo 2026-12-01).
+	if _, err := tx.Exec(ctx, `INSERT INTO assignments (id, workspace_id, created_by, bill_to, kind, title, source_quiz_id,
 			due_at, time_limit_min, attempts_allowed, no_late, late_penalty_pct, assign_all, draft, marking, answers_shown, grades_shown, shuffle, allow_uploads, upload_only, posted_at, created_at, points, paper_file)
-		VALUES ($1,$2,$3,$4,$5,NULLIF($6::text,''),$7,$8,$9,$10,$11,$12,true,$13,$14,$15,$16,$18,$20,$17,$17,$19,$21)`,
+		VALUES ($1,$2,$3,$3,$4,$5,NULLIF($6::text,''),$7,$8,$9,$10,$11,$12,true,$13,$14,$15,$16,$18,$20,$17,$17,$19,$21)`,
 		id, wsID, actorID, form.Kind, strings.TrimSpace(form.Title), form.QuizID,
 		form.DueAt, form.TimeLimitMin, form.Attempts, form.NoLate, form.LatePenaltyPct, form.AssignAll,
 		form.Marking, form.ShowAnswers, form.ShowGrades, form.Shuffle, now, form.AllowUploads, form.Points, form.UploadOnly, form.PaperFile); err != nil {
@@ -1452,11 +1497,6 @@ func (s *Store) UpdateAssignment(ctx context.Context, actorID, id string, form A
 			form.NoLate, form.LatePenaltyPct, form.AssignAll, form.Marking, form.ShowAnswers, form.ShowGrades, form.Shuffle, form.AllowUploads, form.Points, form.UploadOnly); err != nil {
 			return err
 		}
-		if form.Marking == MarkingManual {
-			if err := dropAssignmentDrawingImagesTx(ctx, tx, id); err != nil {
-				return err
-			}
-		}
 		if paperFile {
 			if err := setPaperMarksTx(ctx, tx, id, *form.TotalMarks); err != nil {
 				return err
@@ -1651,7 +1691,8 @@ func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []
 		var draft, paperFile bool
 		var due *time.Time
 		var stored []byte
-		if err := tx.QueryRow(ctx, `SELECT kind, draft, due_at, paper_file, questions FROM assignments WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &draft, &due, &paperFile, &stored); err != nil {
+		var payer *string
+		if err := tx.QueryRow(ctx, `SELECT kind, draft, due_at, paper_file, questions, bill_to FROM assignments WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &draft, &due, &paperFile, &stored, &payer); err != nil {
 			if isNoRows(err) {
 				return ErrNotFound
 			}
@@ -1672,6 +1713,14 @@ func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []
 		}
 		if kind == AssignmentMarked && qs == nil {
 			return ErrAssignmentQuizGone
+		}
+		// Publishing gives out work billed to its maker, whoever publishes it
+		// (Epo 2026-12-01, "whoever do the draft/maker, not publisher"): a full
+		// maker's draft publishes for nobody.
+		if payer != nil {
+			if err := s.storageFullErr(ctx, tx, *payer); err != nil {
+				return err
+			}
 		}
 		// A class has room for so many open.
 		if err := assertAssignmentRoomTx(ctx, tx, wsID, false, true, now); err != nil {
@@ -1904,7 +1953,9 @@ func (s *Store) AssignmentSourceQuiz(ctx context.Context, id string) (string, er
 // SetAssignmentClosed closes it by hand, stopping late submissions, or reopens
 // it; a graded quiz's quiz stays held either way (Epo 2026-11-14). A running attempt goes on for the grace, for its
 // page to send what it holds (the caller tells it, Epo 2026-11-05); past that the
-// sweep or the member's next request submits what was saved.
+// sweep or the member's next request submits what was saved. Closing bills its
+// submitted work to its maker unless its due date already did, and the bill
+// stays when it reopens; past its hard close it reopens no more (Epo 2026-12-01).
 func (s *Store) SetAssignmentClosed(ctx context.Context, actorID, id string, closed bool, now time.Time) (Assignment, error) {
 	wsID, err := assignmentWorkspace(ctx, s.pool, id)
 	if err != nil {
@@ -1914,21 +1965,27 @@ func (s *Store) SetAssignmentClosed(ctx context.Context, actorID, id string, clo
 		if err := s.lockAssignmentStaffTx(ctx, tx, wsID, actorID); err != nil {
 			return err
 		}
-		at := &now
-		if !closed {
-			at = nil
-			// Reopening a closed one takes a place among the open ones.
-			var wasClosed bool
-			if err := tx.QueryRow(ctx, `SELECT closed_at IS NOT NULL FROM assignments WHERE id=$1 AND NOT draft FOR UPDATE`, id).Scan(&wasClosed); err != nil && !isNoRows(err) {
+		if closed {
+			_, err := tx.Exec(ctx, `UPDATE assignments SET closed_at=$2, billed_at=COALESCE(billed_at, $2)
+				WHERE id=$1 AND NOT draft`, id, now)
+			return err
+		}
+		// Reopening a closed one takes a place among the open ones.
+		var wasClosed bool
+		var billed *time.Time
+		if err := tx.QueryRow(ctx, `SELECT closed_at IS NOT NULL, billed_at FROM assignments WHERE id=$1 AND NOT draft FOR UPDATE`, id).
+			Scan(&wasClosed, &billed); err != nil && !isNoRows(err) {
+			return err
+		}
+		if closedForGood(billed, now) {
+			return ErrAssignmentClosedForGood
+		}
+		if wasClosed {
+			if err := assertAssignmentRoomTx(ctx, tx, wsID, false, true, now); err != nil {
 				return err
 			}
-			if wasClosed {
-				if err := assertAssignmentRoomTx(ctx, tx, wsID, false, true, now); err != nil {
-					return err
-				}
-			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE assignments SET closed_at=$2 WHERE id=$1 AND NOT draft`, id, at)
+		_, err := tx.Exec(ctx, `UPDATE assignments SET closed_at=NULL WHERE id=$1 AND NOT draft`, id)
 		return err
 	})
 	if err != nil {
@@ -2176,18 +2233,18 @@ type AssignmentAttempt struct {
 	// GradesHidden: the grades wait for release, or (to a member) an answer
 	// still waits for the AI or staff (Epo 2026-11-25), so the view holds the
 	// answers given and the questions without marks, comments or keys.
-	GradesHidden bool `json:"gradesHidden"`
-	// DrawingImages: Done sends a drawing's marking image, which manual grading
-	// never reads, so the browser makes none then (Q693).
-	DrawingImages bool             `json:"drawingImages"`
-	Answers       map[string]any   `json:"answers" nullable:"false"`
-	Questions     []map[string]any `json:"questions" nullable:"false"`
+	GradesHidden bool             `json:"gradesHidden"`
+	Answers      map[string]any   `json:"answers" nullable:"false"`
+	Questions    []map[string]any `json:"questions" nullable:"false"`
 	// RemovedAssetIDs are the running attempt's images no longer there.
 	RemovedAssetIDs []string `json:"removedAssetIds" nullable:"false"`
 	// Paper: answered on paper ("upload", "reading" or "read"), with its
 	// files in order; "" when answered in the app.
 	Paper      string      `json:"paper,omitempty" enum:"upload,reading,read"`
 	PaperFiles []PaperFile `json:"paperFiles" nullable:"false"`
+	// FilesDeleted: staff deleted the paper's files (Submission files), as
+	// against a paper submitted with none.
+	FilesDeleted bool `json:"filesDeleted,omitempty"`
 	// NeedsMarking: the submit that returned this handed it in with answers
 	// for the AI or a paper to read, whatever the member's view shows.
 	NeedsMarking bool `json:"-"`
@@ -2226,7 +2283,7 @@ func withoutMarked(files []PaperFile) {
 // paperFiles are an attempt's paper files in order.
 func paperFiles(ctx context.Context, q rowsQueryer, attemptID string) ([]PaperFile, error) {
 	rows, err := q.Query(ctx, `SELECT f.id, f.name, f.kind, f.size_bytes, f.status, f.revision, `+paperFileMarkedSQL+` FROM files f
-		WHERE f.attempt_id=$1 ORDER BY f.submission_position, f.id`, attemptID)
+		WHERE f.attempt_id=$1 AND f.trashed_at IS NULL ORDER BY f.submission_position, f.id`, attemptID)
 	if err != nil {
 		return nil, err
 	}
@@ -2813,18 +2870,31 @@ func (s *Store) readAttempt(ctx context.Context, attemptID string) (attemptRow, 
 }
 
 // lockAttemptWorkspaceTx takes an attempt's workspace first (see
-// lockWorkspaceKeyShareTx); an attempt that is gone is its caller's to report.
+// lockWorkspaceKeyShareTx), then its assignment shared (shareAssignmentTx); an
+// attempt that is gone is its caller's to report.
 func lockAttemptWorkspaceTx(ctx context.Context, tx pgx.Tx, attemptID string) error {
-	var wsID string
-	err := tx.QueryRow(ctx, `SELECT a.workspace_id FROM attempts t JOIN assignments a ON a.id=t.assignment_id
-		WHERE t.id=$1`, attemptID).Scan(&wsID)
+	var wsID, assignmentID string
+	err := tx.QueryRow(ctx, `SELECT a.workspace_id, a.id FROM attempts t JOIN assignments a ON a.id=t.assignment_id
+		WHERE t.id=$1`, attemptID).Scan(&wsID, &assignmentID)
 	if isNoRows(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return lockWorkspaceKeyShareTx(ctx, tx, wsID)
+	if err := lockWorkspaceKeyShareTx(ctx, tx, wsID); err != nil {
+		return err
+	}
+	return shareAssignmentTx(ctx, tx, assignmentID)
+}
+
+// shareAssignmentTx holds the assignment row shared before its attempts: a
+// submission bills itself when the assignment is billed (attempts_bill_after,
+// migration 0202), and staff hold the row before the attempts, so both take
+// them in one order.
+func shareAssignmentTx(ctx context.Context, tx pgx.Tx, assignmentID string) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM assignments WHERE id=$1 FOR SHARE`, assignmentID)
+	return err
 }
 
 // finishAttemptIfRunning submits what was saved, if nothing beat it to it. A
@@ -2874,11 +2944,17 @@ func (s *Store) attemptView(ctx context.Context, r attemptRow, staff bool, now t
 			return v, err
 		}
 		v.PaperFiles = files
+		if len(files) == 0 {
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files WHERE attempt_id=$1 AND trashed_at IS NOT NULL)`,
+				r.id).Scan(&v.FilesDeleted); err != nil {
+				return v, err
+			}
+		}
 	}
 	if err := s.pool.QueryRow(ctx, `SELECT a.title, COALESCE(NULLIF(u.name,''), u.id, ''),
-			COALESCE('/icons/' || NULLIF(u.avatar_icon_id,'') || '.svg', u.avatar_url, ''), a.marking <> 'manual'
+			COALESCE('/icons/' || NULLIF(u.avatar_icon_id,'') || '.svg', u.avatar_url, '')
 		FROM assignments a LEFT JOIN users u ON u.id=$2 WHERE a.id=$1`, r.assignmentID, r.userID).
-		Scan(&v.Title, &v.UserName, &v.UserAvatarURL, &v.DrawingImages); err != nil {
+		Scan(&v.Title, &v.UserName, &v.UserAvatarURL); err != nil {
 		return v, err
 	}
 	if len(r.answers) > 0 {
@@ -3117,15 +3193,6 @@ func (s *Store) MarkAssignmentAnswer(ctx context.Context, actorID, attemptID str
 		if err != nil {
 			return err
 		}
-		// A drawing marked by hand has had its marking: its image goes, once
-		// no part it answers still waits.
-		marked := make([]string, 0, len(mark.Parts))
-		for _, part := range mark.Parts {
-			marked = append(marked, part.PartID)
-		}
-		if err := dropDrawingImagesTx(ctx, tx, attemptID, doneDrawings(graded, marked)); err != nil {
-			return err
-		}
 		if mark.ClearWarning {
 			clearAIWarning(question)
 		}
@@ -3322,6 +3389,9 @@ type AssignmentMemberRow struct {
 	Missing bool `json:"missing"`
 	// Files: what they handed in, on an unmarked one that takes files (T2).
 	Files []PaperFile `json:"files,omitempty"`
+	// FilesDeleted: staff deleted what they handed in (Submission files), as
+	// against a tick given while the assignment took no files.
+	FilesDeleted bool `json:"filesDeleted,omitempty"`
 	// Marking: a marking run holds an attempt of theirs now (Q729), filled by
 	// the gateway.
 	Marking bool `json:"marking,omitempty"`
@@ -3379,9 +3449,6 @@ type AssignmentAnswerRow struct {
 	AIAwarded float64 `json:"aiAwarded"`
 	// AIWarning is what the row's warning icon shows: "warning", "error" or empty.
 	AIWarning string `json:"aiWarning"`
-	// HandMarking: a waiting drawing has no marking image (saved under manual
-	// grading), so only staff mark it, whatever Mark with AI runs (Q695).
-	HandMarking bool `json:"handMarking"`
 	// AIError is why the AI left it unmarked: "credits" (the member has none)
 	// or "error" (the grade failed), shown as No credits or Grade Error (mock T3).
 	AIError string `json:"aiError,omitempty" enum:"credits,error,file"`
@@ -3413,11 +3480,20 @@ func (s *Store) GetAssignmentReport(ctx context.Context, userID, id string, now 
 	var noLate bool
 	var penalty int
 	var due *time.Time
-	var raw []byte
+	var raw, quiz []byte
 	var points *int
-	if err := s.pool.QueryRow(ctx, `SELECT kind, no_late, late_penalty_pct, due_at, questions, marking, points FROM assignments WHERE id=$1`, id).
-		Scan(&kind, &noLate, &penalty, &due, &raw, &marking, &points); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT a.kind, a.no_late, a.late_penalty_pct, a.due_at, a.questions, a.marking, a.points,
+			CASE WHEN a.draft THEN m.content END
+		FROM assignments a LEFT JOIN materials m ON m.id=a.source_quiz_id WHERE a.id=$1`, id).
+		Scan(&kind, &noLate, &penalty, &due, &raw, &marking, &points, &quiz); err != nil {
 		return out, err
+	}
+	// A draft's questions are its quiz's as it stands (draftCountsSQL);
+	// publishing freezes them.
+	if quiz != nil {
+		if raw, err = quizQuestions(string(quiz)); err != nil {
+			return out, err
+		}
 	}
 	frozen, err := decodeFrozen(raw)
 	if err != nil {
@@ -3481,26 +3557,6 @@ func (s *Store) GetAssignmentReport(ctx context.Context, userID, id string, now 
 		return out, err
 	}
 	out.PapersToRead = len(papers)
-	if marking == MarkingManual {
-		return out, nil
-	}
-	// Under manual grading everything waits for staff alike; otherwise a drawing
-	// with no marking image is marked out by name (Q695).
-	byID := map[string]reportAttempt{}
-	var ids []string
-	for _, attempt := range append(append([]reportAttempt{}, counted...), waiting...) {
-		byID[attempt.id] = attempt
-		ids = append(ids, attempt.id)
-	}
-	kept, err := keptDrawingImageParts(ctx, s.pool, ids)
-	if err != nil {
-		return out, err
-	}
-	for i, row := range out.Answers {
-		if attempt, ok := byID[row.AttemptID]; ok && row.Waiting && !row.AIMarked {
-			out.Answers[i].HandMarking = needsHandMarking(attempt.graded[row.QuestionID], attempt.answers, attempt.id, kept)
-		}
-	}
 	return out, nil
 }
 
@@ -3619,10 +3675,20 @@ func (s *Store) fillUnmarked(ctx context.Context, id string, noLate bool, due *t
 	if err != nil {
 		return err
 	}
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT user_id FROM files
+		WHERE hand_in_assignment_id=$1 AND user_id = ANY($2) AND trashed_at IS NOT NULL`, id, users)
+	if err != nil {
+		return err
+	}
+	deleted, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
 	for i := range members {
 		row := &members[i]
 		if row.SubmittedAt != nil {
 			row.Files = files[[2]string{id, row.UserID}]
+			row.FilesDeleted = len(row.Files) == 0 && slices.Contains(deleted, row.UserID)
 		}
 	}
 	return nil
@@ -3894,6 +3960,68 @@ func (s *Store) SweepAssignments(ctx context.Context, limit int, now time.Time) 
 		released++
 	}
 	return finished, released, nil
+}
+
+// SweepAssignmentBills bills what members submitted (Epo 2026-12-01): each
+// published assignment whose due date passed or that was closed is billed now,
+// its submitted work going on its maker's storage (migration 0202); each one
+// past its hard close (assignmentHardClose after the bill) closes for good,
+// late work stopping; and the hand-in files a member never submitted go once
+// their assignment has been closed a day (handInLeftoverAge), counted from its
+// bill at the earliest, so a due date set in the past still leaves members a
+// day. One row that fails is logged and passed over.
+func (s *Store) SweepAssignmentBills(ctx context.Context, limit int, now time.Time) (billed, closed, removed int, err error) {
+	ids := func(query string, args ...any) ([]string, error) {
+		rows, err := s.pool.Query(ctx, query, args...)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	due, err := ids(`SELECT id FROM assignments
+		WHERE billed_at IS NULL AND NOT draft AND (due_at <= $1 OR closed_at IS NOT NULL)
+		ORDER BY random() LIMIT $2`, now, limit)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	for _, id := range due {
+		tag, err := s.pool.Exec(ctx, `UPDATE assignments SET billed_at=$2
+			WHERE id=$1 AND billed_at IS NULL AND NOT draft AND (due_at <= $2 OR closed_at IS NOT NULL)`, id, now)
+		if err != nil {
+			obs.Log(ctx).Warn("assignment not billed", "assignment_id", id, "error", err)
+			continue
+		}
+		billed += int(tag.RowsAffected())
+	}
+	ending, err := ids(`SELECT id FROM assignments WHERE closed_at IS NULL AND billed_at <= $1
+		ORDER BY random() LIMIT $2`, now.Add(-assignmentHardClose), limit)
+	if err != nil {
+		return billed, 0, 0, err
+	}
+	for _, id := range ending {
+		tag, err := s.pool.Exec(ctx, `UPDATE assignments SET closed_at=billed_at + make_interval(secs => $2)
+			WHERE id=$1 AND closed_at IS NULL`, id, assignmentHardClose.Seconds())
+		if err != nil {
+			obs.Log(ctx).Warn("assignment not closed for good", "assignment_id", id, "error", err)
+			continue
+		}
+		closed += int(tag.RowsAffected())
+	}
+	// Closed a day ago, within the hard close's span before that: a reopened
+	// one has no close, and older ones were swept already. Every closed one is
+	// billed, by its close or by the sweep that saw it; GREATEST skips a null,
+	// so an open one is kept out first.
+	cutoff := now.Add(-handInLeftoverAge)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM files WHERE id IN (
+		SELECT f.id FROM assignments h JOIN files f ON f.hand_in_assignment_id=h.id
+		WHERE LEAST(h.closed_at, CASE WHEN h.no_late THEN h.due_at END) IS NOT NULL
+			AND GREATEST(LEAST(h.closed_at, CASE WHEN h.no_late THEN h.due_at END), h.billed_at) BETWEEN $2 AND $1
+			AND NOT EXISTS (SELECT 1 FROM assignment_done d WHERE d.assignment_id=h.id AND d.user_id=f.user_id)
+		LIMIT $3)`, cutoff, cutoff.Add(-assignmentHardClose), limit)
+	if err != nil {
+		return billed, closed, 0, err
+	}
+	return billed, closed, int(tag.RowsAffected()), nil
 }
 
 // SweptAttempt is an attempt the sweep submitted for its member.

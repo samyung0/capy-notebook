@@ -34,6 +34,7 @@ import { useAccountFrozen } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { unexpectedErrorId } from '@/lib/errors';
+import { useLoadedChunk } from '@/lib/useLoadedChunk';
 import { audioStartMs } from './citationRegions';
 import {
   FileEmpty,
@@ -66,16 +67,15 @@ import type {
   OfficeZoom,
 } from './officeProtocol';
 import { officeSwapPlaces } from './officeSwapPlaces';
+import { officeViewChunks } from './officeViewChunks';
 import { SourceTextView } from './SourceTextView';
+import { holdSource, readSourceLinks } from './sourceOpen';
 import { officeRuntimeKey } from './useOfficeRuntime';
 import { pdfAnnotationsQuery } from './usePdfMarks';
 
 const PdfView = lazy(() => import('./PdfView'));
-const SheetView = lazy(() => import('./SheetView'));
 const CsvView = lazy(() => import('./CsvView'));
-const DocxView = lazy(() => import('./DocxView'));
 const TextView = lazy(() => import('./TextView'));
-const PptxView = lazy(() => import('./PptxView'));
 const FilmView = lazy(() => import('@/features/films/FilmView'));
 
 const AUDIO_EXTS = new Set([
@@ -93,6 +93,17 @@ const AUDIO_EXTS = new Set([
 ]);
 function lazyView(node: ReactNode) {
   return <Suspense fallback={<FileLoading />}>{node}</Suspense>;
+}
+
+/**
+ * The format's view once its module is in (the route starts the import with
+ * the file's row), rendered without suspending: a lazy view suspends on its
+ * first render even when its chunk is in, and React then holds the reveal
+ * until 300 ms after the fallback showed, so the frame started that much
+ * later. A failed import throws here, for the error boundary.
+ */
+function useOfficeView(format: OfficeFormat) {
+  return useLoadedChunk(officeViewChunks[format])?.default ?? null;
 }
 
 /** Seeking past the buffered range re-reads the URL, which may have expired by
@@ -253,16 +264,24 @@ function FileViewerContent({
   // (sourceOpen.ts), not here.
   const office = file?.hasBytes ? officeFormatOf(file) : null;
   // The row only says bytes exist; B2 needs a presigned link the
-  // bearer-authenticated API hands out per file.
+  // bearer-authenticated API hands out per file. The first read takes the one
+  // the route started beside the row.
+  const linkFileId = file?.hasBytes && !office ? file.id : '';
   const {
     data: links,
     error: linksError,
     isPending: linksPending,
     isError: linksFailed,
     refetch: refetchLinks,
-  } = useFileLinks(file?.hasBytes && !office ? file.id : '', {
-    errorBoundary: false,
-  });
+  } = useFileLinks(linkFileId, { errorBoundary: false }, () =>
+    readSourceLinks(linkFileId)
+  );
+  // While this view shows the file the route reads no link for it (its loader
+  // runs again on every search change).
+  useEffect(
+    () => (linkFileId ? holdSource(linkFileId) : undefined),
+    [linkFileId]
+  );
   // Private marks need only the file id. Reading them here runs alongside the
   // link fetch instead of after the whole PDF downloads; the overlay draws them
   // once the pages exist, so the document never waits on this.
@@ -412,8 +431,7 @@ function OfficeSwap({ format, ...props }: OfficeFileProps) {
     document.addEventListener('visibilitychange', hidden);
     return () => document.removeEventListener('visibilitychange', hidden);
   }, [building, places]);
-  const View =
-    format === 'xlsx' ? SheetView : format === 'docx' ? DocxView : PptxView;
+  const View = useOfficeView(format);
   const generations =
     building === null ? [views.shown] : [views.shown, building];
   // The tab goes with the swap; a tab picked while the next view builds stays
@@ -421,6 +439,7 @@ function OfficeSwap({ format, ...props }: OfficeFileProps) {
   // meanwhile follows with the reader's place.
   const ribbonTab = useRef<string | null>(null);
   const zoom = useRef<OfficeZoom | undefined>(undefined);
+  if (!View) return <FileLoading />;
   return (
     <div className="relative h-full">
       {generations.map((generation) => {

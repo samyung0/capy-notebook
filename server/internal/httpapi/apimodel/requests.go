@@ -84,7 +84,6 @@ type UpdateWorkspaceReq struct {
 	Tags        *[]TagInput           `json:"tags,omitempty" maxItems:"5" doc:"Tags; at most 5"`
 	Cover       *cover.Cover          `json:"cover,omitempty" doc:"Replaces the card's cover art"`
 	ClearCover  *bool                 `json:"clearCover,omitempty" doc:"true removes the cover; refused together with cover"`
-	Kind        *store.WorkspaceKind  `json:"kind,omitempty" doc:"The owner's alone; nothing is deleted when it changes"`
 }
 
 // UpdateWorkspaceSharingReq updates visibility and nonmember permissions.
@@ -370,6 +369,10 @@ type CreateSourceUploadReq struct {
 	// HandInID adds the file to the caller's hand-in on that unmarked
 	// assignment (S3): stored, never parsed, in no workspace.
 	HandInID string `json:"handInId,omitempty" maxLength:"64"`
+	// ClientUploadID is the browser's id for the file, built from its
+	// destination, name, size and last-modified time (Epo 2026-12-02): adding
+	// the same file again returns its upload (store.ReuseClientUpload).
+	ClientUploadID string `json:"clientUploadId,omitempty" pattern:"^[A-Za-z0-9_-]{16,128}$"`
 }
 
 // ImportSourcesReq pulls files from a connected Drive/OneDrive account.

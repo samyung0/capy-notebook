@@ -78,6 +78,8 @@ var tokenSegments = []struct {
 }{
 	{"/api/public/", 4},            // /api/public/{kind}/{token}/...
 	{"/api/workspace-invites/", 3}, // /api/workspace-invites/{token}/accept
+	{"/dl/", 2},                    // an MCP download link, /dl/{token}
+	{"/ul/", 2},                    // an MCP upload link, /ul/{token}
 }
 
 // LogPath is the request path as logs and telemetry record it: token

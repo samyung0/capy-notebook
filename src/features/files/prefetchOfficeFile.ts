@@ -2,13 +2,12 @@ import type { QueryClient } from '@tanstack/react-query';
 import { fileQuery, meQuery, workspaceQuery } from '@/api/hooks';
 import { AccountState } from '@/api/types';
 import { officeFormatOf } from './fileUtils';
-import { prefetchSourceOpen } from './sourceOpen';
+import { officeViewChunks } from './officeViewChunks';
+import { prefetchSourceOpen, prefetchSourceView } from './sourceOpen';
 
-const VIEW_CHUNKS = {
-  docx: () => import('./DocxView'),
-  pptx: () => import('./PptxView'),
-  xlsx: () => import('./SheetView'),
-};
+// The route's leave and stay hooks reach the open through this chunk
+// (prefetchOffice.ts).
+export { keepSourceOpen, leaveSourceOpen } from './sourceOpen';
 
 /** What a route loader hands over (TanStack's loader context). */
 interface RouteLoad {
@@ -19,13 +18,16 @@ interface RouteLoad {
 }
 
 /**
- * Starts an Office file's open from its route, as soon as GET /files/{id}
- * says it is one: the view's code, the View read and, for an editor, the edit
- * session and room token beside it (Q608 A), whichever mode the view then
- * shows, so none waits for the page to render. The view and the editor take
- * their parts when they mount (`takeSourceOpen`); a file a view already shows
- * starts nothing (`prefetchSourceOpen`). A hover's preload stops at the file
- * row, and a route left before the rows arrive starts no open.
+ * Starts a file's open from its route. The View link read starts beside
+ * GET /files/{id} (Q875 A); once the row says the file is an Office file, its
+ * bytes, the view's code and, for an editor, the edit session and room token
+ * beside it (Q608 A), whichever mode the view then shows, so none waits for
+ * the page to render. The view and the editor take their parts when they
+ * mount (`takeSourceOpen`), another file's view takes the link
+ * (`readSourceLinks`); a file a view already shows starts nothing. A hover's
+ * preload stops at the file row. Leaving the file stops an open no view took
+ * (Q884 A: the routes' leave and stay hooks, `prefetchOffice.ts`), and a load
+ * the router abandons while it is still pending starts none.
  */
 export function prefetchOfficeFile(
   qc: QueryClient,
@@ -33,11 +35,21 @@ export function prefetchOfficeFile(
   { abortController: { signal }, preload }: RouteLoad
 ) {
   if (preload) return;
+  const row = qc.ensureQueryData(fileQuery(fileId));
+  // The View read starts beside the row: its link needs none, and its bytes
+  // wait for the row to say the file is an Office file.
+  prefetchSourceView(
+    fileId,
+    row.then((file) => {
+      if (signal.aborted || !file.hasBytes) return null;
+      return officeFormatOf(file) ? 'bytes' : 'link';
+    })
+  );
   void (async () => {
-    const file = await qc.ensureQueryData(fileQuery(fileId));
+    const file = await row;
     const format = file.hasBytes ? officeFormatOf(file) : null;
     if (!format) return;
-    void VIEW_CHUNKS[format]();
+    void officeViewChunks[format]();
     // The view mounts once the capability that decides Edit is known. A
     // standalone file (no workspace) is its owner's, who edits it unless
     // their account is frozen (Epo 2026-10-27); one opened from the Trash

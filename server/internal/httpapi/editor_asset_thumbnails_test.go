@@ -32,7 +32,7 @@ func awaitAssetThumbnail(t *testing.T, st *store.Store, assetID string) string {
 // An uploaded editor image gets its card thumbnail in the background, one
 // attempt (Sam 2026-10-29), and the Embeds list signs it for its payer.
 func TestEditorImageUploadMakesItsThumbnail(t *testing.T) {
-	bucket := blob.NewMemory()
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
 	note := uploadNote(t, th, ws)

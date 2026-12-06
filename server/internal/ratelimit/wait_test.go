@@ -169,17 +169,17 @@ func TestOtherLimitedRoutesAreRefusedAtOnce(t *testing.T) {
 	}
 }
 
-// TestUploadTicketTakesTheUploadClass (rate-limit audit Q282). An upload
-// ticket spends the user's upload class and, past it, learns how long until
-// the class admits it, which its place in the upload line waits for.
-func TestUploadTicketTakesTheUploadClass(t *testing.T) {
+// TestUploadCreateTakesTheUploadClass (rate-limit audit Q282, amended
+// 2026-12-02). An upload's create spends the user's upload class and, past
+// it, learns how long until the class admits it, which the browser waits.
+func TestUploadCreateTakesTheUploadClass(t *testing.T) {
 	rdb := testRedis(t, "upload:user:u_take_upload")
 	l := New(rdb, Config{Upload: Rule{Limit: 1, Window: 8 * time.Second, Burst: 1}})
 	ctx := context.Background()
 	if wait, err := l.TakeUpload(ctx, "u_take_upload"); err != nil || wait != 0 {
-		t.Fatalf("first ticket: wait %v err %v, want admitted", wait, err)
+		t.Fatalf("first create: wait %v err %v, want admitted", wait, err)
 	}
 	if wait, err := l.TakeUpload(ctx, "u_take_upload"); err != nil || wait < 7*time.Second || wait > 8*time.Second {
-		t.Fatalf("second ticket: wait %v err %v, want about 8 s", wait, err)
+		t.Fatalf("second create: wait %v err %v, want about 8 s", wait, err)
 	}
 }

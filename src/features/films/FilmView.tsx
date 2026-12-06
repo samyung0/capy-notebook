@@ -1,14 +1,43 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { Skeleton } from '@/components/ui/feedback';
+import { userToast } from '@/components/ui/userToast';
 import { FileError, FileLoading } from '@/features/files/FileStates';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
 import type { FilmMeta } from './cmv';
 import { type Chapter, type FilmControl, videoControl } from './control';
 import { DrawnPlayer } from './drawnPlayer';
-import { hasWebGpu, loadEngine } from './engine';
+import { loadEngine, webGpuReady } from './engine';
 import { type FilmFit, FilmPlayer } from './FilmPlayer';
 import type { FilmReply, FilmRequest } from './film.worker';
+
+const WEBGPU_TOAST_KEY = 'capy-webgpu-toast';
+let webGpuToasted = false;
+
+/** Once a session (the tab's), the first drawn film that can't play says so
+ * in a toast too: the page may hold more, each saying so in its own place. */
+function toastNoWebGpu() {
+  if (webGpuToasted) return;
+  webGpuToasted = true;
+  try {
+    if (sessionStorage.getItem(WEBGPU_TOAST_KEY)) return;
+    sessionStorage.setItem(WEBGPU_TOAST_KEY, '1');
+  } catch {
+    // storage refused: once a page
+  }
+  userToast({
+    description: m.files_film_webgpu_toast_body(),
+    title: m.files_film_webgpu_toast_title(),
+    variant: 'error',
+  });
+}
 
 /** Where each film was when its player let go (a film block scrolled away),
  * by link: it opens there again, paused. */
@@ -35,6 +64,7 @@ export default function FilmView({
   fresh = false,
   name,
   onClose,
+  onPlayer,
   onRetry,
   url,
 }: {
@@ -45,6 +75,9 @@ export default function FilmView({
   fresh?: boolean;
   name: string;
   onClose?: () => void;
+  /** Given a drawn film's player once it is up, and null as it goes: the
+   * films preview's inspect hook (bench/manim/scripts/preview). */
+  onPlayer?: (player: DrawnPlayer | null) => void;
   onRetry: () => void;
   url: string;
 }) {
@@ -71,6 +104,9 @@ export default function FilmView({
   // the drawn player's poses and hover changed: FilmPlayer draws again
   const [, changed] = useReducer((n: number) => n + 1, 0);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const playerChanged = useEffectEvent((up: DrawnPlayer | null) =>
+    onPlayer?.(up)
+  );
 
   useEffect(() => {
     const worker = new Worker(new URL('./film.worker.ts', import.meta.url), {
@@ -78,6 +114,8 @@ export default function FilmView({
     });
     let src: string | undefined;
     let meta: FilmMeta | undefined;
+    // the effect ended or the film failed: a late WebGPU answer changes nothing
+    let over = false;
     takes.current = [];
     paper.current = false;
     setState({ phase: 'loading' });
@@ -86,13 +124,19 @@ export default function FilmView({
     worker.addEventListener('message', (event: MessageEvent<FilmReply>) => {
       const reply = event.data;
       if (reply.type === 'meta') {
-        meta = reply.meta;
-        if (reply.meta.form !== 'drawn') return;
-        if (hasWebGpu()) setState({ meta: reply.meta, phase: 'drawn' });
-        else {
+        const film = reply.meta;
+        meta = film;
+        if (film.form !== 'drawn') return;
+        webGpuReady().then((ready) => {
+          if (over) return;
+          if (ready) {
+            setState({ meta: film, phase: 'drawn' });
+            return;
+          }
           worker.terminate();
           setState({ phase: 'no-webgpu' });
-        }
+          toastNoWebGpu();
+        });
       } else if (reply.type === 'video' && meta) {
         src = URL.createObjectURL(new Blob([reply.mp4], { type: 'video/mp4' }));
         setState({ meta, phase: 'video', src });
@@ -104,11 +148,18 @@ export default function FilmView({
         // Its last: the worker's decoded arrays (hundreds of MB on a 3D
         // film) are let go now, not when the film is.
         if (reply.done) worker.terminate();
-      } else setState({ phase: 'failed' });
+      } else {
+        over = true;
+        setState({ phase: 'failed' });
+      }
     });
-    worker.addEventListener('error', () => setState({ phase: 'failed' }));
+    worker.addEventListener('error', () => {
+      over = true;
+      setState({ phase: 'failed' });
+    });
     worker.postMessage({ url } satisfies FilmRequest);
     return () => {
+      over = true;
       worker.terminate();
       if (src) URL.revokeObjectURL(src);
     };
@@ -157,6 +208,7 @@ export default function FilmView({
         for (const bytes of takes.current) player.current.feed(bytes);
         if (wantPlay.current) toggle.current?.();
         wantPlay.current = false;
+        playerChanged(player.current);
         changed();
       },
       () => {
@@ -166,6 +218,7 @@ export default function FilmView({
     return () => {
       cancelled = true;
       if (player.current) {
+        playerChanged(null);
         paper.current = player.current.theme;
         resume.set(url, player.current.destroy());
       }

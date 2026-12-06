@@ -463,18 +463,24 @@ test.describe('study progress', () => {
     await expect(
       ownerPage.getByText(m.practice_col_best()).first()
     ).toBeVisible();
-    const setKind = async (kind: 'class' | 'personal') =>
-      expect(
-        (
-          await ownerApi.patch(`/api/workspaces/${ws.id}`, { data: { kind } })
-        ).status()
-      ).toBe(200);
-    await setKind('class');
-    await ownerPage.reload();
+    // A kind is fixed at creation (Epo 2026-12-01): the class is its own.
+    const classWs = await workspaceFactory.create({
+      kind: 'class',
+      name: `E2E Practice class ${randomUUID()}`,
+    });
+    const classTopic = await addTopic(ownerApi, classWs.id, 'Osmosis');
+    const classQuiz = await createMaterial(
+      ownerApi,
+      classWs.id,
+      'quiz',
+      'Osmosis check',
+      quizValue([{ correct: true, prompt: 'Water moves by osmosis.' }])
+    );
+    await placeInTopic(ownerApi, classWs.id, classTopic.id, [classQuiz.id]);
+    await ownerPage.goto(`/workspaces/${classWs.id}/study/practice`);
     await expect(
       ownerPage.getByText(m.practice_col_tried()).first()
     ).toBeVisible();
-    await setKind('personal');
 
     // Practise on the topic: its question not seen yet, then marked.
     await ownerPage.goto(

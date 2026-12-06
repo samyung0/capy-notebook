@@ -15,6 +15,7 @@ import type {
   MaterialRef,
   PaperFile,
   PaperFileReq,
+  Submission,
   SubmittedPaper,
   TodoDonePage,
   TodoList,
@@ -67,6 +68,8 @@ type Row = {
   dueAt?: string;
   postedAt: string;
   closedAt?: string;
+  /** Stamped by its first hand close; never cleared (migration 0202). */
+  billedAt?: string;
   releasedAt?: string;
   /** Its quiz was saved after the last publish. */
   quizChanged?: true;
@@ -104,6 +107,8 @@ type Attempt = {
   /** Answered on paper (S5): its state and files. */
   paper?: 'upload' | 'reading' | 'read';
   paperFiles?: PaperFile[];
+  /** Staff deleted its files from Submission files. */
+  filesDeleted?: boolean;
 };
 
 /** A paper file's bytes, as links read them. */
@@ -163,6 +168,8 @@ const handIns = new Map<string, Map<string, PaperFile[]>>();
 
 const handInOf = (assignmentId: string, userId: string) =>
   handIns.get(assignmentId)?.get(userId) ?? [];
+/** `${assignmentId}:${userId}` of hand-ins staff deleted. */
+const deletedHandIns = new Set<string>();
 
 const setHandIn = (
   assignmentId: string,
@@ -1522,7 +1529,7 @@ function seed() {
     attempt.answers = {};
     attempt.paperFiles = [
       {
-        id: 'f_scan',
+        id: 'f_scan_cell',
         kind: 'image',
         marked: false,
         name: 'Cell structure answers.jpg',
@@ -1680,8 +1687,20 @@ const closedAtOf = (row: Row) => {
   return row.closedAt;
 };
 
+/** Billed at its due date or first hand close, whichever came first. */
+const billedAtOf = (row: Row) =>
+  [pastDue(row) ? row.dueAt : undefined, row.billedAt]
+    .filter((at) => at !== undefined)
+    .sort()[0];
+
+/** Closed for good 30 days after its bill: Reopen is refused (Epo 2026-12-01). */
+const closedForGoodOf = (row: Row) => {
+  const billed = billedAtOf(row);
+  return !!billed && Date.parse(billed) + 30 * 86_400_000 <= Date.now();
+};
+
 /** Either kind (Epo 2026-11-09, "same rules"). */
-const isClosed = (row: Row) => !!closedAtOf(row);
+const isClosed = (row: Row) => !!closedAtOf(row) || closedForGoodOf(row);
 
 const isLate = (row: Row, submittedAt?: string) =>
   !row.noLate &&
@@ -1741,7 +1760,6 @@ const aiRow = (q: AssignmentGradedQuestion) => ({
       ? 'warning'
       : '',
   // The mock keeps every drawing's marking image.
-  handMarking: false,
 });
 
 function submissions(assignmentId: string, userId: string) {
@@ -1907,6 +1925,7 @@ function toAssignment(row: Row, viewer: Viewer): Assignment {
     attempts: row.attempts,
     closed: isClosed(row),
     closedAt: closedAtOf(row),
+    closedForGood: closedForGoodOf(row),
     draft: row.draft,
     dueAt: row.dueAt,
     files: row.files.flatMap((f): Assignment['files'] => {
@@ -1981,6 +2000,8 @@ function toAssignment(row: Row, viewer: Viewer): Assignment {
                   ? graded.reduce((sum, share) => sum + share, 0) /
                     graded.length
                   : undefined,
+            // The mocked owner made every one, so pays for its work.
+            billedToMe: true,
             done: doneCount,
             // Submissions with every mark decided, past members' too.
             graded: [...attempts.values()].filter(
@@ -2084,8 +2105,7 @@ function attemptView(attempt: Attempt, row: Row, viewer: Viewer) {
     autoSubmitted: attempt.autoSubmitted,
     closesAt: row.noLate ? row.dueAt : undefined,
     deadlineAt: attempt.deadlineAt,
-    // Manual grading makes no marking images (Q693).
-    drawingImages: row.marking !== 'manual',
+    filesDeleted: attempt.filesDeleted,
     id: attempt.id,
     late: isLate(row, attempt.submittedAt),
     latePenaltyPct: penaltyOf(row, attempt.submittedAt),
@@ -2279,7 +2299,10 @@ function report(row: Row, viewer: Viewer): AssignmentReport {
         total: sum?.total,
         userId: id,
         ...(row.kind === 'unmarked' && row.allowUploads && tick
-          ? { files: handInOf(row.id, id) }
+          ? {
+              files: handInOf(row.id, id),
+              filesDeleted: deletedHandIns.has(`${row.id}:${id}`),
+            }
           : {}),
         waitingAnswers: submissions(row.id, id).reduce(
           (n, x) => n + totals(x.graded).waitingAnswers,
@@ -2428,6 +2451,18 @@ export function assignmentActivity(workspaceId: string): WorkspaceActivity[] {
     }));
 }
 
+/** An assignment's title, as Agent activity names it; null once gone. */
+export function assignmentTitle(id: string): string | null {
+  seed();
+  return rows.get(id)?.title ?? null;
+}
+
+/** An assignment's kind beside its title in Agent activity; null once gone. */
+export function assignmentKind(id: string) {
+  seed();
+  return rows.get(id)?.kind ?? null;
+}
+
 /** GET /api/recent: a graded quiz's own quiz lists nowhere (migration 0174). */
 export function recentFor(url: string) {
   const page = db.listRecent(new URL(url));
@@ -2522,6 +2557,59 @@ export function submittedPapers(): SubmittedPaper[] {
       });
   }
   return items;
+}
+
+/** A class's Submission files (Epo 2026-12-02, S1): submissions with
+ * uploaded files, every member's for staff, the viewer's own otherwise,
+ * newest assignment first, each one's newest first, with its assignment's
+ * size over the filtered ones. */
+function submissionList(
+  workspaceId: string,
+  staff: boolean
+): Omit<Submission, 'assignmentBytes'>[] {
+  seed();
+  const roster = viewers(workspaceId);
+  const nameOf = (id: string) =>
+    roster.find((m) => m.userId === id)?.name ?? db.user.name;
+  const size = (files: PaperFile[]) =>
+    files.reduce((sum, f) => sum + f.sizeBytes, 0);
+  const out: Omit<Submission, 'assignmentBytes'>[] = [];
+  for (const a of attempts.values()) {
+    const row = rows.get(a.assignmentId);
+    const files = a.paperFiles ?? [];
+    if (!row || row.workspaceId !== workspaceId || !a.submittedAt) continue;
+    if (!files.length || (!staff && a.userId !== db.user.id)) continue;
+    out.push({
+      assignmentId: row.id,
+      assignmentTitle: row.title,
+      attemptId: a.id,
+      files,
+      graded: row.kind === 'marked' || row.points !== undefined,
+      memberId: a.userId,
+      memberName: nameOf(a.userId),
+      sizeBytes: size(files),
+      submittedAt: a.submittedAt,
+    });
+  }
+  for (const [assignmentId, byUser] of handIns) {
+    const row = rows.get(assignmentId);
+    if (!row || row.workspaceId !== workspaceId) continue;
+    for (const [userId, files] of byUser) {
+      const at = done.get(assignmentId)?.get(userId);
+      if (!at || !files.length || (!staff && userId !== db.user.id)) continue;
+      out.push({
+        assignmentId,
+        assignmentTitle: row.title,
+        files,
+        graded: row.kind === 'marked' || row.points !== undefined,
+        memberId: userId,
+        memberName: nameOf(userId),
+        sizeBytes: size(files),
+        submittedAt: at,
+      });
+    }
+  }
+  return out;
 }
 
 const gone = () => new HttpResponse(null, { status: 404 });
@@ -2834,7 +2922,13 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const row = rowOf(params.id);
       if (!row) return gone();
       const { closed } = (await request.json()) as { closed: boolean };
+      if (!closed && closedForGoodOf(row))
+        return conflict(
+          'assignment_closed_for_good',
+          'this assignment closed for good 30 days after its due date or close'
+        );
       row.closedAt = closed ? new Date().toISOString() : undefined;
+      if (closed) row.billedAt ??= row.closedAt;
       // Under Do not show nothing is released (Epo 2026-11-14).
       if (closed && row.showAnswers !== 'never')
         row.releasedAt ??= new Date().toISOString();
@@ -3179,6 +3273,89 @@ export const assignmentHandlers = (viewer: Viewer) => {
           previewUrl: markedCopies.get(String(params.fileId)),
           url,
         });
+      }
+    ),
+    http.get('/api/workspaces/:id/submission-files', ({ params, request }) => {
+      const id = String(params.id);
+      const url = new URL(request.url);
+      const list = (key: string) =>
+        (url.searchParams.get(key) ?? '').split(',').filter(Boolean);
+      // A visitor of the class (no role in it) gets an empty tab, as on the
+      // server.
+      if (!db.workspaces.find((ws) => ws.id === id)?.role)
+        return HttpResponse.json({ assignments: [], items: [] });
+      const staff = viewerIn(id, viewer) === 'owner' && isClass(id);
+      const all = submissionList(id, staff);
+      const assignments = list('assignment');
+      const members = list('member');
+      const shown = all
+        .filter(
+          (row) => !assignments.length || assignments.includes(row.assignmentId)
+        )
+        .filter((row) => !members.length || members.includes(row.memberId));
+      const bytes = new Map<string, number>();
+      const newest = new Map<string, string>();
+      for (const row of shown) {
+        bytes.set(
+          row.assignmentId,
+          (bytes.get(row.assignmentId) ?? 0) + row.sizeBytes
+        );
+        if ((newest.get(row.assignmentId) ?? '') < row.submittedAt)
+          newest.set(row.assignmentId, row.submittedAt);
+      }
+      const items = shown
+        .map((row) => ({
+          ...row,
+          assignmentBytes: bytes.get(row.assignmentId) ?? 0,
+        }))
+        .sort(
+          (x, y) =>
+            (newest.get(y.assignmentId) ?? '').localeCompare(
+              newest.get(x.assignmentId) ?? ''
+            ) ||
+            y.assignmentId.localeCompare(x.assignmentId) ||
+            y.submittedAt.localeCompare(x.submittedAt)
+        );
+      const options = (pairs: [string, string][]) =>
+        [...new Map(pairs)].map(([value, name]) => ({ id: value, name }));
+      return HttpResponse.json({
+        assignments: options(
+          all.map((r) => [r.assignmentId, r.assignmentTitle])
+        ),
+        items,
+        members: staff
+          ? options(all.map((r) => [r.memberId, r.memberName]))
+          : undefined,
+      });
+    }),
+    http.delete(
+      '/api/workspaces/:id/submission-files/:assignmentId/:memberId',
+      ({ params }) => {
+        seed();
+        const assignmentId = String(params.assignmentId);
+        const memberId = String(params.memberId);
+        for (const a of attempts.values())
+          if (
+            a.assignmentId === assignmentId &&
+            a.userId === memberId &&
+            a.submittedAt &&
+            a.paperFiles?.length
+          ) {
+            if (a.paper === 'reading')
+              return conflict(
+                'paper_reading',
+                "this paper hasn't been read yet"
+              );
+            a.paperFiles = [];
+            a.filesDeleted = true;
+            return new HttpResponse(null, { status: 204 });
+          }
+        if (handInOf(assignmentId, memberId).length) {
+          setHandIn(assignmentId, memberId, []);
+          deletedHandIns.add(`${assignmentId}:${memberId}`);
+          return new HttpResponse(null, { status: 204 });
+        }
+        return gone();
       }
     ),
     http.delete('/api/assignments/:id/hand-in/:fileId', ({ params }) => {

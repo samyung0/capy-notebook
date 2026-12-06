@@ -49,6 +49,9 @@ type ItemListFilter struct {
 	Locations []string
 	// Query keeps rows whose shown name holds it, any case.
 	Query string
+	// TopicID keeps the files and blocks filed in that topic; submissions and
+	// embeds sit in none (todo-mcp.md §5, list_files).
+	TopicID string
 	// All adds the files and blocks of the caller's own and member workspaces
 	// it does not pay for, as Recent lists them; submissions and embeds are
 	// always its own.
@@ -64,7 +67,8 @@ type ItemListFilter struct {
 var itemMaterialKinds = []string{"note", "quiz", "flashcards"}
 
 // Every branch yields the same columns: the row's type and id, a key unique
-// across tables for the cursor, then the sort and filter values as shown.
+// across tables for the cursor, then the sort and filter values as shown, and
+// the topic a file or block is filed in.
 var itemListSorts = map[string]listSort{
 	"added":     {column: "u.at", kind: "time"},
 	"name":      {column: "u.name", kind: "text"},
@@ -124,13 +128,13 @@ func itemUnionSQL(all bool) string {
 	fileBranch := func(scope string) string {
 		return `SELECT 'file' AS type, f.id, 'file:' || f.id AS key, f.added_at AS at, lower(f.name) AS name,
 			f.size_bytes AS size, f.kind::text AS kind, lower(` + fileWorkspaceNameSQL + `) AS ws_name,
-			NULLIF(f.workspace_id, '') AS workspace_id
+			NULLIF(f.workspace_id, '') AS workspace_id, f.topic_id
 		FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
 		WHERE ` + scope + ` AND f.trashed_at IS NULL AND f.submission_position IS NULL`
 	}
 	materialBranch := func(scope string) string {
 		return `SELECT 'material', m.id, 'material:' || m.id, m.created_at, lower(m.title),
-			m.size_bytes, m.kind::text, lower(` + materialWorkspaceNameSQL + `), NULLIF(m.workspace_id, '')
+			m.size_bytes, m.kind::text, lower(` + materialWorkspaceNameSQL + `), NULLIF(m.workspace_id, ''), m.topic_id
 		FROM materials m
 		WHERE ` + scope + ` AND m.trashed_at IS NULL AND m.parent_material_id IS NULL AND m.assignment_id IS NULL
 			AND m.kind IN ('note','quiz','flashcards')`
@@ -150,7 +154,7 @@ func itemUnionSQL(all bool) string {
 	return files + `
 	UNION ALL
 	SELECT 'submission', f.id, 'submission:' || f.id, f.added_at, lower(f.name),
-			f.size_bytes, f.kind::text, lower(w.name), h.workspace_id
+			f.size_bytes, f.kind::text, lower(w.name), h.workspace_id, NULL
 		FROM files f JOIN assignments h ON h.id = f.hand_in_assignment_id JOIN workspaces w ON w.id = h.workspace_id
 		WHERE f.user_id=$1 AND ` + leftHandInSQL + `
 	UNION ALL
@@ -159,7 +163,7 @@ func itemUnionSQL(all bool) string {
 	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at, lower(` + embedHomeTitleSQL("top", "$1") + `),
 			a.size_bytes, a.purpose::text, lower(` + workspaceNameSQL("COALESCE(top.workspace_id, top.canvas_workspace_id)",
 		"COALESCE((SELECT cw.name FROM workspaces cw WHERE cw.id=top.canvas_workspace_id), top.workspace_name, '')") + `),
-			COALESCE(NULLIF(top.workspace_id, ''), top.canvas_workspace_id)
+			COALESCE(NULLIF(top.workspace_id, ''), top.canvas_workspace_id), NULL
 		FROM editor_assets a
 		-- Each asset's note by its key; as plain joins the planner hashes
 		-- the whole materials table twice (OFFSET 0 keeps the lookup per row).
@@ -171,7 +175,7 @@ func itemUnionSQL(all bool) string {
 			AND (` + embedHomeLostSQL("top", "$1") + ` OR (top.asset_trashed_at IS NULL AND top.trashed_at IS NULL))
 	UNION ALL
 	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at, '', a.size_bytes, a.purpose::text,
-			lower(COALESCE(` + workspaceNameSQL("q.workspace_id", "bw.name") + `, '')), q.workspace_id
+			lower(COALESCE(` + workspaceNameSQL("q.workspace_id", "bw.name") + `, '')), q.workspace_id, NULL
 		FROM editor_assets a JOIN item_bank_questions q ON q.id=a.bank_question_id
 			LEFT JOIN workspaces bw ON bw.id=q.workspace_id
 		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')`
@@ -200,6 +204,10 @@ func (s *Store) ListItems(ctx context.Context, userID string, f ItemListFilter) 
 	if f.Query != "" {
 		args = append(args, f.Query)
 		where += fmt.Sprintf(` AND strpos(u.name, lower($%d)) > 0`, len(args))
+	}
+	if f.TopicID != "" {
+		args = append(args, f.TopicID)
+		where += fmt.Sprintf(` AND u.topic_id = $%d`, len(args))
 	}
 	if len(f.Locations) > 0 {
 		preds := make([]string, 0, len(f.Locations))

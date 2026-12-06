@@ -76,14 +76,32 @@ type OfficeQuery struct {
 
 // MaterialInspection is the authority's editable view of a material.
 type MaterialInspection struct {
-	Blocks []struct {
-		ID         string            `json:"id"`
-		Type       string            `json:"type"`
-		Text       string            `json:"text"`
-		Children   []json.RawMessage `json:"children,omitempty"`
-		Properties map[string]string `json:"properties,omitempty"`
-	} `json:"blocks"`
-	RoomSchema int64 `json:"roomSchema"`
+	Blocks     []InspectedBlock `json:"blocks"`
+	RoomSchema int64            `json:"roomSchema"`
+}
+
+// InspectedBlock is one top-level block of a material's inspection.
+type InspectedBlock struct {
+	ID         string            `json:"id"`
+	Type       string            `json:"type"`
+	Text       string            `json:"text"`
+	Children   []json.RawMessage `json:"children,omitempty"`
+	Properties map[string]string `json:"properties,omitempty"`
+	// Images are the images inside a block that holds blocks (columns, a
+	// callout, a table), which MCP's fetch names by asset; the authority
+	// sends none and the chat's read gets none.
+	Images []InspectedImage `json:"images,omitempty"`
+}
+
+// InspectedImage is an image of a note: its block, the asset it shows and
+// its caption.
+type InspectedImage struct {
+	ID string `json:"id"`
+	// Type is img, or audio for an audio clip.
+	Type    string `json:"type"`
+	AssetID string `json:"assetId"`
+	Name    string `json:"name"`
+	Caption string `json:"caption,omitempty"`
 }
 
 // SourceInspection is the authority's editable view of a source.

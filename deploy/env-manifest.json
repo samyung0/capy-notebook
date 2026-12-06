@@ -596,6 +596,22 @@
       "kind": "variable",
       "targets": ["local"]
     },
+    "MCP_CLERK_ISSUER": {
+      "kind": "variable",
+      "targets": ["app"]
+    },
+    "MCP_HOSTS": {
+      "kind": "variable",
+      "targets": ["app"]
+    },
+    "MCP_LINK_SECRET": {
+      "kind": "secret",
+      "targets": ["app"]
+    },
+    "MCP_RESOURCE_URL": {
+      "kind": "variable",
+      "targets": ["app"]
+    },
     "MIGRATE": {
       "kind": "variable",
       "targets": ["local"]
@@ -804,6 +820,10 @@
     "STRIX_UAT_AUTH_INSTRUCTIONS": {
       "kind": "variable",
       "targets": ["local"]
+    },
+    "SUPPORT_EMAIL": {
+      "kind": "variable",
+      "targets": ["app"]
     },
     "UAT_ACTOR_EMAIL_DOMAIN": {
       "kind": "variable",

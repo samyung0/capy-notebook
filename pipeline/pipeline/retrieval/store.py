@@ -1779,6 +1779,107 @@ async def item_places(
         return {row["id"]: dict(row) for row in await cur.fetchall()}
 
 
+async def unindexed_items(file_ids: list[str], material_ids: list[str]) -> set[str]:
+    """The files and notes among these whose saved edits the index does not
+    hold yet, in one query: an MCP search flags their hits rather than load
+    each one's changes (todo-mcp.md §5 row 3)."""
+    if not file_ids and not material_ids:
+        return set()
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT d.file_id AS id FROM source_documents d
+            WHERE d.file_id = ANY(%s)
+              AND (d.checkpoint > d.indexed_checkpoint OR d.net_tokens > 0
+                   OR d.pending_effects <> '[]'::jsonb)
+            UNION ALL
+            SELECT m.id FROM materials m
+            WHERE m.id = ANY(%s)
+              AND (m.index_dirty_at IS NOT NULL OR m.index_job_id IS NOT NULL
+                   OR m.index_error IS NOT NULL)
+            """,
+            (list(file_ids), list(material_ids)),
+        )
+        return {row["id"] for row in await cur.fetchall()}
+
+
+async def item_authors(
+    file_ids: list[str], material_ids: list[str]
+) -> dict[str, dict[str, str]]:
+    """Who uploaded each file and wrote each material (its created_by), as
+    ``{id, name}``, for the MCP reads that mark what other people wrote
+    (todo-mcp.md §8). An item whose author's account is gone is left out."""
+    if not file_ids and not material_ids:
+        return {}
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT f.id, u.id AS author_id, u.name AS author_name
+            FROM files f JOIN users u ON u.id = f.created_by
+            WHERE f.id = ANY(%s)
+            UNION ALL
+            SELECT m.id, u.id, u.name
+            FROM materials m JOIN users u ON u.id = m.created_by
+            WHERE m.id = ANY(%s)
+            """,
+            (list(file_ids), list(material_ids)),
+        )
+        return {
+            row["id"]: {"id": row["author_id"], "name": row["author_name"] or ""}
+            for row in await cur.fetchall()
+        }
+
+
+async def embedded_parents(material_ids: list[str]) -> dict[str, dict[str, str]]:
+    """The note each of these quizzes and sets is embedded in, as ``{id,
+    title}``. An embedded item's own stored name is a UUID the app never
+    shows (store/embedded.go), so MCP names it by its note."""
+    if not material_ids:
+        return {}
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT m.id, p.id AS note_id, p.title AS note_title
+            FROM materials m JOIN materials p ON p.id = m.parent_material_id
+            WHERE m.id = ANY(%s)
+            """,
+            (list(material_ids),),
+        )
+        return {
+            row["id"]: {"id": row["note_id"], "title": row["note_title"] or ""}
+            for row in await cur.fetchall()
+        }
+
+
+async def material_asset_ids(
+    material_id: str, asset_ids: list[str], purpose: str | None = None
+) -> set[str]:
+    """The asset ids among these that are ready editor assets of the material
+    (a quiz's images and drawings, a set's card images), of purpose when
+    given, for MCP's save_questions and save_flashcards, which may name only
+    the material's own assets (todo-mcp.md §5 Build notes). One a save
+    trashed for going unused 60 s but not purged yet counts: the write that
+    names it restores it, as every content write restores the assets it
+    names (Go's pruneMaterialAssetsTx), and a refused call leaves it
+    trashed."""
+    if not asset_ids:
+        return set()
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT id FROM editor_assets
+            WHERE material_id = %s AND id = ANY(%s) AND status = 'ready'
+              AND (%s::text IS NULL OR purpose = %s)
+            """,
+            (material_id, list(asset_ids), purpose, purpose),
+        )
+        return {row["id"] for row in await cur.fetchall()}
+
+
 async def account_history_passages(
     user_id: str, workspace_ids: list[str], chunk_ids: list[str]
 ) -> list[dict[str, Any]]:

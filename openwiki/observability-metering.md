@@ -236,7 +236,7 @@ rule decides whether a discard moves the epoch).
 
 | `kind` | Written by | When | `reason` | `size_bytes` |
 | --- | --- | --- | --- | --- |
-| `save_refused` | collaboration | a save refused for good discarded the room (an engine refusal, a 422, an ended epoch, an invalid note), an Office update broke the room's roots and its writer went to recovery, or an update under a client id not assigned to its writer's user was refused ([client ids](frontend/plate-editor.md#client-ids)) | the error: `client_id`, `engine_refused`, `epoch_changed`, `http_422`, `invalid_document`, `office_update` | room state, or the update |
+| `save_refused` | collaboration | a save refused for good discarded the room (an engine refusal, a 422, an ended epoch, an invalid note), an Office update broke the room's roots or a source update passed the room's work cap (`ydoc::ROOM_WORK`) and its writer went to recovery, or an update under a client id not assigned to its writer's user was refused ([client ids](frontend/plate-editor.md#client-ids)) | the error: `client_id`, `costly_update`, `engine_refused`, `epoch_changed`, `http_422`, `invalid_document`, `office_update` | room state, or the update |
 | `slow_save_limit` | collaboration | five minutes of failed saves discarded a source room | the last failure: `engine_transient`, `pending`, `backoff`, `http_503` | room state |
 | `over_limit` | collaboration | a note update or store past the document limits, a source update or save past its room's state cap | the limit code, `source_state_bytes` | room state, or the update |
 | `discard_unsaved` | collaboration | a discard with unsaved state for any other cause: lost write access at a store (read-only for the storage limit or a frozen account, revoked, the file gone, a locked account) or an outbox eviction; and a writer's update refused for lost write access | `storage_quota_exceeded`, `account_over_quota`, `read_only`, `forbidden`, `not_found`, an account-lock code, the outbox event type | room state, or the update |
@@ -1799,15 +1799,17 @@ keeps them here, since a learner does not check 15 questions a minute)) are 200/
 a 15/minute short-window guard so a scripted loop trips immediately. Ghost
 text (`/ai/copilot`) has its own 120/minute
 class so typing in the note does not consume the chat allowance. Upload
-routes (a gateway upload's ticket, which the upload itself needs, and the
+routes (a browser upload's create, which the upload itself needs, and the
 import routes) carry a tighter budget on top of the general one, and so do the
 browser's editing incident reports (`/api/edit-incidents`, 60/hour with burst
 20; a working client sends a few an hour) and browser thumbnail captures
 (`/api/files/{id}/thumbnail`, 60/hour per user, beside the handler's one per
-file per 60 s; [thumbnails.md](thumbnails.md#browser-captures)). A ticket
-takes the upload budget inside the upload line, which lines up a ticket past
-it instead of a 429 (Epo 2026-10-24, Q282; backend-storage-quota § upload
-line); an import past it answers 429. Chat voice
+file per 60 s; [thumbnails.md](thumbnails.md#browser-captures)). A create
+takes the upload budget in its handler and, past it, answers 429
+`upload_wait` with how long to wait (`waitMs`, `Retry-After`), which the
+browser waits from its own clock and sends then (Q282, amended by Epo 2026-12-02: "wait until T";
+backend-storage-quota § reservations and clones); an import past it answers
+429. Chat voice
 input (`/api/workspaces/{id}/voice-transcriptions`) has its own class, 60/hour
 with burst 6 (`ai_rate_limited` when spent): a few recordings a minute from a
 person talking, apart from the chat allowance the turns they send then use.
@@ -1884,8 +1886,8 @@ within 10 s:
   behind its normal spinner, then is graded or answers 429.
 
 Every other limited route answers 429 at once, and nothing retries a 429
-automatically (L12): a gateway upload past its class waits in the upload
-line instead (Q282), and only an import request keeps the browser's retry
+automatically (L12): an upload past its class is told when to send
+(`upload_wait`, Q282), and only an import request keeps the browser's retry
 (`sourceImport.ts`). The pipeline's wait for an
 AI process slot is the other half of the contract: it sends
 `{"type":"phase","phase":"waiting_capacity"}` while it waits (up to 60 s, Q293) and
@@ -2013,7 +2015,7 @@ call its 120 s retry budget, after which the job re-pends as before. Past the
 bound the call fails as `provider_busy` (`accounting.GateFull`); an
 interactive call, chat included, is not tried again. Waiting in line is not a retry: the line
 holds the call before anything is sent. The Go
-gateway's pipeline client allows a synchronous call 90 s (`syncTimeout`: the
+gateway's pipeline client allows a synchronous call 90 s (`SyncTimeout`: the
 line's 60 s plus the 30 s it had before), so a generate or ghost-text request
 that waited out the line answers `provider_busy` instead of a timeout. A call
 with no deadline (an audio transcription task) is busy at once when it cannot
@@ -2308,6 +2310,7 @@ the likelihood grew every time the registry was reconfigured.
 | `LOG_LEVEL` | all | default `info` |
 | `CORS_ALLOWED_ORIGINS` | gateway | comma separated exact origins; never `*`: empty answers no cross-origin request, and outside development and e2e the gateway refuses to boot when it is empty or contains a `*` |
 | `COLLABORATION_ALLOWED_ORIGINS` | gateway, collaboration | the gateway accepts a Clerk session token only when its `azp` is one of these; with Clerk on outside development and e2e it refuses to boot when the list is empty |
+| `MCP_HOSTS` / `MCP_RESOURCE_URL` / `MCP_CLERK_ISSUER` / `MCP_LINK_SECRET` | gateway | the MCP endpoint's hosts, resource URL and Clerk issuer (`openwiki/mcp.md`): all three or none, else the gateway refuses to boot, and with them the download links' signing key (at least 32 characters); `/mcp` runs outside the global limiter |
 | `RATE_LIMIT_DISABLED` | gateway | forced true under `APP_ENV=e2e` |
 | `RATE_LIMIT_AI_PER_HOUR` | gateway | overrides the default 200; 15/min burst and editor 120/min are code-only |
 | `CAPY_INTERACTIVE_PROVIDER_TIMEOUT_S` | retrieval | wait for an interactive stream's first event, whole-call bound for non-streaming interactive calls other than query embeddings (30 s, code-only); default 15 |

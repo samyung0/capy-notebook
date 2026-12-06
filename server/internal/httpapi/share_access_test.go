@@ -468,8 +468,7 @@ func TestShareHTTPReadersRecordReviewRatings(t *testing.T) {
 }
 
 // Editor assets upload through the material: a link viewer of a standalone
-// quiz cannot take an upload ticket, let alone reserve bytes on its owner's
-// quota.
+// quiz cannot open an upload, let alone reserve bytes on its owner's quota.
 func TestShareHTTPMaterialEditorAssetUploads(t *testing.T) {
 	h := openShareHTTP(t)
 	body := map[string]any{"name": "figure.png", "purpose": "image", "sizeBytes": 10, "contentType": "image/png"}
@@ -477,7 +476,7 @@ func TestShareHTTPMaterialEditorAssetUploads(t *testing.T) {
 		user   string
 		status int
 	}{{"", 401}, {"u_other", 403}} {
-		rec := doReq(t, h, http.MethodPost, "/api/materials/qz_e2e_link/editor-assets/uploads/tickets", tc.user, body)
+		rec := doReq(t, h, http.MethodPost, "/api/materials/qz_e2e_link/editor-assets/uploads", tc.user, body)
 		if rec.Code != tc.status {
 			t.Fatalf("%q upload → %d body=%s, want %d", tc.user, rec.Code, rec.Body.String(), tc.status)
 		}
@@ -506,9 +505,13 @@ func TestEditorPaysForTheImageItUploadsIntoAnotherPayersNote(t *testing.T) {
 	ownerBefore, editorBefore := usage("u_owner"), usage("u_editor")
 
 	image := testPNG(108)
-	rec := postUpload(t, h, "/api/materials/"+note.ID+"/editor-assets/uploads", "u_editor", map[string]any{
+	uploads := "/api/materials/" + note.ID + "/editor-assets/uploads"
+	rec, start := createUpload(t, h, uploads, "u_editor", map[string]any{
 		"name": "figure.png", "purpose": "image", "sizeBytes": len(image), "contentType": "image/png",
-	}, "image/png", image)
+	})
+	expectStatus(t, rec, http.StatusCreated, "editor opening an upload into the note")
+	putMemory(t, mem, start, "image/png", image)
+	rec = completeUpload(t, h, uploads, "u_editor", start.UploadID)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("editor uploading into the note = %d %s, want 201", rec.Code, rec.Body.String())
 	}

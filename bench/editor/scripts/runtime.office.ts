@@ -17,6 +17,7 @@ import type {
   OfficeReadyTimings,
 } from '../../../src/features/files/officeProtocol';
 import { PERF_WORKSPACE_ID } from '../../../src/mocks/perfSeed';
+import { skipWhileFilesViewOnly } from '../../../e2e/helpers/filesViewOnly';
 import { showPanelView } from '../../../e2e/helpers/panelView';
 import { m } from '../../../e2e/i18n';
 import { type Download, downloadsBetween } from './downloads';
@@ -1727,6 +1728,8 @@ for (const fixture of FIXTURES) {
     page,
   }, testInfo) => {
     test.setTimeout(600_000);
+    // Files are view-only (Q853 A): no Edit to measure (Epo 2026-12-03).
+    skipWhileFilesViewOnly();
     const fallbacks: string[] = [];
     page.on('console', (message) => {
       if (FALLBACK.test(message.text())) fallbacks.push(message.text());
@@ -1862,6 +1865,8 @@ for (const fixture of FIXTURES) {
     page,
   }, testInfo) => {
     test.setTimeout(600_000);
+    // Files are view-only (Q853 A): no Edit to measure (Epo 2026-12-03).
+    skipWhileFilesViewOnly();
     await openInView(page, fixture);
     const mode = page.getByRole('button', { name: m.material_mode() });
     await expect(mode).toBeEnabled({ timeout: 60_000 });
@@ -1921,6 +1926,8 @@ for (const fixture of FIXTURES) {
       page,
     }, testInfo) => {
       test.setTimeout(600_000);
+      // Files are view-only (Q853 A): no Edit to measure (Epo 2026-12-03).
+      skipWhileFilesViewOnly();
       await openInView(page, fixture);
       const mode = page.getByRole('button', { name: m.material_mode() });
       await expect(mode).toBeEnabled({ timeout: 60_000 });
@@ -2106,6 +2113,8 @@ test('xlsx large-gradebook.xlsx: typing while a peer pastes and inserts a row', 
   page,
 }, testInfo) => {
   test.setTimeout(600_000);
+  // Files are view-only (Q853 A): no Edit to measure (Epo 2026-12-03).
+  skipWhileFilesViewOnly();
   const fixture = FIXTURES.find((each) => each.id === 'bio-office-xlsx-long')!;
   await openInView(page, fixture);
   const mode = page.getByRole('button', { name: m.material_mode() });
@@ -2210,6 +2219,8 @@ test(`xlsx ${ROWS_FIXTURE.name}: open to Edit and scrolling`, async ({
   page,
 }, testInfo) => {
   test.setTimeout(600_000);
+  // Files are view-only (Q853 A): no Edit to measure (Epo 2026-12-03).
+  skipWhileFilesViewOnly();
   const open = await openInView(page, ROWS_FIXTURE);
   const mode = page.getByRole('button', { name: m.material_mode() });
   await expect(mode).toBeEnabled({ timeout: 120_000 });

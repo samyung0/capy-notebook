@@ -1,14 +1,22 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { get, post, readCachedSource, cacheSource } = vi.hoisted(() => ({
-  cacheSource: vi.fn(async () => {}),
-  get: vi.fn(),
-  post: vi.fn(),
-  readCachedSource: vi.fn(async (): Promise<Uint8Array | null> => null),
-}));
+const { get, post, readCachedSource, cacheSource, hashesTo, readKeptPages } =
+  vi.hoisted(() => ({
+    cacheSource: vi.fn(async () => {}),
+    get: vi.fn(),
+    hashesTo: vi.fn(async () => true),
+    post: vi.fn(),
+    readCachedSource: vi.fn(async (): Promise<Uint8Array | null> => null),
+    readKeptPages: vi.fn(async (): Promise<ArrayBuffer | null> => null),
+  }));
 vi.mock('@/api/client', () => ({ api: { get, post } }));
-vi.mock('@/lib/sourceCache', () => ({ cacheSource, readCachedSource }));
+vi.mock('@/lib/sourceCache', () => ({
+  cacheSource,
+  hashesTo,
+  readCachedSource,
+  readKeptPages,
+}));
 vi.mock('./sourceProvider', () => ({ warmSourceSocket: vi.fn() }));
 // The rows a route reads before it opens a file: a deck in the Trash of a
 // workspace its reader edits.
@@ -40,8 +48,13 @@ import { keepUndoPayloads, undoPayload } from '@/lib/undoPayloads';
 import { prefetchOfficeFile } from './prefetchOfficeFile';
 import {
   dropSourceOpens,
+  type EarlyRead,
   holdSource,
+  keepSourceOpen,
+  leaveSourceOpen,
   prefetchSourceOpen,
+  prefetchSourceView,
+  readSourceLinks,
   type SourceEdit,
   takeSourceOpen,
 } from './sourceOpen';
@@ -80,6 +93,8 @@ beforeEach(() => {
   post.mockReset();
   readCachedSource.mockClear();
   cacheSource.mockClear();
+  hashesTo.mockClear();
+  readKeptPages.mockClear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -136,6 +151,96 @@ describe('opening a source from its route', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  // The route reads the link beside the file's row; the bytes wait for the
+  // row to say the file is an Office file.
+  it('reads the link before the row and downloads once the row says Office', async () => {
+    get.mockImplementation(answer);
+    const office = deferred<EarlyRead>();
+    prefetchSourceView('f_early', office.promise);
+    await vi.waitFor(() =>
+      expect(get).toHaveBeenCalledWith(
+        '/files/f_early/links',
+        expect.anything()
+      )
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetches).toEqual([]);
+    office.resolve('bytes');
+    const open = await takeSourceOpen('f_early', 'view');
+    expect(await open.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it("adds an editor's Edit part to the View read started with the row, downloading once", async () => {
+    get.mockImplementation(answer);
+    post.mockResolvedValue(TOKEN);
+    prefetchSourceView('f_both', Promise.resolve('bytes'));
+    prefetchSourceOpen('f_both', true);
+    const view = await takeSourceOpen('f_both', 'view');
+    const edit = await takeSourceOpen('f_both', 'edit');
+    expect(await view.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(await edit.base).toEqual(new Uint8Array([1, 2, 3]));
+    expect(fetches).toHaveLength(1);
+  });
+
+  // Q875 A: a view of a file that is no Office file (a PDF, an image, text)
+  // takes the link its route read beside the row, while it is unexpired.
+  it("hands another file's view the link read beside its row, downloading nothing", async () => {
+    const expiresAt = new Date(Date.now() + 60_000).toJSON();
+    get.mockResolvedValue({ ...LINKS, expiresAt });
+    prefetchSourceView('f_pdf', Promise.resolve('link'));
+    expect((await readSourceLinks('f_pdf')).url).toBe(LINKS.url);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(get).toHaveBeenCalledOnce();
+    expect(fetches).toEqual([]);
+    // Taken once: a refetch reads again.
+    await readSourceLinks('f_pdf');
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the link afresh when the one read beside the row has expired', async () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toJSON();
+    get.mockResolvedValueOnce({ ...LINKS, expiresAt: at(-1000), url: 'old' });
+    get.mockResolvedValueOnce({ ...LINKS, expiresAt: at(60_000) });
+    prefetchSourceView('f_late', Promise.resolve('link'));
+    expect((await readSourceLinks('f_late')).url).toBe(LINKS.url);
+    expect(get).toHaveBeenLastCalledWith('/files/f_late/links');
+  });
+
+  // The early read's own signal, from its GET /files/{id}/links.
+  const linkSignal = (fileId: string) =>
+    (
+      get.mock.calls.find(([path]) => path === `/files/${fileId}/links`)?.[1] as
+        | { signal: AbortSignal }
+        | undefined
+    )?.signal;
+
+  it('drops the early read when the row names no bytes or fails, leaving nothing to take', async () => {
+    get.mockImplementation(answer);
+    prefetchSourceView('f_empty', Promise.resolve(null));
+    await vi.waitFor(() => expect(linkSignal('f_empty')?.aborted).toBe(true));
+    prefetchSourceView('f_gone', Promise.reject(new Error('Not found')));
+    await vi.waitFor(() => expect(linkSignal('f_gone')?.aborted).toBe(true));
+    await readSourceLinks('f_gone');
+    expect(get).toHaveBeenLastCalledWith('/files/f_gone/links');
+  });
+
+  // Q884 A: the route's leave and stay hooks stop an open no view took, its
+  // download included, and keep the one for the file the route still names.
+  it('stops the open when its route leaves the file or names another, keeping it while it stays', async () => {
+    get.mockImplementation(answer);
+    prefetchSourceView('f_left', Promise.resolve('bytes'));
+    await vi.waitFor(() => expect(fetches).toHaveLength(1));
+    keepSourceOpen('f_left');
+    expect(fetches[0].signal?.aborted).toBe(false);
+    leaveSourceOpen('f_left');
+    expect(fetches[0].signal?.aborted).toBe(true);
+    prefetchSourceView('f_closed', Promise.resolve('bytes'));
+    keepSourceOpen(undefined);
+    expect(linkSignal('f_closed')?.aborted).toBe(true);
+  });
+
   it('starts the base download when the session arrives, not after the token', async () => {
     const token = deferred<typeof TOKEN>();
     get.mockImplementation(async () => {
@@ -161,6 +266,8 @@ describe('opening a source from its route', () => {
       preload: false,
     });
     await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
+    // The link is read beside the row; the route decides once its rows answer.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const open = await takeSourceOpen('f_trashed', 'view');
     expect(await open.base).toEqual(new Uint8Array([1, 2, 3]));
     expect(get.mock.calls.map(([path]) => path)).toEqual([
@@ -185,6 +292,52 @@ describe('opening a source from its route', () => {
     expect(await open.base).toEqual(new Uint8Array([9]));
     expect(readCachedSource).toHaveBeenLastCalledWith(LINKS.sourceSHA256);
     expect(fetches).toEqual([]);
+  });
+
+  // Q876 A: the pages kept for the bytes are read under the SHA-256 the
+  // link named, once it answered.
+  it("hands the view the link's SHA-256 and the pages kept for it", async () => {
+    const pages = new ArrayBuffer(4);
+    get.mockImplementation(answer);
+    readKeptPages.mockResolvedValueOnce(pages);
+    const open = await takeSourceOpen('f_kept', 'view');
+    expect(open.sha).toBe(LINKS.sourceSHA256);
+    expect(await open.kept()).toBe(pages);
+    expect(readKeptPages).toHaveBeenCalledWith(LINKS.sourceSHA256);
+  });
+
+  // Q893 A: pages are kept only for bytes known to hash to the link's SHA-256:
+  // the device's copy, or a download that passed the cache's hash check.
+  it('says a download is checked only once it hashes to the SHA-256', async () => {
+    get.mockImplementation(answer);
+    hashesTo.mockResolvedValueOnce(false);
+    const unchecked = await takeSourceOpen('f_corrupt', 'view');
+    expect(await unchecked.checked).toBe(false);
+    expect(cacheSource).not.toHaveBeenCalled();
+    const checked = await takeSourceOpen('f_checked', 'view');
+    expect(await checked.checked).toBe(true);
+    await vi.waitFor(() =>
+      expect(cacheSource).toHaveBeenCalledWith(
+        LINKS.sourceSHA256,
+        expect.any(Uint8Array),
+        undefined,
+        true
+      )
+    );
+    readCachedSource.mockResolvedValueOnce(new Uint8Array([9]));
+    hashesTo.mockClear();
+    const cached = await takeSourceOpen('f_cached_checked', 'view');
+    expect(await cached.checked).toBe(true);
+    expect(hashesTo).not.toHaveBeenCalled();
+  });
+
+  // The access-loss property (Q876 A): a reader whose link read is refused
+  // reads no kept pages and gets the link's own failure.
+  it('reads no kept pages for a refused link, failing with its error', async () => {
+    const refused = new Error('HTTP 403');
+    get.mockRejectedValue(refused);
+    await expect(takeSourceOpen('f_revoked', 'view')).rejects.toBe(refused);
+    expect(readKeptPages).not.toHaveBeenCalled();
   });
 
   it('keeps one started open: a quick switch aborts the earlier download', async () => {

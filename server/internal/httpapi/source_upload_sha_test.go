@@ -6,14 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
-	"maps"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/blob"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/store"
@@ -60,8 +60,9 @@ func fileSourceSHA(t *testing.T, th thumbnailHarness, fileID string) string {
 
 // leftovers is what refused uploads into ws left behind: sessions not
 // released (still holding a reservation) and objects the reaper will not
-// collect (not queued in pending_blob_deletions).
-func leftovers(t *testing.T, th thumbnailHarness, bucket *blob.Memory, ws string) (held int, keys []string) {
+// collect (not queued in pending_blob_deletions) and that no file or asset
+// row holds.
+func leftovers(t *testing.T, th thumbnailHarness, bucket blob.Store, ws string) (held int, keys []string) {
 	t.Helper()
 	ctx := context.Background()
 	if err := th.st.Pool().QueryRow(ctx, `SELECT count(*) FROM upload_sessions
@@ -75,7 +76,7 @@ func leftovers(t *testing.T, th thumbnailHarness, bucket *blob.Memory, ws string
 	for _, object := range listing.Keys {
 		var queued bool
 		if err := th.st.Pool().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pending_blob_deletions
-			WHERE object_path=$1)`, object.Key).Scan(&queued); err != nil {
+			WHERE object_path=$1) OR EXISTS (SELECT 1 FROM blobs WHERE object_path=$1)`, object.Key).Scan(&queued); err != nil {
 			t.Fatal(err)
 		}
 		if !queued {
@@ -111,22 +112,26 @@ func uploadNote(t *testing.T, th thumbnailHarness, ws string) string {
 	return note.ID
 }
 
-// Every streamed upload records the SHA-256 the gateway hashed as the bytes
-// arrived, whatever its kind (Epo 2026-10-22), under a 128-bit blob key that
-// keeps only a plain extension; an Office file's first links answer names it
-// (Epo 2026-10-17).
-func TestSourceUploadRecordsTheSHA256OfEveryKind(t *testing.T) {
-	bucket := blob.NewMemory()
+// A complete records the SHA-256 of what it reads back (Epo 2026-12-02): an
+// Office file, a text file and an image, whose checks read their bytes; a
+// PDF and a file of no known kind are not read, and ingest records theirs as
+// for drive imports. Every upload lands under a 128-bit blob key that keeps
+// only a plain extension, leaving nothing under incoming/; an Office file's
+// first links answer names its SHA (Epo 2026-10-17).
+func TestSourceUploadRecordsTheSHA256OfWhatCompleteReads(t *testing.T) {
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
 	for _, tc := range []struct {
 		name, ext, contentType string
 		body                   []byte
+		read                   bool
 	}{
-		{"plan.docx", ".docx", "application/octet-stream", docxHolding(t, "word/media/image1.png", pngSized(10, 10))},
-		{"Notes.PDF", ".pdf", "application/pdf", []byte("%PDF-1.7 stand-in")},
-		{"photo.png", ".png", "image/png", testPNG(64)},
-		{"odd.p df", "", "application/octet-stream", []byte("no plain extension")},
+		{"plan.docx", ".docx", "application/octet-stream", docxHolding(t, "word/media/image1.png", pngSized(10, 10)), true},
+		{"notes.md", ".md", "text/markdown", []byte("# Notes"), true},
+		{"photo.png", ".png", "image/png", testPNG(64), true},
+		{"Notes.PDF", ".pdf", "application/pdf", []byte("%PDF-1.7 stand-in"), false},
+		{"odd.p df", "", "application/octet-stream", []byte("no plain extension"), false},
 	} {
 		rec := postUpload(t, th.h, sourceUploads(ws), "u_owner",
 			sourceMeta(tc.name, tc.contentType, len(tc.body)), tc.contentType, tc.body)
@@ -138,7 +143,10 @@ func TestSourceUploadRecordsTheSHA256OfEveryKind(t *testing.T) {
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256(tc.body)
-		want := hex.EncodeToString(sum[:])
+		want := ""
+		if tc.read {
+			want = hex.EncodeToString(sum[:])
+		}
 		if got := fileSourceSHA(t, th, file.ID); got != want {
 			t.Fatalf("%s source_sha256 = %q, want %q", tc.name, got, want)
 		}
@@ -156,7 +164,6 @@ func TestSourceUploadRecordsTheSHA256OfEveryKind(t *testing.T) {
 		if tc.ext != ".docx" {
 			continue
 		}
-		// A view keys this device's copy by it from the first open.
 		read := doReq(t, th.h, http.MethodGet, "/api/files/"+file.ID+"/links", "u_owner", nil)
 		expectStatus(t, read, http.StatusOK, "links")
 		var links struct {
@@ -169,78 +176,96 @@ func TestSourceUploadRecordsTheSHA256OfEveryKind(t *testing.T) {
 			t.Fatalf("first links name %q, want %q", links.SourceSHA256, want)
 		}
 	}
+	pending, err := bucket.ListObjects(context.Background(), "incoming/", "", 0)
+	if err != nil || len(pending.Keys) != 0 {
+		t.Fatalf("completed uploads left %v under incoming/ (%v)", pending.Keys, err)
+	}
 }
 
-// A file part whose type is not the one its metadata names is refused, and
-// nothing is written or held.
-func TestSourceUploadRefusesAPartOfAnotherType(t *testing.T) {
-	bucket := blob.NewMemory()
+// An object of another type than its metadata names, or of another size, is
+// refused at the complete; a body declared past the uploader's per-file cap
+// is refused at the create, before anything is reserved or signed. A refused
+// complete releases the reservation and queues the object for the reaper,
+// and nothing is held (security regression: human backend-storage-quota
+// 2026-12-02 direct uploads).
+func TestSourceUploadRefusesAnObjectItDidNotDeclare(t *testing.T) {
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
 	body := []byte("%PDF-1.7")
-	rec := postUpload(t, th.h, sourceUploads(ws), "u_owner",
-		sourceMeta("notes.pdf", "application/pdf", len(body)), "text/html", body)
-	expectStatus(t, rec, http.StatusBadRequest, "upload with a part of another type")
-	if held, keys := leftovers(t, th, bucket, ws); held != 0 || len(keys) != 0 {
-		t.Fatalf("a refused upload left %d held sessions and objects %q", held, keys)
-	}
-}
-
-// An upload past the uploader's per-file cap is refused without a B2 write:
-// one declared over the cap before anything is reserved, and one whose body
-// outgrows its declared size once reserved, which releases the reservation
-// (security regression: human backend-storage-quota 2026-10-22 gateway
-// uploads).
-func TestSourceUploadOverTheCapWritesNothing(t *testing.T) {
-	bucket := blob.NewMemory()
-	th := openThumbnailHarnessWith(t, bucket)
-	ws := uploadWorkspace(t, th)
-	over := bytes.Repeat([]byte{'a'}, sourceCap(t, th)+1)
-	for _, declared := range []int{len(over), 1024} {
+	for what, put := range map[string]struct {
+		contentType string
+		body        []byte
+	}{
+		"another type":   {"text/html", body},
+		"a longer body":  {"application/pdf", append(body, 'x')},
+		"a shorter body": {"application/pdf", body[:4]},
+	} {
 		rec := postUpload(t, th.h, sourceUploads(ws), "u_owner",
-			sourceMeta("big.pdf", "application/pdf", declared), "application/pdf", over)
-		expectStatus(t, rec, http.StatusBadRequest, "an upload over the cap")
+			sourceMeta("notes.pdf", "application/pdf", len(body)), put.contentType, put.body)
+		expectStatus(t, rec, http.StatusBadRequest, "an upload of "+what)
 	}
+	over := sourceCap(t, th) + 1
+	rec, _ := createUpload(t, th.h, sourceUploads(ws), "u_owner", sourceMeta("big.pdf", "application/pdf", over))
+	expectStatus(t, rec, http.StatusBadRequest, "an upload declared over the cap")
 	if held, keys := leftovers(t, th, bucket, ws); held != 0 || len(keys) != 0 {
 		t.Fatalf("refused uploads left %d held sessions and objects %q", held, keys)
 	}
+	var queued int
+	if err := th.st.Pool().QueryRow(context.Background(), `SELECT count(*) FROM pending_blob_deletions
+		WHERE object_path LIKE 'incoming/%' AND not_before > now() + interval '23 hours'`).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued < 3 {
+		t.Fatalf("%d refused objects queued with the 24 h grace, want 3", queued)
+	}
 }
 
-// stallingPuts lands the object, then holds the PUT until its context ends,
-// as a B2 PUT whose answer never comes does; past 5 s it answers, so a
-// missing bound fails the test instead of hanging it.
-type stallingPuts struct {
+// stallingBucket lands what the browser PUTs, then holds a complete's HEAD
+// until its context ends, as a bucket whose answer never comes does; past 5 s
+// it answers, so a missing bound fails the test instead of hanging it.
+type stallingBucket struct {
 	*blob.Memory
 	stall bool
 }
 
-func (b *stallingPuts) PutObjectOnce(ctx context.Context, key string, body io.ReadSeeker, contentType, cacheControl string) (string, error) {
-	etag, err := b.Memory.PutObjectOnce(ctx, key, body, contentType, cacheControl)
-	if err != nil || !b.stall {
-		return etag, err
+func (b *stallingBucket) Head(ctx context.Context, key string) (blob.ObjectInfo, error) {
+	if !b.stall {
+		return b.Memory.Head(ctx, key)
 	}
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return blob.ObjectInfo{}, ctx.Err()
 	case <-time.After(5 * time.Second):
-		return etag, nil
+		return b.Memory.Head(ctx, key)
 	}
 }
 
-// A PUT that stalls past its bound (Epo 2026-10-21/22) fails the upload within
-// the bound with the generic 5xx the browser offers a retry on: the reservation
-// is released and the object it landed is queued for the reaper; the user's
-// next upload goes through.
-func TestSourceUploadStalledPutLeavesNothing(t *testing.T) {
-	httpapi.SetUploadPutBound(t, 100*time.Millisecond)
-	bucket := &stallingPuts{Memory: blob.NewMemory(), stall: true}
+// uploadThrough opens an upload on a handler whose store is not served,
+// writes its bytes straight to mem and completes it.
+func uploadThrough(t *testing.T, h http.Handler, mem *blob.Memory, path string, meta map[string]any, contentType string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	rec, start := createUpload(t, h, path, "u_owner", meta)
+	if rec.Code != http.StatusCreated {
+		return rec
+	}
+	putMemory(t, mem, start, contentType, body)
+	return completeUpload(t, h, path, "u_owner", start.UploadID)
+}
+
+// A bucket call that stalls past its bound (Epo 2026-10-21) fails the complete
+// within the bound with the generic 5xx: the reservation is released and the
+// object queued for the reaper; the user's next upload goes through.
+func TestSourceUploadStalledBucketLeavesNothing(t *testing.T) {
+	httpapi.SetUploadBucketBound(t, 100*time.Millisecond)
+	bucket := &stallingBucket{Memory: blob.NewMemory(), stall: true}
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
 	body := docxHolding(t, "word/media/image1.png", pngSized(10, 10))
+	meta := sourceMeta("plan.docx", "application/octet-stream", len(body))
 	start := time.Now()
-	rec := postUpload(t, th.h, sourceUploads(ws), "u_owner",
-		sourceMeta("plan.docx", "application/octet-stream", len(body)), "application/octet-stream", body)
-	expectStatus(t, rec, http.StatusInternalServerError, "an upload whose PUT stalls")
+	rec := uploadThrough(t, th.h, bucket.Memory, sourceUploads(ws), meta, "application/octet-stream", body)
+	expectStatus(t, rec, http.StatusInternalServerError, "an upload whose bucket stalls")
 	if took := time.Since(start); took > 2*time.Second {
 		t.Fatalf("the stalled upload answered after %v", took)
 	}
@@ -248,17 +273,18 @@ func TestSourceUploadStalledPutLeavesNothing(t *testing.T) {
 		t.Fatalf("the stalled upload left %d held sessions and objects %q", held, keys)
 	}
 	bucket.stall = false
-	rec = postUpload(t, th.h, sourceUploads(ws), "u_owner",
+	rec = uploadThrough(t, th.h, bucket.Memory, sourceUploads(ws),
 		sourceMeta("plan.docx", "application/octet-stream", len(body)), "application/octet-stream", body)
 	expectStatus(t, rec, http.StatusCreated, "the next upload")
 }
 
-// Editor assets follow the same rules (Epo 2026-10-22): the payer's cap, the
-// part's type, the bytes' signature and the PUT's bound; a refusal leaves no
-// pending asset and no object the reaper will not collect.
+// Editor assets follow the same rules (Epo 2026-12-02): the payer's cap at
+// the create, the object's type and its bytes' signature at the complete,
+// and the bucket's bound; a refusal leaves no pending asset and no object the
+// reaper will not collect.
 func TestEditorAssetUploadFollowsTheUploadRules(t *testing.T) {
-	httpapi.SetUploadPutBound(t, 100*time.Millisecond)
-	bucket := &stallingPuts{Memory: blob.NewMemory()}
+	httpapi.SetUploadBucketBound(t, 100*time.Millisecond)
+	bucket := &stallingBucket{Memory: blob.NewMemory()}
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
 	ctx := context.Background()
@@ -286,13 +312,13 @@ func TestEditorAssetUploadFollowsTheUploadRules(t *testing.T) {
 		status   int
 	}{
 		{"over the cap", limits.ImageMaxBytes + 1, "image/png", png, false, http.StatusBadRequest},
-		{"a part of another type", len(png), "image/gif", png, false, http.StatusBadRequest},
+		{"an object of another type", len(png), "image/gif", png, false, http.StatusBadRequest},
 		{"bytes of another type", len(notPNG), "image/png", notPNG, false, http.StatusBadRequest},
-		{"a stalled PUT", len(png), "image/png", png, true, http.StatusInternalServerError},
+		{"a stalled bucket", len(png), "image/png", png, true, http.StatusInternalServerError},
 	} {
 		bucket.stall = tc.stall
 		start := time.Now()
-		rec := postUpload(t, th.h, path, "u_owner", meta(tc.size), tc.partType, tc.body)
+		rec := uploadThrough(t, th.h, bucket.Memory, path, meta(tc.size), tc.partType, tc.body)
 		expectStatus(t, rec, tc.status, "an editor asset with "+tc.what)
 		if took := time.Since(start); took > 2*time.Second {
 			t.Fatalf("an editor asset with %s answered after %v", tc.what, took)
@@ -307,36 +333,28 @@ func TestEditorAssetUploadFollowsTheUploadRules(t *testing.T) {
 		t.Fatalf("refused editor assets left %d asset rows and objects %q", assets, keys)
 	}
 	bucket.stall = false
-	rec := postUpload(t, th.h, path, "u_owner", meta(len(png)), "image/png", png)
+	rec := uploadThrough(t, th.h, bucket.Memory, path, meta(len(png)), "image/png", png)
 	expectStatus(t, rec, http.StatusCreated, "the next editor asset")
 }
 
-// However much a client sends, an upload's body is read no further than the
-// payer's per-file cap plus the metadata allowance: a metadata part padded
-// past the cap answers 413 and holds nothing (security regression: human
-// backend-storage-quota 2026-10-22 gateway uploads).
-func TestUploadBodiesStopAtTheCap(t *testing.T) {
-	bucket := blob.NewMemory()
+// A create's body is metadata alone: one padded past its 64 KiB cap answers
+// 413, read no further than the cap, and holds nothing.
+func TestUploadCreateBodiesStopAtTheirCap(t *testing.T) {
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
-	limit := sourceCap(t, th)
 	note := uploadNote(t, th, ws)
-	padded := func(route string, meta map[string]any) (string, formPart) {
-		part := metadataPart(t, meta)
-		part.body = append(part.body, bytes.Repeat([]byte{' '}, limit+4<<20)...)
-		return ticketed(t, th.h, route, "u_owner", meta), part
-	}
-	png := testPNG(33)
-	sourceRoute, sourceMetadata := padded(sourceUploads(ws), sourceMeta("notes.pdf", "application/pdf", 4))
-	assetRoute, assetMetadata := padded("/api/materials/"+note+"/editor-assets/uploads",
-		map[string]any{"name": "figure.png", "purpose": "image", "sizeBytes": len(png), "contentType": "image/png"})
-	for route, parts := range map[string][]formPart{
-		sourceRoute: {sourceMetadata, {name: "file", contentType: "application/pdf", body: []byte("%PDF")}},
-		assetRoute:  {assetMetadata, {name: "file", contentType: "image/png", body: png}},
-	} {
-		rec, body := postForm(t, th.h, route, "u_owner", parts...)
-		if rec.Code != http.StatusRequestEntityTooLarge || body.read > int64(limit+1<<20) {
-			t.Fatalf("%s: status %d, read %d bytes of a cap of %d", route, rec.Code, body.read, limit)
+	for _, route := range []string{sourceUploads(ws), "/api/materials/" + note + "/editor-assets/uploads"} {
+		padded := `{"name":"notes.pdf","pad":"` + strings.Repeat(" ", 1<<20) + `"}`
+		body := &countedBody{r: strings.NewReader(padded)}
+		req := httptest.NewRequest(http.MethodPost, route, body)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(auth.HeaderE2EUserID, "u_owner")
+		req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
+		rec := httptest.NewRecorder()
+		th.h.ServeHTTP(deadlineRecorder{rec}, req)
+		if rec.Code != http.StatusRequestEntityTooLarge || body.read > 128<<10 {
+			t.Fatalf("%s: status %d, read %d bytes", route, rec.Code, body.read)
 		}
 	}
 	var assets int
@@ -349,105 +367,71 @@ func TestUploadBodiesStopAtTheCap(t *testing.T) {
 	}
 }
 
-// An upload is its metadata part, then its file part, and nothing else; the
-// ticket's metadata keeps the bounds its JSON schema had, and an upload's
-// metadata past them differs from its ticket. Anything else is refused and
-// holds nothing.
-func TestSourceUploadRefusesAMalformedForm(t *testing.T) {
-	bucket := blob.NewMemory()
+// A create's metadata keeps the bounds its JSON schema has: a batch id, a
+// name or a client id out of them is refused and holds nothing.
+func TestSourceUploadRefusesMetadataOutOfItsBounds(t *testing.T) {
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ws := uploadWorkspace(t, th)
-	body := []byte("%PDF-1.7")
-	base := sourceMeta("notes.pdf", "application/pdf", len(body))
-	meta := func(change func(map[string]any)) formPart {
-		m := maps.Clone(base)
-		if change != nil {
-			change(m)
-		}
-		return metadataPart(t, m)
-	}
-	file := formPart{name: "file", contentType: "application/pdf", body: body}
-	for _, tc := range []struct {
-		what   string
-		parts  []formPart
-		status int
-	}{
-		{"the file before the metadata", []formPart{file, meta(nil)}, http.StatusBadRequest},
-		{"no metadata", []formPart{file}, http.StatusBadRequest},
-		{"the metadata twice", []formPart{meta(nil), meta(nil), file}, http.StatusBadRequest},
-		{"a part after the file", []formPart{meta(nil), file, {name: "note", body: []byte("x")}}, http.StatusBadRequest},
-		{"a batch id out of its pattern", []formPart{meta(func(m map[string]any) { m["batchId"] = "bad id" }), file}, http.StatusBadRequest},
-		{"a name past its limit", []formPart{meta(func(m map[string]any) { m["name"] = strings.Repeat("n", 121) + ".pdf" }), file}, http.StatusBadRequest},
-	} {
-		route := ticketed(t, th.h, sourceUploads(ws), "u_owner", base)
-		rec, _ := postForm(t, th.h, route, "u_owner", tc.parts...)
-		expectStatus(t, rec, tc.status, "an upload with "+tc.what)
-	}
 	for what, change := range map[string]func(map[string]any){
-		"a batch id out of its pattern": func(m map[string]any) { m["batchId"] = "bad id" },
-		"a name past its limit":         func(m map[string]any) { m["name"] = strings.Repeat("n", 121) + ".pdf" },
+		"a batch id out of its pattern":  func(m map[string]any) { m["batchId"] = "bad id" },
+		"a name past its limit":          func(m map[string]any) { m["name"] = strings.Repeat("n", 121) + ".pdf" },
+		"a client id out of its pattern": func(m map[string]any) { m["clientUploadId"] = "short" },
 	} {
-		m := sourceMeta("notes.pdf", "application/pdf", len(body))
+		m := sourceMeta("notes.pdf", "application/pdf", 8)
 		change(m)
-		rec, _ := takeTicket(t, th.h, sourceUploads(ws), "u_owner", m)
-		expectStatus(t, rec, http.StatusUnprocessableEntity, "a ticket with "+what)
+		rec, _ := createUpload(t, th.h, sourceUploads(ws), "u_owner", m)
+		expectStatus(t, rec, http.StatusUnprocessableEntity, "a create with "+what)
 	}
 	if held, keys := leftovers(t, th, bucket, ws); held != 0 || len(keys) != 0 {
-		t.Fatalf("malformed uploads left %d held sessions and objects %q", held, keys)
+		t.Fatalf("malformed creates left %d held sessions and objects %q", held, keys)
 	}
 }
 
-// A workspace viewer and a stranger are refused a ticket on both upload
-// routes, and an upload carrying another user's ticket is refused before the
-// gateway reads a byte of its body or reserves anything (security
-// regression: human backend-storage-quota 2026-10-22 gateway uploads and
-// their queue).
-func TestUploadsRefuseViewersAndStrangersUnread(t *testing.T) {
-	bucket := blob.NewMemory()
+// A workspace viewer and a stranger are refused a create on both upload
+// routes, and the complete and cancel of the owner's upload, which they leave
+// as it was (security regression: human backend-storage-quota 2026-10-18
+// only the reserving account completes).
+func TestUploadsRefuseViewersAndStrangers(t *testing.T) {
+	bucket := blob.NewServedMemory()
 	th := openThumbnailHarnessWith(t, bucket)
 	ctx := context.Background()
 	// u_viewer views ws_e2e_private; u_other has no access.
 	note := uploadNote(t, th, "ws_e2e_private")
-	body := []byte("%PDF-1.7")
 	png := testPNG(33)
-	pdfMeta := sourceMeta("notes.pdf", "application/pdf", len(body))
-	pngMeta := map[string]any{"name": "figure.png", "purpose": "image", "sizeBytes": len(png), "contentType": "image/png"}
-	for _, user := range []string{"u_viewer", "u_other"} {
-		for route, upload := range map[string]struct {
-			meta  map[string]any
-			parts []formPart
-		}{
-			sourceUploads("ws_e2e_private"): {pdfMeta, []formPart{
-				metadataPart(t, pdfMeta), {name: "file", contentType: "application/pdf", body: body},
-			}},
-			"/api/materials/" + note + "/editor-assets/uploads": {pngMeta, []formPart{
-				metadataPart(t, pngMeta), {name: "file", contentType: "image/png", body: png},
-			}},
-		} {
-			if rec, _ := takeTicket(t, th.h, route, user, upload.meta); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
-				t.Fatalf("%s ticket on %s: status %d", user, route, rec.Code)
+	routes := map[string]map[string]any{
+		sourceUploads("ws_e2e_private"):                     sourceMeta("notes.pdf", "application/pdf", 8),
+		"/api/materials/" + note + "/editor-assets/uploads": {"name": "figure.png", "purpose": "image", "sizeBytes": len(png), "contentType": "image/png"},
+	}
+	for route, meta := range routes {
+		rec, start := createUpload(t, th.h, route, "u_owner", meta)
+		expectStatus(t, rec, http.StatusCreated, "the owner's create on "+route)
+		t.Cleanup(func() {
+			_, _ = th.st.Pool().Exec(ctx, `DELETE FROM editor_assets WHERE material_id=$1`, note)
+			_, _ = th.st.Pool().Exec(ctx, `DELETE FROM upload_sessions WHERE id=$1`, start.UploadID)
+		})
+		for _, user := range []string{"u_viewer", "u_other"} {
+			if rec, _ := createUpload(t, th.h, route, user, meta); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
+				t.Fatalf("%s create on %s: status %d", user, route, rec.Code)
 			}
-			owners := ticketed(t, th.h, route, "u_owner", upload.meta)
-			rec, read := postForm(t, th.h, owners, user, upload.parts...)
-			if (rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound && rec.Code != http.StatusGone) ||
-				read.read != 0 {
-				t.Fatalf("%s on %s: status %d, read %d bytes", user, route, rec.Code, read.read)
+			if rec := completeUpload(t, th.h, route, user, start.UploadID); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
+				t.Fatalf("%s complete on %s: status %d", user, route, rec.Code)
+			}
+			if rec := sendJSON(t, th.h, http.MethodDelete, route+"/"+start.UploadID, user, nil); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
+				t.Fatalf("%s cancel on %s: status %d", user, route, rec.Code)
 			}
 		}
+		var status string
+		if err := th.st.Pool().QueryRow(ctx, `SELECT status FROM upload_sessions WHERE id=$1`, start.UploadID).Scan(&status); err != nil || status != "pending" {
+			t.Fatalf("the owner's upload on %s is %q (%v), want still pending", route, status, err)
+		}
 	}
-	var sessions, assets int
+	var sessions int
 	if err := th.st.Pool().QueryRow(ctx, `SELECT count(*) FROM upload_sessions
 		WHERE created_by IN ('u_viewer','u_other') AND created_at > now() - interval '1 minute'`).Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.Pool().QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE material_id=$1`, note).Scan(&assets); err != nil {
-		t.Fatal(err)
-	}
-	listing, err := bucket.ListObjects(ctx, "", "", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sessions != 0 || assets != 0 || len(listing.Keys) != 0 {
-		t.Fatalf("refused uploads left %d sessions, %d assets and %d objects", sessions, assets, len(listing.Keys))
+	if sessions != 0 {
+		t.Fatalf("refused creates left %d sessions", sessions)
 	}
 }

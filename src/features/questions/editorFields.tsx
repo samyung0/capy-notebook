@@ -33,8 +33,9 @@ import { ToolbarPopoverItem } from '@/components/ui/ToolbarPopover';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { textLength } from '@/lib/textLength';
+import { ChoiceMarker } from './ChoiceMarker';
 import { MatchingGrid } from './MatchingGrid';
-import { ChoiceMarker, CorrectTag } from './QuestionView';
+import { CorrectTag } from './QuestionView';
 import {
   type MarkItem,
   multipleAnswers,

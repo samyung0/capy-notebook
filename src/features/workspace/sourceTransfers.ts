@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { USE_MSW } from '@/api/auth';
 import { api, isApiError, qk } from '@/api/client';
+import { isUploadCompleting, uploadRemoved } from '@/api/directUpload';
 import type { useImportSources, useUploadSource } from '@/api/hooks';
 import { ingestSlotsQuery, sourcesPath } from '@/api/hooks';
 import { FILE_NAME_CHARACTER_LIMIT } from '@/api/limits.generated';
@@ -11,7 +12,6 @@ import type {
   SourceImportAcceptedResponse,
   SourceUploadPolicy,
 } from '@/api/types';
-import { uploadRemoved } from '@/api/uploadTurn';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
 import { trackQuotaBlocked } from '@/lib/analytics';
@@ -48,6 +48,8 @@ export type TransferStage =
   | 'uploading'
   | 'importing'
   | 'added'
+  /** An import still running past the panel's wait, or an upload another
+   * complete of it is finishing. */
   | 'background'
   /** A download being built (Download from an item menu). */
   | 'preparing'
@@ -64,8 +66,8 @@ export interface SourceTransfer {
   kind: FileKind;
   name: string;
   provider?: SourceProvider;
-  /** The upload's place in the gateway's line, while it waits for a turn. */
-  queuePosition?: number;
+  /** An upload past the upload rate class, waiting until it may be sent. */
+  sendWaiting?: boolean;
   stage: TransferStage;
   uploadPct: number;
   /** null: a standalone file (no workspace). */
@@ -197,10 +199,10 @@ export function dismissSourceTransfers(keep: Set<string>) {
 }
 
 /** Removes one row, cancelling its upload (Epo 2026-10-22): a file not yet
- * sent is never sent and counts as removed in its batch at once, one waiting in the gateway's line
- * gives its ticket back as removed, so its place goes to the next file, and
- * an upload in flight is aborted (the gateway counts it failed). An import
- * already queued on the server keeps going, and a finished row only hides. */
+ * sent, or waiting until it may be, is never sent and counts as removed in
+ * its batch at once, and an upload the server holds is cancelled as removed.
+ * An import already queued on the server keeps going, and a finished row only
+ * hides. */
 export function removeSourceTransfer(key: string) {
   rowAborts.get(key)?.abort(uploadRemoved);
   useSourceTransfers.setState((state) => ({
@@ -442,9 +444,9 @@ export function startSourceTransfer(start: StartTransfer) {
         SOURCE_UPLOAD_CONCURRENCY,
         async (request) => {
           const cancel = rowSignal(request.key);
-          // Whether the server holds the upload's ticket, whose give-back
-          // then counts a removed file.
-          let ticketed = false;
+          // Whether the server holds the upload, whose cancel then counts a
+          // removed file.
+          let started = false;
           try {
             if (cancel.aborted) {
               countRemoved(cancel);
@@ -473,8 +475,8 @@ export function startSourceTransfer(start: StartTransfer) {
               stage: 'uploading',
               uploadPct: 0,
             });
-            // An upload past the upload rate class waits in the gateway's
-            // line (queuePosition); the browser never retries one (Q282).
+            // An upload past the upload rate class waits until it may be
+            // sent (sendWaiting); the browser never retries one (Q282).
             const file = await start.uploadSource({
               batchId,
               batchTotal: requests.length,
@@ -483,14 +485,16 @@ export function startSourceTransfer(start: StartTransfer) {
               file: picked,
               hidden: request.hidden,
               kind: request.kind,
-              onQueued: (queuePosition) => {
-                ticketed = true;
-                patchTransfer(request.key, { queuePosition });
+              onStarted: () => {
+                started = true;
               },
               onUploadProgress: (uploadPct) =>
                 patchTransfer(request.key, { uploadPct }),
+              onWaiting: (sendWaiting) =>
+                patchTransfer(request.key, { sendWaiting }),
               pageCount: request.pageCount,
               parseMode: request.parseMode,
+              picked: request.file,
               signal: cancel,
               topicId: request.topicId,
               topicName: request.topicName,
@@ -513,8 +517,12 @@ export function startSourceTransfer(start: StartTransfer) {
               );
             }
           } catch (error) {
-            if (!ticketed) countRemoved(cancel);
-            fail(request.key, request.name, error);
+            if (!started) countRemoved(cancel);
+            // Another complete of the same upload is finishing it: the file
+            // appears on its own.
+            if (isUploadCompleting(error))
+              patchTransfer(request.key, { stage: 'background' });
+            else fail(request.key, request.name, error);
           } finally {
             sent();
           }

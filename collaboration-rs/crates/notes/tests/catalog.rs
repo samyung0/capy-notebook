@@ -952,7 +952,8 @@ fn figure_messages_are_gos() {
 /// What every catalog element gives the index text is its catalog rule
 /// (`index_text`, Go's `TestIndexTextFollowsTheCatalog`): a probe carrying
 /// a marker wherever a rule reads (its children, a figure's block, the
-/// Mermaid source, a question, a referenced item) shows it unless the rule
+/// Mermaid source, an equation's TeX, a question, a referenced item) shows it
+/// unless the rule
 /// is `none`. A type the catalog does not list gives its text, as the View
 /// shows an unsupported block's. The rule itself is a generated enum, so an
 /// element without one, or with one `index_text` does not handle, does not
@@ -968,6 +969,7 @@ fn index_text_follows_the_catalog() {
     let probe = |name: &str| {
         let note = json!({ "schemaVersion": 1, "value": [{
             "type": name, "id": "probe", "materialId": "m", "source": "marker",
+            "texExpression": "marker",
             "block": { "type": name, "title": "marker", "description": "marker" },
             "question": { "stem": [{ "type": "text", "text": "marker" }] },
             "children": [{ "type": "p", "children": [{ "text": "marker" }] }],

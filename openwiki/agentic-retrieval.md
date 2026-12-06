@@ -25,7 +25,7 @@ The Python services share one Postgres schema owned by Go migrations
 | --- | --- | --- |
 | Parse coordinator | `python -m pipeline.ingest.parse_worker` | Supervises eight isolated one-job coordinator processes. They validate and hash document sources, reuse an exact donor when possible, wait for the parser, then atomically enqueue an immutable artifact handoff |
 | Ingest worker | `python -m pipeline.ingest.worker` | Claims only post-parse and direct-route jobs, then reads a parse bundle's text-less page renders with the VLM, chunks (with heading retention and extraction confidence), captions standalone images, transcribes audio, embeds, and writes the file descriptor. Each replica runs one job at a time |
-| Retrieval service | `uvicorn pipeline.retrieve.service:app` | `/chat/stream`, `/generate`, `/plate-ai/*` over the same index |
+| Retrieval service | `uvicorn pipeline.retrieve.service:app` | `/chat/stream`, `/generate`, `/plate-ai/*` and the MCP pipeline tools' `/tools/call` over the same index |
 | Parser service | `uvicorn parser/app.py` | OpenDataLoader 2.5.7 (Java) with the refined native repairs (`parser/odl/`); seven parse children over one FIFO, depth 8; renders text-less pages as JPEGs for the ingest worker's VLM; normalizes Office through LibreOffice |
 | Host sampler | `python -m pipeline.ingest.host_sampler` | Persists compact whole-host and parser admission/resource samples without document identity |
 
@@ -2385,11 +2385,12 @@ call: a file reaching `ready` (indexed, duplicate or stored-only) counts done
 and `failed` counts failed (`files.batch_id` is cleared, so a file counts
 once); an upload session expiring without a file (abandoned PUT, failed import)
 counts failed, as does an upload reservation or import request the handler
-refuses (other than the statuses the browser retries, 3 attempts in all: 429
-for uploads, whose last attempt gives its ticket back as failed; network
-errors, 408, 429 and 5xx for imports, where a request whose attempts run out
-is left to the idle sweep). A file the user removes from the transfer panel
-before the server hears of it, or while its ticket waits, counts removed
+refuses (an upload told to wait until it may be sent is not refused; network
+errors, 408, 429 and 5xx for imports are retried, 3 attempts in all, and a
+request whose attempts run out is left to the idle sweep), and an upload its
+browser cancels after a failed PUT or complete. A file the user removes from
+the transfer panel before the server hears of it, or while it waits to be
+sent, counts removed, and so does an upload cancelled as removed
 (`source_batch_settle`'s removed count, migration 0107, never past the
 batch's total; Epo 2026-10-22, see backend-storage-quota.md). The settle that reaches `total` writes the
 notification, which names failed and removed files only when there are any;
@@ -2492,6 +2493,9 @@ always point at document passages.
    query, without the embedding instruct prefix, in one request with the 20
    candidates in fused order: its scores move slightly with the other
    documents in a request. Candidates 21 to 40 follow in fused order.
+   Each scored row keeps its score (`rerank_score`, 0 to 1, on
+   `Passage.rerank_score`), which MCP's `search` shows as `score`
+   (Epo 2026-12-03); chat's passage lines leave it out.
    The 5-second bound (`models.RERANK_TIMEOUT_S`) covers the whole wait a
    search sees: admission and the provider request, busy retry included; the
    zero-credit `rerank` settlement finishes in the background once the
@@ -3752,8 +3756,9 @@ and the chat page. Decisions: human/agentic-retrieval.md 2026-10-23.
   above the field, which grows to fit it.
 - **From the sidebar** (`features/voice/`). A "Use your mic" card above
   Settings in the app sidebar (its mic alone in its turning rainbow ring on
-  the 70px rail, in the phone drawer too) and a mic on the title row of the
-  workspace's Agent panel open a page-wide voice dialog
+  the 70px rail, in the phone drawer too; hidden for now, Epo 2026-12-04,
+  because its ring kept the phone menu's slide from keeping up) and a mic on
+  the title row of the workspace's Agent panel open a page-wide voice dialog
   (`VoiceOverlay`): the page dims and blurs behind one box titled New chat.
   Opening starts a recording (the same `useVoiceInput`, the stop button a
   flowing gradient that does not follow the voice; if a clip from an earlier
@@ -6011,6 +6016,35 @@ for life so the provider prompt cache holds.
 - **Voice.** `/api/voice-transcriptions` takes the voice rate class; its
   vocabulary is the caller's newest files with no workspace or in a workspace
   they still reach.
+
+### MCP pipeline tools (`/tools/call`)
+
+Outside agents connected over MCP (`openwiki/mcp.md`) reach three reads that
+run here: `search`, `fetch`'s content read and `view_pages`
+(`pipeline/pipeline/retrieval/mcp.py`); the chat's `inspect_office_document`
+is not offered on MCP (Epo 2026-12-02), and the pipeline writes run here
+too. The Go
+gateway posts each call to `POST /tools/call` with the pipeline secret, never
+the client's token, naming an MCP actor (the connection's user, a per-call
+id, no conversation), the user's account scope as account chat's turns carry
+it, the operations the token grants and the tool's arguments. The route
+checks the contract version, the operations, that the tool is a pipeline
+tool on MCP (found by the definition's `mcp` block), its `requiredOperations`
+and its MCP input schema, then binds hidden reads to the workspaces the user
+edits and, for a search, the spend session Go opened (no embedding pin).
+
+The handlers reuse account chat's pieces without changing them (D17):
+`search_account` and `label_passages` for search, `store.read_file_range`
+with `strip_carried` for a file's text, the documents access and inspect
+routes for every item check, a note's blocks and a quiz's or set's items,
+and `capture.render_file` for pages. Each renders its own
+JSON result (ChatGPT's `search` and `fetch` shapes where they apply) within
+the 16,000-token budget, paging with a cursor: a passage number for a file,
+a block or item offset for a note, quiz or set. One query
+(`store.unindexed_items`) flags search hits whose item has saved edits the
+index lacks, in place of account chat's per-item change loads. The answer is
+`{result, images, reads}`; a refusal is `{code, message}` with 404, 403 or
+422, which Go reports to the agent.
 
 ## Generate workflow
 

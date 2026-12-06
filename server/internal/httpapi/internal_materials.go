@@ -45,8 +45,11 @@ type internalMaterialReq struct {
 	Scope              string `json:"scope"`
 	AssistantMessageID string `json:"assistantMessageId"`
 	ToolCallID         string `json:"toolCallId"`
-	Kind               string `json:"kind"`
-	Title              string `json:"title"`
+	// MCP names an MCP call in place of the chat turn's two ids
+	// (internal_actor.go).
+	MCP   *mcpCaller `json:"mcp"`
+	Kind  string     `json:"kind"`
+	Title string     `json:"title"`
 	// TopicID is where the material is filed; empty leaves it unfiled.
 	TopicID string `json:"topicId"`
 	// Sources is the model's made-from line (resolveSources).
@@ -239,7 +242,7 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 	if !ok {
 		return
 	}
-	if (req.WorkspaceID == "" && !account) || req.UserID == "" || req.AssistantMessageID == "" || req.ToolCallID == "" {
+	if (req.WorkspaceID == "" && !account) || req.UserID == "" || !writeActorGiven(req.AssistantMessageID, req.ToolCallID, req.MCP) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"code": "invalid_input", "message": "workspaceId, userId, assistantMessageId and toolCallId are required",
 		})
@@ -269,18 +272,21 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		a.fail(w, actorStatus.Err())
 		return
 	}
-	// Bind the callback to the real conversation: the actor and workspace it
-	// claims must be the ones this assistant message belongs to (an account
-	// call's, the actor's account conversation). A deleted turn is not valid
-	// authorization for a late callback.
-	var convID string
+	// Bind the callback to its actor: a chat turn's conversation must be the
+	// actor's in the workspace it claims (an account call's, the actor's
+	// account conversation), an MCP call's connection the actor's and live.
+	conversationWS := req.WorkspaceID
 	if account {
-		if convID, ok = a.accountConversation(w, r, req.UserID, req.AssistantMessageID); !ok ||
-			!a.accountDestination(w, r, req.UserID, req.WorkspaceID) {
+		conversationWS = ""
+	}
+	actor, ok := a.bindWriteActor(w, r, req.UserID, conversationWS, req.AssistantMessageID, req.ToolCallID, req.MCP)
+	if !ok {
+		return
+	}
+	if account {
+		if !a.accountDestination(w, r, req.UserID, req.WorkspaceID, actor.mcp) {
 			return
 		}
-	} else if convID, ok = a.workspaceConversation(w, r, req.UserID, req.WorkspaceID, req.AssistantMessageID); !ok {
-		return
 	} else if err := a.s.AssertWorkspaceEditor(ctx, req.UserID, req.WorkspaceID); err != nil {
 		if errors.Is(err, store.ErrForbidden) || errors.Is(err, store.ErrNotFound) {
 			// The role or membership changed after the turn started; the write
@@ -292,7 +298,7 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		return
 	}
 
-	opID := store.ChatOperationID(req.AssistantMessageID, req.ToolCallID)
+	opID := actor.operationID()
 	payload := req.hashPayload()
 	if account {
 		// The model chose where it lands.
@@ -383,9 +389,9 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 			return
 		}
 	} else if req.Kind == "note" {
-		figures = newAgentFigures(req.AssistantMessageID, req.ToolCallID, req.Figures)
+		figures = newAgentFigures(actor.messageID, actor.callID, req.Figures)
 		var ok bool
-		if content, embedded, ok = a.convertAgentNote(w, r, req, figures); !ok {
+		if content, embedded, ok = a.convertAgentNote(w, r, req, actor, figures); !ok {
 			return
 		}
 		// A note always has text beside its fences and cannot say which
@@ -409,7 +415,7 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		}
 	}
 	op, created, err := a.s.CreateMaterialOperation(ctx, store.MaterialDraft{
-		ID: store.ChatMaterialID(req.AssistantMessageID, req.ToolCallID), ActorUserID: req.UserID,
+		ID: store.ChatMaterialID(actor.messageID, actor.callID), ActorUserID: req.UserID,
 		WorkspaceID: req.WorkspaceID, WorkspaceName: ws.Name, Kind: store.MaterialKind(req.Kind), Title: title,
 		Questions: req.Questions, Cards: cards, Content: content, Blank: blank, Embedded: embedded, Assets: assets,
 		TopicID: topicID, ScopeFileNames: sourceNames, Provenance: req.Provenance,
@@ -418,8 +424,8 @@ func (a *api) createAgentMaterial(w http.ResponseWriter, r *http.Request, req in
 		Hidden: req.Kind == string(store.MaterialQuiz) && req.WorkspaceID != "",
 	}, store.AgentOperation{
 		ID: opID, ToolVersion: 1, RequestHash: hash, ActorUserID: req.UserID,
-		WorkspaceID: req.WorkspaceID, ConversationID: convID,
-		MessageID: req.AssistantMessageID, CallID: req.ToolCallID,
+		WorkspaceID: req.WorkspaceID, ConversationID: actor.conversationID,
+		MessageID: actor.messageID, CallID: actor.callID,
 	})
 	if err != nil || !created {
 		a.deleteAgentAssets(ctx, assets)
@@ -479,7 +485,9 @@ func topBlockIDs(content string) []string {
 // pointed at the row created beside the note and each figure at its asset.
 // The ids derive from the tool call, so a replay creates nothing twice. ok is
 // false once a response has been written.
-func (a *api) convertAgentNote(w http.ResponseWriter, r *http.Request, req internalMaterialReq, figures *agentFigures) (string, []store.EmbeddedDraft, bool) {
+func (a *api) convertAgentNote(
+	w http.ResponseWriter, r *http.Request, req internalMaterialReq, actor writeActor, figures *agentFigures,
+) (string, []store.EmbeddedDraft, bool) {
 	converted, err := a.s.ConvertAgentMarkdown(r.Context(), req.Content)
 	var refusal *store.EditRefusal
 	if errors.As(err, &refusal) {
@@ -492,11 +500,14 @@ func (a *api) convertAgentNote(w http.ResponseWriter, r *http.Request, req inter
 	}
 	ids := make([]string, len(converted.Embedded))
 	for i := range ids {
-		ids[i] = store.ChatMaterialID(req.AssistantMessageID, fmt.Sprintf("%s/embedded/%d", req.ToolCallID, i))
+		ids[i] = store.ChatMaterialID(actor.messageID, fmt.Sprintf("%s/embedded/%d", actor.callID, i))
 	}
 	content, err := materialdoc.ResolvePendingRefs(string(converted.Document), ids)
 	if err == nil {
 		content, err = figures.resolve(content)
+	}
+	if err == nil {
+		content, err = a.placeAssetImages(r.Context(), actor, "", content)
 	}
 	if errors.As(err, &refusal) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": string(refusal.Code), "message": refusal.Message})

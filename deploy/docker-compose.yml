@@ -178,6 +178,16 @@ services:
       CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
       CLERK_WEBHOOK_SECRET: ${CLERK_WEBHOOK_SECRET:-}
       AUTH_DISABLED: ${AUTH_DISABLED:-true}
+      # The MCP endpoint for outside agents (openwiki/mcp.md): its hosts, the
+      # resource URL users give their client, and the Clerk instance that
+      # issues its tokens. All empty serves no MCP host.
+      MCP_HOSTS: ${MCP_HOSTS:-}
+      MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
+      MCP_CLERK_ISSUER: ${MCP_CLERK_ISSUER:-}
+      MCP_LINK_SECRET: ${MCP_LINK_SECRET:-}
+      # Capy's support inbox: MCP's send_feedback digest goes there, and the
+      # gateway refuses to start with MCP on and none.
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
       DEV_USER_ID: ${DEV_USER_ID:-u_1}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}

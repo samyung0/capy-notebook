@@ -50,9 +50,7 @@ func (a *api) getSourceImportContent(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	// The download has an upload's body deadline for its size (30 s plus the
-	// cap at 100 KB/s, at most 5 minutes), however fast the browser reads.
-	deadline := bodyDeadline(maxBytes)
+	deadline := importContentDeadline(maxBytes)
 	extendDeadlines(w, deadline+time.Minute)
 	ctx, cancel := context.WithTimeout(r.Context(), deadline)
 	defer cancel()
@@ -111,4 +109,12 @@ func (c *analysisContent) Write(p []byte) (int, error) {
 		c.w.WriteHeader(http.StatusOK)
 	}
 	return c.w.Write(p)
+}
+
+// importContentDeadline is how long an analysis download of size bytes may
+// take, however fast the browser reads: 30 s plus the size at 100 KB/s, at
+// most 5 minutes (the gateway upload's former body deadline, Epo
+// 2026-10-22).
+func importContentDeadline(size int64) time.Duration {
+	return min(30*time.Second+time.Duration(size)*time.Second/100_000, 5*time.Minute)
 }

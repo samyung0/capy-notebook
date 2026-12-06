@@ -14,6 +14,7 @@ import { files, workspaces } from './db';
 import {
   getMockScenarioHandlers,
   humaCodedError,
+  mockClerkApiError,
   mockScenarioOptions,
 } from './scenarios';
 
@@ -69,7 +70,7 @@ describe('mock user scenarios', () => {
       );
     expect(await post('sign-up')).toEqual({ error: null });
     expect(await post('verify-code')).toEqual({
-      error: { message: 'That code is incorrect or has expired.' },
+      error: mockClerkApiError('That code is incorrect or has expired.'),
     });
     server.resetHandlers();
     expect(await post('verify-code')).toEqual({ error: null });

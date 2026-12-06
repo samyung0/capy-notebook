@@ -12,6 +12,7 @@ export interface AssignmentMemberRow {
   correct?: number;
   /** @nullable */
   files?: PaperFile[] | null;
+  filesDeleted?: boolean;
   late: boolean;
   latePenaltyPct: number;
   mark?: number;

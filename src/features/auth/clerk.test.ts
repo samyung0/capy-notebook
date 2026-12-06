@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { redirectAfterAuth, signInHref } from './clerk';
+import { m } from '@/i18n';
+import { clerkMessage, redirectAfterAuth, signInHref } from './clerk';
 
 // Vitest runs these in node; the helper only reads window.location.
 function withSearch(search: string) {
@@ -42,5 +43,28 @@ describe('redirectAfterAuth', () => {
     expect(redirectAfterAuth()).toBe('/');
     withSearch(`?redirect_url=${encodeURIComponent('https://evil.example/')}`);
     expect(redirectAfterAuth()).toBe('/');
+  });
+});
+
+describe('clerkMessage', () => {
+  it('shows the API copy and our own copy for runtime errors', () => {
+    expect(
+      clerkMessage({
+        code: 'api_response_error',
+        errors: [
+          { code: 'form_code_incorrect', longMessage: 'Incorrect code' },
+        ],
+        message: 'Incorrect code',
+      })
+    ).toBe('Incorrect code');
+    expect(
+      clerkMessage({
+        code: 'network_error',
+        message: 'ClerkJS: Network error at "https://clerk.example/v1/x"',
+      })
+    ).toBe(m.error_network_body());
+    expect(
+      clerkMessage({ code: 'passkey_not_supported', message: 'ClerkJS: …' })
+    ).toBe(m.auth_error_generic());
   });
 });

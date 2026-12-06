@@ -12,7 +12,10 @@ import (
 // their own standalone uploads linked by files.hand_in_assignment_id, and Hand
 // in ticks the assignment (assignment_done). Nothing reads them; staff open
 // them from the Members tab. Hand in is final and the files stay as handed in
-// for good (Epo 2026-11-25), charged to no one.
+// (Epo 2026-11-25) unless staff delete them all (Submission files, Epo
+// 2026-12-02), billed to the assignment's maker once it is
+// billed (Epo 2026-12-01, migration 0202); files never handed in are removed a
+// day after it closes (SweepAssignmentBills).
 
 // ErrHandInClosed: the member's hand-in takes no more changes (handed in, or
 // the assignment closed or taking no files).
@@ -21,8 +24,9 @@ var ErrHandInClosed = errors.New("this assignment no longer takes your files")
 // ErrHandInFinal: work handed in is not taken back (Epo 2026-11-25).
 var ErrHandInFinal = errors.New("work you submitted can't be taken back")
 
-// lockHandInTx takes the assignment's workspace first, as submitting does, and
-// returns it with whether the assignment takes files.
+// lockHandInTx takes the assignment's workspace first, then the assignment
+// shared, as submitting does (a hand-in bills itself once the assignment is
+// billed), and returns the workspace with whether the assignment takes files.
 func lockHandInTx(ctx context.Context, tx pgx.Tx, assignmentID string) (wsID string, uploads bool, err error) {
 	err = tx.QueryRow(ctx, `SELECT workspace_id, kind='unmarked' AND allow_uploads FROM assignments WHERE id=$1`, assignmentID).
 		Scan(&wsID, &uploads)
@@ -32,7 +36,10 @@ func lockHandInTx(ctx context.Context, tx pgx.Tx, assignmentID string) (wsID str
 	if err != nil {
 		return "", false, err
 	}
-	return wsID, uploads, lockWorkspaceKeyShareTx(ctx, tx, wsID)
+	if err := lockWorkspaceKeyShareTx(ctx, tx, wsID); err != nil {
+		return "", false, err
+	}
+	return wsID, uploads, shareAssignmentTx(ctx, tx, assignmentID)
 }
 
 // openHandInTx checks that userID's hand-in on the assignment takes changes:
@@ -92,7 +99,7 @@ func (s *Store) checkHandInUploadTx(ctx context.Context, tx pgx.Tx, assignmentID
 	return submissionRoom(files, bytes, size)
 }
 
-// AssertHandInUpload is an upload ticket's check of checkHandInUploadTx, with
+// AssertHandInUpload is an upload create's check of checkHandInUploadTx, with
 // the account's lifecycle and no storage quota.
 func (s *Store) AssertHandInUpload(ctx context.Context, assignmentID, userID string, size int64) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
@@ -152,7 +159,7 @@ func (s *Store) setHandedInTx(ctx context.Context, tx pgx.Tx, assignmentID, user
 // member.
 func handInFiles(ctx context.Context, q rowsQueryer, assignmentIDs, userIDs []string) (map[[2]string][]PaperFile, error) {
 	rows, err := q.Query(ctx, `SELECT f.hand_in_assignment_id, f.user_id, f.id, f.name, f.kind, f.size_bytes, f.status, f.revision, `+paperFileMarkedSQL+` FROM files f
-		WHERE f.hand_in_assignment_id = ANY($1) AND f.user_id = ANY($2)
+		WHERE f.hand_in_assignment_id = ANY($1) AND f.user_id = ANY($2) AND f.trashed_at IS NULL
 		ORDER BY f.submission_position, f.id`, assignmentIDs, userIDs)
 	if err != nil {
 		return nil, err
@@ -186,7 +193,7 @@ func (s *Store) HandInFileBlob(ctx context.Context, userID, assignmentID, fileID
 			EXISTS (SELECT 1 FROM assignment_done d WHERE d.assignment_id=a.id AND d.user_id=f.user_id),
 			`+submissionMarksShownSQL+`
 		FROM files f JOIN assignments a ON a.id=f.hand_in_assignment_id LEFT JOIN attempts t ON false
-		WHERE f.id=$1 AND f.hand_in_assignment_id=$2`, fileID, assignmentID).Scan(&owner, &wsID, &blob.Path, &blob.Kind, &blob.Copy, &handedIn, &shown)
+		WHERE f.id=$1 AND f.hand_in_assignment_id=$2 AND f.trashed_at IS NULL`, fileID, assignmentID).Scan(&owner, &wsID, &blob.Path, &blob.Kind, &blob.Copy, &handedIn, &shown)
 	if isNoRows(err) {
 		return SubmissionBlob{}, ErrNotFound
 	}

@@ -140,17 +140,24 @@ import type {
   ListItemBankQuestionsParams,
   ListItemBanksParams,
   ListItemsParams,
+  ListMCPConnectionCallsParams,
   ListModelsParams,
   ListNotificationsParams,
   ListOwnedFilesParams,
   ListOwnedMaterialsParams,
   ListRecentParams,
   ListStudyHistoryParams,
+  ListSubmissionFilesParams,
   ListTagsParams,
   ListTrashParams,
   ListUsageEventsParams,
+  ListWorkspaceMCPCallsParams,
   ListWorkspacesParams,
   LocaleInputBody,
+  MCPCallFilters,
+  MCPConnection,
+  MCPConnectionList,
+  MCPWorkspaceCallPage,
   MarkAssignmentWithAIOutputBody,
   MarkedDrawings,
   Material,
@@ -228,6 +235,7 @@ import type {
   StudyQuestionsOutputBody,
   StudySummary,
   StudyTopics,
+  SubmissionPage,
   Syllabus,
   Tag,
   Task,
@@ -8769,6 +8777,215 @@ const res = await fetch(getUpdateMaterialSharingUrl(id),
 
 
 
+export type listMCPConnectionsResponse200 = {
+  data: MCPConnectionList
+  status: 200
+}
+
+export type listMCPConnectionsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listMCPConnectionsResponseSuccess = (listMCPConnectionsResponse200) & {
+  headers: Headers;
+};
+export type listMCPConnectionsResponseError = (listMCPConnectionsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listMCPConnectionsResponse = (listMCPConnectionsResponseSuccess | listMCPConnectionsResponseError)
+
+export const getListMCPConnectionsUrl = () => {
+
+
+
+
+  return `/api/mcp-connections`
+}
+
+/**
+ * @summary The address to add in an agent app, and the outside agents connected to the caller's account, history included
+ */
+export const listMCPConnections = async ( options?: RequestInit): Promise<listMCPConnectionsResponse> => {
+
+  const res = await fetch(getListMCPConnectionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listMCPConnectionsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listMCPConnectionsResponse
+}
+
+
+
+export type listMCPConnectionCallsResponse200 = {
+  data: MCPWorkspaceCallPage
+  status: 200
+}
+
+export type listMCPConnectionCallsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listMCPConnectionCallsResponseSuccess = (listMCPConnectionCallsResponse200) & {
+  headers: Headers;
+};
+export type listMCPConnectionCallsResponseError = (listMCPConnectionCallsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listMCPConnectionCallsResponse = (listMCPConnectionCallsResponseSuccess | listMCPConnectionCallsResponseError)
+
+export const getListMCPConnectionCallsUrl = (id: string,
+    params?: ListMCPConnectionCallsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/mcp-connections/${id}/calls?${stringifiedParams}` : `/api/mcp-connections/${id}/calls`
+}
+
+/**
+ * @summary The caller's own MCP calls through the app of one of their connections (every connection of theirs to its client id), reads and writes, newest first, kept 30 days
+ */
+export const listMCPConnectionCalls = async (id: string,
+    params?: ListMCPConnectionCallsParams, options?: RequestInit): Promise<listMCPConnectionCallsResponse> => {
+
+  const res = await fetch(getListMCPConnectionCallsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listMCPConnectionCallsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listMCPConnectionCallsResponse
+}
+
+
+
+export type reconnectMCPConnectionResponse201 = {
+  data: MCPConnection
+  status: 201
+}
+
+export type reconnectMCPConnectionResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type reconnectMCPConnectionResponseSuccess = (reconnectMCPConnectionResponse201) & {
+  headers: Headers;
+};
+export type reconnectMCPConnectionResponseError = (reconnectMCPConnectionResponseDefault) & {
+  headers: Headers;
+};
+
+export type reconnectMCPConnectionResponse = (reconnectMCPConnectionResponseSuccess | reconnectMCPConnectionResponseError)
+
+export const getReconnectMCPConnectionUrl = (id: string,) => {
+
+
+
+
+  return `/api/mcp-connections/${id}/reconnect`
+}
+
+/**
+ * @summary Reconnect a revoked or lapsed connection as a new one
+ */
+export const reconnectMCPConnection = async (id: string, options?: RequestInit): Promise<reconnectMCPConnectionResponse> => {
+
+  const res = await fetch(getReconnectMCPConnectionUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: reconnectMCPConnectionResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as reconnectMCPConnectionResponse
+}
+
+
+
+export type revokeMCPConnectionResponse200 = {
+  data: MCPConnection
+  status: 200
+}
+
+export type revokeMCPConnectionResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type revokeMCPConnectionResponseSuccess = (revokeMCPConnectionResponse200) & {
+  headers: Headers;
+};
+export type revokeMCPConnectionResponseError = (revokeMCPConnectionResponseDefault) & {
+  headers: Headers;
+};
+
+export type revokeMCPConnectionResponse = (revokeMCPConnectionResponseSuccess | revokeMCPConnectionResponseError)
+
+export const getRevokeMCPConnectionUrl = (id: string,) => {
+
+
+
+
+  return `/api/mcp-connections/${id}/revoke`
+}
+
+/**
+ * @summary Revoke a connection: the app's next MCP call is refused
+ */
+export const revokeMCPConnection = async (id: string, options?: RequestInit): Promise<revokeMCPConnectionResponse> => {
+
+  const res = await fetch(getRevokeMCPConnectionUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: revokeMCPConnectionResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as revokeMCPConnectionResponse
+}
+
+
+
 export type getMeResponse200 = {
   data: User
   status: 200
@@ -13863,6 +14080,115 @@ const res = await fetch(getCreateMaterialUrl(id),
 
 
 
+export type listWorkspaceMCPCallsResponse200 = {
+  data: MCPWorkspaceCallPage
+  status: 200
+}
+
+export type listWorkspaceMCPCallsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listWorkspaceMCPCallsResponseSuccess = (listWorkspaceMCPCallsResponse200) & {
+  headers: Headers;
+};
+export type listWorkspaceMCPCallsResponseError = (listWorkspaceMCPCallsResponseDefault) & {
+  headers: Headers;
+};
+
+export type listWorkspaceMCPCallsResponse = (listWorkspaceMCPCallsResponseSuccess | listWorkspaceMCPCallsResponseError)
+
+export const getListWorkspaceMCPCallsUrl = (id: string,
+    params?: ListWorkspaceMCPCallsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/workspaces/${id}/mcp-calls?${stringifiedParams}` : `/api/workspaces/${id}/mcp-calls`
+}
+
+/**
+ * @summary The owner's log of every outside agent's MCP call in the workspace, reads and writes, newest first, kept 30 days
+ */
+export const listWorkspaceMCPCalls = async (id: string,
+    params?: ListWorkspaceMCPCallsParams, options?: RequestInit): Promise<listWorkspaceMCPCallsResponse> => {
+
+  const res = await fetch(getListWorkspaceMCPCallsUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listWorkspaceMCPCallsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listWorkspaceMCPCallsResponse
+}
+
+
+
+export type listWorkspaceMCPCallFiltersResponse200 = {
+  data: MCPCallFilters
+  status: 200
+}
+
+export type listWorkspaceMCPCallFiltersResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listWorkspaceMCPCallFiltersResponseSuccess = (listWorkspaceMCPCallFiltersResponse200) & {
+  headers: Headers;
+};
+export type listWorkspaceMCPCallFiltersResponseError = (listWorkspaceMCPCallFiltersResponseDefault) & {
+  headers: Headers;
+};
+
+export type listWorkspaceMCPCallFiltersResponse = (listWorkspaceMCPCallFiltersResponseSuccess | listWorkspaceMCPCallFiltersResponseError)
+
+export const getListWorkspaceMCPCallFiltersUrl = (id: string,) => {
+
+
+
+
+  return `/api/workspaces/${id}/mcp-calls/filters`
+}
+
+/**
+ * @summary The members and apps with MCP calls in the workspace in the last 30 days, for its log's Member and App choices
+ */
+export const listWorkspaceMCPCallFilters = async (id: string, options?: RequestInit): Promise<listWorkspaceMCPCallFiltersResponse> => {
+
+  const res = await fetch(getListWorkspaceMCPCallFiltersUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listWorkspaceMCPCallFiltersResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listWorkspaceMCPCallFiltersResponse
+}
+
+
+
 export type listWorkspaceMembersResponse200 = {
   data: WorkspaceMember[]
   status: 200
@@ -15021,6 +15347,119 @@ export const getWorkspaceStudyTopics = async (id: string, options?: RequestInit)
 
   const data: getWorkspaceStudyTopicsResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as getWorkspaceStudyTopicsResponse
+}
+
+
+
+export type listSubmissionFilesResponse200 = {
+  data: SubmissionPage
+  status: 200
+}
+
+export type listSubmissionFilesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSubmissionFilesResponseSuccess = (listSubmissionFilesResponse200) & {
+  headers: Headers;
+};
+export type listSubmissionFilesResponseError = (listSubmissionFilesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSubmissionFilesResponse = (listSubmissionFilesResponseSuccess | listSubmissionFilesResponseError)
+
+export const getListSubmissionFilesUrl = (id: string,
+    params?: ListSubmissionFilesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/workspaces/${id}/submission-files?${stringifiedParams}` : `/api/workspaces/${id}/submission-files`
+}
+
+/**
+ * @summary A class's submissions with uploaded files, grouped by assignment, a page at a time: every member's for its staff, the caller's own for a member
+ */
+export const listSubmissionFiles = async (id: string,
+    params?: ListSubmissionFilesParams, options?: RequestInit): Promise<listSubmissionFilesResponse> => {
+
+  const res = await fetch(getListSubmissionFilesUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listSubmissionFilesResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listSubmissionFilesResponse
+}
+
+
+
+export type deleteSubmissionFilesResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSubmissionFilesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteSubmissionFilesResponseSuccess = (deleteSubmissionFilesResponse204) & {
+  headers: Headers;
+};
+export type deleteSubmissionFilesResponseError = (deleteSubmissionFilesResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSubmissionFilesResponse = (deleteSubmissionFilesResponseSuccess | deleteSubmissionFilesResponseError)
+
+export const getDeleteSubmissionFilesUrl = (id: string,
+    assignmentId: string,
+    memberId: string,) => {
+
+
+
+
+  return `/api/workspaces/${id}/submission-files/${assignmentId}/${memberId}`
+}
+
+/**
+ * @summary Move every file of a member's submission into a trash no page lists, for the class's staff; support can restore them for 30 days
+ */
+export const deleteSubmissionFiles = async (id: string,
+    assignmentId: string,
+    memberId: string, options?: RequestInit): Promise<deleteSubmissionFilesResponse> => {
+
+  const res = await fetch(getDeleteSubmissionFilesUrl(id,assignmentId,memberId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: deleteSubmissionFilesResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as deleteSubmissionFilesResponse
 }
 
 

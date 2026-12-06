@@ -64,9 +64,9 @@ var importSuffixes = []string{
 	"/sources/import-content",
 }
 
-// A gateway upload's ticket takes the upload class inside the upload line,
-// which lines a ticket past it up instead of answering 429 (Q282,
-// ratelimit.Limiter.TakeUpload).
+// A browser upload's create takes the upload class in its handler, which
+// answers an upload past it when to send instead of a plain 429 (Q282,
+// amended 2026-12-02: wait until T; ratelimit.Limiter.TakeUpload).
 var uploadSuffixes = []string{
 	// A blank Office file the Create tab stores, bytes and all.
 	"/files/blank",
@@ -267,13 +267,17 @@ func Middleware(l *Limiter, userFunc func(*http.Request) string) func(http.Handl
 				return
 			}
 			subject, scope := "ip:"+obs.ClientAddress(r), "ip"
-			base := l.cfg.Anonymous
+			rule := l.cfg.Anonymous
 			if userID != "" {
 				subject, scope = "user:"+userID, "user"
-				base = l.cfg.Authenticated
+				rule = l.cfg.Authenticated
 			}
-			buckets := append([]bucket{{key: scope + ":base:" + subject, rule: base, code: "rate_limited"}},
-				l.classBuckets(routeClass, subject)...)
+			var base []bucket
+			if !baseTaken(r.Context()) {
+				base = []bucket{{key: scope + ":base:" + subject, rule: rule, code: "rate_limited"}}
+			}
+			class := l.classBuckets(routeClass, subject)
+			buckets := append(base, class...)
 
 			switch {
 			case answerCheck(r.Method, r.URL.Path):
@@ -286,10 +290,10 @@ func Middleware(l *Limiter, userFunc func(*http.Request) string) func(http.Handl
 				// A chat send whose AI buckets admit it within MaxWait waits
 				// in its stream, which shows the wait (PendingWait).
 				deadline := l.clock().Now().Add(MaxWait)
-				if !l.admitOrRefuse(w, r, buckets[:1], time.Time{}) {
+				if !l.admitOrRefuse(w, r, base, time.Time{}) {
 					return
 				}
-				rest, refusal, err := l.admit(r.Context(), buckets[1:], time.Time{})
+				rest, refusal, err := l.admit(r.Context(), class, time.Time{})
 				switch {
 				case err != nil:
 					unavailable(w, r, err)
@@ -318,6 +322,22 @@ func Middleware(l *Limiter, userFunc func(*http.Request) string) func(http.Handl
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+type baseTakenKey struct{}
+
+// WithBaseTaken marks an in-process request whose caller already spent the
+// general allowance for it: an MCP tool's request through the app router,
+// whose MCP message took user:base once (TakeBase, todo-mcp.md §7). The
+// middleware then takes only the route's class buckets, so one call is
+// charged once. A context value, so no request from the network carries it.
+func WithBaseTaken(ctx context.Context) context.Context {
+	return context.WithValue(ctx, baseTakenKey{}, true)
+}
+
+func baseTaken(ctx context.Context) bool {
+	taken, _ := ctx.Value(baseTakenKey{}).(bool)
+	return taken
 }
 
 // classBuckets are the tighter budgets the expensive classes carry on top of

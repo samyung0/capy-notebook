@@ -40,6 +40,7 @@ from ..retrieval import (
     grading,
     library,
     limits,
+    mcp,
     models,
     paper,
     pending,
@@ -615,6 +616,114 @@ async def library_figure(req: LibraryFigureReq):
     return shown
 
 
+# ------------------------------------------------------------------ MCP tools
+
+
+class ToolsCallActor(BaseModel):
+    """An MCP actor: a connection's user, with no conversation, and the
+    gateway's signature of the call, which its writes carry to Go."""
+
+    userId: str = Field(min_length=1)
+    connectionId: str = Field(min_length=1)
+    callId: str = Field(min_length=1)
+    callToken: str = Field(min_length=1)
+
+
+class ToolsCallScope(BaseModel):
+    workspaces: list[ChatScopeWorkspace]
+
+
+class ToolsCallReq(BaseModel):
+    actor: ToolsCallActor
+    scope: ToolsCallScope
+    operations: list[str]
+    tool: str
+    args: dict[str, Any]
+    contractVersion: int
+    appUrl: str = Field(min_length=1)
+    # A search's session, which its query embedding settles on (D10).
+    spendSessionId: str = ""
+
+
+def _call_refused(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"code": code, "message": message}, status_code=status)
+
+
+@app.post("/tools/call")
+async def tools_call(req: ToolsCallReq):
+    """One MCP tool the gateway dispatches here (todo-mcp.md §1, §5 rows
+    3–6 and 11–14), with the internal secret and never the client's token.
+    The tool runs for the actor's account scope with the operations its token
+    grants; each item is checked with the gateway as account chat's are. The
+    answer is the result, the images it shows and the workspaces it read; a
+    write that failed after it was sent answers 502 write_unknown naming
+    where it was to write."""
+    if req.contractVersion != contract.VERSION:
+        return _call_refused(
+            400,
+            "contract_mismatch",
+            "The gateway and this service disagree on the tool contract.",
+        )
+    unknown = sorted(set(req.operations) - contract.OPERATIONS)
+    if unknown:
+        return _call_refused(
+            400,
+            "contract_mismatch",
+            f"Unknown resource operations: {', '.join(unknown)}.",
+        )
+    definition = mcp.TOOLS.get(req.tool)
+    if definition is None:
+        return _call_refused(400, "unknown_tool", f"No MCP tool {req.tool} runs here.")
+    missing = set(definition["requiredOperations"]) - set(req.operations)
+    if missing:
+        return _call_refused(
+            403, "permission_denied", f"This connection may not call {req.tool}."
+        )
+    if (problem := mcp.validate(req.tool, req.args)) is not None:
+        return _call_refused(422, "invalid_input", problem)
+    if definition["usesEmbedding"] and not req.spendSessionId:
+        return _call_refused(400, "invalid_input", f"{req.tool} needs a spend session.")
+    call = mcp.Call(
+        user_id=req.actor.userId,
+        connection_id=req.actor.connectionId,
+        call_id=req.actor.callId,
+        call_token=req.actor.callToken,
+        scope=AccountScope(
+            req.actor.userId,
+            tuple(
+                ScopeWorkspace(w.id, w.name, w.canEdit) for w in req.scope.workspaces
+            ),
+        ),
+        operations=frozenset(req.operations),
+        app_url=req.appUrl,
+    )
+    # Hidden from members: read only in the workspaces the user edits.
+    hidden_token = store.bind_hidden_readers(
+        [w.id for w in req.scope.workspaces if w.canEdit]
+    )
+    accounting_token = None
+    try:
+        if req.spendSessionId:
+            accounting_token = accounting.bind(req.spendSessionId)
+            # The session holds no embedding pin, as an account chat's.
+            accounting.unpin_embeddings()
+        return await mcp.run(req.tool, req.args, call)
+    except mcp.Refused as exc:
+        return _call_refused(exc.status, exc.code, str(exc))
+    except mcp.WriteUnknown as exc:
+        # The write may have landed: the gateway leaves its activity unknown,
+        # naming where it was to write, so the workspace's owner sees it
+        # (D21). The cause goes to Sentry.
+        return JSONResponse(
+            {"code": "write_unknown", "message": str(exc), "wrote": exc.aim},
+            status_code=502,
+            headers=obs.error_headers(exc.__cause__ or exc),
+        )
+    finally:
+        _reset_accounting(accounting_token)
+        store.reset_hidden_readers(hidden_token)
+
+
 # ------------------------------------------------------------------- generate
 
 
@@ -931,6 +1040,39 @@ async def mark_paper(req: PaperReq) -> dict[str, Any]:
     finally:
         _reset_accounting(accounting_token)
         limits.reset_call_slots(slots_token)
+
+
+class PaperPagesReq(BaseModel):
+    # In the paper's order.
+    files: list[PaperFile] = Field(min_length=1)
+    pages: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=4)
+
+
+@app.post("/paper/pages")
+async def paper_pages(req: PaperPagesReq) -> dict[str, Any]:
+    """Up to four pages of a member's uploaded paper, as /paper renders them,
+    for an outside agent marking it (todo-mcp.md §5 row 23). Go admitted the
+    read through the attempt's route and names its files; no model is
+    called. A PDF page or an image comes back as a data URL, a text or Office
+    file as its text; a file that can't be read, or a page past the end, is
+    a 422 whose message the agent sees."""
+    try:
+        pages = await paper.show([f.model_dump() for f in req.files], req.pages)
+    except (extraction.ExtractionRefused, paper.TooManyPages) as exc:
+        code = getattr(exc, "code", "too_many_pages")
+        raise HTTPException(422, detail={"code": code, "message": str(exc)}) from exc
+    return {
+        "pages": [
+            {
+                "page": page.number,
+                "file_id": page.file_id,
+                "file_page": page.file_page,
+                **({"text": page.text} if page.text is not None else {}),
+                **({"image": page.images[paper.GRADE_EDGE]} if page.images else {}),
+            }
+            for page in pages
+        ]
+    }
 
 
 class ExtractReq(LLMPin):

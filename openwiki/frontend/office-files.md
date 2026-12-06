@@ -164,31 +164,56 @@ the `outdated` save strip, and its drafts stay for the reloaded page
 **Open path.** An Office file opens without waiting on the page around it
 (`src/features/files/sourceOpen.ts`, `prefetchOfficeFile.ts`):
 
-- **Route.** The workspace and `/files/{id}` routes' loaders start the open
-  as soon as `GET /files/{id}` says the file is DOCX, XLSX or PPTX: the view's
-  code (`DocxView`/`SheetView`/`PptxView`), the workspace read whose
-  capability decides Edit, and the reads, whichever mode the view then
-  shows (Q608 A): the View read (the file's link, `GET /files/{id}/links`)
-  for everyone and, for an editor (not from the Trash), the editing session
-  and the room token beside it, all started together. The bytes start as
-  soon as the link or the session names them, once per SHA-256 for both
-  parts (the link's `sourceSHA256`, the session's base); that download stops
-  only once both parts have. A hover's preload stops at the file row,
-  and a route left before the rows arrive (its loader's abort signal) starts
-  no open. One started open waits at a time: a quick switch to another file
-  aborts the earlier one (its download included), and a part nobody takes
-  within 30 s is dropped. A file a mounted view already shows starts nothing
-  (the loader runs again on every search change); leaving it before Edit
-  took its part drops that part, so their shared download stops at unmount
-  and a quick reopen downloads the base once (Q818 A).
+- **Route.** The workspace and `/files/{id}` routes' loaders start the View
+  read (the file's link, `GET /files/{id}/links`) beside `GET /files/{id}`,
+  for any file they name (Q875 A, `prefetchSourceView`). The row then says
+  what it is for (`EarlyRead`): for DOCX, XLSX or PPTX the bytes follow the
+  link, and the route starts the view's code (`officeViewChunks`), the
+  workspace read whose capability decides Edit and, for an editor (not from
+  the Trash), the editing session and the room token, which join the started
+  open whichever mode the view then shows (Q608 A); for another file with
+  bytes the link alone waits for its view; a row naming no bytes drops the
+  read (one wasted link read, accepted in Q875 A). The bytes start as soon as
+  the link or the session names them, once per SHA-256 for both parts (the
+  link's `sourceSHA256`, the session's base); that download stops only once
+  both parts have. A hover's preload stops at the file row. Leaving the file
+  stops an open no view took, its link read and download included (Q884 A):
+  the routes' `onLeave` names the file left and `onStay` the file the route
+  now names (none once the file closes), through `prefetchOffice.ts`'s
+  `leaveOfficeFile`/`stayOnOfficeFile`. TanStack Router aborts a loader's
+  signal only while that load is still pending (a navigation that replaces
+  it), never once the loader has run: not on a search change, a file switch
+  or leaving, so the signal alone could not stop it. One started open waits
+  at a time: a quick switch to another file aborts the earlier one (its
+  download included), and a part nobody takes within 30 s is dropped. A file a mounted view already shows starts nothing (the loader
+  runs again on every search change); leaving it before Edit took its part
+  drops that part, so their shared download stops at unmount and a quick
+  reopen downloads the base once (Q818 A).
 - **View.** `FileViewer` mounts an Office view without reading its link
   itself, once the workspace capability is known. The view takes the started
   open's part for the mode it shows (`takeSourceOpen`), or starts its own. A
   View take leaves the edit part for Edit pressed within the 30 s, so the
   file never downloads twice in parallel; an Edit take drops the View read
   made at open, so a later View (the room turning read-only, a reopen) reads
-  afresh. Download reads its own link and bytes (`readSourceBytes`), never
-  the route's (Q818 A).
+  afresh. Every other file view (PDF, image, text, CSV, film, audio, the
+  unsupported and legacy screens) reads its link through `useFileLinks`,
+  whose first read takes the route's (`readSourceLinks`) while that link is
+  unexpired, else reads its own; a refetch (Retry, an expired PDF link, the
+  ingest end's refresh) reads afresh, and the view holds the file
+  (`holdSource`) so the loader's reruns read nothing. Download reads its own
+  link and bytes (`readSourceBytes`, `fileLinksQuery`), never the route's
+  (Q818 A, the own-bytes Download line).
+- **No Suspense hold.** A lazy component suspends on its first render even
+  when its chunk is in, and React then holds the reveal 300 ms after the
+  fallback shows (its fallback throttle), with the main thread idle. So the
+  host's Office view and the runtime's viewers and editors read their chunk
+  through `useLoadedChunk` instead of `React.lazy`: the view renders at once
+  when its chunk is in (the route starts the host's import with the row, the
+  runtime's boot its own), and while it loads the host shows `FileLoading`
+  and the runtime its `PaneLoading` screen, drawing as soon as the code
+  arrives (Q875 A, Q883 A: about 0.3 s each). A failed import throws to the
+  same error boundary as before; the chunk forgets the failure, so the
+  boundary's Retry loads it again.
 - **Frame.** The runtime frame's URL names the format and the mode it opened
   in (`runtimeFrameUrl`), fixed for the frame's life (a changed `src` would
   reload it; the maintenance pause's drop to View keeps the frame opened for
@@ -242,6 +267,40 @@ copies here, least recently opened first, one at a time until the draft
 lands ([plate-editor "Offline editing and drafts"](plate-editor.md#offline-editing-and-drafts)).
 Text views without an open session still render from the published file's
 link.
+
+**Kept View pages** (Q792 A, Q876 A, Q885-Q888 A, Q890 B-Q895 A;
+`src/office-runtime/keptPages.ts`). A warm DOCX View reopen draws what the
+frame drew for the same bytes; XLSX and PPTX keep nothing (Q890 B, Q891 B). The
+record is a `pages/<sha>` entry beside the bytes in the same store, under the
+same rules and scope (signed-in opens, share-link opens included; the budget,
+the drafts' reserve, the claim at sign-out and account switch; a failing store
+or record reads as a miss and the file is laid out as before). A file's pages
+and bytes share their last use, so they stay and go together. The host reads
+the record only once the file's link named its SHA-256 (`SourceView.kept`),
+beside the bytes, and hands it to the frame in `load` (`kept`); a reader who
+lost access gets no link and sees nothing kept. `load` also says whether the
+host keeps a new record (`keep`, Q894 A): only for the bytes this View read
+itself, under the link's SHA-256, and only when those bytes came from the
+device copy or passed the hash check before caching (`SourceView.checked`,
+Q893 A); after Edit's export or for a caller's own loader nothing is kept. Only
+then does the frame build a record after a layout of its own and send it back
+(`keep`), which the host stores under that SHA-256 (never one the frame names);
+one record per SHA-256, the next layout overwriting it. A record names the
+release that drew it (`VITE_RELEASE_SHA`; another release's is a miss, and a
+build without one keeps nothing) and holds every page of a finished layout,
+packed as Q864 packs them, the whole faces it painted with by name (they load
+again from the HTTP cache and decode with the fonts package's decoder, Q886 A)
+and its sliced faces' outlines, for page layout or the reading column of its
+width (Q888 A). A hit in the same layout runs no worker: View's text layer,
+screen-reader mirror, links, footnote copy, citations and Print all read the
+pages. A resize into another layout, or Page layout, lays the file out again as
+before and keeps that layout. A kept page that fails to unpack, wherever it is
+drawn (screen, Print, copy), reads as blank, the frame sends `drop-kept` (the
+host deletes the record, `dropKeptPages`) and lays the file out again from its
+bytes as a resize does, so a Retry never meets the same record (Q892 A).
+
+The page marks `kept-read` (`bytes`) when a record was read, and the frame
+`kept` when it drew one.
 
 **Timing marks.** Each realm marks its stages as `capy:office:<stage>`
 performance marks (`src/lib/officeMarks.ts`), for UAT's measure lane and
@@ -301,7 +360,16 @@ page, and the host's minute for a Print clicked before then counts from
 `ready` (Q804 A). A file
 opened from a citation posts no `painted`: the host keeps its skeleton until
 `ready` and the file opens at the quote (Q802 B). The worker frees its WASM
-after the last batch and goes.
+after the last batch and goes. Since a view lays out once and never saves,
+its engine skips what only an editor reads (Q880 A): the passes fingerprint
+no measured blocks for a later pass, the font requirements collect each
+story's blocks where they are lowered instead of copying them first, and the
+seed (`seed_parsed_docx_for_view`) skips the walk of the fonts the package
+names and the source-JSON round trip that keeps fields', controls', shapes',
+charts' and text boxes' JSON in wire order (their stored strings list keys
+sorted; every reader parses them). `fontpack.wasm` is built for speed
+(opt-level 3, `wasm-opt -O3`), decoding the open's faces in about half the
+time for 26 KB more.
 Once every page is in, the frame keeps each page packed (Q864 A,
 `src/office-runtime/docxPages.ts`): it loads fflate then (nothing on the
 open's path; if that load fails, the pages stay unpacked, Q872 A), and at
@@ -2299,7 +2367,11 @@ East Asian face loaded for Latin text is left out), one face per family,
 weight and style (the first loaded, the rule the frame's registration always
 had: two FontFaces with the same descriptors paint with the later one), and
 the frame registers those from the bytes, never fetching a face a second
-time and adding each family, weight and style once per frame. The runtime's own
+time and adding each family, weight and style once per frame. The first
+pages' faces load from the bytes, which load soonest; once those pages show,
+later batches register theirs from a blob URL per face, so the browser parses
+them off the main thread (Q880 A). Kept View pages (above) name their whole
+faces instead, which the frame loads again from the HTTP cache (Q886 A). The runtime's own
 interface names only Fustat and generic families
 (`office-runtime.css`), so a document's family never repaints it. PPTX loads
 the Liberation Sans faces as `Arial` and Caladea as `Cambria`. A PPTX viewer
@@ -3037,7 +3109,22 @@ last measure (`MEASURE_GROWTH`, the allowance's byte burst: a large action's
 pieces over existing cells near the cap are measured, not refused; at most one
 measure per 4 s per writer); an update past the estimate otherwise is refused
 by it alone, with the update's apply to the measured copy limited to
-`ydoc::MAX_WORK` steps (Epo 2026-10-19); an update over the cap gets an
+`ydoc::MAX_WORK` steps (Epo 2026-10-19), and taken only after the update's
+inspection (its clocks, delete ranges, depth, roots and work), so nothing
+applies an update the inspection would refuse. Its work is counted as a
+canvas board counts it (what each split copies and walks, which yrs's own
+steps miss) and held to `ydoc::ROOM_WORK`, 17,000,000 steps, about 2 s on
+the host ("Cap at 2 s", Epo 2026-12-02; calibration in
+[plate-editor](plate-editor.md)): past it the update is refused before any
+copy applies it, in a text room as in an Office one, as `Refusal::Costly`
+(an unrecoverable `source-checkpoint-failed`, incident
+`save_refused/costly_update`; a text room had refused it as malformed, which
+closed the channel and let the tab resend it). The measure answers its own
+work limit the same way (`fits_room`, which had answered it as malformed).
+A replace-all of 1,000
+places in a 1 MB text is refused so (0.9 s on an M1 before). Near the size
+cap an update the inspection tried on a copy is applied a third time by
+this measure, at most the trial's work again. An update over the cap gets an
 unrecoverable
 `source-checkpoint-failed` message, so the client resets to the last saved
 version instead of reconnecting and resending. The exact limit at save still

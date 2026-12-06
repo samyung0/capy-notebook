@@ -658,8 +658,9 @@ under the workspace's `study` key).
   name while the member's own storage is full (`StorageUsage.Full`; the list
   reads every member's in one query, `membersStorageFull`). Hover or tap says
   "Their storage is full. They can't upload files, except work they submit."
-  (Q722, submissions charged to no one since Epo 2026-11-25;
-  [backend-storage-quota.md](backend-storage-quota.md)).
+  (Q722, submissions never charge their member since Epo 2026-11-25, and go
+  on the maker's storage at the close since 2026-12-01;
+  [backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)).
   It shows to class staff, owner and editor members alike (Q720), on the
   member's row in Members, where the owner acts on it, and on the profile; not
   in Overview, Topics or an assignment's pages (Epo 2026-11-12). While any
@@ -1223,6 +1224,44 @@ handed in or Not done in muted words; a phone's row shows it under the title.
 Grade (`MineGrade`) is the member's mark over its total once shown, Waiting
 while marks are still to be given, else a dash. A row opens their page.
 
+**Submission files** (Epo 2026-12-02, mock 6f3U59xudsECtC9omSL56c S1 and D1).
+The page has two tabs under its title and New, Assignments and Submission
+files (`AssignmentsHome`, the URL's `files=true`), as the Files page's tabs,
+for staff and members alike. Submission files (`SubmissionFiles.tsx`,
+`useSubmissionFiles`, `GET /api/workspaces/{id}/submission-files`,
+`ListSubmissions`) lists the class's submissions with uploaded files: a
+submitted paper's and a handed-in hand-in's; typed and drawn answers stay in
+Grading. It is the Assignments tab's table (`Th`/`Td` from `studyPage.tsx`)
+and, below `@4xl`, its phone rows (`ListRow`). Staff see each assignment as a
+heading row with its submissions' total size (`assignmentBytes`, over the
+filtered ones), assignments by their newest submission, and under it each
+member's submission (Member, Files, Size, Submitted), newest first; a member
+sees one row per assignment of their own (Assignment, Files, Size, Submitted)
+with no headings. The Filter takes Assignment (and Member for staff), its
+choices from the first page. A submission opens (its chevron) to list its
+files, and a file opens in the submission file viewer (`SubmissionFileDialog`);
+staff get their marking tools only on graded work (`graded`), as in Grading.
+Staff alone delete a whole submission's files from its ⋮ (Delete): the confirm
+dialog (`ConfirmDialog`, its red button) reads "Delete <member>'s files?" and
+that the grade stays, whenever staff choose (Epo 2026-12-02, "keep any
+time", as Blackboard's Clear Attempt and Moodle's Remove submission). A paper
+not read yet refuses it (409 `paper_reading`, "This paper hasn't been read
+yet", telling staff to read it again from Grading if its read failed), since
+the read needs its files; once deleted, nothing
+regrades the read paper (`markPaper`), so no page shifts under its parts. A
+paper submitted with no files (one timed out empty) still goes to the read,
+which refuses it, so its parts say why they wait. The files leave the tab,
+Grading and the member's page, and go to a trash no page lists, where support
+can restore them for 30 days
+([authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md)).
+Grading then reads "<name>'s files were deleted." by the attempt's or member
+row's `filesDeleted` (a trashed submitted file); a paper submitted with none
+reads "<name> submitted no files.", and a tick given while the assignment took
+no files "<name> hasn't submitted anything.". A link or public visitor gets an
+empty tab, as the Assignments tab. A page loaded after another person's change
+may repeat a row (an assignment's newest submission moved), so the tab keeps
+each assignment's and member's row once.
+
 **Words** (Epo 2026-11-14). A class's marked assignment is a *Graded quiz*: it
 owns a quiz of its own (`materials.assignment_id`, migration
 `0174_graded_quiz_owner.sql`), freezes it, members submit it, it is marked and it
@@ -1278,7 +1317,7 @@ unique.
 
 | Table or column | Holds |
 | --- | --- |
-| `assignments` | Kind, title, `source_quiz_id`, the frozen `questions` with their keys, `question_count`, `total_marks`, `due_at`, `time_limit_min`, `attempts_allowed`, `no_late`, `late_penalty_pct`, `assign_all`, `draft`, `marking` (`ai_approve`, `ai` or `manual`, migration 0157), `answers_shown` (`closed`, `submitted` or `never`, migration 0159), `shuffle`, `posted_at`, `closed_at` (closed by hand; a No late submissions one closes from its due date without it), `released_at` (its answers joined reviews, once) |
+| `assignments` | Kind, title, `source_quiz_id`, the frozen `questions` with their keys, `question_count`, `total_marks` (a draft graded quiz reads both, and its report its questions, from its quiz as it stands, `draftCountsSQL`, so it does not read empty before publishing: Epo 2026-12-03, "Count from its quiz"), `due_at`, `time_limit_min`, `attempts_allowed`, `no_late`, `late_penalty_pct`, `assign_all`, `draft`, `marking` (`ai_approve`, `ai` or `manual`, migration 0157), `answers_shown` (`closed`, `submitted` or `never`, migration 0159), `shuffle`, `posted_at`, `closed_at` (closed by hand; a No late submissions one closes from its due date without it), `released_at` (its answers joined reviews, once) |
 | `materials.assignment_id` | The marked assignment that owns this quiz (migration 0174, unique, cascades on delete) |
 | `question_extractions.graded_quiz` | A Convert run started there, whose quiz is saved waiting |
 | `assignment_assignees` | Picked names and a staff member's own "You" |
@@ -1375,7 +1414,16 @@ serves the frozen copy.
 has no ⋮; its `tab=settings` is as wide as account Settings' forms (`max-w-5xl`).
 On top, one row of actions: Publish (an unmarked draft's, the dark button; a
 graded quiz's sits in the report header, Epo 2026-11-15), Republish, then Close
-or Reopen. A graded quiz's quiz is edited on its Questions tab, so Settings has
+or Reopen (none past the hard close, below). While the viewer's storage is full
+(or frozen), New's Assignment and Graded quiz on the Assignments page, a member
+profile's graded quiz button, and Publish on a draft whose work they pay for
+(`manage.billedToMe`) open no form and send nothing: they show the storage
+toast an upload refused past the limit shows ("Your storage is full", its
+Details opening the storage dialog) afresh each time (`useStorageBlock` in
+`WorkspaceHealth.tsx`, Epo 2026-12-01). A draft bills its maker whoever
+publishes it ("whoever do the draft/maker, not publisher"), so publishing
+another maker's draft while that maker is full is refused by the server and
+toasts "Its maker's storage is full". A graded quiz's quiz is edited on its Questions tab, so Settings has
 no Edit assignment. Under it, on its own line, "Last published {date}" (never the
 quiz file's name, which members do not know), led by "Unpublished changes" in the
 warning colour while the quiz was saved after the last publish
@@ -1450,9 +1498,10 @@ drawing; see [question-bank.md](question-bank.md#canvas-parts)). Results and
 Grading show that drawing under each such part (`OpenPart`, `ReviewedDrawing`
 through `partAnswer`), "Drawing deleted" under each once its payer deletes it.
 Its storage is charged once
-([backend-storage-quota.md](backend-storage-quota.md#drawing-answers)); its
-marking image stays until no part it answers waits on the AI, and Files ›
-Canvas lists it once every shared canvas part of its question is marked.
+([backend-storage-quota.md](backend-storage-quota.md#drawing-answers)); an
+assignment's keeps its picture with the attempt (Epo 2026-12-02), a practice
+check's until no part it answers waits on the AI, and Files › Canvas lists a
+practice one once every shared canvas part of its question is marked.
 Its parts go to the AI in one marking call (Epo 2026-11-24, `markingOrder`,
 `packBatches`, `splitWorking`), unless there are more than a call holds.
 
@@ -1554,6 +1603,21 @@ whose grade loses it when the tick or hand-in was late (migration 0176 widened
   attempt still running is submitted as saved, and nothing reads Late. Settings has
   no Reopen once it has closed itself (`closedItself`), though staff can still close
   it early.
+- **Hard close** (Epo 2026-12-01). 30 days after its bill (its due date, or a
+  hand close if earlier; [backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close))
+  an assignment closes for good (`assignmentHardClose`): `SweepAssignmentBills`
+  closes one still taking late work, at the bill plus 30 days, and
+  `SetAssignmentClosed` refuses Reopen (409 `assignment_closed_for_good`).
+  `Assignment.closedForGood` says so, and Settings then drops the Close/Reopen
+  button with nothing in its place (R1), as a No late submissions one that
+  closed itself shows. This bounds how long a maker's reopened assignment can
+  keep adding to their bill.
+- **Unsubmitted hand-in files** (Epo 2026-12-01). A member's hand-in files never
+  submitted are free and go 24 hours after the close (`handInLeftoverAge`,
+  the same sweep), counted from the bill at the earliest, so a due date set in
+  the past still leaves a day; until then the member may delete them from
+  Files, and a later Reopen finds them gone. An assignment billed at its due
+  date but still taking late work keeps them.
 - **Off, the default.** Late work is open until an owner or teaching assistant
   closes it (report's Settings, with a confirm since it shows the keys, and reversible); a
   note on Members says so. The late penalty (No penalty, −20%, −50%) comes off the
@@ -1768,8 +1832,9 @@ with whatever was uploaded, none included, which then counts as handed in.
   staff once submitted).
 - A submitted paper's files stay as handed in for good (Epo 2026-11-25: no
   Delete, as staff may grade any time after the due date) and
-  show only on the assignment's own page: charged to no one, they left the
-  Files page (Epo 2026-11-25). The member's results list them under Your
+  show only on the assignment's own page: never charged to their member, they
+  left the Files page (Epo 2026-11-25), and they go on the maker's storage
+  once the assignment is billed (Epo 2026-12-01). The member's results list them under Your
   work (`PaperWork` in `AttemptResults.tsx`), a quiz answered on paper as
   well as a graded quiz from a file, each opening in the submission dialog;
   staff read them in Grading. A graded quiz from a file skips the read, so its paper is
@@ -1797,8 +1862,9 @@ while one uploads (as a quiz's Submit does), and ticks the assignment
 (`assignment_done`), the meta line then saying Submitted on its date. Submit
 asks first ("Submit your work?", the file count, "You can't change it after
 this.") and is final (Epo 2026-11-25): there is no Undo, and Your work then has
-no Add files and no file menus. Hand-in files are charged to no one and take at
-most 10 files, 10 MB each and 30 MB in all, the same on every plan (a paper's
+no Add files and no file menus. Hand-in files never charge their member (the
+maker pays for handed-in ones once the assignment is billed, Epo 2026-12-01)
+and take at most 10 files, 10 MB each and 30 MB in all, the same on every plan (a paper's
 bounds), checked again after images compress. The report's chip reads
 "N of M submitted". **Grading** (`tab=grading`, `GradingTab.tsx`, mock A after
 Google Classroom's grading tool) is the one members tab of an Assignment taking
@@ -2041,8 +2107,9 @@ grades the answer again on the assignment's latest copy of the question
 (Republish's; the attempt's own copy without its marks if Republish dropped
 it). Closed parts are scored again at once. Each answered written, drawn or
 paper part goes back to waiting with its marks, AI marks and reason cleared;
-the staff comment stays. A drawing whose marking image went with an earlier
-AI mark has nothing to read and keeps its mark. The gateway holds those parts
+the staff comment stays. A drawing is marked again on the picture kept with
+the attempt (Epo 2026-12-02); one with no picture has nothing to read and
+keeps its mark. The gateway holds those parts
 and marks only them in the background on the caller's credits, a paper's on
 its pages through `/paper`. Under Approve the AI's mark then waits for
 approval; under AI it is the mark. It is refused with 409 when nothing is

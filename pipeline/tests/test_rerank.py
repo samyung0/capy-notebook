@@ -83,6 +83,11 @@ async def test_first_twenty_are_reranked_and_the_tail_keeps_fused_order(provider
         }
     ]
     assert reranked and [row["id"] for row in ranked] == REVERSED
+    # Each scored row keeps its score (MCP search shows it, Epo 2026-12-03).
+    assert [row.get("rerank_score") for row in ranked] == [
+        *range(19, -1, -1),
+        *[None] * 5,
+    ]
 
 
 async def test_a_provider_error_keeps_fused_order(provider, caplog):

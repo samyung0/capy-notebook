@@ -1,0 +1,108 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
+	"github.com/samyung0/capy-notebook/server/internal/store"
+)
+
+// answer writes a route's JSON answer.
+func answer(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// UAT tool testing 2026-12-03 (Epo, "Yes, make them"): a refusal an agent
+// would misread says what went wrong: a retry of a file that has not failed,
+// a bank question already in the quiz, and trashing a graded quiz's own quiz.
+func TestRefusalsSayWhatWentWrong(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/files/f_ready/retry-processing", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusConflict, map[string]any{"code": "revision_conflict", "message": "someone else changed this first"})
+	})
+	mux.HandleFunc("POST /api/bank/copy", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusConflict, map[string]any{"status": 409, "detail": "q_bank already exists",
+			"errors": []any{map[string]any{"message": "stale_target"}}})
+	})
+	mux.HandleFunc("DELETE /api/materials/m_own", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusNotFound, map[string]any{"message": "not found"})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, gradedQuizOf: map[string]string{"m_own": "as_quiz"}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+
+	for tool, tc := range map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"retry_processing": {map[string]any{"file_id": "f_ready"}, "only a file whose processing failed is"},
+		"copy_bank_questions": {map[string]any{"question_ids": []string{"q_bank"}, "workspace_id": "ws_1", "quiz_id": "m_quiz"},
+			"bank question q_bank is already in quiz m_quiz"},
+		"trash_item": {map[string]any{"type": "material", "id": "m_own"}, "graded quiz as_quiz's own quiz"},
+	} {
+		res := callTool(t, session, tool, tc.args)
+		if !res.IsError || !strings.Contains(resultText(res), tc.want) {
+			t.Errorf("%s answered %q, want it to say %q", tool, resultText(res), tc.want)
+		}
+	}
+}
+
+// A trashed file leaves the assignments listing it until restored, so
+// trash_item names them (Epo 2026-12-03, "Yes, make them").
+func TestTrashNamesTheAssignmentsItLeaves(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /api/files/f_1", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
+		holding:   []store.MCPAssignmentRef{{ID: "as_essay", Title: "Essay"}},
+		operation: &store.AgentOperation{Effect: &agenttools.ResourceEffect{TrashEpisodeID: "ep_1"}}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+
+	res := callTool(t, session, "trash_item", map[string]any{"type": "file", "id": "f_1"})
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	var out trashItemOut
+	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.EpisodeID != "ep_1" || !slices.Equal(out.HiddenFrom, st.holding) {
+		t.Fatalf("trash_item = %+v", out)
+	}
+}
+
+// delete_assignment runs the app's Delete (Epo 2026-12-03, "Delete any, like
+// Canvas") and logs its row against the assignment's workspace.
+func TestDeleteAssignmentRunsTheAppsDelete(t *testing.T) {
+	var deleted []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /api/assignments/{id}", func(w http.ResponseWriter, r *http.Request) {
+		deleted = append(deleted, r.PathValue("id"))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+
+	res := callTool(t, session, "delete_assignment", map[string]any{"assignment_id": "as_1"})
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	var out deleteAssignmentOut
+	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Deleted || !slices.Equal(deleted, []string{"as_1"}) {
+		t.Fatalf("delete_assignment = %+v, routes %v", out, deleted)
+	}
+	want := store.MCPWrite{Operation: "delete_assignment", WorkspaceID: "ws_1", Item: assignmentItem("as_1")}
+	if len(st.writes) != 1 || st.writes[0].write != want || st.writes[0].outcome != "succeeded" {
+		t.Fatalf("write rows = %+v", st.writes)
+	}
+}

@@ -1997,7 +1997,22 @@ impl Validator {
         let txn = doc.transact();
         crate::validate::assert_roots(&txn)?;
         let incoming = ydoc::Incoming::new(update);
-        let inspection = ydoc::inspect(&txn, &incoming)?;
+        let inspection = match ydoc::inspect(&txn, &incoming) {
+            // Past every room's type depth is past the note's own, refused as
+            // that limit (the editor says so). The update is never applied, so
+            // the metrics are the room's.
+            Err(ydoc::UpdateError::Nested(_)) => {
+                let metrics = match self.metrics {
+                    Some(metrics) => metrics,
+                    None => measure(&txn)?,
+                };
+                return Err(Refusal::Limit {
+                    code: LimitCode::DocumentDepthExceeded,
+                    metrics,
+                });
+            }
+            inspected => inspected?,
+        };
         if inspection.unheld {
             return Ok(Admission::Unheld);
         }

@@ -1,4 +1,8 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type {
+  QueryClient,
+  QueryFilters,
+  QueryKey,
+} from '@tanstack/react-query';
 import {
   focusManager,
   hashKey,
@@ -45,6 +49,7 @@ import {
 import { emitSyncedCustomization } from '@/theme/customizationEvents';
 import { USE_MSW } from './auth';
 import { api, isApiError, qk } from './client';
+import { sourceClientUploadId, uploadDirect } from './directUpload';
 import {
   type IngestEvent,
   type NotificationStreamEvent,
@@ -126,6 +131,11 @@ import type {
   MaterialPage,
   MaterialRef,
   MaterialUpdateResult,
+  MCPCallFilterOptions,
+  MCPCallFilters,
+  MCPConnection,
+  MCPConnectionList,
+  MCPWorkspaceCallPage,
   MemberAnswer,
   MemberProfile,
   MembersProgress,
@@ -159,6 +169,8 @@ import type {
   StudyPreferences,
   StudyQuestion,
   StudyTopics,
+  Submission,
+  SubmissionPage,
   Tag,
   Task,
   TodoDonePage,
@@ -198,7 +210,6 @@ import type {
   WorkspaceRecent,
   WorkspaceStats,
 } from './types';
-import { uploadWithTicket } from './uploadTurn';
 
 export interface QueryUiOptions {
   errorBoundary?: false | 'unlessMissing';
@@ -451,6 +462,32 @@ export function onAssignmentEvent(listener: (event: AssignmentEvent) => void) {
   };
 }
 
+/** Reads the active queries `filters` match once more after a first read in
+ * flight lands. TanStack resends only a read of data a query already holds;
+ * a first read is joined instead and its answer clears the invalidation, so
+ * a change made while it was out (a card saved as the page comes back from
+ * Stripe) would stay unseen. Call it beside the refetch or invalidation. */
+export function readAgainOnLanding(qc: QueryClient, filters: QueryFilters) {
+  for (const query of qc
+    .getQueryCache()
+    .findAll({ ...filters, type: 'active' })) {
+    if (
+      query.state.data !== undefined ||
+      query.state.fetchStatus !== 'fetching'
+    )
+      continue;
+    void query.promise?.then(
+      () =>
+        qc.refetchQueries({
+          exact: true,
+          queryKey: query.queryKey,
+          type: 'active',
+        }),
+      () => undefined
+    );
+  }
+}
+
 // A class's submissions arrive in bursts; one refetch answers them.
 let todoTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -501,8 +538,10 @@ export function applyNotificationEvent(
   // Stripe or the reload worker changed billing. A pending billing save
   // refetches when it settles, so it is left to that refetch.
   if (event.type === 'billing') {
-    if (qc.isMutating({ mutationKey: qk.billing }) === 0)
+    if (qc.isMutating({ mutationKey: qk.billing }) === 0) {
       void qc.invalidateQueries({ queryKey: qk.billing });
+      readAgainOnLanding(qc, { queryKey: qk.billing });
+    }
     return;
   }
   // A device synced its look (the sender hears it too and finds its own).
@@ -746,14 +785,17 @@ export function useEventStream(wsId: string) {
       }
       // One call, so a query under two keys (the unread count, under the
       // notifications) is read once.
-      // A read in flight is sent again, as it may predate the subscription.
-      void qc.refetchQueries({
+      // A read in flight is sent again, as it may predate the subscription;
+      // a first read, once it lands.
+      const filters: QueryFilters = {
         predicate: (query) =>
           // The running marks, whose events this stream carries.
           isConversationList(query) ||
           keys.some((queryKey) => matchQuery({ queryKey }, query)),
         type: 'active',
-      });
+      };
+      void qc.refetchQueries(filters);
+      readAgainOnLanding(qc, filters);
     };
     // One ingest raises several tree events seconds apart and a bulk write
     // raises one per transaction, so a trailing debounce per kind collapses a
@@ -1290,6 +1332,91 @@ export const workspaceStatsQuery = (id: string) =>
 export const useWorkspaceStats = (id: string, options?: QueryUiOptions) =>
   useQuery({ ...workspaceStatsQuery(id), meta: queryMeta(options) });
 
+/** Workspace settings → Agent activity: every outside agent's MCP call in the
+ * workspace, newest first, kept 30 days; the owner's alone. `filters` narrow
+ * it on the server to one member or one app. */
+export const useWorkspaceMCPCalls = (
+  wsId: string,
+  filters: MCPCallFilters,
+  options?: QueryUiOptions
+) =>
+  useInfiniteQuery({
+    enabled: wsId !== '',
+    getNextPageParam: (page: MCPWorkspaceCallPage) =>
+      page.nextCursor || undefined,
+    initialPageParam: '',
+    meta: queryMeta(options),
+    queryFn: ({ pageParam }) =>
+      api.get<MCPWorkspaceCallPage>(
+        `/workspaces/${wsId}/mcp-calls${listSearch(filters, pageParam)}`
+      ),
+    queryKey: qk.workspaceMCPCalls(wsId, filters),
+    select: (data) => data.pages.flatMap((page) => page.items),
+  });
+
+/** Agent activity's Member and App options: everyone and every app with a
+ * call in the workspace in the last 30 days; the owner's alone. */
+export const useWorkspaceMCPCallFilters = (
+  wsId: string,
+  options?: QueryUiOptions
+) =>
+  useQuery({
+    meta: queryMeta(options),
+    queryFn: () =>
+      api.get<MCPCallFilterOptions>(`/workspaces/${wsId}/mcp-calls/filters`),
+    queryKey: qk.workspaceMCPCallFilters(wsId),
+  });
+
+/** Settings → Connected apps → Recent activity: the caller's own calls
+ * through the app of one of their connections, across every connection of
+ * theirs to it (a reconnect keeps the history), in every workspace and
+ * outside them, newest first, kept 30 days. */
+export const useMCPConnectionCalls = (
+  connectionId: string,
+  options?: QueryUiOptions
+) =>
+  useInfiniteQuery({
+    getNextPageParam: (page: MCPWorkspaceCallPage) =>
+      page.nextCursor || undefined,
+    initialPageParam: '',
+    meta: queryMeta(options),
+    queryFn: ({ pageParam }) =>
+      api.get<MCPWorkspaceCallPage>(
+        `/mcp-connections/${encodeURIComponent(connectionId)}/calls${listSearch({}, pageParam)}`
+      ),
+    queryKey: qk.mcpConnectionCalls(connectionId),
+    select: (data) => data.pages.flatMap((page) => page.items),
+  });
+
+/** Settings → Connected apps: the address to add in an agent app (none where
+ * the deployment serves no MCP) and the outside agents connected to the
+ * account, newest first, revoked and lapsed ones included. */
+export const useMCPConnections = (options?: QueryUiOptions) =>
+  useQuery({
+    meta: queryMeta(options),
+    queryFn: () => api.get<MCPConnectionList>('/mcp-connections'),
+    queryKey: qk.mcpConnections,
+  });
+
+/** Revoke refuses the app's next call; Reconnect starts a new connection for
+ * a revoked or lapsed app. Either way the list refetches. */
+export function useMCPConnectionAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      action,
+      id,
+    }: {
+      action: 'revoke' | 'reconnect';
+      id: string;
+    }) =>
+      api.post<MCPConnection>(
+        `/mcp-connections/${encodeURIComponent(id)}/${action}`
+      ),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.mcpConnections }),
+  });
+}
+
 export function useCreateWorkspace() {
   const qc = useQueryClient();
   return useMutation({
@@ -1452,8 +1579,17 @@ export const fileLinksQuery = (
     queryKey: qk.fileLinks(fileId, consumer),
     refetchOnReconnect: false,
   });
-export const useFileLinks = (fileId: string, options?: QueryUiOptions) =>
-  useQuery({ ...fileLinksQuery(fileId), meta: queryMeta(options) });
+/** `read` replaces the read: a file's view takes the one its route started. */
+export const useFileLinks = (
+  fileId: string,
+  options?: QueryUiOptions,
+  read?: () => Promise<FileLinks>
+) =>
+  useQuery({
+    ...fileLinksQuery(fileId),
+    ...(read && { queryFn: read }),
+    meta: queryMeta(options),
+  });
 export const sourceUploadPolicyQuery = (wsId?: string) =>
   queryOptions({
     queryFn: () =>
@@ -2260,8 +2396,9 @@ async function simulateMswUploadProgress(
   }
 }
 
-/** Stream the file through the gateway, which stores it, records its SHA-256
- * and queues its processing in the same request (Epo 2026-10-22). */
+/** Upload the file straight to the bucket; the complete call verifies it,
+ * records its SHA-256 when it reads it back and queues its processing (Epo
+ * 2026-12-02). */
 export function useUploadSource(wsId: string | null) {
   const qc = useQueryClient();
   return useMutation({
@@ -2280,11 +2417,18 @@ export function useUploadSource(wsId: string | null) {
       hidden,
       attemptId,
       handInId,
-      onQueued,
+      onStarted,
       onUploadProgress,
+      onWaiting,
+      picked,
       signal,
     }: {
+      /** What is sent: the picked file, or its compressed copy. */
       file: File;
+      /** The file as the user picked it, whose name, size and last-modified
+       * time name the upload, so adding it again after a lost answer finds
+       * the first upload (Epo 2026-12-02). */
+      picked: File;
       kind: SourceFile['kind'];
       /** The submission this file belongs to and its file count; the server
        * sends one notification once every file of the batch settles. */
@@ -2315,25 +2459,29 @@ export function useUploadSource(wsId: string | null) {
       /** An audio file's length as the browser read it, in whole seconds;
        * the gateway refuses one past the policy's audioMaxDurationSeconds. */
       durationSeconds?: number;
-      /** The upload's place in the gateway's line while it waits, 0 once
-       * its turn comes (uploadWithTicket). */
-      onQueued?: (position: number) => void;
+      /** Once the server holds the upload (uploadDirect). */
+      onStarted?: () => void;
       onUploadProgress?: (pct: number) => void;
+      /** While an upload past the upload rate class waits until it may be
+       * sent (uploadDirect). */
+      onWaiting?: (waiting: boolean) => void;
       signal?: AbortSignal;
     }) => {
+      // A standalone file has no topic or members: the fields stay out.
+      const topic = wsId
+        ? { topicId: topicId ?? null, topicName: topicName ?? null }
+        : undefined;
       const metadata = {
         attemptId,
         batchId,
         batchTotal,
+        // Its destination is the workspace and its topic too.
+        clientUploadId: await sourceClientUploadId(
+          [wsId, attemptId, handInId, topic?.topicId, topic?.topicName?.trim()],
+          picked
+        ),
         handInId,
-        // A standalone file has no topic or members: the fields stay out.
-        ...(wsId
-          ? {
-              hidden: hidden || undefined,
-              topicId: topicId ?? null,
-              topicName: topicName ?? null,
-            }
-          : {}),
+        ...(wsId ? { hidden: hidden || undefined, ...topic } : {}),
         contentType: file.type || 'application/octet-stream',
         durationSeconds: durationSeconds || undefined,
         estimatedCreditMicros: estimatedCreditMicros || undefined,
@@ -2343,20 +2491,20 @@ export function useUploadSource(wsId: string | null) {
         parseMode,
         sizeBytes: file.size,
       };
-      return uploadWithTicket(
+      return uploadDirect<SourceFile>(
         `${sourcesPath(wsId)}/uploads`,
         metadata,
-        async (path) => {
-          if (USE_MSW)
-            await simulateMswUploadProgress(onUploadProgress, signal);
-          // The metadata part comes first: the gateway reserves storage from
-          // it before it reads the file part.
-          const form = new FormData();
-          form.append('metadata', JSON.stringify(metadata));
-          form.append('file', file);
-          return api.upload<SourceFile>(path, form, onUploadProgress, signal);
-        },
-        { onQueued, signal }
+        file,
+        {
+          onProgress: onUploadProgress,
+          onStarted: async () => {
+            onStarted?.();
+            if (USE_MSW)
+              await simulateMswUploadProgress(onUploadProgress, signal);
+          },
+          onWaiting,
+          signal,
+        }
       );
     },
     onSuccess: (file, vars) => {
@@ -3753,6 +3901,8 @@ export function useDeleteAssignment(workspaceId: string) {
 export function usePublishAssignment(workspaceId: string, id: string) {
   const qc = useQueryClient();
   return useMutation({
+    // Publish says its own error (PublishButton).
+    meta: { errorToast: false },
     mutationFn: () => api.post<Assignment>(`/assignments/${id}/publish`, {}),
     onSuccess: () => refreshAssignment(qc, workspaceId, id),
   });
@@ -3982,6 +4132,63 @@ export function useRemoveHandInFile(assignmentId: string) {
       api.del(submissionFilePath({ handInId: assignmentId }, fileId)),
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: qk.assignment(assignmentId) }),
+  });
+}
+
+export interface SubmissionFileParams {
+  /** Only these assignments' submissions; none keeps all. */
+  assignments: string[];
+  /** Staff: only these members' submissions; none keeps all. */
+  members: string[];
+}
+/** A class's Submission files tab (Epo 2026-12-02, S1), a page at a time:
+ * every member's submissions with files for its staff, a member's own
+ * otherwise, newest assignment first. */
+export const submissionFilesQuery = (
+  workspaceId: string,
+  params: SubmissionFileParams
+) =>
+  infiniteQueryOptions({
+    getNextPageParam: (last: SubmissionPage) => last.nextCursor || undefined,
+    initialPageParam: '',
+    queryFn: ({ pageParam }) =>
+      api.get<SubmissionPage>(
+        `/workspaces/${workspaceId}/submission-files${listSearch(
+          { assignment: params.assignments, member: params.members },
+          pageParam
+        )}`
+      ),
+    queryKey: [...qk.submissionFiles(workspaceId), params],
+  });
+export const useSubmissionFiles = (
+  workspaceId: string,
+  params: SubmissionFileParams,
+  options?: QueryUiOptions
+) =>
+  useInfiniteQuery({
+    ...submissionFilesQuery(workspaceId, params),
+    meta: queryMeta(options),
+    placeholderData: keepPreviousData,
+  });
+
+/** Staff delete a whole submission's files into a trash no page lists (Epo
+ * 2026-12-02, S1); they leave the tab, Grading and the member's page. */
+export function useDeleteSubmission(workspaceId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (row: Submission) =>
+      api.del(
+        `/workspaces/${workspaceId}/submission-files/${row.assignmentId}/${row.memberId}`
+      ),
+    onSuccess: (_, row) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: qk.submissionFiles(workspaceId) }),
+        qc.invalidateQueries({ queryKey: qk.assignment(row.assignmentId) }),
+        row.attemptId &&
+          qc.invalidateQueries({
+            queryKey: qk.assignmentAttempt(row.attemptId),
+          }),
+      ]),
   });
 }
 

@@ -48,6 +48,8 @@ export const AREAS: Area[] = [
   { key: 'generate', label: m.billing_surface_generate, tone: 'blue' },
   { key: 'ingest', label: m.billing_surface_ingest, tone: 'green' },
   { key: 'editor', label: m.billing_surface_editor, tone: 'amber' },
+  // Outside agents' MCP search embeddings (D10).
+  { key: 'mcp', label: m.billing_surface_mcp, tone: 'graphite' },
   OTHER,
 ];
 

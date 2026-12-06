@@ -87,6 +87,7 @@ pub enum Index {
     Question,
     Item,
     TableView,
+    Equation,
 }
 
 /// One element type a material document may hold.
@@ -472,7 +473,7 @@ pub const ELEMENTS: &[Element] = &[
     },
     Element {
         name: "equation",
-        index: Index::None,
+        index: Index::Equation,
         void: true,
         inline: false,
         top_level: false,
@@ -489,7 +490,7 @@ pub const ELEMENTS: &[Element] = &[
     },
     Element {
         name: "inline_equation",
-        index: Index::None,
+        index: Index::Equation,
         void: true,
         inline: true,
         top_level: false,

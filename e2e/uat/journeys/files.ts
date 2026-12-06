@@ -408,13 +408,19 @@ export async function upload(
     await expect(page.getByText(m.source_upload_no_credits())).toBeVisible();
   }
   const path = `/api/workspaces/${workspaceId}/sources/uploads`;
-  // One request streams the bytes through the gateway and creates the file:
-  // from a GitHub runner a 26 MB ballast took 5 s on good runs and over 30 s
-  // on others (2026-10-17/18).
+  // The create answers a link the bytes go to straight in the bucket, and the
+  // complete creates the file (Epo 2026-12-02); its answer, or a refused
+  // create's, settles the upload. From a GitHub runner a 26 MB ballast took
+  // 5 s on good runs and over 30 s on others (2026-10-17/18).
   const upload = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === path &&
-      response.request().method() === 'POST',
+    (response) => {
+      const { pathname } = new URL(response.url());
+      return (
+        response.request().method() === 'POST' &&
+        ((pathname === path && response.status() !== 201) ||
+          (pathname.startsWith(`${path}/`) && pathname.endsWith('/complete')))
+      );
+    },
     { timeout: 30_000 + Math.ceil(bytes.length / 2 ** 20) * 4000 }
   );
   // Consume the response promise even when submission fails.
@@ -423,9 +429,8 @@ export async function upload(
     .click();
   const [uploaded] = await Promise.all([upload, clicked]);
   if (storeOnly) await page.unroute('**/api/billing');
-  // The body is read only on a failure: after a large request body Chromium
-  // evicts the response from its inspector cache, so the file comes from its
-  // upload session instead. A failure's body can be gone too (the page
+  // The body is read only on a failure; the file comes from its upload
+  // session. A failure's body can be gone too (the page
   // navigated away first: "Protocol error (Network.getResponseBody)"), and
   // then the status stands alone.
   if (uploaded.status() !== 201) {

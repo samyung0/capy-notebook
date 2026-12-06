@@ -343,7 +343,8 @@ func (s *Store) ListTrash(ctx context.Context, ownerID, workspaceID string, f Li
 				COALESCE(w.name, '') AS workspace_name, f.size_bytes, f.trashed_at, f.purge_after, f.trash_episode_id,
 				COALESCE(f.thumbnail_key, '') AS thumbnail_key, f.preview
 			FROM files f LEFT JOIN workspaces w ON w.id=f.workspace_id
-			WHERE f.trashed_at IS NOT NULL AND (($2='' AND f.user_id=$1) OR (f.workspace_id=$2 AND w.user_id=$1))
+			WHERE f.trashed_at IS NOT NULL AND f.submission_position IS NULL
+				AND (($2='' AND f.user_id=$1) OR (f.workspace_id=$2 AND w.user_id=$1))
 			UNION ALL
 			SELECT 'material', m.id, m.title, m.kind, COALESCE(m.workspace_id,''), m.workspace_name,
 				m.size_bytes, m.trashed_at, m.purge_after, m.trash_episode_id, '', m.preview
@@ -400,7 +401,7 @@ func (s *Store) lockTrashOwnerTx(ctx context.Context, tx pgx.Tx, actorID string,
 	var payerID string
 	switch kind {
 	case agenttools.KindSourceFile:
-		if err := tx.QueryRow(ctx, `SELECT workspace_id, user_id FROM files WHERE id=$1 AND trashed_at IS NOT NULL`, id).
+		if err := tx.QueryRow(ctx, `SELECT workspace_id, user_id FROM files WHERE id=$1 AND trashed_at IS NOT NULL AND submission_position IS NULL`, id).
 			Scan(&wsID, &payerID); err != nil {
 			if isNoRows(err) {
 				return "", ErrNotFound
@@ -802,11 +803,12 @@ func (s *Store) TrashedFile(ctx context.Context, actorID, id string) (File, File
 	var blob FileBlob
 	var t Trashed
 	file, err := scanFile(withExtra{s.pool.QueryRow(ctx, `SELECT `+fileCols+`, COALESCE(blob_path, ''), COALESCE(source_sha256, ''), `+trashedCols("f", "f.workspace_id")+` FROM files f
-		WHERE f.id=$1 AND f.trashed_at IS NOT NULL AND `+trashReaderSQL("f.user_id", "f.workspace_id"), id, actorID), []any{&blob.Path, &blob.SHA256, &t.EpisodeID, &t.PurgeAfter, &t.CanRestore}})
+		WHERE f.id=$1 AND f.trashed_at IS NOT NULL AND f.submission_position IS NULL AND `+trashReaderSQL("f.user_id", "f.workspace_id"), id, actorID), []any{&blob.Path, &blob.SHA256, &t.EpisodeID, &t.PurgeAfter, &t.CanRestore}})
 	if isNoRows(err) {
 		return File{}, FileBlob{}, ErrNotFound
 	}
 	file.Trash = &t
+	blob.Name, blob.Kind, blob.SizeBytes, blob.WorkspaceID = file.Name, file.Kind, file.SizeBytes, file.WorkspaceID
 	return file, blob, err
 }
 

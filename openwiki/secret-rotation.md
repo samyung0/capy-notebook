@@ -108,8 +108,21 @@ schedule. Rotating them on a schedule needs two-key support first.
 
 | Key                        | What breaks                                                                                                               |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `SHARE_LINK_SECRET`        | Every share link already sent (the URL carries an HMAC under it).                                                         |
+| `SHARE_LINK_SECRET`        | Every share link already sent (the URL carries an HMAC under it). |
 | `EMAIL_UNSUBSCRIBE_SECRET` | Unsubscribe links in emails already sent.                                                                                 |
+
+### E. The gateway's own (rotate any time)
+
+`MCP_LINK_SECRET` signs the MCP download links (`/dl/*`, which last an hour),
+upload links (`/ul/*`, which last 15 minutes and live in the gateway's
+memory, so any deploy ends them) and the call tokens a pipeline write carries
+to the gateway's internal write routes (90 s), which the gateway
+alone mints and checks (`openwiki/mcp.md`). Rotate it at once: generate a new
+value (`openssl rand -hex 32`), push and Deploy UAT (or Promote production).
+Links minted before stop working, and an agent asks `download_file` or
+`create_upload_link` for a new one; a pipeline write running across the
+deploy is refused with nothing changed, and the agent calls it again.
+Yearly, and whenever someone with access leaves.
 
 ## Rotate everything now when
 
@@ -119,5 +132,5 @@ schedule. Rotating them on a schedule needs two-key support first.
 - a person or machine with access leaves;
 - secret scanning or push protection reports a leaked value.
 
-Then rotate groups A to C at once, D only for the leaked key, and review each
+Then rotate groups A to C and E at once, D only for the leaked key, and review each
 provider's usage from the suspected start for unfamiliar models or hours.

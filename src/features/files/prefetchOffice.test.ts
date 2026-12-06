@@ -58,3 +58,37 @@ it('starts first in every route loader that opens a file', () => {
   expect(calls.length).toBe(2);
   for (const i of calls) expect(lines[i - 1].trim()).toBe('}) => {');
 });
+
+// Q884 A: the router aborts a loader's signal only while its load is pending,
+// so the routes' leave and stay hooks tell the open which file they left or
+// still name.
+it("tells the open's chunk which file the route left or still names", async () => {
+  const leaveSourceOpen = vi.fn();
+  const keepSourceOpen = vi.fn();
+  vi.resetModules();
+  vi.doMock('./prefetchOfficeFile', () => ({
+    keepSourceOpen,
+    leaveSourceOpen,
+    prefetchOfficeFile,
+  }));
+  const { leaveOfficeFile, prefetchOffice, stayOnOfficeFile } = await import(
+    './prefetchOffice'
+  );
+  prefetchOffice(new QueryClient(), 'file_1', load(false));
+  await vi.waitFor(() => expect(prefetchOfficeFile).toHaveBeenCalled());
+  stayOnOfficeFile('file_1');
+  await vi.waitFor(() => expect(keepSourceOpen).toHaveBeenCalledWith('file_1'));
+  leaveOfficeFile('file_1');
+  await vi.waitFor(() =>
+    expect(leaveSourceOpen).toHaveBeenCalledWith('file_1')
+  );
+});
+
+it('stops the open on leave and stay in every route loader that opens a file', () => {
+  const router = readFileSync(
+    new URL('../../router.ts', import.meta.url),
+    'utf8'
+  );
+  expect(router.match(/onLeave: .*=> leaveOfficeFile\(/g)).toHaveLength(2);
+  expect(router.match(/onStay: .*=> stayOnOfficeFile\(/g)).toHaveLength(2);
+});

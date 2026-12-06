@@ -16,14 +16,41 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/testdb"
 )
 
-// classForTest makes the seeded workspace a class for the test.
-func classForTest(t *testing.T, h http.Handler) {
+// classForTest makes the seeded workspace a class for the test. A kind is
+// fixed at creation (Epo 2026-12-01), so the test sets it in the database.
+func classForTest(t *testing.T) {
 	t.Helper()
-	const ws = "/api/workspaces/ws_e2e_private"
-	if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "class"}); rec.Code != http.StatusOK {
-		t.Fatalf("set kind: status = %d body=%s", rec.Code, rec.Body.String())
+	pool, err := pgxpool.New(context.Background(), testdb.URL(t))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "personal"}) })
+	setKind := func(kind string) error {
+		_, err := pool.Exec(context.Background(), `UPDATE workspaces SET kind=$1 WHERE id='ws_e2e_private'`, kind)
+		return err
+	}
+	if err := setKind("class"); err != nil {
+		pool.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = setKind("personal")
+		pool.Close()
+	})
+}
+
+// A workspace's kind is fixed at creation (Epo 2026-12-01): the update takes
+// none, so a class stays a class.
+func TestWorkspaceKindIsFixedAfterCreation(t *testing.T) {
+	h := openShareAPI(t, pipeline.New("http://127.0.0.1:1", ""))
+	classForTest(t)
+	const ws = "/api/workspaces/ws_e2e_private"
+	if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": "personal"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("patch kind: status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var got struct{ Kind string }
+	if err := json.Unmarshal(doReq(t, h, http.MethodGet, ws, "u_owner", nil).Body.Bytes(), &got); err != nil || got.Kind != "class" {
+		t.Fatalf("kind = %q (%v), want class", got.Kind, err)
+	}
 }
 
 // assignmentQuestions reads a graded quiz's frozen question count.
@@ -51,7 +78,7 @@ func TestGenerateMakesItsGradedQuiz(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	h := openShareAPI(t, pipeline.New(srv.URL, ""))
-	classForTest(t, h)
+	classForTest(t)
 
 	undated := gradedQuizForm("Generated", "ai_approve")
 	delete(undated, "dueAt")
@@ -80,7 +107,7 @@ func TestGenerateMakesItsGradedQuiz(t *testing.T) {
 // viewer is answered not found.
 func TestCopyQuizToGradedQuizRoute(t *testing.T) {
 	h := openShareAPI(t, pipeline.New("http://127.0.0.1:1", ""))
-	classForTest(t, h)
+	classForTest(t)
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, testdb.URL(t))
 	if err != nil {

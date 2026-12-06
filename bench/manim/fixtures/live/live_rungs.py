@@ -17,7 +17,6 @@ from manimgx import (
     Axes,
     Create,
     FadeIn,
-    FadeOut,
     Scene,
     StreamLines,
     Surface,
@@ -64,7 +63,8 @@ class LiveRungs(Scene):
 
         # 2. a vector field turning from a spiral source to a sink
         self.next_section("Vector field")
-        self.play(*(FadeOut(m) for m in (axes, curve, title)))
+        # a slide cuts to the next, never fades (Epo 2026-12-01)
+        self.remove(axes, curve, title)
         title = titled(self, "(kx − y, x + ky)")
         k = ValueTracker(0.3)
         slider(k, -1, 1, label="k")
@@ -82,7 +82,7 @@ class LiveRungs(Scene):
 
         # 3. streamlines of a pendulum-like field, damped by c
         self.next_section("Streamlines")
-        self.play(*(FadeOut(m) for m in (field, title)))
+        self.remove(field, title)
         title = titled(self, "x′ = y, y′ = −sin x − c y")
         c = ValueTracker(0.2)
         slider(c, 0, 1, label="c")
@@ -133,7 +133,7 @@ class LiveSurfaces(ThreeDScene):
 
         # 5. a strip whose twist a slider sets; its faces' edges go while it is live
         self.next_section("Parametric surface")
-        self.play(*(FadeOut(m) for m in (axes, surface, title)))
+        self.remove(axes, surface, title)
         title = titled(self, "A strip twisted by w")
         w = ValueTracker(1.0)
         slider(w, 0, 3, label="w")

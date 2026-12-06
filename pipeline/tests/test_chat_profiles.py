@@ -19,6 +19,7 @@ from pipeline.prompts import chat as chat_prompts
 from pipeline.registry import ModelConfig
 from pipeline.retrieval import (
     accounting,
+    agent,
     contract,
     evidence,
     pending,
@@ -57,6 +58,16 @@ from pipeline.retrieval.usage_extract import NormalizedUsage
 # office_building without its locked-paragraph sentence (Epo 2026-11-28,
 # Q865 A; skills/office_building alone).
 GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
+
+# Hashes of what the in-app chat agent is sent in both chats (D17,
+# todo-mcp.md §9): each turn's tool list as agent.offered_tools assembles it
+# (names, descriptions and schemas in their order, AskUser included), the
+# system prompt per locale and write access, the mode lines and the send-back
+# texts. Each value is hashed as json.dumps keeps it, key order included, so
+# any byte change fails. Written from the pipeline on 2026-12-01, before MCP
+# phase 1 changes the shared catalog; rewrite a hash only for a change Epo
+# approved.
+SENT = Path(__file__).parent / "fixtures" / "chat_agent_sent.json"
 
 OWNER = frozenset(
     {
@@ -189,6 +200,54 @@ def test_the_workspace_profile_shows_the_model_what_it_did_before():
     }
 
     assert _hashed(snapshot) == json.loads(GOLDEN.read_text())
+
+
+def test_what_the_chat_agent_is_sent_is_unchanged():
+    contexts = {
+        "workspace/owner": _ctx(library_catalog=CATALOG),
+        "workspace/owner_skills_read": _ctx(
+            library_catalog=CATALOG, edit_tools=True, office_tools=True
+        ),
+        "workspace/owner_no_library": _ctx(),
+        "workspace/owner_deck_format": _ctx(
+            library_catalog=CATALOG, study_preferences={"mainFormat": "deck"}
+        ),
+        "workspace/viewer": _ctx(
+            operations=VIEWER, role="viewer", library_catalog=CATALOG
+        ),
+        "account/writer": _account(library_catalog=CATALOG),
+        "account/writer_skills_read": _account(
+            library_catalog=CATALOG, edit_tools=True, office_tools=True
+        ),
+        "account/no_library": _account(),
+        "account/read_only": _account(operations=VIEWER, library_catalog=CATALOG),
+    }
+    sent: dict[str, Any] = {
+        f"tools/{name}": agent.offered_tools(profiles.of(ctx), ctx)
+        for name, ctx in contexts.items()
+    }
+    for profile in (profiles.workspace.PROFILE, profiles.account.PROFILE):
+        for locale in ("en", "zh"):
+            for writes in (True, False):
+                messages = profile.messages(
+                    locale=locale,
+                    checkpoint=None,
+                    history=[],
+                    query="q",
+                    workspace_only=False,
+                    mode_shown=None,
+                    writes=writes,
+                )
+                key = f"system/{profile.name}/{locale}/writes={writes}"
+                sent[key] = messages[0]["content"]
+        sent[f"mode_lines/{profile.name}"] = profile.mode_lines
+        sent[f"send_back/{profile.name}"] = profile.send_back
+    hashed = {
+        key: hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+        for key, value in sent.items()
+    }
+
+    assert hashed == json.loads(SENT.read_text())
 
 
 def test_the_account_profile_offers_the_account_tools():

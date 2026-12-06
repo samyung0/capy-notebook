@@ -16,6 +16,7 @@ export interface Assignment {
   attempts: number;
   closed: boolean;
   closedAt?: string;
+  closedForGood: boolean;
   draft: boolean;
   dueAt?: string;
   files: AssignmentFile[];

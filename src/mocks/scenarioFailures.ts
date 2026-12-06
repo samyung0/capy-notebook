@@ -258,12 +258,12 @@ export const failureScenarios = [
     status: 403,
   },
   {
-    code: 'upload_queue_full',
-    id: 'upload-queue-full',
-    label: 'Upload line full 503',
+    code: 'too_many_open_uploads',
+    id: 'upload-open-cap',
+    label: 'Open uploads cap 429',
     method: 'post',
-    paths: ['/api/workspaces/:id/sources/uploads/tickets'],
-    status: 503,
+    paths: ['/api/workspaces/:id/sources/uploads'],
+    status: 429,
   },
   {
     code: 'too_many_ingest_leases',

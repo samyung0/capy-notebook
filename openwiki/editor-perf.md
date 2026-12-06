@@ -187,6 +187,11 @@ them too, 196 ms in dev, 23 once it answered as the service does
 
 ## Office runtime (`pnpm bench:office`)
 
+While files are view-only (Q853 A) the cases that open a file in Edit (View
+to Edit and typing, the co-editor, large paste and row insert, typing while a
+peer pastes, open to Edit and scrolling) skip with `skipWhileFilesViewOnly`;
+the view-mode heap cases still run (Epo 2026-12-03, "Skip file rooms, rerun").
+
 [`bench/editor/scripts/runtime.office.ts`](../bench/editor/scripts/runtime.office.ts)
 runs against a production build ([`playwright.office.config.ts`](../bench/editor/scripts/playwright.office.config.ts)
 builds in Vite's production mode with `NODE_ENV=production`, the benches' switch
@@ -204,7 +209,24 @@ there. Local runs on the Windows developer PC use it (Q788 A): its antivirus
 (ESET) holds the last 100 KiB of every plain-HTTP answer until the answer ends
 and scans the packed `.zst` faces 0.15-0.5 s more, a different amount each run,
 and leaves HTTPS alone (harness `2026-11-11-q691/ja-link/repro/results.txt`).
-CI runs plain HTTP. It covers one small and one large file per format:
+CI runs plain HTTP. Since Q877 A each origin listens on both loopback
+addresses, `::1` and `127.0.0.1`: Chromium tries localhost's `[::1]` first, and
+on Windows a server listening on IPv4 alone cost every new connection its
+300 ms fallback (two on an open's path, 0.31 s each in the 2026-12-02 View-open
+net logs; Linux refuses at once). The build's app page (`index.html`) also
+gets a 2 px compositor-only repaint animation in its top-left corner, added by
+the web server after the build and never in product code, so a screencast
+gets a frame every vsync and catches first content when it paints instead of
+at the next change on screen (0.3-0.4 s late on DOCX before). The mock link
+read keeps its API delay. Since Q889 A a bench build's mock link names each
+Office file's bytes SHA-256, as the gateway's does for every Office upload
+(hashed once at build time by `?sha256` imports, [`vite-bench-sha.ts`](../vite-bench-sha.ts),
+Q895 A, so a cold open pays nothing for it; dev and e2e links name none), and
+the build names its release (`VITE_RELEASE_SHA=bench`, as
+kept pages hold for one), so a warm reopen reads the device's byte copy and,
+for a DOCX, the View pages kept for those bytes (Q792 A) as production does; the warm
+budgets are refreshed from Performance runs after that landing. It covers one
+small and one large file per format:
 
 | Format | Small | Large |
 | --- | --- | --- |
@@ -510,6 +532,70 @@ file), then gate it from three CI runs.
 A laptop run is faster than the runner on typing and slower under load, so a
 local miss is not a regression by itself.
 
+### View open on the PC: the Q877 A baseline
+
+The View-open rounds (harness `2026-12-02-view-open`) time a deep link's open
+to first content as the 2026-11-21 Google gap did (`frames.mjs`: the first
+screencast frame holding half the settled frame's ink in the document region;
+the mark is DOCX `painted`, else `ready`), on `bench:office`'s production
+build served with production compression and caching. Since Q877 A the
+servers listen on both loopback addresses and the app page carries the
+repaint animation (above); the 2026-12-02 table (harness `REPORT.md`) is the
+last in the old method. A session opens cold (fresh profile), then reopens
+warm after 10 s on `about:blank`; the mock API delay is 340 ms (this PC's round
+trip to UAT) or its 1.0-1.22 s default, the link read included. Sessions start
+only with CPU at or below 25%, no game and no Rust build running.
+
+The baseline, 2026-12-04, main `893764930` with View engines built at
+BetterOffice `eb36664fc` (the pin `fa3495f81` adds only yrs fixes), medians of 3 (seconds, first content cold / warm; ranges and marks
+in harness `land/baseline-table.md`, scripts in `land/scripts/`):
+
+| File | 340 ms | 1.0-1.22 s |
+| --- | --- | --- |
+| DOCX exchange plan (14 p) | 2.88 / 2.63 | 4.51 / 4.23 |
+| DOCX 62 p | 3.24 / 3.05 | 4.74 / 4.60 |
+| DOCX 248 p | 3.88 / 3.64 | 5.22 / 5.17 |
+| DOCX 496 p | 4.65 / 4.48 | 6.29 / 5.84 |
+| XLSX course guide | 2.25 / 1.97 | 3.59 / 3.38 |
+| XLSX gradebook | 2.61 / 2.44 | 4.39 / 3.79 |
+| PPTX lecture | 2.30 / 2.17 | 3.78 / 3.54 |
+| PPTX 30 pictures | 2.52 / 2.45 | 4.01 / 3.89 |
+
+The Q875 A landing (link read beside the row, no Suspense hold for loaded
+views), alternated with that base for 4 rounds at 340 ms, opened first
+content 0.29-0.35 s sooner on the small DOCX, XLSX and PPTX, cold and warm
+(harness `land/ab-table.md`), almost all of it inside the frame: the bytes
+now arrive about 0.3 s before the runtime frame boots, so the frame, not the
+link, is the open's critical path. On 2 of those 4 cold DOCX opens the viewer
+chunk landed about 10 ms after the file and Suspense's 0.3 s hold returned;
+with Q883 A and Q884 A, against the merge base `15302b952`, the small DOCX
+opened first content 0.47 s sooner cold and 0.49 s warm (paired medians, 4
+rounds, ranges -0.89 to -0.44 and -0.57 to -0.33; harness
+`land/ab2-table.md`), and in every landed open the viewer started 2-7 ms
+after the file reached the frame (the base: 305-319 ms).
+
+View-open train 2 (Q880 A's profile cuts and Q792 A's kept DOCX View pages,
+with the review fixes Q890 B-Q895 A), alternated with its base `38759798b`
+for 4 rounds at 340 ms, both builds hashing the mock links' SHA-256 at build
+time (Q895 A; the base through an uncommitted patch, harness `train2/ab/`,
+tag `fix`), paired medians of first content [range], seconds:
+
+| File | Cold | Warm |
+| --- | --- | --- |
+| DOCX exchange plan (14 p) | -0.30 [-0.32, -0.09] | -0.20 [-0.73, -0.07] |
+| DOCX 496 p | -0.16 [-0.30, -0.01] | -1.98 [-2.02, -1.90] |
+| XLSX course guide | -0.08 [-0.20, +0.02] | +0.11 [-0.05, +0.24] |
+| PPTX lecture | +0.00 [-0.11, +0.06] | +0.04 [-0.13, +0.21] |
+
+Every warm DOCX reopen drew its kept pages 241-559 ms after the link
+answered, never before; XLSX and PPTX read and drew none. The records were
+4.6 MB (14 p, most of it CJK outlines) and 21.9 MB (496 p). Warm DOCX time in
+the frame fell 0.28 s at 14 pages and 1.91 s at 496. XLSX and PPTX open as on
+the base (warm time in the frame -25 and -29 ms): XLSX's warm +0.11 s is the
+runtime frame's boot, which came at about 1.17 or 1.40 s from navigation in
+both builds (the base's early in 2 of 4 rounds, train 2's in none), with the
+link and bytes no later.
+
 ## Drawing board (`pnpm bench:canvas`)
 
 [`bench/editor/scripts/board.canvas.ts`](../bench/editor/scripts/board.canvas.ts)
@@ -713,6 +799,13 @@ Numbers: [2026-10-22-mermaid-worker.md](../bench/editor/reports/2026-10-22-merma
 
 ## Collaboration stress (`pnpm bench:stress`)
 
+While files are view-only (Q853 A) every phase leaves out the Office and text
+rooms, which refuse edit tokens then: the first phase runs Plate rooms only,
+the near-limit phase the ~2 MB note only, the cost windows `plate` and
+`note-limit`, so the note rooms still time the server's admission end to end
+(Epo 2026-12-03, "Skip file rooms, rerun"). The switch is the one the e2e
+tests read (`FILES_EDITABLE`, `e2e/helpers/filesEditable.ts`).
+
 [`bench/collaboration/scripts/stress.ts`](../bench/collaboration/scripts/stress.ts)
 starts the e2e Docker stack through `e2e/global-setup.ts` with
 [`docker-compose.stress.yml`](../bench/collaboration/scripts/docker-compose.stress.yml)
@@ -723,14 +816,19 @@ also uses, replaces the memory blob store (which the API serves under
 [`fake-s3.mjs`](../bench/collaboration/scripts/fake-s3.mjs) on the stock Node
 image, served over TLS under a `*.backblazeb2.com` name the server accepts with
 a throwaway certificate. The owner uploads `exchange-plan.docx` as the app
-does: a ticket whose turn comes, then one request (`POST .../sources/uploads`)
-streams the metadata, then the bytes, through the gateway, which writes them
-to the fake. It
+does: a create (`POST .../sources/uploads`) answers a presigned PUT, the bytes
+go to the fake on its published port (`STRESS_S3_PORT`; its in-network name
+does not resolve on the host, and it checks no signature), and the complete
+makes the file. It
 also creates a Plate note, then `STRESS_PEERS` peers (20) per room, with API
 tokens, type
 unique markers for `STRESS_MINUTES` (3), about one per `STRESS_EDIT_MS`
 (1500); each drops offline for 1 to 5 s at `STRESS_DROP_PER_SECOND` (0.02) and
-keeps typing, sending on reconnect. A watching peer that never drops times
+keeps typing, sending on reconnect. A reconnect asks for its token with the
+peer's previous one (`previousToken`), as the app does, so the peer keeps its
+client id: under a fresh id, a peer that typed offline before its first
+accepted edit would be refused as unassigned and its edits lost (Epo
+2026-12-03, "Yes, fix and rerun"). A watching peer that never drops times
 each marker typed while its peer was connected and synced, scanning only the
 text each change inserts, so the client's own cost stays flat. Then:
 

@@ -110,7 +110,14 @@ func (s *Memory) PresignStableGet(_ context.Context, path string) (string, error
 	return s.url("memory://", path), nil
 }
 
-func (s *Memory) PresignPut(_ context.Context, path, contentType string) (PresignedPut, error) {
+func (s *Memory) PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error) {
+	if size <= 0 {
+		return PresignedPut{}, errors.New("blob: a browser upload's PUT needs a positive size")
+	}
+	return s.PresignOpenPut(ctx, path, contentType)
+}
+
+func (s *Memory) PresignOpenPut(_ context.Context, path, contentType string) (PresignedPut, error) {
 	return PresignedPut{
 		URL:       s.url("memory-put://", path),
 		Headers:   map[string]string{"Content-Type": contentType},
@@ -123,9 +130,22 @@ func (s *Memory) Head(_ context.Context, path string) (ObjectInfo, error) {
 	defer s.mu.RUnlock()
 	obj, ok := s.objects[path]
 	if !ok {
-		return ObjectInfo{}, errors.New("blob: object not found")
+		return ObjectInfo{}, ErrNotFound
 	}
 	return ObjectInfo{Size: int64(len(obj.data)), ContentType: obj.contentType, ETag: obj.etag}, nil
+}
+
+func (s *Memory) ReadPrefix(_ context.Context, path string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return nil, errors.New("blob: prefix size must be positive")
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	obj, ok := s.objects[path]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return append([]byte(nil), obj.data[:min(int64(len(obj.data)), maxBytes)]...), nil
 }
 
 func (s *Memory) Open(_ context.Context, path string) (io.ReadCloser, error) {
@@ -310,7 +330,14 @@ func (s *Disk) PresignStableGet(_ context.Context, path string) (string, error) 
 	return "file://" + full, nil
 }
 
-func (s *Disk) PresignPut(_ context.Context, path, contentType string) (PresignedPut, error) {
+func (s *Disk) PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error) {
+	if size <= 0 {
+		return PresignedPut{}, errors.New("blob: a browser upload's PUT needs a positive size")
+	}
+	return s.PresignOpenPut(ctx, path, contentType)
+}
+
+func (s *Disk) PresignOpenPut(_ context.Context, path, contentType string) (PresignedPut, error) {
 	return PresignedPut{
 		URL:       "file-put://" + path,
 		Headers:   map[string]string{"Content-Type": contentType},
@@ -324,10 +351,29 @@ func (s *Disk) Head(_ context.Context, path string) (ObjectInfo, error) {
 		return ObjectInfo{}, err
 	}
 	info, err := os.Stat(full)
+	if errors.Is(err, os.ErrNotExist) {
+		return ObjectInfo{}, ErrNotFound
+	}
 	if err != nil {
 		return ObjectInfo{}, err
 	}
 	return ObjectInfo{Size: info.Size(), ContentType: "application/octet-stream", ETag: "disk"}, nil
+}
+
+func (s *Disk) ReadPrefix(_ context.Context, path string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return nil, errors.New("blob: prefix size must be positive")
+	}
+	full, err := s.resolve(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxBytes))
 }
 
 func (s *Disk) Open(_ context.Context, path string) (io.ReadCloser, error) {

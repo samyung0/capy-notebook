@@ -258,7 +258,7 @@ func TestValidatorFollowsTheCatalog(t *testing.T) {
 func TestIndexTextFollowsTheCatalog(t *testing.T) {
 	probe := func(typ string) string {
 		node := map[string]any{
-			"type": typ, "id": "probe", "materialId": "m", "source": "marker",
+			"type": typ, "id": "probe", "materialId": "m", "source": "marker", "texExpression": "marker",
 			"block":    map[string]any{"type": typ, "title": "marker", "description": "marker"},
 			"question": map[string]any{"stem": []any{map[string]any{"type": "text", "text": "marker"}}},
 			"children": []any{map[string]any{"type": "p", "children": []any{textLeaf("marker")}}},

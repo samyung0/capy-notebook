@@ -306,7 +306,7 @@ func (s *Store) trashedAnnotationIdentity(ctx context.Context, tx pgx.Tx, actor,
 	var kind string
 	var revision int64
 	err := tx.QueryRow(ctx, `SELECT f.kind, f.revision FROM files f
-		WHERE f.id=$1 AND f.trashed_at IS NOT NULL AND `+trashReaderSQL("f.user_id", "f.workspace_id"), file, actor).Scan(&kind, &revision)
+		WHERE f.id=$1 AND f.trashed_at IS NOT NULL AND f.submission_position IS NULL AND `+trashReaderSQL("f.user_id", "f.workspace_id"), file, actor).Scan(&kind, &revision)
 	if isNoRows(err) {
 		return "", ErrNotFound
 	}

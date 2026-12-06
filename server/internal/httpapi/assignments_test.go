@@ -82,12 +82,6 @@ func makeGradedQuiz(t *testing.T, h http.Handler, user string, questions any, fo
 func TestAssignmentRoutesAuthorize(t *testing.T) {
 	h := openShareAPI(t, pipeline.New("http://127.0.0.1:1", ""))
 	const ws = "/api/workspaces/ws_e2e_private"
-	setKind := func(kind string) {
-		t.Helper()
-		if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": kind}); rec.Code != http.StatusOK {
-			t.Fatalf("set kind %s: status = %d body=%s", kind, rec.Code, rec.Body.String())
-		}
-	}
 	// A personal workspace has no assignments, and nobody sets one for themself
 	// (Epo 2026-11-21).
 	task := map[string]any{
@@ -98,8 +92,7 @@ func TestAssignmentRoutesAuthorize(t *testing.T) {
 	if rec := doReq(t, h, http.MethodPost, ws+"/assignments", "u_owner", task); rec.Code != http.StatusNotFound {
 		t.Fatalf("an assignment in a personal workspace: status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	setKind("class")
-	t.Cleanup(func() { setKind("personal") })
+	classForTest(t)
 
 	// A graded quiz is made with its questions (Epo 2026-11-16): never from a
 	// quiz that already exists, and only by the class's staff.
@@ -299,15 +292,7 @@ func TestAClosingNobodyHearsStillCloses(t *testing.T) {
 // u_viewer's attempt running, and returns its path.
 func startedAssignment(t *testing.T, h http.Handler) string {
 	t.Helper()
-	const ws = "/api/workspaces/ws_e2e_private"
-	setKind := func(kind string) {
-		t.Helper()
-		if rec := doReq(t, h, http.MethodPatch, ws, "u_owner", map[string]any{"kind": kind}); rec.Code != http.StatusOK {
-			t.Fatalf("set kind %s: status = %d body=%s", kind, rec.Code, rec.Body.String())
-		}
-	}
-	setKind("class")
-	t.Cleanup(func() { setKind("personal") })
+	classForTest(t)
 	assignmentID, _ := makeGradedQuiz(t, h, "u_owner", []any{gradedQuizQuestion}, gradedQuizForm("Closing", "ai_approve"))
 	path := "/api/assignments/" + assignmentID
 	if rec := doReq(t, h, http.MethodPost, path+"/start", "u_viewer", map[string]any{}); rec.Code != http.StatusOK {

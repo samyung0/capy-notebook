@@ -27,27 +27,15 @@ describe('frontend error normalization', () => {
     expect(errorKind(error)).toBe(kind);
   });
 
-  it('names an upload the gateway cut off past its deadline', () => {
-    const error = new ApiError(408, 'Request Timeout', undefined, {
-      code: 'upload_timeout',
-    });
-    expect(errorKind(error)).toBe('network');
-    expect(describeError(error)).toMatchObject({
-      description: m.error_upload_timeout(),
-      title: m.error_upload_timeout(),
-    });
-    expect(errorCopy(error, 'fallback')).toBe(m.error_upload_timeout());
-  });
-
-  it('names an upload whose turn in the line passed', () => {
-    const error = new ApiError(410, 'Gone', undefined, {
-      code: 'upload_ticket_gone',
+  it('names an upload whose bytes never reached the bucket', () => {
+    const error = new ApiError(409, 'Conflict', undefined, {
+      code: 'upload_incomplete',
     });
     expect(describeError(error)).toMatchObject({
       action: 'retry',
-      title: m.error_upload_ticket_gone(),
+      title: m.error_upload_incomplete(),
     });
-    expect(errorCopy(error, 'fallback')).toBe(m.error_upload_ticket_gone());
+    expect(errorCopy(error, 'fallback')).toBe(m.error_upload_incomplete());
   });
 
   it.each([
@@ -61,6 +49,7 @@ describe('frontend error normalization', () => {
     ['assignment_open_limit', 409, m.error_assignment_open_limit_title()],
     ['checkout_limit', 429, m.error_checkout_limit_title()],
     ['rate_limit_unavailable', 503, m.error_rate_limit_unavailable_title()],
+    ['too_many_open_uploads', 429, m.error_too_many_open_uploads_title()],
   ] as const)('names the %s refusal', (code, status, title) => {
     const error = new ApiError(status, 'Refused', undefined, { code });
     expect(describeError(error).title).toBe(title);

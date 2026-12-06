@@ -3,9 +3,13 @@ package blob
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 )
+
+// ErrNotFound is a missing object: Head's answer for a key nothing wrote.
+var ErrNotFound = errors.New("blob: object not found")
 
 type ObjectInfo struct {
 	Size        int64
@@ -47,7 +51,7 @@ type Store interface {
 	Put(id string, r io.Reader) (path string, size int64, err error)
 	// PutObjectOnce writes key with the given Content-Type and Cache-Control
 	// in one attempt, without the SDK's retries, for writers that never retry
-	// (thumbnail captures, uploads streamed through the gateway), and returns
+	// (thumbnail captures, drawings, agent figures), and returns
 	// the stored object's ETag.
 	PutObjectOnce(ctx context.Context, key string, body io.ReadSeeker, contentType, cacheControl string) (etag string, err error)
 	PresignGet(ctx context.Context, path string) (url string, err error)
@@ -56,13 +60,22 @@ type Store interface {
 	// UTC hour and lasts StableLinkTTL from that hour, for list thumbnails the
 	// browser should cache. It signs without checking that the object exists.
 	PresignStableGet(ctx context.Context, path string) (string, error)
-	// PresignPut signs an upload of path for a service that writes it (the
-	// collaboration service's source refresh candidates).
-	PresignPut(ctx context.Context, path, contentType string) (PresignedPut, error)
+	// PresignPut signs a browser upload of path, its pending key (Epo
+	// 2026-12-02): the content type and size (Content-Length) are signed, so
+	// the bucket refuses a body of another type or size. The size must be
+	// positive, since SigV4 never signs a Content-Length of 0.
+	PresignPut(ctx context.Context, path, contentType string, size int64) (PresignedPut, error)
+	// PresignOpenPut signs a PUT of path whose size is not known when it is
+	// signed: only the collaboration service's source refresh candidate, from
+	// a service-only route. Only the content type is signed.
+	PresignOpenPut(ctx context.Context, path, contentType string) (PresignedPut, error)
+	// Head answers ErrNotFound for a key nothing wrote.
 	Head(ctx context.Context, path string) (ObjectInfo, error)
+	// ReadPrefix returns at most maxBytes from the start of an object, for a
+	// completed upload's signature check.
+	ReadPrefix(ctx context.Context, path string, maxBytes int64) ([]byte, error)
 	// Open streams an object's bytes; the caller closes the reader. Used to
-	// hash a completed drive import once (B2's documented PutObject takes no
-	// checksum header the bucket would verify).
+	// read a completed upload or drive import back once.
 	Open(ctx context.Context, path string) (io.ReadCloser, error)
 	Promote(ctx context.Context, from, to string) error
 	// Copy duplicates an object inside the bucket; no bytes pass through the

@@ -44,8 +44,14 @@ import {
 import { AuthShellRoute, RootRoute } from '@/components/app/RouteComponents';
 import { parseThemeSearch } from '@/components/app/themeDrawerSearch';
 import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
-import { prefetchOffice } from '@/features/files/prefetchOffice';
 import {
+  leaveOfficeFile,
+  prefetchOffice,
+  stayOnOfficeFile,
+} from '@/features/files/prefetchOffice';
+import { loadCenterContent } from '@/features/materials/loadCenterContent';
+import {
+  openItemFromSearch,
   parseDocumentModeSearch,
   parseMaterialPageSearch,
   parseWorkspaceOpenSearch,
@@ -68,6 +74,7 @@ import {
   prefetchDashboard,
   prefetchMembers,
   prefetchStudy,
+  preloadShownPanels,
 } from '@/features/workspace/workspacePreload';
 import { checkReleaseOnFocus, loadUpdateOnPathChange } from '@/lib/appRelease';
 import { OfflineError } from '@/lib/errors';
@@ -265,19 +272,21 @@ const workspaceRoute = createRoute({
     // ride this wave too, so hovering the card readies the whole first screen
     // (Q906). Read from the URL being loaded or preloaded: moving between views
     // without changing the open file runs no loader (the rail's hover does).
-    if (
-      opensDashboard(
-        location.pathname,
-        parseWorkspaceOpenSearch(location.search)
-      )
-    )
-      prefetchDashboard(qc, id);
+    const search = parseWorkspaceOpenSearch(location.search);
+    if (opensDashboard(location.pathname, search)) prefetchDashboard(qc, id);
+    // A link naming a file or material starts the file pane's code with the
+    // page's, which otherwise loads when a file opens (2026-12-03).
+    if (openItemFromSearch(search)) loadCenterContent().catch(() => undefined);
+    preloadShownPanels(location.pathname, search);
     // The open file rides the first wave instead of waiting for the page to
     // render. An open material is left out on purpose: its body is the
     // document itself, and the heavy-document gate must see the list first.
     // An Office file's open (started above) starts once its row arrives.
     if (deps.file) qc.prefetchQuery(fileQuery(deps.file));
   },
+  // Leaving the file stops the open the loader started (Q884 A).
+  onLeave: ({ loaderDeps }) => leaveOfficeFile(loaderDeps.file),
+  onStay: ({ loaderDeps }) => stayOnOfficeFile(loaderDeps.file),
   path: '/workspaces/$workspaceId',
   staticData: { hideSidebar: true },
   validateSearch: parseWorkspaceOpenSearch,
@@ -495,6 +504,8 @@ const appRoutes = [
       prefetchOffice(qc, params.fileId, { abortController, preload });
       qc.prefetchQuery(fileQuery(params.fileId));
     },
+    onLeave: ({ params }) => leaveOfficeFile(params.fileId),
+    onStay: ({ params }) => stayOnOfficeFile(params.fileId),
     path: '/files/$fileId',
     validateSearch: parseDocumentModeSearch,
   }),

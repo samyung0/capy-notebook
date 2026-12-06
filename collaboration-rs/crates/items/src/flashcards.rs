@@ -583,6 +583,7 @@ pub fn apply_commands(
                 back,
                 expected_front,
                 expected_back,
+                image,
             } => {
                 let (Some(current), Some(map)) = (
                     ordered.iter().find(|c| &c.id == card_id),
@@ -612,6 +613,19 @@ pub fn apply_commands(
                     if let Some(side) = side {
                         let text = face(txn, &map, field);
                         edit_text(txn, &text, side);
+                    }
+                }
+                if let Some(image) = image {
+                    let next = (!image.is_empty()).then_some(image.as_str());
+                    if current.image.as_deref() != next {
+                        match next {
+                            Some(asset) => {
+                                map.insert(txn, "image", image_any(asset));
+                            }
+                            None => {
+                                map.remove(txn, "image");
+                            }
+                        }
                     }
                 }
             }

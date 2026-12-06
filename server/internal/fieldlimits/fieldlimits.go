@@ -183,6 +183,16 @@ const (
 	// back); the collaboration server reads them from the embed catalog.
 	CardFront = 200
 	CardBack  = 1_000
+	// An MCP connection's OAuth client id (a metadata document URL or the id
+	// Clerk issued), and the name and logo URL from the client's metadata
+	// (migration 0204).
+	MCPClientID   = 2_048
+	MCPClientName = 200
+	MCPClientLogo = 2_048
+	// The item an MCP call named or made in its activity row (migration 0205).
+	MCPActivityItem = 200
+	// An agent's send_feedback message (Epo 2026-12-03, migration 0210).
+	MCPFeedback = 5_000
 )
 
 // QuestionBounds is exported into frontend and pipeline contracts; the
@@ -292,6 +302,11 @@ var Columns = map[string]int{
 	"pdf_annotations.text":             PDFAnnotationText,
 	"pdf_annotations.comment":          Comment,
 	"material_comments.text":           Comment,
+	"mcp_connections.client_id":        MCPClientID,
+	"mcp_connections.client_name":      MCPClientName,
+	"mcp_connections.client_logo_url":  MCPClientLogo,
+	"mcp_activity.item_id":             MCPActivityItem,
+	"mcp_feedback.message":             MCPFeedback,
 }
 
 // Clamp trims s and cuts it to max runes. It is for values the user did not

@@ -56,14 +56,10 @@ test.describe('assignments', () => {
     workspaceFactory,
   }) => {
     const name = `E2E Class ${randomUUID()}`;
-    const { id: workspaceId } = await workspaceFactory.create({ name });
-    expect(
-      (
-        await ownerApi.patch(`/api/workspaces/${workspaceId}`, {
-          data: { kind: 'class' },
-        })
-      ).status()
-    ).toBe(200);
+    const { id: workspaceId } = await workspaceFactory.create({
+      kind: 'class',
+      name,
+    });
     // The viewer joins through the in-app invitation.
     expect(
       (

@@ -113,7 +113,8 @@ export function Tabs({
               t.tone === 'danger' &&
                 (active
                   ? 'border-solid-error text-solid-error'
-                  : 'text-solid-error hover:text-tint-error-fg')
+                  : // Over a vertical tab's sm:text-fg-muted too.
+                    'text-solid-error hover:text-tint-error-fg sm:text-solid-error')
             )}
             key={t.value}
             onClick={onClick}

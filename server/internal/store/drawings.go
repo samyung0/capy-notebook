@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
 // A drawing answer's stored objects (migration 0156): the board the member
-// drew, always, and its marking image only while its part waits on the AI.
+// drew, always, and its picture, the marking image the browser makes from the
+// board: an assignment's is kept with the attempt like a paper's files (Epo
+// 2026-12-02), a practice check's only while its part waits on the AI.
 
 // DrawingObject is one object a handler put in the bucket for a drawing.
 type DrawingObject struct {
@@ -85,8 +86,8 @@ func waitsOnAI(p map[string]any) bool {
 
 // doneDrawings are the drawing parts (questions.DrawingParts) answering
 // partIDs, whose marking has just landed, that no part of graded still waits
-// on: a drawing answering in a canvas above keeps its marking image until
-// every part it answers has had its marking.
+// on: a practice drawing answering in a canvas above keeps its marking image
+// until every part it answers has had its marking.
 func doneDrawings(graded []map[string]any, partIDs []string) []string {
 	marked := make(map[string]bool, len(partIDs))
 	for _, id := range partIDs {
@@ -121,8 +122,7 @@ func doneDrawings(graded []map[string]any, partIDs []string) []string {
 
 // drawingAttempt is a member's running assignment attempt as a drawing reads it.
 type drawingAttempt struct {
-	frozen  []byte
-	marking string
+	frozen []byte
 }
 
 // inDrawingAttempt runs fn on the caller's own running attempt in a class they
@@ -135,12 +135,16 @@ func (s *Store) inDrawingAttempt(ctx context.Context, userID, attemptID string, 
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// Workspace and assignment before the attempt, as a submit takes them.
+	if err := lockAttemptWorkspaceTx(ctx, tx, attemptID); err != nil {
+		return err
+	}
 	var r attemptRow
 	var d drawingAttempt
-	err = tx.QueryRow(ctx, `SELECT a.workspace_id, t.submitted_at, t.deadline_at, a.closed_at, a.no_late, a.due_at, a.questions, a.marking
+	err = tx.QueryRow(ctx, `SELECT a.workspace_id, t.submitted_at, t.deadline_at, a.closed_at, a.no_late, a.due_at, a.questions
 		FROM attempts t JOIN assignments a ON a.id=t.assignment_id
 		WHERE t.id=$1 AND t.user_id=$2 FOR UPDATE OF t`, attemptID, userID).
-		Scan(&r.wsID, &r.submitted, &r.deadline, &r.closedAt, &r.noLate, &r.dueAt, &d.frozen, &d.marking)
+		Scan(&r.wsID, &r.submitted, &r.deadline, &r.closedAt, &r.noLate, &r.dueAt, &d.frozen)
 	if isNoRows(err) {
 		return ErrNotFound
 	}
@@ -172,35 +176,31 @@ func (s *Store) inDrawingAttempt(ctx context.Context, userID, attemptID string, 
 // CheckAssignmentDrawing refuses, before anything reaches the bucket, a drawing
 // that SaveAssignmentDrawing would refuse: not the caller's running attempt, not
 // a drawing part, or an account that may not write. Past the storage limit it
-// saves all the same (Epo 2026-11-08, superseding Q693's refusal). Manual
-// says the assignment is marked by hand, so no marking image is written or
-// counted. Save checks all of it again.
-func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, now time.Time) (manual bool, err error) {
-	err = s.inDrawingAttempt(ctx, userID, attemptID, now, false, func(tx pgx.Tx, d drawingAttempt) error {
+// saves all the same (Epo 2026-11-08, superseding Q693's refusal). Save checks
+// all of it again.
+func (s *Store) CheckAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, now time.Time) error {
+	return s.inDrawingAttempt(ctx, userID, attemptID, now, false, func(tx pgx.Tx, d drawingAttempt) error {
 		if !drawingPartIn(d.frozen, partID) {
 			return ErrNotDrawingPart
 		}
-		manual = d.marking == MarkingManual
 		return s.admitAccountTx(ctx, tx, userID)
 	})
-	return manual, err
 }
 
-// SaveAssignmentDrawing stores the board (and the marking image, when the
-// assignment's marking uses the AI) a member sent with Done for one part of
-// their running attempt, replacing what that part held. The person attempting
-// pays (Epo 2026-11-06): the growth passes their storage gate. The objects are
-// already in the bucket, after CheckAssignmentDrawing; a refusal here (a race)
-// leaves them to the orphan sweep.
+// SaveAssignmentDrawing stores the board, its picture and its pasted pictures
+// a member sent with Done for one part of their running attempt, replacing
+// what that part held, under any marking: the picture stays with the attempt
+// for staff, Regrade with AI and a teacher's agent (Epo 2026-12-02). The
+// picture is charged to no one (Epo 2026-12-02, "not billed for now"); the
+// board and pasted pictures are free until the assignment is billed, then on
+// its maker's bill (Epo 2026-12-01). The objects are already in the bucket,
+// after CheckAssignmentDrawing; a refusal here (a race) leaves them to the
+// orphan sweep.
 func (s *Store) SaveAssignmentDrawing(ctx context.Context, userID, attemptID, partID string, board DrawingObject, image *DrawingObject, pictures []DrawingPicture, now time.Time) (Drawing, error) {
 	var saved Drawing
 	err := s.inDrawingAttempt(ctx, userID, attemptID, now, true, func(tx pgx.Tx, d drawingAttempt) error {
 		if !drawingPartIn(d.frozen, partID) {
 			return ErrNotDrawingPart
-		}
-		// Marked by hand, nothing reads a marking image: none is kept.
-		if d.marking == MarkingManual {
-			image = nil
 		}
 		var err error
 		saved, err = s.putDrawingTx(ctx, tx, userID, attemptID, partID, board, image, pictures, true)
@@ -233,8 +233,9 @@ func (s *Store) AssertStorageRoom(ctx context.Context, userID string, requested 
 
 // putDrawingTx upserts the part's drawing after the payer's gate passes for
 // what it adds over what the part held, and replaces the board's pictures with
-// the ones sent. pastLimit (an assignment's, charged to no one) checks the
-// account alone, not the storage limit.
+// the ones sent. pastLimit (an assignment's, free until its submission is
+// billed to the assignment's maker) checks the account alone, not the storage
+// limit.
 func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, partID string, board DrawingObject, image *DrawingObject, pictures []DrawingPicture, pastLimit bool) (Drawing, error) {
 	var held int64
 	err := tx.QueryRow(ctx, `SELECT board_bytes + image_bytes + picture_bytes FROM drawings
@@ -262,8 +263,10 @@ func (s *Store) putDrawingTx(ctx context.Context, tx pgx.Tx, userID, attemptID, 
 			return Drawing{}, err
 		}
 	}
-	// An assignment's drawing is charged to no one (Epo 2026-11-25,
-	// account_drawing_storage).
+	// An assignment's drawing is charged to no one until its attempt is
+	// submitted and the assignment billed, then to the assignment's maker (Epo
+	// 2026-12-01, migration 0202), its kept picture never (Epo 2026-12-02,
+	// migration 0207).
 	saved, err := scanDrawing(tx.QueryRow(ctx, `INSERT INTO drawings
 		(id, user_id, attempt_id, part_id, board_key, board_bytes, image_key, image_type, image_bytes, picture_bytes, assignment)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
@@ -326,11 +329,12 @@ func attemptDrawingsTx(ctx context.Context, q rowsQueryer, attemptID string) (ma
 	return out, rows.Err()
 }
 
-// DropDrawingImages forgets the marking images of the drawings answering an
-// attempt's parts once their AI marking has landed and is stored (Epo
+// DropDrawingImages forgets the marking images of the drawings answering a
+// practice attempt's parts once their AI marking has landed and is stored (Epo
 // 2026-11-06): nothing marks them again, and the board stays. A drawing
 // answering several parts in one canvas keeps its image while any of them
-// still waits (doneDrawings).
+// still waits (doneDrawings). An assignment's picture stays with its attempt
+// (Epo 2026-12-02).
 func (s *Store) DropDrawingImages(ctx context.Context, attemptID string, partIDs []string) error {
 	if len(partIDs) == 0 {
 		return nil
@@ -343,29 +347,12 @@ func (s *Store) DropDrawingImages(ctx context.Context, attemptID string, partIDs
 	if err != nil {
 		return err
 	}
-	return dropDrawingImagesTx(ctx, s.pool, attemptID, doneDrawings(graded, partIDs))
-}
-
-type execer interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}
-
-// dropDrawingImagesTx forgets the marking images of the drawings stored under
-// partIDs (drawing parts).
-func dropDrawingImagesTx(ctx context.Context, q execer, attemptID string, partIDs []string) error {
-	if len(partIDs) == 0 {
+	done := doneDrawings(graded, partIDs)
+	if len(done) == 0 {
 		return nil
 	}
-	_, err := q.Exec(ctx, `UPDATE drawings SET image_key=NULL, image_type=NULL, image_bytes=0, updated_at=now()
-		WHERE attempt_id=$1 AND part_id = ANY($2) AND image_key IS NOT NULL`, attemptID, partIDs)
-	return err
-}
-
-// dropAssignmentDrawingImagesTx forgets every marking image of an assignment's
-// attempts once it is marked by hand: nothing marks from them (Epo 2026-11-06).
-func dropAssignmentDrawingImagesTx(ctx context.Context, tx pgx.Tx, assignmentID string) error {
-	_, err := tx.Exec(ctx, `UPDATE drawings d SET image_key=NULL, image_type=NULL, image_bytes=0, updated_at=now()
-		FROM attempts t WHERE t.id=d.attempt_id AND t.assignment_id=$1 AND d.image_key IS NOT NULL`, assignmentID)
+	_, err = s.pool.Exec(ctx, `UPDATE drawings SET image_key=NULL, image_type=NULL, image_bytes=0, updated_at=now()
+		WHERE attempt_id=$1 AND part_id = ANY($2) AND image_key IS NOT NULL AND NOT assignment`, attemptID, done)
 	return err
 }
 
@@ -594,8 +581,8 @@ type MarkedDrawings struct {
 
 // ListMarkedDrawings lists the practice drawings userID pays for whose parts
 // are marked (Epo 2026-11-06), so they can delete them. An assignment's drawing
-// is free and kept as handed in, shown on the assignment's page (Epo
-// 2026-11-25), so it is never listed here. f narrows the page by its quiz's
+// is kept as handed in, shown on the assignment's page (Epo 2026-11-25) and
+// billed to its maker (Epo 2026-12-01), so it is never listed here. f narrows the page by its quiz's
 // workspace; Count and TotalBytes stay every drawing's, as Delete all
 // deletes them all.
 func (s *Store) ListMarkedDrawings(ctx context.Context, userID string, f ListFilter, cursor string, limit int) (MarkedDrawings, error) {

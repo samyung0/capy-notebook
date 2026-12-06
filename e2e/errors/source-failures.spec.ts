@@ -20,29 +20,16 @@ async function sourceResponses(
   await page.route('**/api/workspaces/' + workspaceId + '/files', (route) =>
     route.fulfill({ json: files })
   );
-  // Every ticket's turn comes at once; the gateway's line is not under test.
-  await page.route('**' + endpoint + '/tickets', (route) =>
-    route.fulfill({
-      json: { position: 0, ticketId: 'utk_e2e' },
-      status: 201,
-    })
-  );
-  // One streamed request per source (with its ticket): its metadata part,
-  // then its file part.
+  // Each source's create answers a link to a stand-in bucket, its bytes go
+  // there, and its complete makes the file.
   await page.route(
     (url) => url.pathname === endpoint,
     async (route) => {
-      const request = route.request();
-      const raw = new Uint8Array(request.postDataBuffer() ?? []);
-      const form = await new Response(raw, {
-        headers: { 'content-type': request.headers()['content-type'] },
-      }).formData();
-      const metadata = JSON.parse(String(form.get('metadata'))) as Record<
+      const metadata = route.request().postDataJSON() as Record<
         string,
         unknown
       >;
       uploads.push(metadata);
-      bodies.push(Buffer.from(await (form.get('file') as Blob).arrayBuffer()));
       if (failure === 'upload' && uploads.length === 1) {
         await route.fulfill({
           json: { detail: 'Injected upload failure', status: 503 },
@@ -50,6 +37,28 @@ async function sourceResponses(
         });
         return;
       }
+      const uploadId = 'up_e2e_' + uploads.length;
+      await route.fulfill({
+        json: {
+          headers: { 'Content-Type': String(metadata.contentType) },
+          method: 'PUT',
+          uploadId,
+          url: '/e2e-bucket/' + uploadId,
+        },
+        status: 201,
+      });
+    }
+  );
+  await page.route('**/e2e-bucket/*', async (route) => {
+    bodies.push(route.request().postDataBuffer() ?? Buffer.alloc(0));
+    await route.fulfill({ status: 200 });
+  });
+  await page.route(
+    (url) =>
+      url.pathname.startsWith(endpoint + '/') &&
+      url.pathname.endsWith('/complete'),
+    async (route) => {
+      const metadata = uploads.at(-1);
       const failed = failure === 'ingest' && files.length === 0;
       const file = {
         addedAt: new Date().toISOString(),
@@ -57,10 +66,10 @@ async function sourceResponses(
         id: 'f_upload_' + uploads.length,
         indexed: !failed,
         kind: 'txt',
-        name: String(metadata.name),
+        name: String(metadata?.name),
         position: files.length + 1,
         revision: 1,
-        sizeBytes: Number(metadata.sizeBytes),
+        sizeBytes: Number(metadata?.sizeBytes),
         status: failed ? 'processing' : 'ready',
         topicId: null,
         workspaceId,
@@ -138,10 +147,16 @@ test('a failed upload is reported in the panel and toast, and adding it again su
       parseMode: 'none',
       sizeBytes: bytes.length,
     }),
-    { ...requests.uploads[0], batchId: expect.any(String) },
+    {
+      ...requests.uploads[0],
+      batchId: expect.any(String),
+      clientUploadId: expect.any(String),
+    },
   ]);
   expect(requests.uploads[1].batchId).not.toBe(requests.uploads[0].batchId);
-  expect(requests.bodies).toEqual([bytes, bytes]);
+  // The refused create never handed out a bucket link, so only the second
+  // add's bytes left the browser.
+  expect(requests.bodies).toEqual([bytes]);
   expect(requests.files[0].status).toBe('ready');
   const persisted = await ownerApi.get(
     '/api/workspaces/' + workspace.id + '/files'

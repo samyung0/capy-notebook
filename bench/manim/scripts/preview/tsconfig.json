@@ -1,0 +1,6 @@
+{
+  // The films preview page and its build, checked with the app's settings:
+  // pnpm exec tsrs --noEmit -p bench/manim/scripts/preview/tsconfig.json
+  "extends": "../../../../tsconfig.json",
+  "include": ["*.ts", "*.tsx", "../../../../src/**/*.d.ts"]
+}

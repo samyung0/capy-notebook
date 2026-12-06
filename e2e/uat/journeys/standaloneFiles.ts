@@ -34,11 +34,16 @@ export async function uploadStandalone(
     mimeType: 'application/octet-stream',
     name,
   });
-  const uploaded = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === '/api/sources/uploads' &&
-      response.request().method() === 'POST'
-  );
+  // A refused create, or the complete that makes the file (Epo 2026-12-02).
+  const uploaded = page.waitForResponse((response) => {
+    const { pathname } = new URL(response.url());
+    return (
+      response.request().method() === 'POST' &&
+      ((pathname === '/api/sources/uploads' && response.status() !== 201) ||
+        (pathname.startsWith('/api/sources/uploads/') &&
+          pathname.endsWith('/complete')))
+    );
+  });
   // Consume the response promise even when submission fails.
   const clicked = page
     .getByRole('button', { exact: true, name: m.action_upload() })

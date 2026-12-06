@@ -122,6 +122,11 @@ export interface EnginePlayer {
     points: Float64Array,
     subpaths: Uint32Array
   ): number;
+  /** Replaces part `part` of tagged object `id`, a point cloud, with points
+   * in scene units: f32 x, y, z each. Keeps the record's paint, point size
+   * and draw order; written in place while the count is the same. Until
+   * `reset()` (live.ts builds the array). Its points. */
+  livePoints(id: number, part: number, points: Float32Array): number;
   /** Restyles part `part` of object `id`: `values` fill RGBA, stroke RGBA
    * and stroke width in scene units (nine), each NaN its record's own; a
    * paint given a colour is one colour, one given an opacity alone keeps its
@@ -179,7 +184,7 @@ export interface EnginePlayer {
   zoom(factor: number): void;
 }
 
-export const MANIMGX_VERSION = '0.1.1-capy.7';
+export const MANIMGX_VERSION = '0.1.1-capy.8';
 
 /** An engine of one film's own, and the call that lets it go. */
 export interface FilmEngine {
@@ -215,7 +220,23 @@ export async function loadEngine(): Promise<FilmEngine> {
   }
 }
 
-/** Whether this browser has WebGPU, which drawn films need. */
-export function hasWebGpu(): boolean {
-  return typeof navigator !== 'undefined' && 'gpu' in navigator;
+let webGpu: Promise<boolean> | undefined;
+
+/** Whether this browser can draw films with WebGPU: it has WebGPU and gives an
+ * adapter (none while WebGPU or hardware acceleration is off, or for a
+ * blocklisted GPU). A yes is kept for the page; a no is asked again next
+ * time, as a restarting GPU process gives no adapter for a while. */
+export function webGpuReady(): Promise<boolean> {
+  webGpu ??= (async () => {
+    try {
+      return Boolean(await navigator.gpu?.requestAdapter());
+    } catch {
+      // it rejects only for options this call doesn't pass: no WebGPU here
+      return false;
+    }
+  })().then((ready) => {
+    if (!ready) webGpu = undefined;
+    return ready;
+  });
+  return webGpu;
 }

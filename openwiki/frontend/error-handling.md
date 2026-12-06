@@ -31,28 +31,34 @@ such as `ErrorAction back`. An `ErrorState` under a page's header takes
 `h-auto py-20` rather than the pane's full height, so the page never scrolls
 for it. `describeError`'s `action` is a toast's and is never spread into it.
 
-### Gateway upload codes
+### Upload codes
 
-The gateway's upload line answers two typed 4xx codes the browser gives their
-own copy, as both title and description, so the transfer row (its title) and
-the note placeholder (`errorCopy`) show it inline:
+Direct uploads (Epo 2026-12-02, `src/api/directUpload.ts`) answer three codes
+the browser treats apart, so the transfer row (its title) and the note
+placeholder (`errorCopy`) show them inline:
 
-- `upload_timeout` (408): the upload's body took past its deadline (30 s plus
-  its size at 100 KB/s, at most 5 minutes), shown as "The upload took too
-  long. Try again." Its kind is
-  overridden to `network` (a coded 4xx otherwise reads as `unknown`, which
-  `errorCopy` replaces with its fallback). A connection dropped before the
-  answer is an ordinary network error.
-- `upload_ticket_gone` (410): the upload's turn passed, or a restart or a
-  deploy forgot its ticket ("Your turn to upload passed. Try again."). Its
-  kind is overridden to `validation`.
+- `upload_incomplete` (409): the complete found no bytes in the bucket. A
+  bucket's refusal of the PUT (a link past its 15 minutes, or bytes of another
+  type or size) is named the same way by `putToBucket`, since the bucket
+  answers in its own shape. "The upload didn't finish. Try again.", as title
+  and description, with the retry action.
+- `too_many_open_uploads` (429): past the 8 uploads one person may hold open
+  at once. "Too many uploads at once" / "Wait for your other uploads to
+  finish, then add this file again."
+- `upload_wait` (429, `{waitMs}` and `Retry-After`): never shown. The
+  browser waits that long from its own clock, plus up to a second of jitter,
+  and sends the create again; the transfer row reads "Waiting to upload".
+- `upload_completing` (409): another complete of the same upload is finishing
+  it (a file added again while its first complete ran). No failure: the
+  browser cancels nothing, the transfer row reads "Still finishing" with "It
+  will appear in the workspace when it's ready.", and elsewhere "This file is
+  still being added. It will appear when it's ready."
 
 ### Error ids where the error stays
 
 An unexpected failure (`unexpectedErrorId` in `src/lib/errors.ts`: an API 5xx
 without one of the typed codes `provider_busy`, `ai_unavailable`,
-`generate_empty`, `bank_unavailable`, `upload_queue_full` (the gateway's
-upload line is full: busy, try again), `rate_limit_unavailable`, or an unknown status
+`generate_empty`, `bank_unavailable`, `rate_limit_unavailable`, or an unknown status
 without a code)
 shows its request's trace id as a small (`text-xs`) "Error ID: …" line under
 the Retry action, spaced well apart from it (`ErrorId`). It has no copy button:
@@ -234,9 +240,10 @@ Question validation throws or reports paraglide copy.
 
 `too_many_ingest_leases` is kind `ingest`, distinct from `llm_credits_exhausted`
 and `too_many_streams`. An upload is never retried by the browser: one past
-the upload rate class waits in the gateway's upload line and its row shows
-its place (Epo 2026-10-24, Q282; backend-storage-quota § upload line), and
-any refusal fails its row. An import request gets 3 attempts in all after a
+the upload rate class is told when it may be sent and waits until then, its
+row reading "Waiting to upload" (Q282, amended by Epo 2026-12-02: "wait until
+T"; backend-storage-quota § reservations and clones), and any refusal fails
+its row. An import request gets 3 attempts in all after a
 network error, 408, 429 or 5xx, waiting out `retryAfterSeconds` (at most
 30 s) (`src/features/workspace/sourceImport.ts`). The add-source dialog
 toasts it and keeps the unsent tail. Do not map it onto credits or the file-cap copy.
@@ -286,6 +293,14 @@ dialogs, drawers and the phone chat button (S1, E2 and P3, Epo 2026-11-03):
 A page paints from the signed-in account's last visit while it refetches
 (`src/api/queryPersistence.ts`, 2026-10-11). It is for speed on a page visit,
 not offline use: without a service worker the app itself does not load offline.
+
+- Read at boot, before Clerk answers (2026-10-18): on a signed-in page whose
+  Clerk cookies show a session, `restoreLastAccount` (`src/api/bootCache.ts`)
+  restores the store when it is this release's and fresh and names the account
+  that wrote it; the page draws for that account while its requests wait for
+  Clerk's token. Clerk confirming the account keeps the data and starts the
+  writes; another account or none clears the client (authorization §
+  sign-in). A browser with no store waits for Clerk as before.
 
 - Opt-in per query: a definition spreads `persisted`, whose 7-day `gcTime` keeps
   a restored query until it is used and marks it for storage. Query `meta` cannot
@@ -414,14 +429,14 @@ None asks in a loop: a canvas read that failed online shows the error screen
 with Retry and does nothing on a reconnect; an image's link or the merge code
 that failed online waits for Retry or the next reconnect.
 
-Two pieces of a workspace page load only when wanted (Q619), so a failed load
-leaves the page. Each loads ahead of the press, except offline, where it asks for
+Three sets of a workspace page's code load after the page (Q619, 2026-12-03), so a
+failed load leaves the page. Each loads ahead of the press, except offline, where it asks for
 nothing, since the browser would keep the failure until a reload. A preload that
 fails says nothing: only an open the user asked for shows a toast.
 
 - **Add file's drive pickers** (`AddSourceDialog`: the Google Drive picker and
-  OneDrive's with MSAL). The dialog itself comes with the page and opens at once,
-  offline too (Epo 2026-11-20); Import opening loads the pickers' code, and a
+  OneDrive's with MSAL). The dialog itself loads once the page is idle (below)
+  and from then opens at once, offline too (Epo 2026-11-20); Import opening loads the pickers' code, and a
   picker pressed waits for it, both pickers disabled; closing the dialog
   meanwhile ends the press, so nothing opens when the code arrives. If it won't
   load the dialog stays, and "An update is ready" with Reload says so; offline
@@ -447,6 +462,19 @@ fails says nothing: only an open the user asked for shows a toast.
   no toast of its own, trying once more when the connection is back, otherwise with
   the update toast. A browser that keeps the failed import stays on those words until
   a reload.
+- **The workspace's later parts** (2026-12-03, `WorkspaceOpen.tsx`): the chat
+  panel, the Files tree, Add file, the settings and Clone load once the page is
+  first idle after the workspace's read, with the chat's Markdown
+  (`preloadWhenIdle`), so the page's reads go first and these open at once
+  afterwards, offline too. Opened before then, one waits for its code (the
+  Files tree behind `PaneLoading`); a link that shows the Files tree or a chat
+  starts that panel's code with the page's, from the route's loader
+  (`preloadShownPanels` in `workspacePreload.ts`). A dialog whose code won't load closes with
+  the offline toast or the update toast and tries again as it next opens
+  (`DialogCodeBoundary`); the Files tree and the chat show the error in their
+  own pane (`AppErrorBoundary`), never in place of the workspace. The open
+  file's pane (viewers, Office, rooms, quizzes) loads as a file opens, ahead of
+  the page's draw when its link names one (`src/router.ts`).
 
 A note's Preview loads the code its blocks need before it draws, for at most 30 s (Epo
 2026-11-20, plate-editor "Its code"), offline too, so no chunk it needs fails later to its
@@ -722,7 +750,12 @@ Stripe published its event before the stream subscribed, after the page had
 read billing (Epo 2026-11-28, Q918, undoing Q917's skip of lists that answered
 while the stream connected). A read still in flight is sent again, as it may
 predate the subscription, and one call covers every key, so the unread count
-(also under the notifications' key) is read once. A connection that succeeds after a failed attempt (a redeploy, a
+(also under the notifications' key) is read once. TanStack resends only a read
+of data a query already holds; a first read still out is joined, and its answer
+clears any invalidation, so `readAgainOnLanding` reads it once more when it
+lands, for the connect and for a `billing` event alike (UAT 2026-12-04: with
+Clerk starting with the page, billing's first read left 26 ms before Stripe's
+webhook saved the card, and the card never showed). A connection that succeeds after a failed attempt (a redeploy, a
 dropped network) also refetches every active query in error, so the error
 states above recover without Retry. There is no polling while disconnected; the workspace lists keep only
 `refetchOnWindowFocus`. A list read carries the client-only `ingestPct` over

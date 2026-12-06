@@ -707,3 +707,75 @@ func TestEditorAssetThumbnailCopies(t *testing.T) {
 		t.Fatalf("clone's thumbnail %q, refs %d; want the key held three times", thumbOf(cloned), blobRefCount(t, s, key))
 	}
 }
+
+// An MCP agent placing a trashed image races its purge: a purge that deleted
+// it first leaves it missing and restores nothing of the edit's other images;
+// a restore that came first keeps it through the purge.
+func TestPlaceMaterialMediaAssetsAgainstThePurge(t *testing.T) {
+	s := openMaterialTestStore(t)
+	ctx := context.Background()
+	f := editorAssetFixture{t: t, s: s, ctx: ctx}
+	ownerID := newBlobTestUser(t, s, "u_place_owner")
+	workspace, err := s.CreateWorkspace(ctx, ownerID, WorkspaceCreate{Name: "Placed", Tags: []TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, err := s.CreateMaterial(ctx, Material{CreatedBy: ownerID, WorkspaceID: workspace.ID,
+		WorkspaceName: workspace.Name, Kind: "note", Title: "Placed", Content: noteWithImages(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	purged, kept := f.ready(ownerID, workspace.ID, note.ID), f.ready(ownerID, workspace.ID, note.ID)
+	if _, err := s.pool.Exec(ctx, `UPDATE editor_assets SET trashed_at=now()-interval '25 hours' WHERE id = ANY($1)`,
+		[]string{purged.ID, kept.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The purge deletes one and has not committed when the agent places both.
+	purge, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = purge.Rollback(ctx) }()
+	if _, err := purge.Exec(ctx, `DELETE FROM editor_assets WHERE id=$1`, purged.ID); err != nil {
+		t.Fatal(err)
+	}
+	type placed struct {
+		assets map[string]EditorAsset
+		err    error
+	}
+	done := make(chan placed, 1)
+	go func() {
+		assets, err := s.PlaceMaterialMediaAssets(ctx, note.ID, []string{purged.ID, kept.ID})
+		done <- placed{assets, err}
+	}()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		var waiting bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+			WHERE wait_event_type='Lock' AND query LIKE '%FOR UPDATE%' AND query LIKE '%editor_assets%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the placement never waited on the purge's lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := purge.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if _, ok := got.assets[purged.ID]; got.err != nil || ok || !f.trashed(kept.ID) {
+		t.Fatalf("placed after the purge = %v, %v; the other image trashed %v", got.assets, got.err, f.trashed(kept.ID))
+	}
+
+	// Placed first, the restored image outlives the purge.
+	if assets, err := s.PlaceMaterialMediaAssets(ctx, note.ID, []string{kept.ID}); err != nil || len(assets) != 1 || f.trashed(kept.ID) {
+		t.Fatalf("placed = %v, %v; trashed %v", assets, err, f.trashed(kept.ID))
+	}
+	if _, err := s.PurgeTrashedEditorAssets(ctx, 100); err != nil || !f.exists(kept.ID) {
+		t.Fatalf("purge: %v; restored image left %v", err, f.exists(kept.ID))
+	}
+}

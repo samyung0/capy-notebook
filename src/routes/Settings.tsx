@@ -1,5 +1,4 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useState } from 'react';
 import {
   useMe,
   useNotificationPrefs,
@@ -9,13 +8,7 @@ import {
 import { PageHeader, PagePanel } from '@/components/app/layout';
 import { SettingsNav, type SettingsNavTab } from '@/components/app/SettingsNav';
 import { STYLE_LABELS, StyleIcon } from '@/components/app/ThemeDrawer';
-import {
-  DangerZone,
-  SettingRow,
-  TabContent,
-  TabHeader,
-} from '@/components/app/tabPanel';
-import { Button } from '@/components/ui/Button';
+import { SettingRow, TabContent, TabHeader } from '@/components/app/tabPanel';
 import { useIsPhone } from '@/components/ui/Dialog';
 import { IconButton } from '@/components/ui/IconButton';
 import {
@@ -27,9 +20,9 @@ import {
 } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
 import { Tabs } from '@/components/ui/Tabs';
+import { ConnectedAppsTab } from '@/features/mcp/ConnectedAppsTab';
 import { AccountTab } from '@/features/settings/AccountTab';
 import { ChatSection } from '@/features/settings/ChatSection';
-import { DeleteAccountDialog } from '@/features/settings/DeleteAccountDialog';
 import { EditorSection } from '@/features/settings/EditorSection';
 import { LanguageRow } from '@/features/settings/LanguageRow';
 import { ModelPicker } from '@/features/settings/ModelPicker';
@@ -175,42 +168,18 @@ function LlmTab() {
   );
 }
 
-function DangerTab() {
-  const [deleting, setDeleting] = useState(false);
-  return (
-    <>
-      <TabHeader title={m.workspace_tab_danger()} />
-      <DangerZone>
-        <SettingRow
-          hint={m.settings_delete_account_hint()}
-          title={m.settings_danger_zone_title()}
-        >
-          <Button
-            className="shrink-0"
-            iconLeft="trash"
-            onClick={() => setDeleting(true)}
-            rounded="large"
-            variant="danger"
-          >
-            {m.action_delete()}
-          </Button>
-        </SettingRow>
-      </DangerZone>
-      {/* Mounted only while open: the preflight asks Stripe live. */}
-      {deleting && (
-        <DeleteAccountDialog onClose={() => setDeleting(false)} open />
-      )}
-    </>
-  );
-}
-
 /** The tabs with what each holds, for the phone list's search. */
 function settingsTabs(): SettingsNavTab<SettingsTab>[] {
   return [
     {
       icon: 'profile',
       label: m.settings_tab_account(),
-      terms: [m.settings_avatar(), m.onboarding_name(), m.settings_email()],
+      terms: [
+        m.settings_avatar(),
+        m.onboarding_name(),
+        m.settings_email(),
+        m.settings_danger_zone_title(),
+      ],
       value: 'account',
     },
     {
@@ -251,11 +220,10 @@ function settingsTabs(): SettingsNavTab<SettingsTab>[] {
       value: 'llm',
     },
     {
-      icon: 'alert',
-      label: m.workspace_tab_danger(),
-      terms: [m.settings_danger_zone_title()],
-      tone: 'danger',
-      value: 'danger',
+      icon: 'link',
+      label: m.settings_tab_connected_apps(),
+      terms: [m.mcp_revoke(), m.mcp_reconnect()],
+      value: 'connected-apps',
     },
   ];
 }
@@ -344,8 +312,8 @@ export default function Settings() {
             <NotificationsTab />
           ) : tab === 'llm' ? (
             <LlmTab />
-          ) : tab === 'danger' ? (
-            <DangerTab />
+          ) : tab === 'connected-apps' ? (
+            <ConnectedAppsTab />
           ) : (
             <AccountTab />
           )}

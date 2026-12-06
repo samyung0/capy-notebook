@@ -80,9 +80,10 @@ export const OFFICE_EDITING_PAUSED_REASON = 'office-editing-paused';
 const PUBLISHING_RETRY_MS = 3000;
 
 /** Connects the tab's collaboration socket for a room about to open on it;
- * under MSW the mock provider has no socket. */
+ * under MSW the mock provider has no socket. Quiet: an editor's open in View
+ * starts it too, and no room may follow. */
 export function warmSourceSocket(url: string) {
-  if (!USE_MSW) CollabSocket.warm(url);
+  if (!USE_MSW) CollabSocket.warm(url, { quiet: true });
 }
 
 /** Under MSW the mock is the only allowed provider: a real socket would
