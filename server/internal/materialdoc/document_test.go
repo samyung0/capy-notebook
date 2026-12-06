@@ -1423,3 +1423,39 @@ func TestFilmBlock(t *testing.T) {
 		t.Fatalf("film whose file was not copied kept: %v %s", err, dropped)
 	}
 }
+
+// A note of nothing but empty text is blank; one block that keeps its content
+// in fields (a table view, an equation, an uncaptioned diagram) is not, though
+// it holds no text (the MCP tester's table-view-only note, 2026-12-06).
+func TestNoteIsBlankCountsBlocksWithoutText(t *testing.T) {
+	blank := func(nodes ...map[string]any) bool {
+		t.Helper()
+		raw, err := json.Marshal(Envelope{SchemaVersion: SchemaVersion, Value: nodes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		empty, err := NoteIsBlank(string(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return empty
+	}
+	p := func(id, text string) map[string]any {
+		return map[string]any{"type": "p", "id": id, "children": []any{textLeaf(text)}}
+	}
+	if !blank(p("p1", ""), map[string]any{"type": "h2", "id": "h1", "children": []any{textLeaf("  ")}}) {
+		t.Fatal("a note of empty text is not blank")
+	}
+	for name, node := range map[string]map[string]any{
+		"text":       p("p1", "Krebs"),
+		"table view": tableViewNode("tv", smallTableView()),
+		"equation":   {"type": "equation", "id": "e1", "texExpression": "x^2", "children": []any{textLeaf("")}},
+		"diagram": {"type": "mermaid", "id": "m1", "source": "graph TD; A-->B", "children": []any{
+			map[string]any{"type": "mermaid_caption", "children": []any{textLeaf("")}},
+		}},
+	} {
+		if blank(p("p0", ""), node) {
+			t.Errorf("a note holding a %s is blank", name)
+		}
+	}
+}

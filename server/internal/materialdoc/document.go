@@ -1484,16 +1484,29 @@ func ExtractFlashcards(raw string) ([]Card, error) {
 	return cards, nil
 }
 
-func ExtractNoteText(raw string) (string, error) {
+// NoteIsBlank holds when a note has nothing but empty text: no text in its
+// text blocks (paragraphs, headings, lists, tables, callouts, columns) and no
+// other element. A block that keeps its content in fields rather than text
+// (a table view, a figure, an equation, a diagram, an embedded quiz or set,
+// media, a mention) is content though it holds no text of its own.
+func NoteIsBlank(raw string) (bool, error) {
 	doc, err := Parse(raw)
 	if err != nil {
-		return "", err
+		return false, err
 	}
-	var text strings.Builder
-	for _, node := range doc.Value {
-		text.WriteString(nodeText(node))
+	return !slices.ContainsFunc(doc.Value, holdsContent), nil
+}
+
+// holdsContent holds for a text leaf with more than whitespace, for an element
+// the catalog does not read as text, and for a text element holding either.
+func holdsContent(node map[string]any) bool {
+	if text, ok := node["text"].(string); ok {
+		return strings.TrimSpace(text) != ""
 	}
-	return text.String(), nil
+	if typ, _ := node["type"].(string); elements[typ].Index != embeds.IndexText {
+		return true
+	}
+	return slices.ContainsFunc(children(node), holdsContent)
 }
 
 func ExtractMermaidSource(raw string) (string, error) {
