@@ -234,7 +234,7 @@ fn the_store_refuses_a_broken_block_with_gos_messages() {
         (
             "an old cells key",
             |b| b["rows"][0]["cells"] = json!({}),
-            "table view cell must be a string of at most 2000 characters, a number of at most 1000000000000000 or a boolean".into(),
+            "table view row r_1, column cells: a cell must be a string of at most 2000 characters, a number of at most 1000000000000000 or a boolean".into(),
         ),
         (
             "an unknown block key",
@@ -264,12 +264,12 @@ fn the_store_refuses_a_broken_block_with_gos_messages() {
         (
             "a large number",
             |b| b["rows"][0]["c_mark"] = json!(1e15 + 1.0),
-            "table view cell must be a string of at most 2000 characters, a number of at most 1000000000000000 or a boolean".into(),
+            "table view row r_1, column c_mark: a cell must be a string of at most 2000 characters, a number of at most 1000000000000000 or a boolean".into(),
         ),
         (
             "a null cell",
             |b| b["rows"][0]["c_mark"] = Value::Null,
-            "table view cell must be a string of at most 2000 characters, a number of at most 1000000000000000 or a boolean".into(),
+            "table view row r_1, column c_mark: a cell must be a string of at most 2000 characters, a number of at most 1000000000000000 or a boolean".into(),
         ),
     ];
     for (name, mutate, message) in cases {

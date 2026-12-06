@@ -466,7 +466,7 @@
           "additionalProperties": false,
           "properties": {
             "block_id": {
-              "description": "A note's top-level block id, as [id]: read that block alone, its JSON whole (a large table view), a page at a time. Content in blocks only.",
+              "description": "A note's top-level block id, as [id]: read that block alone, its JSON whole (a large table view), a page at a time; pages split the JSON anywhere, so join their text before parsing. Content in blocks only.",
               "minLength": 1,
               "type": "string"
             },

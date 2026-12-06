@@ -64,7 +64,7 @@ A table view holds records people sort, group and edit in the app as a table or 
 - views: up to {{.TableViews}}, kind `table` or `kanban`; `groupBy`, a select column's id, on a kanban only; `sort` optional. The first view is the one a reader sees.
 - Ids are 1 to {{.TableID}} letters, digits, `_` or `-`, starting with a letter or digit, unique in their list; no column is called `id`. Names and the title hold up to {{.TableName}} characters. A note holds at most {{.TableCount}} table views. No other keys: unlike a graph's, the fence's JSON has no `type`.
 
-fetch shows a table view as `(table_view)` with no text and its JSON under `block:`, summed up past 5,000 characters; fetch with its block_id reads it whole. Change one with update_block. New rows go at the end; to reorder them, replace_block with expected_text `""` and one fence of the whole block rewrites it as a new block, which loses an edit someone makes to the old one meanwhile.
+fetch shows a table view as `(table_view)` with no text and its JSON under `block:`, summed up past 5,000 characters; fetch with its block_id reads it whole, a page at a time. A page holds up to 36,000 bytes of the result as escaped JSON text (each `"` counts two), about 28,000 characters of a table's JSON, and may end in the middle of a value: join the pages' text before parsing it. Change one with update_block. New rows go at the end; to reorder them, replace_block with expected_text `""` and one fence of the whole block rewrites it as a new block, which loses an edit someone makes to the old one meanwhile.
 
 ## Graphs
 
