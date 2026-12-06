@@ -4005,14 +4005,25 @@ Prefer a version bump or a commented `overrides` entry (the developer's rule,
 the entry says what. Drop an entry when its fix lands.
 
 **Image scan.** The same workflow's daily run (and a manual dispatch) builds
-the five app images (server, ops, collaboration, pipeline, parser) and pulls
-the upstream images `deploy/docker-compose.prod.yml` runs as they are
+the six app images (server, ops, collaboration, layout, pipeline, parser) and
+pulls the upstream images `deploy/docker-compose.prod.yml` runs as they are
 (Postgres, Redis), and scans their OS packages with Trivy
 (`scripts/ci/trivy-image.sh`, the `aquasec/trivy` image pinned by digest, not
 `trivy-action`). A fixed HIGH or CRITICAL advisory fails; the language
-dependencies are left to the jobs above. The usual fix is a newer base image
-digest. An advisory that has to wait goes in `.trivyignore` with its reason,
-or with `exp:YYYY-MM-DD` when an upstream rebuild is expected.
+dependencies are left to the jobs above.
+
+The app images upgrade their OS packages at build (`apk upgrade`,
+`apt-get upgrade`), so the usual fix is a date: bump `ARG OS_PACKAGES` in the
+flagged image's Dockerfile (server, ops, collaboration, layout, pipeline). The
+date keys the deploy registry layer cache, which would otherwise keep the
+first upgrade forever. The parser installs from a dated Debian snapshot
+(`parser/debian.sources`) and upgrades within it, so its fix is a newer
+snapshot. A newer base image digest works too.
+
+An advisory that has to wait goes on an ignore list with its reason, and with
+`exp:YYYY-MM-DD` when an upstream rebuild is expected: `.trivyignore` for the
+app images, `.trivyignore.upstream` for Postgres and Redis. The upstream list
+is kept apart so it never hides the same advisory in an app image.
 
 **Secret rotation.** Which secrets to rotate, how often and in what order:
 `openwiki/secret-rotation.md`.
