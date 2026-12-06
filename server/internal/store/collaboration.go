@@ -265,6 +265,9 @@ const (
 var (
 	ErrInviteRecentlySent = errors.New("this address was invited moments ago")
 	ErrInviteLimit        = errors.New("daily invite limit reached")
+	// ErrInviteOtherAccount: an invitation link opened in an account it was
+	// not sent to (PreviewWorkspaceInvite).
+	ErrInviteOtherAccount = errors.New("this invitation is for another account")
 )
 
 func (s *Store) CreateWorkspaceInviteWithResult(ctx context.Context, wsID, identifier string, role WorkspaceRole, invitedBy string) (*Notification, bool, error) {
@@ -713,9 +716,19 @@ func (s *Store) PreviewWorkspaceInvite(ctx context.Context, reference, userID st
 		return InvitePreview{}, err
 	}
 	if ownerStatus.Err() != nil || invite.AcceptedAt != nil || invite.RevokedAt != nil ||
-		time.Now().UTC().After(invite.ExpiresAt) ||
-		invite.InvitedUserID == "" || invite.InvitedUserID != userID {
+		time.Now().UTC().After(invite.ExpiresAt) || invite.InvitedUserID == "" {
 		return InvitePreview{}, ErrNotFound
+	}
+	if invite.InvitedUserID != userID {
+		// A live link opened in another account says so, for its holder to
+		// sign in to the right one (Epo 2026-12-06). Only the account it was
+		// sent to ever gets the link, so this tells the inviter nothing; an
+		// invite id still answers like a missing one, so no id tells a caller
+		// which invites exist.
+		if invite.ID == reference {
+			return InvitePreview{}, ErrNotFound
+		}
+		return InvitePreview{}, ErrInviteOtherAccount
 	}
 	preview := InvitePreview{Role: invite.Role, WorkspaceKind: kind}
 	err = s.pool.QueryRow(ctx, `SELECT w.name, `+authorCols+`

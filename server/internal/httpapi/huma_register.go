@@ -322,6 +322,14 @@ func mapHTTPError(err error) error {
 			Errors: []*huma.ErrorDetail{{Message: "source_changed"}},
 		}
 	}
+	if errors.Is(err, store.ErrInviteOtherAccount) {
+		return &huma.ErrorModel{
+			Status: http.StatusForbidden,
+			Title:  http.StatusText(http.StatusForbidden),
+			Detail: store.ErrInviteOtherAccount.Error(),
+			Errors: []*huma.ErrorDetail{{Message: "invite_other_account"}},
+		}
+	}
 	if errors.Is(err, store.ErrOfficeEditingPaused) {
 		return &huma.ErrorModel{
 			Status: http.StatusLocked,

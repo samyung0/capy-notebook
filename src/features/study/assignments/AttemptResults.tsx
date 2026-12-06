@@ -16,6 +16,7 @@ import { userToast } from '@/components/ui/userToast';
 import { downloadFile } from '@/features/files/downloadItem';
 import { AiWarning } from '@/features/questions/AiWarning';
 import {
+  marksText,
   QuestionBlockView,
   QuestionView,
   TextView,
@@ -476,9 +477,13 @@ function MarkedResults({
         ? `– / ${formatPoints(attempt.total)}`
         : markText(attempt.mark, decided)}
       {decided > 0 && (
-        <span className="ml-2.5 font-semibold text-base text-fg-muted">
-          {percentText(attempt.mark / decided)}
-        </span>
+        <>
+          {/* The space keeps "4 / 5 80%" apart for a screen reader and a
+              copy, standing for part of the margin. */}{' '}
+          <span className="ml-1.5 font-semibold text-base text-fg-muted">
+            {percentText(attempt.mark / decided)}
+          </span>
+        </>
       )}
     </>
   );
@@ -1018,7 +1023,7 @@ export function OpenPart({
             {answer ? (
               <ReviewedDrawing
                 blocks={part.blocks}
-                marks={m.question_ui_marks({ count: part.marks })}
+                marks={marksText(part.marks)}
                 title={m.drawing_answer_question()}
                 value={answer as Answer}
               />

@@ -14,7 +14,7 @@ With workspace_id (a workspace the user edits, with topic_id to file it in a top
 With material_id, the upload is an asset of that note, quiz or flashcard set:
 
 - An image: PNG, JPEG, GIF or WebP (SVG, AVIF, HEIC, BMP and TIFF are refused), at most 2 MiB and {{.ImageSide}} px on each side.
-- An audio clip, for a note only: MP3, WAV, OGG, FLAC, M4A or AAC, with no duration_seconds.
+- An audio clip, for a note only: MP3, WAV, OGG, FLAC, M4A or AAC, with no duration_seconds, as large as the user's plan allows one file (create_upload_link refuses a larger one).
 
 Then place it: in a note with `![caption](asset:<id>)` (the notes topic), in a quiz as an image block (the quizzes topic), on a card as its image (the flashcards topic).
 
@@ -22,7 +22,7 @@ Capy does not shrink or convert anything as the app does in the browser: resize 
 
 ## Answers
 
-The PUT answers 201 with `{type (file or asset), id, name, status}`, or an error as `{code, message}`:
+The PUT answers 201 with `{type: "file", id, name, status}` for a file or `{type: "asset", id, name}` for an image or audio clip, or an error as `{code, message}`:
 
 - 429 `too_many_open_uploads`: the user has 8 uploads open, the app's included. Send it again once one finishes.
 - 503 with Retry-After: uploads are arriving faster than Capy takes them. Send it again to the same link after that wait.

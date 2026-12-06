@@ -706,9 +706,17 @@ Sources: [migration](../server/migrations/0140_hidden_from_members.sql),
   frozen, suspended, deletion-pending, deleted, expired, revoked, or
   otherwise invalid invite uses the same non-disclosing unavailable-workspace
   response as a missing shared workspace. A frozen recipient is refused with
-  `account_over_quota`, since joining is an edit. An invite that belongs to
-  another account answers the same 404 as a missing one, by invite id or by
-  token, so neither is an existence oracle. Before Accept the invite page reads
+  `account_over_quota`, since joining is an edit. Accept answers an invite that
+  belongs to another account with the same 404 as a missing one, by invite id
+  or by token. The invite page's read is the one exception (Epo 2026-12-06): a
+  live invite's token (pending, unexpired, sent to an account, its owner
+  available) read by another account answers 403 `invite_other_account`, and
+  the page says "Account mismatch" with Log in, which signs this account out
+  and returns to the invite after sign-in, its token held in the tab's stash
+  (`holdStashedToken`), never in the address bar. Only the invited account is
+  ever sent the link, so this tells the inviter nothing; it tells the link's
+  holder only that the link is live. An invite id read by another account
+  still answers 404, so no id is an existence oracle. Before Accept the invite page reads
   the invite (`GET /api/workspace-invites/{token}`: its role, the workspace's
   kind and name and its owner's name and avatar, so the invitee sees what they
   join and a class's viewer can agree to what they share) under the same rules, the

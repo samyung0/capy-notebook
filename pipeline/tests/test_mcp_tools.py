@@ -211,6 +211,7 @@ NOTE = {
                 "assetId": "ea_1",
                 "name": "cell.png",
                 "caption": "A cell",
+                "width": "50%",
             },
         },
         {
@@ -255,7 +256,7 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
             "    caption: Sizes\n"
             "[b3] (embed) \n"
             "    embedded quiz id=m_quiz: fetch reads it\n"
-            "[b4] (img) ![A cell](asset:ea_1)\n"
+            '[b4] (img) ![A cell](asset:ea_1 "small")\n'
             "[b5] (column_group) Left Right\n"
             "    [b5_i1] (img) ![](asset:ea_2)\n"
             "    [b5_i2] (audio) ![Right](asset:ea_3)",
@@ -523,7 +524,8 @@ async def test_fetch_reads_one_block_whole_by_block_id(monkeypatch):
     )
     out = await mcp._fetch({"id": "m_1", "cursor": "2"}, _mcp_call())
     assert out["text"].endswith(
-        "characters of JSON); fetch with this block_id reads it whole"
+        "characters of JSON); 200 rows, 1 columns, 0 views; "
+        "fetch with this block_id reads it whole"
     )
     monkeypatch.setattr(mcp, "TEXT_BUDGET", 3000)
     text, cursor = "", None
