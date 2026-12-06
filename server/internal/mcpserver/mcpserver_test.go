@@ -36,6 +36,9 @@ var testConfig = Config{
 
 const testMetadata = `resource_metadata="https://mcp.capynotebook.com/.well-known/oauth-protected-resource"`
 
+// testChallengeScopes ends every 401 challenge (the 2026-07-28 scope selection).
+const testChallengeScopes = `, scope="capy:read capy:write"`
+
 // testKeys stand in for the Clerk instance's signing key and JWKS.
 type testKeys struct {
 	key *rsa.PrivateKey
@@ -97,6 +100,8 @@ func (k *testKeys) mcpToken(t *testing.T, edit map[string]any) string {
 // MCPConnectionUser's answer; reads collects the read log; sessionErr is
 // BeginMCPSession's answer, and sessions the sessions begun and settled.
 type fakeStore struct {
+	// placeKind is the kind MCPItemPlace gives a material.
+	placeKind  string
 	accounts   map[string]string
 	connErr    error
 	reads      []loggedRead
@@ -114,7 +119,21 @@ type fakeStore struct {
 	// live are the ids of graded quizzes live for the user, and what
 	// belongs to them.
 	live map[string]bool
+	// created is AdmitMCPConnection's report that the call made the row, and
+	// clients the client metadata saved by client id.
+	created bool
+	clients map[string]savedClient
+	// feedback are send_feedback's stored messages.
+	feedback []string
+	// holding are the assignments listing a trashed item, gradedQuizOf a
+	// graded quiz's own quiz's graded quiz by material id, and operation the
+	// receipt a write reads back.
+	holding      []store.MCPAssignmentRef
+	gradedQuizOf map[string]string
+	operation    *store.AgentOperation
 }
+
+type savedClient struct{ name, logo, app *string }
 
 type loggedWrite struct {
 	call    store.MCPCallRef
@@ -139,8 +158,21 @@ func (f *fakeStore) MCPAccountAllowed(_ context.Context, userID string) (bool, s
 	return code == "", code, nil
 }
 
-func (f *fakeStore) AdmitMCPConnection(context.Context, string, string, []string) (string, error) {
-	return "conn_1", f.connErr
+func (f *fakeStore) AdmitMCPConnection(context.Context, string, string, []string) (string, bool, error) {
+	return "conn_1", f.created, f.connErr
+}
+
+func (f *fakeStore) SetMCPConnectionClient(_ context.Context, _, clientID string, name, logo, app *string) error {
+	if f.clients == nil {
+		f.clients = map[string]savedClient{}
+	}
+	f.clients[clientID] = savedClient{name, logo, app}
+	return nil
+}
+
+func (f *fakeStore) AddMCPFeedback(_ context.Context, _, _, message string) error {
+	f.feedback = append(f.feedback, message)
+	return nil
 }
 
 func (f *fakeStore) MCPConnectionUser(_ context.Context, connectionID string) (string, error) {
@@ -226,10 +258,21 @@ func (f *fakeStore) RecordMCPWrite(_ context.Context, call store.MCPCallRef, w s
 }
 
 func (f *fakeStore) MCPItemPlace(context.Context, store.MCPItem) (store.MCPPlace, error) {
-	return store.MCPPlace{WorkspaceID: "ws_1"}, nil
+	return store.MCPPlace{WorkspaceID: "ws_1", Kind: f.placeKind}, nil
+}
+
+func (f *fakeStore) MCPAssignmentsHolding(context.Context, store.MCPItem) ([]store.MCPAssignmentRef, error) {
+	return f.holding, nil
+}
+
+func (f *fakeStore) MCPGradedQuizOf(_ context.Context, _, materialID string) (string, error) {
+	return f.gradedQuizOf[materialID], nil
 }
 
 func (f *fakeStore) GetAgentOperation(context.Context, string) (*store.AgentOperation, error) {
+	if f.operation != nil {
+		return f.operation, nil
+	}
 	return nil, store.ErrNotFound
 }
 
@@ -263,6 +306,9 @@ func testApp() http.Handler {
 	})
 	mux.HandleFunc("GET /api/workspaces/ws_1/members", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, []any{map[string]any{"userId": "user_mcp", "name": "Ada", "role": owner, "createdAt": time.Unix(0, 0)}})
+	})
+	mux.HandleFunc("GET /api/editor-assets/as_1/resolve", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"assetId": "as_1", "url": "https://bucket.example.test/as_1?signed"})
 	})
 	mux.HandleFunc("GET /api/files/f_1/links", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, map[string]any{"url": "https://bucket.example.test/f_1?signed"})
@@ -301,7 +347,7 @@ func postMCPBody(h http.Handler, token, body string) *httptest.ResponseRecorder 
 
 // Security regression (todo-mcp.md §2 and §9): /mcp takes only a Clerk OAuth
 // access token for this resource; anything else answers 401 pointing at the
-// protected resource metadata.
+// protected resource metadata and naming Capy's scopes.
 func TestMCPRefusesTokensNotMadeForIt(t *testing.T) {
 	k := newTestKeys(t)
 	h := newTestHandler(k, &fakeStore{accounts: map[string]string{"user_mcp": ""}})
@@ -332,8 +378,8 @@ func TestMCPRefusesTokensNotMadeForIt(t *testing.T) {
 			t.Errorf("%s: status %d, want 401 (%s)", name, rec.Code, rec.Body)
 			continue
 		}
-		if got := rec.Header().Get("WWW-Authenticate"); !strings.Contains(got, testMetadata) {
-			t.Errorf("%s: WWW-Authenticate %q lacks the metadata pointer", name, got)
+		if got := rec.Header().Get("WWW-Authenticate"); !strings.HasSuffix(got, testMetadata+testChallengeScopes) {
+			t.Errorf("%s: WWW-Authenticate %q lacks the metadata pointer or the scopes", name, got)
 		}
 	}
 	if rec := postMCP(h, k.mcpToken(t, map[string]any{"scope": nil, "scp": []string{"capy:read"}})); rec.Code != http.StatusOK {
@@ -802,6 +848,8 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"list_chats":           reflect.TypeFor[listChatsIn](),
 		"list_notifications":   reflect.TypeFor[listNotificationsIn](),
 		"get_account":          reflect.TypeFor[getAccountIn](),
+		"send_feedback":        reflect.TypeFor[sendFeedbackIn](),
+		"get_guide":            reflect.TypeFor[getGuideIn](),
 		"save_workspace":       reflect.TypeFor[saveWorkspaceIn](),
 		"save_topic":           reflect.TypeFor[saveTopicIn](),
 		"update_item":          reflect.TypeFor[updateItemIn](),
@@ -815,6 +863,7 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"get_assignment":       reflect.TypeFor[getAssignmentIn](),
 		"save_assignment":      reflect.TypeFor[saveAssignmentIn](),
 		"set_assignment_state": reflect.TypeFor[setAssignmentStateIn](),
+		"delete_assignment":    reflect.TypeFor[deleteAssignmentIn](),
 		"set_marks":            reflect.TypeFor[setMarksIn](),
 		"get_study":            reflect.TypeFor[getStudyIn](),
 		"list_attempts":        reflect.TypeFor[listAttemptsIn](),
@@ -929,7 +978,9 @@ func TestCallTokenSignsOneCall(t *testing.T) {
 // file's read access on every fetch, then redirects to a fresh presigned URL.
 func TestDownloadRoute(t *testing.T) {
 	now := time.Now()
-	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, assets: map[string]store.EditorAsset{
+		"as_1": {ID: "as_1", MaterialID: "m_note", Purpose: "image", Status: "ready"},
+	}}
 	h := New(Options{Background: inline, Config: testConfig, Store: st, App: testApp(), fetch: newTestKeys(t).fetch, now: func() time.Time { return now }})
 	links := &linkSigner{secret: testConfig.LinkSecret, origin: "https://mcp.capynotebook.com", now: func() time.Time { return now }}
 	get := func(link string) *httptest.ResponseRecorder {
@@ -947,6 +998,12 @@ func TestDownloadRoute(t *testing.T) {
 	if rec := get(paper); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/f_p?signed" {
 		t.Fatalf("a paper's link: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
+	// An image of a note resolves through the app's asset resolve route.
+	asset, _ := links.mint(dlTarget{kind: dlAsset, file: "as_1"}, "conn_1")
+	if rec := get(asset); rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://bucket.example.test/as_1?signed" {
+		t.Fatalf("an asset's link: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	gone, _ := links.mint(dlTarget{kind: dlAsset, file: "as_gone"}, "conn_1")
 	unreadable, _ := links.mint(dlTarget{file: "f_2"}, "conn_1")
 	unknown, _ := links.mint(dlTarget{file: "f_1"}, "conn_9")
 	otherPaper, _ := links.mint(dlTarget{kind: dlPaper, owner: "at_2", file: "f_p"}, "conn_1")
@@ -958,6 +1015,7 @@ func TestDownloadRoute(t *testing.T) {
 		"file not readable":  {unreadable, http.StatusNotFound},
 		"unknown connection": {unknown, http.StatusNotFound},
 		"another attempt":    {otherPaper, http.StatusNotFound},
+		"asset gone":         {gone, http.StatusNotFound},
 	} {
 		if rec := get(tc.link); rec.Code != tc.status {
 			t.Errorf("%s: %d, want %d (%s)", name, rec.Code, tc.status, rec.Body)
@@ -973,9 +1031,13 @@ func TestDownloadRoute(t *testing.T) {
 	}
 	// Held back since the mint (a graded quiz gone live), the link is refused
 	// at the fetch.
-	st.connErr, st.live = nil, map[string]bool{"f_1": true}
+	st.connErr, st.live = nil, map[string]bool{"f_1": true, "m_note": true}
 	if rec := get(link); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "graded quiz") {
 		t.Fatalf("held back: %d %s", rec.Code, rec.Body)
+	}
+	// An asset is held back as the material it belongs to is.
+	if rec := get(asset); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "graded quiz") {
+		t.Fatalf("held back asset: %d %s", rec.Code, rec.Body)
 	}
 	st.live, now = nil, now.Add(time.Hour)
 	if rec := get(link); rec.Code != http.StatusGone {

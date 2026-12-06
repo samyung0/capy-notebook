@@ -88,6 +88,8 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"list_chats":           bind(t, t.listChats),
 		"list_notifications":   bind(t, t.listNotifications),
 		"get_account":          bind(t, t.getAccount),
+		"send_feedback":        bind(t, t.sendFeedback),
+		"get_guide":            bind(t, t.getGuide),
 		"save_workspace":       bind(t, t.saveWorkspace),
 		"save_topic":           bind(t, t.saveTopic),
 		"update_item":          bind(t, t.updateItem),
@@ -101,6 +103,7 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"get_assignment":       bind(t, t.getAssignment),
 		"save_assignment":      bind(t, t.saveAssignment),
 		"set_assignment_state": bind(t, t.setAssignmentState),
+		"delete_assignment":    bind(t, t.deleteAssignment),
 		"set_marks":            bind(t, t.setMarks),
 		"get_study":            bind(t, t.getStudy),
 		"list_attempts":        bind(t, t.listAttempts),
@@ -137,6 +140,10 @@ func (t *tools) catalog() map[string]boundTool {
 		}
 		if entry.Heavy {
 			tool.class = ratelimit.MCPHeavy
+		}
+		// send_feedback has a bucket of its own (Epo 2026-12-03).
+		if entry.Name == "send_feedback" {
+			tool.class = ratelimit.MCPFeedback
 		}
 		out[entry.Name] = tool
 	}
@@ -298,7 +305,8 @@ const activityTimeout = 10 * time.Second
 // (aim reads it from the arguments). An insert that fails is logged; a row
 // lost to a crash is accepted.
 func (t *tools) record(ctx context.Context, c *call, readOnly bool, err error, aim func(context.Context) store.MCPWrite) {
-	if readOnly && (err != nil || len(c.reads) == 0) || !readOnly && c.write == nil && refused(err) {
+	// A read-only call that recorded a write (send_feedback) logs it too.
+	if readOnly && c.write == nil && (err != nil || len(c.reads) == 0) || !readOnly && c.write == nil && refused(err) {
 		return
 	}
 	ctx, cancel := obs.Detach(ctx, activityTimeout)
@@ -313,7 +321,7 @@ func (t *tools) record(ctx context.Context, c *call, readOnly bool, err error, a
 				fail(logErr)
 			}
 		}
-		if readOnly {
+		if readOnly && c.write == nil {
 			return
 		}
 		w, outcome := c.write, store.MCPWriteSucceeded

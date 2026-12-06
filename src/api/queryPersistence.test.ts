@@ -1,6 +1,18 @@
 import { QueryClient } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
-import { dehydratePersisted, persisted } from './queryPersistence';
+import {
+  dehydratePersisted,
+  persisted,
+  restoreLastAccount,
+} from './queryPersistence';
+
+const idb = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('idb-keyval', () => ({
+  del: (key: string) => Promise.resolve(void idb.delete(key)),
+  get: (key: string) => Promise.resolve(idb.get(key)),
+  set: (key: string, value: unknown) =>
+    Promise.resolve(void idb.set(key, value)),
+}));
 
 it('stores only opted-in successful queries, infinite lists cut to one page', async () => {
   const client = new QueryClient();
@@ -94,4 +106,23 @@ it('stores the kept data of a failed refetch as data', async () => {
     error: null,
     status: 'success',
   });
+});
+
+// 2026-10-18: a page paints from the last visit before Clerk names the account.
+it('restores the stored cache at boot and names the account that wrote it', async () => {
+  const before = new QueryClient();
+  await before.prefetchQuery({
+    ...persisted,
+    queryFn: () => ({ id: 'ws' }),
+    queryKey: ['workspace', 'ws'],
+  });
+  idb.set('capy-query-cache', {
+    buster: 'dev:user_1',
+    savedAt: Date.now(),
+    state: dehydratePersisted(before),
+  });
+
+  const client = new QueryClient();
+  expect(await restoreLastAccount(client)).toBe('user_1');
+  expect(client.getQueryData(['workspace', 'ws'])).toEqual({ id: 'ws' });
 });

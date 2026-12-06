@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import itertools
 import json
 from collections.abc import Callable
@@ -160,6 +161,11 @@ async def run(tool: str, args: dict[str, Any], c: Call) -> dict[str, Any]:
     what it changed; Refused when the agent can change the call, WriteUnknown
     when a write failed after it was sent."""
     c.tool = tool
+    # Read before the call, so a write that lands never fails on it.
+    target = next(
+        (str(args[k]) for k in ("id", "quiz_id", "set_id") if args.get(k)), ""
+    )
+    parents = await store.embedded_parents([target]) if target else {}
     try:
         result = await HANDLERS[tool](args, c)
     except Refused:
@@ -168,10 +174,22 @@ async def run(tool: str, args: dict[str, Any], c: Call) -> dict[str, Any]:
         if c.aim is not None:
             raise WriteUnknown(c.aim) from exc
         raise
+    if isinstance(result, dict) and result.get("id") in parents:
+        _name_embedded(result, parents[result["id"]])
     answer = {"result": result, "images": c.images, "reads": c.reads}
     if c.wrote is not None:
         answer["wrote"] = c.wrote
     return answer
+
+
+def _name_embedded(result: dict[str, Any], note: dict[str, str]) -> None:
+    """A quiz or set embedded in a note goes by its note (its stored name is a
+    UUID the app never shows), with embedded_in naming the note: in fetch's
+    metadata, else beside the title."""
+    kind = "Quiz" if result.get("kind") == "quiz" else "Flashcards"
+    result["title"] = f"{kind} in {note['title']}" if note["title"] else kind
+    where = result["metadata"] if isinstance(result.get("metadata"), dict) else result
+    where["embedded_in"] = {"id": note["id"], "title": note["title"]}
 
 
 # ------------------------------------------------------------------ gateway
@@ -238,7 +256,7 @@ def _cost(text: str) -> int:
     )
 
 
-CUT = "\n[cut: this block is longer than one result]"
+CUT = "\n[cut: this block is longer than one result; fetch with its block_id reads it whole]"
 
 
 def _cut(text: str, budget: int) -> str:
@@ -346,6 +364,8 @@ async def _search(args: dict[str, Any], c: Call) -> dict[str, Any]:
         }
         if p.page_start:
             hit["pages"] = [p.page_start, p.page_end or p.page_start]
+        if p.rerank_score is not None:
+            hit["score"] = round(p.rerank_score, 2)
         if kind == "file":
             # fetch reads on from this passage.
             hit["cursor"] = str(p.chunk_idx)
@@ -368,9 +388,18 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     if args.get("format") == "plate" or args.get("part") not in (None, "content"):
         raise Refused("The gateway reads format plate, comments and annotations.")
     rid = str(args["id"])
-    start = _cursor(args.get("cursor"))
+    block_id = args.get("block_id")
+    # A block read's cursor carries its text's mark (_fetch_block).
+    start = 0 if block_id else _cursor(args.get("cursor"))
     row = await _item(c, rid)
-    if row["kind"] == "source_file":
+    if block_id and (
+        row["kind"] == "source_file"
+        or row.get("materialKind") in ("quiz", "flashcards", "canvas")
+    ):
+        raise Refused("block_id reads one block of a note.")
+    if block_id:
+        out = await _fetch_block(c, row, str(block_id), args.get("cursor"))
+    elif row["kind"] == "source_file":
         out = await _fetch_file(c, row, start)
     elif row.get("materialKind") == "canvas":
         raise Refused("Canvases cannot be read yet.")
@@ -448,17 +477,34 @@ async def _fetch_file(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
     return out
 
 
-def _block(block: dict[str, Any]) -> str:
+def _block_json(printed: str, whole: bool) -> str:
+    """A figure's or table view's block JSON: whole for a block_id read (Epo
+    2026-12-05), else as the chat's inspect shows it, summed up past
+    tools.FIGURE_JSON_CHARS with a pointer to the whole read."""
+    if whole:
+        try:
+            return _compact(json.loads(printed))
+        except ValueError:
+            return printed
+    view = tools._figure_view(printed)
+    if view.endswith(" characters of JSON)"):  # _figure_view's summary
+        view += "; fetch with this block_id reads it whole"
+    return view
+
+
+def _block(block: dict[str, Any], whole: bool = False) -> str:
     """A note block as fetch shows it: ``[id] (type) text``, its children
-    indented, a figure's JSON (summed up past 5,000 characters, as the chat's
-    inspect does), its caption, an embedded quiz's or set's id. An image shows
-    as the markdown that places it, ``![caption](asset:<id>)`` (Epo
-    2026-12-02), its caption as the alt text the converter reads back, and so
-    does each image inside columns, a callout or a table, under its block."""
+    indented, a figure's or table view's JSON (summed up past 5,000
+    characters, as the chat's inspect does, unless whole), its caption, an
+    embedded quiz's or set's id. An image or audio clip shows as the markdown
+    that places it, ``![caption](asset:<id>)`` (Epo 2026-12-02; audio
+    2026-12-05), its caption as the alt text the converter reads back, and
+    so does each one inside columns, a callout or a table, under its
+    block."""
     props = block.get("properties") or {}
     flags = " [media]" if props.get("media") else ""
     text = block.get("text") or ""
-    image = block.get("type") == "img" and props.get("assetId")
+    image = block.get("type") in ("img", "audio") and props.get("assetId")
     if image:
         flags, text = "", f"![{props.get('caption') or ''}](asset:{props['assetId']})"
     lines = [f"[{block.get('id')}] ({block.get('type')}){flags} {text}"]
@@ -467,12 +513,12 @@ def _block(block: dict[str, Any]) -> str:
             f"    [{child.get('id')}] ({child.get('type')}) {child.get('text') or ''}"
         )
     if props.get("block") is not None:
-        lines.append(f"    block: {tools._figure_view(str(props['block']))}")
+        lines.append(f"    block: {_block_json(str(props['block']), whole)}")
     if props.get("caption") and not image:
         lines.append(f"    caption: {props['caption']}")
     for nested in block.get("images") or []:
         lines.append(
-            f"    [{nested.get('id')}] (img) "
+            f"    [{nested.get('id')}] ({nested.get('type') or 'img'}) "
             f"![{nested.get('caption') or ''}](asset:{nested.get('assetId')})"
         )
     if props.get("refKind"):
@@ -515,12 +561,68 @@ async def _fetch_note(c: Call, row: dict[str, Any], start: int) -> dict[str, Any
     return out
 
 
+def _mark(text: str) -> str:
+    """A short hash of a block's text, so a later page knows it is the same."""
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+async def _fetch_block(
+    c: Call, row: dict[str, Any], block_id: str, cursor: Any
+) -> dict[str, Any]:
+    """One top-level block of a note as fetch shows it, its figure's or table
+    view's JSON whole, a page at a time (Epo 2026-12-05). The cursor is
+    ``<offset>.<mark>``: where in the block's text the page starts, and that
+    text's mark, so a block someone changed between pages is refused rather
+    than joined from two versions."""
+    rid = row["id"]
+    title, found, at = "", None, 0
+    while found is None and at is not None:
+        body = await _inspect(c, rid, start=int(at), count=INSPECT_PAGE, assets=True)
+        title = body.get("title") or title
+        blocks = body.get("blocks") or []
+        found = next((b for b in blocks if str(b.get("id")) == block_id), None)
+        at = body.get("nextStart")
+    if found is None:
+        raise Refused(
+            f"The note has no top-level block {block_id}; fetch it for its block ids."
+        )
+    text = _block(found, whole=True)
+    start = 0
+    if cursor is not None:
+        at, _, mark = str(cursor).partition(".")
+        if not at.isdigit() or not mark:
+            raise Refused("The cursor is not one this read gave.")
+        if mark != _mark(text):
+            raise Refused(
+                "The block changed since the last page: read it again without a cursor."
+            )
+        start = int(at)
+        if start >= len(text):
+            raise Refused("The cursor is past the block's end.")
+    page = text[start:]
+    n = len(page)
+    while _cost(page[:n]) > TEXT_BUDGET:
+        n = n * TEXT_BUDGET // _cost(page[:n]) * 9 // 10
+    out: dict[str, Any] = {
+        "id": rid,
+        "title": title,
+        "url": c.url("material", rid),
+        "kind": row.get("materialKind") or "note",
+        "text": page[:n],
+        "metadata": {"format": "blocks", "block_id": block_id, **_place(row)},
+    }
+    if start + n < len(text):
+        out["next_cursor"] = f"{start + n}.{_mark(text)}"
+    return out
+
+
 async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
     """A quiz's questions in the stored format or a set's cards ({id, front,
-    back}) as the inspect route has them now, read whole, with the title."""
+    back, image when its front shows one}) as the inspect route has them now,
+    read whole, with the title."""
     title, items, at = "", [], 0
     while True:
-        body = await _inspect(c, rid, start=at, count=INSPECT_PAGE)
+        body = await _inspect(c, rid, start=at, count=INSPECT_PAGE, assets=True)
         title = body.get("title") or title
         for block in body.get("blocks") or []:
             for child in block.get("children") or []:
@@ -530,13 +632,15 @@ async def _stored_items(c: Call, rid: str) -> tuple[str, list[dict[str, Any]]]:
                     items.append(question)
                 elif child.get("type") == "flashcard":
                     sides = json.loads(child["text"])
-                    items.append(
-                        {
-                            "id": child.get("id"),
-                            "front": sides["front"],
-                            "back": sides["back"],
-                        }
-                    )
+                    card = {
+                        "id": child.get("id"),
+                        "front": sides["front"],
+                        "back": sides["back"],
+                    }
+                    # The image its front shows, by asset id (Epo 2026-12-05).
+                    if child.get("image"):
+                        card["image"] = child["image"]
+                    items.append(card)
         if body.get("nextStart") is None:
             return title, items
         at = int(body["nextStart"])
@@ -940,13 +1044,42 @@ async def _quiz_assets(quiz_id: str | None, sent: list[dict[str, Any]]) -> None:
         )
 
 
+async def _card_images(set_id: str | None, cards: list[dict[str, Any]]) -> None:
+    """Every image the cards name is one of the set's own images (Epo
+    2026-12-05, card images); a new set has none yet."""
+    named = list(dict.fromkeys(k["image"] for k in cards if k.get("image")))
+    if not named:
+        return
+    if set_id is None:
+        raise Refused(
+            "A new set has no images yet: create it without them, upload each with "
+            "create_upload_link and the set's id as material_id, then add or replace "
+            "the cards with set_id, naming the asset ids it returns as image."
+        )
+    held = await store.material_asset_ids(set_id, named, purpose="image")
+    missing = [a for a in named if a not in held]
+    if missing:
+        raise Refused(
+            f"Not an image of set {set_id}: {', '.join(missing)}. Upload each with "
+            f"create_upload_link and material_id {set_id}, then name the asset id it returns."
+        )
+
+
 async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
     """Create a quiz, or add and replace questions of one (§5 row 12), in
     the stored format: a question naming one of the quiz's ids replaces it,
     the rest are added with ids from the call id, in order after
-    after_question_id or at the end."""
+    after_question_id or at the end. An added question's parts get fresh ids
+    too: answers are keyed by part id, so part ids are unique across a quiz
+    (Epo 2026-12-03, "Tool renames them")."""
     sent = [dict(q) for q in args["questions"]]
     new_id = _new_ids(c, "q_")
+    new_part = _new_ids(c, "p_")
+
+    def added(question: dict[str, Any]) -> dict[str, Any]:
+        parts = [{**p, "id": new_part()} for p in question.get("parts") or []]
+        return {**question, "id": new_id(), "parts": parts}
+
     quiz_id = args.get("quiz_id")
     if not quiz_id:
         if "after_question_id" in args:
@@ -954,7 +1087,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         place = _destination(args, "a quiz")
         title = _title(args, "a quiz")
         await _quiz_assets(None, sent)
-        written = [{**q, "id": new_id()} for q in sent]
+        written = [added(q) for q in sent]
         c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
         body = await _write(
             "/api/internal/materials",
@@ -968,7 +1101,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
             },
         )
         out = _made(c, body, "quiz", place.get("workspaceId", ""))
-        out["questions"] = [{"id": q["id"], "replaced": False} for q in written]
+        out["questions"] = [_shown(q, replaced=False) for q in written]
         c.wrote = _wrote("create_material", out["workspace_id"], out["id"])
         return out
     _existing(args, "quiz_id", "a quiz")
@@ -991,18 +1124,14 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
             commands.append(
                 {"type": "replace_question", "question_id": qid, "question": question}
             )
-            shown.append({"id": qid, "replaced": True})
+            shown.append(_shown(question, replaced=True))
             continue
-        fresh = new_id()
+        fresh = added(question)
         commands.append(
-            {
-                "type": "add_question",
-                "question": {**question, "id": fresh},
-                "after_question_id": anchor,
-            }
+            {"type": "add_question", "question": fresh, "after_question_id": anchor}
         )
-        anchor = fresh
-        shown.append({"id": fresh, "replaced": False})
+        anchor = fresh["id"]
+        shown.append(_shown(fresh, replaced=False))
     await _quiz_assets(quiz_id, sent)
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", quiz_id)
     body = await _write(
@@ -1027,6 +1156,13 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
     }
 
 
+def _shown(question: dict[str, Any], *, replaced: bool) -> dict[str, Any]:
+    """A saved question as the result names it: its id, its parts' ids in
+    order, and whether it replaced one."""
+    parts = [str(p.get("id")) for p in question.get("parts") or []]
+    return {"id": question["id"], "parts": parts, "replaced": replaced}
+
+
 async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
     """Create a flashcard set, or add and replace cards of one (§5 row 13): a
     card naming one of the set's ids replaces its front and back, expecting
@@ -1035,6 +1171,7 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
     cards = args["cards"]
     set_id = args.get("set_id")
     if not set_id:
+        await _card_images(None, cards)
         place = _destination(args, "a set")
         title = _title(args, "a set")
         c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
@@ -1055,6 +1192,7 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
         return out
     _existing(args, "set_id", "a set")
     row = await _material(c, set_id, "flashcards", "set_id")
+    await _card_images(set_id, cards)
     title, held = await _stored_items(c, set_id)
     now = {card["id"]: card for card in held}
     anchor = held[-1]["id"] if held else None
@@ -1066,28 +1204,31 @@ async def _save_flashcards(args: dict[str, Any], c: Call) -> dict[str, Any]:
         if cid in now:
             if any(s["id"] == cid for s in shown):
                 raise Refused(f"cards[{i}]: card {cid} is replaced twice.")
-            commands.append(
-                {
-                    "type": "replace_card",
-                    "card_id": cid,
-                    "front": card["front"],
-                    "back": card["back"],
-                    "expected_front": now[cid]["front"],
-                    "expected_back": now[cid]["back"],
-                }
-            )
+            replace = {
+                "type": "replace_card",
+                "card_id": cid,
+                "front": card["front"],
+                "back": card["back"],
+                "expected_front": now[cid]["front"],
+                "expected_back": now[cid]["back"],
+            }
+            # Left out, its image stays; null removes it.
+            if "image" in card:
+                replace["image"] = card["image"]
+            commands.append(replace)
             shown.append({"id": cid, "replaced": True})
             continue
         fresh = new_id()
-        commands.append(
-            {
-                "type": "add_card",
-                "card_id": fresh,
-                "front": card["front"],
-                "back": card["back"],
-                "after_card_id": anchor,
-            }
-        )
+        add = {
+            "type": "add_card",
+            "card_id": fresh,
+            "front": card["front"],
+            "back": card["back"],
+            "after_card_id": anchor,
+        }
+        if card.get("image"):
+            add["image"] = card["image"]
+        commands.append(add)
         anchor = fresh
         shown.append({"id": fresh, "replaced": False})
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", set_id)

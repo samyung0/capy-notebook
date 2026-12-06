@@ -365,7 +365,9 @@ export function WorkspaceSettingsDialog({
         {nav && (
           <SettingsNav
             className={cn(
-              'sm:-mb-6.5 sm:w-48 sm:border-divider sm:border-r sm:pr-4 sm:pb-6.5',
+              // Left into the card's padding, so the tabs' text sits nearer
+              // the title while their highlight keeps off the card's edge.
+              'sm:-mb-6.5 sm:-ml-2 sm:w-48 sm:border-divider sm:border-r sm:pr-4 sm:pb-6.5',
               page && 'hidden'
             )}
             label={m.workspace_settings()}

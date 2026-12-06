@@ -182,7 +182,7 @@ the quiz bounds; one copy moves at most 64 MiB of question JSON
 of a workspace, item bank, quiz or flashcard set is an `editor_assets` row of
 purpose `cover` owned by the item: a workspace's names the workspace and no
 material, a quiz's or set's names the material (and its workspace), a bank's
-names `item_bank_id` (migration 0209) and nothing else. It is uploaded through
+names `item_bank_id` (migration 0211) and nothing else. It is uploaded through
 the item's cover-uploads route (`/api/workspaces/{id}/cover-uploads`,
 `/api/item-banks/{id}/cover-uploads`, `/api/materials/{id}/cover-uploads`),
 charged to its uploader and capped by the uploader's plan image cap
@@ -1193,7 +1193,7 @@ pool connection while they wait, then take the repeatable-read snapshot once
 the locks are held; a clone burst therefore cannot starve unrelated database
 work. Workspace operations take the workspace fence before material fences.
 Public deletion takes the same source fence before account, workspace, or
-storage rows. Until migration 0209 a before-delete trigger also took it for
+storage rows. Until migration 0211 a before-delete trigger also took it for
 direct SQL and cascades, only to clean up a clone counter after earlier
 clones; Explore stopped ordering by clones and the counters went with it.
 

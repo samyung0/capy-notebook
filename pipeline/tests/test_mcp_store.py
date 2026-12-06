@@ -56,7 +56,9 @@ async def test_item_authors_and_unindexed_notes(_test_infra):
             conn.execute("DELETE FROM users WHERE id = ANY(%s)", ([ada, ben],))
 
 
-async def test_material_asset_ids_names_only_the_materials_live_assets(_test_infra):
+async def test_material_asset_ids_names_the_materials_ready_assets(
+    _test_infra,
+):
     def new(prefix: str) -> str:
         return f"{prefix}_{secrets.token_hex(6)}"
 
@@ -109,8 +111,43 @@ async def test_material_asset_ids_names_only_the_materials_live_assets(_test_inf
             )
     try:
         ids = [own, pending, trashed, foreign, cover, "ea_missing"]
-        assert await store.material_asset_ids(quiz, ids) == {own}
+        assert await store.material_asset_ids(quiz, ids) == {own, trashed}
         assert await store.material_asset_ids(quiz, []) == set()
+    finally:
+        with psycopg.connect(_test_infra, autocommit=True) as conn:
+            conn.execute("DELETE FROM workspaces WHERE id = %s", (ws,))
+            conn.execute("DELETE FROM users WHERE id = %s", (ada,))
+
+
+async def test_embedded_parents_names_each_items_note(_test_infra):
+    def new(prefix: str) -> str:
+        return f"{prefix}_{secrets.token_hex(6)}"
+
+    ada, ws, note, embedded, alone = new("u"), new("ws"), new("m"), new("m"), new("m")
+    with psycopg.connect(_test_infra, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO users (id, name, email) VALUES (%s, 'Ada', %s)",
+            (ada, f"{ada}@capynotebook.test"),
+        )
+        conn.execute(
+            "INSERT INTO workspaces (id, user_id, name) VALUES (%s, %s, 'Bio')",
+            (ws, ada),
+        )
+        conn.execute(
+            "INSERT INTO materials (id, workspace_id, owner_user_id, created_by, kind, title) "
+            "VALUES (%s, %s, %s, %s, 'note', 'Cell notes'), "
+            "(%s, %s, %s, %s, 'flashcards', 'Terms')",
+            (note, ws, ada, ada, alone, ws, ada, ada),
+        )
+        conn.execute(
+            "INSERT INTO materials (id, workspace_id, owner_user_id, created_by, kind, title, "
+            "privacy, parent_material_id) VALUES (%s, %s, %s, %s, 'flashcards', %s, 'private', %s)",
+            (embedded, ws, ada, ada, "5c389291-ae0e-411d-981f-093a381683a4", note),
+        )
+    try:
+        assert await store.embedded_parents([embedded, alone, note]) == {
+            embedded: {"id": note, "title": "Cell notes"}
+        }
     finally:
         with psycopg.connect(_test_infra, autocommit=True) as conn:
             conn.execute("DELETE FROM workspaces WHERE id = %s", (ws,))

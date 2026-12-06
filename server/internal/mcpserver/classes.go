@@ -288,6 +288,22 @@ type todoClass struct {
 	Items       []map[string]any `json:"items"`
 }
 
+// onTodoTab is whether the app's To do tab lists a GET /api/todo row
+// (todoRows.ts): answers or submissions waiting on the user that they have not
+// ticked off, or work given to them that is open, published, and neither done
+// nor ticked. The route also sends the rest, which the app shows elsewhere.
+func onTodoTab(row map[string]any) bool {
+	if manage, ok := row["manage"].(map[string]any); ok && manage["approvalsCheckedOff"] != true {
+		toApprove, _ := manage["toApprove"].(float64)
+		toGrade, _ := manage["toGrade"].(float64)
+		if toApprove > 0 || toGrade > 0 {
+			return true
+		}
+	}
+	mine, ok := row["mine"].(map[string]any)
+	return ok && row["draft"] != true && row["closedAt"] == nil && mine["done"] != true && mine["checkedOff"] != true
+}
+
 // listAssignments reads the To do (GET /api/todo, or GET /api/todo/done for
 // its Done tab) across the user's classes, or one class's GET
 // /api/workspaces/{id}/assignments with the page's filters (§5 row 22).
@@ -371,6 +387,9 @@ func (t *tools) listAssignments(ctx context.Context, c *call, in listAssignments
 	rows := []map[string]any{}
 	for _, class := range classes {
 		for _, row := range class.Items {
+			if !in.Done && !onTodoTab(row) {
+				continue
+			}
 			row["workspaceName"], row["manages"] = class.Name, class.Manages
 			rows = append(rows, row)
 		}
@@ -821,14 +840,15 @@ func (t *tools) saveAssignment(ctx context.Context, c *call, in saveAssignmentIn
 
 // createAssignment makes an assignment, or a graded quiz from a quiz or a
 // file, with the whole form the call gives: the app's dialog sends every
-// setting, so the call names them (no defaults are assumed).
+// setting, so the call names the ones the dialog shows for its kind.
 func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignmentIn) (saveAssignmentOut, error) {
 	var out saveAssignmentOut
 	kind := apiKind(in.Kind)
 	switch {
-	case kind == "" || in.Title == "" || in.Attempts == nil || in.Marking == "" || in.ShowAnswers == "" ||
-		in.ShowGrades == "" || (in.AssignAll == nil && in.Assignees == nil):
-		return out, refusal("creating needs kind, title, attempts, marking, show_answers, show_grades and assign_all or assignees")
+	case kind == "" || in.Title == "" || in.ShowGrades == "" || (in.AssignAll == nil && in.Assignees == nil):
+		return out, refusal("creating needs kind, title, show_grades and assign_all or assignees")
+	case kind == "marked" && (in.Attempts == nil || in.Marking == "" || in.ShowAnswers == ""):
+		return out, refusal("creating a graded quiz also needs attempts, marking and show_answers")
 	case kind == "unmarked" && (in.QuizID != "" || in.PaperFileID != ""):
 		return out, refusal("an assignment takes files, not quiz_id or paper_file_id")
 	case kind == "unmarked" && in.WorkspaceID == "":
@@ -840,6 +860,13 @@ func (t *tools) createAssignment(ctx context.Context, c *call, in saveAssignment
 	}
 	form := map[string]any{"kind": kind, "assignees": []string{}, "files": []any{}, "assignAll": false,
 		"noLate": false, "latePenaltyPct": 0, "draft": false, "shuffle": false}
+	// An assignment uses none of a graded quiz's attempts, marking and show
+	// answers: the app's dialog hides them and sends its starting values
+	// (assignmentDefaults), and so does this (Epo 2026-12-04, "yes shouldnt
+	// need those").
+	if kind == "unmarked" {
+		form["attempts"], form["marking"], form["showAnswers"] = 1, "ai_approve", "closed"
+	}
 	if _, err := in.apply(form); err != nil {
 		return out, err
 	}
@@ -1023,6 +1050,34 @@ func (t *tools) setAssignmentState(ctx context.Context, c *call, in setAssignmen
 		out.Assignment = appKind(withoutLinks(assignment))
 	}
 	return out, nil
+}
+
+type deleteAssignmentIn struct {
+	AssignmentID string `json:"assignment_id"`
+}
+
+func (in deleteAssignmentIn) aim(ctx context.Context, s Store) store.MCPWrite {
+	return aimAt(ctx, s, assignmentItem(in.AssignmentID))
+}
+
+type deleteAssignmentOut struct {
+	AssignmentID string `json:"assignment_id"`
+	Deleted      bool   `json:"deleted"`
+}
+
+// deleteAssignment deletes an assignment or graded quiz with its results as
+// the app's Delete does, DELETE /api/assignments/{id} (Epo 2026-12-03,
+// "Delete any, like Canvas"): its attempts, marks and grades, and a graded
+// quiz's own quiz. Nothing restores it. Its place is read first: the row
+// is gone after.
+func (t *tools) deleteAssignment(ctx context.Context, c *call, in deleteAssignmentIn) (deleteAssignmentOut, error) {
+	item := assignmentItem(in.AssignmentID)
+	place, _ := t.store.MCPItemPlace(ctx, item)
+	if err := t.send(ctx, c, http.MethodDelete, pathOf("assignments", in.AssignmentID), nil, nil, nil); err != nil {
+		return deleteAssignmentOut{}, err
+	}
+	c.wrote("delete_assignment", place.WorkspaceID, item)
+	return deleteAssignmentOut{AssignmentID: in.AssignmentID, Deleted: true}, nil
 }
 
 // todoTick checks an assignment off the user's To do, or back on, as the

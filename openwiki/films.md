@@ -11,7 +11,7 @@ exporter is queued in `todo-queue.md`.
 
 | Piece | Where | Does |
 | --- | --- | --- |
-| Exporter | `cmv-manimgx` in https://github.com/samyung0/cmv-manim (`manimgx/`, Python 3.13, MIT) | Runs a scene with ManimGX 0.1.1, writes both forms and keeps the smaller; `cmv-manimgx validate` runs the server's check. Published on its own (Epo 2026-11-27); a ManimGL exporter will join it. |
+| Exporter | `cmv-manimgx` in https://github.com/samyung0/cmv-manim (`manimgx/`, Python 3.13, MIT) | Runs a scene with ManimGX 0.1.1, writes both forms and keeps the smaller, or only the drawn form for a film with interactive or live objects or a view marked `interactive_view()` (a video can only play); `cmv-manimgx validate` runs the server's check. Published on its own (Epo 2026-11-27); a ManimGL exporter will join it. |
 | Preview | `cmv-manimgx preview` and `inspect` in cmv-manim, on a build of this player (`bench/manim/scripts/preview`) | A local page playing a film, or a scene exported again on each save, in Capy's own player; `inspect` writes storyboard PNGs of the frames it shows (headless Chrome). Capy stays the source; cmv-manim ships the build under its MIT license (Epo 2026-12-01). `FilmView`'s `onPlayer` is the build's only hook. |
 | Check | `server/internal/cmvfile` | Header (with live objects, below), chunk index and video framing only; under a millisecond on a 2.6 MB film. Mirrors `cmv.validate` in the exporter. |
 | Upload | `sourceupload` kind `film` (`.cmv`), `checkSourceBytes` | A refused film is a 400 `invalid_film` with the reason. Stored only: no ingest job, ready at once, counted in quota like any file. Drive imports refuse a film (`unsupported_file`): the import worker runs no film check. |
@@ -101,7 +101,11 @@ whole ADTS frames end to end.
   it as ManimGX take messages (`take.ts`), which the player is fed a chunk at
   a time and draws with WebGPU, its own controls hidden (`face(false)`). An
   image track (an image of 65,536 px or more that changes every frame) is
-  decoded with WebCodecs in the worker. Without WebGPU the viewer says so.
+  decoded with WebCodecs in the worker. Without WebGPU (`webGpuReady`: no
+  `navigator.gpu`, or no adapter while WebGPU or hardware acceleration is off
+  or the GPU is blocklisted; a yes is kept for the page, a no asked again) the viewer says so, and the
+  first such film in a tab's session also raises an error toast (no
+  per-browser steps yet).
 
 ## The controls
 
@@ -364,8 +368,25 @@ than the film's own), with its own GPU device and pipeline started when
 the film's live objects arrive (`prepare`): the first pipeline on a page
 took 416 ms to make on an M1, later ones 6–57 ms, so a first slider move no
 longer waits for it.
-While a slider moves an iterating kernel takes at most 100 iterations,
-then its full count 150 ms after the last move. It covers whatever the film
+An iterating kernel (all but the field, which is one draw) refines in
+batches, each pixel's state kept on the GPU in storage buffers (`stateBytes`:
+its status, its z, which holds the colour parameter once coloured, and its w
+when the step reads it; 12 or 20 bytes a pixel, 25–41 MB at 1920×1080, held
+only while it refines). A compute pass (`advance`) gives each running pixel
+the next batch of iterations with the kernel's own maths; the canvas is then
+drawn from the state, a running pixel as `inside`. While a slider moves the
+drag draw is the first batch (100 iterations); 150 ms after the last move the
+refinement continues from it (a still draw, as after a resize, starts with
+10). Each batch is submitted once the last is done, sized to 40 ms of GPU
+time from the last one's (`nextBatch`, at most four times as many; no stored
+calibration); the 10 and the 40 ms await Epo's sign-off. `settled()` (and
+`DrawnPlayer.settled`) resolves once the picture is final: the films
+preview's `capyFilm.show` waits on it. Measured on an M1
+(`bench/manim/reports/2026-12-03-fractal-refine.md`): every final picture
+matched the single-pass one pixel for pixel; the mock films refine in one or two
+batches of 1–26 ms, as quick as before; a heavy step near the GPU cap at
+1920×1080 showed its first refined picture 18 ms after a still draw (was
+504 ms) in batches of 39–41 ms, the final one 15% later (580 ms). It covers whatever the film
 draws over the box (a limit of drawing beside the engine; the report's
 step 9 would put a "shader image" in the engine's draw order). On a 3D
 view, a frame without the object, or with no WebGPU or a lost device, the

@@ -1,0 +1,238 @@
+[
+ {
+  "name": "largest slide 1",
+  "batches": [
+   {
+    "gpu": 7.2,
+    "uniform": [
+     792,
+     446,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 3.7,
+   "uniform": [
+    792,
+    446,
+    0,
+    100
+   ]
+  },
+  "final": 161.5,
+  "first": 161.5,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 4,
+  "pixels": [
+   792,
+   446
+  ]
+ },
+ {
+  "name": "largest slide 2",
+  "batches": [
+   {
+    "gpu": 4.4,
+    "uniform": [
+     792,
+     446,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 5.5,
+   "uniform": [
+    792,
+    446,
+    0,
+    100
+   ]
+  },
+  "final": 163.5,
+  "first": 163.5,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 4,
+  "pixels": [
+   792,
+   446
+  ]
+ },
+ {
+  "name": "largest slide 3",
+  "batches": [
+   {
+    "gpu": 1.1,
+    "uniform": [
+     792,
+     446,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 7.5,
+   "uniform": [
+    792,
+    446,
+    0,
+    100
+   ]
+  },
+  "final": 162.2,
+  "first": 162.2,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 6.7,
+  "pixels": [
+   792,
+   446
+  ]
+ },
+ {
+  "name": "largest slide 4",
+  "batches": [],
+  "drag": {
+   "gpu": 5.7,
+   "uniform": [
+    792,
+    446,
+    0,
+    100
+   ]
+  },
+  "final": 12.6,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 4,
+  "pixels": [
+   792,
+   446
+  ]
+ },
+ {
+  "name": "phone slide 1",
+  "batches": [
+   {
+    "gpu": 2.5,
+    "uniform": [
+     215,
+     121,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 2.4,
+   "uniform": [
+    215,
+    121,
+    0,
+    100
+   ]
+  },
+  "final": 163,
+  "first": 163,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0.3,
+  "pixels": [
+   215,
+   121
+  ]
+ },
+ {
+  "name": "phone slide 2",
+  "batches": [
+   {
+    "gpu": 1.8,
+    "uniform": [
+     215,
+     121,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 7,
+   "uniform": [
+    215,
+    121,
+    0,
+    100
+   ]
+  },
+  "final": 162.5,
+  "first": 162.5,
+  "frameGap": 16.7,
+  "frames": 2,
+  "storagePeakMB": 0.3,
+  "pixels": [
+   215,
+   121
+  ]
+ },
+ {
+  "name": "phone slide 3",
+  "batches": [
+   {
+    "gpu": 1.3,
+    "uniform": [
+     215,
+     121,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 6.2,
+   "uniform": [
+    215,
+    121,
+    0,
+    100
+   ]
+  },
+  "final": 160.4,
+  "first": 160.4,
+  "frameGap": 16.6,
+  "frames": 2,
+  "storagePeakMB": 0.5,
+  "pixels": [
+   215,
+   121
+  ]
+ },
+ {
+  "name": "phone slide 4",
+  "batches": [],
+  "drag": {
+   "gpu": 6.5,
+   "uniform": [
+    215,
+    121,
+    0,
+    100
+   ]
+  },
+  "final": 13.7,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 0.3,
+  "pixels": [
+   215,
+   121
+  ]
+ }
+]

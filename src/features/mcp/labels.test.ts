@@ -12,13 +12,26 @@ import {
 
 const CIMD = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 
-// Connection rows hold no client name until its metadata is read.
-it('names an app by its metadata name, else its CIMD host, else its id', () => {
-  expect(appLabel({ clientId: CIMD, clientName: 'Claude' })).toBe('Claude');
-  expect(appHost({ clientId: CIMD, clientName: 'Claude' })).toBe('claude.ai');
-  expect(appLabel({ clientId: CIMD, clientName: null })).toBe('claude.ai');
-  expect(appHost({ clientId: CIMD, clientName: null })).toBeUndefined();
-  expect(appLabel({ clientId: 'oac_2pW8', clientName: null })).toBe('oac_2pW8');
+// Connection rows hold no client name until its metadata is read; a
+// recognised app goes by its product name, whatever name it registered.
+it('names an app by its official name, else its metadata name, else its CIMD host, else its id', () => {
+  const app = (clientId: string, clientName: string | null) => ({
+    clientApp: null,
+    clientId,
+    clientName,
+  });
+  expect(appLabel(app(CIMD, 'Claude'))).toBe('Claude');
+  expect(appHost(app(CIMD, 'Claude'))).toBe('claude.ai');
+  expect(appLabel(app(CIMD, null))).toBe('claude.ai');
+  expect(appHost(app(CIMD, null))).toBeUndefined();
+  expect(appLabel(app('oac_2pW8', null))).toBe('oac_2pW8');
+  expect(
+    appLabel({
+      clientApp: 'cursor',
+      clientId: 'oac_2pW8',
+      clientName: 'Cursor (Capy)',
+    })
+  ).toBe('Cursor');
 });
 
 it("keeps each app's newest connection", () => {
@@ -99,6 +112,8 @@ const OPERATIONS = [
   'set_not_done',
   'set_marks',
   'set_grade',
+  'send_feedback',
+  'delete_assignment',
 ];
 // A write whose outcome is unknown: the tool's name as its operation (upload
 // for an upload link's upload), aimed at an item or at none (a create, or a
@@ -121,6 +136,7 @@ const UNKNOWN: [string, MCPWorkspaceCall['itemKind'][]][] = [
   ['save_assignment', ['assignment', null]],
   ['set_assignment_state', ['assignment']],
   ['set_marks', ['assignment', null]],
+  ['delete_assignment', ['assignment']],
 ];
 
 it('gives every tool that records activity a phrase of its own', () => {

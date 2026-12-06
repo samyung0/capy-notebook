@@ -112,6 +112,18 @@ def authors(monkeypatch):
     monkeypatch.setattr(store, "item_authors", item_authors)
 
 
+@pytest.fixture(autouse=True)
+def parents(monkeypatch):
+    """The note each embedded quiz or set is in: none unless a test adds one."""
+    held: dict[str, dict[str, str]] = {}
+
+    async def embedded_parents(ids):
+        return {rid: held[rid] for rid in ids if rid in held}
+
+    monkeypatch.setattr(store, "embedded_parents", embedded_parents)
+    return held
+
+
 # ------------------------------------------------------------------- checks
 
 
@@ -206,11 +218,12 @@ NOTE = {
             "type": "column_group",
             "text": "Left Right",
             "images": [
-                {"id": "b5_i1", "assetId": "ea_2", "name": "left.png"},
+                {"id": "b5_i1", "type": "img", "assetId": "ea_2", "name": "left.png"},
                 {
                     "id": "b5_i2",
+                    "type": "audio",
                     "assetId": "ea_3",
-                    "name": "right.png",
+                    "name": "right.mp3",
                     "caption": "Right",
                 },
             ],
@@ -245,7 +258,7 @@ def test_fetch_reads_a_note_for_the_mcp_actor(http, monkeypatch):
             "[b4] (img) ![A cell](asset:ea_1)\n"
             "[b5] (column_group) Left Right\n"
             "    [b5_i1] (img) ![](asset:ea_2)\n"
-            "    [b5_i2] (img) ![Right](asset:ea_3)",
+            "    [b5_i2] (audio) ![Right](asset:ea_3)",
             "metadata": {
                 "format": "blocks",
                 "blocks": 5,
@@ -404,6 +417,35 @@ async def test_fetch_gives_a_sets_cards(monkeypatch):
     assert out["kind"] == "flashcards" and out["metadata"]["format"] == "cards"
 
 
+def test_an_embedded_sets_fetch_goes_by_its_note(http, monkeypatch, parents):
+    """A set embedded in a note is stored under a UUID the app never shows, so
+    MCP names it by its note and says which note holds it (2026-12-03)."""
+    card = {
+        "id": "c1",
+        "type": "flashcard",
+        "text": json.dumps({"front": "Cell", "back": "Unit"}),
+    }
+    _gateway(
+        monkeypatch,
+        Gateway(
+            [_row("material", "m_s", materialKind="flashcards")],
+            {
+                "m_s": {
+                    "title": "5c389291-ae0e-411d-981f-093a381683a4",
+                    "blocks": [{"id": "s", "type": "flashcards", "children": [card]}],
+                }
+            },
+        ),
+    )
+    parents["m_s"] = {"id": "m_note", "title": "Cell notes"}
+    answer = http.post(
+        "/tools/call", json=_call("fetch", {"id": "m_s"}), headers=HEADERS
+    )
+    result = answer.json()["result"]
+    assert result["title"] == "Flashcards in Cell notes"
+    assert result["metadata"]["embedded_in"] == {"id": "m_note", "title": "Cell notes"}
+
+
 async def test_fetch_cuts_a_block_or_question_alone_over_a_page(monkeypatch):
     # Review finding 6: one block or question over a page comes back cut and
     # marked, and the read goes on, rather than the whole read refused.
@@ -444,6 +486,70 @@ async def test_fetch_cuts_a_block_or_question_alone_over_a_page(monkeypatch):
     assert stub["id"] == "q1" and stub["cut"] is True
     assert mcp._compact(question).startswith(stub["json"])
     assert mcp._cost(out["text"]) <= 400
+
+
+async def test_fetch_reads_one_block_whole_by_block_id(monkeypatch):
+    # Epo 2026-12-05: a table view past FIGURE_JSON_CHARS is summed up in a
+    # note's read, pointing at block_id, which reads that block alone with its
+    # JSON whole, a page at a time; a block gone or changed between pages is
+    # refused.
+    rows = [{"id": f"r{i}", "name": f"Topic {i}"} for i in range(200)]
+    block = {
+        "title": "Reading",
+        "columns": [{"id": "name", "name": "Name", "kind": "title"}],
+        "rows": rows,
+        "views": [],
+    }
+    table = {
+        "id": "tv",
+        "type": "table_view",
+        "text": "",
+        "properties": {"block": json.dumps(block)},
+    }
+    paragraph = {"id": "p1", "type": "p", "text": "Intro"}
+    pages = [
+        {"title": "N", "blocks": [paragraph, paragraph], "total": 3, "nextStart": 2},
+        {"title": "N", "blocks": [table], "total": 3, "nextStart": None},
+    ]
+    _gateway(
+        monkeypatch,
+        Gateway(
+            [
+                _row("material", "m_1", materialKind="note"),
+                _row("material", "m_q", materialKind="quiz"),
+            ],
+            {"m_1": pages},
+        ),
+    )
+    out = await mcp._fetch({"id": "m_1", "cursor": "2"}, _mcp_call())
+    assert out["text"].endswith(
+        "characters of JSON); fetch with this block_id reads it whole"
+    )
+    monkeypatch.setattr(mcp, "TEXT_BUDGET", 3000)
+    text, cursor = "", None
+    while True:
+        args = {"id": "m_1", "block_id": "tv"} | ({"cursor": cursor} if cursor else {})
+        out = await mcp._fetch(args, _mcp_call())
+        assert mcp._cost(out["text"]) <= 3000
+        assert out["metadata"]["block_id"] == "tv"
+        text += out["text"]
+        cursor = out.get("next_cursor")
+        if not cursor:
+            break
+    assert text == f"[tv] (table_view) \n    block: {mcp._compact(block)}"
+    with pytest.raises(mcp.Refused, match="one block of a note"):
+        await mcp._fetch({"id": "m_q", "block_id": "q1"}, _mcp_call())
+    with pytest.raises(mcp.Refused, match="no top-level block b9"):
+        await mcp._fetch({"id": "m_1", "block_id": "b9"}, _mcp_call())
+    # A page after someone changed the block is refused, not joined.
+    first = await mcp._fetch({"id": "m_1", "block_id": "tv"}, _mcp_call())
+    rows[3]["name"] = "Topic three, renamed"
+    table["properties"]["block"] = json.dumps(block)
+    with pytest.raises(mcp.Refused, match="changed since the last page"):
+        await mcp._fetch(
+            {"id": "m_1", "block_id": "tv", "cursor": first["next_cursor"]},
+            _mcp_call(),
+        )
 
 
 def _passage_row(idx: int, text: str, page: int) -> dict[str, Any]:
@@ -498,7 +604,9 @@ async def test_fetch_reads_a_files_passages_by_cursor(monkeypatch):
 # ------------------------------------------------------------------- search
 
 
-def _hit(file_id: str, kind: str, idx: int) -> Passage:
+def _hit(
+    file_id: str, kind: str, idx: int, rerank_score: float | None = None
+) -> Passage:
     return Passage(
         chunk_id=f"c_{file_id}",
         file_id=file_id,
@@ -509,6 +617,7 @@ def _hit(file_id: str, kind: str, idx: int) -> Passage:
         page_start=4 if kind == "file" else None,
         page_end=5 if kind == "file" else None,
         kind=kind,
+        rerank_score=rerank_score,
     )
 
 
@@ -528,7 +637,7 @@ def test_search_runs_on_the_session_go_opened_and_flags_unindexed_edits(
             pinned=state.embedding_pinned,
         )
         return [
-            _hit("f_1", "file", 7),
+            _hit("f_1", "file", 7, rerank_score=0.8765),
             _hit("m_1", "material", 0),
             _hit("f_gone", "file", 0),
         ]
@@ -586,6 +695,7 @@ def test_search_runs_on_the_session_go_opened_and_flags_unindexed_edits(
                     **place,
                     "section": "Intro",
                     "pages": [4, 5],
+                    "score": 0.88,
                     "cursor": "7",
                     "by_you": False,
                     "author": BEN,

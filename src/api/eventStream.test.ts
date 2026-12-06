@@ -276,6 +276,73 @@ it('a connect reads every list again once open, so a change made while it connec
   }
 });
 
+// UAT 2026-12-04: with Clerk starting with the page, billing's first read
+// left before Stripe's webhook saved the card and was still out as the
+// stream opened. TanStack joins a first read rather than resend it, so it is
+// read again once it lands.
+it('a connect while a first read is out reads it again once it lands', async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  state.client = client;
+  let card: string | null = null;
+  let land = () => {};
+  const get = vi
+    .spyOn(api, 'get')
+    .mockImplementation(async <T>(path: string) => {
+      if (path.endsWith('unread-count')) return { count: 0 } as T;
+      if (reads('/billing') > 1) return { card } as T;
+      const seen = card;
+      await new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      return { card: seen } as T;
+    });
+  const reads = (end: string) =>
+    get.mock.calls.filter(([path]) => path.endsWith(end)).length;
+  const { fetchStream } = fakeStreamFetch();
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    await opened;
+    return fetchStream(url, init);
+  });
+  useEventStream(pending.workspaceId);
+  const cleanup = state.effects.at(-1)?.();
+  const fresh = { staleTime: Number.POSITIVE_INFINITY };
+  const billing = new QueryObserver(client, {
+    ...fresh,
+    queryFn: () => api.get<{ card: string | null }>('/billing'),
+    queryKey: qk.billing,
+  });
+  const unsubscribe = [
+    billing.subscribe(() => {}),
+    new QueryObserver(client, {
+      ...fresh,
+      queryFn: () => api.get('/notifications/unread-count'),
+      queryKey: qk.notificationUnread,
+    }).subscribe(() => {}),
+  ];
+  try {
+    await vi.waitFor(() => expect(reads('/billing')).toBe(1));
+    card = 'visa-0341';
+    open();
+    await vi.waitFor(() => expect(reads('unread-count')).toBe(2));
+    land();
+    await vi.waitFor(() =>
+      expect(billing.getCurrentResult().data).toEqual({ card: 'visa-0341' })
+    );
+    expect(reads('/billing')).toBe(2);
+  } finally {
+    cleanup?.();
+    for (const stop of unsubscribe) stop();
+    client.clear();
+  }
+});
+
 const WS = 'ws_access';
 
 /** The member's notification about their access to the open workspace. */

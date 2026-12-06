@@ -12,7 +12,6 @@ export const SETTINGS_TABS = [
   'notifications',
   'llm',
   'connected-apps',
-  'danger',
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 const settingsTab = tabSearch(SETTINGS_TABS);

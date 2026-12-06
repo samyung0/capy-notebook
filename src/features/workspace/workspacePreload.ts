@@ -82,6 +82,31 @@ export const opensDashboard = (
   pathname.split('/').filter(Boolean).length === 2 &&
   !(search.file || search.material || search.view);
 
+/** The Files tree and the chat, which a workspace loads once its page is
+ * first idle (WorkspaceOpen, 2026-12-03). */
+export const loadFilesPanel = () => import('./FilesPanel');
+export const loadChatPanel = () => import('./ChatPanel');
+
+/** A link that shows the Files page (an open item, or its view) or a chat
+ * starts that panel's code with the page's, so the shown panel does not wait
+ * for the page to render to ask for it (2026-12-04). */
+export function preloadShownPanels(
+  pathname: string,
+  search: Pick<WorkspaceOpenSearch, 'file' | 'material' | 'view'>
+) {
+  if (pathname.split('/').filter(Boolean).length !== 2) return;
+  const { view } = search;
+  if (
+    search.file ||
+    search.material ||
+    view === 'files' ||
+    view === 'files-chat'
+  )
+    loadFilesPanel().catch(() => undefined);
+  if (view === 'chat' || view === 'chats' || view === 'files-chat')
+    loadChatPanel().catch(() => undefined);
+}
+
 /** The Dashboard's: its head and Activity, Recent files, To do and Continue,
  * and To grade when the cache already says the person is a class's staff;
  * otherwise To grade waits for the workspace's read and the page (Q911). */

@@ -12,7 +12,7 @@ import (
 )
 
 type mcpConnectionsOutput struct {
-	Body []apimodel.MCPConnection `nullable:"false"`
+	Body apimodel.MCPConnectionList
 }
 type mcpConnectionOutput struct {
 	Body apimodel.MCPConnection
@@ -47,7 +47,7 @@ type mcpCallFiltersOutput struct {
 func (a *api) registerMCPConnections(api huma.API) {
 	const tag = "MCP connections"
 	reg(api, http.MethodGet, "/api/mcp-connections", "listMCPConnections", tag,
-		"List the outside agents connected to the caller's account, history included", http.StatusOK, a.listMCPConnections)
+		"The address to add in an agent app, and the outside agents connected to the caller's account, history included", http.StatusOK, a.listMCPConnections)
 	reg(api, http.MethodPost, "/api/mcp-connections/{id}/revoke", "revokeMCPConnection", tag,
 		"Revoke a connection: the app's next MCP call is refused", http.StatusOK, a.revokeMCPConnection)
 	reg(api, http.MethodPost, "/api/mcp-connections/{id}/reconnect", "reconnectMCPConnection", tag,
@@ -115,7 +115,12 @@ func (a *api) listMCPConnections(ctx context.Context, _ *struct{}) (*mcpConnecti
 	if err != nil {
 		return nil, hErr(err)
 	}
-	return &mcpConnectionsOutput{Body: out}, nil
+	// The address only where this deployment serves MCP.
+	var url string
+	if a.cfg.MCP.Enabled() {
+		url = a.cfg.MCP.ResourceURL
+	}
+	return &mcpConnectionsOutput{Body: apimodel.MCPConnectionList{URL: url, Connections: out}}, nil
 }
 
 func (a *api) revokeMCPConnection(ctx context.Context, in *mcpConnectionIDInput) (*mcpConnectionOutput, error) {

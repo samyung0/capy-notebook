@@ -1673,7 +1673,7 @@ workspaces, public item banks, and quizzes and flashcard sets public on their
 own or inside a public workspace (not trashed, hidden, embedded in a note, or
 a graded quiz's own quiz), each under a live owner (not deleted, pending
 deletion or suspended). It shows no clone counts and offers no Clone ("i dont
-want to promote cloning"); the counters went with migration 0209. Signed-out
+want to promote cloning"); the counters went with migration 0211. Signed-out
 visitors get 401.
 
 `GET /api/explore` takes:

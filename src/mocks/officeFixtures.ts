@@ -1,10 +1,17 @@
 import type { SourceFile } from '@/api/types';
+import longXlsxSHA from '../../bench/editor/fixtures/office/large-gradebook.xlsx?sha256';
 import longXlsxURL from '../../bench/editor/fixtures/office/large-gradebook.xlsx?url';
+import longDocxSHA from '../../bench/editor/fixtures/office/long-handbook.docx?sha256';
 import longDocxURL from '../../bench/editor/fixtures/office/long-handbook.docx?url';
+import rowsXlsxSHA from '../../bench/editor/fixtures/office/rows-50k.xlsx?sha256';
 import rowsXlsxURL from '../../bench/editor/fixtures/office/rows-50k.xlsx?url';
+import longPptxSHA from '../../bench/parsers/fixtures/docs/jp_llm2.pptx?sha256';
 import longPptxURL from '../../bench/parsers/fixtures/docs/jp_llm2.pptx?url';
+import xlsxSHA from '../../e2e/fixtures/files/rich-content/course-guide.xlsx?sha256';
 import xlsxURL from '../../e2e/fixtures/files/rich-content/course-guide.xlsx?url';
+import docxSHA from '../../e2e/fixtures/files/rich-content/exchange-plan.docx?sha256';
 import docxURL from '../../e2e/fixtures/files/rich-content/exchange-plan.docx?url';
+import pptxSHA from '../../e2e/fixtures/files/rich-content/lecture.pptx?sha256';
 import pptxURL from '../../e2e/fixtures/files/rich-content/lecture.pptx?url';
 import longDocxStateURL from './fixtures/long-docx-checkpoint.bin?url';
 import longPptxStateURL from './fixtures/long-pptx-checkpoint.bin?url';
@@ -29,6 +36,12 @@ const longDocx250StateURL =
   generatedDocx[
     '/bench/editor/.results/office-fixtures/long-handbook-250-checkpoint.bin'
   ];
+const longDocx250SHA = Object.values(
+  import.meta.glob<string | undefined>(
+    '/bench/editor/.results/office-fixtures/long-handbook-250.docx',
+    { eager: true, import: 'default', query: '?sha256' }
+  )
+)[0];
 
 export const biologyOfficeFixtures = [
   {
@@ -37,6 +50,7 @@ export const biologyOfficeFixtures = [
     kind: 'doc',
     name: 'exchange-plan.docx',
     sizeBytes: 65_718,
+    sourceSHA256: docxSHA,
     sourceURL: docxURL,
     stateURL: docxStateURL,
   },
@@ -46,6 +60,7 @@ export const biologyOfficeFixtures = [
     kind: 'sheet',
     name: 'course-guide.xlsx',
     sizeBytes: 145_425,
+    sourceSHA256: xlsxSHA,
     sourceURL: xlsxURL,
     stateURL: xlsxStateURL,
   },
@@ -55,6 +70,7 @@ export const biologyOfficeFixtures = [
     kind: 'slides',
     name: 'lecture.pptx',
     sizeBytes: 311_193,
+    sourceSHA256: pptxSHA,
     sourceURL: pptxURL,
     stateURL: pptxStateURL,
   },
@@ -68,6 +84,7 @@ export const biologyOfficeFixtures = [
           kind: 'doc',
           name: 'long-handbook.docx',
           sizeBytes: 41_117,
+          sourceSHA256: longDocxSHA,
           sourceURL: longDocxURL,
           stateURL: longDocxStateURL,
         },
@@ -81,6 +98,7 @@ export const biologyOfficeFixtures = [
                 // The generating Python's zlib sets the exact size: 74,310
                 // bytes with zlib-ng (3.14 on Windows), 74,928 with zlib 1.3.1.
                 sizeBytes: 74_310,
+                sourceSHA256: longDocx250SHA,
                 sourceURL: longDocx250URL,
                 stateURL: longDocx250StateURL,
               } as const,
@@ -92,6 +110,7 @@ export const biologyOfficeFixtures = [
           kind: 'sheet',
           name: 'large-gradebook.xlsx',
           sizeBytes: 1_362_647,
+          sourceSHA256: longXlsxSHA,
           sourceURL: longXlsxURL,
           stateURL: longXlsxStateURL,
         },
@@ -102,6 +121,7 @@ export const biologyOfficeFixtures = [
           kind: 'sheet',
           name: 'rows-50k.xlsx',
           sizeBytes: 3_282_402,
+          sourceSHA256: rowsXlsxSHA,
           sourceURL: rowsXlsxURL,
           stateURL: rowsXlsxStateURL,
         },
@@ -111,6 +131,7 @@ export const biologyOfficeFixtures = [
           kind: 'slides',
           name: 'jp_llm2.pptx',
           sizeBytes: 24_390_706,
+          sourceSHA256: longPptxSHA,
           sourceURL: longPptxURL,
           stateURL: longPptxStateURL,
         },

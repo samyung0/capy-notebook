@@ -142,7 +142,7 @@ DROP TABLE workspace_clone_counts, material_clone_counts;
 -- Covers (Epo 2026-12-05, "Cards and banners"): a bank, quiz or flashcard set
 -- takes card art as a workspace does (migration 0068); NULL is none, the
 -- item's default look. The shape is package cover's, checked by the API. Only
--- quizzes and flashcard sets of the materials take one. Kept here while 0209
+-- quizzes and flashcard sets of the materials take one. Kept here while 0211
 -- is branch-local, since the banks it covers are new in it.
 ALTER TABLE item_banks ADD COLUMN cover jsonb;
 ALTER TABLE materials

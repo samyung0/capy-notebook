@@ -1144,8 +1144,7 @@ export function AddSourceDialog({
     } catch (error) {
       setConnectResume(null);
       userToast({
-        description:
-          error instanceof Error ? error.message : m.source_try_again(),
+        description: errorCopy(error, m.source_try_again()),
         title: m.source_connect_failed({ provider }),
         variant: 'error',
       });

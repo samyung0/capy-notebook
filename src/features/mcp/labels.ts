@@ -19,12 +19,30 @@ function clientHost(clientId: string): string | undefined {
   } catch {}
 }
 
-type Client = Pick<MCPConnection, 'clientId' | 'clientName'>;
+/** An official app the server recognised from its CIMD URL or redirect
+ * addresses. */
+export type App = NonNullable<MCPConnection['clientApp']>;
 
-/** The app's own name once read from its metadata (a later phase); until then
- * what its id gives: a CIMD URL's host, else the id itself. */
-export const appLabel = ({ clientId, clientName }: Client) =>
-  clientName || clientHost(clientId) || clientId;
+/** Product names, not translated. */
+export const APP_NAMES: Record<App, string> = {
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+  cursor: 'Cursor',
+  vscode: 'Visual Studio Code',
+  zed: 'Zed',
+};
+
+type Client = Pick<MCPConnection, 'clientApp' | 'clientId' | 'clientName'>;
+
+/** A recognised app's official name; else the name the client gave in its
+ * metadata; else what its id gives: a CIMD URL's host, or the id itself. */
+export const appLabel = ({ clientApp, clientId, clientName }: Client) =>
+  (clientApp && APP_NAMES[clientApp]) ||
+  clientName ||
+  clientHost(clientId) ||
+  clientId;
 
 /** The host under the app's name, when the name is not already it. */
 export function appHost(client: Client): string | undefined {
@@ -131,7 +149,7 @@ function viewedPages(pages: number[]): string {
 
 /** A succeeded write, by the operation its row names: the Go writes' (the
  * class tools' among them), the pipeline's create_material and
- * edit_document. */
+ * edit_document, and send_feedback's (Epo 2026-12-03). */
 const WRITES: Record<string, () => string> = {
   close_assignment: m.mcp_activity_closed,
   copy_bank_questions: m.mcp_activity_added_questions,
@@ -141,6 +159,7 @@ const WRITES: Record<string, () => string> = {
   create_topic: m.mcp_activity_created,
   create_upload_link: m.mcp_activity_upload_link,
   create_workspace: m.mcp_activity_created,
+  delete_assignment: m.mcp_activity_deleted,
   delete_topic: m.mcp_activity_deleted,
   edit_document: m.mcp_activity_edited,
   publish_assignment: m.mcp_activity_published,
@@ -149,6 +168,7 @@ const WRITES: Record<string, () => string> = {
   republish_assignment: m.mcp_activity_republished,
   restore: m.mcp_activity_restored,
   retry_processing: m.mcp_activity_retried,
+  send_feedback: m.mcp_activity_sent_feedback,
   set_done: m.mcp_activity_marked_done,
   set_grade: m.mcp_activity_graded,
   set_marks: m.mcp_activity_marked_answers,
@@ -179,6 +199,7 @@ const UNFINISHED: Record<string, Unfinished> = {
     item: m.mcp_activity_tried_upload_link_for,
     none: m.mcp_activity_tried_upload_link,
   },
+  delete_assignment: { item: m.mcp_activity_tried_delete },
   edit_document: {
     item: m.mcp_activity_tried_edit,
     none: m.mcp_activity_tried_edit_document,

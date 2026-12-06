@@ -24,12 +24,16 @@ func TestMCPActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := s.AdmitMCPConnection(ctx, user, "client_dcr_activity", []string{"capy:read", "capy:write"})
+	conn, _, err := s.AdmitMCPConnection(ctx, user, "client_dcr_activity", []string{"capy:read", "capy:write"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.AdmitMCPConnection(ctx, user, "client_dcr_other", []string{"capy:read"})
+	other, _, err := s.AdmitMCPConnection(ctx, user, "client_dcr_other", []string{"capy:read"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	cursor := "cursor"
+	if err := s.SetMCPConnectionClient(ctx, user, "client_dcr_other", nil, nil, &cursor); err != nil {
 		t.Fatal(err)
 	}
 	call := func(conn, id, tool string) MCPCallRef {
@@ -55,7 +59,8 @@ func TestMCPActivity(t *testing.T) {
 		t.Fatalf("first page = %+v, %v", page, err)
 	}
 	fetch, update := page.Items[0], page.Items[1]
-	if fetch.Tool != "fetch" || fetch.ItemName != nil || fetch.ClientID != "client_dcr_other" {
+	if fetch.Tool != "fetch" || fetch.ItemName != nil || fetch.ClientID != "client_dcr_other" ||
+		fetch.ClientApp == nil || *fetch.ClientApp != cursor {
 		t.Fatalf("newest = %+v", fetch)
 	}
 	if update.Kind != "write" || *update.Operation != "update_item" || update.Outcome != "succeeded" ||
@@ -82,7 +87,8 @@ func TestMCPActivity(t *testing.T) {
 	}
 	filters, err := s.ListMCPCallFilters(ctx, ws.ID)
 	if err != nil || len(filters.Members) != 1 || filters.Members[0].UserID != user || len(filters.Apps) != 2 ||
-		filters.Apps[0].ClientID != "client_dcr_activity" || filters.Apps[1].ClientID != "client_dcr_other" {
+		filters.Apps[0].ClientID != "client_dcr_activity" || filters.Apps[1].ClientID != "client_dcr_other" ||
+		filters.Apps[0].ClientApp != nil || filters.Apps[1].ClientApp == nil || *filters.Apps[1].ClientApp != cursor {
 		t.Fatalf("filters = %+v, %v", filters, err)
 	}
 
@@ -170,7 +176,7 @@ func TestMCPWriteAimWithOverlongID(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
 	user := newBlobTestUser(t, s, "u_mcp_overlong")
-	conn, err := s.AdmitMCPConnection(ctx, user, "client_dcr_overlong", []string{"capy:write"})
+	conn, _, err := s.AdmitMCPConnection(ctx, user, "client_dcr_overlong", []string{"capy:write"})
 	if err != nil {
 		t.Fatal(err)
 	}

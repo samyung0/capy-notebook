@@ -7,7 +7,9 @@
  * preview on <port> + 1 and the app's on <port>, both from <outDir>.
  * Playwright waits for the app's URL and stops the process; both previews
  * run in it. With PERF_OFFICE_TLS_KEY and PERF_OFFICE_TLS_CERT (PEM files)
- * both answer over HTTPS (playwright.office.config.ts).
+ * both answer over HTTPS (playwright.office.config.ts). Each origin listens on
+ * IPv6 and IPv4 localhost, and the app's page carries a repaint animation
+ * (Q877 A, below).
  *
  * Usage, from the repository root:
  * node office-server.mjs <outDir> <port> <stageDir>
@@ -66,6 +68,20 @@ const build = spawnSync(
   { stdio: 'inherit' }
 );
 if (build.status !== 0) process.exit(build.status ?? 1);
+// The app's page carries a 2 px compositor-only repaint animation in its
+// top-left corner (Q877 A), so a screencast gets a frame on every vsync and
+// shows first content when it paints, not at the next change on screen
+// (0.3-0.4 s later). The bench's own; product code has none.
+const page = `${outDir}/index.html`;
+const html = readFileSync(page, 'utf8');
+if (!html.includes('</head>')) throw new Error(`No </head> in ${page}`);
+writeFileSync(
+  page,
+  html.replace(
+    '</head>',
+    '<style>@keyframes bench-repaint{from{opacity:.02}to{opacity:.04}}html::after{content:"";position:fixed;left:0;top:0;width:2px;height:2px;background:#888;z-index:2147483647;pointer-events:none;will-change:opacity;animation:bench-repaint .2s linear infinite alternate}</style></head>'
+  )
+);
 // stage.mjs takes a new directory only.
 rmSync(stageDir, { force: true, recursive: true });
 const stage = spawnSync(
@@ -75,8 +91,11 @@ const stage = spawnSync(
 );
 if (stage.status !== 0) process.exit(stage.status ?? 1);
 
+// Both loopback addresses (Q877 A): Chromium tries localhost's [::1] first and
+// on Windows reaches 127.0.0.1 only after its 300 ms fallback.
 for (const on of [Number(port) + 1, Number(port)])
-  await preview({
-    build: { outDir },
-    preview: { host: '127.0.0.1', https, port: on, strictPort: true },
-  });
+  for (const host of ['::1', '127.0.0.1'])
+    await preview({
+      build: { outDir },
+      preview: { host, https, port: on, strictPort: true },
+    });

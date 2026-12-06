@@ -7428,10 +7428,13 @@ export const UpdateMaterialSharingResponse = zod.object({
 
 
 /**
- * @summary List the outside agents connected to the caller's account, history included
+ * @summary The address to add in an agent app, and the outside agents connected to the caller's account, history included
  */
-export const ListMCPConnectionsResponseItem = zod.object({
+export const ListMCPConnectionsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "connections": zod.array(zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
@@ -7442,8 +7445,9 @@ export const ListMCPConnectionsResponseItem = zod.object({
   "revokedAt": zod.iso.datetime({"offset":true}).nullable(),
   "scopes": zod.array(zod.string()),
   "state": zod.enum(['live', 'revoked', 'lapsed'])
+})).describe('Newest first, revoked and lapsed ones included'),
+  "url": zod.string().optional().describe('The address users give their agent app (MCP_RESOURCE_URL); absent where this deployment serves no MCP')
 })
-export const ListMCPConnectionsResponse = zod.array(ListMCPConnectionsResponseItem)
 
 
 /**
@@ -7473,6 +7477,7 @@ export const ListMCPConnectionCallsResponse = zod.object({
   "assignmentKind": zod.union([zod.literal('marked'),zod.literal('unmarked'),zod.literal(null)]).nullable().describe('An assignment\'s kind when itemName is given (marked: a graded quiz); null for other items'),
   "at": zod.iso.datetime({"offset":true}),
   "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
   "connectionId": zod.string(),
@@ -7482,7 +7487,7 @@ export const ListMCPConnectionCallsResponse = zod.object({
   "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
   "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
   "materialKind": zod.union([zod.literal('mindmap'),zod.literal('diagram'),zod.literal('quiz'),zod.literal('flashcards'),zod.literal('note'),zod.literal('canvas'),zod.literal(null)]).nullable().describe('A material\'s kind when itemName is given; null for other items'),
-  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, create_material and edit_document for the pipeline\'s writes, or send_feedback (feedback to Capy\'s developers, outside workspaces); the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
   "outcome": zod.enum(['succeeded', 'unknown']).describe('A write\'s: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded'),
   "pages": zod.array(zod.int()).nullable().describe('The pages a page view showed (view_pages, or get_assignment with pages), ascending; null for every other row'),
   "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),
@@ -7508,6 +7513,7 @@ export const ReconnectMCPConnectionParams = zod.object({
 
 export const ReconnectMCPConnectionResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
@@ -7534,6 +7540,7 @@ export const RevokeMCPConnectionParams = zod.object({
 
 export const RevokeMCPConnectionResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientLogoUrl": zod.string().nullable().describe('The client\'s own logo from its metadata; null until read'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
@@ -12088,6 +12095,7 @@ export const ListWorkspaceMCPCallsResponse = zod.object({
   "assignmentKind": zod.union([zod.literal('marked'),zod.literal('unmarked'),zod.literal(null)]).nullable().describe('An assignment\'s kind when itemName is given (marked: a graded quiz); null for other items'),
   "at": zod.iso.datetime({"offset":true}),
   "callId": zod.string().describe('The tool call\'s server-minted id: a read of several workspaces has a row in each, and an upload link\'s upload has a row of its own under the call that made the link'),
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The connection\'s OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)'),
   "clientName": zod.string().nullable().describe('The client\'s own name from its metadata; null until read'),
   "connectionId": zod.string(),
@@ -12097,7 +12105,7 @@ export const ListWorkspaceMCPCallsResponse = zod.object({
   "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
   "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
   "materialKind": zod.union([zod.literal('mindmap'),zod.literal('diagram'),zod.literal('quiz'),zod.literal('flashcards'),zod.literal('note'),zod.literal('canvas'),zod.literal(null)]).nullable().describe('A material\'s kind when itemName is given; null for other items'),
-  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, or create_material and edit_document for the pipeline\'s writes; the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, create_material and edit_document for the pipeline\'s writes, or send_feedback (feedback to Capy\'s developers, outside workspaces); the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
   "outcome": zod.enum(['succeeded', 'unknown']).describe('A write\'s: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded'),
   "pages": zod.array(zod.int()).nullable().describe('The pages a page view showed (view_pages, or get_assignment with pages), ascending; null for every other row'),
   "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),
@@ -12120,8 +12128,9 @@ export const ListWorkspaceMCPCallFiltersParams = zod.object({
 export const ListWorkspaceMCPCallFiltersResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "apps": zod.array(zod.object({
+  "clientApp": zod.union([zod.literal('claude'),zod.literal('claude_code'),zod.literal('chatgpt'),zod.literal('codex'),zod.literal('vscode'),zod.literal('cursor'),zod.literal('zed'),zod.literal(null)]).nullable().describe('The official app the client is, from the newest of its connections that names one, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read'),
   "clientId": zod.string().describe('The OAuth client id, as the list\'s clientId filter takes it'),
-  "clientName": zod.string().nullable().describe('The client\'s own name from the newest of its connections; null until read')
+  "clientName": zod.string().nullable().describe('The client\'s own name from the newest of its connections that has one; null until read')
 })).describe('By client id'),
   "members": zod.array(zod.object({
   "userId": zod.string(),

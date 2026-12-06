@@ -96,8 +96,10 @@ type Config struct {
 	// value serves no MCP host; the MCP paths answer 404 on every host.
 	MCP mcpserver.Config
 	// mcpBackground replaces the MCP activity goroutine in tests
-	// (mcpserver.Options.Background).
+	// (mcpserver.Options.Background), and mcpReadClient a new connection's
+	// client metadata read (mcpserver.Options.ReadClient).
 	mcpBackground func(context.Context, func())
+	mcpReadClient func(context.Context, string) (mcpserver.ClientMetadata, error)
 }
 
 type api struct {
@@ -364,7 +366,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	var mcpHandler http.Handler
 	if cfg.MCP.Enabled() {
 		opts := mcpserver.Options{Config: cfg.MCP, Store: s, App: r, Limiter: a.limiter, AppURL: cfg.AppURL, Blob: a.blob,
-			Background: cfg.mcpBackground}
+			Background: cfg.mcpBackground, ReadClient: cfg.mcpReadClient}
 		if pipe != nil {
 			opts.Pipeline = pipe
 		}

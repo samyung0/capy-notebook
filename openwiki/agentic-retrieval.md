@@ -2493,6 +2493,9 @@ always point at document passages.
    query, without the embedding instruct prefix, in one request with the 20
    candidates in fused order: its scores move slightly with the other
    documents in a request. Candidates 21 to 40 follow in fused order.
+   Each scored row keeps its score (`rerank_score`, 0 to 1, on
+   `Passage.rerank_score`), which MCP's `search` shows as `score`
+   (Epo 2026-12-03); chat's passage lines leave it out.
    The 5-second bound (`models.RERANK_TIMEOUT_S`) covers the whole wait a
    search sees: admission and the provider request, busy retry included; the
    zero-credit `rerank` settlement finishes in the background once the
@@ -3753,8 +3756,9 @@ and the chat page. Decisions: human/agentic-retrieval.md 2026-10-23.
   above the field, which grows to fit it.
 - **From the sidebar** (`features/voice/`). A "Use your mic" card above
   Settings in the app sidebar (its mic alone in its turning rainbow ring on
-  the 70px rail, in the phone drawer too) and a mic on the title row of the
-  workspace's Agent panel open a page-wide voice dialog
+  the 70px rail, in the phone drawer too; hidden for now, Epo 2026-12-04,
+  because its ring kept the phone menu's slide from keeping up) and a mic on
+  the title row of the workspace's Agent panel open a page-wide voice dialog
   (`VoiceOverlay`): the page dims and blurs behind one box titled New chat.
   Opening starts a recording (the same `useVoiceInput`, the stop button a
   flowing gradient that does not follow the voice; if a clip from an earlier

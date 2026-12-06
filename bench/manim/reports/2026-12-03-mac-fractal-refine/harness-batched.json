@@ -1,0 +1,995 @@
+[
+ {
+  "name": "julia-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 163.6,
+    "first": 163.6
+   },
+   {
+    "final": 164.8,
+    "first": 164.8
+   },
+   {
+    "final": 163.3,
+    "first": 163.3
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 12.4,
+    "uniform": [
+     1920,
+     1080,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 11.8,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    100
+   ]
+  },
+  "final": 163.6,
+  "first": 163.6,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 23.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "mandelbrot-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 185.6,
+    "first": 178
+   },
+   {
+    "final": 185.5,
+    "first": 179.3
+   },
+   {
+    "final": 188.9,
+    "first": 182.1
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 25.9,
+    "uniform": [
+     1920,
+     1080,
+     100,
+     445
+    ]
+   },
+   {
+    "gpu": 7.5,
+    "uniform": [
+     1920,
+     1080,
+     445,
+     600
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 11.6,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    100
+   ]
+  },
+  "final": 185.6,
+  "first": 178,
+  "frameGap": 16.7,
+  "frames": 5,
+  "storagePeakMB": 23.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "newton-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 7.2,
+    "first": null
+   },
+   {
+    "final": 5.7,
+    "first": null
+   },
+   {
+    "final": 6.6,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 6.4,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    40
+   ]
+  },
+  "final": 6.6,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 23.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "field-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 2.4,
+    "first": null
+   },
+   {
+    "final": 2.5,
+    "first": null
+   },
+   {
+    "final": 2.1,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 2.2,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    0
+   ]
+  },
+  "final": 2.4,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 0,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "ship-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 173.1,
+    "first": 173.1
+   },
+   {
+    "final": 175,
+    "first": 175
+   },
+   {
+    "final": 174.2,
+    "first": 174.2
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 22.7,
+    "uniform": [
+     1920,
+     1080,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 17.6,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    100
+   ]
+  },
+  "final": 174.2,
+  "first": 174.2,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 23.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "multicorn-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 166.4,
+    "first": 166.4
+   },
+   {
+    "final": 162.9,
+    "first": 162.9
+   },
+   {
+    "final": 162.7,
+    "first": 162.7
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 12.3,
+    "uniform": [
+     1920,
+     1080,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 7.1,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    100
+   ]
+  },
+  "final": 162.9,
+  "first": 162.9,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 23.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "phoenix-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 163.4,
+    "first": 163.4
+   },
+   {
+    "final": 163.1,
+    "first": 163.1
+   },
+   {
+    "final": 163.6,
+    "first": 163.6
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 12.4,
+    "uniform": [
+     1920,
+     1080,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 10,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    100
+   ]
+  },
+  "final": 163.4,
+  "first": 163.4,
+  "frameGap": 16.7,
+  "frames": 4,
+  "storagePeakMB": 39.6,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "nova-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 10.8,
+    "first": null
+   },
+   {
+    "final": 9.4,
+    "first": null
+   },
+   {
+    "final": 9.2,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 9.2,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    100
+   ]
+  },
+  "final": 9.4,
+  "first": null,
+  "frameGap": 16.8,
+  "frames": 3,
+  "storagePeakMB": 23.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "heavy-1920x1080",
+  "pixels": [
+   1920,
+   1080
+  ],
+  "rounds": [
+   {
+    "final": 789.1,
+    "first": 285.6
+   },
+   {
+    "final": 740.8,
+    "first": 231.2
+   },
+   {
+    "final": 740,
+    "first": 232.7
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 11.4,
+    "uniform": [
+     1920,
+     1080,
+     100,
+     118
+    ]
+   },
+   {
+    "gpu": 36.5,
+    "uniform": [
+     1920,
+     1080,
+     118,
+     181
+    ]
+   },
+   {
+    "gpu": 39.6,
+    "uniform": [
+     1920,
+     1080,
+     181,
+     250
+    ]
+   },
+   {
+    "gpu": 40,
+    "uniform": [
+     1920,
+     1080,
+     250,
+     320
+    ]
+   },
+   {
+    "gpu": 40.5,
+    "uniform": [
+     1920,
+     1080,
+     320,
+     390
+    ]
+   },
+   {
+    "gpu": 39.2,
+    "uniform": [
+     1920,
+     1080,
+     390,
+     459
+    ]
+   },
+   {
+    "gpu": 40.4,
+    "uniform": [
+     1920,
+     1080,
+     459,
+     529
+    ]
+   },
+   {
+    "gpu": 39.4,
+    "uniform": [
+     1920,
+     1080,
+     529,
+     598
+    ]
+   },
+   {
+    "gpu": 39.9,
+    "uniform": [
+     1920,
+     1080,
+     598,
+     668
+    ]
+   },
+   {
+    "gpu": 40.5,
+    "uniform": [
+     1920,
+     1080,
+     668,
+     738
+    ]
+   },
+   {
+    "gpu": 39.4,
+    "uniform": [
+     1920,
+     1080,
+     738,
+     807
+    ]
+   },
+   {
+    "gpu": 40.5,
+    "uniform": [
+     1920,
+     1080,
+     807,
+     877
+    ]
+   },
+   {
+    "gpu": 39.9,
+    "uniform": [
+     1920,
+     1080,
+     877,
+     946
+    ]
+   },
+   {
+    "gpu": 31.2,
+    "uniform": [
+     1920,
+     1080,
+     946,
+     1000
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 219.3,
+   "uniform": [
+    1920,
+    1080,
+    0,
+    100
+   ]
+  },
+  "final": 740.8,
+  "first": 231.2,
+  "frameGap": 16.8,
+  "frames": 33,
+  "storagePeakMB": 39.6,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "julia-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 155.6,
+    "first": 155.6
+   },
+   {
+    "final": 156,
+    "first": 156
+   },
+   {
+    "final": 155.7,
+    "first": 155.7
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 3.7,
+    "uniform": [
+     646,
+     364,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 2.8,
+   "uniform": [
+    646,
+    364,
+    0,
+    100
+   ]
+  },
+  "final": 155.7,
+  "first": 155.7,
+  "frameGap": 16.7,
+  "frames": 2,
+  "storagePeakMB": 2.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "mandelbrot-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 163.8,
+    "first": 160.5
+   },
+   {
+    "final": 163.3,
+    "first": 160
+   },
+   {
+    "final": 162.6,
+    "first": 159.3
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 8.5,
+    "uniform": [
+     646,
+     364,
+     100,
+     500
+    ]
+   },
+   {
+    "gpu": 3.1,
+    "uniform": [
+     646,
+     364,
+     500,
+     600
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 5.7,
+   "uniform": [
+    646,
+    364,
+    0,
+    100
+   ]
+  },
+  "final": 163.3,
+  "first": 160,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 2.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "newton-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 2.5,
+    "first": null
+   },
+   {
+    "final": 1.9,
+    "first": null
+   },
+   {
+    "final": 2.6,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 2.2,
+   "uniform": [
+    646,
+    364,
+    0,
+    40
+   ]
+  },
+  "final": 2.5,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 2.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "field-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 1.9,
+    "first": null
+   },
+   {
+    "final": 1,
+    "first": null
+   },
+   {
+    "final": 1.9,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 1.6,
+   "uniform": [
+    646,
+    364,
+    0,
+    0
+   ]
+  },
+  "final": 1.9,
+  "first": null,
+  "frameGap": 16.6,
+  "frames": 3,
+  "storagePeakMB": 0,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "ship-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 157,
+    "first": 157
+   },
+   {
+    "final": 157.2,
+    "first": 157.2
+   },
+   {
+    "final": 157.9,
+    "first": 157.9
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 6,
+    "uniform": [
+     646,
+     364,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 4.2,
+   "uniform": [
+    646,
+    364,
+    0,
+    100
+   ]
+  },
+  "final": 157.2,
+  "first": 157.2,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 2.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "multicorn-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 154.3,
+    "first": 154.3
+   },
+   {
+    "final": 154.9,
+    "first": 154.9
+   },
+   {
+    "final": 155.9,
+    "first": 155.9
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 3.7,
+    "uniform": [
+     646,
+     364,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 3.2,
+   "uniform": [
+    646,
+    364,
+    0,
+    100
+   ]
+  },
+  "final": 154.9,
+  "first": 154.9,
+  "frameGap": 16.8,
+  "frames": 2,
+  "storagePeakMB": 2.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "phoenix-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 155.3,
+    "first": 155.3
+   },
+   {
+    "final": 155.4,
+    "first": 155.4
+   },
+   {
+    "final": 155.1,
+    "first": 155.1
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 3.8,
+    "uniform": [
+     646,
+     364,
+     100,
+     300
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 3,
+   "uniform": [
+    646,
+    364,
+    0,
+    100
+   ]
+  },
+  "final": 155.3,
+  "first": 155.3,
+  "frameGap": 16.6,
+  "frames": 2,
+  "storagePeakMB": 4.5,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "nova-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 2.8,
+    "first": null
+   },
+   {
+    "final": 2.9,
+    "first": null
+   },
+   {
+    "final": 3.7,
+    "first": null
+   }
+  ],
+  "batches": [],
+  "drag": {
+   "gpu": 2.7,
+   "uniform": [
+    646,
+    364,
+    0,
+    100
+   ]
+  },
+  "final": 2.9,
+  "first": null,
+  "frameGap": 16.7,
+  "frames": 3,
+  "storagePeakMB": 2.7,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ },
+ {
+  "name": "heavy-646x364",
+  "pixels": [
+   646,
+   364
+  ],
+  "rounds": [
+   {
+    "final": 220,
+    "first": 185.6
+   },
+   {
+    "final": 221,
+    "first": 186.9
+   },
+   {
+    "final": 220.9,
+    "first": 186.6
+   }
+  ],
+  "batches": [
+   {
+    "gpu": 35.1,
+    "uniform": [
+     646,
+     364,
+     100,
+     500
+    ]
+   },
+   {
+    "gpu": 30.3,
+    "uniform": [
+     646,
+     364,
+     500,
+     956
+    ]
+   },
+   {
+    "gpu": 3.7,
+    "uniform": [
+     646,
+     364,
+     956,
+     1000
+    ]
+   }
+  ],
+  "drag": {
+   "gpu": 10,
+   "uniform": [
+    646,
+    364,
+    0,
+    100
+   ]
+  },
+  "final": 220.9,
+  "first": 186.6,
+  "frameGap": 16.7,
+  "frames": 7,
+  "storagePeakMB": 4.5,
+  "compare": {
+   "differing": 0,
+   "largest": 0
+  }
+ }
+]

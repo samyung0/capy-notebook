@@ -113,6 +113,13 @@ type (
 	MaterialRef        = store.MaterialRef
 )
 
+// MCPConnectionList is Settings → Connected apps: the address to add in an
+// agent app, and the caller's connections.
+type MCPConnectionList struct {
+	URL         string          `json:"url,omitempty" doc:"The address users give their agent app (MCP_RESOURCE_URL); absent where this deployment serves no MCP"`
+	Connections []MCPConnection `json:"connections" nullable:"false" doc:"Newest first, revoked and lapsed ones included"`
+}
+
 type ModelThinking struct {
 	Levels  []string `json:"levels" nullable:"false"`
 	Default string   `json:"default"`

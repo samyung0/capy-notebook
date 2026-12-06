@@ -326,9 +326,11 @@ and the client-support sources.
 | 29 | list_chats | R | The caller's chats in a workspace or on their account, as the app lists them; with `conversation_id`, its messages | Go: `GET /api/workspaces/{id}/conversations`, `GET /api/conversations`, `GET /api/conversations/{id}/messages` | the caller's own |
 | 30 | list_notifications | R | The inbox, newest first, with the unread count. Reading does not mark anything read | Go: `GET /api/notifications`, `GET /api/notifications/unread-count` | the caller's own |
 | 31 | get_account | R | Plan, storage used against the quota, credits and this period's usage, usage events. Changes stay in the app (D7) | Go: `GET /api/me`, `GET /api/billing` (its credits), `GET /api/usage`, `GET /api/usage/events` | the caller's own |
+| 32 | send_feedback | R | Feedback for Capy's developers, 1 to 5,000 characters, stored until the account is deleted and emailed to `SUPPORT_EMAIL` every 4 hours; refused while 20 of the user's wait, in a rate class of its own (10 an hour), and shown as "Sent feedback to Capy" in the app's Recent activity. Read-only: nothing of the user's changes, so asking first is the client's call (Epo 2026-12-03) | Go: `store.AddMCPFeedback` (no app route) | the caller's own |
 
 Seven run in the pipeline (3–5, 11–14; view_pages of a submission's file is
-Go's) and twenty-three are Go tools through the router. Only an upload or a
+Go's) and twenty-three are Go tools through the router, plus send_feedback,
+which writes its own table. Only an upload or a
 retry starts LibreOffice (at ingest, as from the app); the heavy class holds
 view_pages, create_upload_link, retry_processing and get_assignment with
 `pages` (it renders paper pages as view_pages does). Viewers never get quiz keys or hidden items

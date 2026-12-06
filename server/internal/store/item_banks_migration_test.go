@@ -9,7 +9,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/migrations"
 )
 
-// Migration 0209 turns each account's My bank questions into its default
+// Migration 0211 turns each account's My bank questions into its default
 // bank's and a class bank into a bank of the class's owner shared with the
 // class to edit, dropping topics; every account, old or new, has a default.
 func TestItemBanksMigrationConvertsBanks(t *testing.T) {
@@ -29,7 +29,7 @@ func TestItemBanksMigrationConvertsBanks(t *testing.T) {
 			t.Fatal(err)
 		}
 		all[name] = &fstest.MapFile{Data: body}
-		if name < "0209" {
+		if name < "0211" {
 			before[name] = all[name]
 		}
 	}

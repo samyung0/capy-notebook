@@ -711,7 +711,7 @@ func TestEditorAssetThumbnailCopies(t *testing.T) {
 // An MCP agent placing a trashed image races its purge: a purge that deleted
 // it first leaves it missing and restores nothing of the edit's other images;
 // a restore that came first keeps it through the purge.
-func TestPlaceMaterialImageAssetsAgainstThePurge(t *testing.T) {
+func TestPlaceMaterialMediaAssetsAgainstThePurge(t *testing.T) {
 	s := openMaterialTestStore(t)
 	ctx := context.Background()
 	f := editorAssetFixture{t: t, s: s, ctx: ctx}
@@ -746,7 +746,7 @@ func TestPlaceMaterialImageAssetsAgainstThePurge(t *testing.T) {
 	}
 	done := make(chan placed, 1)
 	go func() {
-		assets, err := s.PlaceMaterialImageAssets(ctx, note.ID, []string{purged.ID, kept.ID})
+		assets, err := s.PlaceMaterialMediaAssets(ctx, note.ID, []string{purged.ID, kept.ID})
 		done <- placed{assets, err}
 	}()
 	for deadline := time.Now().Add(5 * time.Second); ; {
@@ -772,7 +772,7 @@ func TestPlaceMaterialImageAssetsAgainstThePurge(t *testing.T) {
 	}
 
 	// Placed first, the restored image outlives the purge.
-	if assets, err := s.PlaceMaterialImageAssets(ctx, note.ID, []string{kept.ID}); err != nil || len(assets) != 1 || f.trashed(kept.ID) {
+	if assets, err := s.PlaceMaterialMediaAssets(ctx, note.ID, []string{kept.ID}); err != nil || len(assets) != 1 || f.trashed(kept.ID) {
 		t.Fatalf("placed = %v, %v; trashed %v", assets, err, f.trashed(kept.ID))
 	}
 	if _, err := s.PurgeTrashedEditorAssets(ctx, 100); err != nil || !f.exists(kept.ID) {

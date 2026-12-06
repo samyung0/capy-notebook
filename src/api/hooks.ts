@@ -1,4 +1,8 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type {
+  QueryClient,
+  QueryFilters,
+  QueryKey,
+} from '@tanstack/react-query';
 import {
   focusManager,
   hashKey,
@@ -134,6 +138,7 @@ import type {
   MCPCallFilterOptions,
   MCPCallFilters,
   MCPConnection,
+  MCPConnectionList,
   MCPWorkspaceCallPage,
   MemberAnswer,
   MemberProfile,
@@ -457,6 +462,32 @@ export function onAssignmentEvent(listener: (event: AssignmentEvent) => void) {
   };
 }
 
+/** Reads the active queries `filters` match once more after a first read in
+ * flight lands. TanStack resends only a read of data a query already holds;
+ * a first read is joined instead and its answer clears the invalidation, so
+ * a change made while it was out (a card saved as the page comes back from
+ * Stripe) would stay unseen. Call it beside the refetch or invalidation. */
+export function readAgainOnLanding(qc: QueryClient, filters: QueryFilters) {
+  for (const query of qc
+    .getQueryCache()
+    .findAll({ ...filters, type: 'active' })) {
+    if (
+      query.state.data !== undefined ||
+      query.state.fetchStatus !== 'fetching'
+    )
+      continue;
+    void query.promise?.then(
+      () =>
+        qc.refetchQueries({
+          exact: true,
+          queryKey: query.queryKey,
+          type: 'active',
+        }),
+      () => undefined
+    );
+  }
+}
+
 // A class's submissions arrive in bursts; one refetch answers them.
 let todoTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -507,8 +538,10 @@ export function applyNotificationEvent(
   // Stripe or the reload worker changed billing. A pending billing save
   // refetches when it settles, so it is left to that refetch.
   if (event.type === 'billing') {
-    if (qc.isMutating({ mutationKey: qk.billing }) === 0)
+    if (qc.isMutating({ mutationKey: qk.billing }) === 0) {
       void qc.invalidateQueries({ queryKey: qk.billing });
+      readAgainOnLanding(qc, { queryKey: qk.billing });
+    }
     return;
   }
   // A device synced its look (the sender hears it too and finds its own).
@@ -750,14 +783,17 @@ export function useEventStream(wsId: string) {
       }
       // One call, so a query under two keys (the unread count, under the
       // notifications) is read once.
-      // A read in flight is sent again, as it may predate the subscription.
-      void qc.refetchQueries({
+      // A read in flight is sent again, as it may predate the subscription;
+      // a first read, once it lands.
+      const filters: QueryFilters = {
         predicate: (query) =>
           // The running marks, whose events this stream carries.
           isConversationList(query) ||
           keys.some((queryKey) => matchQuery({ queryKey }, query)),
         type: 'active',
-      });
+      };
+      void qc.refetchQueries(filters);
+      readAgainOnLanding(qc, filters);
     };
     // One ingest raises several tree events seconds apart and a bulk write
     // raises one per transaction, so a trailing debounce per kind collapses a
@@ -1349,12 +1385,13 @@ export const useMCPConnectionCalls = (
     select: (data) => data.pages.flatMap((page) => page.items),
   });
 
-/** Settings → Connected apps: the outside agents connected to the account,
- * newest first, revoked and lapsed ones included. */
+/** Settings → Connected apps: the address to add in an agent app (none where
+ * the deployment serves no MCP) and the outside agents connected to the
+ * account, newest first, revoked and lapsed ones included. */
 export const useMCPConnections = (options?: QueryUiOptions) =>
   useQuery({
     meta: queryMeta(options),
-    queryFn: () => api.get<MCPConnection[]>('/mcp-connections'),
+    queryFn: () => api.get<MCPConnectionList>('/mcp-connections'),
     queryKey: qk.mcpConnections,
   });
 
@@ -1543,8 +1580,17 @@ export const fileLinksQuery = (
     queryKey: qk.fileLinks(fileId, consumer),
     refetchOnReconnect: false,
   });
-export const useFileLinks = (fileId: string, options?: QueryUiOptions) =>
-  useQuery({ ...fileLinksQuery(fileId), meta: queryMeta(options) });
+/** `read` replaces the read: a file's view takes the one its route started. */
+export const useFileLinks = (
+  fileId: string,
+  options?: QueryUiOptions,
+  read?: () => Promise<FileLinks>
+) =>
+  useQuery({
+    ...fileLinksQuery(fileId),
+    ...(read && { queryFn: read }),
+    meta: queryMeta(options),
+  });
 export const sourceUploadPolicyQuery = (wsId?: string) =>
   queryOptions({
     queryFn: () =>

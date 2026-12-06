@@ -294,6 +294,14 @@ A page paints from the signed-in account's last visit while it refetches
 (`src/api/queryPersistence.ts`, 2026-10-11). It is for speed on a page visit,
 not offline use: without a service worker the app itself does not load offline.
 
+- Read at boot, before Clerk answers (2026-10-18): on a signed-in page whose
+  Clerk cookies show a session, `restoreLastAccount` (`src/api/bootCache.ts`)
+  restores the store when it is this release's and fresh and names the account
+  that wrote it; the page draws for that account while its requests wait for
+  Clerk's token. Clerk confirming the account keeps the data and starts the
+  writes; another account or none clears the client (authorization §
+  sign-in). A browser with no store waits for Clerk as before.
+
 - Opt-in per query: a definition spreads `persisted`, whose 7-day `gcTime` keeps
   a restored query until it is used and marks it for storage. Query `meta` cannot
   carry the mark, because hooks replace it with `queryMeta(options)`.
@@ -422,14 +430,14 @@ None asks in a loop: a canvas read that failed online shows the error screen
 with Retry and does nothing on a reconnect; an image's link or the merge code
 that failed online waits for Retry or the next reconnect.
 
-Two pieces of a workspace page load only when wanted (Q619), so a failed load
-leaves the page. Each loads ahead of the press, except offline, where it asks for
+Three sets of a workspace page's code load after the page (Q619, 2026-12-03), so a
+failed load leaves the page. Each loads ahead of the press, except offline, where it asks for
 nothing, since the browser would keep the failure until a reload. A preload that
 fails says nothing: only an open the user asked for shows a toast.
 
 - **Add file's drive pickers** (`AddSourceDialog`: the Google Drive picker and
-  OneDrive's with MSAL). The dialog itself comes with the page and opens at once,
-  offline too (Epo 2026-11-20); Import opening loads the pickers' code, and a
+  OneDrive's with MSAL). The dialog itself loads once the page is idle (below)
+  and from then opens at once, offline too (Epo 2026-11-20); Import opening loads the pickers' code, and a
   picker pressed waits for it, both pickers disabled; closing the dialog
   meanwhile ends the press, so nothing opens when the code arrives. If it won't
   load the dialog stays, and "An update is ready" with Reload says so; offline
@@ -455,6 +463,19 @@ fails says nothing: only an open the user asked for shows a toast.
   no toast of its own, trying once more when the connection is back, otherwise with
   the update toast. A browser that keeps the failed import stays on those words until
   a reload.
+- **The workspace's later parts** (2026-12-03, `WorkspaceOpen.tsx`): the chat
+  panel, the Files tree, Add file, the settings and Clone load once the page is
+  first idle after the workspace's read, with the chat's Markdown
+  (`preloadWhenIdle`), so the page's reads go first and these open at once
+  afterwards, offline too. Opened before then, one waits for its code (the
+  Files tree behind `PaneLoading`); a link that shows the Files tree or a chat
+  starts that panel's code with the page's, from the route's loader
+  (`preloadShownPanels` in `workspacePreload.ts`). A dialog whose code won't load closes with
+  the offline toast or the update toast and tries again as it next opens
+  (`DialogCodeBoundary`); the Files tree and the chat show the error in their
+  own pane (`AppErrorBoundary`), never in place of the workspace. The open
+  file's pane (viewers, Office, rooms, quizzes) loads as a file opens, ahead of
+  the page's draw when its link names one (`src/router.ts`).
 
 A note's Preview loads the code its blocks need before it draws, for at most 30 s (Epo
 2026-11-20, plate-editor "Its code"), offline too, so no chunk it needs fails later to its
@@ -733,7 +754,12 @@ Stripe published its event before the stream subscribed, after the page had
 read billing (Epo 2026-11-28, Q918, undoing Q917's skip of lists that answered
 while the stream connected). A read still in flight is sent again, as it may
 predate the subscription, and one call covers every key, so the unread count
-(also under the notifications' key) is read once. A connection that succeeds after a failed attempt (a redeploy, a
+(also under the notifications' key) is read once. TanStack resends only a read
+of data a query already holds; a first read still out is joined, and its answer
+clears any invalidation, so `readAgainOnLanding` reads it once more when it
+lands, for the connect and for a `billing` event alike (UAT 2026-12-04: with
+Clerk starting with the page, billing's first read left 26 ms before Stripe's
+webhook saved the card, and the card never showed). A connection that succeeds after a failed attempt (a redeploy, a
 dropped network) also refetches every active query in error, so the error
 states above recover without Retry. There is no polling while disconnected; the workspace lists keep only
 `refetchOnWindowFocus`. A list read carries the client-only `ingestPct` over

@@ -36,7 +36,12 @@ const metadataPath = "/.well-known/oauth-protected-resource"
 // Store is what the chain and the tools read and write.
 type Store interface {
 	MCPAccountAllowed(ctx context.Context, userID string) (allowed bool, code string, err error)
-	AdmitMCPConnection(ctx context.Context, userID, clientID string, scopes []string) (string, error)
+	AdmitMCPConnection(ctx context.Context, userID, clientID string, scopes []string) (id string, created bool, err error)
+	// SetMCPConnectionClient saves a client's name, logo and official app on
+	// the user's rows for it (clients.go).
+	SetMCPConnectionClient(ctx context.Context, userID, clientID string, name, logoURL, app *string) error
+	// AddMCPFeedback stores send_feedback's message (feedback.go).
+	AddMCPFeedback(ctx context.Context, userID, connectionID, message string) error
 	// MCPConnectionUser is a download link's connection check.
 	MCPConnectionUser(ctx context.Context, connectionID string) (string, error)
 	// RecordMCPReads writes the workspace read log (D21), and RecordMCPWrite
@@ -46,6 +51,8 @@ type Store interface {
 	// MCPItemPlace is where an item is now, for a write's activity row and
 	// update_item's ordering; it admits nothing, a route does.
 	MCPItemPlace(ctx context.Context, item store.MCPItem) (store.MCPPlace, error)
+	MCPAssignmentsHolding(ctx context.Context, item store.MCPItem) ([]store.MCPAssignmentRef, error)
+	MCPGradedQuizOf(ctx context.Context, userID, materialID string) (string, error)
 	// GetAgentOperation reads the receipt a trash or restore route wrote
 	// under the call's id.
 	GetAgentOperation(ctx context.Context, id string) (*store.AgentOperation, error)
@@ -97,9 +104,13 @@ type Options struct {
 	// Limiter charges each MCP message to the user's general allowance and
 	// each tool call to its mcp class; nil counts nothing.
 	Limiter *ratelimit.Limiter
-	// Background runs the activity inserts: a goroutine each when nil; a test
-	// that reads the rows a call wrote runs them inline.
+	// Background runs the activity inserts and a new connection's client
+	// metadata read: a goroutine each when nil; a test that reads the rows a
+	// call wrote runs them inline.
 	Background func(context.Context, func())
+	// ReadClient reads a new connection's client metadata; nil reads its CIMD
+	// document or Clerk's registration of it (clients.go).
+	ReadClient func(ctx context.Context, clientID string) (ClientMetadata, error)
 	// fetch replaces Clerk's key read in tests, and now the clock of the key
 	// cache and the download, upload and call links; attachedHost and
 	// attachedClient replace OpenAI's file host for an attached file.
@@ -139,6 +150,10 @@ func New(opts Options) http.Handler {
 	if t.background == nil {
 		t.background = background
 	}
+	fill := clientFill{store: opts.Store, read: opts.ReadClient, run: t.background}
+	if fill.read == nil {
+		fill.read = clientReader{docs: clientDocs}.read
+	}
 	catalog := t.catalog()
 	// tools/list follows the granted scopes (§2): one server per scope set.
 	servers := map[[2]bool]*mcp.Server{}
@@ -161,10 +176,10 @@ func New(opts Options) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(tokens.available(
-		mcpauth.RequireBearerToken(tokens.Verify, &mcpauth.RequireBearerTokenOptions{
+		challengeScopes(mcpauth.RequireBearerToken(tokens.Verify, &mcpauth.RequireBearerTokenOptions{
 			ResourceMetadataURL: opts.Config.metadataURL(),
 			ClockSkew:           clockSkew,
-		})(oneMessage(admit(opts.Store, opts.Limiter, answering(streamable)))),
+		}), oneMessage(admit(opts.Store, opts.Limiter, fill, answering(streamable)))),
 	)))
 	mux.Handle("/dl/", &downloads{links: links, store: opts.Store, tools: t})
 	mux.Handle("/ul/", &uploadRoute{links: ul, store: opts.Store, tools: t})
@@ -208,6 +223,31 @@ type methodKey struct{}
 func methodFrom(ctx context.Context) string {
 	method, _ := ctx.Value(methodKey{}).(string)
 	return method
+}
+
+// challengeScopes adds Capy's scopes to the token check's 401 challenge, as
+// the 2026-07-28 spec's scope selection says a server should: the SDK's
+// Scopes option would name them there only by requiring both of every token.
+func challengeScopes(check func(http.Handler) http.Handler, next http.Handler) http.Handler {
+	checked := check(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, ok := w.(scopedChallenge); ok {
+			w = c.ResponseWriter
+		}
+		next.ServeHTTP(w, r)
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checked.ServeHTTP(scopedChallenge{w}, r)
+	})
+}
+
+// scopedChallenge is the writer the token check answers through.
+type scopedChallenge struct{ http.ResponseWriter }
+
+func (c scopedChallenge) WriteHeader(status int) {
+	if challenge := c.Header().Get("WWW-Authenticate"); status == http.StatusUnauthorized && challenge != "" {
+		c.Header().Set("WWW-Authenticate", challenge+fmt.Sprintf(", scope=%q", ScopeRead+" "+ScopeWrite))
+	}
+	c.ResponseWriter.WriteHeader(status)
 }
 
 // oneMessage refuses a JSON-RPC batch: 2026-07-28 has none, and the SDK
@@ -259,12 +299,14 @@ func limitedFrom(ctx context.Context) time.Duration {
 // unlocked account (D2: nothing is provisioned here) and a live connection
 // (§3), then charges it once to the user's general allowance (user:base,
 // shared with the app, §7) and names the connection on the token for the
-// tools. The charge comes after the connection check: Clerk keeps refreshing
-// a revoked client's tokens, and its refused calls must not spend the
-// allowance the user's own app requests need. Over the allowance a tools/call
-// goes on to perCall, which answers rate_limited; any other message gets
-// HTTP 429, having no tool result to carry it.
-func admit(st Store, limiter *ratelimit.Limiter, next http.Handler) http.Handler {
+// tools. A call that made the connection's row starts its client metadata
+// read (fill), which it does not wait for. The charge comes after the
+// connection check: Clerk keeps refreshing a revoked client's tokens, and its
+// refused calls must not spend the allowance the user's own app requests
+// need. Over the allowance a tools/call goes on to perCall, which answers
+// rate_limited; any other message gets HTTP 429, having no tool result to
+// carry it.
+func admit(st Store, limiter *ratelimit.Limiter, fill clientFill, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := mcpauth.TokenInfoFromContext(r.Context())
 		clientID, _ := info.Extra["client_id"].(string)
@@ -282,9 +324,12 @@ func admit(st Store, limiter *ratelimit.Limiter, next http.Handler) http.Handler
 			writeJSON(w, http.StatusForbidden, code, "account unavailable")
 			return
 		}
-		connectionID, err := st.AdmitMCPConnection(ctx, info.UserID, clientID, info.Scopes)
+		connectionID, created, err := st.AdmitMCPConnection(ctx, info.UserID, clientID, info.Scopes)
 		if refusedConnection(w, err) {
 			return
+		}
+		if created {
+			fill.start(ctx, info.UserID, clientID)
 		}
 		if retry := limiter.TakeBase(ctx, info.UserID); retry > 0 {
 			if methodFrom(ctx) != "tools/call" {

@@ -3078,6 +3078,15 @@ design, option d), and the nudge's release file on 2026-10-17.
   50 and `OFFICE_PROTOCOL_VERSION` to 16 (`linked-picture`, Capy's show full
   screen, `insert-picture`); `MIN_MATERIAL` stays 46. Its deploy request
   names "client protocol 49 -> 50, source 49 -> 50".
+  The View-open train 2 pin (BetterOffice `capy/view-open-train2`: DOCX
+  View's font decoder built for speed, its passes skip layout fingerprints
+  and the requirements' block copy, and its seed skips the fonts walk and the
+  source-JSON round trip, Q880 A) raised `CLIENT_PROTOCOL` to 51 and
+  `MIN_SOURCE` to 51, so source tabs from before it (protocol 50) reload;
+  `MIN_MATERIAL` stays 46 and `OFFICE_PROTOCOL_VERSION` stays 16 (kept DOCX
+  View pages ride optional `load` fields, `kept` and `keep`, and new `keep`
+  and `drop-kept` messages, which an older host or runtime ignores). Its deploy request names "client protocol
+  50 -> 51, source 50 -> 51".
 
 #### When to bump
 
@@ -4766,7 +4775,7 @@ open or server-side content command lazily initializes a fresh Y.Doc from the
 cloned projection, exactly like any other uninitialized material.
 
 The clone transaction uses a repeatable-read SQL snapshot without locking the
-source workspace or material, and nothing counts clones (migration 0209), so a
+source workspace or material, and nothing counts clones (migration 0211), so a
 clone cannot block an accepted Yjs store or projection. Source deletion through
 the app takes the same per-resource clone advisory lock before its teardown.
 Source-owner and target account lifecycle rows are locked in
@@ -5108,7 +5117,10 @@ only takes new order keys, and anything else changes the middle by position:
 new items come between their neighbours, missing ones go, a block of another
 type takes a fresh entry. So an editor typing in the same question, even in a
 block after one the write inserted, keeps their characters. The agent's
-commands' Undo is the durable Undo of every agent edit.
+commands' Undo is the durable Undo of every agent edit. An agent's
+`replace_child` or `insert_child` naming a part id another question holds is
+refused (`refuse_claimed_parts`): the keys document is held by part id, so it
+would overwrite that question's answer key (MCP testing on UAT, 2026-12-03).
 
 Item rooms (`ItemRoom`, `src/features/collaboration/itemRoom.ts`) keep an
 editor's unsent edits on the device as notes do (`editDrafts`, Epo

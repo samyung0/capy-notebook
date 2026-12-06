@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { MCPWorkspaceCallAssignmentKind } from './mCPWorkspaceCallAssignmentKind.ts';
+import type { MCPWorkspaceCallClientApp } from './mCPWorkspaceCallClientApp.ts';
 import type { MCPWorkspaceCallItemKind } from './mCPWorkspaceCallItemKind.ts';
 import type { MCPWorkspaceCallKind } from './mCPWorkspaceCallKind.ts';
 import type { MCPWorkspaceCallMaterialKind } from './mCPWorkspaceCallMaterialKind.ts';
@@ -19,6 +20,11 @@ export interface MCPWorkspaceCall {
   at: string;
   /** The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link */
   callId: string;
+  /**
+     * The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+     * @nullable
+     */
+  clientApp: MCPWorkspaceCallClientApp;
   /** The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR) */
   clientId: string;
   /**
@@ -52,7 +58,7 @@ export interface MCPWorkspaceCall {
      */
   materialKind: MCPWorkspaceCallMaterialKind;
   /**
-     * A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read
+     * A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, or send_feedback (feedback to Capy's developers, outside workspaces); the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read
      * @nullable
      */
   operation: string | null;

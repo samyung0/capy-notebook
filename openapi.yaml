@@ -5138,16 +5138,29 @@ components:
     MCPCallApp:
       additionalProperties: false
       properties:
+        clientApp:
+          description: The official app the client is, from the newest of its connections that names one, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+          enum:
+            - claude
+            - claude_code
+            - chatgpt
+            - codex
+            - vscode
+            - cursor
+            - zed
+          nullable: true
+          type: string
         clientId:
           description: The OAuth client id, as the list's clientId filter takes it
           type: string
         clientName:
-          description: The client's own name from the newest of its connections; null until read
+          description: The client's own name from the newest of its connections that has one; null until read
           nullable: true
           type: string
       required:
         - clientId
         - clientName
+        - clientApp
       type: object
     MCPCallFilters:
       additionalProperties: false
@@ -5192,6 +5205,18 @@ components:
           format: uri
           readOnly: true
           type: string
+        clientApp:
+          description: The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+          enum:
+            - claude
+            - claude_code
+            - chatgpt
+            - codex
+            - vscode
+            - cursor
+            - zed
+          nullable: true
+          type: string
         clientId:
           description: "The OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
           type: string
@@ -5235,12 +5260,33 @@ components:
         - clientId
         - clientName
         - clientLogoUrl
+        - clientApp
         - registration
         - scopes
         - state
         - createdAt
         - lastUsedAt
         - revokedAt
+      type: object
+    MCPConnectionList:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/MCPConnectionList.json
+          format: uri
+          readOnly: true
+          type: string
+        connections:
+          description: Newest first, revoked and lapsed ones included
+          items:
+            $ref: "#/components/schemas/MCPConnection"
+          type: array
+        url:
+          description: The address users give their agent app (MCP_RESOURCE_URL); absent where this deployment serves no MCP
+          type: string
+      required:
+        - connections
       type: object
     MCPWorkspaceCall:
       additionalProperties: false
@@ -5257,6 +5303,18 @@ components:
           type: string
         callId:
           description: "The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link"
+          type: string
+        clientApp:
+          description: The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+          enum:
+            - claude
+            - claude_code
+            - chatgpt
+            - codex
+            - vscode
+            - cursor
+            - zed
+          nullable: true
           type: string
         clientId:
           description: "The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"
@@ -5308,7 +5366,7 @@ components:
           nullable: true
           type: string
         operation:
-          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"
+          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, or send_feedback (feedback to Capy's developers, outside workspaces); the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"
           nullable: true
           type: string
         outcome:
@@ -5348,6 +5406,7 @@ components:
         - connectionId
         - clientId
         - clientName
+        - clientApp
         - callId
         - tool
         - operation
@@ -15152,9 +15211,7 @@ paths:
           content:
             application/json:
               schema:
-                items:
-                  $ref: "#/components/schemas/MCPConnection"
-                type: array
+                $ref: "#/components/schemas/MCPConnectionList"
           description: OK
         default:
           content:
@@ -15162,7 +15219,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: List the outside agents connected to the caller's account, history included
+      summary: The address to add in an agent app, and the outside agents connected to the caller's account, history included
       tags:
         - MCP connections
   /api/mcp-connections/{id}/calls:

@@ -280,3 +280,66 @@ func TestGetAssignmentCutsWhatIsTooLargeAlone(t *testing.T) {
 		t.Fatalf("text page cut %v, %d bytes", page.TextCut, len(page.Text))
 	}
 }
+
+// Every picture an agent has an asset id for can be seen (Epo 2026-12-05):
+// view_pages shows a note's image after the JSON, admitted by the app's
+// resolve route and logged against its note, and download_file links to an
+// asset's original bytes.
+func TestAssetsAreSeenByTheirIDs(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/editor-assets/{id}/resolve", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"assetId": r.PathValue("id"), "url": "https://bucket.example.test/signed"})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, assets: map[string]store.EditorAsset{
+		"as_img": {ID: "as_img", WorkspaceID: "ws_1", MaterialID: "m_note", Name: "cell.png", Purpose: "image",
+			Status: "ready", ObjectPath: "editor-assets/as_img"},
+		"as_clip": {ID: "as_clip", WorkspaceID: "ws_1", MaterialID: "m_note", Name: "clip.mp3", Purpose: "audio",
+			Status: "ready", SizeBytes: 10},
+		// An image of a live graded quiz's quiz, and of a graded quiz's
+		// frozen copy, which belongs to its assignment alone.
+		"as_live":   {ID: "as_live", MaterialID: "m_live", Name: "q.png", Purpose: "image", Status: "ready"},
+		"as_frozen": {ID: "as_frozen", AssignmentID: "as_quiz", Name: "q.png", Purpose: "image", Status: "ready"},
+	}, live: map[string]bool{"m_live": true, "as_quiz": true}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{"editor-assets/as_img": pngOf(t)})
+
+	res := callTool(t, session, "view_pages", map[string]any{"asset_ids": []string{"as_img"}})
+	if res.IsError {
+		t.Fatal(resultText(res))
+	}
+	var shown struct {
+		Images []assetShown `json:"images"`
+	}
+	if err := json.Unmarshal([]byte(resultText(res)), &shown); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(shown.Images, []assetShown{{AssetID: "as_img", Name: "cell.png"}}) || len(res.Content) != 2 {
+		t.Fatalf("view_pages = %s with %d contents", resultText(res), len(res.Content))
+	}
+	if got := res.Content[1].(*mcp.ImageContent); got.MIMEType != "image/jpeg" {
+		t.Fatalf("image %s, want image/jpeg", got.MIMEType)
+	}
+	if len(st.reads) != 1 || st.reads[0].read.Item != (store.MCPItem{Kind: store.MCPItemMaterial, ID: "m_note"}) {
+		t.Fatalf("reads %+v, want the note", st.reads)
+	}
+
+	res = callTool(t, session, "download_file", map[string]any{"asset_id": "as_clip"})
+	var link downloadFileOut
+	if err := json.Unmarshal([]byte(resultText(res)), &link); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(link.URL, "/dl/asset.as_clip.") || link.Kind != "audio" || link.Name != "clip.mp3" {
+		t.Fatalf("download_file = %+v", link)
+	}
+
+	// Held back as what they belong to is, by both tools.
+	for _, id := range []string{"as_live", "as_frozen"} {
+		for tool, args := range map[string]map[string]any{
+			"view_pages":    {"asset_ids": []string{id}},
+			"download_file": {"asset_id": id},
+		} {
+			if res := callTool(t, session, tool, args); !res.IsError || !strings.Contains(resultText(res), "graded quiz") {
+				t.Errorf("%s of %s: %s", tool, id, resultText(res))
+			}
+		}
+	}
+}

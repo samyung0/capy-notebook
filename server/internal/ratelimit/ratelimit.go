@@ -99,6 +99,9 @@ type Config struct {
 	MCPRead  Rule
 	MCPWrite Rule
 	MCPHeavy Rule
+	// MCPFeedback is send_feedback's own bucket: an agent has little to say
+	// to the developers (Epo 2026-12-03).
+	MCPFeedback Rule
 }
 
 // DefaultConfig is tuned for a single-seat free tier: generous enough that
@@ -132,6 +135,9 @@ func DefaultConfig() Config {
 		MCPRead:  Rule{Limit: 600, Window: time.Hour, Burst: 60},
 		MCPWrite: Rule{Limit: 300, Window: time.Hour, Burst: 30},
 		MCPHeavy: Rule{Limit: 60, Window: time.Hour, Burst: 10},
+		// Epo 2026-12-03, "the feedback tool shouldnt need to be called
+		// frequently".
+		MCPFeedback: Rule{Limit: 10, Window: time.Hour, Burst: 5},
 	}
 }
 
@@ -258,9 +264,10 @@ func (l *Limiter) TakeUpload(ctx context.Context, userID string) (time.Duration,
 type MCPClass string
 
 const (
-	MCPRead  MCPClass = "read"
-	MCPWrite MCPClass = "write"
-	MCPHeavy MCPClass = "heavy"
+	MCPRead     MCPClass = "read"
+	MCPWrite    MCPClass = "write"
+	MCPHeavy    MCPClass = "heavy"
+	MCPFeedback MCPClass = "feedback"
 )
 
 // TakeMCP spends one call of userID's mcp class bucket for an outside agent's
@@ -271,7 +278,8 @@ func (l *Limiter) TakeMCP(ctx context.Context, userID string, class MCPClass) (t
 	if l == nil {
 		return 0, nil
 	}
-	rule := map[MCPClass]Rule{MCPRead: l.cfg.MCPRead, MCPWrite: l.cfg.MCPWrite, MCPHeavy: l.cfg.MCPHeavy}[class]
+	rule := map[MCPClass]Rule{MCPRead: l.cfg.MCPRead, MCPWrite: l.cfg.MCPWrite, MCPHeavy: l.cfg.MCPHeavy,
+		MCPFeedback: l.cfg.MCPFeedback}[class]
 	ok, retry, err := l.Allow(ctx, "mcp-"+string(class)+":user:"+userID, rule)
 	if err != nil || ok {
 		return 0, err

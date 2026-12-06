@@ -15,6 +15,10 @@ import type { MaterialKind } from '@/api/types';
  *   changed file (a new base) is never served stale. Bytes are hashed before
  *   they are stored and again when read, so nothing whose hash differs from
  *   its key is ever served.
+ * - The pages a DOCX View drew for those bytes (Q792 A, Q885 A, Q890 B), one
+ *   record per SHA-256 (`pages/<sha>`), read only once the file's link has
+ *   named that SHA-256 and kept only for bytes known to hash to it. A file's
+ *   pages and bytes share their last use, so they stay and go together.
  * - Device copies of items (Epo 2026-11-04, `deviceCopy.ts`): the Yjs state a
  *   room confirmed, so an item paints at once and only the difference
  *   downloads. Each row names the account it belongs to, and a read for any
@@ -59,7 +63,7 @@ export interface DeviceCopyRow {
 interface Entry {
   /** A device copy's row; none for source bytes. */
   copy?: DeviceCopyRow;
-  /** A file's SHA-256, or `copy/<material>/<document>`. */
+  /** A file's SHA-256, `pages/<sha>`, or `copy/<material>/<document>`. */
   key: string;
   size: number;
   /** When the bytes were last stored or read. */
@@ -74,6 +78,22 @@ interface Index {
 
 const ENTRY_PREFIX = '/capy-source-cache/';
 const entryKey = (key: string) => `${ENTRY_PREFIX}${key}`;
+const PAGES_PREFIX = 'pages/';
+/** The file an entry belongs to: its bytes and its kept pages are one. */
+const fileOf = (key: string) =>
+  key.startsWith(PAGES_PREFIX) ? key.slice(PAGES_PREFIX.length) : key;
+
+/** Marks every entry of `key`'s file used at `used`; whether there is one. */
+function markUsed(entries: Entry[], key: string, used: number) {
+  const file = fileOf(key);
+  let found = false;
+  for (const item of entries)
+    if (fileOf(item.key) === file) {
+      item.used = used;
+      found = true;
+    }
+  return found;
+}
 
 async function open(): Promise<Cache | null> {
   try {
@@ -120,10 +140,11 @@ async function leavesDraftReserve(bytes: number): Promise<boolean> {
   }
 }
 
-/** Puts `entry` in the index, then drops the least recently used entries past
- * `limit` and any bytes no entry counts (dropped above, or another tab's write
- * lost in a race), so the store stays within the limit. A device copy written
- * as its page went has its row with its bytes and joins the index here. */
+/** Puts `entry` in the index, then drops the least recently used files past
+ * `limit` (a file's bytes and pages together) and any bytes no entry counts
+ * (dropped above, or another tab's write lost in a race), so the store stays
+ * within the limit. A device copy written as its page went has its row with
+ * its bytes and joins the index here. */
 async function settle(
   cache: Cache,
   index: Index,
@@ -143,12 +164,22 @@ async function settle(
   const entries = [
     ...index.entries.filter((item) => item.key !== entry.key),
     ...orphans.filter((item) => item !== null),
-    { ...entry, used: Date.now() },
-  ].sort((a, b) => b.used - a.used);
+    { ...entry, used: 0 },
+  ];
+  markUsed(entries, entry.key, Date.now());
+  entries.sort((a, b) => b.used - a.used);
+  const sizes = new Map<string, number>();
+  for (const item of entries)
+    sizes.set(fileOf(item.key), (sizes.get(fileOf(item.key)) ?? 0) + item.size);
   let total = 0;
+  const fits = new Map<string, boolean>();
   const kept = entries.filter((item) => {
-    total += item.size;
-    return total <= limit;
+    const file = fileOf(item.key);
+    if (!fits.has(file)) {
+      total += sizes.get(file)!;
+      fits.set(file, total <= limit);
+    }
+    return fits.get(file);
   });
   const keep = new Set([INDEX, ...kept.map((item) => entryKey(item.key))]);
   for (const request of requests)
@@ -177,24 +208,98 @@ export async function readCachedSource(
       await writeIndex(cache, index);
       return null;
     }
-    const entry = index.entries.find((item) => item.key === key);
-    if (entry) {
-      entry.used = Date.now();
+    if (markUsed(index.entries, key, Date.now()))
       await writeIndex(cache, index);
-    }
     return bytes;
   } catch {
     return null;
   }
 }
 
-/** Stores downloaded bytes under `sha` when they hash to it. Only a store an
- * account claimed takes them: a download landing after sign-out stores
- * nothing. */
+/** The pages a DOCX View kept for the bytes `sha` names, or null (a miss,
+ * no store, or a failing read). Read only once the file's link has named
+ * `sha`, so a reader who lost access is never shown them (Q876 A). */
+export async function readKeptPages(sha: string): Promise<ArrayBuffer | null> {
+  try {
+    const key = sha.toLowerCase();
+    if (!SHA256.test(key)) return null;
+    const cache = await open();
+    if (!cache) return null;
+    const stored = await cache.match(entryKey(`${PAGES_PREFIX}${key}`));
+    if (!stored) return null;
+    const pages = await stored.arrayBuffer();
+    const index = await readIndex(cache);
+    if (markUsed(index.entries, key, Date.now()))
+      await writeIndex(cache, index);
+    return pages;
+  } catch {
+    return null;
+  }
+}
+
+/** Deletes the pages kept for the bytes `sha` names: one failed to unpack
+ * (Q892 A), so the next open lays the file out again. */
+export async function dropKeptPages(sha: string): Promise<void> {
+  try {
+    const key = `${PAGES_PREFIX}${sha.toLowerCase()}`;
+    const cache = await open();
+    if (!cache) return;
+    await cache.delete(entryKey(key));
+    const index = await readIndex(cache);
+    index.entries = index.entries.filter((item) => item.key !== key);
+    await writeIndex(cache, index);
+  } catch {
+    // The store is gone or failing: nothing is read from it either.
+  }
+}
+
+/** Keeps the pages a DOCX View drew for the bytes `sha` names, replacing
+ * any kept before (one record per SHA-256, Q888 A), under the gates the bytes
+ * pass (Q885 A): a store an account claimed, the limit and the drafts'
+ * reserve. */
+export async function keepPages(
+  sha: string,
+  pages: Uint8Array<ArrayBuffer>,
+  limit = SOURCE_CACHE_LIMIT_BYTES
+): Promise<void> {
+  try {
+    const key = sha.toLowerCase();
+    if (!SHA256.test(key) || pages.byteLength > limit) return;
+    if (!(await leavesDraftReserve(pages.byteLength))) return;
+    const cache = await open();
+    if (!cache) return;
+    const index = await readIndex(cache);
+    if (!index.owner) return;
+    const entry = `${PAGES_PREFIX}${key}`;
+    await cache.put(entryKey(entry), new Response(pages));
+    await settle(cache, index, { key: entry, size: pages.byteLength }, limit);
+  } catch {
+    // Not kept: the next open lays the file out again.
+  }
+}
+
+/** Whether `bytes` hash to `sha`: the check bytes pass before they are
+ * cached, and before a View keeps pages for them (Q893 A). */
+export async function hashesTo(
+  sha: string,
+  bytes: Uint8Array<ArrayBuffer>
+): Promise<boolean> {
+  try {
+    const key = sha.toLowerCase();
+    return SHA256.test(key) && (await sha256Hex(bytes)) === key;
+  } catch {
+    return false;
+  }
+}
+
+/** Stores downloaded bytes under `sha` when they hash to it (`hashed`: the
+ * caller's `hashesTo` said so). Only a store an account claimed takes them:
+ * a download landing after sign-out stores nothing. */
 export async function cacheSource(
   sha: string,
   bytes: Uint8Array<ArrayBuffer>,
-  limit = SOURCE_CACHE_LIMIT_BYTES
+  limit = SOURCE_CACHE_LIMIT_BYTES,
+  hashed = false
 ): Promise<void> {
   try {
     const key = sha.toLowerCase();
@@ -203,7 +308,7 @@ export async function cacheSource(
     const cache = await open();
     if (!cache) return;
     const index = await readIndex(cache);
-    if (!index.owner || (await sha256Hex(bytes)) !== key) return;
+    if (!index.owner || !(hashed || (await hashesTo(key, bytes)))) return;
     await cache.put(entryKey(key), new Response(bytes));
     await settle(cache, index, { key, size: bytes.byteLength }, limit);
   } catch {
@@ -430,13 +535,15 @@ export async function evictOldestSource(): Promise<boolean> {
     if (!cache) return false;
     const index = await readIndex(cache);
     let evicted = false;
-    // A row whose bytes are already gone is dropped on the way.
+    // A row whose bytes are already gone is dropped on the way; a file's
+    // bytes and kept pages go together.
     for (const entry of [...index.entries].sort((a, b) => a.used - b.used)) {
-      index.entries = index.entries.filter((item) => item !== entry);
-      if (await cache.delete(entryKey(entry.key))) {
-        evicted = true;
-        break;
-      }
+      const file = fileOf(entry.key);
+      const group = index.entries.filter((item) => fileOf(item.key) === file);
+      index.entries = index.entries.filter((item) => !group.includes(item));
+      for (const item of group)
+        if (await cache.delete(entryKey(item.key))) evicted = true;
+      if (evicted) break;
     }
     await writeIndex(cache, index).catch(() => undefined);
     return evicted;

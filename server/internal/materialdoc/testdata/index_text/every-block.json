@@ -768,7 +768,7 @@
     },
     {
       "id": "fx_inlines",
-      "text": "Inlines: a link,  and ."
+      "text": "Inlines: a link,  and $e^{i\\pi}+1=0$."
     },
     {
       "id": "fx_bullet",
@@ -801,6 +801,10 @@
     {
       "id": "fx_columns",
       "text": "Left column\n\nRight column"
+    },
+    {
+      "id": "fx_equation",
+      "text": "$$\\int_0^1 x\\,dx = \\tfrac{1}{2}$$"
     },
     {
       "id": "fx_mermaid",

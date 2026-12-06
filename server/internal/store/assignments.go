@@ -385,11 +385,25 @@ func workspaceStanding(ctx context.Context, q rowQueryer, userID, wsID string) (
 }
 
 var assignmentCols = `a.id, a.workspace_id, a.kind, a.title, a.posted_at, COALESCE(NULLIF(u.name,''), u.id, ''),
-	a.due_at, a.closed_at, a.no_late, a.late_penalty_pct, a.draft, a.time_limit_min, a.attempts_allowed, a.question_count, a.total_marks::float8,
+	a.due_at, a.closed_at, a.no_late, a.late_penalty_pct, a.draft, a.time_limit_min, a.attempts_allowed,
+	` + draftCountsSQL + `,
 	a.source_quiz_id, COALESCE(m.title,''), m.topic_id,
 	a.assign_all, a.marking, a.answers_shown, a.grades_shown, a.grades_released_at, a.shuffle, a.allow_uploads, a.upload_only,
 	COALESCE(NOT a.draft AND m.updated_at > a.posted_at, false), m.updated_at, a.points, a.paper_file, a.billed_at, a.bill_to,
 	` + questionTopicsSQL
+
+// draftCountsSQL is assignment a's question count and total marks: a draft
+// graded quiz's read from its quiz as it stands, its parts' marks summed as
+// publishing does (questionMarks), so a draft does not read empty (Epo
+// 2026-12-03, "Count from its quiz"); otherwise as publishing froze them. A
+// file's draft holds its copy and no quiz.
+const draftCountsSQL = `CASE WHEN a.draft AND m.id IS NOT NULL
+		THEN jsonb_array_length(jsonb_path_query_array(m.content, 'lax $.value[*].children[*].question'))
+		ELSE a.question_count END,
+	CASE WHEN a.draft AND m.id IS NOT NULL
+		THEN (SELECT COALESCE(sum((v #>> '{}')::float8), 0) FROM jsonb_array_elements(
+			jsonb_path_query_array(m.content, 'lax $.value[*].children[*].question.parts[*].marks')) v)
+		ELSE a.total_marks::float8 END`
 
 // questionTopicIDsSQL is every topic id assignment a's questions name as
 // their own (Epo 2026-11-15): the posted questions, or a draft's quiz as it
@@ -3466,11 +3480,20 @@ func (s *Store) GetAssignmentReport(ctx context.Context, userID, id string, now 
 	var noLate bool
 	var penalty int
 	var due *time.Time
-	var raw []byte
+	var raw, quiz []byte
 	var points *int
-	if err := s.pool.QueryRow(ctx, `SELECT kind, no_late, late_penalty_pct, due_at, questions, marking, points FROM assignments WHERE id=$1`, id).
-		Scan(&kind, &noLate, &penalty, &due, &raw, &marking, &points); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT a.kind, a.no_late, a.late_penalty_pct, a.due_at, a.questions, a.marking, a.points,
+			CASE WHEN a.draft THEN m.content END
+		FROM assignments a LEFT JOIN materials m ON m.id=a.source_quiz_id WHERE a.id=$1`, id).
+		Scan(&kind, &noLate, &penalty, &due, &raw, &marking, &points, &quiz); err != nil {
 		return out, err
+	}
+	// A draft's questions are its quiz's as it stands (draftCountsSQL);
+	// publishing freezes them.
+	if quiz != nil {
+		if raw, err = quizQuestions(string(quiz)); err != nil {
+			return out, err
+		}
 	}
 	frozen, err := decodeFrozen(raw)
 	if err != nil {

@@ -334,7 +334,7 @@ link once (`/w/{id}.{signature}`, the summary's Open going through
 page's Clone, which carries the token as `?clone=<kind>:<token>`). `POST
 /api/share/redeem` verifies the token, checks the resource is link or public
 now, and records the grant (`workspace_link_grants`, `material_link_grants`,
-migration 0096; an item bank's `item_bank_link_grants`, migration 0209, see
+migration 0096; an item bank's `item_bank_link_grants`, migration 0211, see
 Item banks); later calls use the bare id. Members and owners never need it.
 Making the workspace or material private deletes every grant, so sharing it
 again needs the link again; so does filing a standalone material into a
@@ -1367,7 +1367,7 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   Copies of one source, and copies one account pays for, therefore run one
   after another and never meet on blob reference counts or the payer's
   storage counter. Nothing counts clones (the counters went with Explore's
-  clone order, migration 0209). Source-owner and target account locks are
+  clone order, migration 0211). Source-owner and target account locks are
   acquired in canonical ID order.
 - Writers outside clones still meet a clone's snapshot. The one that matters
   is the payer's storage counter (`user_storage`): an upload reservation or
@@ -1430,6 +1430,12 @@ Details live in [study-progress.md](study-progress.md).
   [question-bank.md](question-bank.md#comments)) hold the author's name and
   address until the digest sends them and for 30 days after (Q302); a
   deletion-pending author's notices are held and `PurgeUser` deletes them.
+- MCP feedback (`mcp_feedback`, see [mcp.md](mcp.md)): an outside agent's
+  `send_feedback` message, kept with its user and connection until the
+  account is deleted. The 4-hourly digest emails it to `SUPPORT_EMAIL` with
+  the author's name and email (read at send time); a deletion-pending author's
+  messages are held, and `PurgeUser` deletes the rows, while the emailed copy
+  stays in the support inbox. Not charged to storage.
 - Signed-out visitors keep their study in the browser only (see Anonymous
   quizzes and flashcards); they record nothing on the bank.
 
@@ -2168,7 +2174,20 @@ sends visitors Clerk finds signed out to `/sign-in?redirect_url=<path>`,
 through the router (no page load); Clerk's `RedirectToSignIn` would put the
 URL in the hash, which the auth pages do not read. Clerk's prebuilt UI is never
 downloaded (`prefetchUI={false}`); one loader, index.html's, shows until the
-first page draws (`BootLoader`) (Q905). Once a session is active, the landing's signed-in effect is the only
+first page draws (`BootLoader`) (Q905). A visitor whose `__client_uat`
+cookies show a session starts clerk-js with the document: an inline script
+first in index.html's head (`vite-clerk-script.ts`) adds Clerk's script at its
+exact version (`CLERK_JS_VERSION` in `src/features/auth/clerkVersion.ts`,
+bumped by hand), which Clerk's loader adopts, and `ClerkProvider` (the
+`InternalClerkProvider` export, whose type takes the version) asks for the same
+build, so no visit pays the `@6` tag's no-store redirect (2026-12-03). A
+signed-out visitor gets no tag: the sign-in form draws without Clerk. On a
+signed-in page with such cookies, the page's route code starts with the entry
+(`src/main.tsx`) and the page draws from the last account's stored cache while
+Clerk confirms the session (`src/api/bootCache.ts`, 2026-10-18): its requests
+wait for Clerk's token (`holdAuthTokens`, `src/api/auth.ts`) and then go with
+it; if Clerk answers signed out they never go and `AuthGate` moves to
+sign-in; another account clears the client first. Once a session is active, the landing's signed-in effect is the only
 redirect to the destination; `finalize` does not navigate. Links between auth
 pages use SPA navigation and preserve search parameters. Sign-up and new-password
 forms require 12 characters with a digit and a symbol; sign-in only checks
@@ -2238,11 +2257,10 @@ instead, so the phone mic is not covered. The question step opens the workspace'
 lighting the centre panel and outlining the header's Undo, Redo and save state
 and the open card (the tour opens the first); without a quiz it opens the
 welcome note's embedded one, whose first question opens in place, the
-block's Undo, Redo, live state and open card lit instead. The last step lights the mic that opens the
-account voice overlay: the voice card on the rail or the full sidebar. A step
-whose part this width lacks (side panels on phones, and this mic, since the
-phone top row has none since Epo 2026-11-11) or whose note is missing is
-passed over.
+block's Undo, Redo, live state and open card lit instead. The last step, centred,
+says the tour is done; it lit the sidebar's voice card until that card was
+hidden for now (Epo 2026-12-04). A step whose part this width lacks (side
+panels on phones) or whose note is missing is passed over.
 
 Where the starter workspace has nothing yet, the tour shows examples
 (`guide/tourSamples.ts`, labelled Example) only while it runs for that

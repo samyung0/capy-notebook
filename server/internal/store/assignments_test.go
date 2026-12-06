@@ -1192,7 +1192,8 @@ func TestAssignmentFrozenCopyAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !draft.Draft || draft.Questions != 0 {
+	// A draft counts its quiz as it stands (Epo 2026-12-03).
+	if !draft.Draft || draft.Questions != 3 || draft.Marks != 6 {
 		t.Fatalf("draft = %+v", draft)
 	}
 	if _, err := f.s.GetAssignment(ctx, f.viewer, draft.ID, now); !errors.Is(err, ErrNotFound) {
@@ -1258,6 +1259,21 @@ func TestGradedQuizMadeWithItsQuiz(t *testing.T) {
 	if err != nil || made.Kind != AssignmentMarked || made.Draft || made.Questions != 3 || made.Marks != 6 {
 		t.Fatalf("its graded quiz = %+v, err %v", made, err)
 	}
+	// MCP's trash_item names the graded quiz to its staff alone (Epo
+	// 2026-12-03), and names the assignments listing an item it trashed.
+	for user, want := range map[string]string{f.editor: mt.AssignmentID, f.viewer: ""} {
+		if got, err := f.s.MCPGradedQuizOf(ctx, user, mt.ID); err != nil || got != want {
+			t.Fatalf("MCPGradedQuizOf(%s) = %q, %v; want %q", user, got, err, want)
+		}
+	}
+	if _, err := f.s.pool.Exec(ctx, `INSERT INTO assignment_files (assignment_id, material_id, position) VALUES ($1,$2,0)`,
+		mt.AssignmentID, mt.ID); err != nil {
+		t.Fatal(err)
+	}
+	holding, err := f.s.MCPAssignmentsHolding(ctx, MCPItem{Kind: MCPItemMaterial, ID: mt.ID})
+	if err != nil || len(holding) != 1 || holding[0] != (MCPAssignmentRef{ID: mt.AssignmentID, Title: made.Title}) {
+		t.Fatalf("MCPAssignmentsHolding = %+v, %v", holding, err)
+	}
 	draft := gradedForm(now.Add(time.Hour))
 	draft.Draft = true
 	drafted, err := f.s.CreateMaterialDraft(ctx, MaterialDraft{ActorUserID: f.editor, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
@@ -1266,8 +1282,13 @@ func TestGradedQuizMadeWithItsQuiz(t *testing.T) {
 		t.Fatal(err)
 	}
 	held, err := f.s.GetAssignment(ctx, f.editor, drafted.AssignmentID, now)
-	if err != nil || !held.Draft || held.Questions != 0 {
+	if err != nil || !held.Draft || held.Questions != 3 || held.Marks != 6 {
 		t.Fatalf("a draft graded quiz = %+v, err %v", held, err)
+	}
+	// Its report lists its quiz's questions before any are frozen.
+	report, err := f.s.GetAssignmentReport(ctx, f.editor, drafted.AssignmentID, now)
+	if err != nil || len(report.Questions) != 3 {
+		t.Fatalf("a draft's report = %+v, err %v", report.Questions, err)
 	}
 
 	var refused *AssignmentInputError

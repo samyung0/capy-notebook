@@ -2,10 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // MCPLogDays is how long MCP activity is kept: the workspace read log, the
@@ -139,9 +142,10 @@ type MCPWorkspaceCall struct {
 	ConnectionID string    `json:"connectionId"`
 	ClientID     string    `json:"clientId" doc:"The connection's OAuth client id: a metadata document URL (CIMD) or the id Clerk issued (DCR)"`
 	ClientName   *string   `json:"clientName" doc:"The client's own name from its metadata; null until read"`
+	ClientApp    *string   `json:"clientApp" enum:"claude,claude_code,chatgpt,codex,vscode,cursor,zed" doc:"The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read"`
 	CallID       string    `json:"callId" doc:"The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link"`
 	Tool         string    `json:"tool" doc:"The MCP tool, such as fetch or save_topic"`
-	Operation    *string   `json:"operation" doc:"A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, or create_material and edit_document for the pipeline's writes; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"`
+	Operation    *string   `json:"operation" doc:"A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, or send_feedback (feedback to Capy's developers, outside workspaces); the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"`
 	Outcome      string    `json:"outcome" enum:"succeeded,unknown" doc:"A write's: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded"`
 	WorkspaceID  *string   `json:"workspaceId" doc:"Null for a write outside workspaces, or an unknown one that named no workspace of the user's"`
 	// WorkspaceName is the workspace's current name to the reader.
@@ -260,7 +264,7 @@ func (s *Store) ListMCPCalls(ctx context.Context, reader string, filter MCPCallF
 	}
 	rows, err := s.pool.Query(ctx, `WITH scope AS (`+accountScopeSQL("$1")+`)
 		SELECT a.id, a.kind, a.created_at, a.user_id, COALESCE(u.name, ''), a.connection_id, c.client_id,
-			c.client_name, a.call_id, a.tool, a.operation, a.outcome, a.workspace_id, ws.name,
+			c.client_name, c.client_app, a.call_id, a.tool, a.operation, a.outcome, a.workspace_id, ws.name,
 			a.item_kind, a.item_id, `+mcpItemNameSQL("$1")+`, mat.kind, asg.kind, a.pages
 		FROM mcp_activity a JOIN users u ON u.id = a.user_id JOIN mcp_connections c ON c.id = a.connection_id
 			LEFT JOIN scope ws ON ws.id = a.workspace_id
@@ -283,7 +287,7 @@ func (s *Store) ListMCPCalls(ctx context.Context, reader string, filter MCPCallF
 		}
 		var call MCPWorkspaceCall
 		if err := rows.Scan(&lastID, &call.Kind, &call.At, &call.UserID, &call.UserName, &call.ConnectionID,
-			&call.ClientID, &call.ClientName, &call.CallID, &call.Tool, &call.Operation, &call.Outcome,
+			&call.ClientID, &call.ClientName, &call.ClientApp, &call.CallID, &call.Tool, &call.Operation, &call.Outcome,
 			&call.WorkspaceID, &call.WorkspaceName, &call.ItemKind, &call.ItemID, &call.ItemName,
 			&call.MaterialKind, &call.AssignmentKind, &call.Pages); err != nil {
 			return MCPWorkspaceCallPage{}, err
@@ -308,7 +312,8 @@ type MCPCallMember struct {
 
 type MCPCallApp struct {
 	ClientID   string  `json:"clientId" doc:"The OAuth client id, as the list's clientId filter takes it"`
-	ClientName *string `json:"clientName" doc:"The client's own name from the newest of its connections; null until read"`
+	ClientName *string `json:"clientName" doc:"The client's own name from the newest of its connections that has one; null until read"`
+	ClientApp  *string `json:"clientApp" enum:"claude,claude_code,chatgpt,codex,vscode,cursor,zed" doc:"The official app the client is, from the newest of its connections that names one, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read"`
 }
 
 // ListMCPCallFilters reads a workspace's MCPCallFilters; the caller has
@@ -333,7 +338,9 @@ func (s *Store) ListMCPCallFilters(ctx context.Context, workspaceID string) (MCP
 	if err := rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = s.pool.Query(ctx, `SELECT c.client_id, (array_agg(c.client_name ORDER BY c.created_at DESC))[1]
+	rows, err = s.pool.Query(ctx, `SELECT c.client_id,
+			(array_agg(c.client_name ORDER BY c.created_at DESC) FILTER (WHERE c.client_name IS NOT NULL))[1],
+			(array_agg(c.client_app ORDER BY c.created_at DESC) FILTER (WHERE c.client_app IS NOT NULL))[1]
 		FROM mcp_activity a JOIN mcp_connections c ON c.id=a.connection_id
 		WHERE a.workspace_id=$1 AND a.created_at >= now() - make_interval(days => $2)
 		GROUP BY c.client_id ORDER BY 1`, workspaceID, MCPLogDays)
@@ -343,7 +350,7 @@ func (s *Store) ListMCPCallFilters(ctx context.Context, workspaceID string) (MCP
 	defer rows.Close()
 	for rows.Next() {
 		var app MCPCallApp
-		if err := rows.Scan(&app.ClientID, &app.ClientName); err != nil {
+		if err := rows.Scan(&app.ClientID, &app.ClientName, &app.ClientApp); err != nil {
 			return out, err
 		}
 		out.Apps = append(out.Apps, app)
@@ -375,6 +382,8 @@ func (s *Store) PruneMCPActivity(ctx context.Context) error {
 type MCPPlace struct {
 	WorkspaceID string
 	TopicID     string
+	// Kind is a material's kind (note, quiz, …); "" for a file or assignment.
+	Kind string
 }
 
 // MCPItemPlace reads where a file, material or assignment is now, trashed or
@@ -383,19 +392,68 @@ type MCPPlace struct {
 // is ErrNotFound.
 func (s *Store) MCPItemPlace(ctx context.Context, item MCPItem) (MCPPlace, error) {
 	query := map[string]string{
-		MCPItemFile:       `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, '') FROM files WHERE id=$1`,
-		MCPItemMaterial:   `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, '') FROM materials WHERE id=$1`,
-		MCPItemAssignment: `SELECT workspace_id, '' FROM assignments WHERE id=$1`,
+		MCPItemFile:       `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, ''), '' FROM files WHERE id=$1`,
+		MCPItemMaterial:   `SELECT COALESCE(workspace_id, ''), COALESCE(topic_id, ''), kind FROM materials WHERE id=$1`,
+		MCPItemAssignment: `SELECT workspace_id, '', '' FROM assignments WHERE id=$1`,
 	}[item.Kind]
 	if query == "" {
 		return MCPPlace{}, ErrNotFound
 	}
 	var place MCPPlace
-	err := s.pool.QueryRow(ctx, query, item.ID).Scan(&place.WorkspaceID, &place.TopicID)
+	err := s.pool.QueryRow(ctx, query, item.ID).Scan(&place.WorkspaceID, &place.TopicID, &place.Kind)
 	if isNoRows(err) {
 		return MCPPlace{}, ErrNotFound
 	}
 	return place, err
+}
+
+// MCPAssignmentRef names an assignment or graded quiz.
+type MCPAssignmentRef struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// MCPAssignmentsHolding lists the assignments that list a file or material
+// among their files, in the order posted. They leave it out while it is in
+// the trash and show it again once restored (fillAssignmentFiles), so
+// trash_item names them. It admits nothing: trash_item reads it once the
+// route trashed the item for its editor.
+func (s *Store) MCPAssignmentsHolding(ctx context.Context, item MCPItem) ([]MCPAssignmentRef, error) {
+	column := map[string]string{MCPItemFile: "file_id", MCPItemMaterial: "material_id"}[item.Kind]
+	if column == "" {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT a.id, a.title FROM assignment_files af
+		JOIN assignments a ON a.id=af.assignment_id WHERE af.`+column+`=$1
+		ORDER BY a.posted_at, a.id`, item.ID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (MCPAssignmentRef, error) {
+		var ref MCPAssignmentRef
+		return ref, row.Scan(&ref.ID, &ref.Title)
+	})
+}
+
+// MCPGradedQuizOf names the graded quiz whose own quiz materialID is, to its
+// class's owner and editors, who read it as manage.quizId; "" to anyone else
+// and for any other material. trash_item reads it when the route refused the
+// quiz, which goes only with its graded quiz.
+func (s *Store) MCPGradedQuizOf(ctx context.Context, userID, materialID string) (string, error) {
+	var assignmentID, wsID string
+	err := s.pool.QueryRow(ctx, `SELECT a.id, a.workspace_id FROM materials m
+		JOIN assignments a ON a.id=m.assignment_id WHERE m.id=$1`, materialID).Scan(&assignmentID, &wsID)
+	if isNoRows(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	staff, err := s.assignmentStaff(ctx, s.pool, userID, wsID)
+	if errors.Is(err, ErrNotFound) || err == nil && !staff {
+		return "", nil
+	}
+	return assignmentID, err
 }
 
 // MCPAttemptAssignment names the assignment of an assignment attempt, for an

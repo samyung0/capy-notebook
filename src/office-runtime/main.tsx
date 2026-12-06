@@ -1,6 +1,5 @@
 import {
   Component,
-  lazy,
   type ReactNode,
   Suspense,
   useCallback,
@@ -65,6 +64,7 @@ import {
   pausedMenus,
   runsWhilePaused,
 } from './runtimeMenus';
+import { runtimeView } from './runtimeView';
 import { slideFilmReporter } from './slideFilms';
 import { idle } from './thumbnail';
 import '../../vendor/betteroffice/packages/docx-react/dist/styles.css';
@@ -73,35 +73,29 @@ import './office-runtime.css';
 
 const parentOrigin = parentOriginFromRuntimeUrl();
 
-const DocxViewer = lazy(() =>
-  runtimeChunks['docx:view']().then((module) => ({
-    default: module.DocxViewer,
-  }))
+const DocxViewer = runtimeView(
+  runtimeChunks['docx:view'],
+  (module) => module.DocxViewer
 );
-const XlsxViewer = lazy(() =>
-  runtimeChunks['xlsx:view']().then((module) => ({
-    default: module.XlsxViewer,
-  }))
+const XlsxViewer = runtimeView(
+  runtimeChunks['xlsx:view'],
+  (module) => module.XlsxViewer
 );
-const PptxViewer = lazy(() =>
-  runtimeChunks['pptx:view']().then((module) => ({
-    default: module.PptxViewer,
-  }))
+const PptxViewer = runtimeView(
+  runtimeChunks['pptx:view'],
+  (module) => module.PptxViewer
 );
-const XlsxEditorHost = lazy(() =>
-  runtimeChunks['xlsx:edit']().then((module) => ({
-    default: module.XlsxEditorHost,
-  }))
+const XlsxEditorHost = runtimeView(
+  runtimeChunks['xlsx:edit'],
+  (module) => module.XlsxEditorHost
 );
-const PptxEditorHost = lazy(() =>
-  runtimeChunks['pptx:edit']().then((module) => ({
-    default: module.PptxEditorHost,
-  }))
+const PptxEditorHost = runtimeView(
+  runtimeChunks['pptx:edit'],
+  (module) => module.PptxEditorHost
 );
-const DocxEditorHost = lazy(() =>
-  runtimeChunks['docx:edit']().then((module) => ({
-    default: module.DocxEditorHost,
-  }))
+const DocxEditorHost = runtimeView(
+  runtimeChunks['docx:edit'],
+  (module) => module.DocxEditorHost
 );
 
 interface LoadedFile {
@@ -116,6 +110,10 @@ interface LoadedFile {
   /** Edit loads only: the payer's plan image cap. */
   imageMaxBytes?: number;
   initialUpdate?: Uint8Array;
+  keep?: boolean;
+  /** DOCX View loads only: the pages a View of these bytes kept on this
+   * device, and whether the host keeps what this view draws (Q894 A). */
+  kept?: ArrayBuffer;
   revision: number;
   /** A DOCX edit load's id for the editor's layout worker (Q219). */
   workerClientId?: number;
@@ -643,6 +641,8 @@ function OfficeRuntime() {
           initialUpdate: message.collaboration
             ? new Uint8Array(message.collaboration.initialUpdate)
             : undefined,
+          keep: nextMode === 'view' && message.keep === true,
+          kept: nextMode === 'view' ? message.kept : undefined,
           revision: message.revision,
           workerClientId: message.collaboration?.workerClientId,
           zoom:
@@ -914,6 +914,19 @@ function OfficeRuntime() {
     },
     [runtimeRevision]
   );
+  // A DOCX View laid the file out itself: the host keeps what it drew
+  // (Q792 A); kept pages that failed to unpack go (Q892 A).
+  const reportKeep = useCallback(
+    (pages: ArrayBuffer) => {
+      if (runtimeRevision === undefined) return;
+      post({ pages, revision: runtimeRevision, type: 'keep' }, [pages]);
+    },
+    [runtimeRevision]
+  );
+  const reportDropKept = useCallback(() => {
+    if (runtimeRevision === undefined) return;
+    post({ revision: runtimeRevision, type: 'drop-kept' });
+  }, [runtimeRevision]);
 
   // View mode downloads what it shows: the file's own bytes it opened.
   useEffect(() => {
@@ -1093,9 +1106,12 @@ function OfficeRuntime() {
             citation={citation}
             compact={compact}
             initialZoom={file.zoom}
+            kept={file.kept}
             locale={locale}
             onAnalysis={reportAnalysis}
+            onDropKept={reportDropKept}
             onError={reportError}
+            onKeep={file.keep ? reportKeep : undefined}
             onMenus={reportMenus}
             onPainted={reportPainted}
             onPositioner={reportPositioner}

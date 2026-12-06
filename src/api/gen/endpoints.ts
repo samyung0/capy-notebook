@@ -159,6 +159,7 @@ import type {
   LocaleInputBody,
   MCPCallFilters,
   MCPConnection,
+  MCPConnectionList,
   MCPWorkspaceCallPage,
   MarkAssignmentWithAIOutputBody,
   MarkedDrawings,
@@ -9136,7 +9137,7 @@ const res = await fetch(getUpdateMaterialSharingUrl(id),
 
 
 export type listMCPConnectionsResponse200 = {
-  data: MCPConnection[]
+  data: MCPConnectionList
   status: 200
 }
 
@@ -9163,7 +9164,7 @@ export const getListMCPConnectionsUrl = () => {
 }
 
 /**
- * @summary List the outside agents connected to the caller's account, history included
+ * @summary The address to add in an agent app, and the outside agents connected to the caller's account, history included
  */
 export const listMCPConnections = async ( options?: RequestInit): Promise<listMCPConnectionsResponse> => {
 

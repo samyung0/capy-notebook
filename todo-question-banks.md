@@ -207,7 +207,7 @@ The existing uploader-pays rules extend unchanged:
 
 ## 3. Data model and API sketch
 
-**Migration `0209_item_banks.sql`.** There is no production data, so the existing `item_bank_questions` rows are dropped rather than converted (UAT test rows only; converting would take three statements if wanted).
+**Migration `0211_item_banks.sql`.** There is no production data, so the existing `item_bank_questions` rows are dropped rather than converted (UAT test rows only; converting would take three statements if wanted).
 
 ```sql
 CREATE TABLE item_banks (
@@ -291,7 +291,7 @@ CREATE INDEX item_bank_questions_bank_idx ON item_bank_questions(bank_id, create
 **Files that would change**
 
 - Server:
-  - `server/migrations/0209_item_banks.sql` (new)
+  - `server/migrations/0211_item_banks.sql` (new)
   - `server/internal/store/item_banks.go` (bank rows, `bankRole`, create, rename, delete, share, duplicate, copy and move, list) and `item_banks_test.go`
   - `server/internal/store/editor_assets.go` (`bankAssetReadable`, the Files lost-access SQL near L818)
   - `server/internal/store/items.go` (bank join near L179)

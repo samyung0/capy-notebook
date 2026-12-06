@@ -86,7 +86,7 @@ type ShareRedemption struct {
 // workspace, standalone material or item bank is link or public now, and
 // remembers the grant so later calls by bare id pass (workspaceRoles,
 // materialEffectiveAccess, bankRoleSQL). Making the resource private clears
-// the grants (migrations 0096, 0209). A forged token, or a private, trashed,
+// the grants (migrations 0096, 0211). A forged token, or a private, trashed,
 // embedded or workspace-filed material, is ErrNotFound.
 func (s *Store) RedeemShareToken(ctx context.Context, userID, token string) (ShareRedemption, error) {
 	id, ok := s.VerifyShareToken(token)

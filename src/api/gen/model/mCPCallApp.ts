@@ -4,12 +4,18 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { MCPCallAppClientApp } from './mCPCallAppClientApp.ts';
 
 export interface MCPCallApp {
+  /**
+     * The official app the client is, from the newest of its connections that names one, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read
+     * @nullable
+     */
+  clientApp: MCPCallAppClientApp;
   /** The OAuth client id, as the list's clientId filter takes it */
   clientId: string;
   /**
-     * The client's own name from the newest of its connections; null until read
+     * The client's own name from the newest of its connections that has one; null until read
      * @nullable
      */
   clientName: string | null;

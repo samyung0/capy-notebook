@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	netmail "net/mail"
 	"net/url"
 	"os"
 	"os/signal"
@@ -322,6 +323,13 @@ func main() {
 	if mcpConfig.Enabled() && strings.TrimSpace(clerkSecret) == "" {
 		log.Fatal("MCP_HOSTS requires CLERK_SECRET_KEY: MCP tokens are checked against the Clerk instance's keys")
 	}
+	// Where send_feedback's digest goes (Epo 2026-12-03): Capy's support inbox.
+	supportEmail := strings.TrimSpace(env("SUPPORT_EMAIL", ""))
+	if mcpConfig.Enabled() {
+		if _, err := netmail.ParseAddress(supportEmail); err != nil {
+			log.Fatalf("MCP_HOSTS requires SUPPORT_EMAIL, the address MCP's send_feedback digest is emailed to: %v", err)
+		}
+	}
 	parseMaxPages, err := requiredPageCap("CAPY_PARSE_MAX_PAGES")
 	if err != nil {
 		log.Fatal(err)
@@ -505,6 +513,9 @@ func main() {
 	go runSourceBatchWorker(ctx, st, rdb)
 	go runIndexCopyWorker(ctx, st, rdb)
 	go runBankCommentDigestWorker(ctx, st, emailSender, appURL)
+	if mcpConfig.Enabled() {
+		go runMCPFeedbackDigestWorker(ctx, st, emailSender, supportEmail, appURL)
+	}
 
 	bankStore := bank.New(env("BANK_DATABASE_URL", ""), env("BANK_EDITOR_DATABASE_URL", ""), env("BANK_ASSETS_URL", ""), env("LIBRARY_DATABASE_URL", ""))
 	go runAccountPurgeWorker(ctx, st, bankStore.ForgetUser, clerkSecret != "")

@@ -1832,11 +1832,40 @@ async def item_authors(
         }
 
 
-async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]:
-    """The asset ids among these that are live editor assets of the material
-    (a quiz's images and drawings, never its cover image), for MCP's
-    save_questions, whose image blocks may name only the quiz's own assets
-    (todo-mcp.md §5 Build notes)."""
+async def embedded_parents(material_ids: list[str]) -> dict[str, dict[str, str]]:
+    """The note each of these quizzes and sets is embedded in, as ``{id,
+    title}``. An embedded item's own stored name is a UUID the app never
+    shows (store/embedded.go), so MCP names it by its note."""
+    if not material_ids:
+        return {}
+    db = await pool()
+    async with db.connection() as conn:
+        cur = await conn.execute(
+            """
+            SELECT m.id, p.id AS note_id, p.title AS note_title
+            FROM materials m JOIN materials p ON p.id = m.parent_material_id
+            WHERE m.id = ANY(%s)
+            """,
+            (list(material_ids),),
+        )
+        return {
+            row["id"]: {"id": row["note_id"], "title": row["note_title"] or ""}
+            for row in await cur.fetchall()
+        }
+
+
+async def material_asset_ids(
+    material_id: str, asset_ids: list[str], purpose: str | None = None
+) -> set[str]:
+    """The asset ids among these that are ready editor assets of the material
+    (a quiz's images and drawings, a set's card images, never its cover
+    image), of purpose when
+    given, for MCP's save_questions and save_flashcards, which may name only
+    the material's own assets (todo-mcp.md §5 Build notes). One a save
+    trashed for going unused 60 s but not purged yet counts: the write that
+    names it restores it, as every content write restores the assets it
+    names (Go's pruneMaterialAssetsTx), and a refused call leaves it
+    trashed."""
     if not asset_ids:
         return set()
     db = await pool()
@@ -1844,10 +1873,10 @@ async def material_asset_ids(material_id: str, asset_ids: list[str]) -> set[str]
         cur = await conn.execute(
             """
             SELECT id FROM editor_assets
-            WHERE material_id = %s AND id = ANY(%s)
-              AND status = 'ready' AND trashed_at IS NULL AND purpose <> 'cover'
+            WHERE material_id = %s AND id = ANY(%s) AND status = 'ready'
+              AND purpose <> 'cover' AND (%s::text IS NULL OR purpose = %s)
             """,
-            (material_id, list(asset_ids)),
+            (material_id, list(asset_ids), purpose, purpose),
         )
         return {row["id"] for row in await cur.fetchall()}
 

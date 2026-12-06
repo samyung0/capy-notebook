@@ -324,7 +324,7 @@ func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDes
 		contentType: in.ContentType}
 	switch {
 	case (in.WorkspaceID == "") == (in.MaterialID == ""):
-		return dest, refusal(`give workspace_id (or "none") for a file, or material_id for an image or audio clip of a note or quiz`)
+		return dest, refusal(`give workspace_id (or "none") for a file, or material_id for an image of a note, quiz or set, or an audio clip of a note`)
 	case in.MaterialID != "" && in.TopicID != "":
 		return dest, refusal("topic_id goes with workspace_id")
 	case in.File == nil && (in.SizeBytes == 0 || in.ContentType == ""):
@@ -343,6 +343,12 @@ func (t *tools) uploadDest(ctx context.Context, c *call, in uploadIn) (uploadDes
 		}
 		if err != nil {
 			return dest, err
+		}
+		// Only a note places an audio clip over MCP (Epo 2026-12-05, "Place
+		// it in notes"): questions and cards hold none.
+		if place.Kind != string(store.MaterialNote) && audio(dest) {
+			return dest, refusal("only a note holds an audio clip: a quiz's questions and a flashcard set's " +
+				"cards hold none, so upload audio to a note")
 		}
 		dest.place = place.WorkspaceID
 	}

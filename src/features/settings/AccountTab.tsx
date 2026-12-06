@@ -7,7 +7,7 @@ import { USE_MSW } from '@/api/auth';
 import { qk } from '@/api/client';
 import { UpdateMeBody, updateMeBodyNameMax } from '@/api/gen/validators';
 import { useMe, useUpdateMe } from '@/api/hooks';
-import { TabHeader } from '@/components/app/tabPanel';
+import { DangerZone, SettingRow, TabHeader } from '@/components/app/tabPanel';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Skeleton, Spinner } from '@/components/ui/feedback';
@@ -17,6 +17,7 @@ import { clerkMessage } from '@/features/auth/clerk';
 import { useUser } from '@/features/auth/clerkHooks';
 import { PhotoEditorDialog } from '@/features/auth/PhotoEditorDialog';
 import { useProfilePhoto } from '@/features/auth/useProfilePhoto';
+import { DeleteAccountDialog } from '@/features/settings/DeleteAccountDialog';
 import { m } from '@/i18n';
 import { errorCopy } from '@/lib/errors';
 import { iconUrl } from '@/lib/icon-catalog';
@@ -85,12 +86,7 @@ function AccountForm({ user }: { user?: ClerkUser }) {
       photo.clear();
     } catch (error) {
       // Clerk's own messages are user-facing; our API's never are.
-      setFormError(
-        errorCopy(
-          error,
-          clerkMessage(error as { message: string; longMessage?: string })
-        )
-      );
+      setFormError(errorCopy(error, clerkMessage(error)));
     }
   });
 
@@ -199,6 +195,37 @@ function AccountForm({ user }: { user?: ClerkUser }) {
           </Button>
         </div>
       </form>
+      <DeleteAccountRow />
     </>
+  );
+}
+
+/** Delete account, at the foot of the Account tab: Settings has no Danger tab
+ * of its own (Epo 2026-12-03, too many tabs). */
+function DeleteAccountRow() {
+  const [deleting, setDeleting] = useState(false);
+  return (
+    <div className="mt-10">
+      <DangerZone>
+        <SettingRow
+          hint={m.settings_delete_account_hint()}
+          title={m.settings_danger_zone_title()}
+        >
+          <Button
+            className="shrink-0"
+            iconLeft="trash"
+            onClick={() => setDeleting(true)}
+            rounded="large"
+            variant="danger"
+          >
+            {m.action_delete()}
+          </Button>
+        </SettingRow>
+      </DangerZone>
+      {/* Mounted only while open: the preflight asks Stripe live. */}
+      {deleting && (
+        <DeleteAccountDialog onClose={() => setDeleting(false)} open />
+      )}
+    </div>
   );
 }

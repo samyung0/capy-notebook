@@ -199,6 +199,8 @@ const (
 	MCPClientLogo = 2_048
 	// The item an MCP call named or made in its activity row (migration 0205).
 	MCPActivityItem = 200
+	// An agent's send_feedback message (Epo 2026-12-03, migration 0210).
+	MCPFeedback = 5_000
 )
 
 // QuestionBounds is exported into frontend and pipeline contracts; the
@@ -314,6 +316,7 @@ var Columns = map[string]int{
 	"mcp_connections.client_name":      MCPClientName,
 	"mcp_connections.client_logo_url":  MCPClientLogo,
 	"mcp_activity.item_id":             MCPActivityItem,
+	"mcp_feedback.message":             MCPFeedback,
 }
 
 // Clamp trims s and cuts it to max runes. It is for values the user did not

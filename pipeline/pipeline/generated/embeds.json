@@ -328,7 +328,7 @@
     },
     {
       "type": "equation",
-      "index": "none",
+      "index": "equation",
       "void": true,
       "forbidden": [
         "color",
@@ -346,7 +346,7 @@
     },
     {
       "type": "inline_equation",
-      "index": "none",
+      "index": "equation",
       "void": true,
       "inline": true,
       "forbidden": [

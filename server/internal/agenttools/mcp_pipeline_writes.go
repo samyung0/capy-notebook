@@ -19,15 +19,18 @@ func pipelineWrite(title string, destructive bool) MCPTool {
 }
 
 // noteMarkdown is the markdown a note is written in on MCP: the editor's
-// import, with quiz fences in the stored question format, and the note's own
-// uploaded images by asset id, with no html-embed (Epo 2026-12-02).
+// import, with quiz fences in the stored question format, graphs and table
+// views (their JSON in get_guide's notes topic, Epo 2026-12-05), and the note's own
+// uploaded images and audio by asset id, with no html-embed (Epo 2026-12-02).
 var noteMarkdown = "Markdown, with $math$ and ```mermaid fences for diagrams. A note may also hold " +
-	noteFigureFences + "```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
+	noteFigureFences + "```graph fences (a coordinate plane of formula rows, points and what is built on " +
+	"them; get_guide's notes topic gives their JSON), ```table-view fences (records shown as a table or " +
+	"kanban board; their JSON is in the same topic), ```quiz fences (a YAML or JSON `questions:` list, each question in the stored " +
 	"format fetch returns for a quiz) and ```flashcards fences (a `cards:` list of `front` and `back`), " +
-	"each becoming a quiz or flashcard set embedded in the note. An image uploaded to the note " +
-	"(create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), the id " +
-	`its PUT answered (title "small" for half width); any other image becomes a link. No html-embed ` +
-	"fences."
+	"each becoming a quiz or flashcard set embedded in the note. An image or audio clip uploaded to " +
+	"the note (create_upload_link with its material_id) is placed with ![caption](asset:<asset id>), " +
+	`the id its PUT answered (title "small" for an image at half width); any other image becomes a ` +
+	"link. No html-embed fences."
 
 // creating is the create arguments of save_questions and save_flashcards: the
 // retrieval service needs workspace_id and title to create, and refuses them
@@ -61,9 +64,13 @@ func mcpCreateNote() *MCPTool {
 	return &m
 }
 
+// MCPEditCommandsMax is how many commands one edit_document call holds.
+const MCPEditCommandsMax = 20
+
 // mcpEditCommands are edit_document's commands on MCP: a note's block edits
-// as the chat sends them, and removals of a question or a card, which expect
-// what fetch shows of them.
+// as the chat sends them, update_block (MCP only, Epo 2026-12-05: a figure or
+// table view changed in place by id), and removals of a question or a card,
+// which expect what fetch shows of them.
 func mcpEditCommands() map[string]any {
 	variant := func(name, desc string, props map[string]any, required ...string) map[string]any {
 		props["type"] = map[string]any{"const": name}
@@ -77,6 +84,13 @@ func mcpEditCommands() map[string]any {
 	}
 	markdown := map[string]any{"type": "string", "minLength": 1, "maxLength": 200_000,
 		"description": "Note markdown, as create_note takes it."}
+	remove := obj(map[string]any{
+		"elements": idList("A graph's element ids.", 1, 0),
+		"columns":  idList("A table view's column ids; each takes its cells and the sorts naming it.", 1, 0),
+		"rows":     idList("A table view's row ids.", 1, 0),
+		"views":    idList("A table view's view ids.", 1, 0),
+	})
+	remove["description"] = "Entries to take out of a graph or table view, by list and id, after block applies."
 	return map[string]any{"oneOf": []any{
 		variant("replace_text", "A note: replace text inside one block, keeping the block's formatting, "+
 			"links and math; prefer it to replace_block.", map[string]any{
@@ -84,8 +98,9 @@ func mcpEditCommands() map[string]any {
 			"expected_text": expected("The exact text to replace as fetch shows it in that block, without math; it must occur there once."),
 			"text":          expected("The plain replacement text; empty deletes the expected text."),
 		}, "target_id", "expected_text", "text"),
-		variant("replace_block", "A note: rewrite one block from markdown (formatting fetch does not show "+
-			"is lost). A mind map or diagram: its one block, as one ```mermaid fence.", map[string]any{
+		variant("replace_block", "A note: rewrite one block from markdown as a new block (formatting fetch "+
+			"does not show is lost); a chart, plot, graph or table view changes in place with update_block. "+
+			"A mind map or diagram: its one block, as one ```mermaid fence.", map[string]any{
 			"block_id":      block,
 			"expected_text": expected("The block's whole text as fetch shows it."),
 			"markdown":      markdown,
@@ -95,6 +110,18 @@ func mcpEditCommands() map[string]any {
 				"description": `Insert after this block; "end" appends after the last block, null inserts at the start.`},
 			"markdown": markdown,
 		}, "after_block_id", "markdown"),
+		variant("update_block", "A note: change a chart, plot, graph or table view in place, under its id, "+
+			"sending only what changes. It expects no text: what it does not send stays as people left "+
+			"it.", map[string]any{
+			"block_id": block,
+			"block": map[string]any{"type": "object", "additionalProperties": true,
+				"description": "What changes, in the JSON fetch shows under block:. A chart or plot: its " +
+					"whole block. A graph or table view: each key sent replaces its own (null removes it), " +
+					"except the lists keyed by id (a graph's elements; a table view's columns, rows and " +
+					"views), whose entries merge by id: a new id is added at the end, an existing one " +
+					"changes only the keys sent, null removing one (such as a row's cell)."},
+			"remove": remove,
+		}, "block_id"),
 		variant("remove_block", "A note: remove one block, media included.", map[string]any{
 			"block_id":      block,
 			"expected_text": expected("The block's whole text as fetch shows it."),
@@ -116,16 +143,16 @@ func mcpEditDocument() *MCPTool {
 	m.Description = "Change a note's content, or remove a quiz's questions or a set's cards; to add or " +
 		"replace questions and cards use save_questions and save_flashcards, and to rename, move or " +
 		"hide an item update_item. It edits the item as it is now. Each command names " +
-		"its target by the id fetch shows and the text it expects there, and one stale expectation " +
+		"its target by the id fetch shows and, but for update_block, the text it expects there; one stale expectation " +
 		"refuses the whole call, saying what the target holds now. A note takes replace_text, " +
-		"replace_block, insert_markdown and remove_block; a mind map or diagram replace_block on its " +
+		"replace_block, update_block, insert_markdown and remove_block; a mind map or diagram replace_block on its " +
 		"one block; a quiz remove_question; a flashcard set remove_card. Edits save at once and people editing " +
 		"see them land. There is no undo: reverse an edit with the opposite one. Returns the ids of " +
 		"the blocks the markdown became (block_ids_cut: true when they are too many for one result)."
 	m.InputSchema = obj(map[string]any{
 		"id": str("The note's, quiz's or set's id, from list_files or search."),
 		"commands": map[string]any{
-			"type": "array", "minItems": 1, "maxItems": 20, "items": mcpEditCommands(),
+			"type": "array", "minItems": 1, "maxItems": MCPEditCommandsMax, "items": mcpEditCommands(),
 		},
 	}, "id", "commands")
 	return &m
@@ -157,6 +184,9 @@ func mcpPipelineWriteDefinitions() []Definition {
 			"id":    str("A card's id from fetch: replace that card."),
 			"front": text("", fieldlimits.CardFront),
 			"back":  text("", fieldlimits.CardBack),
+			"image": nullable(str("The one image shown on the card's front under its text: the asset id " +
+				"create_upload_link answered for an image uploaded to this set. null removes a replaced " +
+				"card's image; left out, a replaced card keeps its image.")),
 		}, "front", "back"),
 	}
 	return []Definition{
@@ -173,20 +203,23 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"paper or split, labels: letters or numbers}; a new question's id is Capy's (give any, or one " +
 				"of the quiz's to replace it). The stem is text shared by every part, often empty; each " +
 				"part's blocks hold its own question. layout paper is the usual one (split is the app's Split " +
-				"view). A part: {id (unique in its question, such as \"a\"), blocks (at least one), answer, " +
+				"view). A part: {id (give any for an added question, whose parts get Capy's ids; a " +
+				"replaced question keeps the part ids sent, which no other question of the quiz may " +
+				"use), blocks (at least one), answer, " +
 				"marks (whole, 1 to 20), solution: blocks}; an open or canvas part adds markscheme: [{text, " +
 				"marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", " +
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
 				"false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), " +
-				"description}; for a chart, plot or graph, fetch a quiz holding one. An answer is {type, …}: " +
+				"description}; a chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph " +
+				"fence holds (get_guide's notes topic). An answer is {type, …}: " +
 				"mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; " +
 				"boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or " +
 				"[one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering " +
 				"{items, in the right order}; gaps {accepted: one list per gap, the part's text numbering " +
 				"them (1) ______, (2) ______}; canvas (drawn; it needs no more). An image block names an " +
 				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
-				"quiz takes its images in a second call. Returns the quiz's id and each question's id in the " +
-				"order sent.",
+				"quiz takes its images in a second call. Returns the quiz's id and each question's id and " +
+				"part ids in the order sent.",
 			InputSchema:        obj(questionProps, "questions"),
 			Mutates:            true,
 			Concurrency:        "mutate",
@@ -200,8 +233,10 @@ func mcpPipelineWriteDefinitions() []Definition {
 				`creates a set titled title in a workspace the user edits (filed in topic_id when given) or ` +
 				`outside workspaces with workspace_id "none". With set_id, a card whose id is one of the ` +
 				"set's replaces that card's front and back in place, and every other card is added at the " +
-				"end. edit_document removes cards. Returns the set's id, and with set_id each card's id in " +
-				"the order sent; fetch lists every card with its id.",
+				"end. A card may show one image on its front (image): a new set has none, so create it, " +
+				"upload each image with create_upload_link and the set's id, then add or replace the " +
+				"cards. edit_document removes cards. Returns the set's id, and with set_id each card's id " +
+				"in the order sent; fetch lists every card with its id and image.",
 			InputSchema:        obj(cardProps, "cards"),
 			Mutates:            true,
 			Concurrency:        "mutate",

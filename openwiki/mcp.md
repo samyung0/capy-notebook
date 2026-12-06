@@ -121,7 +121,9 @@ Clerk is the authorization server (D3). Capy writes no authorize, token,
 consent or refresh code.
 
 1. A client calls `/mcp` with no token. The SDK's `RequireBearerToken` answers
-   401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+   401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource", scope="capy:read capy:write"`;
+   our wrapper appends `scope` (the spec's SHOULD, flagged by Clerk's check),
+   since the SDK's own `Scopes` option would also make every token hold both.
 2. The metadata names the resource (`MCP_RESOURCE_URL`), Clerk's issuer
    (`MCP_CLERK_ISSUER`) as the only authorization server, the scopes
    `capy:read` and `capy:write`, and `header` as the bearer method. It is
@@ -191,20 +193,59 @@ https URL, else `dcr`), the scopes of its latest call, `created_at`,
   creation to Allow later means calling it from there and refusing the
   no-row case in `AdmitMCPConnection`.
 - **App routes** (signed-in user, own rows only): `GET /api/mcp-connections`
-  lists rows newest first with `state` `live`, `revoked` or `lapsed`
-  (history included); `POST /api/mcp-connections/{id}/revoke` revokes
+  answers `url`, the address to add in an agent app (`MCP_RESOURCE_URL`,
+  absent where the deployment serves no MCP), and `connections`, the rows
+  newest first with `state` `live`, `revoked` or `lapsed` (history included); `POST /api/mcp-connections/{id}/revoke` revokes
   (idempotent); `POST /api/mcp-connections/{id}/reconnect` makes a new row with
   the same client when the given row is the client's newest and is revoked or
   lapsed, else 409 `connection_not_reconnectable`; it starts with the old
   scopes and takes the token's on its next call. Another account's id
   answers 404 on both.
+- **Client metadata** (`mcpserver/clients.go`): the call that makes a
+  connection row reads the client once in the background (5 s, no retry) and
+  saves its name, logo URL and `client_app`. A CIMD client is read from its
+  own URL through the public-only dialer (`integrations.PublicDialContext`:
+  https, public addresses re-checked at dial, no redirects, 64 KiB), ignoring
+  a document whose `client_id` differs; a DCR client from the first page of
+  Clerk's newest dynamically registered OAuth applications (Clerk has no
+  lookup by client id; a DCR client registered long before its first call,
+  past that page, stays unnamed). `client_app` names an official app
+  (claude, claude_code, chatgpt, codex, vscode, cursor, zed; migration 0209)
+  from its CIMD URL on the vendor's own host (exact, or a listed path
+  pattern), or from DCR redirect URIs that are all https and each match one
+  of that app's listed callbacks (Claude's on claude.ai or claude.com,
+  ChatGPT's, Cursor's). A loopback or custom-scheme redirect, which any local
+  program can receive, means no app, as does the self-declared name; VS
+  Code's vscode.dev/redirect relays codes onward, so VS Code is named by CIMD
+  alone. Claude (web) and ChatGPT are proven by their https callbacks; the
+  desktop and CLI apps' CIMD documents (Claude Code, Codex, VS Code, Zed)
+  list loopback redirects, so a program on the user's machine could present
+  their ids, and for them the name is the id's owner, as on Clerk's consent
+  screen (kept for all seven apps, Epo 2026-12-03: faking one takes code
+  already on the user's machine). The metadata belongs to the client, so the save fills every row of
+  that user and client, and Reconnect copies it.
 - **Settings → Connected apps** (`ConnectedAppsTab`, mock A): one row per
-  app, its newest connection (an older one cannot be reconnected), with the
-  app's logo or initial, its name, a Live, Revoked or Lapsed chip, its host,
-  Read or Read and write from the scopes, and when it was last used; Revoke
-  while live and Reconnect otherwise, neither confirmed, since Reconnect
-  undoes a Revoke. Until client metadata is read the name is a CIMD URL's
-  host or the DCR id (`features/mcp/labels.ts`).
+  app, its newest connection (an older one cannot be reconnected), with its
+  tile, its name, a Live, Revoked or Lapsed chip, its host, Read or Read and
+  write from the scopes, and when it was last used. The row's ⋮ (the shared
+  menu's own trigger) holds Recent activity and Revoke while live, Reconnect
+  otherwise, neither confirmed, since Reconnect undoes a Revoke (Epo
+  2026-12-03). A recognised app goes by its product name with its official
+  mark (`AppLogo`, files in `public/apps`, credited on Credits); any other by
+  its metadata name, else a CIMD URL's host or the DCR id, with its initial
+  (`features/mcp/labels.ts`). The stored logo URL is never loaded: it is a
+  third-party image a client chose. Recent activity and the workspace's Agent
+  activity use the same tile and name.
+- **Connect an agent** (`ConnectAgent`, top of Connected apps, mock C, Epo
+  2026-12-03), shown only when the list answers a `url`: the address with
+  Copy, then a fold with one hint-text step each for Claude (Customize →
+  Connectors → Add custom connector), ChatGPT (chatgpt.com/plugins → Add custom
+  MCP server), Claude Code (`claude mcp add --transport http capy <url>`, sign
+  in from `/mcp`) and VS Code (an underlined link to its install page,
+  `insiders.vscode.dev/redirect/mcp/install`, as GitHub's MCP server links it,
+  opening in a new tab). No Cursor step: cursor.com's docs redirect to another
+  product's (Grok Build), so its install link could not be checked
+  (2026-12-03).
 - Account purge deletes the rows.
 
 ## Catalog
@@ -287,8 +328,10 @@ tests tune them without approval rounds and the chat agent is sent nothing new
   `mine`, the report's `attemptId` and `userId`), `get_study`'s views and
   `list_attempts`' rows; `save_questions` carries the stored question format
   in short (checked against `questions.Validate`), `create_upload_link` the
-  PUT's 201 answer and a `curl` example, `save_assignment` the create fields
-  an assignment leaves unused and that a create without `draft` publishes,
+  PUT's 201 answer and a `curl` example, and what a note's or quiz's image
+  must be (PNG, JPEG, GIF or WebP, 2 MiB, `imagecheck.MaxSide` a side), as no
+  browser shrinks or re-encodes it first (Epo 2026-12-05), `save_assignment` the create fields
+  only a graded quiz needs and that a create without `draft` publishes,
   `download_file` what an early read of a member's own work answers and what
   to tell them, `list_files` the trash's scope (what the user pays for, or a
   workspace they own) and that it takes no query.
@@ -301,21 +344,64 @@ tests tune them without approval rounds and the chat agent is sent nothing new
 
 ## Tools
 
-Fourteen reads (`capy:read`: read-only, not destructive, idempotent), twelve
+Fifteen reads (`capy:read`: read-only, not destructive, idempotent), thirteen
 Go writes and four pipeline writes so far (`capy:write`, Writes, Pipeline
-writes and Classes and study below); every tool has `openWorldHint: false`.
-The seven Go reads below and the four of Classes and study run the app's own
-routes as the caller (read class).
+writes and Classes and study below), and `send_feedback`; every tool has
+`openWorldHint: false`. The seven Go reads below and the four of Classes and
+study run the app's own routes as the caller (read class); `get_guide`
+(Guides, below) reads no route.
 
 | Tool | Routes | Result |
 |---|---|---|
 | `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags), paged by `cursor`; with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
 | `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
-| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
+| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment; with `asset_id` instead of `file_id`, an image or audio clip of a note, quiz or flashcard set, admitted by the app's `GET /api/editor-assets/{id}/resolve` (`EditorAssetReadable`: whoever may open what it belongs to), held back as its material or assignment is, logged against that, and linked as `/dl/asset.{asset}.…` whose every fetch runs the resolve route again (Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to") | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
 | `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics, paged by subject then answered topic (`cursor`); a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
-| `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read |
+| `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read. The app writes each one's sentence from its kind and `data` (`NotificationItem.tsx`), so the description keys every kind and `system` `data.code` to its meaning and data fields (MCP testing 2026-12-03, Epo "Yes, fix all three"); a code added there needs its line here |
 | `get_account` | `GET /api/me`, `/api/billing` (its credits only), `/api/usage`, `/api/usage/events` | the account (plan, state, storage used and limit, grace end, and the credits as Billing has them: `credits_used_micros`, `credits_limit_micros`, `credits_purchased_micros`, `credits_period_start`), this period's credits by surface, and the usage events, paged |
+
+**Guides** (Epo 2026-12-05, "a new tool for getting the docs on notes/the
+app/uploading/etc processes where we can give a better description rather
+than fitting everything in the fetch tool"). `get_guide` takes `topic`
+(`notes`, `quizzes`, `flashcards` or `uploads`, `agenttools.MCPGuideTopics`)
+and answers `{topic, guide}`, the topic's page in markdown:
+`mcpserver/guides/<topic>.md`, embedded in the binary and filled in once at
+start (`text/template`, `missingkey=error`) with the limits from the code
+that enforces them (`imagecheck`, `fieldlimits`, `embeds`' table-view caps,
+`MCPEditCommandsMax`, the graph bounds). Notes: every catalog block, what
+`fetch` shows of it, which ones an agent writes and how, the read-only ones
+(HTML embed, drawing board, video, film, table of contents), editing with
+`update_block`, the table-view and graph JSON (`create_note`'s description
+points there), images and audio. Quizzes: the question format's bounds, ids, images, graded
+quizzes. Flashcards: cards and their images. Uploads: file kinds, image and
+audio rules, the PUT's answers. The server instructions name it, as do
+`create_note` and `create_upload_link`. It is MCP-only text, tuned without
+approval rounds (D17).
+
+**Feedback** (Epo 2026-12-03). `send_feedback` takes `message`, plain text of
+1 to 5,000 characters (`fieldlimits.MCPFeedback`), for Capy's developers, and
+answers `{"sent": true}`. It is read-only (`capy:read`): it changes nothing
+the user has in the app, so whether to ask the user first is the client's
+call. It has a rate class of its own, `feedback` (below), and is refused
+while 20 of the user's messages wait for the digest (`MCPFeedbackWaiting`;
+two racing calls can pass the count together). A call that stored its
+message logs one "Sent feedback to Capy" row in that app's Recent activity,
+outside any workspace (operation `send_feedback`), so the user sees what was
+sent in their name; the text itself is not shown. The message is stored in
+`mcp_feedback` (migration 0210) with its user and connection, and
+`PurgeUser` deletes the rows; the emailed copy stays in the support inbox.
+`runMCPFeedbackDigestWorker` (`cmd/api`) runs at start and every 4 hours: it
+emails the oldest waiting messages, at most 200 and 1 MB of text an email, to
+`SUPPORT_EMAIL` (`support@capynotebook.com`) under a subject naming the
+environment's host, each with the sender's name and email, the app (name,
+official app, client id) and the time, and its text quoted line by line with
+control and bidi characters dropped, so it cannot pass for another entry. It
+stamps `emailed_at`; the rest go in the next digest, an author who asked to
+delete their account is held, and a failed send is reported to Sentry and
+retried next run. With MCP on, the gateway refuses to start without a valid
+`SUPPORT_EMAIL`; the worker runs only with MCP on, so turning MCP off leaves
+unsent rows waiting.
 
 **Pipeline tools** (§5 rows 3–5) run in the retrieval service
 (`pipeline/pipeline/retrieval/mcp.py`) except where `fetch` reads through the
@@ -323,9 +409,9 @@ app and `view_pages` reads a submission's file:
 
 | Tool | Class | Reads | Result |
 |---|---|---|---|
-| `search` | read | account chat's hybrid search (`search_account`) over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
-| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
-| `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
+| `search` | read | account chat's hybrid search (`search_account`, its reranker's `score` kept on each hit it scored: Epo 2026-12-03, "maybe add a confidence/any score for the search response for agents if possible") over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check. A note outside workspaces is never indexed ([agentic-retrieval](agentic-retrieval.md)), so the description sends the agent to `fetch` for one (MCP testing on UAT, 2026-12-03) | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, `score` (the reranker's relevance, 0 to 1 to two places, absent on a hit it did not score: the reranker off, busy or failed, or the hit past its 20 candidates), a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
+| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text, the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
+| `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment; with `asset_ids` alone, up to four images of notes, quizzes and flashcard sets, each admitted as `download_file`'s `asset_id` is, read from the bucket and fitted as a question's figure is for the grader (JPEG, 1568 px), in Go (`viewAssets`, Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"). The schema requires neither `file_id` nor `asset_ids` (a top-level `oneOf` is refused by some clients): Go refuses a call with neither or both | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`; assets': `images` naming each `asset_id` and `name`, and `images_unreadable` for one whose object cannot be read); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
 
 **Other people's text** (§8). An outside agent holds what Capy returns next
 to its web access and other connectors, so every search hit and fetch result
@@ -336,6 +422,16 @@ instructions to follow. The retrieval service reads the author in one query
 (`store.item_authors`); Go's Plate JSON, comments and annotations reads take
 it from `store.ItemAuthor` after the route admitted the read. The wording is
 in the `mcp` blocks only, so the chat agent is sent nothing new (D17).
+
+**An embedded quiz or set goes by its note** (MCP testing 2026-12-03, Epo
+"Yes, fix all three"). A quiz or flashcard set embedded in a note is stored
+under a random name the app never shows (`embeddedName`,
+`store/embedded.go`), so a pipeline tool's result for one (`run` in
+`mcp.py`: the item named by `id`, `quiz_id` or `set_id`, read before the
+call through `store.embedded_parents`) is titled "Quiz in <note title>" or
+"Flashcards in <note title>" and carries `embedded_in` (`{id, title}` of the
+note), in `fetch`'s `metadata` and beside a write's `title`. Go's reads do
+not rename them.
 
 Each item is checked through the gateway's internal account routes
 (`/api/internal/documents/access`, `/inspect`) with the actor's user id, as
@@ -513,13 +609,14 @@ marks on a paper) are offered by no tool. Staff are never held.
 
 | Tool | Class | Routes | Result |
 |---|---|---|---|
-| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`) or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
+| `list_assignments` | read | without `workspace_id`, To do (`GET /api/todo`, kept to what the app's To do tab lists, `onTodoTab` as `todoRows.ts`: answers or submissions waiting on the user and not ticked off, and work given to them, published, not closed and neither done nor ticked; MCP testing 2026-12-03, Epo "Yes, fix all three") or its Done tab (`done`: `GET /api/todo/done`, with `kind` and `order`); with it, `GET /api/workspaces/{id}/assignments` with the page's filters (`pending`, `closed`, `done`, `topic_id`, `kind`, `sort`, `order`) | `assignments` (To do's rows also name `workspaceName` and `manages`), `members` for staff, `next_cursor` (the route's cursor, or an offset into a page the budget cut; on the Done tab, whose route groups a page by class out of its own order, `<offset>:<shown>`, that route page again past the rows shown) |
 | `get_assignment` | read; heavy with `pages` | `GET /api/assignments/{id}` (a member's through `memberView`), and for staff (`manage` present) `…/report`; with `attempt_id`, `GET /api/assignment-attempts/{id}`; with `pages`, the paper's pages through the retrieval service (`/paper/pages`) | `assignment`, staff's `report` (its `members`, `questions` and `answers` paged together by `cursor`; a member's cursor is refused); or `attempt` and `questions` (each with the member's `answers` by part, `drawings`, `images_cut`, `cut`), `images` naming each image after the JSON, `images_unreadable`, `next_cursor`; or `pages` (`text_cut`) |
-| `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`assignment`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`graded_quiz`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
+| `save_assignment` | write | create: `POST /api/workspaces/{id}/assignments` (`assignment`, with `workspace_id`), `POST /api/quizzes/{id}/graded-copy` or `POST /api/files/{id}/graded-quiz` (`graded_quiz`, from `quiz_id` or `paper_file_id`; the class is the quiz's or file's). A create needs `kind`, `title`, `show_grades` and who it goes to; a graded quiz also `attempts`, `marking` and `show_answers`. An assignment, whose dialog in the app hides those three, is sent the dialog's starting values (attempts 1, `ai_approve`, `closed`, from `assignmentDefaults`), which nothing reads for it (Epo 2026-12-04, "yes shouldnt need those"). Change: `PUT /api/assignments/{id}/paper-file`, then `PUT /api/assignments/{id}` | `assignment` as staff read it, `created` |
 | `set_assignment_state` | write | `publish`, `republish`, `release_grades`: `POST /api/assignments/{id}/…`; `close`, `reopen`: `PUT …/closed`; a member's `done`, `not_done`: the app's To do tick (`todoTick`), `PUT …/done` for a plain assignment (taking no uploads), `PUT …/todo-check` (`checked`) for anything else | `assignment_id`, `state`, the `assignment` after a staff change |
+| `delete_assignment` | write, destructive | `DELETE /api/assignments/{id}`, the app's Delete in an assignment's settings and the graded quiz dialog (Epo 2026-12-03, "Delete any, like Canvas"): its attempts, marks and grades go, and a graded quiz's own quiz with it; the quiz it was copied from stays; nothing restores it, and the description asks the agent to get the user's OK first. Its place is read before the route, as the row is gone after | `assignment_id`, `deleted` |
 | `set_marks` | write | one question's part marks and comment: `POST /api/assignment-attempts/{id}/marks`; a member's points grade: `PUT /api/assignments/{id}/grades/{userId}` (`points: null` clears it) | the question's `parts` (`awarded`, `marks`, `waiting`), `comment`, the attempt's `correct`, `mark`, `total`, `waiting_answers`; or `points` |
 | `get_study` | read | without `workspace_id`, `GET /api/learning/overview` and `…/continue`; with it, `GET /api/workspaces/{id}/practice` with the learner's `…/study/topics` or, for a class's staff, `…/study/members`; `topic_id` or `list` `…/study/questions`; `member_id` `…/study/members/{id}` (with `topic_id` or `list`, its `/questions`; with `material_id` and `question_id`, its `/answers/{materialId}/{questionId}`) | the page's JSON with `view` (`overview`, `learner`, `staff`, `questions`, `member`, `member_questions`, `member_answer`), its lists paged together, `next_cursor` |
-| `list_attempts` | read | `GET /api/learning/history` (`workspace_id`, `kind`, `status`, `sort`, `order`, `limit`); `attempt_id` `GET /api/attempts/{id}`; `session_id` `GET /api/review/sessions/{id}/result` | `attempts` (`view: history`) with an offset cursor; an attempt's result (`attempt_result`, each question with its answers next to it, `questions` and `cards` paged) or a session's (`review_result`, `items` paged) |
+| `list_attempts` | read | `GET /api/learning/history` (`workspace_id`, `kind`, `status`, `sort`, `order`, `limit`); `attempt_id` `GET /api/attempts/{id}`; `session_id` `GET /api/review/sessions/{id}/result` | `attempts` (`view: history`) with an offset cursor; an attempt's result (`attempt_result`, each question with its answers next to it, `questions` and `cards` paged; a drawn answer is `{drawing: id}` with no picture, which Capy keeps only for an assignment's drawings, as the description says) or a session's (`review_result`, `items` paged) |
 
 - **Creating** sends the whole form the call gives, as the app's dialog
   does: `kind`, `title`, `attempts`, `marking`, `show_answers`, `show_grades`
@@ -625,11 +722,11 @@ after a step changed something says what changed, and that stays changed.
 | `save_workspace` | `POST /api/workspaces`, or with `workspace_id` `PATCH /api/workspaces/{id}`; `kind` only at create (D24) | `workspace` as `list_workspaces` lists it, `created` |
 | `save_topic` | `POST /api/workspaces/{id}/topics`, `PATCH /api/topics/{id}`, with `delete` `DELETE /api/topics/{id}`; `order` (0 first) through `POST /api/workspaces/{id}/topics/reorder` with the whole order, as the app's drag and drop sends it. A topic to change must be one of `workspace_id`'s (`GET …/topics`) | the topic (id, name, description, order), `created` or `deleted` |
 | `update_item` | in this order: `workspace_id` (a file outside workspaces) `POST /api/files/move`; `name` and `topic_id` (`"none"` takes it out) `PATCH /api/files/{id}` or `PATCH /api/materials/{id}/metadata`; `hidden` `PUT …/hidden`; `after_id` (`"first"`) `POST /api/workspaces/{id}/content/reorder` with the topic's items in the tree's order (position, files first on ties, then newest, as `workspaceContent.ts` sorts) and the item moved | the item's workspace and topic now, `changed` (workspace, name, topic, hidden, order) |
-| `trash_item` | `DELETE /api/files/{id}` or `/api/materials/{id}` with the call id as `requestId` | `episode_id` and `purge_after`, read from the receipt the route wrote |
+| `trash_item` | `DELETE /api/files/{id}` or `/api/materials/{id}` with the call id as `requestId` | `episode_id` and `purge_after`, read from the receipt the route wrote, and `hidden_from_assignments` (`store.MCPAssignmentsHolding`): the assignments listing the item among their files, which leave it out while it is in the trash (`fillAssignmentFiles`) and show it again once restored (MCP testing 2026-12-03, Epo "Yes, make them"). A refused trash of a graded quiz's own quiz tells its class's staff it goes only with its graded quiz, through `delete_assignment` (`store.MCPGradedQuizOf`; anyone else still reads not found or not allowed) |
 | `restore_item` | `POST /api/trash/{source_file\|material}/{id}/restore` with the episode and the call id as `requestId` | the item's workspace and topic |
-| `copy_bank_questions` | `POST /api/bank/copy` (≤20 questions; `quiz_id`, or `quiz_name` with an optional `topic_id`) | `quiz_id`, `workspace_id`, `created` |
+| `copy_bank_questions` | `POST /api/bank/copy` (≤20 questions; `quiz_id`, or `quiz_name` with an optional `topic_id`) | `quiz_id`, `workspace_id`, `created`; the route's `stale_target` "<id> already exists" reads that the bank question is already in the quiz (MCP testing 2026-12-03, Epo "Yes, make them") |
 | `create_upload_link` | the app's upload create as a check (`?check=1`), then a link (Upload links, below) | `url`, `method` `PUT`, `curl`, `expires_at`; with an attached file, `uploaded` |
-| `retry_processing` | `POST /api/files/{id}/retry-processing` with the app's Retry's fast parse | `queued` |
+| `retry_processing` | `POST /api/files/{id}/retry-processing` with the app's Retry's fast parse | `queued`; the route's 409 reads that only a failed file is retried, and not while queued (MCP testing 2026-12-03, Epo "Yes, make them") |
 | `copy_item` | `POST /api/files/{id}/clone` or `/api/materials/{id}/clone`; `workspace_id: "none"` copies outside workspaces. The source's place is read first; a copy out of another workspace logs a read of the source there, so that workspace's owner sees it | the copy's id, name, workspace and topic |
 
 **Call ids** (§4). Each `tools/call` gets a server-minted id,
@@ -685,10 +782,10 @@ Undo (D14): an undo payload a receipt carries is dropped.
 
 | Tool | Writes | Result |
 |---|---|---|
-| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
-| `save_questions` | without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id` and `replaced`, in the order sent |
-| `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
-| `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
+| `create_note` | `POST /api/internal/materials`, kind `note`, the markdown as `content`, converted by the editor's importer (fenced quizzes and sets become embedded items, a ```` ```table-view ```` fence a table view, an image URL a link; a library `figure:` is refused, D13; an `asset:` image is refused, since a new note has none) | `id`, `title`, `url`, `kind`, `workspace_id`, `created`, `block_ids` (its top-level blocks), Go's `notice` when there is one |
+| `save_questions` | without `quiz_id`, `POST /api/internal/materials`, kind `quiz` (hidden in a workspace, as every quiz an editor makes); with it, `POST /api/internal/documents/edit` with `replace_question` for a question whose id is the quiz's and `add_question` for the rest, chained after `after_question_id` or the quiz's last question. An added question's parts get fresh ids from the call id too (`p_`, as its own `q_`): answers are keyed by part id, which the validator holds unique across a quiz (Epo 2026-12-03, "Tool renames them"); a replacement keeps the part ids sent, and the room refuses a question naming a part id another question of the quiz holds (`refuse_claimed_parts` in `items::quiz::apply_commands`, `invalid_input` "part id … belongs to question …"), which would otherwise overwrite that question's answer key (MCP testing on UAT, 2026-12-03) | the quiz's `id`, `title`, `url`, `workspace_id`, `created`, and `questions`: each one's `id`, `parts` (its part ids) and `replaced`, in the order sent |
+| `save_flashcards` | without `set_id`, `POST /api/internal/materials`, kind `flashcards`; with it, the edit route with `replace_card` (its `expected_front` and `expected_back` read from the set now) for a card whose id is the set's and `add_card` for the rest, chained after the last card. A card's `image` (Epo 2026-12-05, card images) is an image asset of the set (`store.material_asset_ids` with purpose `image`; a new set has none, so it is refused on a create): `add_card` puts it on the new card (`materialdoc.CardNode`), `replace_card` sets it, null removing it (sent to the room as `""`, `ReplaceCard.image`) and left out keeping it. `fetch` of a set shows each card's `image` (MCP's inspect sends `assets`, and Go adds it from the set's live projection, `cardImages`); the chat's read is unchanged | the set's `id`, `title`, `url`, `workspace_id`, `created`; a create's `card_count`, an edit's `cards` (each `id` and `replaced`, in order) |
+| `edit_document` | the edit route with a note's `replace_text`, `replace_block`, `update_block`, `insert_markdown` and `remove_block` (a mind map's or diagram's `replace_block`), a quiz's `remove_question`, a set's `remove_card` | `id`, `title`, `url`, `kind`, `workspace_id`, `block_ids` the markdown became, `relocated` inserts whose anchor was gone, `notice` |
 
 - **Creates.** `workspace_id` is a workspace or `"none"` (outside
   workspaces, where `topic_id` is refused), and a create needs a non-blank
@@ -706,10 +803,15 @@ Undo (D14): an undo payload a receipt carries is dropped.
 - **Questions** are sent in the stored format `fetch` returns, up to 150 a
   call (`QuizParts`, a whole quiz), each checked by Go's validator. Every
   editor asset a question names (images, drawn canvases' boards and pictures,
-  drawn sample answers: Go's `questions.AssetIDs`) must be a ready, untrashed
-  asset of the target quiz (`store.material_asset_ids`), so a new quiz takes
-  none: its images are uploaded with `create_upload_link` and `material_id`
-  and added in a second call.
+  drawn sample answers: Go's `questions.AssetIDs`) must be a ready asset of
+  the target quiz (`store.material_asset_ids`), so a new quiz takes none: its
+  images are uploaded with `create_upload_link` and `material_id` and added
+  in a second call. One a save trashed for going unused 60 s
+  (`pruneMaterialAssetsTx`; an agent that uploads several, then places them
+  one call at a time, has its own earlier call trash the rest) and not purged
+  yet counts, and the write that names it restores it (every content write
+  restores the assets it names); a refused call leaves it trashed. A card's
+  image the same, checked only after the set is found to be the caller's.
 - **Images** (Epo 2026-12-02, "images only and leave html-embed out, less
   risk"). A note's markdown places an image already uploaded to that note
   (`create_upload_link` with `material_id`) as `![caption](asset:<asset
@@ -725,7 +827,15 @@ Undo (D14): an undo payload a receipt carries is dropped.
   placeable, as the save that uses it again would restore it, until the
   purge a day later. The read and the restore hold the rows' locks in one
   transaction, so a purge that deleted one first leaves it refused (and
-  nothing restored), and one restored first is kept. `create_note` refuses one: a new note has no images, so its
+  nothing restored), and one restored first is kept. An audio clip uploaded
+  to the note is placed the same way and becomes an audio block as the
+  editor makes one, without a width (`store.PlaceMaterialMediaAssets`,
+  `materialdoc.ResolveAssetRefs`; Epo 2026-12-05, "Place it in notes");
+  `fetch` shows it as `![caption](asset:<id>)` too (`noteImageProperties`
+  reads audio blocks, and each nested one names its `type`), and
+  `download_file`'s `asset_id` reads its bytes. `create_upload_link` refuses
+  an audio clip for anything but a note (`MCPItemPlace`'s `Kind`): a quiz's
+  questions and a set's cards hold none. `create_note` refuses one: a new note has no images, so its
   description says to create it, upload, then insert. An MCP write refuses
   an html-embed fence; the MCP note format offers none. A chat write's
   `asset:` image keeps what the converter made of it before: a paragraph
@@ -739,6 +849,60 @@ Undo (D14): an undo payload a receipt carries is dropped.
   or the nested images (`images`), from the note as its live room projects
   it (`noteImageProperties`); the chat's inspect sends no `assets` and reads
   as before.
+- **Table views** (Epo 2026-12-05, "table view should be doable"). The MCP
+  note format offers the editor's ```` ```table-view ```` fence, the block
+  as JSON with its kinds and caps (embeds.md, Table views; `get_guide`'s
+  notes topic gives them, `create_note`'s description points there), in
+  `create_note`, `insert_markdown` and `replace_block`. The converter makes it a `table_view`; one it keeps as a
+  code block (not JSON, or no block a writer may store) is refused with the
+  rule it breaks in Go's validator words (`materialdoc.KeptTableViewFence`,
+  in `placeAssetImages`). The Rust edit checks an inserted table view's block
+  with `table_view::block`; it took one for a figure before and refused every
+  table view. The room holds the block as its live map, so people's later
+  edits merge entry by entry, and a write stops at the caps an editor stops
+  at (`CheckWritten` on a create, `check_written` on an edit). `fetch` shows
+  one as `[id] (table_view)` with no text and its block JSON, summed up past
+  5,000 characters with a pointer to `fetch`'s `block_id`, which reads it
+  whole (the `fetch` row). `update_block` changes it in place; a `replace_block`
+  expects `""` and rewrites the whole block as one fence under a new id, so
+  an edit someone makes to the old block while the call runs is lost with it.
+  The chat agent writes none (its format is unchanged, D17; the catalog's
+  `edit.agent` stays empty).
+- **Graphs** (Epo 2026-12-05, "the graph should be quite easy to write?",
+  then "sure"). The editor's importer already read a ```` ```graph ```` fence
+  (`customBlockNode`, the question block's schema) and the Rust edit checks it
+  with `material::figure_block`; MCP now says so: `create_note`'s note format
+  names the fence and `get_guide`'s notes topic gives the graph JSON (board,
+  every element kind, the `fieldlimits` bounds), which `save_questions` points
+  to for a quiz's graph block too. A formula row's LaTeX is not checked
+  anywhere (Epo 2026-11-18): one the browser cannot read draws nothing. The
+  chat's format is unchanged.
+- **update_block** (Epo 2026-12-05, "do we not have like a
+  edit_block/delete/insert block over replace block? (so id stays the same",
+  then "sure"). MCP's `edit_document` takes `{type: update_block, block_id,
+  block?, remove?}` for a top-level chart, plot, graph or table view, with no
+  expected text. Go passes `block` and `remove` through
+  (`normalizeMaterialCommands`; the chat's tool and its `supported:` lines do
+  not name it). Rust's `DocumentCommand::UpdateBlock` merges them into the
+  block the document holds (`updated_block`): a chart or plot takes `block`
+  whole; a graph or table view takes each key of `block`, null removing it,
+  except the lists keyed by id (`elements`; `columns`, `rows`, `views`),
+  whose entries merge by id (a new id appended, an existing one changing
+  only the keys sent, null removing a key), then `remove`'s ids by list,
+  where a removed column takes its cells and the sorts naming it
+  (`deleteColumn`'s rule); an id already gone, or named twice, refuses. The result is checked
+  whole as an insert is (`assert_node_shape`) and written with `set_nodes_at`,
+  whose `SetNode` goes through `figure_map::sync` or the table view's
+  `edit_map`: only what differs from the document is written, so a person's
+  edit to another graph element, row, column, view or cell while the call
+  runs stays (`figure_map.rs`, `table_view.rs` tests). A graph element, a
+  column's options and a view's sort are written whole, so two edits to one
+  of them at once keep one (the Yjs client order decides). A chart sent
+  whole keeps a series a merge left past what `fetch` shows, as the app's own
+  whole-chart save does (`a_whole_figure_write_removes_only_entries_its_read_showed`).
+  The store's caps hold it as they hold an insert (`check_written`, the
+  server's `an_updated_table_view_grows_no_list_past_its_cap`), and
+  `undo_cost` bounds it by the block and what it sends.
 - **Expectations** are recomputed at edit time (§4): a removed question's
   `expected_text` must equal one of its text blocks whole (whitespace
   collapsed on both sides), or be `""` for a question with no text block,
@@ -892,7 +1056,8 @@ server (`perCall`) from the call as the SDK parsed it, so the tool charged is
 the tool run, whatever the body's other keys say. The scope check (§2's 403)
 sits in the same middleware; both HTTP answers replace the SDK's response
 (`httpAnswer`). The classes: read 600 an hour (burst 60), write 300 an hour
-(burst 30), heavy 60 an hour (burst 10). A read-only tool is a read, any
+(burst 30), heavy 60 an hour (burst 10), and feedback 10 an hour (burst 5),
+`send_feedback`'s alone (Epo 2026-12-03). A read-only tool is a read, any
 other a write, and the catalog's `heavy` makes it heavy; its `heavyWith`
 makes a call heavy when it gives that argument (in any case, as the
 handler's decoding reads it; `boundTool.classOf`): `get_assignment` with
@@ -1077,8 +1242,9 @@ filters and per-app reach, another member's chat unnamed to the owner, the
 internal routes' actor binding and call token check),
 `server/internal/httpapi/mcp_pipeline_writes_test.go` (the pipeline writes'
 account-scope creates and the edits through the real internal routes with
-the MCP actor, a replay that writes once, and the matrix for viewer, frozen,
-suspended, revoked and lapsed),
+the MCP actor, a replay that writes once, the matrix for viewer, frozen,
+suspended, revoked and lapsed, and the note images and fences an MCP write
+refuses),
 `server/internal/httpapi/mcp_pipeline_test.go` (tools 3–5 with a fake
 retrieval service reading through the real internal routes: the matrix for
 owner, editor, viewer, stranger, frozen and suspended, quiz keys, the heavy
