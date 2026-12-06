@@ -722,7 +722,11 @@ drag, and closes on a still click outside the media. Exports scale a
 percentage against the 560px image cap. In edit mode the image toolbar adds a
 caption (Plate `CaptionPlugin`; the field focuses in place and an empty one hides
 on blur), open in new tab and replace; replace keeps the node id, width and
-caption. The YouTube toolbar has open on YouTube and a link editor that accepts
+caption. An audio clip has the same caption and toolbar without replace (Epo
+2026-12-06): the toolbar sits beside the player, which it would otherwise
+cover, and under it below 640px, where beside it the player would drop its
+timeline. Exports write an audio clip's caption after its link, as an image's
+after the picture. The YouTube toolbar has open on YouTube and a link editor that accepts
 any link `youtubeVideoId` parses. View mode and read-only editors show only the
 open button. A YouTube block shows the video's poster with a play
 button everywhere; YouTube's player (about 1 MB) loads only once it is clicked

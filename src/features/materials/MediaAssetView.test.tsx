@@ -90,6 +90,38 @@ it('checks the list again when an image fails to load', async () => {
   await act(async () => root.unmount());
 });
 
+// An audio clip shows its toolbar beside the player and its caption under it,
+// as an image does (Epo 2026-12-06).
+it('shows an audio clip with its toolbar and caption', async () => {
+  const { forgetAssetLinks } = await import('./resolvedAssetLinks');
+  forgetAssetLinks();
+  resolveEditorAsset.mockReset();
+  resolveEditorAsset.mockResolvedValue({
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    url: 'https://bucket/tone.wav',
+  });
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () =>
+    root.render(
+      <MediaAssetView
+        caption={<figcaption>A short test tone</figcaption>}
+        element={{ assetId: 'asset_tone', type: 'audio' }}
+        toolbar={<button type="button">Open</button>}
+      />
+    )
+  );
+  const figure = () => document.getElementById('root')!;
+  await act(() =>
+    vi.waitFor(() => expect(figure().querySelector('audio')).not.toBeNull())
+  );
+  const player = figure().querySelector('audio')!;
+  expect(player.parentElement?.textContent).toBe('Open');
+  expect(figure().querySelector('figcaption')?.textContent).toBe(
+    'A short test tone'
+  );
+  await act(async () => root.unmount());
+});
+
 it('asks once for a link it still holds, and again once it failed', async () => {
   const { assetLink, forgetAssetLinks } = await import('./resolvedAssetLinks');
   forgetAssetLinks();

@@ -123,17 +123,34 @@ export function MediaFrame({
         children
       )}
       {toolbar && (
-        <BlockToolbar
-          className={cn(
-            'absolute top-2 right-2 z-10 opacity-0 transition-opacity',
-            'pointer-coarse:opacity-100 group-hover/media:opacity-100 has-data-[state=open]:opacity-100 has-focus-visible:opacity-100'
-          )}
-        >
+        <MediaHoverToolbar className="absolute top-2 right-2 z-10">
           {toolbar}
-        </BlockToolbar>
+        </MediaHoverToolbar>
       )}
       {onWidthChange && handle('left')}
       {onWidthChange && handle('right')}
     </div>
+  );
+}
+
+/** A media block's toolbar, shown while its `group/media` is hovered or one of
+ * its buttons is focused or open, and always on touch screens. */
+export function MediaHoverToolbar({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <BlockToolbar
+      className={cn(
+        'opacity-0 transition-opacity',
+        'pointer-coarse:opacity-100 group-hover/media:opacity-100 has-data-[state=open]:opacity-100 has-focus-visible:opacity-100',
+        className
+      )}
+    >
+      {children}
+    </BlockToolbar>
   );
 }

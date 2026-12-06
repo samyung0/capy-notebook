@@ -287,6 +287,25 @@ describe('readable note exports', () => {
     expect(result.content).toBe(`[Film](<${noteUrl}&block=b1>)\n\n`);
   });
 
+  it("writes an audio clip's caption after its link, as an image's", async () => {
+    const audio = {
+      assetId: 'asset_mock_cell_diagram',
+      caption: [{ text: 'A short test tone' }],
+      children: [{ text: '' }],
+      name: 'tone.wav',
+      type: 'audio',
+    };
+    const { content } = await renderExport(
+      [audio],
+      'docx',
+      labels,
+      { asset_mock_cell_diagram: image.data },
+      'https://capy.test/materials/note',
+      async () => image
+    );
+    expect(content).toContain('tone.wav</a></p><p>A short test tone</p>');
+  });
+
   it('draws a graph from its elements, the one place it becomes a picture', async () => {
     const draw = vi.fn(async () => image);
     const block = {

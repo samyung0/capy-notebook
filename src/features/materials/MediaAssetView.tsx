@@ -19,7 +19,7 @@ import { useEditorScrollArea } from '@/features/notes/editorScrollArea';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { mediaWidth } from './document';
-import { MediaFrame } from './MediaFrame';
+import { MediaFrame, MediaHoverToolbar } from './MediaFrame';
 import { assetLink, heldAssetLink } from './resolvedAssetLinks';
 
 // Loaded when used: the authenticated resolve (with the app's query client
@@ -221,8 +221,9 @@ export function openEditorAsset(assetId: string) {
 }
 
 /** Presentational media renderer shared by the editable node component and the
- * static preview. Resolves the asset URL and renders by media type. Images get
- * the hover `toolbar`, optional resize handles and a `caption` slot.
+ * static preview. Resolves the asset URL and renders by media type. Images and
+ * audio get the hover `toolbar` and a `caption` slot, images also optional
+ * resize handles.
  *
  * A node is a skeleton while its asset resolves (so a finished upload's
  * skeleton gives way to the image itself). In an editable note (`ownerId`) it
@@ -351,13 +352,23 @@ export function MediaAssetView({
           </Suspense>
         )}
       {asset.status === 'ready' && !waiting && element.type === 'audio' && (
-        <audio
-          className="w-full"
-          controls
-          key={`${asset.url} ${retried}`}
-          onError={onMediaError}
-          src={asset.url}
-        />
+        // The toolbar sits beside the player: over it, it would hide the
+        // player's own volume and menu buttons. On a phone it goes under the
+        // player, which beside it would be too narrow for its timeline.
+        <div className="group/media flex flex-col gap-2 sm:flex-row sm:items-center">
+          <audio
+            className="w-full min-w-0 sm:flex-1"
+            controls
+            key={`${asset.url} ${retried}`}
+            onError={onMediaError}
+            src={asset.url}
+          />
+          {toolbar && (
+            <MediaHoverToolbar className="self-end sm:self-auto">
+              {toolbar}
+            </MediaHoverToolbar>
+          )}
+        </div>
       )}
       {caption}
     </figure>
