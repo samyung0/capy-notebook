@@ -488,8 +488,37 @@ def _block_json(printed: str, whole: bool) -> str:
             return printed
     view = tools._figure_view(printed)
     if view.endswith(" characters of JSON)"):  # _figure_view's summary
+        counts = _list_counts(printed)
+        view += f"; {counts}" if counts else ""
         view += "; fetch with this block_id reads it whole"
     return view
+
+
+def _list_counts(printed: str) -> str:
+    """A summed-up table view's sizes, "120 rows, 5 columns, 2 views"."""
+    try:
+        block = json.loads(printed)
+    except ValueError:
+        return ""
+    if not isinstance(block, dict):
+        return ""
+    return ", ".join(
+        f"{len(block[key])} {key}"
+        for key in ("rows", "columns", "views")
+        if isinstance(block.get(key), list)
+    )
+
+
+# markdownConvert.ts's SMALL_FIGURE_WIDTH: the width the title "small" sets.
+SMALL_WIDTH = "50%"
+
+
+def _placed(media: dict[str, Any]) -> str:
+    """The markdown that places an image or audio clip, its caption as the
+    alt text; a half-width image carries the title "small", as the converter
+    reads it back."""
+    small = ' "small"' if media.get("width") == SMALL_WIDTH else ""
+    return f"![{media.get('caption') or ''}](asset:{media.get('assetId')}{small})"
 
 
 def _block(block: dict[str, Any], whole: bool = False) -> str:
@@ -506,7 +535,7 @@ def _block(block: dict[str, Any], whole: bool = False) -> str:
     text = block.get("text") or ""
     image = block.get("type") in ("img", "audio") and props.get("assetId")
     if image:
-        flags, text = "", f"![{props.get('caption') or ''}](asset:{props['assetId']})"
+        flags, text = "", _placed(props)
     lines = [f"[{block.get('id')}] ({block.get('type')}){flags} {text}"]
     for child in block.get("children") or []:
         lines.append(
@@ -518,8 +547,7 @@ def _block(block: dict[str, Any], whole: bool = False) -> str:
         lines.append(f"    caption: {props['caption']}")
     for nested in block.get("images") or []:
         lines.append(
-            f"    [{nested.get('id')}] ({nested.get('type') or 'img'}) "
-            f"![{nested.get('caption') or ''}](asset:{nested.get('assetId')})"
+            f"    [{nested.get('id')}] ({nested.get('type') or 'img'}) {_placed(nested)}"
         )
     if props.get("refKind"):
         if props.get("materialId"):

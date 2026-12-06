@@ -289,7 +289,7 @@ func (t *tools) createUploadLink(ctx context.Context, c *call, in uploadIn) (upl
 		}
 	}
 	if dest.asset() && !strings.HasPrefix(dest.contentType, "image/") && !strings.HasPrefix(dest.contentType, "audio/") {
-		return uploadOut{}, refusal("a note's or quiz's upload is an image or an audio clip")
+		return uploadOut{}, refusal("a note's upload is an image or an audio clip, a quiz's or flashcard set's an image")
 	}
 	if err := t.send(ctx, c, http.MethodPost, dest.path(), url.Values{"check": {"1"}}, dest.metadata(c.callID), nil); err != nil {
 		return uploadOut{}, err

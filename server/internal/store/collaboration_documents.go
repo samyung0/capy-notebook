@@ -93,8 +93,8 @@ type InspectedBlock struct {
 	Images []InspectedImage `json:"images,omitempty"`
 }
 
-// InspectedImage is an image of a note: its block, the asset it shows and
-// its caption.
+// InspectedImage is an image of a note: its block, the asset it shows, its
+// caption and width.
 type InspectedImage struct {
 	ID string `json:"id"`
 	// Type is img, or audio for an audio clip.
@@ -102,6 +102,9 @@ type InspectedImage struct {
 	AssetID string `json:"assetId"`
 	Name    string `json:"name"`
 	Caption string `json:"caption,omitempty"`
+	// Width is an image's as stored ("50%"), MCP's fetch writing a half-width
+	// one with the title "small" its markdown places.
+	Width string `json:"width,omitempty"`
 }
 
 // SourceInspection is the authority's editable view of a source.

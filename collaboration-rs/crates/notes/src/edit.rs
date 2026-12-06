@@ -718,12 +718,13 @@ fn assert_node_shape(node: &Value, what: &str) -> Result<(), EditError> {
 }
 
 /// Media an edit may not insert: anything [has_media] finds except an `img`
-/// naming an asset (no URL), which is how a library figure arrives: Go stores
-/// it as the note's own editor asset before the edit's blocks (`figure:<id>`
-/// in agent markdown), and the children pass after the edit keeps, copies or
-/// drops any image as it does for a paste.
+/// or `audio` naming an asset (no URL), which is how a library figure and an
+/// MCP client's upload arrive: Go checks the asset is the note's own before
+/// the edit's blocks (`figure:<id>`, `asset:<id>` in agent markdown; audio,
+/// Epo 2026-12-05 "Place it in notes"), and the children pass after the edit
+/// keeps, copies or drops it as it does for a paste.
 fn inserts_media(node: &Value) -> bool {
-    let named_image = js_string(node.get("type")) == "img"
+    let named_image = matches!(js_string(node.get("type")).as_str(), "img" | "audio")
         && node
             .get("assetId")
             .and_then(Value::as_str)
