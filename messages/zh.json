@@ -3177,7 +3177,7 @@
   "assignment_submitting": "正在提交…",
   "assignment_submit_wait_upload": "文件上传完成后才能提交。",
   "assignment_hand_in_wait_upload": "文件上传完成后才能提交。",
-  "assignment_question_meta": "第 {number} 题 · {type} · {marks} 分",
+  "assignment_question_meta": "第 {number} 题 · {type} · {marks}",
   "assignment_bookmark": "标记",
   "assignment_submit_confirm": "确认提交？",
   "assignment_submit_all_answered": "提交后无法更改。",
