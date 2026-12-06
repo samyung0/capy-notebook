@@ -1,6 +1,6 @@
 import type { Figure, Projection } from './figure';
 import { turned } from './figure';
-import type { FaceRef, PointRef, SolidMark } from './form';
+import type { FaceRef, PlacedMark, PointRef } from './form';
 import {
   centreOf,
   dot,
@@ -111,7 +111,7 @@ const RIM_STEPS = 180;
 export function catchAt(
   p: Projection,
   figure: Figure,
-  marks: readonly SolidMark[],
+  marks: readonly PlacedMark[],
   at: Vec,
   { from = null, points = false }: { from?: Vec3 | null; points?: boolean } = {}
 ): Caught | null {
@@ -284,7 +284,7 @@ export function catchAt(
 export function lineAt(
   p: Projection,
   figure: Figure,
-  marks: readonly SolidMark[],
+  marks: readonly PlacedMark[],
   at: Vec
 ): { line: [PointRef, PointRef]; screen: [Vec, Vec] } | null {
   for (const mark of figure.marks) {

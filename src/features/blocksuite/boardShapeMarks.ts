@@ -3,8 +3,8 @@
  * change 86), its reach part of the shape's own (local change 88), and edited
  * in the page's graph editor over the board, as a plane card is (R1), with
  * the shape's outline under the marks catching points. A dragged corner makes
- * the shape a `polygon` of its own corners (local change 87). The model is
- * shapeMarks.ts. */
+ * the shape a `polygon` of its own corners (local change 87), made `from` its
+ * type, whose marks it keeps. The model is shapeMarks.ts. */
 import type {
   CanvasRenderer,
   SurfaceBlockComponent,
@@ -35,10 +35,10 @@ import {
 import {
   type GraphElement,
   LABEL_SIZE,
-  type PointRule,
   type Vec,
 } from '@/features/graph/model';
 import type { ShapeEditing } from '@/features/graph/planeEditing';
+import { ruleRefs } from '@/features/graph/rules';
 import { freePointName } from '@/features/graph/tools';
 import type { View } from '@/features/graph/view';
 import type {
@@ -56,9 +56,9 @@ import {
   markOfGraph,
   marksBox,
   marksToGraph,
+  markTypeOf,
   type Outline,
   outlineElement,
-  outlineId,
   outlineOf,
   PLACE_REACH,
   placeAt,
@@ -95,13 +95,21 @@ export function markListOf(model: ShapeElementModel): ShapeMark[] {
   return list;
 }
 
-/** The shape's type as its marks take it, and its corners in mark order. */
+/** The shape's type as BlockSuite draws it, the type its marks are made on
+ * (a `polygon` keeps the one it was made from), and its corners in mark
+ * order. */
 const shapeOf = (model: ShapeElementModel) => model.shapeType as MarkedShape;
+const markTypeOfModel = (model: ShapeElementModel) =>
+  markTypeOf({
+    corners: model.corners,
+    from: model.from,
+    shapeType: shapeOf(model),
+  });
 const cornersOf = (model: ShapeElementModel) =>
   markCorners(shapeOf(model), model.corners);
 /** The shape's ready-made points: its centre or corners. */
 const readyOf = (model: ShapeElementModel) =>
-  readyPlaces(shapeOf(model), cornersOf(model).length);
+  readyPlaces(markTypeOfModel(model), cornersOf(model).length);
 /** Whether `id` is one of the shape's ready-made points. */
 const isReady = (model: ShapeElementModel, id: string) =>
   readyOf(model).some((ready) => ready.id === id);
@@ -176,12 +184,13 @@ function drawnMarks(model: ShapeElementModel): Drawn {
     model.strokeWidth,
     model.shapeType,
     model.corners,
+    model.from,
   ];
   const known = drawn.get(model);
   if (known?.from.every((value, i) => value === from[i])) return known;
   const outline = outlineOfModel(model);
   const next: Drawn = {
-    elements: marksToGraph(markListOf(model), shapeOf(model), outline),
+    elements: marksToGraph(markListOf(model), markTypeOfModel(model), outline),
     extent: undefined,
     from,
     outline,
@@ -313,7 +322,7 @@ function outlineElements(outline: Outline): GraphElement[] {
  * stored yet as points ready to use: the centre O, the corners named in turn
  * from A, as no stored point is named. */
 function editedElements(model: ShapeElementModel, outline: Outline) {
-  const shape = shapeOf(model);
+  const shape = markTypeOfModel(model);
   const stored = new Set(markListOf(model).map(({ id }) => id));
   // The board's unnamed stand-ins for ready-made points not stored give way
   // to the named ones.
@@ -342,48 +351,21 @@ const tidy = (value: number) => Math.round(value * 1e6) / 1e6 || 0;
 /** A corner's number in a ready-made point's id. */
 const WHOLE = /^\d+$/;
 
-/** A mark with the ids it names renamed. */
-function renamed(mark: ShapeMark, rename: (id: string) => string): ShapeMark {
-  const ruled = (rule: PointRule): PointRule =>
-    rule.kind === 'on'
-      ? { ...rule, of: rename(rule.of) }
-      : rule.kind === 'cross'
-        ? { ...rule, of: [rename(rule.of[0]), rename(rule.of[1])] }
-        : rule.kind === 'touch'
-          ? { ...rule, from: rename(rule.from), of: rename(rule.of) }
-          : rule.kind === 'equal'
-            ? {
-                ...rule,
-                from: rename(rule.from),
-                of: [rename(rule.of[0]), rename(rule.of[1])],
-              }
-            : {
-                ...rule,
-                at: rename(rule.at),
-                from: rename(rule.from),
-                of: rename(rule.of),
-              };
-  const next = { ...mark, id: rename(mark.id) } as ShapeMark;
-  if ('points' in next)
-    (next as { points: string[] }).points = next.points.map(rename);
-  if ('center' in next && typeof next.center === 'string')
-    (next as { center: string }).center = rename(next.center);
-  if (next.type === 'point' && next.rule) next.rule = ruled(next.rule);
-  return next;
-}
-
 /** The ids a mark names, its own first. */
 function idsOf(mark: ShapeMark) {
-  const ids: string[] = [];
-  renamed(mark, (id) => {
-    ids.push(id);
-    return id;
-  });
-  return ids;
+  return [
+    mark.id,
+    ...('points' in mark ? mark.points : []),
+    ...('center' in mark && typeof mark.center === 'string'
+      ? [mark.center]
+      : []),
+    ...(mark.type === 'point' && mark.rule ? ruleRefs(mark.rule) : []),
+  ];
 }
 
 /** Whether `id` is a ready point or outline of a type other than `shape`:
- * what a tool step begun before the shape changed type stands on. */
+ * what a tool step begun before the shape's marks changed type (a type
+ * picked in the toolbar) stands on. */
 function ofOtherType(id: string, shape: MarkedShape) {
   const cut = id.lastIndexOf('-');
   const [type, rest] = [id.slice(0, cut), id.slice(cut + 1)];
@@ -394,15 +376,6 @@ function ofOtherType(id: string, shape: MarkedShape) {
   );
 }
 
-/** A ready point's id on the shape as it is now: a corner of the type it
- * had (a board polygon's `rect-1`) is the polygon's, by index (F1). */
-function currentId(model: ShapeElementModel, id: string) {
-  const shape = shapeOf(model);
-  if (!ofOtherType(id, shape)) return id;
-  const next = `${shape}-${id.slice(id.lastIndexOf('-') + 1)}`;
-  return isReady(model, next) ? next : id;
-}
-
 /** A share of a box `old` frame units wide or high, for a box `size` units
  * wide or high whose middle is `by` from the old one's: the same place. */
 const reshared = ([sx, sy]: Vec, old: Vec, by: Vec, size: Vec): Vec => [
@@ -411,94 +384,36 @@ const reshared = ([sx, sy]: Vec, old: Vec, by: Vec, size: Vec): Vec => [
 ];
 
 /**
- * Marks made on `from` as marks on the `polygon` it became, its box `old`
- * frame units become `size` with its middle moved by `by` (a polygon's unit
- * is a pixel): a board polygon's ready corners and outline take the
- * polygon's ids, corners by index; what sits by the box keeps its place on
- * the board, within reach of it, and a circle its size.
+ * Marks moved onto a box `old` frame units become `size` with its middle
+ * moved by `by` (a polygon's unit is a pixel): what sits by the box keeps its
+ * place on the board, within reach of it, and a circle its size. Places on
+ * the outline and ids stay: a corner keeps its index.
  */
-function ontoPolygon(from: MarkedShape, old: Vec, by: Vec, size: Vec) {
-  const rename = (id: string) => {
-    if (id === outlineId(from)) return outlineId('polygon');
-    const corner = id.startsWith(`${from}-`) ? id.slice(from.length + 1) : '';
-    return WHOLE.test(corner) ? `polygon-${corner}` : id;
-  };
+function reshare(old: Vec, by: Vec, size: Vec) {
   const place = (at: Vec) =>
     reshared(at, old, by, size).map((value) =>
       tidy(Math.max(-PLACE_REACH, Math.min(PLACE_REACH, value)))
     ) as Vec;
   const mean = ([a, b]: Vec) => (a + b) / 2;
-  return (mark: ShapeMark): ShapeMark => {
-    const next = { ...renamed(mark, rename), shape: 'polygon' } as ShapeMark;
-    if (next.type === 'point' && Array.isArray(next.at))
-      return { ...next, at: place(next.at) };
-    if (next.type === 'text') return { ...next, coords: place(next.coords) };
-    if (next.type === 'circle')
-      return { ...next, radius: tidy((next.radius * mean(old)) / mean(size)) };
-    return next;
-  };
-}
-
-/**
- * The marks an earlier polygon life left on a shape that still fit it as a
- * polygon of `count` corners, beside the marks moved onto it (`taken` ids),
- * up to `room` of them, in order: a point along the outline within its sides,
- * nothing standing on a corner it lacks or on a mark that does not fit. One
- * with the id of a moved mark (a ready corner both kept) gives way to it.
- */
-function stillFitting(
-  marks: readonly ShapeMark[],
-  count: number,
-  taken: ReadonlySet<string>,
-  room: number
-) {
-  const corner = (id: string) => {
-    const n = id.startsWith('polygon-') ? id.slice('polygon-'.length) : '';
-    return WHOLE.test(n) ? Number(n) : -1;
-  };
-  /** Those of `list` that fit while what they stand on stays: ids that go
-   * are added to `gone`. */
-  const standing = (list: readonly ShapeMark[], gone: Set<string>) => {
-    let kept = list;
-    for (;;) {
-      const next = kept.filter((mark) => {
-        const [own, ...named] = idsOf(mark);
-        return (
-          !(taken.has(own) || gone.has(own)) &&
-          corner(own) < count &&
-          !(
-            mark.type === 'point' &&
-            typeof mark.at === 'number' &&
-            mark.at >= count
-          ) &&
-          named.every((id) => corner(id) < count && !gone.has(id))
-        );
-      });
-      for (const mark of kept)
-        if (!(next.includes(mark) || taken.has(mark.id))) gone.add(mark.id);
-      if (next.length === kept.length) return next;
-      kept = next;
-    }
-  };
-  const gone = new Set<string>();
-  const fit = standing(marks, gone);
-  if (fit.length <= room) return fit;
-  // Past the room, the last go, and what stands on them.
-  const keep = Math.max(room, 0);
-  for (const mark of fit.slice(keep)) gone.add(mark.id);
-  return standing(fit.slice(0, keep), gone);
+  return (mark: ShapeMark): ShapeMark =>
+    mark.type === 'point' && Array.isArray(mark.at)
+      ? { ...mark, at: place(mark.at) }
+      : mark.type === 'text'
+        ? { ...mark, coords: place(mark.coords) }
+        : mark.type === 'circle'
+          ? { ...mark, radius: tidy((mark.radius * mean(old)) / mean(size)) }
+          : mark;
 }
 
 /**
  * The shape after its corners in `moves` (frame coordinates by mark order)
  * were dragged (Epo 2026-12-06, F1): a `polygon` of its own corners, its box
- * refitted round them and turned as before, its marks moved to the polygon
- * type, each staying where it is on the board. The corners stop on the way
- * where a free point or label would leave its reach of the box. A board
- * polygon's marks were made on its type, so its ready corners and outline
- * take the polygon's ids; marks an earlier polygon life left on the type stay
- * where they still fit, and `dropped` counts those that do not. Null when the
- * corners would leave no width or height, or cannot move at all.
+ * refitted round them and turned as before, made `from` the board polygon it
+ * was (a polygon keeps its own), whose marks it keeps under their type and
+ * ids, each staying where it is on the board. The corners stop on the way
+ * where a free point or label would leave its reach of the box. Marks of
+ * other types stay as they are, for a change back. Null when the corners
+ * would leave no width or height, or cannot move at all.
  */
 export function draggedCorners(
   model: ShapeElementModel,
@@ -536,11 +451,11 @@ export function draggedCorners(
   };
   const whole = along(1);
   if (whole.size[0] < 1 || whole.size[1] < 1) return null;
-  const from = shapeOf(model);
+  const type = markTypeOfModel(model);
   const old = outline.span;
   const list = markListOf(model);
   const shares = list.flatMap((mark) =>
-    mark.shape === from
+    mark.shape === type
       ? mark.type === 'point' && Array.isArray(mark.at)
         ? [mark.at]
         : mark.type === 'text'
@@ -583,38 +498,18 @@ export function draggedCorners(
     tidy((cx - minX) / size[0]),
     tidy((maxY - cy) / size[1]),
   ]);
-  const move = ontoPolygon(from, old, by, size);
-  const moved = new Map(
-    list.flatMap((mark) => (mark.shape === from ? [[mark, move(mark)]] : []))
-  );
-  const left =
-    from === 'polygon' ? [] : list.filter((mark) => mark.shape === 'polygon');
-  const kept = new Set(
-    stillFitting(
-      left,
-      corners.length,
-      new Set([...moved.values()].map(({ id }) => id)),
-      SHAPE_MARKS_MAX - moved.size
-    )
-  );
-  const marks = list.flatMap((mark): ShapeMark[] => {
-    const next = moved.get(mark);
-    if (next) return [next];
-    return mark.shape !== 'polygon' || from === 'polygon' || kept.has(mark)
-      ? [mark]
-      : [];
-  });
+  const move = reshare(old, by, size);
   return {
     corners: fractions,
-    dropped: left.length - kept.size,
-    marks,
+    from: type === 'polygon' ? undefined : type,
+    marks: list.map((mark) => (mark.shape === type ? move(mark) : mark)),
     xywh,
   };
 }
 
-/** Where a shape's figure stands while its editor is open: its type changes
- * as a corner is first dragged (F1). */
-type Held = { model: ShapeElementModel; shapeType: MarkedShape };
+/** The shape whose figure is open, and the type its marks are made on, as
+ * the editor last heard it: a type picked in the toolbar changes it. */
+type Held = { markType: MarkedShape; model: ShapeElementModel };
 
 /**
  * The shape's marks as a figure the graph editor edits, as a plane's elements
@@ -623,9 +518,8 @@ type Held = { model: ShapeElementModel; shapeType: MarkedShape };
  * standing on a ready-made point stores that point too; a ready corner moved
  * makes the shape a polygon of its own corners once the step's other writes
  * are in, joining them or as a step of its own, never an older one. `moved`
- * hears each change of the shape (`local` when this tab made it): the
- * editor's camera follows the frame's middle, and marks a peer made on the
- * type the shape had before it became a polygon here come across to it.
+ * hears each change of the shape: the editor's camera follows the frame's
+ * middle through a refit.
  */
 export function shapeBinding(
   gfx: GfxController,
@@ -635,7 +529,7 @@ export function shapeBinding(
 ): FigureBinding & {
   flush(): void;
   keep(id: string): void;
-  moved(local: boolean): void;
+  moved(): void;
 } {
   const { model } = held;
   let seen: unknown[] | null = null;
@@ -688,13 +582,14 @@ export function shapeBinding(
       reread();
       return;
     }
-    held.shapeType = 'polygon';
     refitting = true;
     try {
       write(() => {
         model.surface.store.transact(() => {
+          // `from` only when it changes, so a second drag adds no history.
           gfx.surface?.updateElement(model.id, {
             corners: next.corners,
+            ...(next.from === model.from ? {} : { from: next.from }),
             shapeType: 'polygon',
             xywh: next.xywh,
           });
@@ -704,56 +599,10 @@ export function shapeBinding(
     } finally {
       refitting = false;
     }
-    if (next.dropped)
-      userToast({
-        title: m.drawing_board_shape_marks_dropped(),
-        variant: 'warning',
-      });
   };
 
-  /** The frame as last heard, and since the shape became a `polygon` from a
-   * board polygon: that type and its frame then. */
+  /** The frame as last heard. */
   let last = frameOf(model);
-  let carry: { frame: Frame; from: MarkedShape } | null = null;
-  /** A peer's marks made on the type the shape had, which reached it after
-   * it became a polygon, come across as the conversion took the rest: their
-   * corners by index, their free points and labels re-shared (they may shift
-   * a little, as the peer drew them against the old box). A ready corner
-   * both kept is one entry, the peer's fields over the one there. Outside
-   * the undo history: no one's step, and Undo never hides them again. */
-  const carryLate = () => {
-    const now = carry;
-    if (!(now && live() && shapeOf(model) === 'polygon')) return;
-    const list = marks();
-    if (!list.some(({ shape }) => shape === now.from)) return;
-    const frame = frameOf(model);
-    const move = ontoPolygon(
-      now.from,
-      now.frame.outline.span,
-      shiftOf(now.frame, frame),
-      frame.outline.span
-    );
-    const moved = new Map(
-      list.flatMap((mark) =>
-        mark.shape === now.from ? [[mark, move(mark)] as const] : []
-      )
-    );
-    const there = new Set(
-      list.flatMap(({ id, shape }) => (shape === 'polygon' ? [id] : []))
-    );
-    const onto = new Map(
-      [...moved.values()].flatMap((mark) =>
-        there.has(mark.id) ? [[mark.id, mark] as const] : []
-      )
-    );
-    const next = list.flatMap((mark): ShapeMark[] => {
-      const carried = moved.get(mark);
-      if (carried) return there.has(carried.id) ? [] : [carried];
-      const late = mark.shape === 'polygon' && onto.get(mark.id);
-      return [late ? ({ ...mark, ...late } as ShapeMark) : mark];
-    });
-    model.surface.store.withoutTransact(() => writeMarks(model, next));
-  };
 
   return {
     addChartItem: none('chart'),
@@ -775,12 +624,12 @@ export function shapeBinding(
       if (!(live() && isReady(model, id)) || isStored(model, id)) return;
       const point = shown().find((each) => each.id === id);
       const mark =
-        point && markOfGraph(point, held.shapeType, outlineOfModel(model));
+        point && markOfGraph(point, held.markType, outlineOfModel(model));
       if (!mark) return;
       stepNow(false);
       write(() => writeMarks(model, [...marks(), mark]));
     },
-    moved: (local) => {
+    moved: () => {
       if (!live()) return;
       const now = frameOf(model);
       // A refit (a corner drag here or a peer's, its Undo or Redo) moves the
@@ -794,13 +643,7 @@ export function shapeBinding(
         const by = shiftOf(last, now);
         if (by[0] || by[1]) editing.shifted?.(by);
       }
-      if (now.shapeType !== last.shapeType)
-        carry =
-          now.shapeType === 'polygon' && last.shapeType !== 'ellipse'
-            ? { frame: last, from: last.shapeType }
-            : null;
       last = now;
-      if (!local && carry) queueMicrotask(carryLate);
     },
     read: () => {
       if (!live()) return null;
@@ -810,6 +653,7 @@ export function shapeBinding(
         model.strokeWidth,
         model.shapeType,
         model.corners,
+        model.from,
       ];
       if (!(figure && seen?.every((value, i) => value === now[i]))) {
         seen = now;
@@ -817,7 +661,7 @@ export function shapeBinding(
         const [w, h] = outline.span;
         // The editor draws the outline as it is now, and catches on it.
         editing.outline = outlineElements(outline);
-        editing.catching = [outlineElement(held.shapeType, outline)];
+        editing.catching = [outlineElement(held.markType, outline)];
         figure = {
           block: {
             board: {
@@ -861,15 +705,13 @@ export function shapeBinding(
           return;
         }
       }
-      const mark = markOfGraph(element, held.shapeType, outline);
+      const mark = markOfGraph(element, held.markType, outline);
       if (!mark) return;
-      // A tool step begun before the shape changed type stands on its old
-      // frame: it goes, with what it added in this step.
+      // A tool step begun before a type change from the toolbar stands on
+      // the old type's ids: it goes, with what it added in this step.
       const ids = idsOf(mark);
       if (
-        ids.some(
-          (id) => taking.stale.has(id) || ofOtherType(id, held.shapeType)
-        )
+        ids.some((id) => taking.stale.has(id) || ofOtherType(id, held.markType))
       ) {
         taking.stale.add(mark.id);
         const added = new Set(ids.filter((id) => taking.added.has(id)));
@@ -895,11 +737,11 @@ export function shapeBinding(
       for (const id of namedPoints(element)) {
         if (next.some((each) => each.id === id)) continue;
         const point = shown().find((each) => each.id === id);
-        const kept = point && markOfGraph(point, held.shapeType, outline);
+        const kept = point && markOfGraph(point, held.markType, outline);
         if (kept && isReady(model, id)) next.push(kept);
       }
       const count = (list: ShapeMark[]) =>
-        list.filter((each) => each.shape === held.shapeType).length;
+        list.filter((each) => each.shape === held.markType).length;
       // The editor refuses past its cap first; this holds what it misses.
       if (count(next) > SHAPE_MARKS_MAX && count(next) > count(now)) {
         userToast({
@@ -932,7 +774,8 @@ export function shapeBinding(
 /** Opens a shape's figure in the page's graph editor, over the board (Epo
  * 2026-12-06, N1, F1): the shape fills most of it, and it closes once the
  * shape goes or takes no marks. Its type may change under it (a dragged
- * corner, its Undo), and it edits the marks made on the type it has. */
+ * corner, its Undo, the toolbar), and it edits the marks made on its
+ * `markTypeOf`. */
 export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
   if (!marksOpenOn(model)) return;
   const opener = planeOpenerOf(gfx);
@@ -940,7 +783,7 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
   const renderer = (gfx.surfaceComponent as SurfaceBlockComponent | null)
     ?.renderer;
   if (!renderer) throw new Error('This board has no renderer');
-  const held: Held = { model, shapeType: shapeOf(model) };
+  const held: Held = { markType: markTypeOfModel(model), model };
   let dismiss = () => undefined as void;
   const root = document.createElement('div');
   root.className = 'capy-graph-editor';
@@ -960,15 +803,14 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
   const outline = outlineOfModel(model);
   const [kx] = scaleOf(outline);
   const editing: ShapeEditing = {
-    catching: [outlineElement(held.shapeType, outline)],
+    catching: [outlineElement(held.markType, outline)],
     hold: {
-      current: (id) => currentId(model, id),
       // A ready-made point not stored has nothing to erase.
       fixed: (id) => isReady(model, id) && !isStored(model, id),
       keep: (id) => binding.keep(id),
       outline: () => editing.catching,
       // A circle's centre stays where it is; a corner drags (F1).
-      still: (id) => held.shapeType === 'ellipse' && isReady(model, id),
+      still: (id) => held.markType === 'ellipse' && isReady(model, id),
       tools: SHAPE_TOOLS,
     },
     outline: outlineElements(outline),
@@ -990,14 +832,14 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
   const gone = gfx.surface?.elementRemoved.subscribe(({ id }) => {
     if (id === model.id) dismiss();
   }) ?? { unsubscribe: () => undefined };
-  const left = gfx.surface?.elementUpdated.subscribe(({ id, local }) => {
+  const left = gfx.surface?.elementUpdated.subscribe(({ id }) => {
     if (id !== model.id) return;
     if (!(gfx.getElementById(model.id) && takesMarks(model))) {
       dismiss();
       return;
     }
-    held.shapeType = shapeOf(model);
-    binding.moved(local);
+    held.markType = markTypeOfModel(model);
+    binding.moved();
   });
   let closed = false;
   dismiss = opener.open({

@@ -19,16 +19,17 @@ import {
   freeName,
   isSolidForm,
   isSolidMark,
-  marksAfter,
+  type MarkPart,
   NEW_PARTS,
   NEW_TOPS,
   nameId,
   newForm,
   restack,
-  SOLID_MARKS_MAX,
+  type SolidBase,
   type SolidForm,
   type SolidKind,
   type SolidMark,
+  type SolidTop,
 } from './form';
 import {
   add,
@@ -47,10 +48,18 @@ import {
  * so dashes run on, and marks on points stored where they sit. */
 
 const FRAME: Box = { h: 400, w: 600, x: 0, y: 0 };
-const cuboid = newForm('cuboid');
-const pyramid = newForm('pyramid');
-const cylinder = newForm('cylinder');
-const cylinderCone: SolidForm = [NEW_PARTS.cylinder, NEW_TOPS.cone];
+
+/** A form of these parts bottom up, the n-th with id `p<n>`. */
+const stack = (...parts: object[]) =>
+  parts.map((part, i) => ({ ...part, id: `p${i}` })) as unknown as SolidForm;
+/** `on` for a mark on the first parts of a `stack`, made on these kinds. */
+const made = (...kinds: SolidKind[]): MarkPart[] =>
+  kinds.map((kind, i) => ({ id: `p${i}`, kind }));
+
+const cuboid = stack(NEW_PARTS.cuboid);
+const pyramid = stack(NEW_PARTS.pyramid);
+const cylinder = stack(NEW_PARTS.cylinder);
+const cylinderCone = stack(NEW_PARTS.cylinder, NEW_TOPS.cone);
 
 /** How many straight pieces a figure's lines hold. */
 const pieces = (lines: Vec[][]) =>
@@ -96,7 +105,7 @@ it('dashes the three edges behind a cuboid seen from above', () => {
 });
 
 it('draws a cube face on as its front square, the rest behind', () => {
-  const figure = draw(newForm('cube'), VIEWS.front);
+  const figure = draw(stack(NEW_PARTS.cube), VIEWS.front);
   expect([pieces(figure.edges), pieces(figure.hidden)]).toEqual([4, 8]);
 });
 
@@ -116,7 +125,7 @@ it("draws a cylinder's side only where it is the outline", () => {
 });
 
 it('draws a sphere as its outline, its equator dashed behind', () => {
-  const figure = draw(newForm('sphere'));
+  const figure = draw(stack(NEW_PARTS.sphere));
   expect(figure.circle?.r).toBeCloseTo((400 - 72) / 2);
   // The equator's 72 steps: the half behind in one dashed run.
   expect(pieces(figure.edges) + pieces(figure.hidden)).toBe(72);
@@ -125,7 +134,7 @@ it('draws a sphere as its outline, its equator dashed behind', () => {
 });
 
 it('draws a hemisphere as its dome over its rim, the rim behind dashed, and its centre', () => {
-  const figure = draw(newForm('hemisphere'));
+  const figure = draw(stack(NEW_PARTS.hemisphere));
   // The dome's outline (48 steps) and the rim's front half are drawn; its back
   // half runs behind the dome.
   expect(pieces(figure.edges)).toBe(48 + 24);
@@ -133,12 +142,12 @@ it('draws a hemisphere as its dome over its rim, the rim behind dashed, and its 
   expect(figure.dots).toHaveLength(1);
   // From below the flat face shows: the whole rim is drawn.
   expect(
-    pieces(draw(newForm('hemisphere'), { pitch: -24, yaw: -34 }).hidden)
+    pieces(draw(stack(NEW_PARTS.hemisphere), { pitch: -24, yaw: -34 }).hidden)
   ).toBe(0);
 });
 
 it('draws a frustum with both rims and two outline lines', () => {
-  const figure = draw(newForm('frustum'));
+  const figure = draw(stack(NEW_PARTS.frustum));
   // The top rim whole; the bottom rim's back dashed, less than half of it as
   // the side leans in towards the viewer above.
   const behind = pieces(figure.hidden);
@@ -160,36 +169,40 @@ it('works out hidden edges for a stack: the rim under a cone is behind it at the
 });
 
 it('stacks a part on a top that takes it, and drops those that no longer fit', () => {
-  expect(isSolidForm(cylinderCone)).toBe(true);
-  expect(isSolidForm([NEW_PARTS.cube, NEW_TOPS.cuboid, NEW_TOPS.pyramid])).toBe(
-    true
-  );
-  expect(isSolidForm([NEW_PARTS.cube, NEW_TOPS.cone])).toBe(false);
-  expect(isSolidForm([NEW_PARTS.cone, NEW_TOPS.cone])).toBe(false);
-  expect(isSolidForm([NEW_PARTS.cylinder, { h: 3, kind: 'hemisphere' }])).toBe(
-    false
-  );
-  expect(restack(NEW_PARTS.cube, [NEW_TOPS.cone])).toEqual([NEW_PARTS.cube]);
-  expect(restack(NEW_PARTS.frustum, [NEW_TOPS.hemisphere])).toEqual([
-    NEW_PARTS.frustum,
-    NEW_TOPS.hemisphere,
+  const fits = (...parts: object[]) => isSolidForm(stack(...parts), isId);
+  expect(fits(NEW_PARTS.cylinder, NEW_TOPS.cone)).toBe(true);
+  expect(fits(NEW_PARTS.cube, NEW_TOPS.cuboid, NEW_TOPS.pyramid)).toBe(true);
+  expect(fits(NEW_PARTS.cube, NEW_TOPS.cone)).toBe(false);
+  expect(fits(NEW_PARTS.cone, NEW_TOPS.cone)).toBe(false);
+  expect(fits(NEW_PARTS.cylinder, { h: 3, kind: 'hemisphere' })).toBe(false);
+  const restacked = (...parts: object[]) => {
+    const [base, ...tops] = stack(...parts);
+    return restack(base as SolidBase, tops as SolidTop[]).map(
+      ({ kind }) => kind
+    );
+  };
+  expect(restacked(NEW_PARTS.cube, NEW_TOPS.cone)).toEqual(['cube']);
+  expect(restacked(NEW_PARTS.frustum, NEW_TOPS.hemisphere)).toEqual([
+    'frustum',
+    'hemisphere',
   ]);
-  const tower = restack(NEW_PARTS.cube, [
+  const tower = restacked(
+    NEW_PARTS.cube,
     NEW_TOPS.cuboid,
     NEW_TOPS.cuboid,
     NEW_TOPS.cuboid,
-    NEW_TOPS.pyramid,
-  ]);
+    NEW_TOPS.pyramid
+  );
   expect(tower).toHaveLength(4);
 });
 
 it('names a stack’s corners on, the pyramid’s apex V', () => {
-  const names = draw([NEW_PARTS.cuboid, NEW_TOPS.pyramid]).names.map(
+  const names = draw(stack(NEW_PARTS.cuboid, NEW_TOPS.pyramid)).names.map(
     ({ text }) => text
   );
   expect(names.join('')).toBe('ABCDEFGHV');
   expect(
-    draw([NEW_PARTS.cube, NEW_TOPS.cuboid])
+    draw(stack(NEW_PARTS.cube, NEW_TOPS.cuboid))
       .names.map(({ text }) => text)
       .join('')
   ).toBe('ABCDEFGHIJKL');
@@ -199,7 +212,9 @@ it('fits a card by its outline and the editor by the ball round it', () => {
   const inside = ([x, y]: Vec) =>
     x >= 36 - 1e-6 && x <= 564 + 1e-6 && y >= 36 - 1e-6 && y <= 364 + 1e-6;
   expect(draw().edges.flat().every(inside)).toBe(true);
-  expect(draw(newForm('hemisphere')).edges.flat().every(inside)).toBe(true);
+  expect(draw(stack(NEW_PARTS.hemisphere)).edges.flat().every(inside)).toBe(
+    true
+  );
   const scale = (yaw: number) =>
     project(cuboid, { pitch: 24, yaw }, FRAME, 'ball', 36).scale;
   expect(scale(-34)).toBeCloseTo(scale(70));
@@ -231,14 +246,14 @@ it('draws a segment through the inside whole, one on a face behind dashed', () =
     {
       from: corner(0, 0),
       id: 'ag',
-      on: ['cuboid'],
+      on: made('cuboid'),
       to: corner(0, 6),
       type: 'segment',
     },
     {
       from: corner(0, 0),
       id: 'ac',
-      on: ['cuboid'],
+      on: made('cuboid'),
       to: corner(0, 2),
       type: 'segment',
     },
@@ -266,21 +281,21 @@ it('dashes a diameter of a cylinder’s base from above, and a line up its side 
     {
       from: rim(0, -1),
       id: 'ab',
-      on: ['cylinder'],
+      on: made('cylinder'),
       to: rim(0, 1),
       type: 'segment',
     },
     {
       from: rim(0, 1),
       id: 'bc',
-      on: ['cylinder'],
+      on: made('cylinder'),
       to: rim(1, 1),
       type: 'segment',
     },
     {
       from: rim(0, -1),
       id: 'ac',
-      on: ['cylinder'],
+      on: made('cylinder'),
       to: rim(1, 1),
       type: 'segment',
     },
@@ -300,11 +315,17 @@ it('puts a right angle where a segment stands square on a face against another i
   // The pyramid's height VO and OM to BC's middle, as the mock's.
   const o = { face: 0, part: 0, u: 0.5, v: 0.5 };
   const marks: SolidMark[] = [
-    { from: corner(0, 4), id: 'vo', on: ['pyramid'], to: o, type: 'segment' },
+    {
+      from: corner(0, 4),
+      id: 'vo',
+      on: made('pyramid'),
+      to: o,
+      type: 'segment',
+    },
     {
       from: o,
       id: 'om',
-      on: ['pyramid'],
+      on: made('pyramid'),
       to: { edge: [1, 2], part: 0, t: 0.5 },
       type: 'segment',
     },
@@ -326,7 +347,7 @@ it("marks a line's angle with a face: its foot, the line to it on the face and t
       face: BASE,
       id: 'th',
       line: [corner(0, 0), corner(0, 6)],
-      on: ['cuboid'],
+      on: made('cuboid'),
       text: 'θ',
       type: 'lineFace',
     },
@@ -345,7 +366,7 @@ it('marks the angle between two faces from their shared edge’s middle', () => 
     {
       faces: [{ face: 2, part: 0 }, BASE],
       id: 'a',
-      on: ['pyramid'],
+      on: made('pyramid'),
       text: 'α',
       type: 'faceAngle',
     },
@@ -378,8 +399,8 @@ it('ends each arm of an angle between two faces inside its own face', () => {
   // Two sides of a pyramid side by side, and a prism's end against a sloped
   // side: neither face is even about the edge.
   for (const found of [
-    bend([{ h: 6, kind: 'pyramid', w: 5 }], [1, 2]),
-    bend(newForm('prism'), [0, 3]),
+    bend(stack({ h: 6, kind: 'pyramid', w: 5 }), [1, 2]),
+    bend(stack(NEW_PARTS.prism), [0, 3]),
   ]) {
     expect(found?.onFaces).toBe(true);
     expect(found?.degrees).toBeCloseTo(found?.want ?? 0);
@@ -388,7 +409,7 @@ it('ends each arm of an angle between two faces inside its own face', () => {
 
 it('takes no angle between two faces in one plane', () => {
   // The front faces of a cube and the cuboid stacked on it.
-  const solid = solidOf([NEW_PARTS.cube, NEW_TOPS.cuboid]);
+  const solid = solidOf(stack(NEW_PARTS.cube, NEW_TOPS.cuboid));
   const [low, high] = [0, 1].map(
     (part) => flatOf(solid, { face: 2, part }) as Flat
   );
@@ -396,21 +417,25 @@ it('takes no angle between two faces in one plane', () => {
 });
 
 it('dashes a segment across the back faces of stacked cuboids, one plane', () => {
-  const stack: SolidForm = [NEW_PARTS.cube, NEW_TOPS.cuboid];
-  const figure = draw(stack, DEFAULT_TURN, 'dashed', [
-    {
-      from: corner(0, 3),
-      id: 'back',
-      on: ['cube', 'cuboid'],
-      to: corner(1, 6),
-      type: 'segment',
-    },
-  ]);
+  const figure = draw(
+    stack(NEW_PARTS.cube, NEW_TOPS.cuboid),
+    DEFAULT_TURN,
+    'dashed',
+    [
+      {
+        from: corner(0, 3),
+        id: 'back',
+        on: made('cube', 'cuboid'),
+        to: corner(1, 6),
+        type: 'segment',
+      },
+    ]
+  );
   expect(marked(figure, 'back')?.lines?.[0]?.dashed).toBe(true);
 });
 
 it('puts a place a hair past its face back on it', () => {
-  const solid = solidOf(newForm('cube'));
+  const solid = solidOf(stack(NEW_PARTS.cube));
   const base = flatOf(solid, BASE) as Flat;
   const [first, next] = base.corners
     .slice(0, 2)
@@ -419,117 +444,12 @@ it('puts a place a hair past its face back on it', () => {
   expect(placeOn(solid, base, past)).toEqual({ u: 1, v: 0 });
 });
 
-it('moves marks with their own parts when a part comes off or changes kind', () => {
-  const kinds: SolidKind[] = ['cube', 'cuboid', 'cuboid'];
-  const on = (parts: number) => kinds.slice(0, parts);
-  const segment = (id: string, part: number): SolidMark => ({
-    from: corner(part, 4),
-    id,
-    on: on(part + 1),
-    to: corner(part, 5),
-    type: 'segment',
-  });
-  const name = (part: number, of: SolidKind[]): SolidMark => ({
-    at: corner(part, 4),
-    id: nameId(of, corner(part, 4)),
-    on: of,
-    text: 'P',
-    type: 'name',
-  });
-  const marks: SolidMark[] = [
-    segment('low', 0),
-    segment('mid', 1),
-    {
-      at: { segment: 'mid' },
-      id: 'mid-length',
-      on: on(2),
-      text: '3 cm',
-      type: 'length',
-    },
-    segment('top', 2),
-    name(2, on(3)),
-  ];
-  // The middle cuboid comes off with its marks; the top's move down with it.
-  expect(marksAfter(marks, kinds, 1, null)).toEqual([
-    marks[0],
-    { ...segment('top', 1), on: ['cube', 'cuboid'] },
-    name(1, ['cube', 'cuboid']),
-  ]);
-  // The cube turns to a cuboid: its own marks stay kept for a cube, those
-  // above it alone show on.
-  const turned = marksAfter(marks, kinds, 0, 'cuboid');
-  expect(turned?.map(({ on: made }) => made.join(' '))).toEqual([
-    'cube',
-    'cuboid cuboid',
-    'cuboid cuboid',
-    'cuboid cuboid cuboid',
-    'cuboid cuboid cuboid',
-  ]);
-  expect(turned?.[4]).toEqual(name(2, ['cuboid', 'cuboid', 'cuboid']));
-  // Not past what the board takes of a run.
-  const full = Array.from({ length: 2 * SOLID_MARKS_MAX }, (_, i) => ({
-    ...segment(`kept-${i}`, 1),
-    on: ['cuboid', 'cuboid'] as SolidKind[],
-  }));
-  expect(marksAfter([...full, marks[1]], kinds, 0, 'cuboid')).toBeNull();
-});
-
-it('moves the marks a stacked part makes on the face it stands on with it', () => {
-  // A pyramid's height VO and slant line VA: O and A are stored on the part
-  // below, whose top face the pyramid stands on.
-  const centre = (part: number) => ({ face: 1, part, u: 0.5, v: 0.5 });
-  const lines = (below: number, on: SolidKind[]): SolidMark[] => [
-    {
-      from: corner(below + 1, 4),
-      id: 'vo',
-      on,
-      to: centre(below),
-      type: 'segment',
-    },
-    {
-      from: corner(below + 1, 4),
-      id: 'va',
-      on,
-      to: corner(below, 4),
-      type: 'segment',
-    },
-  ];
-  // The cube under it turns to a cuboid: they stay on the pyramid.
-  const turned = marksAfter(
-    lines(0, ['cube', 'pyramid']),
-    ['cube', 'pyramid'],
-    0,
-    'cuboid'
-  );
-  expect(turned).toEqual(lines(0, ['cuboid', 'pyramid']));
-  const ids = draw(
-    [NEW_PARTS.cuboid, NEW_TOPS.pyramid],
-    DEFAULT_TURN,
-    'dashed',
-    turned ?? []
-  ).marks.map(({ id }) => id);
-  expect(ids).toEqual(['vo', 'va']);
-  // The cuboid under it comes off: they go onto the cube's top, a mark on the
-  // cuboid itself with it.
-  const tower: SolidKind[] = ['cube', 'cuboid', 'pyramid'];
-  const own: SolidMark = {
-    from: corner(0, 4),
-    id: 'own',
-    on: ['cube', 'cuboid'],
-    to: corner(1, 6),
-    type: 'segment',
-  };
-  expect(marksAfter([...lines(1, tower), own], tower, 1, null)).toEqual(
-    lines(0, ['cube', 'pyramid'])
-  );
-});
-
 it('draws a placed point as a dot with its name', () => {
   const figure = draw(cylinder, DEFAULT_TURN, 'dashed', [
     {
       at: { face: 1, part: 0, u: 0, v: 0 },
       id: 'o',
-      on: ['cylinder'],
+      on: made('cylinder'),
       text: 'O′',
       type: 'point',
     },
@@ -543,28 +463,28 @@ it('labels a segment and a round side’s outline', () => {
     {
       from: { face: 0, part: 0, u: 0, v: 0 },
       id: 'r',
-      on: ['cylinder'],
+      on: made('cylinder'),
       to: { face: 0, part: 0, u: 1, v: 0 },
       type: 'segment',
     },
     {
       at: { segment: 'r' },
       id: 'l1',
-      on: ['cylinder'],
+      on: made('cylinder'),
       text: '3 cm',
       type: 'length',
     },
     {
       at: { part: 0, side: 'right' },
       id: 'l2',
-      on: ['cylinder'],
+      on: made('cylinder'),
       text: '6 cm',
       type: 'length',
     },
     {
       at: { part: 1, side: 'right' },
       id: 'l3',
-      on: ['cylinder', 'cone'],
+      on: made('cylinder', 'cone'),
       text: '5 cm',
       type: 'length',
     },
@@ -580,21 +500,21 @@ it('draws the marks made on the parts in view, and keeps others for a change bac
     {
       from: centre,
       id: 'low',
-      on: ['cylinder'],
+      on: made('cylinder'),
       to: { ...centre, u: 1 },
       type: 'segment',
     },
     {
       from: centre,
       id: 'cone',
-      on: ['cylinder', 'cone'],
+      on: made('cylinder', 'cone'),
       to: corner(1, 0),
       type: 'segment',
     },
     {
       from: corner(0, 0),
       id: 'cube',
-      on: ['cube'],
+      on: made('cube'),
       to: corner(0, 1),
       type: 'segment',
     },
@@ -604,47 +524,56 @@ it('draws the marks made on the parts in view, and keeps others for a change bac
   expect(ids(cylinderCone)).toEqual(['low', 'cone']);
   // A cone taken away or swapped keeps the marks below it.
   expect(ids(cylinder)).toEqual(['low']);
-  expect(ids([NEW_PARTS.cylinder, NEW_TOPS.hemisphere])).toEqual(['low']);
+  expect(ids(stack(NEW_PARTS.cylinder, NEW_TOPS.hemisphere))).toEqual(['low']);
 });
 
 it('takes a form with exactly its kind’s sizes, each from 1 to 20', () => {
   for (const kind of Object.keys(NEW_PARTS) as (keyof typeof NEW_PARTS)[])
-    expect(isSolidForm(newForm(kind))).toBe(true);
-  expect(isSolidForm([{ kind: 'cuboid', r: 3 }])).toBe(false);
-  expect(isSolidForm([{ a: 0.5, kind: 'cube' }])).toBe(false);
-  expect(isSolidForm([{ a: 21, kind: 'cube' }])).toBe(false);
-  expect(isSolidForm([{ a: 4, h: 4, kind: 'cube' }])).toBe(false);
-  expect(isSolidForm([{ kind: 'torus', r: 3 }])).toBe(false);
-  expect(isSolidForm(NEW_PARTS.cube)).toBe(false);
+    expect(isSolidForm(newForm(kind), isId)).toBe(true);
+  for (const form of [
+    stack({ kind: 'cuboid', r: 3 }),
+    stack({ a: 0.5, kind: 'cube' }),
+    stack({ a: 21, kind: 'cube' }),
+    stack({ a: 4, h: 4, kind: 'cube' }),
+    stack({ kind: 'torus', r: 3 }),
+    [NEW_PARTS.cube],
+    [{ ...NEW_PARTS.cube, id: 'a b' }],
+    [
+      { ...NEW_PARTS.cube, id: 'p' },
+      { ...NEW_TOPS.cuboid, id: 'p' },
+    ],
+    NEW_PARTS.cube,
+  ])
+    expect(isSolidForm(form, isId)).toBe(false);
 });
 
 it("takes each mark by its type's keys and its refs' ranges", () => {
   const fits: Record<string, unknown>[] = [
     {
       at: corner(0, 3),
-      id: nameId(['cube'], corner(0, 3)),
-      on: ['cube'],
+      id: nameId({ id: 'p0', kind: 'cube' }, 3),
+      on: made('cube'),
       text: 'D',
       type: 'name',
     },
     {
       at: { edge: [1, 2], part: 0, t: 0.25 },
       id: 'p',
-      on: ['cube'],
+      on: made('cube'),
       text: 'M',
       type: 'point',
     },
     {
       from: corner(0, 0),
       id: 's',
-      on: ['cube'],
+      on: made('cube'),
       to: { face: 1, part: 0, u: 0.5, v: 0.5 },
       type: 'segment',
     },
     {
       at: [corner(0, 6), corner(0, 0), corner(0, 2)],
       id: 'a',
-      on: ['cube'],
+      on: made('cube'),
       text: 'θ',
       type: 'angle',
     },
@@ -652,52 +581,52 @@ it("takes each mark by its type's keys and its refs' ranges", () => {
       face: BASE,
       id: 'f',
       line: [corner(0, 0), corner(0, 6)],
-      on: ['cube'],
+      on: made('cube'),
       text: 'θ',
       type: 'lineFace',
     },
     {
       faces: [BASE, { face: 2, part: 0 }],
       id: 'g',
-      on: ['cube'],
+      on: made('cube'),
       text: 'θ',
       type: 'faceAngle',
     },
     {
       at: { edge: [0, 1], part: 0 },
       id: 'l',
-      on: ['cube'],
+      on: made('cube'),
       text: '6 cm',
       type: 'length',
     },
     {
       at: { segment: 's' },
       id: 'm',
-      on: ['cube'],
+      on: made('cube'),
       text: '6 cm',
       type: 'length',
     },
     {
       at: { part: 1, side: 'left' },
       id: 'n',
-      on: ['cylinder', 'cone'],
+      on: made('cylinder', 'cone'),
       text: '5 cm',
       type: 'length',
     },
     {
-      at: corner(3, 4),
+      at: [corner(0, 0), corner(1, 4), corner(2, 4)],
       id: 'v',
-      on: ['cube', 'cuboid', 'cuboid', 'pyramid'],
-      text: 'V',
-      type: 'point',
+      on: made('cube', 'cuboid', 'pyramid'),
+      text: 'θ',
+      type: 'angle',
     },
   ];
   for (const mark of fits) expect(isSolidMark(mark, isId)).toBe(true);
   for (const mark of [
     {
       at: corner(0, 3),
-      id: nameId(['prism'], corner(0, 3)),
-      on: ['cube'],
+      id: nameId({ id: 'p0', kind: 'prism' }, 3),
+      on: made('cube'),
       text: 'D',
       type: 'name',
     },
@@ -705,22 +634,32 @@ it("takes each mark by its type's keys and its refs' ranges", () => {
     {
       from: corner(0, 0),
       id: 's',
-      on: ['torus'],
+      on: [{ id: 'p0', kind: 'torus' }],
       to: corner(0, 1),
       type: 'segment',
     },
-    // Stacks that can't stand.
+    // On four parts, on one part twice, on a part by no id.
     {
       from: corner(0, 0),
       id: 's',
-      on: ['sphere', 'sphere', 'sphere', 'sphere'],
+      on: made('cube', 'cuboid', 'cuboid', 'pyramid'),
       to: corner(0, 1),
       type: 'segment',
     },
     {
       from: corner(0, 0),
       id: 's',
-      on: ['cube', 'cone'],
+      on: [
+        { id: 'p0', kind: 'cube' },
+        { id: 'p0', kind: 'cuboid' },
+      ],
+      to: corner(1, 1),
+      type: 'segment',
+    },
+    {
+      from: corner(0, 0),
+      id: 's',
+      on: [{ id: 'p 0', kind: 'cube' }],
       to: corner(0, 1),
       type: 'segment',
     },
@@ -728,56 +667,56 @@ it("takes each mark by its type's keys and its refs' ranges", () => {
     {
       at: { segment: 's'.repeat(129) },
       id: 'm',
-      on: ['cube'],
+      on: made('cube'),
       text: '6 cm',
       type: 'length',
     },
     {
       from: corner(0, 0),
       id: 's',
-      on: ['cube'],
+      on: made('cube'),
       to: corner(0, 8),
       type: 'segment',
     },
     {
       from: corner(0, 0),
       id: 's',
-      on: ['cube'],
+      on: made('cube'),
       to: corner(1, 0),
       type: 'segment',
     },
     {
       at: { edge: [1, 1], part: 0, t: 0.5 },
       id: 'p',
-      on: ['cube'],
+      on: made('cube'),
       text: 'M',
       type: 'point',
     },
     {
       at: { edge: [1, 2], part: 0, t: 1.5 },
       id: 'p',
-      on: ['cube'],
+      on: made('cube'),
       text: 'M',
       type: 'point',
     },
     {
       at: { face: 0, part: 0, u: 2, v: 0 },
       id: 'p',
-      on: ['cube'],
+      on: made('cube'),
       text: 'M',
       type: 'point',
     },
     {
       at: { edge: [0, 1], part: 0 },
       id: 'l',
-      on: ['cube'],
+      on: made('cube'),
       text: 'x'.repeat(17),
       type: 'length',
     },
     {
       at: { edge: [0, 1], part: 0 },
       id: 'l',
-      on: ['cube'],
+      on: made('cube'),
       text: '6',
       type: 'length',
       x: 1,

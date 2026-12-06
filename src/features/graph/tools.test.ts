@@ -123,7 +123,6 @@ const px = (x: number, y: number): Vec => [x * 40, (10 - y) * 40];
 
 /** A shape's figure with no outline of its own: no grid to land on. */
 const anyShape: ShapeHold = {
-  current: (id) => id,
   fixed: () => false,
   keep: () => undefined,
   outline: () => [],
@@ -512,7 +511,6 @@ describe("a shape's marks (Epo 2026-12-06, N1, F1)", () => {
   // A circle of radius 2 round (5, 5), its centre O ready-made and not stored.
   const kept: string[] = [];
   const hold: ShapeHold = {
-    current: (id) => id,
     fixed: (id) => id === 'O',
     keep: (id) => kept.push(id),
     outline: () => [
@@ -599,24 +597,16 @@ describe("a shape's marks (Epo 2026-12-06, N1, F1)", () => {
     expect(tools.tool()).toBe('segment');
   });
 
-  it("nudges a corner on as the polygon's it became, a run of presses one step", () => {
-    // Corner r-1 becomes p-1 as the first press makes the shape a polygon,
-    // whose refit frame moves it.
-    let polygon = false;
-    const square: ShapeHold = {
-      ...anyShape,
-      current: (id) => (polygon && id === 'r-1' ? 'p-1' : id),
-    };
+  it("nudges a shape's corner as one step though each press refits its frame", () => {
     const { state, tools } = setup(
       [{ coords: [5, 5], id: 'r-1', type: 'point' }],
-      { shape: square }
+      { shape: anyShape }
     );
     tools.select('r-1');
     tools.nudge(40, 0);
-    polygon = true;
-    state.elements = [{ coords: [5.5, 5], id: 'p-1', type: 'point' }];
+    // The board refits the polygon round its corners: the frame moves.
+    state.elements = [{ coords: [5.5, 5], id: 'r-1', type: 'point' }];
     expect(tools.nudge(40, 0)).toBe(true);
-    expect(tools.selected('p-1')).toBe(true);
     expect(state.elements[0]).toMatchObject({ coords: [6.5, 5] });
     expect(state.joins).toEqual([false, true]);
   });

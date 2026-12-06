@@ -9,12 +9,12 @@ import * as Y from 'yjs';
 import { keyedElements } from '@/features/graph/keyed';
 import { DEFAULT_TURN } from '@/features/solid/figure';
 import {
+  type MarkPart,
   NEW_PARTS,
   NEW_TOPS,
   nameId,
-  newForm,
-  SOLID_MARKS_MAX,
-  type SolidKind,
+  SOLID_MARKS_KEPT_MAX,
+  type SolidForm,
   type SolidMark,
 } from '@/features/solid/form';
 import { toBase64 } from './base64';
@@ -33,9 +33,9 @@ import { openRoomStore } from './roomStore';
 const ITALIC_THETA = /font-style="italic"[^>]*>θ<\/text>/;
 const POINT_DOT = /<circle [^>]*fill="#000" stroke="none"\/>/;
 
-/* A solid card (Epo 2026-12-05, B1; 2026-12-06, S1/C1): what BlockSuite writes
- * for one passes the board's rules on both boards, and the saved board's preview
- * draws it. */
+/* A solid card (Epo 2026-12-05, B1; 2026-12-06, S1/C1, parts by id): what
+ * BlockSuite writes for one passes the board's rules on both boards, and the
+ * saved board's preview draws it. */
 
 const stores = new StoreExtensionManager([
   RootStoreExtension,
@@ -58,27 +58,29 @@ function tab() {
   return { store, surface };
 }
 
+const FORM: SolidForm = [{ ...NEW_PARTS.cuboid, id: 'base' }];
+const ON: MarkPart[] = [{ id: 'base', kind: 'cuboid' }];
 const corner = (index: number) => ({ corner: index, part: 0 });
 const MARKS: SolidMark[] = [
   {
     at: corner(0),
-    id: nameId(['cuboid'], corner(0)),
-    on: ['cuboid'],
+    id: nameId(ON[0], 0),
+    on: ON,
     text: 'P',
     type: 'name',
   },
   {
     at: { face: 1, part: 0, u: 0.5, v: 0.5 },
     id: 'o',
-    on: ['cuboid'],
+    on: ON,
     text: 'O',
     type: 'point',
   },
-  { from: corner(0), id: 'ag', on: ['cuboid'], to: corner(6), type: 'segment' },
+  { from: corner(0), id: 'ag', on: ON, to: corner(6), type: 'segment' },
   {
     at: [corner(6), corner(0), corner(2)],
     id: 'th',
-    on: ['cuboid'],
+    on: ON,
     text: 'θ',
     type: 'angle',
   },
@@ -86,14 +88,14 @@ const MARKS: SolidMark[] = [
     face: { face: 0, part: 0 },
     id: 'tilt',
     line: [corner(0), corner(6)],
-    on: ['cuboid'],
+    on: ON,
     text: 'φ',
     type: 'lineFace',
   },
   {
     at: { edge: [0, 1], part: 0 },
     id: 'w',
-    on: ['cuboid'],
+    on: ON,
     text: '6 cm',
     type: 'length',
   },
@@ -102,7 +104,7 @@ const MARKS: SolidMark[] = [
 it('stores a placed solid and its marks as the board rules take them', () => {
   const { surface } = tab();
   const id = surface.addElement({
-    form: newForm('cuboid'),
+    form: FORM,
     hiddenEdges: 'dashed',
     marks: keyedElements<SolidMark>([]),
     pitch: DEFAULT_TURN.pitch,
@@ -122,7 +124,7 @@ it('stores a placed solid and its marks as the board rules take them', () => {
 
 const savedSolid = (fields: Record<string, unknown> = {}) =>
   withElements({
-    form: newForm('cuboid'),
+    form: FORM,
     hiddenEdges: 'dashed',
     marks: keyedMap(MARKS),
     pitch: 24,
@@ -137,13 +139,24 @@ it("takes a stack and refuses another kind's sizes, a part its face can't hold, 
   expect(() => checkSavedBoard(savedSolid(), 'question')).not.toThrow();
   expect(() =>
     checkSavedBoard(
-      savedSolid({ form: [NEW_PARTS.cylinder, NEW_TOPS.cone] }),
+      savedSolid({
+        form: [
+          { ...NEW_PARTS.cylinder, id: 'base' },
+          { ...NEW_TOPS.cone, id: 'top' },
+        ],
+      }),
       'question'
     )
   ).not.toThrow();
   for (const fields of [
-    { form: [{ kind: 'cuboid', r: 3 }] },
-    { form: [NEW_PARTS.cube, NEW_TOPS.cone] },
+    { form: [{ id: 'base', kind: 'cuboid', r: 3 }] },
+    { form: [NEW_PARTS.cuboid] },
+    {
+      form: [
+        { ...NEW_PARTS.cube, id: 'base' },
+        { ...NEW_TOPS.cone, id: 'top' },
+      ],
+    },
     { pitch: 95 },
     { hiddenEdges: 'faint' },
     {
@@ -151,19 +164,19 @@ it("takes a stack and refuses another kind's sizes, a part its face can't hold, 
         {
           from: corner(0),
           id: 's',
-          on: ['cuboid'],
+          on: ON,
           to: corner(9),
           type: 'segment',
         },
       ]),
     },
-    // A mark on a stack that can't stand; a label naming its segment by no id.
+    // A mark on a part by no id; a label naming its segment by no id.
     {
       marks: keyedMap([
         {
           from: corner(0),
           id: 's',
-          on: ['sphere', 'sphere', 'sphere', 'sphere'],
+          on: [{ id: 'a'.repeat(129), kind: 'cuboid' }],
           to: corner(1),
           type: 'segment',
         },
@@ -174,7 +187,7 @@ it("takes a stack and refuses another kind's sizes, a part its face can't hold, 
         {
           at: { segment: 'a'.repeat(129) },
           id: 'l',
-          on: ['cuboid'],
+          on: ON,
           text: '6 cm',
           type: 'length',
         },
@@ -186,23 +199,23 @@ it("takes a stack and refuses another kind's sizes, a part its face can't hold, 
     );
 });
 
-it('takes up to twice the mark cap on each run of parts the marks were made on', () => {
-  const segments = (kind: SolidKind, count: number): SolidMark[] =>
+it('keeps up to twice the marks a card keeps, whatever parts they name', () => {
+  // Each on a part of its own, none of them the card's.
+  const segments = (count: number): SolidMark[] =>
     Array.from({ length: count }, (_, i) => ({
       from: corner(0),
-      id: `${kind}-${i}`,
-      on: [kind],
+      id: `s${i}`,
+      on: [{ id: `part${i}`, kind: 'cube' }],
       to: corner(1),
       type: 'segment',
     }));
-  const full = 2 * SOLID_MARKS_MAX;
-  const marks = [...segments('cuboid', full), ...segments('cube', full)];
+  const full = 2 * SOLID_MARKS_KEPT_MAX;
   expect(() =>
-    checkSavedBoard(savedSolid({ marks: keyedMap(marks) }), 'question')
+    checkSavedBoard(savedSolid({ marks: keyedMap(segments(full)) }), 'question')
   ).not.toThrow();
   expect(() =>
     checkSavedBoard(
-      savedSolid({ marks: keyedMap(segments('cube', full + 1)) }),
+      savedSolid({ marks: keyedMap(segments(full + 1)) }),
       'question'
     )
   ).toThrow(BoardLoadError);

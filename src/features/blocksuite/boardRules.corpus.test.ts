@@ -558,6 +558,17 @@ const CASES: Case[] = [
       });
     });
   }),
+  // F1: a square whose dragged corner made it a polygon, drawing its marks.
+  writes('a square made a polygon by a dragged corner', async (s) => {
+    await s.editor(({ surface }) => {
+      const id = addShape(surface);
+      surface.updateElement(id, {
+        corners: regularPolygon(4).corners,
+        from: ShapeType.Rect,
+        shapeType: ShapeType.Polygon,
+      });
+    });
+  }),
   writes(
     'a connector between two shapes, labelled, then its label cleared',
     async (s) => {

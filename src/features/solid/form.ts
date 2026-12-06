@@ -1,10 +1,10 @@
 import { BOARD_CATALOG } from '@/api/board.generated';
-import { mergedCap } from '@/api/mergedCap';
 
 /* A solid card's stored value (Epo 2026-12-05, B1/R1/P1; 2026-12-06 round 3,
- * S1/C1/H1): its parts stacked face to face, and the marks made on it, each
- * point stored where it sits on a part (a corner, a share along an edge, a place
- * on a flat face or a rim), so a size change keeps it in its place. No geometry
+ * S1/C1/H1, and parts by id): its parts stacked face to face, each with an id
+ * it keeps through size and kind changes, and the marks made on it, each point
+ * stored where it sits on a part (a corner, a share along an edge, a place on a
+ * flat face or a rim), so a size change keeps it in its place. No geometry
  * here: `mesh.ts` builds the solid, `figure.ts` draws it. */
 
 export const SOLID_KINDS = [
@@ -22,7 +22,7 @@ export type SolidKind = (typeof SOLID_KINDS)[number];
 
 /** A solid on its own, or the bottom part of a stack: its kind and sizes. A
  * frustum's `r` is its bottom radius, `t` its top. */
-export type SolidBase =
+type BaseSizes =
   | { a: number; kind: 'cube' }
   | { d: number; h: number; kind: 'cuboid'; w: number }
   | { h: number; kind: 'prism'; l: number; w: number }
@@ -34,10 +34,14 @@ export type SolidBase =
 /** A part stacked on the one below (C1): it takes that one's top face (a cone or
  * hemisphere the rim's radius, a cuboid or pyramid the face's size) and keeps
  * its own height; a hemisphere's height is its radius. */
-export type SolidTop =
+type TopSizes =
   | { h: number; kind: 'cone' | 'cuboid' | 'pyramid' }
   | { kind: 'hemisphere' };
-export type TopKind = SolidTop['kind'];
+
+/** Each part holds its id, in the board's id format, which marks name it by. */
+export type SolidBase = BaseSizes & { id: string };
+export type SolidTop = TopSizes & { id: string };
+export type TopKind = TopSizes['kind'];
 export type SolidPart = SolidBase | SolidTop;
 
 /** The bottom part, then each one stacked on the one below, stored as one value
@@ -99,8 +103,8 @@ const fitsOn = (below: SolidKind, kind: unknown) => {
   return !!face && (TOPS[face] as readonly unknown[]).includes(kind);
 };
 
-/** What a new solid of each kind holds. */
-export const NEW_PARTS: Record<SolidKind, SolidBase> = {
+/** What a new solid of each kind holds, but its id. */
+export const NEW_PARTS: Record<SolidKind, BaseSizes> = {
   cone: { h: 6, kind: 'cone', r: 3 },
   cube: { a: 4, kind: 'cube' },
   cuboid: { d: 4, h: 3, kind: 'cuboid', w: 6 },
@@ -112,15 +116,20 @@ export const NEW_PARTS: Record<SolidKind, SolidBase> = {
   sphere: { kind: 'sphere', r: 3 },
 };
 
-/** What a new stacked part holds (the mock's cone is 4 high). */
-export const NEW_TOPS: Record<TopKind, SolidTop> = {
+/** What a new stacked part holds, but its id (the mock's cone is 4 high). */
+export const NEW_TOPS: Record<TopKind, TopSizes> = {
   cone: { h: 4, kind: 'cone' },
   cuboid: { h: 3, kind: 'cuboid' },
   hemisphere: { kind: 'hemisphere' },
   pyramid: { h: 4, kind: 'pyramid' },
 };
 
-export const newForm = (kind: SolidKind): SolidForm => [NEW_PARTS[kind]];
+/** A new part's id: short, random, in the board's id format. */
+export const newPartId = () => crypto.randomUUID().slice(0, 8);
+
+export const newForm = (kind: SolidKind): SolidForm => [
+  { ...NEW_PARTS[kind], id: newPartId() },
+];
 
 export const {
   SOLID_MARKS_MAX,
@@ -152,10 +161,6 @@ export const topsFor = (form: SolidForm): readonly TopKind[] => {
   return face && form.length < SOLID_PARTS_MAX ? TOPS[face] : [];
 };
 
-/** The parts' kinds, bottom up. */
-export const kindsOf = (form: SolidForm): SolidKind[] =>
-  form.map(({ kind }) => kind);
-
 // ---------------------------------------------------------------- marks
 
 /** A part's corner by its index (a pyramid's or cone's apex, a sphere's centre
@@ -181,17 +186,14 @@ export type LengthAt =
   | { segment: string }
   | { part: number; side: 'left' | 'right' };
 
+/** A part a mark stands on: its id and the kind it was made on. */
+export type MarkPart = { id: string; kind: SolidKind };
+
 /** What the editor adds: a corner's own name, a placed point and its name, a
  * segment joining two points, an angle at the middle of three points, the angle
  * between a line and a face, the angle between two faces along their shared
- * edge, and a length label. Each holds `on`, the kinds of the parts from the
- * bottom up to the highest one it uses, and is drawn only while the solid's
- * parts start with those, so a kind change keeps it for a change back (Epo
- * 2026-12-05) and a part stacked on top keeps the marks below; the marks on
- * the parts above one changed or taken off move with them (`marksAfter`). A
- * name's id is its corner's (`nameId`), so two renames of one corner are one
- * value. */
-export type SolidMark = { id: string; on: SolidKind[] } & (
+ * edge, and a length label. */
+type MarkBody =
   | { at: CornerRef; text: string; type: 'name' }
   | { at: PointRef; text: string; type: 'point' }
   | { from: PointRef; to: PointRef; type: 'segment' }
@@ -203,28 +205,36 @@ export type SolidMark = { id: string; on: SolidKind[] } & (
       type: 'lineFace';
     }
   | { faces: [FaceRef, FaceRef]; text: string; type: 'faceAngle' }
-  | { at: LengthAt; text: string; type: 'length' }
-);
+  | { at: LengthAt; text: string; type: 'length' };
+
+/** A mark as stored: `on` holds the parts it stands on, bottom up, by id with
+ * the kind each was made on (a label on a segment, its segment's), and each
+ * ref's `part` is its place in `on`. It is drawn while each of those parts is
+ * there with that kind, so a kind change keeps it for a change back (Epo
+ * 2026-12-05) and a part changing or coming off under it leaves it be; taking
+ * its part off takes it too (`marksLeft`). A name's id is its corner's
+ * (`nameId`), so two renames of one corner are one value. */
+export type SolidMark = { id: string; on: MarkPart[] } & MarkBody;
+/** A mark with each ref on the solid's parts by their place in the form: what
+ * the editor makes and the drawing reads. */
+export type PlacedMark = { id: string } & MarkBody;
 export type MarkType = SolidMark['type'];
 
-export const nameId = (on: readonly SolidKind[], { corner, part }: CornerRef) =>
-  `name-${on.join('_')}-${part}-${corner}`;
+/** The most parts a mark stands on: an angle's three points. */
+const MARK_PARTS_MAX = 3;
 
-/** Whether a mark made on `on` is drawn on a solid of `kinds`. */
-export const marksOn = (
-  on: readonly SolidKind[],
-  kinds: readonly SolidKind[]
-) => on.length <= kinds.length && on.every((kind, i) => kind === kinds[i]);
+/** How many marks a card keeps, those hidden with other kinds or parts among
+ * them: each part's in-view cap. */
+export const SOLID_MARKS_KEPT_MAX = SOLID_MARKS_MAX * SOLID_PARTS_MAX;
 
-/** The parts a mark's refs use. */
-export const partsOf = (mark: SolidMark) =>
-  refsOf(mark).map(({ part }) => part);
+export const nameId = ({ id, kind }: MarkPart, corner: number) =>
+  `name-${id}-${kind}-${corner}`;
 
 /** A ref to a place on one part. */
 type PartRef = PointRef | FaceRef | Extract<LengthAt, { part: number }>;
 
 /** The refs a mark stands on. */
-function refsOf(mark: SolidMark): PartRef[] {
+function refsOf(mark: PlacedMark): PartRef[] {
   switch (mark.type) {
     case 'name':
     case 'point':
@@ -242,129 +252,126 @@ function refsOf(mark: SolidMark): PartRef[] {
   }
 }
 
-/** Whether a ref lies on the top face a part of `kind` leaves for the one
- * above, as `mesh.ts` numbers it: a box's corners 4 to 7, the edges between
- * them and its face 1; a cylinder's or frustum's top disc, its face 1. */
-function onTop(kind: SolidKind, ref: PartRef) {
-  const face = topFaceOf(kind);
-  if ('face' in ref) return !!face && ref.face === 1;
-  if (face !== 'square') return false;
-  if ('corner' in ref) return ref.corner >= 4;
-  return 'edge' in ref && ref.edge.every((corner) => corner >= 4);
+/** A mark with each ref put through `to`. */
+function withRefs<M extends PlacedMark>(
+  mark: M,
+  to: <R extends PartRef>(ref: R) => R
+): M {
+  const moved: PlacedMark = (() => {
+    switch (mark.type) {
+      case 'name':
+        return { ...mark, at: to(mark.at) };
+      case 'point':
+        return { ...mark, at: to(mark.at) };
+      case 'segment':
+        return { ...mark, from: to(mark.from), to: to(mark.to) };
+      case 'angle':
+        return {
+          ...mark,
+          at: [to(mark.at[0]), to(mark.at[1]), to(mark.at[2])],
+        };
+      case 'lineFace':
+        return {
+          ...mark,
+          face: to(mark.face),
+          line: [to(mark.line[0]), to(mark.line[1])],
+        };
+      case 'faceAngle':
+        return { ...mark, faces: [to(mark.faces[0]), to(mark.faces[1])] };
+      case 'length':
+        return 'part' in mark.at ? { ...mark, at: to(mark.at) } : mark;
+    }
+  })();
+  return moved as M;
 }
 
-/** `on` for a mark using `parts` of a solid of `kinds`. */
-export const onFor = (kinds: readonly SolidKind[], parts: readonly number[]) =>
-  kinds.slice(0, Math.max(0, ...parts) + 1);
+/** A ref on the face where a part of kind `below` meets the part stacked on it,
+ * moved across that face, as `mesh.ts` numbers both: `up` from the lower
+ * part's top (a box's corners 4 to 7, the edges between them and its face 1; a
+ * round part's top disc, its face 1) to the same place on the upper part's
+ * bottom (corners 0 to 3, face 0), or back down; null for a ref off the face. */
+function across<R extends PartRef>(below: SolidKind, ref: R, up: boolean) {
+  const face = topFaceOf(below);
+  if (!face) return null;
+  if ('face' in ref)
+    return ref.face === (up ? 1 : 0) ? { ...ref, face: up ? 0 : 1 } : null;
+  if (face !== 'square') return null;
+  const onIt = (corner: number) => (up ? corner >= 4 : corner < 4);
+  const shift = up ? -4 : 4;
+  if ('corner' in ref)
+    return onIt(ref.corner) ? { ...ref, corner: ref.corner + shift } : null;
+  if ('edge' in ref && ref.edge.every(onIt))
+    return { ...ref, edge: [ref.edge[0] + shift, ref.edge[1] + shift] };
+  return null;
+}
 
-/** A mark with each part it uses renumbered by `to`. */
-function renumbered(mark: SolidMark, to: (part: number) => number): SolidMark {
-  const ref = <R extends { part: number }>(one: R): R => ({
-    ...one,
-    part: to(one.part),
+/** A placed mark as stored on the parts it stands on. A place two parts share
+ * (a corner, an edge, a place on the face between them) is caught on the lower
+ * part; it is stored on the part the mark goes with: on the upper part's bottom
+ * when another of the mark's refs is on the upper part (a pyramid's height VO,
+ * its slant line VA), else on the lower part's top (a diagonal of a cube's top
+ * face). So a part changing or coming off under a part leaves the marks made on
+ * that part be. A label on a segment holds no refs: it takes the segment's
+ * `on` itself. */
+export function storedMark(form: SolidForm, mark: PlacedMark): SolidMark {
+  const refs = refsOf(mark);
+  const lifted = withRefs(mark, (ref) => {
+    const above = ref.part + 1;
+    const up =
+      above < form.length &&
+      refs.some((other) => other.part === above) &&
+      across(form[ref.part].kind, ref, true);
+    return up ? { ...up, part: above } : ref;
   });
-  switch (mark.type) {
-    case 'name':
-      return { ...mark, at: ref(mark.at) };
-    case 'point':
-      return { ...mark, at: ref(mark.at) };
-    case 'segment':
-      return { ...mark, from: ref(mark.from), to: ref(mark.to) };
-    case 'angle':
-      return {
-        ...mark,
-        at: [ref(mark.at[0]), ref(mark.at[1]), ref(mark.at[2])],
-      };
-    case 'lineFace':
-      return {
-        ...mark,
-        face: ref(mark.face),
-        line: [ref(mark.line[0]), ref(mark.line[1])],
-      };
-    case 'faceAngle':
-      return { ...mark, faces: [ref(mark.faces[0]), ref(mark.faces[1])] };
-    case 'length':
-      return 'part' in mark.at ? { ...mark, at: ref(mark.at) } : mark;
-  }
+  const parts = [...new Set(refsOf(lifted).map(({ part }) => part))].sort(
+    (a, b) => a - b
+  );
+  return {
+    ...withRefs(lifted, (ref) => ({ ...ref, part: parts.indexOf(ref.part) })),
+    on: parts.map((index) => ({ id: form[index].id, kind: form[index].kind })),
+  };
 }
 
-/** The marks once the part at `index` of a solid of `kinds` turns to `kind` or
- * (null) comes off, each following its own part: a mark on that part comes off
- * with it, or stays kept for its kind; one on the parts above it alone moves
- * with them; the rest stay as they are. A length label on a segment goes as
- * its segment does. A mark that would land on a stack that can't stand stays
- * as it is, and so do the names should one land on a corner a name holds.
- * Null when a run of marks would pass what the board takes. */
-export function marksAfter(
+/** The marks drawn on a form: each whose parts are all there with the kinds it
+ * was made on, its refs put on the form's parts. A place on a stacked part's
+ * bottom is put on the same place on the top of the part below, where the
+ * editor catches it. */
+export function placedMarks(
+  form: SolidForm,
+  marks: readonly SolidMark[]
+): PlacedMark[] {
+  const at = new Map(form.map((part, index) => [part.id, index]));
+  return marks.flatMap(({ on, ...mark }) => {
+    const parts = on.map(({ id, kind }) => {
+      const index = at.get(id);
+      return index !== undefined && form[index].kind === kind ? index : -1;
+    });
+    if (parts.includes(-1)) return [];
+    return [
+      withRefs(mark, (ref) => {
+        const part = parts[ref.part];
+        const down = part > 0 && across(form[part - 1].kind, ref, false);
+        return down ? { ...down, part: part - 1 } : { ...ref, part };
+      }),
+    ];
+  });
+}
+
+/** The marks once a solid's parts go from `before` to `after`: those standing
+ * on a part taken off go with it, in the same step, so Undo brings both back.
+ * The rest stay, a peer's on a part gone before among them, hidden until Undo
+ * brings that part back. */
+export function marksLeft(
   marks: readonly SolidMark[],
-  kinds: readonly SolidKind[],
-  index: number,
-  kind: SolidKind | null
-): SolidMark[] | null {
-  const byId = new Map(marks.map((mark) => [mark.id, mark]));
-  /** Whether a mark (a label its segment) stands on the part itself. A shared
-   * place is stored on the lower part, so in a mark reaching above it one on
-   * its top face stands on the part above, whose bottom that face is. */
-  const usesIt = (mark: SolidMark) => {
-    const segment =
-      mark.type === 'length' && 'segment' in mark.at
-        ? byId.get(mark.at.segment)
-        : null;
-    const { on } = segment ?? mark;
-    return refsOf(segment ?? mark).some(
-      (ref) =>
-        ref.part === index &&
-        !(on.length > index + 1 && onTop(kinds[index], ref))
-    );
-  };
-  const after = (mark: SolidMark): SolidMark | null => {
-    const { on } = mark;
-    // Made on the parts below it alone, or on another stack below it.
-    if (
-      on.length <= index ||
-      on.some((one, i) => i < index && one !== kinds[i])
-    )
-      return mark;
-    const onIt = usesIt(mark);
-    if (kind === null && onIt) return null;
-    if (onIt || on[index] !== kinds[index]) return mark;
-    // Off: a place on its top face goes to the same place on the top of the
-    // part below (a stacked cuboid's top is numbered as that one). Changed: a
-    // kind with the same top numbers it alike (cube and cuboid, cylinder and
-    // frustum), so a place there stays; on any other the parts above come off.
-    const moved =
-      kind === null
-        ? renumbered(
-            { ...mark, on: on.filter((_, i) => i !== index) },
-            (part) => (part >= index ? part - 1 : part)
-          )
-        : { ...mark, on: on.map((one, i) => (i === index ? kind : one)) };
-    if (!isStack(moved.on)) return mark;
-    return moved.type === 'name'
-      ? { ...moved, id: nameId(moved.on, moved.at) }
-      : moved;
-  };
-  const moves = marks.flatMap((mark) => {
-    const now = after(mark);
-    return now ? [{ now, was: mark }] : [];
-  });
-  const held = new Set(
-    moves.flatMap(({ now, was }) => (now === was ? [now.id] : []))
+  before: SolidForm,
+  after: SolidForm
+) {
+  const gone = new Set(
+    before
+      .filter(({ id }) => !after.some((part) => part.id === id))
+      .map(({ id }) => id)
   );
-  const namesStay = moves.some(
-    ({ now, was }) => now !== was && now.type === 'name' && held.has(now.id)
-  );
-  const next = moves.map(({ now, was }) =>
-    namesStay && was.type === 'name' ? was : now
-  );
-  const runs = new Map<string, number>();
-  for (const { on } of next)
-    runs.set(String(on), (runs.get(String(on)) ?? 0) + 1);
-  return [...runs.values()].every(
-    (count) => count <= mergedCap(SOLID_MARKS_MAX)
-  )
-    ? next
-    : null;
+  return marks.filter(({ on }) => !on.some(({ id }) => gone.has(id)));
 }
 
 /** The most corners and flat faces a part has (a cuboid's). */
@@ -416,8 +423,12 @@ export const isSolidKind = (value: unknown): value is SolidKind =>
   (SOLID_KINDS as readonly unknown[]).includes(value);
 
 const holds = (value: Record<string, unknown>, sizes: readonly string[]) =>
-  keysAre(value, ['kind', ...sizes]) &&
+  keysAre(value, ['id', 'kind', ...sizes]) &&
   sizes.every((key) => isSize(value[key]));
+
+/** Ids in the board's format (`isId`), none twice. */
+const areIds = (ids: unknown[], isId: (value: unknown) => boolean) =>
+  ids.every(isId) && new Set(ids).size === ids.length;
 
 /** Kinds bottom up: a solid's, then up to the cap of parts, each one a top
  * below it takes. */
@@ -428,12 +439,25 @@ const isStack = (kinds: unknown): kinds is SolidKind[] =>
   isSolidKind(kinds[0]) &&
   kinds.every((kind, i) => !i || fitsOn(kinds[i - 1], kind));
 
-/** A stored form: a stack of parts, the bottom one with exactly its sizes,
- * each above it with exactly its own height. */
-export function isSolidForm(value: unknown): value is SolidForm {
+/** A stored form: a stack of parts, each with its own id in `isId`, the
+ * board's id format, the bottom one with exactly its sizes, each above it with
+ * exactly its own height. */
+export function isSolidForm(
+  value: unknown,
+  isId: (value: unknown) => boolean
+): value is SolidForm {
   if (!(Array.isArray(value) && value.every(isObject))) return false;
   const kinds = value.map(({ kind }) => kind);
-  if (!isStack(kinds)) return false;
+  if (
+    !(
+      isStack(kinds) &&
+      areIds(
+        value.map(({ id }) => id),
+        isId
+      )
+    )
+  )
+    return false;
   const [base, ...tops] = value;
   return (
     holds(base, SIZE_KEYS[kinds[0]]) &&
@@ -514,15 +538,35 @@ function refChecks(parts: number, isId: (value: unknown) => boolean) {
   return { isCorner, isFace, isLengthAt, isPoint, isTriple };
 }
 
-/** A stored mark, by its type's keys, its refs' ranges and `on` a stack that
- * can stand; a length label names its segment in `isId`, the board's id
- * format. Which corners and faces its parts have is the drawing's to read. */
+/** A part a mark stands on, by id with a kind. */
+const isMarkPart = (value: unknown, isId: (value: unknown) => boolean) =>
+  isObject(value) &&
+  keysAre(value, ['id', 'kind']) &&
+  isId(value.id) &&
+  isSolidKind(value.kind);
+
+/** A stored mark, by its type's keys and its refs' ranges: `on` up to three
+ * parts, each named once, ids (its parts', a length label's segment) in
+ * `isId`, the board's id format. Which corners and faces its parts have, and
+ * whether they are there at all, is the drawing's to read. */
 export function isSolidMark(
   mark: Record<string, unknown>,
   isId: (value: unknown) => boolean
 ) {
   const { on } = mark;
-  if (!isStack(on)) return false;
+  if (
+    !(
+      Array.isArray(on) &&
+      on.length >= 1 &&
+      on.length <= MARK_PARTS_MAX &&
+      on.every((part) => isMarkPart(part, isId)) &&
+      areIds(
+        on.map(({ id }) => id),
+        isId
+      )
+    )
+  )
+    return false;
   const { isCorner, isFace, isLengthAt, isPoint, isTriple } = refChecks(
     on.length,
     isId
@@ -533,8 +577,8 @@ export function isSolidMark(
       return (
         keys('at', 'text', 'type') &&
         isCorner(mark.at) &&
-        mark.at.part === on.length - 1 &&
-        mark.id === nameId(on, mark.at) &&
+        on.length === 1 &&
+        mark.id === nameId(on[0], mark.at.corner) &&
         isText(mark.text)
       );
     case 'point':

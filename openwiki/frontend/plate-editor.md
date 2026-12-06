@@ -6257,13 +6257,15 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   - **Parts** (C1): `form` is one value (so two people's edits never mix a kind with
     another's sizes) holding the bottom part's kind and sizes (1 to 20 units,
     `SOLID_SIZE_MIN`/`MAX`; a frustum's bottom radius `r` and top radius `t`), then up to
-    `SOLID_PARTS_MAX` (4) parts in all, each stacked on the top face of the one below:
+    `SOLID_PARTS_MAX` (4) parts in all, each with a stable `id` (8 hex characters,
+    `newPartId`, kept through size, kind and top changes; Epo 2026-12-06, "Build both")
+    and stacked on the top face of the one below:
     a cylinder's or frustum's circle takes a cone or hemisphere (the rim's radius), a
     cube's or cuboid's square takes a pyramid or cuboid (the face's size), and each
     keeps its own height (a hemisphere's is its radius). A cone, pyramid, prism, sphere
     or hemisphere takes nothing on top. `restack` keeps the parts above a changed one
     up to the first whose face below no longer takes it, and a toast says when parts came
-    off (their marks stay stored). A stacked part shares the
+    off; their marks go with them in the same step. A stacked part shares the
     corners or rim of the face it stands on; the two faces are inside the whole and
     draw nothing, so the parts turn, size and lock as one solid.
   - **Drawing**: parallel projection only (P1), one drawing for the card, its editor,
@@ -6282,19 +6284,24 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     is stored where it sits on a part: a corner (an apex, a sphere's centre), a share
     `t` along an edge, or a place on a flat face (shares of a polygon's first and last
     sides; shares of a disc's radius along x and z, so a rim point is at radius 1),
-    so changing a size keeps it in its place. Each mark holds `on`, the kinds of the
-    parts from the bottom up to the highest it uses, and is drawn, hit and counted only
-    while the parts start with those (`marksOn`): a part stacked on top keeps the marks
-    below, a kind change keeps them for a change back. Marks follow their own part
-    (`marksAfter`, written in one step with the parts): removing a part takes its marks
-    (those kept for its other kinds too) and moves the marks above it down, and a kind
-    change leaves the marks on the parts above showing. A place two parts share is
-    stored on the lower one, so a mark reaching above the changed part takes its refs on
-    that part's top face as the part above's. A mark that can't move stays
-    where it is rather than being deleted. At most `SOLID_MARKS_MAX` (32) are in view;
-    the board rules keep twice the cap on each `on`, which must be a stack that can
-    stand, part by part (Epo 2026-12-05); a length's segment is a board id. A name's id
-    is its corner's (`nameId`, its first part's).
+    so changing a size keeps it in its place. Each mark holds `on`, the parts it stands
+    on by id with the kind each was made on (at most 3), each ref pointing at its place
+    in `on`. It is drawn, hit and counted only while each of those parts is there with
+    that kind (`placedMarks`; `storedMark` the other way for the editor), so a kind change
+    keeps a part's marks for a change back and nothing is ever re-keyed: part changes
+    write only `form`, and two people changing parts at once keep every mark on its own
+    part. Removing a part takes the marks naming it in the same step (`marksLeft`, those
+    kept for its other kinds too), so Undo brings both back; a peer's mark on a part
+    already gone stays stored, hidden. A place two parts share goes on the upper part's
+    bottom face when another of the mark's refs is on the upper part, else on the lower
+    part's top face; a bottom-face ref is read through the part below's top. At most
+    `SOLID_MARKS_MAX` (32) are in view and `SOLID_MARKS_KEPT_MAX` (128, 32 × 4 parts)
+    stored, those hidden with other kinds included; the board rules take 256 a card
+    (twice that, for merges); a length's segment is a board id and takes the segment's
+    `on`. A name's id is its part's, kind's and corner's (`name-<partId>-<kind>-<corner>`).
+    `form` stays one value: if two people take off different parts at once and the
+    first's form wins, the second's part stays without the marks taken with it, though
+    no mark moves to another part.
   - **How marks draw**: a placed point is a dot (3.5) with its name; a ready-made
     centre a mark uses is a smaller dot. A segment lying in a face dashes while every
     such face faces away, so does one straight up a round side whose side faces away
@@ -6390,18 +6397,20 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     step, joined only with writes of the same task (a run of arrow nudges) and written
     before Done closes the editor:
     - its box refits round the corners, keeping its turn, its corners stored as shares
-      of the box in mark order;
-    - its marks move to the polygon type, a board polygon's corner and outline ids
-      becoming `polygon-<i>`;
-    - marks left on the polygon type by an earlier life are kept when they fit its
-      corners, the cap and what they stand on; a toast says how many could not be
-      (`drawing_board_shape_marks_dropped`), so none goes without a word;
-    - a free point, a label and a circle keep their place on the board, and the corner
-      stops where one would leave the 2-box reach; a drag that writes nothing goes back;
-    - a peer's marks arriving with the old type are carried across by an editor open at
-      the time, outside the undo history; one whose new id is taken is merged into that
-      entry, the peer's fields winning. A tool step begun on the old type's ids is
-      dropped and the editor reads the figure again;
+      of the box in mark order, and it records the board polygon it came from (`from`,
+      vendored local change 87; a second drag keeps it, a shape made as a `polygon` has
+      none);
+    - its marks keep their type and ids: the shape's marks are those made on
+      `markTypeOf` (a `polygon`'s `from`, else its own type), so `rect-1` stays corner 1,
+      and a peer's mark on the old type, merged however late, shows on the polygon in
+      every tab with no write;
+    - a free point, a label and a circle keep their place on the board (re-shared in the
+      same transaction), and the corner stops where one would leave the 2-box reach; a
+      drag that writes nothing goes back;
+    - Undo reverts the type, corners, `from` and the re-share together. A type change
+      from the toolbar leaves `from` stored but unread, and a later drag on the new type
+      replaces it, the first type's marks kept hidden. A tool step begun before a
+      toolbar type change is dropped and the editor reads the figure again;
     - the editor's camera follows the frame's middle on a refit (`ShapeEditing.shifted`:
       the type or corners changed, by this drag, its Undo or a peer's), not on a plain
       move or resize, and the editor stays open. It follows any type
@@ -6426,10 +6435,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   The map comes with every new shape, so two people's first marks go into one map, and
   Undo of a first mark takes only the mark. A circle's marks use a round frame of radius
   (W+H)/4 drawn stretched to the box. Each mark holds the `shape` it was made on and
-  shows only on that type, so a type change from the toolbar keeps them for a change
-  back. The board rules (`isShapeMark`) hold at most `QUESTION_GRAPH_ELEMENTS_MAX` marks
-  a type (twice that kept). They refuse a place the shape has not, a point or label more
-  than 2 boxes out, and a kind a figure does not hold.
+  shows only while that is the shape's `markTypeOf`, so a type change from the toolbar
+  keeps them for a change back. `markTypeOf` takes `from` only while the corners
+  number its type's, so no writer's corners leave the editor writing a refused mark.
+  The board rules take `from` as an optional board polygon type, keep at most
+  `QUESTION_GRAPH_ELEMENTS_MAX` marks a type (twice that kept, by the keyed list), and
+  through `isShapeMark` refuse a place the shape has not, a point or label more than 2
+  boxes out, and a kind a figure does not hold.
 
   **Drawing.** The marks draw over the shape and under its text, turned with it, through
   `shapeMarksPainter` (vendored local change 86, which also lets BlockSuite observe a
@@ -6497,7 +6509,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     `write`, a live quiz room's included) while the elements are what the last press
     left, so a row edit, an Undo or a co-editor's change ends it; a board editor joins
     only the step it last wrote itself (`boardEditorShell.ts`). A corner of a shape's
-    figure keeps its run across the conversion (`ShapeHold.current`).
+    figure keeps its id and its run through the refits.
 
   P6, the snap-to menu, is not built.
 - **Plane cards** (`boardPlane.ts`) are a `plane` canvas element holding a view (top left

@@ -12,7 +12,11 @@
  * its arcs and sectors keep to its outline however it is resized. */
 import * as limits from '@/api/limits.generated';
 import type { GraphElement, Vec } from '@/features/graph/model';
-import { BOARD_POLYGONS, MARK_CORNERS } from '@/features/graph/shapeKinds';
+import {
+  BOARD_POLYGONS,
+  type BoardPolygon,
+  MARK_CORNERS,
+} from '@/features/graph/shapeKinds';
 import type { Tool } from '@/features/graph/tools';
 import { graphElementSchema } from '@/features/questions/validation';
 import { POLYGON_CORNERS_MAX } from './polygonShape';
@@ -24,6 +28,31 @@ export type MarkedShape = (typeof MARKED_SHAPES)[number];
 
 export const isMarkedShape = (value: unknown): value is MarkedShape =>
   (MARKED_SHAPES as readonly unknown[]).includes(value);
+
+/** Whether a value is one of the board's polygon shape types. */
+export const isBoardPolygon = (value: unknown): value is BoardPolygon =>
+  (BOARD_POLYGONS as readonly unknown[]).includes(value);
+
+/** The type a shape's marks are made on, tagged and named by: its own, or
+ * for a `polygon` the board polygon it was made from by a dragged corner
+ * (`from`, F1), whose marks it keeps making and drawing on its own corners,
+ * by index, so no mark is renamed and a peer's made on the old type still
+ * shows. Only while the corners number the old type's, so a writer that set
+ * other corners never has the editor write a mark the rules refuse. */
+export const markTypeOf = ({
+  corners,
+  from,
+  shapeType,
+}: {
+  corners?: readonly unknown[];
+  from?: unknown;
+  shapeType: MarkedShape;
+}): MarkedShape =>
+  shapeType === 'polygon' &&
+  isBoardPolygon(from) &&
+  corners?.length === MARK_CORNERS[from].length
+    ? from
+    : shapeType;
 
 /** Whether a shape takes marks: a rounded rectangle's corners are curves, so
  * it has none to stand on. */

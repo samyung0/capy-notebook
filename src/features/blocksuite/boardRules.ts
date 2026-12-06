@@ -1,13 +1,14 @@
 import * as Y from 'yjs';
 import { BOARD_CATALOG } from '@/api/board.generated';
 import { mergedCap } from '@/api/mergedCap';
+import { BOARD_POLYGONS } from '@/features/graph/shapeKinds';
 import { YOUTUBE_ID } from '@/features/materials/youtubeUrl';
 import { graphElementSchema } from '@/features/questions/validation';
 import { HIDDEN_EDGES, PITCH_MAX } from '@/features/solid/figure';
 import {
   isSolidForm,
   isSolidMark,
-  SOLID_MARKS_MAX,
+  SOLID_MARKS_KEPT_MAX,
 } from '@/features/solid/form';
 import {
   AXIS_MAX,
@@ -326,8 +327,7 @@ const nested = (fields: Record<string, Field>): Rule => {
 
 /** A keyed list: a map of item id to the item and its order key (Epo 2026-11-16,
  * D10: a plane's elements; 2026-11-22: a chart's bars, labels and lines), up to
- * twice its `cap` in each `group` (a solid's marks, by the parts they were made
- * on), each item as `fits` takes it. */
+ * twice its `cap` in each `group`, each item as `fits` takes it. */
 const keyed = (
   cap: number,
   fits: (item: Fields) => boolean,
@@ -487,6 +487,9 @@ const ELEMENTS: Record<string, Table> = {
       fontSize: opt(number),
       fontStyle: opt(enumOf(ENUMS.fontStyle)),
       fontWeight: opt(enumOf(ENUMS.fontWeight)),
+      // The board polygon a `polygon` was made from by a dragged corner, whose
+      // marks it draws (vendored local change 87); other types ignore it.
+      from: opt(enumOf(BOARD_POLYGONS)),
       // A circle's or flat polygon's marks (Epo 2026-12-06, N1), capped on each
       // shape type they were made on.
       marks: opt(keyed(SHAPE_MARKS_MAX, isShapeMark, ({ shape }) => shape)),
@@ -514,20 +517,14 @@ const ELEMENTS: Record<string, Table> = {
       plainAt(shape, 'shapeType') !== 'polygon' ||
       isPolygonCorners(plainAt(shape, 'corners'))
   ),
-  // A 3D solid (Epo 2026-12-05, B1; 2026-12-06, C1): its parts stacked face to
-  // face, each with exactly its sizes, its turn, its hidden edges and its keyed
-  // marks, capped on each run of parts they were made on (a stack that can
-  // stand), a length label naming its segment by id.
+  // A 3D solid (Epo 2026-12-05, B1; 2026-12-06, C1 and parts by id): its parts
+  // stacked face to face, each with its id and exactly its sizes, its turn, its
+  // hidden edges and its keyed marks, naming parts and segments by id, twice
+  // the marks a card keeps in all.
   solid: element({
-    form: req(plain(isSolidForm)),
+    form: req(plain((value) => isSolidForm(value, isId))),
     hiddenEdges: req(enumOf(HIDDEN_EDGES)),
-    marks: req(
-      keyed(
-        SOLID_MARKS_MAX,
-        (mark) => isSolidMark(mark, isId),
-        ({ on }) => String(on)
-      )
-    ),
+    marks: req(keyed(SOLID_MARKS_KEPT_MAX, (mark) => isSolidMark(mark, isId))),
     pitch: req(plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX)),
     rotate: opt(number),
     xywh: req(place),

@@ -18,7 +18,7 @@ import { boardFirstState } from './boardFirstState';
 import { draggedCorners, markListOf, shapeBinding } from './boardShapeMarks';
 import { unknownStore } from './boardUnknown';
 import { openRoomStore } from './roomStore';
-import type { MarkedShape, ShapeMark } from './shapeMarks';
+import { type MarkedShape, markTypeOf, type ShapeMark } from './shapeMarks';
 
 /* A shape's marks between two tabs and through Undo (Epo 2026-12-06, N1):
  * the map comes with the shape, a peer's is observed (vendored local change
@@ -157,7 +157,7 @@ function square(marks: ShapeMark[]) {
 }
 
 const ids = (shape: ShapeElementModel) => markListOf(shape).map(({ id }) => id);
-/** Every microtask run: a step's end, a late mark carried. */
+/** Every microtask run: a step's end. */
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 /**
@@ -188,14 +188,19 @@ function editorOn(
   const session = boardEditorSession(gfx, shape.id, () => undefined);
   if (!session) throw new Error('no session');
   const shifts: Vec[] = [];
-  const held = { model: shape, shapeType: shape.shapeType as MarkedShape };
+  const markType = () =>
+    markTypeOf({
+      corners: shape.corners,
+      from: shape.from,
+      shapeType: shape.shapeType as MarkedShape,
+    });
+  const held = { markType: markType(), model: shape };
   const binding = shapeBinding(
     gfx,
     held,
     {
       catching: [],
       hold: {
-        current: (id) => id,
         fixed: () => false,
         keep: () => undefined,
         outline: () => [],
@@ -208,22 +213,22 @@ function editorOn(
     },
     session.write
   );
-  surface.elementUpdated.subscribe(({ id, local }) => {
+  surface.elementUpdated.subscribe(({ id }) => {
     if (id !== shape.id) return;
-    held.shapeType = shape.shapeType as MarkedShape;
-    binding.moved(local);
+    held.markType = markType();
+    binding.moved();
   });
   binding.read();
   return { binding, session, shifts };
 }
 
-it('makes a dragged square a polygon of its own corners, its marks staying put (F1)', () => {
+it('makes a dragged square a polygon from it, its marks kept under their ids and staying put (F1)', () => {
   const { dispose, shape } = square([
     { at: 2, id: 'rect-2', name: 'C', shape: 'rect', type: 'point' },
     // Free, at the box's top middle.
     { at: [0, 0.5], id: 'f', shape: 'rect', type: 'point' },
     { id: 's', points: ['rect-0', 'f'], shape: 'rect', type: 'segment' },
-    // Left from an earlier life as a polygon: kept, as it fits four corners.
+    // Left from an earlier life as a polygon: kept as it is.
     { at: [0, 0], id: 'old', shape: 'polygon', type: 'point' },
   ]);
   // Corner 2 (top right, at (50, 50) in the frame) out to (150, 50).
@@ -235,46 +240,43 @@ it('makes a dragged square a polygon of its own corners, its marks staying put (
       [1, 0],
       [0, 0],
     ],
-    dropped: 0,
+    from: 'rect',
     xywh: '[0,0,200,100]',
   });
   expect(next?.marks).toEqual([
-    { at: 2, id: 'polygon-2', name: 'C', shape: 'polygon', type: 'point' },
+    { at: 2, id: 'rect-2', name: 'C', shape: 'rect', type: 'point' },
     // Still at (0, 50) in the old frame: (−50, 50) in the new one.
-    { at: [-0.25, 0.5], id: 'f', shape: 'polygon', type: 'point' },
-    { id: 's', points: ['polygon-0', 'f'], shape: 'polygon', type: 'segment' },
+    { at: [-0.25, 0.5], id: 'f', shape: 'rect', type: 'point' },
+    { id: 's', points: ['rect-0', 'f'], shape: 'rect', type: 'segment' },
     { at: [0, 0], id: 'old', shape: 'polygon', type: 'point' },
   ]);
   dispose();
 });
 
-it("keeps an earlier polygon life's marks that fit the corners, and counts the rest", () => {
-  const { dispose, shape } = square([
-    { at: 0, id: 'rect-0', name: 'A', shape: 'rect', type: 'point' },
-    { at: 2.5, id: 'side', shape: 'polygon', type: 'point' },
-    {
-      id: 'kept',
-      points: ['polygon-1', 'side'],
-      shape: 'polygon',
-      type: 'segment',
-    },
-    // A fifth corner and what stands on it, a ready corner moved there too.
-    { at: 4.5, id: 'far', shape: 'polygon', type: 'point' },
-    {
-      id: 'on-far',
-      points: ['polygon-0', 'far'],
-      shape: 'polygon',
-      type: 'segment',
-    },
-    { at: 0, id: 'polygon-0', name: 'P', shape: 'polygon', type: 'point' },
+it("keeps every mark through a conversion, the square's on the polygon's corners by index", async () => {
+  const { dispose, shape, store, surface } = square([
+    { at: 0, id: 'rect-0', name: 'P', shape: 'rect', type: 'point' },
+    // The same corner from an earlier life as a polygon.
+    { at: 0, id: 'polygon-0', name: 'Q', shape: 'polygon', type: 'point' },
   ]);
-  const next = draggedCorners(shape, new Map([[2, [60, 50]]]));
-  expect(next?.dropped).toBe(3);
-  expect(next?.marks.map(({ id }) => id)).toEqual([
-    'polygon-0',
-    'side',
-    'kept',
-  ]);
+  const { binding } = editorOn(store, surface, shape);
+  // Corner B out by 30: a polygon 130 wide, its middle 15 on.
+  binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
+  await settled();
+  expect(shape).toMatchObject({ from: 'rect', shapeType: 'polygon' });
+  expect(ids(shape)).toEqual(['rect-0', 'polygon-0']);
+  const shown = binding.read()?.block;
+  const elements = shown?.type === 'graph' ? shown.elements : [];
+  expect(elements.find(({ id }) => id === 'rect-0')).toMatchObject({
+    coords: [-65, -50],
+    name: 'P',
+  });
+  expect(elements.some(({ id }) => id === 'polygon-0')).toBe(false);
+  // A second drag keeps what it was made from.
+  binding.setElement({ coords: [35, 60], id: 'rect-2', type: 'point' });
+  await settled();
+  expect(shape.from).toBe('rect');
+  expect(ids(shape)).toEqual(['rect-0', 'polygon-0']);
   dispose();
 });
 
@@ -318,8 +320,16 @@ it('undoes a corner drag as its own step, and writes one released as the editor 
   await settled();
   expect(shape.shapeType).toBe('polygon');
   session.history.undo();
-  expect(shape.shapeType).toBe('rect');
-  expect(ids(shape)).toEqual(['e', 'd']);
+  // The type, corners, what it was made from and each place, together.
+  expect(shape).toMatchObject({
+    corners: undefined,
+    from: undefined,
+    shapeType: 'rect',
+  });
+  expect(markListOf(shape)).toMatchObject([
+    { at: [0, 0], id: 'e' },
+    { at: [0, 0.2], id: 'd' },
+  ]);
 
   // Released as Done closes the editor, in the same frame.
   binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
@@ -369,12 +379,11 @@ it('undoes a run of corner nudges as one step, a press after an Undo as its own'
   const { binding, session } = editorOn(store, surface, shape);
   binding.setElement({ coords: [0, 20], id: 'd', type: 'point' });
   await settled();
-  // Corner B a pixel right, then on as the polygon's, its frame refitted
-  // half a pixel on.
+  // Corner B a pixel right, then on, its frame refitted half a pixel on.
   binding.setElement({ coords: [51, -50], id: 'rect-1', type: 'point' });
   await settled();
   binding.setElement(
-    { coords: [51.5, -50], id: 'polygon-1', type: 'point' },
+    { coords: [51.5, -50], id: 'rect-1', type: 'point' },
     true
   );
   await settled();
@@ -409,12 +418,12 @@ it('reads a corner drag that writes nothing again, so the corner goes back', asy
   dispose();
 });
 
-it('drops a tool step begun before the shape became a polygon', async () => {
+it('drops a tool step begun before a type was picked in the toolbar', async () => {
   const { dispose, shape, store, surface } = square([]);
   const { binding } = editorOn(store, surface, shape);
-  binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
+  surface.updateElement(shape.id, { shapeType: 'triangle' });
   await settled();
-  // The step's new point, then its segment on the square's old corner.
+  // A segment from the square's corner A, picked before, to a new point.
   binding.setElement({ coords: [0, 10], id: 'f', type: 'point' });
   binding.setElement({ id: 's', points: ['rect-0', 'f'], type: 'segment' });
   await settled();
@@ -422,56 +431,49 @@ it('drops a tool step begun before the shape became a polygon', async () => {
   dispose();
 });
 
-it("carries a peer's marks made on the square onto the polygon it became", async () => {
+it("draws and edits a peer's late square marks on the polygon it became, with no editor open", async () => {
   const { dispose, shapes, stores, surfaces, sync, write } = twoTabs({
     shapeType: 'rect',
     strokeWidth: 0,
     xywh: '[0,0,100,100]',
   });
-  const { binding, session } = editorOn(stores[0], surfaces[0], shapes[0]);
-  // The peer's marks, made as this tab drags corner 1 out by 30.
+  // Made offline on the square as the first tab drags corner B out by 30.
   write(1, [
     { id: 's', points: ['rect-0', 'rect-2'], shape: 'rect', type: 'segment' },
     { at: [0.5, 0], id: 'f', shape: 'rect', type: 'point' },
   ]);
+  const { binding } = editorOn(stores[0], surfaces[0], shapes[0]);
   binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
   await settled();
   sync();
-  await settled();
-  expect(markListOf(shapes[0])).toEqual([
-    {
-      id: 's',
-      points: ['polygon-0', 'polygon-2'],
-      shape: 'polygon',
-      type: 'segment',
-    },
-    // Still at (50, 0) on the square's frame, 130 wide with its middle 15 on.
-    { at: [0.269_231, 0], id: 'f', shape: 'polygon', type: 'point' },
-  ]);
-  // Outside the undo history: Undo takes the drag.
-  session.history.undo();
-  expect(shapes[0].shapeType).toBe('rect');
-  dispose();
-});
-
-it("merges a peer's late edit of a ready corner into the polygon's", async () => {
-  const { dispose, shapes, stores, surfaces, sync, write } = twoTabs({
-    shapeType: 'rect',
-    strokeWidth: 0,
-    xywh: '[0,0,100,100]',
+  // The peer's board: F at the same share of the polygon 130 wide, and the
+  // segment from corner A at (0, 100) to corner C at (100, 0).
+  expect(shapes[1]).toMatchObject({ from: 'rect', xywh: '[0,0,130,100]' });
+  expect(shapeMarksPainter.extent?.(shapes[1])).toEqual([130, 50, 0, 0]);
+  expect(shapeMarksPainter.hit?.(shapes[1], [50, 50], 1)).toBe(true);
+  // The peer's editor shows and edits them.
+  const peer = editorOn(stores[1], surfaces[1], shapes[1]);
+  const shown = peer.binding.read()?.block;
+  const elements = shown?.type === 'graph' ? shown.elements : [];
+  const coordsOf = (id: string) => {
+    const element = elements.find((each) => each.id === id);
+    return element?.type === 'point' ? element.coords : [];
+  };
+  expect(coordsOf('rect-0')).toEqual([-65, -50]);
+  expect(coordsOf('rect-2')[0]).toBeCloseTo(35, 3);
+  expect(elements).toContainEqual({
+    id: 's',
+    points: ['rect-0', 'rect-2'],
+    type: 'segment',
   });
-  write(0, [{ at: 1, id: 'rect-1', name: 'B', shape: 'rect', type: 'point' }]);
-  sync();
-  const { binding } = editorOn(stores[0], surfaces[0], shapes[0]);
-  // The peer renames B to Q as this tab drags corner 2.
-  write(1, [{ at: 1, id: 'rect-1', name: 'Q', shape: 'rect', type: 'point' }]);
-  binding.setElement({ coords: [80, 50], id: 'rect-2', type: 'point' });
+  peer.binding.setElement({ coords: [0, 10], id: 'f', type: 'point' });
   await settled();
-  sync();
-  await settled();
-  expect(markListOf(shapes[0])).toEqual([
-    { at: 1, id: 'polygon-1', name: 'Q', shape: 'polygon', type: 'point' },
-  ]);
+  expect(markListOf(shapes[1])).toContainEqual({
+    at: [0, 0.1],
+    id: 'f',
+    shape: 'rect',
+    type: 'point',
+  });
   dispose();
 });
 

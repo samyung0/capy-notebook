@@ -1,11 +1,10 @@
 import {
   type CornerRef,
-  kindsOf,
   type MarkType,
-  marksOn,
+  type PlacedMark,
   type PointRef,
+  placedMarks,
   type SolidForm,
-  type SolidKind,
   type SolidMark,
 } from './form';
 import {
@@ -125,7 +124,6 @@ export type Fit = 'ball' | 'box';
 export type Projection = {
   centre: Vec;
   form: SolidForm;
-  kinds: SolidKind[];
   /** A point of the solid, unturned, on the screen. */
   onScreen: (p: Vec3) => Vec;
   points: Vec[];
@@ -197,7 +195,6 @@ export function project(
   return {
     centre: toScreen([0, 0, 0]),
     form,
-    kinds: kindsOf(form),
     onScreen: (p) => toScreen(turned(p, turn)),
     points: seen.map(toScreen),
     scale,
@@ -493,7 +490,7 @@ export type Figure = {
 const refKey = ({ corner, part }: CornerRef) => `${part}-${corner}`;
 
 /** Each point a mark stands on. */
-function pointsOf(mark: SolidMark): PointRef[] {
+function pointsOf(mark: PlacedMark): PointRef[] {
   switch (mark.type) {
     case 'point':
       return [mark.at];
@@ -517,7 +514,7 @@ function isCentre(solid: Solid, ref: PointRef) {
   return Math.abs(ref.u - u) < EPS && Math.abs(ref.v - v) < EPS;
 }
 
-/** The solid and the marks made on its parts. */
+/** The solid and the marks made on its parts as they are. */
 export function figureOf(
   p: Projection,
   look: HiddenEdges,
@@ -525,7 +522,7 @@ export function figureOf(
 ): Figure {
   const { solid } = p;
   const { edges: meshEdges, parts, smooth, vertices } = solid;
-  const marks = stored.filter(({ on }) => marksOn(on, p.kinds));
+  const marks = placedMarks(p.form, stored);
   const edges: Vec[][] = [];
   const hidden: Vec[][] = [];
   let circle: Figure['circle'] = null;
@@ -785,7 +782,7 @@ export function figureOf(
  * a round side's outline on its side of the screen. */
 function lengthAt(
   p: Projection,
-  at: Extract<SolidMark, { type: 'length' }>['at'],
+  at: Extract<PlacedMark, { type: 'length' }>['at'],
   segments: ReadonlyMap<string, [Vec3, Vec3]>
 ): Vec | null {
   if ('edge' in at) return lengthLabelAt(p, at.part, at.edge);

@@ -4,6 +4,7 @@ import {
   isShapeMark,
   markOfGraph,
   marksToGraph,
+  markTypeOf,
   outlineElement,
   outlineOf,
   placeAt,
@@ -75,6 +76,24 @@ describe('outlines (Epo 2026-12-06, N1)', () => {
       points: ['polygon-0', 'polygon-1', 'polygon-2'],
       type: 'polygon',
     });
+  });
+
+  it('makes marks on the type a `polygon` came from, while its corners number it', () => {
+    const square = [
+      [0, 1],
+      [1, 1],
+      [1, 0],
+      [0, 0],
+    ];
+    expect(
+      markTypeOf({ corners: square, from: 'rect', shapeType: 'polygon' })
+    ).toBe('rect');
+    expect(markTypeOf({ corners: square, shapeType: 'polygon' })).toBe(
+      'polygon'
+    );
+    expect(
+      markTypeOf({ corners: square, from: 'triangle', shapeType: 'polygon' })
+    ).toBe('polygon');
   });
 
   it('draws a stretched circle round, as wide as its mean side', () => {

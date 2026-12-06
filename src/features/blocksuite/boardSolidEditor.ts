@@ -5,7 +5,6 @@ import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { html, nothing, render } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
-import { mergedCap } from '@/api/mergedCap';
 import { userToast } from '@/components/ui/userToast';
 import { degreesText } from '@/features/graph/measure';
 import { drawNameChip, drawTagChip } from '@/features/graph/overlay';
@@ -45,21 +44,22 @@ import {
   type FaceRef,
   freeName,
   isSolidForm,
-  kindsOf,
   type LengthAt,
-  marksAfter,
-  marksOn,
+  type MarkPart,
+  marksLeft,
   NEW_PARTS,
   NEW_TOPS,
   nameId,
-  onFor,
+  newPartId,
+  type PlacedMark,
   type PointRef,
   partSizes,
-  partsOf,
+  placedMarks,
   restack,
   SIZE_STEP,
   type SizeKey,
   SOLID_KINDS,
+  SOLID_MARKS_KEPT_MAX,
   SOLID_MARKS_MAX,
   SOLID_SIZE_MAX,
   SOLID_SIZE_MIN,
@@ -71,6 +71,7 @@ import {
   type SolidPart,
   type SolidTop,
   sizeOf,
+  storedMark,
   TOPS,
   type TopKind,
   topFaceOf,
@@ -81,6 +82,7 @@ import { FONT, paintFigure } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { PAPER } from './boardData';
 import { holdBoardViewer, openBoardEditor, toolTip } from './boardEditorShell';
+import { isId } from './boardRules';
 import {
   HIDDEN_EDGE_NAMES,
   SOLID_KIND_NAMES,
@@ -159,21 +161,19 @@ const offPolyline = (at: Vec, line: Vec[]) =>
   Math.min(...line.slice(1).map((to, i) => offLine(at, [line[i], to]).off));
 
 /** `list` with `mark` in place of the one with its id, or added at the end;
- * null past the cap of marks in view (`kinds`' parts), which is said as a full
- * plane says it. */
-const withMark = (
-  list: SolidMark[],
-  mark: SolidMark,
-  kinds: readonly SolidKind[]
-) => {
+ * null past the cap of marks in view on `form`, or of marks the card keeps,
+ * which is said as a full plane says it. */
+const withMark = (list: SolidMark[], mark: SolidMark, form: SolidForm) => {
   if (list.some(({ id }) => id === mark.id))
     return list.map((one) => (one.id === mark.id ? mark : one));
-  if (list.filter(({ on }) => marksOn(on, kinds)).length < SOLID_MARKS_MAX)
-    return [...list, mark];
-  userToast({
-    title: m.drawing_board_solid_marks_max({ max: SOLID_MARKS_MAX }),
-    variant: 'error',
-  });
+  const full =
+    placedMarks(form, list).length >= SOLID_MARKS_MAX
+      ? m.drawing_board_solid_marks_max({ max: SOLID_MARKS_MAX })
+      : list.length >= SOLID_MARKS_KEPT_MAX
+        ? m.drawing_board_solid_marks_kept_max({ max: SOLID_MARKS_KEPT_MAX })
+        : null;
+  if (!full) return [...list, mark];
+  userToast({ title: full, variant: 'error' });
   return null;
 };
 /** `list` without the mark, and a segment's length labels with it. */
@@ -362,7 +362,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   /** Whether it was turned here: only then does leaving write the turn. */
   let turned = false;
   let picked: Picked | null = null;
-  const stackKey = () => kindsOf(model.form).join(' ');
+  const stackKey = () =>
+    model.form.map(({ id, kind }) => `${id}:${kind}`).join(' ');
   let pickedOn = stackKey();
   /** The added mark Select picked, by id: Delete removes it. */
   let chosen: string | null = null;
@@ -377,9 +378,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     text: string;
   } | null = null;
   const theme = gfx.std.get(ThemeProvider);
-  const kinds = () => kindsOf(model.form);
-  /** The marks made on its parts as they are now. */
-  const shown = () => model.markList.filter(({ on }) => marksOn(on, kinds()));
+  /** The marks made on its parts as they are now, placed on them. */
+  const shown = () => placedMarks(model.form, model.markList);
   const letGo = () => {
     picked = null;
     chosen = null;
@@ -392,8 +392,8 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       empty: () => !shown().length,
       run: () => {
         letGo();
-        const now = kinds();
-        writeMarks(model.markList.filter(({ on }) => !marksOn(on, now)));
+        const now = new Set(shown().map(({ id }) => id));
+        writeMarks(model.markList.filter(({ id }) => !now.has(id)));
         drawControls();
       },
     },
@@ -456,8 +456,10 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   const writeMarks = (next: SolidMark[] | null, join = false) => {
     if (next) shell.write(() => model.writeMarks(next), join);
   };
-  const addMark = (mark: SolidMark, join = false) => {
-    const next = withMark(model.markList, mark, kinds());
+  /** A placed mark stored on its parts and added. */
+  const addMark = (mark: PlacedMark | SolidMark, join = false) => {
+    const stored = 'on' in mark ? mark : storedMark(model.form, mark);
+    const next = withMark(model.markList, stored, model.form);
     writeMarks(next, join);
     return next;
   };
@@ -475,8 +477,11 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     );
   const figureNow = (p: Projection) =>
     figureOf(p, model.hiddenEdges, model.markList);
-  /** `on` for a mark on these parts. */
-  const onParts = (parts: number[]) => onFor(kinds(), parts);
+  /** The part at `index` as a mark names it. */
+  const markPart = (index: number): MarkPart => {
+    const { id, kind } = model.form[index];
+    return { id, kind };
+  };
 
   // ------------------------------------------------------------ hit tests
 
@@ -527,7 +532,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         return {
           at: { segment: segment.id } as LengthAt,
           length: length3(sub(a, b)),
-          on: segment.on,
           screen: line,
         };
     }
@@ -538,7 +542,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         return {
           at: { edge, part } as LengthAt,
           length: length3(sub(p.solid.vertices[a], p.solid.vertices[b])),
-          on: onParts([part]),
           screen,
         };
     }
@@ -548,7 +551,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           return {
             at: { part, side: outline.side } as LengthAt,
             length: outline.length,
-            on: onParts([part]),
             screen: outline.line,
           };
     return null;
@@ -580,15 +582,21 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   /** A corner's name typed: its letter back takes the name away. */
   const rename = (corner: CornerRef, letter: string) => (text: string) => {
-    const on = onParts([corner.part]);
-    const id = nameId(on, corner);
+    const part = markPart(corner.part);
+    const id = nameId(part, corner.corner);
     writeMarks(
       text === letter
         ? withoutMark(model.markList, id)
         : withMark(
             model.markList,
-            { at: corner, id, on, text, type: 'name' },
-            kinds()
+            {
+              at: { corner: corner.corner, part: 0 },
+              id,
+              on: [part],
+              text,
+              type: 'name',
+            },
+            model.form
           )
     );
   };
@@ -603,7 +611,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       writeMarks(
         !text && mark.type === 'length'
           ? withoutMark(marks, id)
-          : withMark(marks, { ...mark, text }, kinds()),
+          : withMark(marks, { ...mark, text }, model.form),
         join
       );
     };
@@ -655,7 +663,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if (mark) writeMarks(withoutMark(marks, mark.id));
       else if (name?.mark) writeMarks(withoutMark(marks, name.mark));
       else if (name?.corner) {
-        const id = nameId(onParts([name.corner.part]), name.corner);
+        const id = nameId(markPart(name.corner.part), name.corner.corner);
         if (marks.some((one) => one.id === id))
           writeMarks(withoutMark(marks, id));
       }
@@ -696,24 +704,33 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const text = m.drawing_board_solid_length_is({
       length: shownLength(target.length),
     });
-    const mark: SolidMark = {
-      at: target.at,
-      id: crypto.randomUUID(),
-      on: target.on,
-      text,
-      type: 'length',
+    // A label on a segment stands on the segment's parts.
+    const { at: where } = target;
+    // A label on a segment stands where the segment does; the segment is
+    // what was clicked, so it is there.
+    const segmentOn = (segment: string) => {
+      const on = model.markList.find((one) => one.id === segment)?.on;
+      if (!on) throw new Error(`No segment ${segment} to label`);
+      return on;
+    };
+    const id = crypto.randomUUID();
+    const labelled = (typed: string): SolidMark => {
+      const mark = { at: where, id, text: typed, type: 'length' as const };
+      return 'segment' in where
+        ? { ...mark, on: segmentOn(where.segment) }
+        : storedMark(model.form, mark);
     };
     const place = figureOf(p, model.hiddenEdges, [
       ...model.markList,
-      mark,
-    ]).marks.find(({ id }) => id === mark.id)?.label?.at;
+      labelled(text),
+    ]).marks.find((one) => one.id === id)?.label?.at;
     if (place)
       openField(
         place,
         text,
         FONT.length,
         (typed) => {
-          if (typed) addMark({ ...mark, text: typed });
+          if (typed) addMark(labelled(typed));
         },
         true
       );
@@ -726,7 +743,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     addMark({
       at: caught.ref,
       id: crypto.randomUUID(),
-      on: onParts([caught.ref.part]),
       text: freeName(taken, caught.of),
       type: 'point',
     });
@@ -752,14 +768,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         ((samePoint(p, one.from, from) && samePoint(p, one.to, to)) ||
           (samePoint(p, one.from, to) && samePoint(p, one.to, from)))
     );
-    if (!twin)
-      addMark({
-        from,
-        id: crypto.randomUUID(),
-        on: onParts([from.part, to.part]),
-        to,
-        type: 'segment',
-      });
+    if (!twin) addMark({ from, id: crypto.randomUUID(), to, type: 'segment' });
   };
 
   const clickAngle = (p: Projection, figure: Figure, at: Vec) => {
@@ -787,16 +796,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       }
       picked = null;
       const angle = refs as [PointRef, PointRef, PointRef];
-      nameAngle(
-        addMark({
-          at: angle,
-          id,
-          on: onParts(angle.map(({ part }) => part)),
-          text: 'θ',
-          type: 'angle',
-        }),
-        id
-      );
+      nameAngle(addMark({ at: angle, id, text: 'θ', type: 'angle' }), id);
       return;
     }
     const flat = faceAt(p, at, takesFace(p));
@@ -804,12 +804,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     picked = null;
     if (!flat) return;
     const face = faceRef(p, flat);
-    const mark: SolidMark =
-      was.type === 'line'
-        ? { face, id, line: was.line, on: [], text: 'θ', type: 'lineFace' }
-        : { faces: [was.face, face], id, on: [], text: 'θ', type: 'faceAngle' };
-    mark.on = onParts(partsOf(mark));
-    nameAngle(addMark(mark), id);
+    nameAngle(
+      addMark(
+        was.type === 'line'
+          ? { face, id, line: was.line, text: 'θ', type: 'lineFace' }
+          : { faces: [was.face, face], id, text: 'θ', type: 'faceAngle' }
+      ),
+      id
+    );
   };
 
   const click = (at: Vec) => {
@@ -1042,66 +1044,58 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   // ------------------------------------------------------------ the panel
 
-  /** The parts written as one value, with `marks` when they change too. */
-  const writeForm = (next: SolidForm, marks?: SolidMark[]) => {
-    if (!isSolidForm(next)) return;
+  /** The parts written as one value; the marks on a part that came off go
+   * with it, in the same step. */
+  const writeForm = (next: SolidForm) => {
+    if (!isSolidForm(next, isId)) return;
     letGo();
+    const marks = marksLeft(model.markList, model.form, next);
     shell.write(() => {
       model.form = next;
-      if (marks) model.writeMarks(marks);
+      if (marks.length < model.markList.length) model.writeMarks(marks);
     });
   };
   const tops = () => model.form.slice(1) as SolidTop[];
-  /** The parts from `base` and `rest` once the part at `index` turned to
-   * `kind` or (null) came off: the marks follow their own parts, and parts
-   * that no longer fit come off too, as a toast says. */
-  const restackTo = (
-    base: SolidBase,
-    rest: SolidTop[],
-    index: number,
-    kind: SolidKind | null
-  ) => {
-    const marks = marksAfter(model.markList, kinds(), index, kind);
-    if (!marks) {
-      userToast({
-        title: m.drawing_board_solid_marks_run_max({
-          max: mergedCap(SOLID_MARKS_MAX),
-        }),
-        variant: 'error',
-      });
-      // The select back to the kind it holds.
-      drawControls();
-      return;
-    }
+  /** The parts from `base` and `rest`: those that no longer fit come off too,
+   * as a toast says. */
+  const restackTo = (base: SolidBase, rest: SolidTop[]) => {
     const next = restack(base, rest);
-    writeForm(next, marks);
+    writeForm(next);
     if (next.length <= rest.length)
       userToast({
         title: m.drawing_board_solid_parts_dropped(),
         variant: 'warning',
       });
   };
+  /** The bottom part's kind, keeping its id, so the marks made on its other
+   * kind stay for a change back. */
   const setKind = (event: Event) => {
     const kind = (event.target as HTMLSelectElement).value as SolidKind;
     if (kind !== model.form[0].kind)
-      restackTo(NEW_PARTS[kind], tops(), 0, kind);
+      restackTo({ ...NEW_PARTS[kind], id: model.form[0].id }, tops());
   };
-  /** A stacked part's kind, keeping its height; None takes it away. */
+  /** A stacked part's kind, keeping its id and height; None takes it away. */
   const setTop = (index: number, event: Event) => {
     const value = (event.target as HTMLSelectElement).value;
     const rest = tops();
     const was = rest[index - 1];
     if (value === was.kind) return;
     if (value) {
-      const next = { ...NEW_TOPS[value as TopKind] };
+      const next = { ...NEW_TOPS[value as TopKind], id: was.id };
       if ('h' in next && 'h' in was) next.h = was.h;
       rest[index - 1] = next;
     } else rest.splice(index - 1, 1);
-    restackTo(model.form[0], rest, index, value ? (value as TopKind) : null);
+    restackTo(model.form[0], rest);
   };
   const addTop = () => {
     const [kind] = topsFor(model.form);
-    if (kind) writeForm(restack(model.form[0], [...tops(), NEW_TOPS[kind]]));
+    if (kind)
+      writeForm(
+        restack(model.form[0], [
+          ...tops(),
+          { ...NEW_TOPS[kind], id: newPartId() },
+        ])
+      );
   };
   /** A size typed, kept in range; what isn't a number puts the size back. */
   const setSize = (index: number, key: SizeKey, field: HTMLInputElement) => {
@@ -1113,7 +1107,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     const next = form.map((one, i) =>
       i === index ? { ...one, [key]: value } : one
     ) as unknown as SolidForm;
-    const fits = isSolidForm(next);
+    const fits = isSolidForm(next, isId);
     field.value = shownLength(fits ? value : (was ?? value));
     if (fits && value !== was) writeForm(next);
   };

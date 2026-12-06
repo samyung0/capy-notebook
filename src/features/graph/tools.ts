@@ -243,10 +243,6 @@ export const toolsFor = (polar: boolean, only?: readonly Tool[] | null) =>
  * the shape's outline catches them as a side or circle does, and it offers
  * its own tools. */
 export type ShapeHold = {
-  /** A ready-made point's id as the shape has it now: a corner of a board
-   * polygon (`rect-1`) is the polygon's (`polygon-1`) once a dragged or
-   * nudged corner made it one (F1). */
-  current(id: string): string;
   /** Whether a point is the shape's own: a ready-made centre or corner not
    * stored, which the eraser and Delete leave. */
   fixed(id: string): boolean;
@@ -2252,15 +2248,6 @@ export function graphTools(host: ToolHost) {
      * moves too; true when there was something to move. A run of presses
      * is one step. */
     nudge(dx: number, dy: number) {
-      // A corner nudged into a polygon's took its id (F1): the selection
-      // follows it, its run going on.
-      const hold = shape();
-      if (hold && [...selected].some((id) => hold.current(id) !== id)) {
-        const renamed = new Set([...selected].map((id) => hold.current(id)));
-        if (nudging?.selected === selected)
-          nudging = { ...nudging, selected: renamed };
-        selected = renamed;
-      }
       const list = elements();
       const group = new Set(
         list.filter(({ id }) => selected.has(id)).map(({ id }) => id)
@@ -2286,13 +2273,12 @@ export function graphTools(host: ToolHost) {
       if (changed.length) {
         // Joined while the press before wrote last, on this selection, and
         // the elements are as it left them (no Undo, row edit or co-editor's
-        // change since). A shape's
-        // corner refits its frame, moving what was written, so its run holds
-        // while the selection does: its board joins only the step it last
-        // wrote, which an Undo takes off.
+        // change since). A shape's corner refits its frame, moving what was
+        // written, so its run holds while the selection does: the board joins
+        // only the step it last wrote, which an Undo takes off.
         const join =
           nudging?.selected === selected &&
-          (hold !== null || nudging.wrote === list);
+          (shape() !== null || nudging.wrote === list);
         host.write(
           settled(
             list.map((mark) => changed.find(({ id }) => id === mark.id) ?? mark)

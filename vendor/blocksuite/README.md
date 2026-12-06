@@ -1269,7 +1269,11 @@ Outside this directory, for BlockSuite:
     `undefined` for the other types. `elements/shape/shape.ts` adds the `corners`
     field, `[number, number][]` as fractions of the box in the board's mark
     order (from the bottom-left-most corner, anticlockwise as the page shows
-    it), which other types leave unset and ignore. The methods in
+    it), which other types leave unset and ignore, and the `from` field, the
+    board polygon (`ShapeType`) a `polygon` was made from by a dragged corner,
+    which the app's shape marks keep drawing and naming on its corners by index
+    (`markTypeOf`); BlockSuite never reads it, and a polygon made as one or any
+    other type leaves it unset or ignores it. The methods in
     `elements/shape/api/polygon.ts` read the corners from the element they are
     given (`getPointsFromBoundWithRotation` hands on a copy of the bound, so they
     are taken from the shape first); `api/index.ts` builds the five named
@@ -1287,7 +1291,8 @@ Outside this directory, for BlockSuite:
     corners, xywh })` sets one, and a peer's write and Undo redraw it, as the
     field emits `elementUpdated` with `corners`. The board's rules require 3 to
     12 corners within the box on a `polygon` (`boardRules.ts`;
-    `SHAPE_CORNERS_MIN`/`MAX` in the Go board catalog). Pinned by
+    `SHAPE_CORNERS_MIN`/`MAX` in the Go board catalog) and a board polygon type
+    or nothing in `from`. Pinned by
     `src/features/blocksuite/polygonShape.test.ts` and the polygon cases of
     `boardRules.corpus.test.ts` and `boardPreview.test.ts`.
 

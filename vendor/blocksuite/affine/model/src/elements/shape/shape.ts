@@ -50,6 +50,7 @@ export type ShapeProps = BaseElementProps & {
   marks?: Y.Map<unknown>;
   // Capy (local change 87)
   corners?: [number, number][];
+  from?: ShapeType;
   textHorizontalAlign?: TextAlign;
   textVerticalAlign?: TextVerticalAlign;
   textResizing?: TextResizing;
@@ -181,6 +182,13 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
    * shape types leave it unset and ignore it. */
   @field()
   accessor corners: [number, number][] | undefined = undefined;
+
+  /** Capy (local change 87): the board polygon a `polygon` was made from by
+   * a dragged corner, whose marks it keeps drawing on its own corners, by
+   * index (the app's `markTypeOf`). A polygon made as one, and every other
+   * type, leaves it unset or ignores it. */
+  @field()
+  accessor from: ShapeType | undefined = undefined;
 
   @field()
   accessor fillColor: Color = DefaultTheme.shapeFillColor;

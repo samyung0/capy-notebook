@@ -34,6 +34,7 @@ import {
   isMarkedShape,
   marksBox,
   marksToGraph,
+  markTypeOf,
   type Outline,
   outlineOf,
   type ShapeMark,
@@ -369,12 +370,13 @@ function shapeMarksOf(box: Box, fields: Fields): ShapeMarks | null {
     !takesMarks({ radius: Number(fields.radius) || 0, shapeType })
   )
     return null;
+  const corners =
+    shapeType === 'polygon' && isPolygonCorners(fields.corners)
+      ? fields.corners
+      : undefined;
   // On the box's edge, as the preview draws the outline.
   const outline = outlineOf({
-    corners:
-      shapeType === 'polygon' && isPolygonCorners(fields.corners)
-        ? fields.corners
-        : undefined,
+    corners,
     h: box.h,
     shapeType,
     strokeWidth: 0,
@@ -382,7 +384,7 @@ function shapeMarksOf(box: Box, fields: Fields): ShapeMarks | null {
   });
   const elements = marksToGraph(
     listOf<ShapeMark>(fields.marks),
-    shapeType,
+    markTypeOf({ corners, from: fields.from, shapeType }),
     outline
   ).filter(({ type }) => type !== 'text');
   if (!elements.length) return null;

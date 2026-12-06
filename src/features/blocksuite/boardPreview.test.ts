@@ -273,6 +273,33 @@ it('frames a shape by its figure, a mark far past its box drawn', () => {
   expect(svg).toMatch(FAR_MARKS);
 });
 
+it("draws a square's marks on the polygon a dragged corner made it (F1)", () => {
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        corners: [
+          [0, 1],
+          [1, 1],
+          [1, 0],
+          [0, 0],
+        ],
+        from: 'rect',
+        marks: keyedMap([
+          { at: [2, 0], id: 'f', shape: 'rect', type: 'point' },
+        ]),
+        shapeType: 'polygon',
+        strokeWidth: 2,
+        type: 'shape',
+        xywh: '[2000,0,100,100]',
+      })
+    ),
+    SIZE,
+    'workspace',
+    true
+  );
+  expect(svg).toMatch(FAR_MARKS);
+});
+
 it('frames a turned shape by its figure as turned', () => {
   // Turned a quarter round its middle (2,050, 450), the mark two boxes right
   // of it draws two boxes below, at 650, past the plane card's 520.

@@ -116,9 +116,13 @@ func Get() Catalog {
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,
 			"TEXT_SIZE_MAX": fieldlimits.QuestionGraphTextSizeMax,
 			// A solid card's sizes (its editor steps them by 0.5), its parts stacked
-			// face to face, its added names, points, segments, angles and lengths,
-			// capped on each run of parts they were made on, and their text: about
-			// 6 KB a run.
+			// face to face, each with its id, its added names, points, segments,
+			// angles and lengths, and their text. The editor stops at SOLID_MARKS_MAX
+			// marks in view and SOLID_PARTS_MAX times that kept in all (those hidden
+			// with other kinds among them); the board takes twice that kept: up to
+			// 256 marks of about 0.2 KB, 0.45 KB at most as the editor makes them, so
+			// about 110 KB a card; with 128-character ids the rules allow 0.9 KB a
+			// mark, about 240 KB a card.
 			"SOLID_SIZE_MIN":  1,
 			"SOLID_SIZE_MAX":  20,
 			"SOLID_PARTS_MAX": 4,
