@@ -13,7 +13,6 @@ import type {
   ExploreItemKind,
   MaterialPreview,
 } from '@/api/types';
-import { ItemGrid } from '@/components/app/ItemCard';
 import { Avatar } from '@/components/ui/Avatar';
 import { CoverFill } from '@/components/ui/CoverArt';
 import { Skeleton } from '@/components/ui/feedback';
@@ -313,19 +312,22 @@ export function ExploreCardFace({
       ) : (
         <DefaultLook face={face} />
       )}
-      <span className="absolute @min-[200px]:inset-x-3 inset-x-2.25 @min-[200px]:top-2.5 top-2 z-2 flex items-center @min-[200px]:gap-1.75 gap-1.5 whitespace-nowrap font-semibold @min-[200px]:text-[13px] text-xs">
-        <ExploreAuthorLine author={face.author} />
+      <span className="absolute @min-[200px]:inset-x-3 @min-[320px]:inset-x-3.75 inset-x-2.25 @min-[200px]:top-2.5 @min-[320px]:top-3 top-2 z-2 flex items-center @min-[200px]:gap-1.75 @min-[320px]:gap-2 gap-1.5 whitespace-nowrap font-semibold @min-[200px]:text-[13px] @min-[320px]:text-[14px] text-xs">
+        <ExploreAuthorLine
+          author={face.author}
+          className="@min-[320px]:size-5.5 @min-[320px]:text-[10px]"
+        />
       </span>
       {/* On a tint the picture fades into it behind the text (the mock's
-          28px fade; 18px on a phone). */}
+          28px fade; 18px on a phone, 38px on a card from 320px). */}
       <span
         className={cn(
-          'absolute @min-[200px]:inset-x-3.25 inset-x-2.25 @min-[200px]:bottom-2.75 bottom-2.25 z-2 block',
+          'absolute @min-[200px]:inset-x-3.25 @min-[320px]:inset-x-4 inset-x-2.25 @min-[200px]:bottom-2.75 @min-[320px]:bottom-3.5 bottom-2.25 z-2 block',
           !paint &&
-            'before:absolute @min-[200px]:before:-inset-x-3.25 before:-inset-x-2.25 @min-[200px]:before:-top-7.5 before:-top-5 @min-[200px]:before:-bottom-2.75 before:-bottom-2.25 before:-z-1 @min-[200px]:before:bg-[linear-gradient(to_bottom,transparent,var(--tint)_28px)] before:bg-[linear-gradient(to_bottom,transparent,var(--tint)_18px)]'
+            'before:absolute @min-[200px]:before:-inset-x-3.25 @min-[320px]:before:-inset-x-4 before:-inset-x-2.25 @min-[200px]:before:-top-7.5 @min-[320px]:before:-top-10 before:-top-5 @min-[200px]:before:-bottom-2.75 @min-[320px]:before:-bottom-3.5 before:-bottom-2.25 before:-z-1 @min-[200px]:before:bg-[linear-gradient(to_bottom,transparent,var(--tint)_28px)] @min-[320px]:before:bg-[linear-gradient(to_bottom,transparent,var(--tint)_38px)] before:bg-[linear-gradient(to_bottom,transparent,var(--tint)_18px)]'
         )}
       >
-        <span className="line-clamp-2 break-words font-bold @min-[200px]:text-[15.5px] text-[13.5px] @min-[200px]:leading-[1.25] leading-[1.22]">
+        <span className="line-clamp-2 break-words font-bold @min-[200px]:text-[15.5px] @min-[320px]:text-[17.5px] text-[13.5px] @min-[200px]:leading-[1.25] leading-[1.22]">
           {match && !paint ? (
             <Highlight mark needle={match} text={name} />
           ) : (
@@ -334,7 +336,7 @@ export function ExploreCardFace({
         </span>
         <span
           className={cn(
-            '@min-[200px]:mt-0.75 mt-0.5 block truncate @min-[200px]:text-[12.5px] text-[11.5px]',
+            '@min-[200px]:mt-0.75 @min-[320px]:mt-1 mt-0.5 block truncate @min-[200px]:text-[12.5px] @min-[320px]:text-[13.5px] text-[11.5px]',
             !paint && 'text-fg-secondary'
           )}
         >
@@ -364,11 +366,21 @@ export const ExploreCard = memo(function ExploreCard({
   );
 });
 
-/** Explore's grid: four 267px cards a row on a 1440px screen, two on a
- * phone, ItemGrid's columns with the mock's 20px gap. */
+/** Explore's grid, by its own width: one column under 280px, two up to
+ * 620px (a phone), then cards of at least 280px, so a 1440px screen holds
+ * three 364px cards a row, larger than the other lists' (Epo 2026-12-06:
+ * "make them a bit bigger"). */
 export function ExploreGrid({ className, ...rest }: ComponentProps<'div'>) {
   return (
-    <ItemGrid className={cn('@min-[440px]/items:gap-5', className)} {...rest} />
+    <div className="@container/items w-full">
+      <div
+        className={cn(
+          'grid w-full @min-[280px]/items:grid-cols-2 @min-[620px]/items:grid-cols-[repeat(auto-fill,minmax(280px,1fr))] grid-cols-1 @min-[440px]/items:gap-5 gap-3',
+          className
+        )}
+        {...rest}
+      />
+    </div>
   );
 }
 

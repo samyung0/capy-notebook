@@ -80,16 +80,13 @@ function general(): NavItem[] {
           },
         ]
       : []),
-    ...(features.explore
-      ? [
-          {
-            icon: 'globe' as IconName,
-            label: m.nav_explore(),
-            to: '/explore',
-          },
-        ]
-      : []),
   ];
+}
+
+/** Explore sits under Notifications, above the Study section (Epo
+ * 2026-12-06). */
+function explore(): NavItem {
+  return { icon: 'globe', label: m.nav_explore(), to: '/explore' };
 }
 
 function tools(): NavItem[] {
@@ -261,6 +258,7 @@ export function Sidebar({
         }
       : {};
   const nav = items();
+  const exploreItem = features.explore ? explore() : undefined;
   const withAccount = rail || account;
   const frosted = useFrosted('left');
 
@@ -288,7 +286,7 @@ export function Sidebar({
             // edge; pull the X out so its glyph sits as far from the
             // drawer's edge as the title does from the left.
             <IconButton
-              className="-mr-5.5"
+              className="-mr-4.5"
               icon="x"
               label={m.action_close()}
               onClick={onNavigate}
@@ -316,6 +314,14 @@ export function Sidebar({
             rail={rail}
             unreadCount={unread?.count ?? 0}
           />
+          {exploreItem && (
+            <Row
+              active={isActive(pathname, exploreItem)}
+              item={exploreItem}
+              onNavigate={onNavigate}
+              rail={rail}
+            />
+          )}
         </div>
       )}
 
@@ -412,12 +418,12 @@ export function Sidebar({
         {/* Once the widening starts, the hover area is the full width at
             once, so moving right while the card still grows keeps it open.
             A pass across the rail under the 100ms delay never catches it. */}
-        <div className="invisible absolute inset-y-2.5 left-1 w-56 transition-[visibility] duration-0 group-hover/rail:visible group-hover/rail:delay-100" />
+        <div className="invisible absolute inset-y-2.5 left-1 w-52 transition-[visibility] duration-0 group-hover/rail:visible group-hover/rail:delay-100" />
         <Card
           asChild
           className={cn(
             RAIL_LABELS,
-            'absolute inset-y-2.5 left-1 z-40 flex rail-open:w-56 w-[62px] items-stretch gap-0 overflow-y-auto overflow-x-hidden px-2.5 pt-4 pb-2.5 transition-[width,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-smooth-out) group-hover/rail:shadow-pop group-hover/rail:delay-100',
+            'absolute inset-y-2.5 left-1 z-40 flex rail-open:w-52 w-[62px] items-stretch gap-0 overflow-y-auto overflow-x-hidden px-2.5 pt-4 pb-2.5 transition-[width,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-smooth-out) group-hover/rail:shadow-pop group-hover/rail:delay-100',
             frosted && 'backdrop-blur-[16px]'
           )}
           data-frosted={frosted || undefined}
@@ -436,7 +442,7 @@ export function Sidebar({
     <Card
       asChild
       className={cn(
-        'm-2.5 mr-0 ml-1 flex w-56 shrink-0 items-stretch gap-0 overflow-y-auto px-2.5 pt-4 pb-2.5',
+        'm-2.5 mr-0 ml-1 flex w-52 shrink-0 items-stretch gap-0 overflow-y-auto px-1.5 pt-4 pb-2.5',
         className
       )}
       data-frosted={frosted || undefined}

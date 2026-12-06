@@ -1739,8 +1739,10 @@ stored for offline (`persisted`). Every bank write (`refresh` in
 its questions made, edited, deleted, copied or moved) and a workspace's,
 quiz's or flashcard set's privacy change invalidate every Explore list
 (`qk.exploreAll`), More from included, as does a cover set on a bank, quiz
-or flashcard set. The grid is `ExploreGrid` (`ItemGrid`'s columns with a 20px
-gap: four 267px cards at 1440px, two on phones) with `ListEnd`; loading,
+or flashcard set. The grid is `ExploreGrid` (by its own width: two columns
+up to 620px, then cards of at least 280px with a 20px gap, so three 364px
+cards at 1440px, larger than the other lists', Epo 2026-12-06; text steps up
+on cards from 320px) with `ListEnd`; loading,
 paused, failed and empty states are the list pages' (`common_no_matches` /
 `common_nothing_yet`), the skeletons the cards' shape.
 

@@ -101,9 +101,16 @@ it('marks Explore, not Question banks, on a bank reached because it is public', 
   );
   publicBank.id = 'bk_pub';
   route.pathname = '/question-banks/bk_pub';
-  const html = renderToStaticMarkup(<Sidebar />);
+  // Explore sits with Search and Notifications (Epo 2026-12-06).
+  const html = renderToStaticMarkup(<Sidebar account />);
   expect(row(html, '/question-banks')).not.toContain('bg-action');
   expect(row(html, '/explore')).toContain('bg-action');
+  expect(html.indexOf('href="/explore"')).toBeGreaterThan(
+    html.indexOf('href="/notifications"')
+  );
+  expect(html.indexOf('href="/explore"')).toBeLessThan(
+    html.indexOf('href="/"')
+  );
 });
 
 it('marks Question banks on a public bank while Explore is off, and on a path that does not decode', () => {
