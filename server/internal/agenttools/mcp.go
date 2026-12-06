@@ -247,7 +247,8 @@ func mcpFetch() *MCPTool {
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
 		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
-			"(a large table view), a page at a time. Content in blocks only."),
+			"(a large table view), a page at a time; pages split the JSON anywhere, so join their text " +
+			"before parsing. Content in blocks only."),
 		"cursor": cursor("next_cursor from the previous page of the same read."),
 	}, "id")
 	return &m

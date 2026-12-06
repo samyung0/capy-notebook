@@ -229,8 +229,11 @@ func validateTableViewRow(row map[string]any) error {
 			return fmt.Errorf("table view cell key %s", tableViewIDRule)
 		}
 		if !tableViewCellOK(value) {
-			return fmt.Errorf("table view cell must be a string of at most %d characters, a number of at most %d or a boolean",
-				embeds.TableViewCellMax, embeds.TableViewNumberMax)
+			// Named by row and column, as Rust's, so a writer of many rows
+			// finds it.
+			rowID, _ := row["id"].(string)
+			return fmt.Errorf("table view row %s, column %s: a cell must be a string of at most %d characters, a number of at most %d or a boolean",
+				rowID, key, embeds.TableViewCellMax, embeds.TableViewNumberMax)
 		}
 	}
 	return nil
