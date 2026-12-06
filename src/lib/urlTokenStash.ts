@@ -53,9 +53,28 @@ export function stashUrlTokens(
   return pathname + (query ? `?${query}` : '') + place.hash;
 }
 
+/** Kinds whose stashed token outlives its page once (holdStashedToken). */
+const held = new Set<StashKind>();
+
+/** Keeps a token stashed past its page, for a sign-in that comes back to it
+ * (the invite page's Log in to another account, Epo 2026-12-06): the page's
+ * leaving keeps it, and the next page to read it takes the hold off. */
+export function holdStashedToken(kind: StashKind, token: string): void {
+  try {
+    sessionStorage.setItem(KEY + kind, token);
+    held.add(kind);
+  } catch {
+    // Storage unavailable: the sign-in comes back to no invite.
+  }
+}
+
+/** Whether a page's leaving keeps its stashed token (holdStashedToken). */
+export const isStashHeld = (kind: StashKind) => held.has(kind);
+
 /** The token a route was opened with: its own value, or the stashed one for
  * the placeholder ('' when that is gone). */
 export function stashedToken(kind: StashKind, value: string): string {
+  held.delete(kind);
   if (value !== STASHED) return value;
   try {
     return sessionStorage.getItem(KEY + kind) ?? '';

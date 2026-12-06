@@ -510,7 +510,11 @@ invalid link or unavailable workspace. Network and server failures keep the
 invitation panel visible with inline error copy and a retry action. The mutation
 does not also emit a global toast, except at the workspace cap
 (`workspace_limit_exceeded`), which toasts the limit and keeps the panel and
-its stashed invite for another try. On the owner's side, sending an invite and
+its stashed invite for another try. A live link opened in another account
+(`invite_other_account`, Epo 2026-12-06) shows "Account mismatch" with Cancel
+and Log in; Log in holds the stashed token past the page and signs out to
+`/sign-in?redirect_url=/workspace-invites/-`, so the invite opens again after
+sign-in (authorization §). On the owner's side, sending an invite and
 cancelling a pending one render their failures inline under the form and the
 pending list (`FormAlert`) instead of the global toast, and a pending list
 that fails to load shows an inline error with Retry in its section rather than
