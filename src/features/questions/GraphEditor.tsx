@@ -44,6 +44,7 @@ import {
   type Vec,
 } from '@/features/graph/model';
 import { PAPER } from '@/features/graph/paper';
+import type { ShapeEditing } from '@/features/graph/planeEditing';
 import {
   type GraphTools,
   graphTools,
@@ -150,6 +151,9 @@ export type PlaneMode = {
   /** Set by the editor: writes what it holds (a row typed, a label, an open
    * mark, the camera), for the host to run before the board closes. */
   leaving: { current: (() => void) | null };
+  /** A canvas shape's marks (Epo 2026-12-06, N1): its outline under them,
+   * its points held on it and its own tools. */
+  shape?: ShapeEditing;
 };
 type Camera = { centre: Vec; ppu: number };
 
@@ -994,13 +998,17 @@ function GraphStage({
     const k = canvas.current.width / now.size.w;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.clearRect(0, 0, now.size.w, now.size.h);
+    // A shape's outline goes under its marks, out of the tools' reach.
+    const outline = now.plane?.shape?.outline;
     drawGraph(
       ctx,
       { ...now.size, x: 0, y: 0 },
       now.view,
-      shown === now.graph.elements
-        ? now.graph
-        : { ...now.graph, elements: shown },
+      outline
+        ? { ...now.graph, elements: [...outline, ...shown] }
+        : shown === now.graph.elements
+          ? now.graph
+          : { ...now.graph, elements: shown },
       now.paper,
       redraw
     );
@@ -1056,13 +1064,14 @@ function GraphStage({
     report();
   };
   const fit = () => {
-    const { graph: now, size: room, view } = live.current;
+    const { graph: now, plane: card, size: room, view } = live.current;
     if (!view) return;
     // As Fit to size frames, so a second press changes nothing (Epo
-    // 2026-11-18), at least FIT_SPAN units each way (`fitPressed`).
+    // 2026-11-18), at least FIT_SPAN units each way (`fitPressed`); a
+    // shape's outline with its marks.
     live.current.view = framed(
       fitPressed(
-        now.elements,
+        [...(card?.shape?.outline ?? []), ...now.elements],
         { height: room.h, width: room.w },
         bboxOf(view, room.w, room.h),
         FIT_SPAN
@@ -1168,6 +1177,7 @@ function GraphStage({
       polar: () => Boolean(live.current.graph.board.polar),
       redraw,
       refused: () => live.current.hooks.refused(),
+      shape: () => live.current.plane?.shape?.hold ?? null,
       size: () => live.current.size,
       trail: new EraserTrail(redraw),
       // A graph that cannot draw shows nothing; its tools get a unit camera.
@@ -1566,6 +1576,7 @@ function GraphStage({
             'absolute inset-x-2 bottom-3 z-10 mx-auto flex-wrap justify-center p-1',
             sheet && 'bottom-[calc(48%+8px)]'
           )}
+          only={plane?.shape?.hold.tools}
           polar={Boolean(graph.board.polar)}
           tools={tools}
         />

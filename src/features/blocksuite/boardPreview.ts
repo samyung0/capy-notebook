@@ -1,4 +1,4 @@
-import { drawGraph } from '@/features/graph/draw';
+import { drawGraph, drawMarks } from '@/features/graph/draw';
 import {
   type ElementEntry,
   type Keyed,
@@ -32,6 +32,14 @@ import {
 import { AREA_PROP, areaBox, type Box, unite, type Vec } from './boardGeometry';
 import { BoardLoadError, checkSavedBoard } from './boardLoad';
 import { type BoardKind, type Fields, isPlace } from './boardRules';
+import {
+  isMarkedShape,
+  marksToGraph,
+  outlineOf,
+  POLYGON_CORNERS,
+  type ShapeMark,
+  takesMarks,
+} from './shapeMarks';
 import { decodeStrokePoints, type StrokePoint } from './strokePoints';
 
 /** A saved board drawn from its data as an SVG string, for lists, results and marking
@@ -186,7 +194,7 @@ function drawItem(
     case 'highlighter':
       return drawBrush(box, fields, pen, HIGHLIGHTER);
     case 'shape':
-      return drawShape(box, fields, pen);
+      return drawShape(box, fields, pen) + drawShapeMarks(box, fields, pen, n);
     case 'text':
       return lines(
         box,
@@ -242,44 +250,6 @@ function drawBrush({ x, y }: Box, fields: Fields, pen: Pen, ink: string) {
   return `<path d="${d}" stroke="${stroke}" stroke-width="${num(width)}"/>`;
 }
 
-/** The polygon shape types' corners as fractions of their box: BlockSuite's
- * `POLYGON_SHAPES` (vendored local change 46), copied so a preview loads no editor;
- * boardPreview.test.ts checks they match. */
-export const POLYGON_CORNERS: Record<string, Vec[]> = {
-  hexagon: [
-    [0.25, 0],
-    [0.75, 0],
-    [1, 0.5],
-    [0.75, 1],
-    [0.25, 1],
-    [0, 0.5],
-  ],
-  parallelogram: [
-    [0.25, 0],
-    [1, 0],
-    [0.75, 1],
-    [0, 1],
-  ],
-  pentagon: [
-    [0.5, 0],
-    [1, 0.38],
-    [0.81, 1],
-    [0.19, 1],
-    [0, 0.38],
-  ],
-  rightTriangle: [
-    [0, 0],
-    [1, 1],
-    [0, 1],
-  ],
-  trapezium: [
-    [0.25, 0],
-    [0.75, 0],
-    [1, 1],
-    [0, 1],
-  ],
-};
-
 function drawShape(box: Box, fields: Fields, pen: Pen) {
   const { h, w, x, y } = box;
   const fill = fields.filled ? colour(fields.fillColor, 'none') : 'none';
@@ -304,7 +274,10 @@ function drawShape(box: Box, fields: Fields, pen: Pen) {
       outline = `<path d="M${num(x + w / 2)} ${num(y)}L${num(x + w)} ${num(y + h)}L${num(x)} ${num(y + h)}Z" ${paint}/>`;
       break;
     default: {
-      const corners = POLYGON_CORNERS[String(fields.shapeType)];
+      const corners: Vec[] | undefined =
+        POLYGON_CORNERS[
+          String(fields.shapeType) as keyof typeof POLYGON_CORNERS
+        ];
       if (corners) {
         outline = `<path d="${corners
           .map(
@@ -334,6 +307,47 @@ function drawShape(box: Box, fields: Fields, pen: Pen) {
       String(fields.textAlign ?? 'center')
     )
   );
+}
+
+/** Room round a shape's marks for the names and labels beside its outline. */
+const MARK_ROOM = 40;
+
+/** A circle's or flat polygon's marks (Epo 2026-12-06, N1) as the board draws
+ * them over it, without their labels as a plane card's (`drawPlane`). */
+function drawShapeMarks(box: Box, fields: Fields, pen: Pen, n: number) {
+  const shapeType = fields.shapeType;
+  if (
+    !fields.marks ||
+    !isMarkedShape(shapeType) ||
+    !takesMarks({ radius: Number(fields.radius) || 0, shapeType })
+  )
+    return '';
+  // On the box's edge, as the preview draws the outline.
+  const outline = outlineOf({ h: box.h, shapeType, strokeWidth: 0, w: box.w });
+  const elements = marksToGraph(
+    listOf<ShapeMark>(fields.marks),
+    shapeType,
+    outline
+  ).filter(({ type }) => type !== 'text');
+  if (!elements.length) return '';
+  const k = Math.max(1 / pen.pixel, 0.5);
+  const [[sizeX, sizeY], [spanX, spanY]] = [outline.size, outline.span];
+  const [w, h] = [sizeX + MARK_ROOM * 2, sizeY + MARK_ROOM * 2];
+  const [ppuX, ppuY] = [(k * sizeX) / spanX, (k * sizeY) / spanY];
+  const recorder = new SvgRecorder(w * k, h * k, canvasMeasure, `m${n}`);
+  drawMarks(
+    recorder,
+    { h: h * k, w: w * k, x: 0, y: 0 },
+    {
+      left: -(w * k) / 2 / ppuX,
+      ppuX,
+      ppuY,
+      top: (h * k) / 2 / ppuY,
+    },
+    elements,
+    EXPORT_PAPER
+  );
+  return recorder.nested(box.x - MARK_ROOM, box.y - MARK_ROOM, w, h);
 }
 
 /** Straight from end to end, with an arrowhead where the board draws one. */

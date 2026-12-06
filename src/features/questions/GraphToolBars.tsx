@@ -79,10 +79,13 @@ function RowBar({
  * its tools above the row; it keeps the one last picked. */
 export function GraphToolRow({
   className,
+  only,
   polar,
   tools,
 }: {
   className?: string;
+  /** A shape's own tools (Epo 2026-12-06, N1), in one flat row. */
+  only?: readonly Tool[];
   polar: boolean;
   tools: GraphTools;
 }) {
@@ -97,10 +100,10 @@ export function GraphToolRow({
         now[group] === active ? now : { ...now, [group]: active }
       );
   }, [active]);
-  const offered = toolsFor(polar);
+  const offered = toolsFor(polar, only);
   const buttons: (Offered | { group: ToolGroup; members: Offered[] })[] = [];
   for (const each of offered) {
-    if (!each.group) buttons.push(each);
+    if (!each.group || only) buttons.push(each);
     else if (
       !buttons.some(
         (button) => 'members' in button && button.group === each.group

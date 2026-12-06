@@ -3465,6 +3465,8 @@
   "drawing_board_solid_cylinder": "Cylinder",
   "drawing_board_solid_cone": "Cone",
   "drawing_board_solid_sphere": "Sphere",
+  "drawing_board_shape_marks": "Marks",
+  "drawing_board_shape_marks_tip": "Add points, segments, arcs and angles to this shape",
   "drawing_board_solid_edit": "Edit the solid",
   "drawing_board_solid_kind": "Solid",
   "drawing_board_solid_width": "Width",

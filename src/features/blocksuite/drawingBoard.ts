@@ -87,6 +87,7 @@ import {
   ColorScheme,
   ImageBlockModel,
   MindmapElementModel,
+  ShapeElementModel,
 } from '@blocksuite/affine/model';
 import { ImageAdapter } from '@blocksuite/affine/shared/adapters';
 import {
@@ -192,6 +193,7 @@ import { setPlaneOpener } from './boardPlaneEditor';
 import { boardPresenceView } from './boardPresenceView';
 import { readOnlyCopy, TapPanTool } from './boardReadOnly';
 import type { BoardKind } from './boardRules';
+import { openShapeMarks } from './boardShapeMarks';
 import { openSolid, SolidElementModel, solidExtensions } from './boardSolid';
 import { watchLookAround } from './boardSolidEditor';
 import {
@@ -217,6 +219,7 @@ import {
   questionCopy,
 } from './questionLock';
 import { followTextEditors, openRoomStore } from './roomStore';
+import { takesMarks } from './shapeMarks';
 
 // BlockSuite's notices show in the app's own toast (local change 33), in the
 // app's language (chromeLabels.ts). They come as bare English strings, a refusal
@@ -1362,16 +1365,23 @@ export function mountDrawingBoard(
       [
         ...new Set(imageBlocks().flatMap(({ props }) => props.sourceId ?? [])),
       ].map((id) => ({ file: blobs.held(id), id })),
-    /** Opens the full-board editor of the plane, chart or solid card `id`:
-     * false when the board has no such card (or opens nothing for editing). */
+    /** Opens the full-board editor of the plane, chart or solid card `id`, or
+     * a shape's marks: false when the board has no such card (or opens nothing
+     * for editing). */
     openEditor: (id: string) => {
       const element = gfx.getElementById(id);
       if (element instanceof PlaneElementModel) openPlane(gfx, element);
       else if (element instanceof ChartElementModel) openChart(gfx, element);
       else if (element instanceof SolidElementModel) openSolid(gfx, element);
+      else if (
+        element instanceof ShapeElementModel &&
+        takesMarks(element) &&
+        !element.isLocked()
+      )
+        openShapeMarks(gfx, element);
       else return false;
-      // A plane's editor (the page's, `.capy-graph-editor`), a chart's or a
-      // solid's.
+      // A plane's editor or a shape's marks (the page's, `.capy-graph-editor`),
+      // a chart's or a solid's.
       return !!board.querySelector('.capy-graph-editor, .capy-plane-editor');
     },
     /** Whether anything on a question board but the question's own parts lies

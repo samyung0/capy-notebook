@@ -1,6 +1,15 @@
 import type { UndoTarget } from '@/features/collaboration/undo';
 import type { FigureBinding } from '@/features/questions/figureBinding';
-import type { Vec } from './model';
+import type { GraphElement, Vec } from './model';
+import type { ShapeHold } from './tools';
+
+/** A canvas shape's marks edited as a plane (Epo 2026-12-06, N1). */
+export type ShapeEditing = {
+  /** Keeps its points on the outline and names its tools. */
+  hold: ShapeHold;
+  /** The outline, drawn under the marks as elements no tool reaches. */
+  outline: GraphElement[];
+};
 
 /**
  * A canvas plane card opened in the graph editor (Epo 2026-11-17: one editor
@@ -29,6 +38,8 @@ export type PlaneEditing = {
   measures: boolean;
   /** Over the board, filling it; Escape no one took closes the editor. */
   root: HTMLElement;
+  /** A shape's marks rather than a plane card's elements. */
+  shape?: ShapeEditing;
 };
 
 /** Shows `editing` on the page; returns what takes it away again when the

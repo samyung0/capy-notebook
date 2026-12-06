@@ -3358,6 +3358,8 @@
   "drawing_board_solid_cylinder": "圆柱",
   "drawing_board_solid_cone": "圆锥",
   "drawing_board_solid_sphere": "球",
+  "drawing_board_shape_marks": "标记",
+  "drawing_board_shape_marks_tip": "在这个图形上添加点、线段、弧和角",
   "drawing_board_solid_edit": "编辑立体图形",
   "drawing_board_solid_kind": "立体图形",
   "drawing_board_solid_width": "宽",

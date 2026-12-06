@@ -1240,6 +1240,23 @@ Outside this directory, for BlockSuite:
     by "drags a connector's end by its handle with its label this tab's" in
     `src/features/blocksuite/connectorLabel.test.ts`.
 
+86. A shape holds marks drawn over it (Epo 2026-12-06, N1; marked `Capy (local
+    change 86)`). `affine/model` `elements/shape/shape.ts` adds an observed
+    `marks` field, a Y.Map of the app's keyed shape marks
+    (`src/features/blocksuite/shapeMarks.ts`), unset until the first mark;
+    `propsToY` turns a pasted plain object into a Y.Map, and a change inside it
+    bumps `marksSeen` and emits `elementUpdated` with `marks`. `affine/gfx/shape`
+    `element-renderer/shape/index.ts` exports `shapeMarksPainter`, which the app
+    sets (`boardShapeMarks.ts`); the renderer calls it after the shape and before
+    its text, in the shape's own turned frame. Two `framework/std` fixes let the
+    field be observed: `decorators/observer.ts` no longer warns for an unset
+    value, and `syncElementFromY` in `element-model.ts` starts observing a Y.Map
+    or Y.Array a peer sets on an element, as a local set does (upstream observed
+    only values set in this tab, so a peer's first marks map was never watched
+    and later marks never redrew). Pinned by "reads and redraws a peer's marks,
+    from the first one on" in `src/features/blocksuite/boardShapeMarks.test.ts`
+    and the shape-marks cases of `boardRules.corpus.test.ts`.
+
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
 replaces about ninety names with the app's Hugeicons, so the swap itself edits no

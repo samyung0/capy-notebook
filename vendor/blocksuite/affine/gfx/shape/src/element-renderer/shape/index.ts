@@ -52,6 +52,19 @@ const shapeRenderers: Record<
   hexagon: polygon,
 };
 
+/** Capy (local change 86): what draws a shape's marks, which the board sets.
+ * It draws in the frame the shape was just drawn in: its box inside half the
+ * stroke, turned with it. */
+export const shapeMarksPainter: {
+  paint:
+    | ((
+        model: ShapeElementModel,
+        ctx: CanvasRenderingContext2D,
+        renderer: CanvasRenderer
+      ) => void)
+    | null;
+} = { paint: null };
+
 export const shape: ElementRenderer<ShapeElementModel> = (
   model,
   ctx,
@@ -77,6 +90,14 @@ export const shape: ElementRenderer<ShapeElementModel> = (
   const colors = { color, fillColor, strokeColor };
 
   shapeRenderers[model.shapeType](model, ctx, matrix, renderer, rc, colors);
+
+  // Capy (local change 86): the board's marks, over the shape in its frame and
+  // under its text.
+  if (model.marks) {
+    ctx.save();
+    shapeMarksPainter.paint?.(model, ctx, renderer);
+    ctx.restore();
+  }
 
   if (model.textDisplay) {
     renderText(model, ctx, colors);

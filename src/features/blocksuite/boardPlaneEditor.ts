@@ -19,6 +19,10 @@ const openers = new WeakMap<
   { measures: boolean; open: PlaneOpener }
 >();
 
+/** The page's graph editor for this board, and whether it measures sizes: a
+ * shape's marks open there too (Epo 2026-12-06, N1). */
+export const planeOpenerOf = (gfx: GfxController) => openers.get(gfx) ?? null;
+
 /** Where this board's planes open: the page that mounted it shows the graph
  * editor (`GraphEditor`, the notes' and quizzes' own), offering measured sizes
  * unless the board is a student's answer (Epo 2026-12-05, L1). */

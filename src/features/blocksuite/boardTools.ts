@@ -26,9 +26,11 @@ import {
   isInlineNote,
   isTransparent,
   MAX_IMAGE_WIDTH,
+  MindmapElementModel,
   MindmapStyle,
   NoteBlockModel,
   PointStyle,
+  ShapeElementModel,
   type ShapeName,
   ShapeType,
 } from '@blocksuite/affine/model';
@@ -148,6 +150,7 @@ import {
   type PlaneElementModel,
 } from './boardPlane';
 import type { BoardKind } from './boardRules';
+import { openShapeMarks } from './boardShapeMarks';
 import {
   addSolid,
   HIDDEN_EDGE_NAMES,
@@ -157,6 +160,7 @@ import {
   SOLID_KIND_NAMES,
   type SolidElementModel,
 } from './boardSolid';
+import { takesMarks } from './shapeMarks';
 
 type Vec = [number, number];
 
@@ -1156,6 +1160,9 @@ const ICONS: Record<string, string> = {
   connect:
     '<path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M15.97 2.02a.75.75 0 0 1 1.06 0l4.88 4.879a.85.85 0 0 1 0 1.202l-4.88 4.88a.75.75 0 1 1-1.06-1.062l3.67-3.669H18c-3.151 0-4.552.758-5.25 1.662-.745.963-.873 2.28-1.002 3.898l-.008.101c-.119 1.486-.259 3.245-1.303 4.595C9.323 19.946 7.349 20.75 4 20.75a.75.75 0 0 1 0-1.5c3.151 0 4.552-.758 5.25-1.662.745-.963.873-2.28 1.002-3.898l.008-.101c.119-1.486.259-3.245 1.303-4.595C12.677 7.554 14.651 6.75 18 6.75h1.64l-3.67-3.67a.75.75 0 0 1 0-1.06"/>',
   fill: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 12V3a9 9 0 0 1 7.79 13.5Z" fill="currentColor"/>',
+  // A shape's Marks (Epo 2026-12-06, N1): the mock's set square.
+  marks:
+    '<path d="M4 20V4l16 16zM8 16v-5l5 5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   pie: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 12V3M12 12l7.5 5" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   plane:
     '<path d="M6 21V3M6 18h15M3.5 5.5 6 3l2.5 2.5M18.5 15.5 21 18l-2.5 2.5M6 13h1.5M6 8h1.5M11 18v-1.5M16 18v-1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -1214,6 +1221,34 @@ const connectAction = {
 };
 
 const onlyOne = (ctx: ToolbarContext) => ctx.getSurfaceModels().length === 1;
+
+/** A circle's or flat polygon's Marks, by Connect (Epo 2026-12-06, N1): one
+ * shape on its own, not locked and not a mind map's topic. */
+const marksAction = {
+  content(ctx: ToolbarContext) {
+    const models = ctx.getSurfaceModels();
+    const model = models[0];
+    if (
+      !(
+        models.length === 1 &&
+        model instanceof ShapeElementModel &&
+        takesMarks(model) &&
+        !model.isLocked() &&
+        !(model.group instanceof MindmapElementModel)
+      )
+    )
+      return null;
+    return html`<editor-icon-button
+      aria-label=${m.drawing_board_shape_marks()}
+      .tooltip=${m.drawing_board_shape_marks_tip()}
+      @click=${() => openShapeMarks(ctx.gfx, model)}
+    >
+      ${unsafeSVG(mathsIcon('marks'))}
+      <span class="label">${m.drawing_board_shape_marks()}</span>
+    </editor-icon-button>`;
+  },
+  id: 'f.u-marks',
+};
 
 /** A solid's hidden edges: dashed, hidden or shown, one undo step. */
 const hiddenEdgesAction = {
@@ -1578,6 +1613,8 @@ export const boardToolbar = [
         // part of the question (questionLock.ts).
         { id: 'b.lock', when: notQuestion },
         connectAction,
+        // In the board's own module: the mind map holds the shape's custom one.
+        marksAction,
       ],
     },
     id: BlockFlavourIdentifier('custom:affine:surface:*'),

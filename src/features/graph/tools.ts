@@ -18,10 +18,12 @@ import {
   curveSegments,
   distanceTo,
   handlesOf,
+  heldOnArcs,
   isLoop,
   moved,
   movedGroup,
   namedPoints,
+  onCircle,
   pairOf,
   pointsById,
   pointsOf,
@@ -193,9 +195,21 @@ function inside([x, y]: Vec, path: Vec[]) {
 }
 
 /** The tools a board offers: upright ellipses belong to x and y, not to rings
- * and spokes. */
-export const toolsFor = (polar: boolean) =>
-  TOOLS.filter(({ id }) => !(polar && id === 'ellipse'));
+ * and spokes; a shape's marks (N1) only its own, in one flat row. */
+export const toolsFor = (polar: boolean, only?: readonly Tool[] | null) =>
+  only
+    ? TOOLS.filter(({ id }) => only.includes(id))
+    : TOOLS.filter(({ id }) => !(polar && id === 'ellipse'));
+
+/** A canvas shape's marks (Epo 2026-12-06, N1): its points sit only on its
+ * outline, at its centre or on a corner, and it offers its own tools. */
+export type ShapeHold = {
+  /** Where a point at `coords` sits: a new one (`id` null) lands on the
+   * outline or on a ready-made point near it, a centre or corner stays put,
+   * and any other slides round the outline. */
+  pin(coords: Vec, id: string | null): Vec;
+  tools: readonly Tool[];
+};
 
 /** An element's icon (`TOOL_ICONS`) in a row: the tool that makes it, or its
  * construction. */
@@ -316,6 +330,8 @@ export type ToolHost = {
   /** Whether sizes and lengths may be measured: not on a student's answer,
    * where they would answer the question (Epo 2026-12-05, L1). */
   measures(): boolean;
+  /** A canvas shape's marks (N1); absent everywhere else. */
+  shape?(): ShapeHold | null;
   /** Whether the graph holds all it can; `refused` hears a new one turned away. */
   full(): boolean;
   refused(): void;
@@ -416,8 +432,12 @@ export function graphTools(host: ToolHost) {
     const t = snapTo(Math.atan2(y, x), spoke);
     return [r * Math.cos(t), r * Math.sin(t)];
   };
-  const snapped = (px: Vec) =>
-    host.blank() ? loose(px) : snapPlane(plane(px));
+  const shape = () => host.shape?.() ?? null;
+  const snapped = (px: Vec) => {
+    const hold = shape();
+    if (hold) return hold.pin(loose(px), null);
+    return host.blank() ? loose(px) : snapPlane(plane(px));
+  };
   /** Off the grid, as a label or formula is placed: to a tenth of its small step,
    * so no float dust is stored or shown in a row. */
   const loose = (px: Vec): Vec => tenths(plane(px));
@@ -628,16 +648,48 @@ export function graphTools(host: ToolHost) {
     return best;
   };
   /** Where a geometry tool's click lands (S1): on the point under it, else a
-   * stroke's own point under it or where it was clicked. */
+   * stroke's own point under it or where it was clicked; an arc's or
+   * sector's new end on its circle (E1). */
   const landAt = (px: Vec) => {
     const point = pointUnder(px);
     if (point) return { coords: point.coords, point };
     const under = pointAt(px);
     const mark = under && find(under.id);
     return {
-      coords: mark && under ? pointsOf(mark)[under.index] : snapped(px),
+      coords: arcEnd(mark && under ? pointsOf(mark)[under.index] : snapped(px)),
       point: null,
     };
+  };
+  /** An arc's or sector's third click puts its new end on the circle round
+   * the first point through the second (Epo 2026-12-06, E1). On a shape the
+   * outline holds every point instead. */
+  const arcEnd = (coords: Vec) => {
+    if (
+      shape() ||
+      !(tool === 'arc' || tool === 'sector') ||
+      building?.ids.length !== 2
+    )
+      return coords;
+    const at = new Map([
+      ...points(),
+      ...building.fresh.map((point) => [point.id, point.coords] as const),
+    ]);
+    const [centre, start] = building.ids.map((id) => at.get(id));
+    return centre && start ? onCircle(centre, start, coords) : coords;
+  };
+  /** Moved copies with what holds them put right: on a shape each point back
+   * on the outline (N1), elsewhere each arc's end on its circle (E1). */
+  const holdMoved = (changed: GraphElement[]): GraphElement[] => {
+    const hold = shape();
+    if (!hold) return heldOnArcs(elements(), changed);
+    return changed.flatMap((mark): GraphElement[] => {
+      if (mark.type !== 'point') return [mark];
+      const coords = hold.pin(mark.coords, mark.id);
+      const now = find(mark.id);
+      return now?.type === 'point' && samePoint(now.coords, coords)
+        ? []
+        : [{ ...mark, coords }];
+    });
   };
   /** The geometry tool's next point: the one landed on, or a new named one. */
   const landing = (px: Vec): Point => {
@@ -879,7 +931,11 @@ export function graphTools(host: ToolHost) {
     }
     const at = exact ?? snapped(px);
     const open = openMark();
-    if (tool === 'point')
+    // On a shape (N1) a press on a point keeps that point (a ready-made centre
+    // or corner is stored so), rather than adding one over it.
+    const kept = tool === 'point' && shape() ? pointUnder(px) : null;
+    if (kept) replace({ ...kept });
+    else if (tool === 'point')
       add({
         coords: at,
         id: newId(),
@@ -1485,13 +1541,17 @@ export function graphTools(host: ToolHost) {
         else if (host.blank()) landed = tenths(dragged);
         const by: Vec = [landed[0] - anchor[0], landed[1] - anchor[1]];
         // One of several selected marks takes them all along.
-        grab.preview = movedGroup(
-          elements(),
-          selected.has(picked.id) ? selected : new Set([picked.id]),
-          by
+        grab.preview = holdMoved(
+          movedGroup(
+            elements(),
+            selected.has(picked.id) ? selected : new Set([picked.id]),
+            by
+          )
         );
       } else
-        grab.preview = [moved(picked, grab.index, snapped(at), event.shiftKey)];
+        grab.preview = holdMoved([
+          moved(picked, grab.index, snapped(at), event.shiftKey),
+        ]);
       canvas.style.cursor = 'grabbing';
       host.redraw();
       return;
@@ -1805,7 +1865,9 @@ export function graphTools(host: ToolHost) {
     },
     /** A tool's letter key (`P`), true when it was one. */
     shortcut(key: string) {
-      const found = toolsFor(host.polar()).find((each) => each.key === key);
+      const found = toolsFor(host.polar(), shape()?.tools).find(
+        (each) => each.key === key
+      );
       if (found) pick(found.id);
       return Boolean(found);
     },

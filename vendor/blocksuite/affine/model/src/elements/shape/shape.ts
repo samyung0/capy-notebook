@@ -11,6 +11,7 @@ import {
   GfxLocalElementModel,
   GfxPrimitiveElementModel,
   local,
+  observe,
   prop,
 } from '@blocksuite/std/gfx';
 import * as Y from 'yjs';
@@ -44,11 +45,30 @@ export type ShapeProps = BaseElementProps & {
   roughness?: number;
 
   text?: Y.Text;
+  // Capy (local change 86)
+  marks?: Y.Map<unknown>;
   textHorizontalAlign?: TextAlign;
   textVerticalAlign?: TextVerticalAlign;
   textResizing?: TextResizing;
   maxWidth?: false | number;
 } & Partial<TextStyleProps>;
+
+/** Capy (local change 86): a change to the marks reaches no field, so the
+ * shape says so itself, and the board draws them again. */
+function observeMarks(
+  event: Y.YEvent<Y.Map<unknown>> | null,
+  shape: ShapeElementModel,
+  transaction: Y.Transaction | null
+) {
+  shape.marksSeen++;
+  if (!(event && transaction)) return;
+  shape.surface.elementUpdated.next({
+    id: shape.id,
+    local: transaction.local,
+    oldValues: {},
+    props: { marks: shape.marks },
+  });
+}
 
 export const SHAPE_TEXT_PADDING = 20;
 export const SHAPE_TEXT_VERTICAL_PADDING = 10;
@@ -68,8 +88,20 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
       props.text = new Y.Text(props.text);
     }
 
+    // Capy (local change 86): marks given plain become the stored map.
+    if (props.marks && !(props.marks instanceof Y.Map)) {
+      const marks = new Y.Map<unknown>();
+      for (const [id, entry] of Object.entries(props.marks))
+        marks.set(id, entry);
+      props.marks = marks;
+    }
+
     return props;
   }
+
+  /** Capy (local change 86): how many times the marks changed, which the
+   * board's drawing of them is kept by. */
+  marksSeen = 0;
 
   override containsBound(bounds: Bound) {
     return shapeMethods[this.shapeType].containsBound(bounds, this);
@@ -115,6 +147,12 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
 
   @field(FontWeight.Regular as FontWeight)
   accessor fontWeight!: FontWeight;
+
+  /** Capy (local change 86): the board's marks on a circle or a flat polygon
+   * (Epo 2026-12-06, N1), one entry per mark id; none until the first. */
+  @observe(observeMarks)
+  @field()
+  accessor marks: Y.Map<unknown> | undefined = undefined;
 
   @field(false as false | number)
   accessor maxWidth: false | number = false;

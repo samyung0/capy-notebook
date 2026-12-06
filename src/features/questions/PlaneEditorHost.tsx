@@ -54,6 +54,7 @@ export function usePlaneEditor() {
         onCamera: (next) => {
           camera.current = next;
         },
+        shape: editing.shape,
       },
     [editing]
   );

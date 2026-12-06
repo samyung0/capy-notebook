@@ -46,6 +46,8 @@ import {
   updateDerivedProps,
   watch,
 } from './decorators/index.js';
+// Capy (local change 86)
+import { startObserve } from './decorators/observer.js';
 import type { SurfaceBlockModel } from './surface-model.js';
 
 export type BaseElementProps = {
@@ -557,6 +559,10 @@ export function syncElementFromY(
         }
 
         model['_preserved'].set(key, value);
+        // Capy (local change 86): a peer's new map or array in an observed
+        // field (a shape's first marks) is observed, as a local set is.
+        if (value instanceof Y.Map || value instanceof Y.Array)
+          startObserve(key, model);
         props[key] = value;
         oldValues[key] = oldValue;
       } else {

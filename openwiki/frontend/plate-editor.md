@@ -6279,6 +6279,38 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   peers. A mark past the cap is refused with a toast, as a full plane says it, and when
   the kind changes (here, by Undo or by a peer) the corners half picked, the mark chosen
   and a name or label being typed are let go.
+- **Marks on a shape** (Epo 2026-12-06, N1, round 2 of canvas XcdhqFbj25p9TYRrsEA3xg;
+  model `shapeMarks.ts`, board side `boardShapeMarks.ts`): a Shapes circle or flat
+  polygon (ellipse, square-cornered rect, triangle, diamond, right triangle,
+  parallelogram, trapezium, pentagon, hexagon; `takesMarks`, not a rounded rect) has a
+  Marks button in its toolbar between Text and Connect (in the
+  `custom:affine:surface:*` module, as the mind map owns the shape's), and a double click
+  opens the same editor unless the shape is locked or in a mind map. The editor is the
+  page's graph editor over the board (`openShapeMarks`, through `planeOpenerOf` and
+  `boardEditorSession`, so one task's writes are one undo step), on blank paper with no
+  objects list, the shape's outline drawn under the marks (`ShapeEditing.outline`) and
+  only the shape's tools in a flat row (`ShapeHold.tools`: Select, Point, Segment, Arc,
+  Sector, Angle, Label, Erase on a circle; no Arc or Sector on a polygon). Every point is
+  held on the outline (`ShapeHold.pin`): a new point lands at the nearest place on it,
+  a dragged point slides round it, and the centre O and the polygon's corners (lettered
+  anticlockwise from the bottom left, as textbooks do) are ready-made points that stay
+  put; Point on an existing point keeps it. A shape's `marks` field is a keyed list
+  (`readElements`/`writeElements`, D10) of graph elements whose points are stored by
+  place, not coordinates: `'centre'`, a circle's angle in degrees anticlockwise from the
+  right, or a polygon's side index plus its share along it (a whole number is a corner),
+  so the marks follow a resize. A ready-made point has a fixed id (`ellipse-o`,
+  `triangle-0`) and is stored only once something stands on it. A label is stored as
+  shares of the box (within 2 boxes of it). A circle's marks use a round frame of radius
+  (W+H)/4 drawn stretched to the box, so on a stretched circle they follow the oval and
+  an angle shows the round circle's value. Each mark holds the `shape` it was made on
+  and shows only on that type, so a type change keeps them for a change back and
+  deletes nothing; the editor closes when the shape goes or changes type. The board
+  rules hold at most `QUESTION_GRAPH_ELEMENTS_MAX` marks a type (twice that kept) and
+  refuse a place the shape has not, or an arc or sector off a circle (`isShapeMark`).
+  The marks draw over the shape and under its text, turned with it, through
+  `shapeMarksPainter` (vendored local change 86, which also lets BlockSuite observe the
+  field's Y.Map, a peer's first one included); the preview draws them without labels or
+  turn. There is no right-angle snap.
 - **Plane cards** (`boardPlane.ts`) are a `plane` canvas element holding a view (top left
   corner in plane units, board pixels per unit) and its marks, drawn by the graph engine
   (`drawGraph` in `src/features/graph/draw.ts`, the one renderer every graph shares,
@@ -6483,6 +6515,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   (`rowsAfterEdit`): a construction becomes its command over its points' row names, an
   unnamed point it stands on is named `P_1` (its label kept empty), and a point renamed
   from the bar retypes what stands on it, as GeoGebra renames a point everywhere.
+  An arc's or sector's end stays on its circle (Epo 2026-12-06, E1, round 2 of the
+  canvas): a third click that lands on no point lands where the ray from the centre
+  through the pointer meets the circle through the start (`onCircle` in `marks.ts`,
+  rounded to 1e-4; a click on an existing point keeps that point, S1). Dragging the
+  end slides it round the circle, and moving the centre or the start carries the end
+  round at the angle it had (`heldOnArcs`, applied to every drag preview in `tools.ts`
+  `holdMoved`), so the end is always on the arc it draws. Arcs and sectors stay on
+  every plane, square, polar and blank (G1).
 - **The mark bar** (Epo 2026-12-05, D1, `GraphMarkBar` in `GraphToolBars.tsx`): with
   Select, one picked point or construction (`chosen()`, picked by the nearest stroke,
   text and formulas winning under the pointer) gets a small bar over it, below it where

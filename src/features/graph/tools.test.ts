@@ -6,6 +6,7 @@ import {
   type Formula,
   freePointName,
   graphTools,
+  type ShapeHold,
   type ToolHost,
 } from './tools';
 
@@ -37,7 +38,12 @@ afterEach(() => {
  * so a unit is 40 px and the grid's points land on halves. */
 function setup(
   start: GraphElement[] = [],
-  options: { blank?: boolean; full?: boolean; measures?: boolean } = {}
+  options: {
+    blank?: boolean;
+    full?: boolean;
+    measures?: boolean;
+    shape?: ShapeHold;
+  } = {}
 ) {
   const canvas = new Canvas();
   const state = {
@@ -70,6 +76,7 @@ function setup(
     refused: () => {
       state.refused++;
     },
+    shape: () => options.shape ?? null,
     size: () => ({ h: 400, w: 400 }),
     trail: { add() {}, draw() {}, end() {}, start() {} },
     view: () => ({ left: 0, ppuX: 40, ppuY: 40, top: 10 }),
@@ -435,6 +442,93 @@ describe('geometry tools (Epo 2026-12-05)', () => {
     ]);
     click(px(3, 1));
     expect(tools.chosen()).toMatchObject({ id: 'AB' });
+  });
+});
+
+describe("an arc's end on its circle (Epo 2026-12-06, E1)", () => {
+  const coordsOf = (elements: GraphElement[], id: string) => {
+    const point = elements.find((element) => element.id === id);
+    return point?.type === 'point' ? point.coords : null;
+  };
+  const sector: GraphElement[] = [
+    at('A', [2, 2]),
+    at('B', [5, 2]),
+    at('C', [2, 5]),
+    { center: 'A', id: 'S', points: ['B', 'C'], type: 'sector' },
+  ];
+
+  it('puts a new end on the circle through the start, in the direction clicked', () => {
+    const { click, state, tools } = setup([at('A', [2, 2]), at('B', [5, 2])]);
+    tools.pick('sector');
+    click(px(2, 2));
+    click(px(5, 2));
+    click(px(3, 6));
+    const end = state.elements[2];
+    expect(end).toMatchObject({ type: 'point' });
+    const [x, y] = end.type === 'point' ? end.coords : [0, 0];
+    expect(Math.hypot(x - 2, y - 2)).toBeCloseTo(3, 3);
+    expect((y - 2) / (x - 2)).toBeCloseTo(4, 2);
+  });
+
+  it('slides a dragged end round the circle, and carries it when the start moves', () => {
+    const { drag, state } = setup(sector);
+    drag(px(2, 5), px(-1, 6));
+    const slid = coordsOf(state.elements, 'C') ?? [0, 0];
+    expect(Math.hypot(slid[0] - 2, slid[1] - 2)).toBeCloseTo(3, 3);
+    expect((slid[1] - 2) / (slid[0] - 2)).toBeCloseTo(-4 / 3, 2);
+    drag(px(5, 2), px(4, 2));
+    const carried = coordsOf(state.elements, 'C') ?? [0, 0];
+    expect(Math.hypot(carried[0] - 2, carried[1] - 2)).toBeCloseTo(2, 3);
+    expect((carried[1] - 2) / (carried[0] - 2)).toBeCloseTo(-4 / 3, 2);
+  });
+});
+
+describe("a shape's marks (Epo 2026-12-06, N1)", () => {
+  // A circle of radius 2 round (5, 5), its centre O fixed.
+  const hold: ShapeHold = {
+    pin: ([x, y], id) => {
+      if (id === 'O') return [5, 5];
+      const d = Math.hypot(x - 5, y - 5) || 1;
+      return [5 + ((x - 5) / d) * 2, 5 + ((y - 5) / d) * 2];
+    },
+    tools: ['select', 'point', 'segment', 'erase'],
+  };
+  const centre: GraphElement[] = [
+    { coords: [5, 5], id: 'O', name: 'O', type: 'point' },
+  ];
+
+  it('lands a new point on the outline, wherever it is clicked', () => {
+    const { click, state, tools } = setup(centre, { shape: hold });
+    tools.pick('point');
+    click(px(9, 5));
+    expect(state.elements[1]).toMatchObject({ coords: [7, 5], type: 'point' });
+  });
+
+  it('keeps a ready-made point where it is, and slides any other round', () => {
+    const { drag, state } = setup(
+      [...centre, { coords: [7, 5], id: 'A', name: 'A', type: 'point' }],
+      { shape: hold }
+    );
+    drag(px(5, 5), px(6, 6));
+    expect(state.writes).toBe(0);
+    drag(px(7, 5), px(5, 9));
+    expect(state.elements[1]).toMatchObject({ coords: [5, 7] });
+  });
+
+  it('keeps a ready-made point a Point press lands on, adding none over it', () => {
+    const { click, state, tools } = setup(centre, { shape: hold });
+    tools.pick('point');
+    click(px(5, 5));
+    expect(state.elements).toHaveLength(1);
+    expect(state.elements[0]).not.toBe(centre[0]);
+    expect(state.elements[0]).toEqual(centre[0]);
+  });
+
+  it('offers only its own tools by key', () => {
+    const { tools } = setup(centre, { shape: hold });
+    expect(tools.shortcut('W')).toBe(false);
+    expect(tools.shortcut('S')).toBe(true);
+    expect(tools.tool()).toBe('segment');
   });
 });
 

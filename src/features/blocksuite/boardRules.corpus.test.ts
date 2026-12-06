@@ -30,6 +30,7 @@ import {
   NoteDisplayMode,
   NoteShadow,
   PointStyle,
+  type ShapeElementModel,
   ShapeStyle,
   ShapeType,
   StrokeStyle,
@@ -48,7 +49,11 @@ import { expect, it } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { BOARD_CATALOG } from '@/api/board.generated';
-import { keyedElements, writeElements } from '@/features/graph/keyed';
+import {
+  type ElementEntry,
+  keyedElements,
+  writeElements,
+} from '@/features/graph/keyed';
 import type { GraphElement } from '@/features/graph/model';
 // BlockSuite's canvas paste, which its package doesn't export.
 import { createCanvasElement } from '../../../vendor/blocksuite/affine/blocks/root/src/edgeless/clipboard/canvas';
@@ -81,6 +86,7 @@ import { type BoardKind, ENUMS } from './boardRules';
 import { unknownStore } from './boardUnknown';
 import { lockQuestion } from './questionLock';
 import { openRoomStore } from './roomStore';
+import type { ShapeMark } from './shapeMarks';
 import { encodeStrokePoints } from './strokePoints';
 
 /* The board's rules (boardRules.ts) on one corpus, read as a board reads them
@@ -729,6 +735,104 @@ const CASES: Case[] = [
           },
         ] as GraphElement[])
       );
+    });
+  }),
+  // Epo 2026-12-06 (N1): a circle's and a triangle's marks, and their copy.
+  writes('marks on a circle and a triangle, the circle pasted', async (s) => {
+    await s.editor((tab) => {
+      const mark = (id: string, made: string) => {
+        const shape = tab.surface.getElementById(id) as ShapeElementModel;
+        return (list: Record<string, unknown>[]) =>
+          tab.store.transact(() => {
+            shape.marks = new Y.Map();
+            writeElements(
+              shape.marks as Y.Map<ElementEntry<ShapeMark>>,
+              list.map((each) => ({ ...each, shape: made })) as ShapeMark[]
+            );
+          });
+      };
+      const circle = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Ellipse,
+      }) as string;
+      mark(
+        circle,
+        'ellipse'
+      )([
+        { at: 'centre', id: 'ellipse-o', name: 'O', type: 'point' },
+        { at: 210, id: 'a', name: 'A', type: 'point' },
+        { at: 330.5, id: 'b', name: 'B', type: 'point' },
+        {
+          center: 'ellipse-o',
+          id: 's',
+          points: ['a', 'b'],
+          shade: true,
+          type: 'sector',
+        },
+        {
+          id: 'n',
+          measure: true,
+          points: ['a', 'ellipse-o', 'b'],
+          type: 'angle',
+        },
+        { coords: [0.6, -0.4], id: 't', text: 'r', type: 'text' },
+      ]);
+      paste(tab.surface, circle);
+      const triangle = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+        xywh: '[200,0,100,100]',
+      }) as string;
+      mark(
+        triangle,
+        'triangle'
+      )([
+        { at: 0, id: 'triangle-0', name: 'A', type: 'point' },
+        { at: 2, id: 'triangle-2', name: 'C', type: 'point' },
+        { at: 0.5, id: 'd', name: 'D', type: 'point' },
+        {
+          id: 'cd',
+          label: '8 cm',
+          points: ['triangle-2', 'd'],
+          type: 'segment',
+        },
+      ]);
+    });
+  }),
+  misfits('an arc on a triangle', async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+      }) as string;
+      const shape = tab.surface.getElementById(id) as ShapeElementModel;
+      tab.store.transact(() => {
+        shape.marks = new Y.Map();
+        writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
+          {
+            center: 'triangle-0',
+            id: 'arc',
+            points: ['triangle-1', 'triangle-2'],
+            shape: 'triangle',
+            type: 'arc',
+          },
+        ]);
+      });
+    });
+  }),
+  misfits("a point past a triangle's sides", async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+      }) as string;
+      const shape = tab.surface.getElementById(id) as ShapeElementModel;
+      tab.store.transact(() => {
+        shape.marks = new Y.Map();
+        writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
+          { at: 3, id: 'p', shape: 'triangle', type: 'point' },
+        ]);
+      });
     });
   }),
   writes('a bar chart and its bars', async (s) => {

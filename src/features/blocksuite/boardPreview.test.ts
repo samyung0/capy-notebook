@@ -12,7 +12,8 @@ import {
   withPageProps,
 } from './boardFixture';
 import { BoardLoadError } from './boardLoad';
-import { drawBoardPreview, POLYGON_CORNERS } from './boardPreview';
+import { drawBoardPreview } from './boardPreview';
+import { POLYGON_CORNERS } from './shapeMarks';
 import { encodeStrokePoints } from './strokePoints';
 
 const SIZE = { height: 120, width: 180 };

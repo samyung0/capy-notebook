@@ -143,6 +143,31 @@ export function drawGraph(
   ctx.strokeRect(frame.x, frame.y, frame.w, frame.h);
 }
 
+/** Only `elements`, seen through `view` from `frame`'s top left, on whatever
+ * is under them: a canvas shape's marks (Epo 2026-12-06, N1) have no paper,
+ * grid or edge of their own. */
+export function drawMarks(
+  ctx: DrawContext,
+  frame: Frame,
+  view: View,
+  elements: GraphElement[],
+  paper: Paper,
+  refresh: () => void = () => undefined
+) {
+  drawElements(
+    {
+      ctx,
+      frame,
+      paper,
+      view,
+      X: (x) => frame.x + (x - view.left) * view.ppuX,
+      Y: (y) => frame.y + (view.top - y) * view.ppuY,
+    },
+    elements,
+    refresh
+  );
+}
+
 /** Text with a halo of the paper, so grid lines don't cross it. */
 function haloText(
   { ctx, paper }: Screen,
