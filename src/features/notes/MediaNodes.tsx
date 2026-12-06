@@ -340,6 +340,7 @@ export function MediaAssetElement(props: PlateElementProps) {
             : undefined
         }
         ownerId={ownerId}
+        shield={!readOnly}
         toolbar={<MediaToolbar node={props.element} readOnly={readOnly} />}
       />
       {props.children}
@@ -386,14 +387,22 @@ function MediaToolbar({
           <EditorIcon name="externalLink" />
         </ToolbarButton>
       )}
-      {!readOnly && allowExternalAssets && element.type === KEYS.img && (
-        <ReplaceImageButton node={node} />
+      {allowExternalAssets && element.type === KEYS.img && (
+        <ReplaceImageButton node={node} readOnly={readOnly} />
       )}
     </>
   );
 }
 
-function ReplaceImageButton({ node }: { node: TElement }) {
+/** Mounted while the note is read-only too, so a replacement still uploading
+ * when it turns read-only lands as it did before; only the button hides. */
+function ReplaceImageButton({
+  node,
+  readOnly,
+}: {
+  node: TElement;
+  readOnly: boolean;
+}) {
   const editor = useEditorRef();
   const { materialId } = useEditorRuntime();
   const [replacing, setReplacing] = useState(false);
@@ -446,6 +455,7 @@ function ReplaceImageButton({ node }: { node: TElement }) {
     },
   });
 
+  if (readOnly) return null;
   return (
     <ToolbarButton
       disabled={replacing}
@@ -482,6 +492,7 @@ export function YouTubeEmbedElement(props: PlateElementProps) {
                 : (width) =>
                     props.editor.tf.setNodes({ width }, { at: props.path })
             }
+            shield={!readOnly}
             toolbar={
               <>
                 <ToolbarButton

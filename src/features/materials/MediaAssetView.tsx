@@ -19,7 +19,7 @@ import { useEditorScrollArea } from '@/features/notes/editorScrollArea';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { mediaWidth } from './document';
-import { MediaFrame, MediaHoverToolbar } from './MediaFrame';
+import { AudioFrame, MediaFrame } from './MediaFrame';
 import { assetLink, heldAssetLink } from './resolvedAssetLinks';
 
 // Loaded when used: the authenticated resolve (with the app's query client
@@ -236,12 +236,16 @@ export function MediaAssetView({
   element,
   onWidthChange,
   ownerId,
+  shield = false,
   toolbar,
 }: {
   caption?: ReactNode;
   element: MediaAssetNode;
   onWidthChange?: (width: string) => void;
   ownerId?: string;
+  /** An audio clip's player takes its first tap on a touch screen to show the
+   * toolbar (`AudioFrame`). */
+  shield?: boolean;
   toolbar?: ReactNode;
 }) {
   // Resolved as it nears the screen, as embeds join their rooms; in a note,
@@ -352,23 +356,15 @@ export function MediaAssetView({
           </Suspense>
         )}
       {asset.status === 'ready' && !waiting && element.type === 'audio' && (
-        // The toolbar sits beside the player: over it, it would hide the
-        // player's own volume and menu buttons. On a phone it goes under the
-        // player, which beside it would be too narrow for its timeline.
-        <div className="group/media flex flex-col gap-2 sm:flex-row sm:items-center">
+        <AudioFrame shield={shield} toolbar={toolbar}>
           <audio
-            className="w-full min-w-0 sm:flex-1"
+            className="w-full"
             controls
             key={`${asset.url} ${retried}`}
             onError={onMediaError}
             src={asset.url}
           />
-          {toolbar && (
-            <MediaHoverToolbar className="self-end sm:self-auto">
-              {toolbar}
-            </MediaHoverToolbar>
-          )}
-        </div>
+        </AudioFrame>
       )}
       {caption}
     </figure>

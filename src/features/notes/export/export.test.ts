@@ -288,22 +288,40 @@ describe('readable note exports', () => {
   });
 
   it("writes an audio clip's caption after its link, as an image's", async () => {
-    const audio = {
+    const clip = (fields: Record<string, unknown>) => ({
       assetId: 'asset_mock_cell_diagram',
-      caption: [{ text: 'A short test tone' }],
       children: [{ text: '' }],
-      name: 'tone.wav',
       type: 'audio',
-    };
-    const { content } = await renderExport(
-      [audio],
-      'docx',
-      labels,
-      { asset_mock_cell_diagram: image.data },
-      'https://capy.test/materials/note',
-      async () => image
+      ...fields,
+    });
+    const exported = async (
+      node: ReturnType<typeof clip>,
+      format: 'markdown' | 'docx'
+    ) =>
+      (
+        await renderExport(
+          [node],
+          format,
+          labels,
+          { asset_mock_cell_diagram: image.data },
+          'https://capy.test/materials/note',
+          async () => image
+        )
+      ).content;
+    const captioned = clip({
+      caption: [{ text: 'A short test tone' }],
+      name: 'tone.wav',
+    });
+    expect(await exported(captioned, 'docx')).toContain(
+      'tone.wav</a></p><p>A short test tone</p>'
     );
-    expect(content).toContain('tone.wav</a></p><p>A short test tone</p>');
+    expect(await exported(captioned, 'markdown')).toBe(
+      '[tone.wav](<assets/1-tone.wav>)\n\nA short test tone\n\n'
+    );
+    // With no name the caption is the link's text, written once.
+    expect(
+      await exported(clip({ caption: [{ text: 'Tone' }] }), 'markdown')
+    ).toBe('[Tone](<assets/1-Tone>)\n\n');
   });
 
   it('draws a graph from its elements, the one place it becomes a picture', async () => {

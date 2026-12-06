@@ -1,4 +1,10 @@
-import { type ReactNode, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { BlockToolbar } from '@/components/ui/BlockToolbar';
 import { cn } from '@/lib/cn';
 
@@ -16,8 +22,9 @@ interface Drag {
 
 /**
  * Box around an image or embed. Shows `toolbar` in the top-right corner on
- * hover, with `onOpen` a double-click preview, and with `onWidthChange` side handles that resize it symmetrically
- * and report the width as a percentage of the block.
+ * hover or once pressed (a tap on a touch screen, `useActiveOnPress`), with
+ * `onOpen` a double-click preview, and with `onWidthChange` side handles that
+ * resize it symmetrically and report the width as a percentage of the block.
  */
 export function MediaFrame({
   aspectRatio,
@@ -25,6 +32,7 @@ export function MediaFrame({
   fill = false,
   onOpen,
   onWidthChange,
+  shield = false,
   toolbar,
   width,
 }: {
@@ -36,12 +44,15 @@ export function MediaFrame({
   /** Double-clicking the media itself (not the toolbar or handles) opens a preview. */
   onOpen?: () => void;
   onWidthChange?: (width: string) => void;
+  /** Its content takes every tap (an iframe): see `MediaShield`. */
+  shield?: boolean;
   toolbar?: ReactNode;
   width?: string | number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [dragWidth, setDragWidth] = useState<string>();
+  useActiveOnPress(ref);
 
   const widthAt = (clientX: number) => {
     const { direction, parentWidth, startWidth, startX } = drag.current!;
@@ -55,7 +66,7 @@ export function MediaFrame({
     <span
       aria-hidden
       className={cn(
-        'absolute top-1/2 z-10 h-12 w-1.5 -translate-y-1/2 cursor-ew-resize touch-none rounded-full border border-black/35 bg-white/95 opacity-0 shadow-sm transition-opacity group-hover/media:opacity-100',
+        'absolute top-1/2 z-10 h-12 w-1.5 -translate-y-1/2 cursor-ew-resize touch-none rounded-full border border-black/35 bg-white/95 opacity-0 shadow-sm transition-opacity group-hover/media:opacity-100 group-data-active/media:opacity-100',
         // The bar stays thin; this widens what the pointer can grab.
         "before:absolute before:-inset-x-3 before:-inset-y-4 before:content-['']",
         side === 'left' ? 'left-2' : 'right-2',
@@ -122,6 +133,7 @@ export function MediaFrame({
       ) : (
         children
       )}
+      {shield && <MediaShield />}
       {toolbar && (
         <MediaHoverToolbar className="absolute top-2 right-2 z-10">
           {toolbar}
@@ -133,8 +145,51 @@ export function MediaFrame({
   );
 }
 
-/** A media block's toolbar, shown while its `group/media` is hovered or one of
- * its buttons is focused or open, and always on touch screens. */
+/** An audio clip's box: its toolbar floats over the top-right corner, above
+ * the player rather than over it, which would hide the player's own volume
+ * and menu buttons, or beside it, which would narrow it. */
+export function AudioFrame({
+  children,
+  shield = false,
+  toolbar,
+}: {
+  children: ReactNode;
+  /** The browser's player takes every tap: see `MediaShield`. */
+  shield?: boolean;
+  toolbar?: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useActiveOnPress(ref);
+  return (
+    <div className="group/media relative" ref={ref}>
+      {children}
+      {shield && <MediaShield />}
+      {toolbar && (
+        <MediaHoverToolbar className="absolute right-0 bottom-full z-10 mb-1">
+          {toolbar}
+        </MediaHoverToolbar>
+      )}
+    </div>
+  );
+}
+
+/** A clear cover over content that takes every tap, an iframe or the
+ * browser's audio player, so the page never hears it: on a touch screen it
+ * takes the first tap, which shows the toolbar, and lifts until a press
+ * outside, as AFFiNE covers an iframe until its block is selected. A mouse
+ * shows the toolbar on hover, so it covers nothing there. */
+function MediaShield() {
+  return (
+    <div
+      aria-hidden
+      className="absolute inset-0 z-1 pointer-coarse:block hidden group-data-active/media:hidden"
+    />
+  );
+}
+
+/** A media block's toolbar, shown while its `group/media` is hovered or
+ * pressed (`data-active`), or one of its buttons is focused or open. Hidden,
+ * it takes no taps, so the first tap on a touch screen reaches the block. */
 export function MediaHoverToolbar({
   children,
   className,
@@ -145,12 +200,41 @@ export function MediaHoverToolbar({
   return (
     <BlockToolbar
       className={cn(
-        'opacity-0 transition-opacity',
-        'pointer-coarse:opacity-100 group-hover/media:opacity-100 has-data-[state=open]:opacity-100 has-focus-visible:opacity-100',
+        'pointer-events-none opacity-0 transition-opacity',
+        'group-hover/media:pointer-events-auto group-hover/media:opacity-100',
+        'group-data-active/media:pointer-events-auto group-data-active/media:opacity-100',
+        'has-data-[state=open]:pointer-events-auto has-data-[state=open]:opacity-100',
+        'has-focus-visible:pointer-events-auto has-focus-visible:opacity-100',
         className
       )}
     >
       {children}
     </BlockToolbar>
   );
+}
+
+/** Marks `ref`'s element `data-active` from a press inside it until the next
+ * press outside it: where nothing hovers (a touch screen), a tap on a media
+ * block shows its toolbar, as Notion's and AFFiNE's do (Epo 2026-12-06). The
+ * attribute is set on the element directly, so a press renders nothing. */
+export function useActiveOnPress(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const outside = (event: PointerEvent) => {
+      if (element.contains(event.target as Node)) return;
+      delete element.dataset.active;
+      document.removeEventListener('pointerdown', outside, true);
+    };
+    const press = () => {
+      if (element.dataset.active !== undefined) return;
+      element.dataset.active = '';
+      document.addEventListener('pointerdown', outside, true);
+    };
+    element.addEventListener('pointerdown', press);
+    return () => {
+      element.removeEventListener('pointerdown', press);
+      document.removeEventListener('pointerdown', outside, true);
+    };
+  }, [ref]);
 }
