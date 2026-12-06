@@ -33,17 +33,6 @@ export const emailTemplateDefinitions = [
     ],
   },
   {
-    id: 'workspace-invite-accepted',
-    label: 'Workspace invitation accepted',
-    variables: [
-      variable('Access', 'Can edit'),
-      variable('MemberName', 'Mia Wong'),
-      variable('OpenURL', 'https://example.test/workspaces/ws_1'),
-      variable('UnsubscribeURL', 'https://example.test/settings'),
-      variable('WorkspaceName', 'Biology'),
-    ],
-  },
-  {
     id: 'welcome',
     label: 'Welcome',
     variables: [variable('OpenURL', 'https://example.test/workspaces')],

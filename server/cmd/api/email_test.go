@@ -31,7 +31,7 @@ func TestEmailTemplateData(t *testing.T) {
 		"storageUsedBytes":  float64(640_000_001),
 		"storageLimitBytes": float64(100_000_000),
 	}
-	zh := emailTemplateData("workspace-invite-accepted", "zh", payload, "https://app.test", "tok")
+	zh := emailTemplateData("workspace-invite", "zh", payload, "https://app.test", "tok")
 	for key, want := range map[string]string{
 		"Access":         "可查看",
 		"EndsOn":         "2026年11月14日",

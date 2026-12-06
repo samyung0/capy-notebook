@@ -176,16 +176,16 @@ function InviteContent() {
     <InvitePanel>
       <div className="mx-auto w-full max-w-xl">
         <div className="flex min-h-80 flex-col items-center justify-center px-6 py-12 text-center">
-          <p className="t-card-title text-fg-muted">{m.invite_title()}</p>
+          <p className="t-card-title">{m.invite_title()}</p>
           {/* What they join and whose it is (Epo 2026-11-25), the owner as the
             class's sharing notice showed one. */}
           <h1 className="t-large-card-title mt-1 max-w-md break-words">
             {preview.workspaceName}
           </h1>
-          <p className="mt-2 flex min-w-0 max-w-md items-center gap-2 font-semibold text-fg-muted text-sm">
+          <p className="mt-4 mb-2 flex min-w-0 max-w-md items-center gap-2 font-semibold text-base">
             <Avatar
               aria-hidden
-              className="size-6 shrink-0 text-[10px]"
+              className="size-7 shrink-0 -translate-y-px text-[11px]"
               name={preview.owner.name}
               src={preview.owner.avatarUrl || undefined}
             />

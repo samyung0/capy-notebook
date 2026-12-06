@@ -860,16 +860,15 @@ func (s *Store) acceptWorkspaceInvite(ctx context.Context, reference, userID str
 	return WorkspaceMember{}, nil, nil, ErrNotFound
 }
 
-// notifyInviteAcceptedTx tells the inviter, in-app and by email, that the
-// invitee joined.
+// notifyInviteAcceptedTx tells the inviter in-app that the invitee joined;
+// it sends no email (Epo 2026-12-06).
 func notifyInviteAcceptedTx(ctx context.Context, tx pgx.Tx, invite WorkspaceInvite, memberID string) (Notification, error) {
-	var workspaceName, memberName, inviterLocale string
-	var inviterEmail *string
-	if err := tx.QueryRow(ctx, `SELECT w.name, m.name, i.email, i.locale
-		FROM workspaces w, users m, users i
-		WHERE w.id=$1 AND m.id=$2 AND i.id=$3`,
-		invite.WorkspaceID, memberID, invite.InvitedBy).
-		Scan(&workspaceName, &memberName, &inviterEmail, &inviterLocale); err != nil {
+	var workspaceName, memberName string
+	if err := tx.QueryRow(ctx, `SELECT w.name, m.name
+		FROM workspaces w, users m
+		WHERE w.id=$1 AND m.id=$2`,
+		invite.WorkspaceID, memberID).
+		Scan(&workspaceName, &memberName); err != nil {
 		return Notification{}, err
 	}
 	data, err := json.Marshal(map[string]any{
@@ -883,26 +882,13 @@ func notifyInviteAcceptedTx(ctx context.Context, tx pgx.Tx, invite WorkspaceInvi
 	if err != nil {
 		return Notification{}, err
 	}
-	toEmail := ""
-	if inviterEmail != nil {
-		toEmail = *inviterEmail
-	}
-	result, err := NotifyTx(ctx, tx, NotifyParams{
-		UserID:         invite.InvitedBy,
-		ToEmail:        toEmail,
-		Locale:         inviterLocale,
-		Kind:           NotifSystem,
-		Data:           data,
-		Href:           "/workspaces/" + invite.WorkspaceID,
-		WorkspaceID:    invite.WorkspaceID,
-		Template:       "workspace-invite-accepted",
-		Category:       "workspace_invite",
-		IdempotencyKey: "workspace-invite-accepted:" + invite.ID,
+	return CreateNotificationTx(ctx, tx, NotificationParams{
+		UserID:      invite.InvitedBy,
+		Kind:        NotifSystem,
+		Data:        data,
+		Href:        "/workspaces/" + invite.WorkspaceID,
+		WorkspaceID: invite.WorkspaceID,
 	})
-	if err != nil {
-		return Notification{}, err
-	}
-	return result.Notification, nil
 }
 
 func isInviteID(reference string) bool {
