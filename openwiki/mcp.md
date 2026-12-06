@@ -355,7 +355,7 @@ study run the app's own routes as the caller (read class); `get_guide`
 |---|---|---|
 | `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags), paged by `cursor`; with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
 | `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
-| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment; with `asset_id` instead of `file_id`, an image or audio clip of a note, quiz or flashcard set, admitted by the app's `GET /api/editor-assets/{id}/resolve` (`EditorAssetReadable`: whoever may open what it belongs to), held back as its material or assignment is, logged against that, and linked as `/dl/asset.{asset}.…` whose every fetch runs the resolve route again (Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to") | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
+| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment; with `asset_id` instead of `file_id`, an image or audio clip of a note, quiz or flashcard set, admitted by the app's `GET /api/editor-assets/{id}/resolve` (`EditorAssetReadable`: whoever may open what it belongs to), held back as its material or assignment is, logged against that, and linked as `/dl/asset.{asset}.…` whose every fetch runs the resolve route again (Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to") | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256` (a file's; an asset has none), and a `curl -fL -o '<name>' '<url>'` command |
 | `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics, paged by subject then answered topic (`cursor`); a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
 | `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read. The app writes each one's sentence from its kind and `data` (`NotificationItem.tsx`), so the description keys every kind and `system` `data.code` to its meaning and data fields (MCP testing 2026-12-03, Epo "Yes, fix all three"); a code added there needs its line here |
@@ -830,7 +830,10 @@ Undo (D14): an undo payload a receipt carries is dropped.
   nothing restored), and one restored first is kept. An audio clip uploaded
   to the note is placed the same way and becomes an audio block as the
   editor makes one, without a width (`store.PlaceMaterialMediaAssets`,
-  `materialdoc.ResolveAssetRefs`; Epo 2026-12-05, "Place it in notes");
+  `materialdoc.ResolveAssetRefs`; Epo 2026-12-05, "Place it in notes"); the
+  Rust edit admits an `audio` naming an asset with no URL as it does such an
+  `img` (`inserts_media`; until 2026-12-06 it refused every audio block, which
+  the UAT recheck found as "media nodes cannot be inserted by an edit");
   `fetch` shows it as `![caption](asset:<id>)` too (`noteImageProperties`
   reads audio blocks, and each nested one names its `type`), and
   `download_file`'s `asset_id` reads its bytes. `create_upload_link` refuses
@@ -841,11 +844,13 @@ Undo (D14): an undo payload a receipt carries is dropped.
   `asset:` image keeps what the converter made of it before: a paragraph
   holding a link with no URL (`materialdoc.LinkAssetRefs`, D17). `fetch`
   shows each top-level image block as `![caption](asset:<id>)` (an empty
-  alt with no caption), the caption as the alt text the converter reads back,
-  so a `replace_block` that copies the line keeps it, and the images nested
+  alt with no caption), the caption as the alt text the converter reads back
+  and the title `"small"` on one at half width (`width` `"50%"`, what the
+  converter makes of that title; Epo 2026-12-06), so a `replace_block` that
+  copies the line keeps both (another width set in the app is not kept), and the images nested
   in a column group, callout or table as indented
   `[id] (img) ![caption](asset:<id>)` lines under their block (the editor has no toggle element): its read of the inspect route
-  sends `assets`, and Go adds the block's `assetId`, `name` and `caption`,
+  sends `assets`, and Go adds the block's `assetId`, `name`, `caption` and `width`,
   or the nested images (`images`), from the note as its live room projects
   it (`noteImageProperties`); the chat's inspect sends no `assets` and reads
   as before.
@@ -862,7 +867,8 @@ Undo (D14): an undo payload a receipt carries is dropped.
   edits merge entry by entry, and a write stops at the caps an editor stops
   at (`CheckWritten` on a create, `check_written` on an edit). `fetch` shows
   one as `[id] (table_view)` with no text and its block JSON, summed up past
-  5,000 characters with a pointer to `fetch`'s `block_id`, which reads it
+  5,000 characters with its row, column and view counts (MCP's `_list_counts`;
+  the chat's summary is unchanged) and a pointer to `fetch`'s `block_id`, which reads it
   whole (the `fetch` row). `update_block` changes it in place; a `replace_block`
   expects `""` and rewrites the whole block as one fence under a new id, so
   an edit someone makes to the old block while the call runs is lost with it.
@@ -875,8 +881,12 @@ Undo (D14): an undo payload a receipt carries is dropped.
   names the fence and `get_guide`'s notes topic gives the graph JSON (board,
   every element kind, the `fieldlimits` bounds), which `save_questions` points
   to for a quiz's graph block too. A formula row's LaTeX is not checked
-  anywhere (Epo 2026-11-18): one the browser cannot read draws nothing. The
-  chat's format is unchanged.
+  anywhere (Epo 2026-11-18): one the browser cannot read draws nothing. A
+  graph naming a point it does not hold is refused naming the element and the
+  point ("segment s1 names p1, which is not a point of the graph"; a point
+  named twice and a center likewise), in the question schema's Rust check
+  (2026-12-06; it said "Lines must refer to existing points." for every kind
+  before). The chat's format is unchanged.
 - **update_block** (Epo 2026-12-05, "do we not have like a
   edit_block/delete/insert block over replace block? (so id stays the same",
   then "sure"). MCP's `edit_document` takes `{type: update_block, block_id,

@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { STASHED, stashUrlTokens } from '@/lib/urlTokenStash';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  holdStashedToken,
+  isStashHeld,
+  STASHED,
+  stashedToken,
+  stashUrlTokens,
+} from '@/lib/urlTokenStash';
 
 const memory = () => {
   const items = new Map<string, string>();
@@ -75,5 +81,23 @@ describe('stashUrlTokens', () => {
     expect(main.indexOf("import './lib/bootUrlTokens';")).toBeLessThan(
       main.indexOf('initErrorReporting();')
     );
+  });
+});
+
+// Epo 2026-12-06: the invite page's Log in to another account keeps the
+// token past the page, and the invite page reading it again takes the hold
+// off.
+describe('holdStashedToken', () => {
+  it('keeps a token for the next page to read, once', () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => items.set(key, value),
+    });
+    holdStashedToken('invite', 'tok_1');
+    expect(isStashHeld('invite')).toBe(true);
+    expect(stashedToken('invite', STASHED)).toBe('tok_1');
+    expect(isStashHeld('invite')).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

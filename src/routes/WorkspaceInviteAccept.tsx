@@ -1,5 +1,7 @@
+import { useClerk } from '@clerk/react';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { USE_MSW } from '@/api/auth';
 import { isApiError, isWorkspaceLimitError } from '@/api/client';
 import {
   useAcceptWorkspaceInvite,
@@ -13,18 +15,30 @@ import { WorkspaceError } from '@/components/app/WorkspaceError';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button, ErrorAction } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/feedback';
+import { signInHref } from '@/features/auth/clerk';
 import { m } from '@/i18n';
 import { describeError, isNonDisclosing } from '@/lib/errors';
-import { clearStashedToken } from '@/lib/urlTokenStash';
+import {
+  clearStashedToken,
+  holdStashedToken,
+  STASHED,
+} from '@/lib/urlTokenStash';
 import { useStashedToken } from '@/lib/useStashedToken';
+
+const CLERK_ACTIVE = !USE_MSW && !!import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+
+/** A live invitation link opened in an account it was not sent to. */
+const isOtherAccountInvite = (error: unknown) =>
+  isApiError(error) && error.code === 'invite_other_account';
 
 export function isUnavailableWorkspaceInviteError(error: unknown): boolean {
   // The reader's own frozen account and workspace cap are theirs to hear
-  // about.
+  // about, and so is a link opened in the wrong account.
   return (
     isNonDisclosing(error) &&
     !(isApiError(error) && error.code === 'account_over_quota') &&
-    !isWorkspaceLimitError(error)
+    !isWorkspaceLimitError(error) &&
+    !isOtherAccountInvite(error)
   );
 }
 
@@ -96,6 +110,31 @@ function InviteContent() {
 
   if (!token || (failure && isUnavailableWorkspaceInviteError(failure))) {
     return <WorkspaceError backLabel={m.workspace_back_to()} backTo="/" />;
+  }
+
+  if (isOtherAccountInvite(previewError)) {
+    // Epo 2026-12-06: say whose it is not and let them switch accounts.
+    return (
+      <InvitePanel>
+        <ErrorState
+          action={
+            <div className="flex gap-2">
+              <Button
+                onClick={() => navigate({ to: '/' })}
+                variant="ghost-hover"
+              >
+                {m.action_cancel()}
+              </Button>
+              <LogInAgain token={token} />
+            </div>
+          }
+          description={m.invite_other_account_body()}
+          testId="invite-other-account"
+          title={m.invite_other_account_title()}
+          variant="page"
+        />
+      </InvitePanel>
+    );
   }
 
   if (failure) {
@@ -175,5 +214,43 @@ function InviteContent() {
         </div>
       </div>
     </InvitePanel>
+  );
+}
+
+/** Where Log in returns: this invite, its token held in this tab's stash
+ * (urlTokenStash), never in the address bar. */
+const BACK_TO_INVITE = signInHref(`/workspace-invites/${STASHED}`);
+
+/** Log in to another account: signs this one out, then signs in and comes
+ * back to the invite, its token held past this page (signing out leaves
+ * it). Without Clerk (mocks) only the sign-in page. */
+function LogInAgain({ token }: { token: string }) {
+  if (!CLERK_ACTIVE)
+    return (
+      <Button
+        onClick={() => {
+          holdStashedToken('invite', token);
+          window.location.assign(BACK_TO_INVITE);
+        }}
+        variant="accent"
+      >
+        {m.invite_other_account_login()}
+      </Button>
+    );
+  return <ClerkLogInAgain token={token} />;
+}
+
+function ClerkLogInAgain({ token }: { token: string }) {
+  const { signOut } = useClerk();
+  return (
+    <Button
+      onClick={() => {
+        holdStashedToken('invite', token);
+        void signOut({ redirectUrl: BACK_TO_INVITE });
+      }}
+      variant="accent"
+    >
+      {m.invite_other_account_login()}
+    </Button>
   );
 }

@@ -93,6 +93,20 @@ func TestApplyPartMarks(t *testing.T) {
 			t.Fatalf("mark %+v: err = %v", bad, err)
 		}
 	}
+	// A mark out of range names its part and what it is out of.
+	over := 2.0
+	for _, c := range []struct {
+		question map[string]any
+		mark     AssignmentPartMark
+		want     string
+	}{
+		{open, AssignmentPartMark{PartID: "p3", Items: []float64{3, 0}}, "part p3: marking point 1 is 0 to 2 with at most one decimal place"},
+		{graded[0], AssignmentPartMark{PartID: "p1", Mark: &over}, "part p1: a mark is 0 to 1 with at most one decimal place"},
+	} {
+		if _, err := applyPartMarks(c.question, []AssignmentPartMark{c.mark}, "owner", now); err == nil || err.Error() != c.want {
+			t.Fatalf("mark %+v: err = %v", c.mark, err)
+		}
+	}
 }
 
 // TestGradedWithoutKeys: with Show answers off, a member gets marks and comments

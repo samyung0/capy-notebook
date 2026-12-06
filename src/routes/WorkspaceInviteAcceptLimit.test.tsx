@@ -16,13 +16,16 @@ const limit = new ApiError(403, 'Forbidden', undefined, {
   code: 'workspace_limit_exceeded',
 });
 const spies = vi.hoisted(() => ({
+  assign: vi.fn(),
   clear: vi.fn(),
+  hold: vi.fn(),
   preview: {
     owner: { name: 'Ms Wong' },
     role: 'editor',
     workspaceKind: 'personal',
     workspaceName: 'Algebra',
   },
+  previewError: null as unknown,
   toast: vi.fn(),
 }));
 vi.mock('@/api/hooks', async () => {
@@ -43,11 +46,18 @@ vi.mock('@/api/hooks', async () => {
         },
       };
     },
-    useWorkspaceInvitePreview: () => ({ data: spies.preview, error: null }),
+    useWorkspaceInvitePreview: () =>
+      spies.previewError
+        ? { data: undefined, error: spies.previewError }
+        : { data: spies.preview, error: null },
   };
 });
 vi.mock('@/api/queryClient', () => ({ showErrorToast: spies.toast }));
-vi.mock('@/lib/urlTokenStash', () => ({ clearStashedToken: spies.clear }));
+vi.mock('@/lib/urlTokenStash', () => ({
+  clearStashedToken: spies.clear,
+  holdStashedToken: spies.hold,
+  STASHED: '-',
+}));
 vi.mock('@/lib/useStashedToken', () => ({ useStashedToken: () => 'tok_1' }));
 vi.mock('@/components/app/AuthProvider', () => ({
   AuthGate: ({ children }: { children: ReactNode }) => children,
@@ -101,5 +111,31 @@ it('asks a class member to agree to sharing their practice before Accept', async
   expect(document.body.textContent).toContain('Ms Wong');
   expect(document.body.textContent).toContain(m.invite_sharing_consent());
   expect(acceptButton()).toBeDefined();
+  act(() => root.unmount());
+});
+
+// A live link opened in another account says so and offers to log in to the
+// right one, holding the invite for the way back (Epo 2026-12-06).
+it('offers to log in to the right account when the link is for another', async () => {
+  spies.previewError = new ApiError(403, 'Forbidden', undefined, {
+    code: 'invite_other_account',
+  });
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { assign: spies.assign },
+  });
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () => root.render(<WorkspaceInviteAccept />));
+  expect(document.body.textContent).toContain(m.invite_other_account_title());
+  const logIn = [...document.querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === m.invite_other_account_login()
+  );
+  await act(async () => {
+    logIn?.dispatchEvent(new window.Event('click', { bubbles: true }));
+  });
+  expect(spies.hold).toHaveBeenCalledWith('invite', 'tok_1');
+  expect(spies.assign).toHaveBeenCalledWith(
+    '/sign-in?redirect_url=%2Fworkspace-invites%2F-'
+  );
   act(() => root.unmount());
 });
