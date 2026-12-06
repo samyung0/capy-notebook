@@ -34,6 +34,10 @@ const AREA_HEAD = /^<svg [^>]*width="180" height="113"/;
 const CARD_NOTE_BOX =
   /<rect [^>]*rx="16" fill="#fff" fill-opacity="0.5" stroke="#e6e6e6"/;
 const RED_SLICE = /<path d="M[^"]*A[^"]*Z" fill="#e03131"\/>/;
+const FIGURE_HEAD = /^<svg [^>]*width="180" height="43"/;
+/** The marks over the square's figure, 40 of room round it. */
+const FAR_MARKS = /<svg x="1960" y="-40" width="330" height="180"/;
+const TURNED_FIGURE_HEAD = /^<svg [^>]*width="180" height="57"/;
 
 /** A keyed list stored in the reverse of its order keys, so only the keys put it
  * right. */
@@ -243,6 +247,54 @@ it('draws a `polygon` shape from its own corners (Epo 2026-12-06, N1)', () => {
     'question'
   );
   expect(svg).toMatch(OWN_TRIANGLE);
+});
+
+it('frames a shape by its figure, a mark far past its box drawn', () => {
+  // The plane card fills 0 to 820; the square's mark is two boxes right of
+  // its middle, at 2,250.
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        marks: keyedMap([
+          { at: [2, 0], id: 'f', shape: 'rect', type: 'point' },
+        ]),
+        shapeType: 'rect',
+        strokeWidth: 2,
+        type: 'shape',
+        xywh: '[2000,0,100,100]',
+      })
+    ),
+    SIZE,
+    'workspace',
+    true
+  );
+  // 2,266 by 536 with its margin, 180 wide.
+  expect(svg).toMatch(FIGURE_HEAD);
+  expect(svg).toMatch(FAR_MARKS);
+});
+
+it('frames a turned shape by its figure as turned', () => {
+  // Turned a quarter round its middle (2,050, 450), the mark two boxes right
+  // of it draws two boxes below, at 650, past the plane card's 520.
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        marks: keyedMap([
+          { at: [2, 0], id: 'f', shape: 'rect', type: 'point' },
+        ]),
+        rotate: 90,
+        shapeType: 'rect',
+        strokeWidth: 2,
+        type: 'shape',
+        xywh: '[2000,400,100,100]',
+      })
+    ),
+    SIZE,
+    'workspace',
+    true
+  );
+  // 2,116 by 666 with its margin, 180 wide.
+  expect(svg).toMatch(TURNED_FIGURE_HEAD);
 });
 
 /** The saved board with a note on the page: `background`, its style and any other

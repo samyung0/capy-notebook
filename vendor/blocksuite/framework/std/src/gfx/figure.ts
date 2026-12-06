@@ -1,7 +1,8 @@
 // Capy (vendor/blocksuite/README.md, local change 88): an element's figure, its
 // box with what it draws past it (a shape's marks), which the selection box,
-// resizing, turning, hit tests, the grid and the renderer's culling take as the
-// element.
+// resizing, turning, the grid (so the hit candidates) and the renderer's
+// culling take as the element; a press takes it only on what it draws there
+// (a shape's `includesPoint`).
 import type { IBound, XYWH } from '@blocksuite/global/gfx';
 
 /** An element that may draw past its box: `drawnXYWH` is that drawing's box in

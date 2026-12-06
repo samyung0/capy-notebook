@@ -7,6 +7,11 @@ type Point = Extract<GraphElement, { type: 'point' }>;
 // 40 px a unit, (0, 10) at the top left.
 const view = viewOf([0, 10, 10, 0], 400, 400);
 const px = (x: number, y: number) => toScreen(view, [x, y]);
+/** To a twentieth of a unit: a tenth of the half-unit grid step. */
+const tenths = ([x, y]: Vec): Vec => [
+  Math.round(x * 20) / 20,
+  Math.round(y * 20) / 20,
+];
 const point = (id: string, coords: Vec): Point => ({
   coords,
   id,
@@ -28,10 +33,18 @@ const context = (
   free: false,
   fresh: [],
   from: null,
+  gridStep: 0,
+  sides: [],
+  tenths,
   typed: null,
   view,
   ...extra,
 });
+/** Lands on the half-unit grid, as the editor's tools do at 40 px a unit. */
+const onGrid = (screen: Vec): Vec => [
+  Math.round(screen[0] / 20) / 2,
+  10 - Math.round(screen[1] / 20) / 2,
+];
 const turnOf = (caught: { guides: { kind: string }[] }) =>
   caught.guides.find((guide) => guide.kind === 'turn') as
     | { degrees: number; right: boolean }
@@ -59,7 +72,7 @@ describe('catching (Epo 2026-12-06, board 11)', () => {
     const [cx, cy] = px(2, 1);
     expect(catchAt([cx + 2, cy], context([A, B, AB, circle]))).toMatchObject({
       coords: [2, 1],
-      rule: { kind: 'cross', of: ['AB', 'c'], pick: 0 },
+      rule: { kind: 'cross', of: ['AB', 'c'] },
       tag: 'crossing',
     });
   });
@@ -81,7 +94,7 @@ describe('catching (Epo 2026-12-06, board 11)', () => {
     const at: Vec = [5 - 2 * Math.cos(turn), 1 + 2 * Math.sin(turn)];
     const caught = catchAt(
       px(...at),
-      context([A, B, AB], { before: A.coords, from: B })
+      context([A, B, AB], { before: A, from: B })
     );
     expect(caught.coords[0]).toBeCloseTo(5);
     expect(caught.coords[1]).toBeCloseTo(3);
@@ -93,6 +106,54 @@ describe('catching (Epo 2026-12-06, board 11)', () => {
     const [x, y] = caught.coords;
     expect(Math.atan2(y - 1, x - 1) / (Math.PI / 180)).toBeCloseTo(30);
     expect(turnOf(caught)).toMatchObject({ degrees: 30 });
+  });
+
+  it('puts a typed angle on its ray at the pointer, over a side in reach', () => {
+    const C = point('C', [1, 5]);
+    const D = point('D', [5, 5]);
+    const CD: GraphElement = { id: 'CD', points: ['C', 'D'], type: 'segment' };
+    // On CD's middle, 2 right and 4 up from A.
+    const caught = catchAt(
+      px(3, 5),
+      context([A, C, D, CD], { from: A, typed: '30' })
+    );
+    expect(caught).toMatchObject({ point: null, rule: null, tag: null });
+    const [x, y] = caught.coords;
+    expect(Math.atan2(y - 1, x - 1) / (Math.PI / 180)).toBeCloseTo(30, 2);
+    expect(Math.hypot(x - 1, y - 1)).toBeCloseTo(Math.hypot(2, 4), 3);
+  });
+
+  it('lands on a grid point in reach rather than a guide, and keeps a guide to tenths', () => {
+    const below = point('P', [4, 0]);
+    const [x, y] = px(4, 3);
+    // The half-unit grid drawn 20 px apart reaches 5 px: 3.6 px off (4, 3),
+    // lined up with P, lands on the grid point.
+    const drawn = { base: onGrid, gridStep: 20 };
+    expect(catchAt([x + 2, y + 3], context([below], drawn))).toMatchObject({
+      coords: [4, 3],
+      guides: [],
+    });
+    // Further from the grid: lined up with P, its free y to a twentieth.
+    const lined = catchAt(
+      [px(4, 3.27)[0] + 2, px(4, 3.27)[1]],
+      context([below], drawn)
+    );
+    expect(lined.coords).toEqual([4, 3.25]);
+    expect(lined.guides).toMatchObject([{ kind: 'dotted' }]);
+  });
+
+  it('leaves the guides to win near a grid point not drawn, or a quarter of its step away', () => {
+    const below = point('P', [4, 0]);
+    const [x, y] = px(4, 3);
+    // 3.6 px off (4, 3): a grid 12 px apart reaches 3 px, a hidden one none.
+    for (const gridStep of [0, 12]) {
+      const caught = catchAt(
+        [x + 2, y + 3],
+        context([below], { base: onGrid, gridStep })
+      );
+      expect(caught.coords[0]).toBe(4);
+      expect(caught.guides).toMatchObject([{ kind: 'dotted' }]);
+    }
   });
 
   it('lines a side up parallel to another, and as long as it', () => {
@@ -115,6 +176,68 @@ describe('catching (Epo 2026-12-06, board 11)', () => {
       of: ['A', 'B'],
     });
     expect(equal.tag).toBe('= AB');
+  });
+
+  it('works out perpendicular in plane units where x and y scales differ', () => {
+    // 40 px a unit across, 20 up.
+    const squashed = viewOf([0, 10, 10, 0], 400, 200);
+    const C = point('C', [5, 5]);
+    const slant: GraphElement[] = [
+      A,
+      point('B', [4, 2]),
+      { id: 'AB', points: ['A', 'B'], type: 'segment' },
+      C,
+    ];
+    // (5.8, 2.6) is C + 0.8 × (1, −3), square to AB's (3, 1).
+    const [x, y] = toScreen(squashed, [5.8, 2.6]);
+    const caught = catchAt(
+      [x + 1, y],
+      context(slant, { from: C, view: squashed })
+    );
+    expect(caught.tag).toBe('perpendicular to AB');
+    expect(caught.coords[0]).toBeCloseTo(5.8, 1);
+    expect(caught.coords[1]).toBeCloseTo(2.6, 1);
+  });
+
+  it('catches a length equal to a side through the point followed, or one being built', () => {
+    // From B after AB, 4.03 out at 107°: as long as AB, 1.2 px off.
+    const turn = 107 * (Math.PI / 180);
+    const at = px(5 + 4.03 * Math.cos(turn), 1 + 4.03 * Math.sin(turn));
+    const equal = { from: 'B', kind: 'equal', of: ['A', 'B'] };
+    expect(
+      catchAt(at, context([A, B, AB], { before: A, from: B }))
+    ).toMatchObject({ rule: equal, tag: '= AB' });
+    expect(
+      catchAt(
+        at,
+        context([], { before: A, fresh: [A, B], from: B, sides: [['A', 'B']] })
+      )
+    ).toMatchObject({ rule: equal, tag: '= AB' });
+  });
+
+  it('skips the dragged point: neither landing on it nor lining up with it', () => {
+    const P = point('P', [3, 4]);
+    const dragged = { exclude: new Set(['P']) };
+    const [x, y] = px(3, 4);
+    expect(catchAt([x + 3, y], context([P], dragged))).toMatchObject({
+      guides: [],
+      point: null,
+    });
+    const [ax, ay] = px(3, 6);
+    expect(catchAt([ax + 2, ay], context([P], dragged)).guides).toEqual([]);
+  });
+
+  it("reads an arc's sweep counterclockwise, turning the negative way on screen", () => {
+    const caught = catchAt(
+      px(5, 7.3),
+      context([point('O', [5, 5]), point('S', [7, 5])], {
+        arc: { centre: [5, 5], start: [7, 5] },
+        from: point('O', [5, 5]),
+      })
+    );
+    const turn = caught.guides.find((guide) => guide.kind === 'turn');
+    expect(turn).toMatchObject({ degrees: 90 });
+    expect(turn?.kind === 'turn' && turn.sweep).toBeCloseTo(-Math.PI / 2);
   });
 
   it('catches nothing with Alt held', () => {

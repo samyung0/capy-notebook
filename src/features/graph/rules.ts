@@ -10,9 +10,18 @@ import type { GraphElement, PointRule, Vec } from './model';
 type Point = Extract<GraphElement, { type: 'point' }>;
 /** Something a point can stand on, as straight pieces and circles: `t` runs
  * from `a` to `b` on a piece (within `lo`…`hi`) and in degrees round a
- * circle (within the arc's `start`, for `sweep` degrees, when it has one). */
+ * circle (within the arc's `start`, for `sweep` degrees, when it has one).
+ * A polygon's piece is a `side`: its outline goes on round the next one. */
 type Track =
-  | { a: Vec; b: Vec; hi: number; kind: 'line'; lo: number; offset: number }
+  | {
+      a: Vec;
+      b: Vec;
+      hi: number;
+      kind: 'line';
+      lo: number;
+      offset: number;
+      side: boolean;
+    }
   | {
       c: Vec;
       kind: 'circle';
@@ -56,6 +65,7 @@ export function tracksOf(
         kind: 'line',
         lo: unbounded ? Number.NEGATIVE_INFINITY : 0,
         offset: 0,
+        side: false,
       },
     ];
   }
@@ -67,7 +77,7 @@ export function tracksOf(
       const b = c[(i + 1) % c.length];
       return same(a, b)
         ? []
-        : [{ a, b, hi: 1, kind: 'line', lo: 0, offset: i }];
+        : [{ a, b, hi: 1, kind: 'line', lo: 0, offset: i, side: true }];
     });
   }
   if (element.type === 'circle') {
@@ -114,6 +124,16 @@ function withinSpan(span: { start: number; sweep: number }, degrees: number) {
   return turnOf(degrees - span.start) <= span.sweep + 1e-9;
 }
 
+/** Degrees round a circle kept within an arc's sweep: past it, the end it is
+ * nearer round the circle. */
+function intoSpan(span: { start: number; sweep: number }, degrees: number) {
+  if (withinSpan(span, degrees)) return degrees;
+  const end = span.start + span.sweep;
+  return turnOf(span.start - degrees) <= turnOf(degrees - end)
+    ? span.start
+    : end;
+}
+
 /** The place on a track nearest `p`, and how far `p` is from it. */
 function nearestOnTrack(track: Track, p: Vec): { d: number; t: number } {
   if (track.kind === 'line') {
@@ -148,6 +168,9 @@ function nearestOnTrack(track: Track, p: Vec): { d: number; t: number } {
   return { d: Math.hypot(q[0] - p[0], q[1] - p[1]), t };
 }
 
+/** How far `p` is from a track: within a piece's ends, an arc's sweep. */
+export const gapTo = (track: Track, p: Vec) => nearestOnTrack(track, p).d;
+
 /** The place on `element` nearest `p` (`t` as an `on` rule holds it), or null
  * for one with nothing to stand on. */
 export function nearestOn(
@@ -163,7 +186,8 @@ export function nearestOn(
   return best;
 }
 
-/** Where `t` is on `element`. */
+/** Where `t` is on `element`: on an arc within its sweep, which its ends
+ * may have narrowed since. */
 export function pointOn(
   element: GraphElement,
   t: number,
@@ -172,7 +196,8 @@ export function pointOn(
   const tracks = tracksOf(element, at);
   if (!tracks.length) return null;
   const [first] = tracks;
-  if (first.kind === 'circle') return onTrack(first, t);
+  if (first.kind === 'circle')
+    return onTrack(first, first.span ? intoSpan(first.span, t) : t);
   if (element.type !== 'polygon') return onTrack(first, t);
   // A polygon's side by its number; a side gone flat drops out of `tracks`.
   const sides = element.points.length;
@@ -183,90 +208,85 @@ export function pointOn(
   return track ? onTrack(track, side + (t - Math.floor(t))) : null;
 }
 
-/** Where two tracks cross, in a fixed order: along the first piece, or round
- * the first circle. */
-function crossTracks(p: Track, q: Track): Vec[] {
+/** A place two tracks' lines and circles cross, and whether it is on both
+ * as they are. */
+type Crossing = { at: Vec; on: boolean };
+
+const alongPiece = (track: Extract<Track, { kind: 'line' }>, t: number) =>
+  t >= track.lo - 1e-9 && t <= track.hi + 1e-9;
+const inSpan = (circle: Extract<Track, { kind: 'circle' }>, at: Vec) =>
+  !circle.span ||
+  withinSpan(
+    circle.span,
+    Math.atan2(at[1] - circle.c[1], at[0] - circle.c[0]) / DEGREE
+  );
+
+/** Where two tracks cross: on both, or past a piece's end or an arc's sweep
+ * where their whole lines and circles would. Past a polygon's side is no
+ * crossing of its own: its outline goes on round the next side. */
+function crossTracks(p: Track, q: Track): Crossing[] {
+  if (p.kind === 'circle' && q.kind === 'line') return crossTracks(q, p);
+  const out: Crossing[] = [];
+  const pastSide = (track: Track, on: boolean) =>
+    !on && track.kind === 'line' && track.side;
+  const add = (at: Vec, onP: boolean, onQ: boolean) => {
+    if (!(pastSide(p, onP) || pastSide(q, onQ)))
+      out.push({ at, on: onP && onQ });
+  };
   if (p.kind === 'line' && q.kind === 'line') {
     const [r, s] = [
       [p.b[0] - p.a[0], p.b[1] - p.a[1]],
       [q.b[0] - q.a[0], q.b[1] - q.a[1]],
     ];
     const cross = r[0] * s[1] - r[1] * s[0];
-    if (Math.abs(cross) < 1e-12) return [];
+    if (Math.abs(cross) < 1e-12) return out;
     const [wx, wy] = [q.a[0] - p.a[0], q.a[1] - p.a[1]];
     const t = (wx * s[1] - wy * s[0]) / cross;
     const u = (wx * r[1] - wy * r[0]) / cross;
-    const eps = 1e-9;
-    return t >= p.lo - eps &&
-      t <= p.hi + eps &&
-      u >= q.lo - eps &&
-      u <= q.hi + eps
-      ? [onTrack(p, t + p.offset)]
-      : [];
-  }
-  if (p.kind === 'circle' && q.kind === 'line')
-    return crossTracks(q, p).reverse();
-  if (p.kind === 'line' && q.kind === 'circle') {
+    add(onTrack(p, t + p.offset), alongPiece(p, t), alongPiece(q, u));
+  } else if (p.kind === 'line' && q.kind === 'circle') {
     const [dx, dy] = [p.b[0] - p.a[0], p.b[1] - p.a[1]];
     const [fx, fy] = [p.a[0] - q.c[0], p.a[1] - q.c[1]];
     const a = dx * dx + dy * dy;
     const b = 2 * (fx * dx + fy * dy);
     const c = fx * fx + fy * fy - q.r * q.r;
     const disc = b * b - 4 * a * c;
-    if (disc < 0) return [];
+    if (disc < 0) return out;
     const root = Math.sqrt(disc);
-    return [(-b - root) / (2 * a), (-b + root) / (2 * a)]
-      .filter((t, i, all) => (i === 0 || t !== all[0]) && t >= p.lo - 1e-9)
-      .filter((t) => t <= p.hi + 1e-9)
-      .map((t) => onTrack(p, t + p.offset))
-      .filter(
-        (xy) =>
-          !q.span ||
-          withinSpan(
-            q.span,
-            Math.atan2(xy[1] - q.c[1], xy[0] - q.c[0]) / DEGREE
-          )
-      );
+    const roots = [(-b - root) / (2 * a), (-b + root) / (2 * a)];
+    for (const t of root ? roots : roots.slice(1)) {
+      const at = onTrack(p, t + p.offset);
+      add(at, alongPiece(p, t), inSpan(q, at));
+    }
+  } else if (p.kind === 'circle' && q.kind === 'circle') {
+    const [dx, dy] = [q.c[0] - p.c[0], q.c[1] - p.c[1]];
+    const d = Math.hypot(dx, dy);
+    if (!d || d > p.r + q.r || d < Math.abs(p.r - q.r)) return out;
+    const along = (p.r * p.r - q.r * q.r + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, p.r * p.r - along * along));
+    const [mx, my] = [p.c[0] + (dx * along) / d, p.c[1] + (dy * along) / d];
+    const both: Vec[] = [
+      [mx - (dy * h) / d, my + (dx * h) / d],
+      [mx + (dy * h) / d, my - (dx * h) / d],
+    ];
+    for (const at of h > 1e-12 ? both : both.slice(0, 1))
+      add(at, inSpan(p, at), inSpan(q, at));
   }
-  if (p.kind !== 'circle' || q.kind !== 'circle') return [];
-  const [dx, dy] = [q.c[0] - p.c[0], q.c[1] - p.c[1]];
-  const d = Math.hypot(dx, dy);
-  if (!d || d > p.r + q.r || d < Math.abs(p.r - q.r)) return [];
-  const along = (p.r * p.r - q.r * q.r + d * d) / (2 * d);
-  const h = Math.sqrt(Math.max(0, p.r * p.r - along * along));
-  const [mx, my] = [p.c[0] + (dx * along) / d, p.c[1] + (dy * along) / d];
-  const both: Vec[] = [
-    [mx - (dy * h) / d, my + (dx * h) / d],
-    [mx + (dy * h) / d, my - (dx * h) / d],
-  ];
-  return both
-    .filter((_, i) => i === 0 || h > 1e-12)
-    .filter((xy) =>
-      [p, q].every(
-        (circle) =>
-          !circle.span ||
-          withinSpan(
-            circle.span,
-            Math.atan2(xy[1] - circle.c[1], xy[0] - circle.c[0]) / DEGREE
-          )
-      )
-    );
+  return out;
 }
 
-/** Where two elements cross, in a fixed order a `cross` rule's `pick`
- * counts in. */
+/** Where two elements cross, by their tracks (`tracksOf`), each place once:
+ * a polygon's corner is two sides' end. */
 export function crossings(
-  first: GraphElement,
-  second: GraphElement,
-  at: ReadonlyMap<string, Vec>
+  first: readonly Track[],
+  second: readonly Track[]
 ): Vec[] {
   const out: Vec[] = [];
-  // A polygon's corner is two sides' end: one crossing there.
-  for (const p of tracksOf(first, at))
-    for (const q of tracksOf(second, at))
-      for (const xy of crossTracks(p, q))
-        if (!out.some((each) => same(roundVec(each), roundVec(xy))))
-          out.push(xy);
+  for (const p of first)
+    for (const q of second)
+      for (const { at, on } of crossTracks(p, q))
+        if (on && !out.some((each) => same(roundVec(each), roundVec(at))))
+          out.push(at);
   return out;
 }
 
@@ -309,12 +329,15 @@ function angleSize(
   return a && v && b ? angleDegrees(a, v, b, angle.reflex) : null;
 }
 
-/** Where a rule puts its point; null while it can't (two lines parted, a
- * point gone inside a circle), and the point stays where it was. */
+/** Where a rule puts its point, which is `now` at: a crossing on the one
+ * nearest it. Null while it can't (two lines parted, a point gone inside a
+ * circle, its crossing gone past a piece's end), and the point stays where
+ * it was. */
 export function placeByRule(
   rule: PointRule,
   byId: ReadonlyMap<string, GraphElement>,
-  at: ReadonlyMap<string, Vec>
+  at: ReadonlyMap<string, Vec>,
+  now: Vec
 ): Vec | null {
   if (rule.kind === 'on') {
     const element = byId.get(rule.of);
@@ -322,9 +345,14 @@ export function placeByRule(
   }
   if (rule.kind === 'cross') {
     const [first, second] = rule.of.map((id) => byId.get(id));
-    return first && second
-      ? (crossings(first, second, at)[rule.pick] ?? null)
-      : null;
+    if (!(first && second)) return null;
+    let best: Crossing | null = null;
+    const gap = ([x, y]: Vec) => Math.hypot(x - now[0], y - now[1]);
+    for (const p of tracksOf(first, at))
+      for (const q of tracksOf(second, at))
+        for (const each of crossTracks(p, q))
+          if (!best || gap(each.at) < gap(best.at)) best = each;
+    return best?.on ? best.at : null;
   }
   if (rule.kind === 'touch') {
     const [circle, from] = [byId.get(rule.of), at.get(rule.from)];
@@ -376,12 +404,12 @@ export function settle(elements: GraphElement[]): GraphElement[] {
     let moving = false;
     for (const point of ruled) {
       const rule = (out.get(point.id) ?? point).rule;
-      if (!rule) continue;
-      const coords = placeByRule(rule, byId, at);
+      const now = at.get(point.id);
+      if (!(rule && now)) continue;
+      const coords = placeByRule(rule, byId, at, now);
       if (!coords) continue;
       const next = roundVec(coords);
-      const now = at.get(point.id);
-      if (now && same(now, next)) continue;
+      if (same(now, next)) continue;
       at.set(point.id, next);
       const moved = { ...(out.get(point.id) ?? point), coords: next };
       out.set(point.id, moved);
@@ -425,15 +453,17 @@ export function slid(
       };
   } else if (rule.kind === 'angle') {
     const vertex = at.get(rule.at);
+    // Never on the vertex: a ten-thousandth off it at the least.
     if (vertex)
       next = {
         ...rule,
-        far: round(
-          Math.max(1e-6, Math.hypot(to[0] - vertex[0], to[1] - vertex[1]))
+        far: Math.max(
+          1e-4,
+          round(Math.hypot(to[0] - vertex[0], to[1] - vertex[1]))
         ),
       };
   }
-  const coords = placeByRule(next, byId, at);
+  const coords = placeByRule(next, byId, at, point.coords);
   return {
     ...point,
     coords: coords ? roundVec(coords) : point.coords,

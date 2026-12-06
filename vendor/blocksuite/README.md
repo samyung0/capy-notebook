@@ -1249,7 +1249,8 @@ Outside this directory, for BlockSuite:
     object into a Y.Map, and a change inside it bumps `marksSeen` and emits
     `elementUpdated` with `marks`. `affine/gfx/shape`
     `element-renderer/shape/index.ts` exports `shapeMarksPainter`, which the app
-    sets (`boardShapeMarks.ts`); for a shape whose map holds anything the
+    sets (`boardShapeMarks.ts`); for a shape whose map holds anything (its
+    `marksCount`, local change 88) the
     renderer keeps `matrix` before the shape renderers move it, and after the
     shape and before its text sets the shape's frame (its box inside half the
     stroke, turned about its middle) for the painter, as `rect` leaves another
@@ -1314,15 +1315,21 @@ Outside this directory, for BlockSuite:
     (`boxInFigure`, so the handlers still write the shape's own box, scaled), and
     a turn goes about the figure's middle. For shapes, `affine/model`
     `elements/shape/shape.ts` answers `drawnXYWH` from `shapeMarksReach.extent`
-    while the shape holds marks, and `includesPoint` also takes a press inside
-    that box and outside the shape's own; `affine/gfx/shape`
-    `element-renderer/shape/index.ts` exposes the hook as
+    while the shape holds marks (`marksCount`, counted once per change of the
+    map, as Y.Map's `size` walks it and bounds, hit tests and culling ask every
+    frame), and `includesPoint` also takes a press on a mark, as
+    `shapeMarksReach.hit` says, and none on the paper between marks;
+    `affine/gfx/shape` `element-renderer/shape/index.ts` exposes the hooks as
     `shapeMarksPainter.extent?: (model) => XYWH | null` (board units; it may
-    start before 0 or end past the box), which the board sets
-    (`boardShapeMarks.ts`). It is read each frame the shape is in view and on
-    each pointer move over it, so it keeps its answer while its inputs stay, and
-    it must not read `elementBound`, which reads it. Pinned by
-    `src/features/blocksuite/shapeFigure.test.ts`.
+    start before 0 or end past the box) and `shapeMarksPainter.hit?: (model,
+    point, zoom) => boolean` (the point in board units in the shape's unrotated
+    frame from its top left, `zoom` the view's), which the board sets
+    (`boardShapeMarks.ts`: within a few screen pixels of a drawn mark or label).
+    Extent is read each frame the shape is in view and on each pointer move over
+    it, so it keeps its answer while its inputs stay, and it must not read
+    `elementBound`, which reads it. Pinned by
+    `src/features/blocksuite/shapeFigure.test.ts` and the hit case of
+    `boardShapeMarks.test.ts`.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

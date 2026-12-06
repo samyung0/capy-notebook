@@ -64,8 +64,7 @@
             "coords": [2, 0],
             "rule": {
               "kind": "cross",
-              "of": ["ab", "round"],
-              "pick": 0
+              "of": ["ab", "round"]
             }
           },
           {

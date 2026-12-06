@@ -78,6 +78,8 @@ export function boardEditorSession(
 
   let open = true;
   let stepping = false;
+  /** The step this session's last write made or joined. */
+  let last: (typeof undo.undoStack)[number] | null = null;
   const close = () => {
     if (!open) return;
     open = false;
@@ -113,11 +115,14 @@ export function boardEditorSession(
       undo: () => gfx.doc.undo(),
     },
     /** One undo step: what's written in the same task joins it, and with
-     * `join` it joins the step before (a row typed into, however slowly). */
+     * `join` it joins the step before (a row typed into, however slowly)
+     * while that is the one this wrote last: after an Undo it is a step of
+     * its own. */
     write: (change: () => void, join = false) => {
       changed = true;
       // Yjs adds a change to the last step while its last change is recent.
-      if (join && undo.undoStack.length) undo.lastChange = Date.now();
+      if (join && last && undo.undoStack.at(-1) === last)
+        undo.lastChange = Date.now();
       else if (!stepping) {
         stepping = true;
         gfx.doc.captureSync();
@@ -127,6 +132,7 @@ export function boardEditorSession(
         });
       }
       change();
+      last = undo.undoStack.at(-1) ?? null;
     },
   };
 }

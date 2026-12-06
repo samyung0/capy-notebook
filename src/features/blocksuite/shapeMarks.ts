@@ -96,9 +96,9 @@ export type Place = 'centre' | number | Vec;
 const tidy = (value: number) => Math.round(value * 1e6) / 1e6 || 0;
 const DEGREE = Math.PI / 180;
 /** How far past its box a point or label may sit, in shares of the box. */
-const REACH = 2;
+export const PLACE_REACH = 2;
 const share = (value: number, of: number) =>
-  tidy(Math.max(-REACH, Math.min(REACH, value / of)));
+  tidy(Math.max(-PLACE_REACH, Math.min(PLACE_REACH, value / of)));
 /** A circle's radius is kept as a share of the box's mean side. */
 const meanSide = ([width, height]: Vec) => (width + height) / 2;
 
@@ -200,14 +200,13 @@ export type ShapeMark = (ShapePoint | GraphText | Built) & {
 /** The most marks a shape holds on each type: a graph's own cap. */
 export const SHAPE_MARKS_MAX = limits.QUESTION_GRAPH_ELEMENTS_MAX;
 
-/** The tools a shape's figure offers (F1): the plane's geometry row, with
- * Shapes holding the board's polygons, a regular polygon and Polygon. */
+/** The tools a shape's figure offers (F1, board 10): the plane's geometry
+ * row, with Shapes holding the board's polygons, a regular polygon and
+ * Polygon. No Line or Vector: a shape stores no polyline. */
 export const SHAPE_TOOLS: readonly Tool[] = [
   'select',
   'point',
   'segment',
-  'line',
-  'vector',
   'shape',
   'polygon',
   'circle',
@@ -286,6 +285,39 @@ export function marksToGraph(
   return out;
 }
 
+/** The box the marks reach in the shape's frame units, `[left, bottom,
+ * right, top]`: points, circles (an arc or sector by its circle), labels by
+ * their point; null with none shown. */
+export function marksBox(elements: readonly GraphElement[]) {
+  const at = new Map<string, Vec>();
+  for (const element of elements)
+    if (element.type === 'point') at.set(element.id, element.coords);
+  let box: [number, number, number, number] | null = null;
+  const take = ([x, y]: Vec, r = 0) => {
+    box = box
+      ? [
+          Math.min(box[0], x - r),
+          Math.min(box[1], y - r),
+          Math.max(box[2], x + r),
+          Math.max(box[3], y + r),
+        ]
+      : [x - r, y - r, x + r, y + r];
+  };
+  for (const element of elements) {
+    if (element.hidden) continue;
+    if (element.type === 'point' || element.type === 'text')
+      take(element.coords);
+    else if (element.type === 'circle') {
+      const c = at.get(element.center);
+      if (c) take(c, element.radius);
+    } else if (element.type === 'arc' || element.type === 'sector') {
+      const [c, from] = [at.get(element.center), at.get(element.points[0])];
+      if (c && from) take(c, Math.hypot(from[0] - c[0], from[1] - c[1]));
+    }
+  }
+  return box as [number, number, number, number] | null;
+}
+
 /** A graph element as stored on `shape`: a point at its place on the
  * outline (a ready-made one at its own, one caught on the outline where it
  * caught), any other as shares of the box with what keeps it there; a label
@@ -343,7 +375,10 @@ type Fields = Record<string, unknown>;
 
 /** A stored mark, as the board's rules take it: a type a shape holds, made on
  * a shape that takes marks, its point at a place that shape can have and its
- * point or label near its box, the rest as every graph element is checked. */
+ * point or label near its box, the rest as every graph element is checked.
+ * A `polygon` mark may stand on any corner a polygon can have: a merge can
+ * leave one past the shape's own corners, and it is then not drawn rather
+ * than refusing the whole shape. */
 export function isShapeMark(mark: Fields) {
   const { shape, ...rest } = mark;
   if (!isMarkedShape(shape)) return false;
@@ -366,7 +401,7 @@ export function isShapeMark(mark: Fields) {
               (value) =>
                 typeof value === 'number' &&
                 Number.isFinite(value) &&
-                Math.abs(value) <= REACH
+                Math.abs(value) <= PLACE_REACH
             );
     return (
       placed &&
@@ -376,7 +411,7 @@ export function isShapeMark(mark: Fields) {
   if (rest.type === 'text')
     return (
       graphElementSchema.safeParse(rest).success &&
-      (rest.coords as Vec).every((value) => Math.abs(value) <= REACH)
+      (rest.coords as Vec).every((value) => Math.abs(value) <= PLACE_REACH)
     );
   if (
     rest.type === 'segment' ||

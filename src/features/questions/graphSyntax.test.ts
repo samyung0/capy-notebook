@@ -470,6 +470,36 @@ describe('rows after a tool', () => {
     });
   });
 
+  it("keeps a caught point's rule through its row and back, until the row is retyped", () => {
+    const caught: GraphElement = {
+      coords: [2.5, 2.5],
+      id: 'M',
+      name: 'M',
+      rule: { kind: 'on', of: 's', t: 0.5 },
+      type: 'point',
+    };
+    const next = rowsAfterEdit(rows, elements, [...elements, caught]);
+    expect(buildElements(next).elements.at(-1)).toEqual(caught);
+    // Opened again: the stored rule comes back from its row.
+    expect(
+      buildElements(rowsFromElements(buildElements(next).elements)).elements.at(
+        -1
+      )
+    ).toEqual(caught);
+    // Retyped, as the editor retypes a row: the point is typed free.
+    const retyped = next.map((row) =>
+      row.key === 'M' && row.kind === 'expression'
+        ? { ...row, latex: 'M=(1,1)', ...readRow('M=(1,1)') }
+        : row
+    );
+    expect(buildElements(retyped).elements.at(-1)).toEqual({
+      coords: [1, 1],
+      id: 'M',
+      name: 'M',
+      type: 'point',
+    });
+  });
+
   // Epo 2026-12-05: the geometry tools and the bar over a mark write rows.
   it('writes a construction as its command, naming an unnamed point it stands on', () => {
     const withLoose = [...rows, typed('q', '(5,5)')];

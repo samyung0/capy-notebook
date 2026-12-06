@@ -2,7 +2,10 @@
  * K1, N1): their corners as fractions of the box, in the order a figure's
  * marks count them, and how one stands on a side pressed out from corner to
  * corner. */
-import { BOARD_CATALOG } from '@/api/board.generated';
+import {
+  POLYGON_CORNERS_MAX,
+  POLYGON_CORNERS_MIN,
+} from '@/features/blocksuite/polygonShape';
 import type { Vec } from './model';
 
 /** The board's polygon shape types, in the Shapes panel's order. */
@@ -18,13 +21,9 @@ export const BOARD_POLYGONS = [
 ] as const;
 export type BoardPolygon = (typeof BOARD_POLYGONS)[number];
 
-/** What a Shapes press builds: a board polygon, or a regular one of `sides`. */
+/** What a Shapes press builds: a board polygon, or a regular one of `sides`
+ * (`POLYGON_CORNERS_MIN` … `MAX`, N1). */
 export type ShapePick = { kind: BoardPolygon | 'regular'; sides: number };
-/** A regular polygon's sides (N1). */
-export const SIDES = {
-  max: BOARD_CATALOG.limits.SHAPE_CORNERS_MAX,
-  min: BOARD_CATALOG.limits.SHAPE_CORNERS_MIN,
-};
 
 /** The polygon shape types' corners as fractions of their box: BlockSuite's
  * `POLYGON_SHAPES` (vendored local change 46), copied so a preview loads no
@@ -112,7 +111,9 @@ export const MARK_CORNERS = Object.fromEntries(
 export function cornersOnSide(pick: ShapePick, a: Vec, b: Vec): Vec[] {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   if (pick.kind === 'regular') {
-    const n = Math.round(Math.min(SIDES.max, Math.max(SIDES.min, pick.sides)));
+    const n = Math.round(
+      Math.min(POLYGON_CORNERS_MAX, Math.max(POLYGON_CORNERS_MIN, pick.sides))
+    );
     const out: Vec[] = [a];
     let at = a;
     for (let i = 0; i < n - 1; i++) {

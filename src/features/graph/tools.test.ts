@@ -51,6 +51,8 @@ function setup(
       done: (latex: string) => void;
       near: Formula | null;
     },
+    /** Each write's `join`. */
+    joins: [] as boolean[],
     label: null as string | null,
     refused: 0,
     writes: 0,
@@ -66,6 +68,7 @@ function setup(
       state.formula = { done, near };
     },
     full: () => Boolean(options.full),
+    grid: () => true,
     labelText: () => state.label,
     local: (event) => [event.clientX, event.clientY],
     measures: () => options.measures ?? true,
@@ -78,8 +81,9 @@ function setup(
     size: () => ({ h: 400, w: 400 }),
     trail: { add() {}, draw() {}, end() {}, start() {} },
     view: () => ({ left: 0, ppuX: 40, ppuY: 40, top: 10 }),
-    write: (next) => {
+    write: (next, join) => {
       state.elements = next;
+      state.joins.push(Boolean(join));
       state.writes++;
     },
   };
@@ -119,6 +123,7 @@ const px = (x: number, y: number): Vec => [x * 40, (10 - y) * 40];
 
 /** A shape's figure with no outline of its own: no grid to land on. */
 const anyShape: ShapeHold = {
+  current: (id) => id,
   fixed: () => false,
   keep: () => undefined,
   outline: () => [],
@@ -482,8 +487,9 @@ describe("an arc's end on its circle (Epo 2026-12-06, E1)", () => {
     tools.pick('sector');
     click(px(2, 2));
     click(px(5, 2));
-    // 76° round from B: caught at 75°.
-    click(px(3, 6));
+    // 76° round from B, off the grid: caught at 75°.
+    const turn = 76 * (Math.PI / 180);
+    click(px(2 + 3.3 * Math.cos(turn), 2 + 3.3 * Math.sin(turn)));
     const end = state.elements[2];
     const [x, y] = end.type === 'point' ? end.coords : [0, 0];
     expect(Math.atan2(y - 2, x - 2) / (Math.PI / 180)).toBeCloseTo(75, 2);
@@ -506,6 +512,7 @@ describe("a shape's marks (Epo 2026-12-06, N1, F1)", () => {
   // A circle of radius 2 round (5, 5), its centre O ready-made and not stored.
   const kept: string[] = [];
   const hold: ShapeHold = {
+    current: (id) => id,
     fixed: (id) => id === 'O',
     keep: (id) => kept.push(id),
     outline: () => [
@@ -590,6 +597,28 @@ describe("a shape's marks (Epo 2026-12-06, N1, F1)", () => {
     expect(tools.shortcut('W')).toBe(false);
     expect(tools.shortcut('S')).toBe(true);
     expect(tools.tool()).toBe('segment');
+  });
+
+  it("nudges a corner on as the polygon's it became, a run of presses one step", () => {
+    // Corner r-1 becomes p-1 as the first press makes the shape a polygon,
+    // whose refit frame moves it.
+    let polygon = false;
+    const square: ShapeHold = {
+      ...anyShape,
+      current: (id) => (polygon && id === 'r-1' ? 'p-1' : id),
+    };
+    const { state, tools } = setup(
+      [{ coords: [5, 5], id: 'r-1', type: 'point' }],
+      { shape: square }
+    );
+    tools.select('r-1');
+    tools.nudge(40, 0);
+    polygon = true;
+    state.elements = [{ coords: [5.5, 5], id: 'p-1', type: 'point' }];
+    expect(tools.nudge(40, 0)).toBe(true);
+    expect(tools.selected('p-1')).toBe(true);
+    expect(state.elements[0]).toMatchObject({ coords: [6.5, 5] });
+    expect(state.joins).toEqual([false, true]);
   });
 });
 
@@ -683,18 +712,108 @@ describe('precise drawing (Epo 2026-12-06, P1–P7)', () => {
   const B: GraphElement = { coords: [5, 1], id: 'B', name: 'B', type: 'point' };
   const AB: GraphElement = { id: 'AB', points: ['A', 'B'], type: 'segment' };
 
-  it('places the next point at a typed angle with Enter', () => {
-    const { click, send, state, tools } = setup([A]);
+  it('places the next point at a typed angle with Enter, over a side in reach', () => {
+    const C: GraphElement = {
+      coords: [1, 5],
+      id: 'C',
+      name: 'C',
+      type: 'point',
+    };
+    const D: GraphElement = {
+      coords: [9, 5],
+      id: 'D',
+      name: 'D',
+      type: 'point',
+    };
+    const CD: GraphElement = { id: 'CD', points: ['C', 'D'], type: 'segment' };
+    const { click, send, state, tools } = setup([A, C, D, CD]);
     tools.pick('segment');
     click(px(1, 1));
-    send('pointermove', px(4, 3), { buttons: 0 });
+    send('pointermove', px(4, 5.05), { buttons: 0 });
     expect(tools.typeAngle('3')).toBe(true);
     tools.typeAngle('0');
     tools.typeAngle('Enter');
-    const end = state.elements[1];
+    const end = state.elements[4];
+    expect(end).toMatchObject({ type: 'point' });
+    expect(end.type === 'point' && end.rule).toBeFalsy();
     const [x, y] = end.type === 'point' ? end.coords : [0, 0];
     expect(Math.atan2(y - 1, x - 1) / (Math.PI / 180)).toBeCloseTo(30, 2);
-    expect(state.elements[2]).toMatchObject({ type: 'segment' });
+    expect(state.elements[5]).toMatchObject({ type: 'segment' });
+  });
+
+  it('lands on a grid point in reach rather than lining up or a 45° step', () => {
+    const below: GraphElement = {
+      coords: [4, 0],
+      id: 'P',
+      name: 'P',
+      type: 'point',
+    };
+    const placed = setup([below]);
+    placed.tools.pick('point');
+    const [x, y] = px(4, 3);
+    placed.click([x + 2, y + 3]);
+    expect(placed.state.elements[1]).toMatchObject({ coords: [4, 3] });
+    const drawn = setup([A]);
+    drawn.tools.pick('segment');
+    drawn.click(px(1, 1));
+    const [ex, ey] = px(4, 4);
+    drawn.click([ex + 3, ey + 2]);
+    expect(drawn.state.elements[1]).toMatchObject({ coords: [4, 4] });
+  });
+
+  it('builds an isosceles triangle in three clicks, its equal sides ticked', () => {
+    const { click, state, tools } = setup([]);
+    tools.pick('polygon');
+    click(px(1, 1));
+    click(px(5, 1));
+    // 4.03 out from B at 107°: as long as AB.
+    const turn = 107 * (Math.PI / 180);
+    click(px(5 + 4.03 * Math.cos(turn), 1 + 4.03 * Math.sin(turn)));
+    click(px(1, 1));
+    const ids = Object.fromEntries(
+      state.elements.flatMap((mark) =>
+        mark.type === 'point' ? [[mark.name, mark.id]] : []
+      )
+    );
+    expect(state.elements.find((mark) => mark.id === ids.C)).toMatchObject({
+      rule: { from: ids.B, kind: 'equal', of: [ids.A, ids.B] },
+    });
+    expect(
+      state.elements.flatMap((mark) =>
+        mark.type === 'segment' ? [[mark.points, mark.ticks]] : []
+      )
+    ).toEqual([
+      [[ids.A, ids.B], 1],
+      [[ids.B, ids.C], 1],
+    ]);
+    expect(state.writes).toBe(1);
+  });
+
+  it('marks an angle caught equal to another once, with the matching arcs', () => {
+    const at = (deg: number): Vec => [
+      1 + 2 * Math.cos(deg * (Math.PI / 180)),
+      1 + 2 * Math.sin(deg * (Math.PI / 180)),
+    ];
+    const { click, state, tools } = setup([
+      { coords: [1, 1], id: 'O', name: 'O', type: 'point' },
+      { coords: [3, 1], id: 'X', name: 'X', type: 'point' },
+      { coords: at(40), id: 'Y', name: 'Y', type: 'point' },
+      { id: 'm', points: ['X', 'O', 'Y'], type: 'angle' },
+      { coords: [5, 6], id: 'P', name: 'P', type: 'point' },
+      { coords: [8, 6], id: 'V', name: 'V', type: 'point' },
+    ]);
+    tools.pick('angle');
+    click(px(5, 6));
+    click(px(8, 6));
+    // 40° round from VP.
+    const turn = 140 * (Math.PI / 180);
+    click(px(8 + 2.03 * Math.cos(turn), 6 + 2.03 * Math.sin(turn)));
+    const angles = state.elements.filter((mark) => mark.type === 'angle');
+    expect(angles).toHaveLength(2);
+    expect(angles).toMatchObject([
+      { arcs: 2, id: 'm' },
+      { arcs: 2, measure: true, points: ['P', 'V', expect.any(String)] },
+    ]);
   });
 
   it('ticks a side drawn as long as another, and keeps it so', () => {
@@ -707,7 +826,8 @@ describe('precise drawing (Epo 2026-12-06, P1–P7)', () => {
     const { click, state, tools } = setup([A, B, AB, C]);
     tools.pick('segment');
     click(px(1, 5));
-    const turn = 40 * (Math.PI / 180);
+    // 4.05 out at 43°, no grid point in a guide's reach.
+    const turn = 43 * (Math.PI / 180);
     click(px(1 + 4.05 * Math.cos(turn), 5 + 4.05 * Math.sin(turn)));
     const end = state.elements.find(
       (mark) => mark.type === 'point' && mark.rule?.kind === 'equal'
@@ -717,6 +837,28 @@ describe('precise drawing (Epo 2026-12-06, P1–P7)', () => {
     expect(sides.map((side) => side.type === 'segment' && side.ticks)).toEqual([
       1, 1,
     ]);
+  });
+
+  it('catches a dragged point on nothing that stands on it through a rule', () => {
+    // Q stands on PX: P dropped on QY would chase itself.
+    const { drag, state } = setup([
+      { coords: [0, 0], id: 'P', name: 'P', type: 'point' },
+      { coords: [4, 0], id: 'X', name: 'X', type: 'point' },
+      { coords: [0, 4], id: 'Y', name: 'Y', type: 'point' },
+      { id: 'PX', points: ['P', 'X'], type: 'segment' },
+      {
+        coords: [3, 0],
+        id: 'Q',
+        name: 'Q',
+        rule: { kind: 'on', of: 'PX', t: 0.75 },
+        type: 'point',
+      },
+      { id: 'QY', points: ['Q', 'Y'], type: 'segment' },
+    ]);
+    drag(px(0, 0), px(1.4, 2.13));
+    const P = state.elements[0];
+    expect(P).toMatchObject({ coords: [1.5, 2] });
+    expect(P.type === 'point' && P.rule).toBeFalsy();
   });
 
   it('catches a dragged point on a side', () => {
@@ -750,6 +892,79 @@ describe('precise drawing (Epo 2026-12-06, P1–P7)', () => {
       coords: [3.1, 1],
       rule: { kind: 'on', of: 'AB', t: 0.525 },
     });
+  });
+
+  it('nudges a point on a side along with the side, a run of presses one step', () => {
+    const start: GraphElement[] = [
+      { coords: [0, 1], id: 'A', name: 'A', type: 'point' },
+      { coords: [8, 1], id: 'B', name: 'B', type: 'point' },
+      AB,
+      {
+        coords: [4, 1],
+        id: 'M',
+        name: 'M',
+        rule: { kind: 'on', of: 'AB', t: 0.5 },
+        type: 'point',
+      },
+    ];
+    const { state, tools } = setup(start);
+    for (const id of ['A', 'B', 'AB', 'M']) tools.select(id, true);
+    for (let i = 0; i < 5; i++) tools.nudge(40, 0);
+    expect(state.elements[3]).toMatchObject({
+      coords: [9, 1],
+      rule: { kind: 'on', of: 'AB', t: 0.5 },
+    });
+    expect(state.joins).toEqual([false, true, true, true, true]);
+    // Undone, the next press starts a step of its own.
+    state.elements = start;
+    tools.nudge(40, 0);
+    expect(state.joins.at(-1)).toBe(false);
+  });
+
+  it('starts a new step on a press after an edit elsewhere', () => {
+    const C: GraphElement = {
+      coords: [3, 3],
+      id: 'C',
+      name: 'C',
+      type: 'point',
+    };
+    const { state, tools } = setup([A, B, C]);
+    tools.select('A');
+    tools.nudge(40, 0);
+    tools.nudge(40, 0);
+    // A row deleted in the list, the run's points untouched.
+    state.elements = state.elements.filter(({ id }) => id !== 'C');
+    tools.nudge(40, 0);
+    expect(state.joins).toEqual([false, true, false]);
+  });
+
+  it('keeps a crossing point on its own crossing as a group drag moves', () => {
+    const at = (id: string, coords: Vec): GraphElement => ({
+      coords,
+      id,
+      name: id,
+      type: 'point',
+    });
+    const { drag, state, tools } = setup([
+      at('O', [5, 5]),
+      at('L', [1, 5]),
+      at('R', [9, 5]),
+      { id: 's', points: ['L', 'R'], type: 'segment' },
+      { center: 'O', id: 'c', radius: 2, type: 'circle' },
+      {
+        coords: [7, 5],
+        id: 'X',
+        name: 'X',
+        rule: { kind: 'cross', of: ['s', 'c'] },
+        type: 'point',
+      },
+      at('F', [8, 8]),
+    ]);
+    tools.select('X', true);
+    tools.select('F', true);
+    drag(px(8, 8), px(4, 8));
+    expect(state.elements[5]).toMatchObject({ coords: [7, 5] });
+    expect(state.elements[6]).toMatchObject({ coords: [4, 8] });
   });
 });
 

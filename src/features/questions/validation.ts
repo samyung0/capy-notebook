@@ -179,7 +179,6 @@ const pointRule = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('cross'),
     of: z.tuple([identifier, identifier]),
-    pick: z.number().int().min(0),
   }),
   z.strictObject({
     from: identifier,

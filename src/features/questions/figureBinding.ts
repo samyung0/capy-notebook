@@ -41,8 +41,10 @@ export interface FigureBinding {
   setChartCell(series: string, label: string, value: number | null): void;
   /** Renames a chart series or label. */
   setChartName(id: string, name: string): void;
-  /** Sets a graph element by its id: a changed one keeps its place, a new one goes last. */
-  setElement(element: GraphElement): void;
+  /** Sets a graph element by its id: a changed one keeps its place, a new one
+   * goes last. With `join` it joins the step before where the figure keeps
+   * steps (a run of arrow presses). */
+  setElement(element: GraphElement, join?: boolean): void;
   /** Sets plain fields (titles, kind, size, description); undefined removes one. */
   setFields(values: FigureFields): void;
   /** Calls `listener` after each change of this figure; returns the unsubscribe. */

@@ -352,7 +352,7 @@ export const GraphEditor = memo(function GraphEditor({
   /** New rows: drawn on the next frame, `touched` rows written on it. Rows
    * this change left unable to draw (a point they name went or was renamed)
    * keep their text, unwritten, until they draw again. */
-  const commit = (next: GraphRow[], touched: string[]) => {
+  const commit = (next: GraphRow[], touched: string[], join = false) => {
     const before = current.current.elements;
     session.current.changed = true;
     const built = withElements(next);
@@ -361,12 +361,15 @@ export const GraphEditor = memo(function GraphEditor({
     stage.current?.draw({ ...shown.current, elements: built.elements });
     const drawable = new Set(built.elements.map((element) => element.id));
     const keys = new Set(next.map((row) => row.key));
-    writer.touch([
-      ...touched,
-      ...before.flatMap((element) =>
-        keys.has(element.id) && !drawable.has(element.id) ? [element.id] : []
-      ),
-    ]);
+    writer.touch(
+      [
+        ...touched,
+        ...before.flatMap((element) =>
+          keys.has(element.id) && !drawable.has(element.id) ? [element.id] : []
+        ),
+      ],
+      join
+    );
   };
   const edit = (key: string, latex: string) => {
     const now = current.current.rows;
@@ -438,7 +441,7 @@ export const GraphEditor = memo(function GraphEditor({
     onToolsChange: () => setToolsSeen((n) => n + 1),
     // A tool's change goes through the rows, as typing does: each changed or
     // new element written on the next frame, a gone one at once.
-    onWrite: (next) => {
+    onWrite: (next, join) => {
       const now = current.current;
       const before = new Map(
         now.elements.map((element) => [element.id, element])
@@ -448,7 +451,8 @@ export const GraphEditor = memo(function GraphEditor({
         rowsAfterEdit(now.rows, now.elements, next),
         next.flatMap((element) =>
           before.get(element.id) === element ? [] : [element.id]
-        )
+        ),
+        join
       );
       for (const id of before.keys()) if (!kept.has(id)) writer.remove(id);
     },
@@ -879,8 +883,9 @@ type StageHooks = {
   onBoundingBox: (bbox: Bbox) => void;
   /** The tool or what it selected changed. */
   onToolsChange: () => void;
-  /** A tool's finished change: every element the graph holds after it. */
-  onWrite: (next: GraphElement[]) => void;
+  /** A tool's finished change: every element the graph holds after it,
+   * joining the step before with `join` (a run of arrow presses). */
+  onWrite: (next: GraphElement[], join?: boolean) => void;
   /** A tool's new element turned away at the cap. */
   refused: () => void;
 };
@@ -1175,6 +1180,7 @@ function GraphStage({
       formula: (near, at, done) =>
         setFormula({ at, done, latex: near?.latex ?? '' }),
       full: () => live.current.hooks.full(),
+      grid: () => live.current.graph.board.grid,
       labelText: () => labelField.current?.value ?? null,
       local: (event) => {
         const rect = target.getBoundingClientRect();
@@ -1191,7 +1197,7 @@ function GraphStage({
       view: () =>
         live.current.view ??
         viewOfFigure() ?? { left: 0, ppuX: 1, ppuY: 1, top: 0 },
-      write: (next) => live.current.hooks.onWrite(next),
+      write: (next, join) => live.current.hooks.onWrite(next, join),
     });
     live.current.tools = tools;
     const detachTools = tools.attach();

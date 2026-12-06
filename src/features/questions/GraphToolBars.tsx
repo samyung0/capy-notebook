@@ -19,13 +19,16 @@ import {
   ToolbarPopoverContent,
   ToolbarPopoverItem,
 } from '@/components/ui/ToolbarPopover';
+import {
+  POLYGON_CORNERS_MAX,
+  POLYGON_CORNERS_MIN,
+} from '@/features/blocksuite/polygonShape';
 import { angleLabel, segmentLabel } from '@/features/graph/measure';
 import type { GraphElement, Vec } from '@/features/graph/model';
 import {
   BOARD_POLYGONS,
   type BoardPolygon,
   type ShapePick,
-  SIDES,
 } from '@/features/graph/shapeKinds';
 import { toolIcon } from '@/features/graph/toolIcons';
 import {
@@ -166,12 +169,12 @@ function ShapesButton({ tools }: { tools: GraphTools }) {
           {m.drawing_board_sides()}
           <ToolbarButton
             className="border border-line"
-            disabled={pick.sides <= SIDES.min}
+            disabled={pick.sides <= POLYGON_CORNERS_MIN}
             label={m.drawing_board_sides_fewer()}
             onClick={() =>
               tools.pickShape({
                 kind: 'regular',
-                sides: Math.max(SIDES.min, pick.sides - 1),
+                sides: Math.max(POLYGON_CORNERS_MIN, pick.sides - 1),
               })
             }
             tooltip={false}
@@ -181,12 +184,12 @@ function ShapesButton({ tools }: { tools: GraphTools }) {
           <b className="min-w-3.5 text-center text-fg">{pick.sides}</b>
           <ToolbarButton
             className="border border-line"
-            disabled={pick.sides >= SIDES.max}
+            disabled={pick.sides >= POLYGON_CORNERS_MAX}
             label={m.drawing_board_sides_more()}
             onClick={() =>
               tools.pickShape({
                 kind: 'regular',
-                sides: Math.min(SIDES.max, pick.sides + 1),
+                sides: Math.min(POLYGON_CORNERS_MAX, pick.sides + 1),
               })
             }
             tooltip={false}

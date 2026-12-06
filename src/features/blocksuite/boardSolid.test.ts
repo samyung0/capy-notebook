@@ -157,6 +157,29 @@ it("takes a stack and refuses another kind's sizes, a part its face can't hold, 
         },
       ]),
     },
+    // A mark on a stack that can't stand; a label naming its segment by no id.
+    {
+      marks: keyedMap([
+        {
+          from: corner(0),
+          id: 's',
+          on: ['sphere', 'sphere', 'sphere', 'sphere'],
+          to: corner(1),
+          type: 'segment',
+        },
+      ]),
+    },
+    {
+      marks: keyedMap([
+        {
+          at: { segment: 'a'.repeat(129) },
+          id: 'l',
+          on: ['cuboid'],
+          text: '6 cm',
+          type: 'length',
+        },
+      ]),
+    },
   ])
     expect(() => checkSavedBoard(savedSolid(fields), 'question')).toThrow(
       BoardLoadError

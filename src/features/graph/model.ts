@@ -14,8 +14,7 @@ type Style = { dash?: boolean; hidden?: boolean };
  * - `on`: on a segment, line or polygon (`t` the side's number plus the share
  *   of it; a segment's or line's from its first point), or a circle, arc or
  *   sector (`t` degrees round its centre).
- * - `cross`: where two of those cross; `pick` which crossing, by `crossings`'
- *   order.
+ * - `cross`: where two of those cross, at the crossing nearest where it is.
  * - `touch`: where a tangent from point `from` touches circle `of`; `pick`
  *   which of the two.
  * - `equal`: as far from point `from` as points `of` are apart, `turn`
@@ -24,7 +23,7 @@ type Style = { dash?: boolean; hidden?: boolean };
  *   (clockwise or not), `far` from the vertex. */
 export type PointRule =
   | { kind: 'on'; of: string; t: number }
-  | { kind: 'cross'; of: [string, string]; pick: number }
+  | { kind: 'cross'; of: [string, string] }
   | { kind: 'touch'; of: string; from: string; pick: number }
   | { kind: 'equal'; of: [string, string]; from: string; turn: number }
   | {

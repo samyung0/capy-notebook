@@ -180,18 +180,19 @@ func pointRule(v any) error {
 		return ok && str(a[0], fieldlimits.QuestionID, true) && str(a[1], fieldlimits.QuestionID, true)
 	}
 	finite := func(key string) bool { _, ok := num(r[key]); return ok }
-	pick := func(most float64) bool {
+	// A tangent's touching point: which of the two.
+	pick := func() bool {
 		n, ok := num(r["pick"])
-		return ok && n >= 0 && n <= most && n == math.Trunc(n)
+		return ok && (n == 0 || n == 1)
 	}
 	valid := false
 	switch r["kind"] {
 	case "on":
 		err, valid = keys(r, "kind of t", ""), id("of") && finite("t")
 	case "cross":
-		err, valid = keys(r, "kind of pick", ""), pair("of") && pick(1<<53-1)
+		err, valid = keys(r, "kind of", ""), pair("of")
 	case "touch":
-		err, valid = keys(r, "kind of from pick", ""), id("of") && id("from") && pick(1)
+		err, valid = keys(r, "kind of from pick", ""), id("of") && id("from") && pick()
 	case "equal":
 		err, valid = keys(r, "kind of from turn", ""), pair("of") && id("from") && finite("turn")
 	case "angle":

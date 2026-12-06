@@ -107,16 +107,16 @@ function planeBinding(
     },
     setChartCell: none('chart'),
     setChartName: none('chart'),
-    setElement: (element) => {
+    setElement: (element, join = false) => {
       const now = list();
       const at = now.findIndex((each) => each.id === element.id);
-      const join = typing() && typed === element.id;
+      const joined = join || (typing() && typed === element.id);
       typed = typing() ? element.id : null;
       writeList(
         at < 0
           ? [...now, element]
           : now.map((each, i) => (i === at ? element : each)),
-        join
+        joined
       );
     },
     setFields: none('fields'),

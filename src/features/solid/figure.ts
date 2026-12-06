@@ -10,6 +10,7 @@ import {
 } from './form';
 import {
   add,
+  centreOf,
   cross,
   dot,
   EPS,
@@ -256,7 +257,7 @@ export const facing = (p: Projection, flat: Flat) => p.shown[flat.face];
 /** How a line on the solid draws: lying in a face it dashes while every such face
  * faces away (as do hidden edges), and so up a round side; through the inside, or
  * in a face two parts share, it is drawn whole (the mock's AG and AC). */
-export function lineLook(
+function lineLook(
   p: Projection,
   look: HiddenEdges,
   a: Vec3,
@@ -357,7 +358,7 @@ export function lengthLabelAt(
 
 /** An angle at `v` between the arms to `a` and `b`: its arc and its label's
  * place, or null for no angle. */
-export function angleArc(p: Projection, v: Vec3, a: Vec3, b: Vec3) {
+function angleArc(p: Projection, v: Vec3, a: Vec3, b: Vec3) {
   const armA = sub(a, v);
   const armB = sub(b, v);
   if (length3(armA) < EPS || length3(armB) < EPS) return null;
@@ -412,7 +413,7 @@ export function lineOnFace(solid: Solid, line: [Vec3, Vec3], flat: Flat) {
 }
 
 /** Two polygon faces' shared edge, by their vertices; null for none. */
-export function sharedEdge(a: Flat, b: Flat): [number, number] | null {
+function sharedEdge(a: Flat, b: Flat): [number, number] | null {
   if (a.radius !== null || b.radius !== null || a === b) return null;
   for (const [i, x] of a.corners.entries()) {
     const y = a.corners[(i + 1) % a.corners.length];
@@ -426,10 +427,12 @@ export function sharedEdge(a: Flat, b: Flat): [number, number] | null {
 }
 
 /** The angle between two faces along their shared edge: from its middle, a line
- * in each face square to the edge, as far as the face reaches. */
+ * in each face square to the edge, as far as the face reaches that way; null
+ * for no shared edge, or for two faces in one plane. */
 export function facesBend(solid: Solid, a: Flat, b: Flat) {
   const edge = sharedEdge(a, b);
-  if (!edge) return null;
+  const [na, nb] = [a, b].map((flat) => solid.faces[flat.face].normal);
+  if (!edge || length3(cross(na, nb)) < EPS) return null;
   const [p, q] = edge.map((id) => solid.vertices[id]);
   const middle = mul(add(p, q), 0.5);
   const along = unit(sub(q, p));
@@ -438,8 +441,18 @@ export function facesBend(solid: Solid, a: Flat, b: Flat) {
     let into = unit(cross(normal, along));
     const centre = solid.vertices[flat.centre];
     if (dot(sub(centre, middle), into) < 0) into = mul(into, -1);
-    const reach = Math.max(
-      ...flat.corners.map((id) => dot(sub(solid.vertices[id], middle), into))
+    // It leaves the face where it first crosses another of its sides.
+    const n = flat.corners.length;
+    const reach = Math.min(
+      ...flat.corners.flatMap((id, k) => {
+        const [x, y] = [id, flat.corners[(k + 1) % n]].map((corner) =>
+          sub(solid.vertices[corner], middle)
+        );
+        const [sx, sy] = [dot(x, along), dot(y, along)];
+        if (sx * sy > 0 || sx === sy) return [];
+        const far = dot(x, into) + (sx / (sx - sy)) * dot(sub(y, x), into);
+        return far > EPS ? [far] : [];
+      })
     );
     return add(middle, mul(into, reach));
   };
@@ -500,9 +513,8 @@ function isCentre(solid: Solid, ref: PointRef) {
   if (!('u' in ref)) return false;
   const flat = flatOf(solid, ref);
   if (!flat) return false;
-  const centre =
-    flat.radius === null ? (flat.corners.length === 3 ? 1 / 3 : 0.5) : 0;
-  return Math.abs(ref.u - centre) < EPS && Math.abs(ref.v - centre) < EPS;
+  const { u, v } = centreOf(flat);
+  return Math.abs(ref.u - u) < EPS && Math.abs(ref.v - v) < EPS;
 }
 
 /** The solid and the marks made on its parts. */
@@ -823,8 +835,7 @@ const sub2 = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1]];
 
 /** Room a card leaves round its solid for names and lengths: the mock's 36 px,
  * less on a small card. */
-export const cardPad = (w: number, h: number) =>
-  Math.min(36, 0.18 * Math.min(w, h));
+const cardPad = (w: number, h: number) => Math.min(36, 0.18 * Math.min(w, h));
 
 /** A solid drawn to fill a card of `w` by `h`. */
 export const cardFigure = (

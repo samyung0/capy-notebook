@@ -1,10 +1,13 @@
 import { expect, it } from 'vitest';
+import { isId } from '@/features/blocksuite/boardRules';
 import { catchAt } from './catch';
 import {
   type Box,
   chain,
   DEFAULT_TURN,
+  degreesAt,
   type Figure,
+  facesBend,
   figureOf,
   project,
   settledTurn,
@@ -16,15 +19,28 @@ import {
   freeName,
   isSolidForm,
   isSolidMark,
+  marksAfter,
   NEW_PARTS,
   NEW_TOPS,
   nameId,
   newForm,
   restack,
+  SOLID_MARKS_MAX,
   type SolidForm,
+  type SolidKind,
   type SolidMark,
 } from './form';
-import { pointOf, solidOf } from './mesh';
+import {
+  add,
+  dot,
+  type Flat,
+  flatOf,
+  mul,
+  placeOn,
+  pointOf,
+  solidOf,
+  sub,
+} from './mesh';
 
 /* A solid's drawing (Epo 2026-12-05, B1/P1; 2026-12-06, S1/C1/H1): parallel
  * projection, hidden edges from face normals for the whole stack, edges chained
@@ -341,6 +357,173 @@ it('marks the angle between two faces from their shared edge’s middle', () => 
   );
 });
 
+it('ends each arm of an angle between two faces inside its own face', () => {
+  const bend = (form: SolidForm, faces: [number, number]) => {
+    const solid = solidOf(form);
+    const [a, b] = faces.map(
+      (face) => flatOf(solid, { face, part: 0 }) as Flat
+    );
+    const found = facesBend(solid, a, b);
+    if (!found) return null;
+    const [na, nb] = [a, b].map((flat) => solid.faces[flat.face].normal);
+    return {
+      degrees: degreesAt(found.middle, ...found.arms),
+      onFaces: !!(
+        placeOn(solid, a, found.arms[0]) && placeOn(solid, b, found.arms[1])
+      ),
+      // The angle between the faces, from their outward normals.
+      want: 180 - (Math.acos(dot(na, nb)) * 180) / Math.PI,
+    };
+  };
+  // Two sides of a pyramid side by side, and a prism's end against a sloped
+  // side: neither face is even about the edge.
+  for (const found of [
+    bend([{ h: 6, kind: 'pyramid', w: 5 }], [1, 2]),
+    bend(newForm('prism'), [0, 3]),
+  ]) {
+    expect(found?.onFaces).toBe(true);
+    expect(found?.degrees).toBeCloseTo(found?.want ?? 0);
+  }
+});
+
+it('takes no angle between two faces in one plane', () => {
+  // The front faces of a cube and the cuboid stacked on it.
+  const solid = solidOf([NEW_PARTS.cube, NEW_TOPS.cuboid]);
+  const [low, high] = [0, 1].map(
+    (part) => flatOf(solid, { face: 2, part }) as Flat
+  );
+  expect(facesBend(solid, low, high)).toBeNull();
+});
+
+it('dashes a segment across the back faces of stacked cuboids, one plane', () => {
+  const stack: SolidForm = [NEW_PARTS.cube, NEW_TOPS.cuboid];
+  const figure = draw(stack, DEFAULT_TURN, 'dashed', [
+    {
+      from: corner(0, 3),
+      id: 'back',
+      on: ['cube', 'cuboid'],
+      to: corner(1, 6),
+      type: 'segment',
+    },
+  ]);
+  expect(marked(figure, 'back')?.lines?.[0]?.dashed).toBe(true);
+});
+
+it('puts a place a hair past its face back on it', () => {
+  const solid = solidOf(newForm('cube'));
+  const base = flatOf(solid, BASE) as Flat;
+  const [first, next] = base.corners
+    .slice(0, 2)
+    .map((id) => solid.vertices[id]);
+  const past = add(first, mul(sub(next, first), 1 + 5e-7));
+  expect(placeOn(solid, base, past)).toEqual({ u: 1, v: 0 });
+});
+
+it('moves marks with their own parts when a part comes off or changes kind', () => {
+  const kinds: SolidKind[] = ['cube', 'cuboid', 'cuboid'];
+  const on = (parts: number) => kinds.slice(0, parts);
+  const segment = (id: string, part: number): SolidMark => ({
+    from: corner(part, 4),
+    id,
+    on: on(part + 1),
+    to: corner(part, 5),
+    type: 'segment',
+  });
+  const name = (part: number, of: SolidKind[]): SolidMark => ({
+    at: corner(part, 4),
+    id: nameId(of, corner(part, 4)),
+    on: of,
+    text: 'P',
+    type: 'name',
+  });
+  const marks: SolidMark[] = [
+    segment('low', 0),
+    segment('mid', 1),
+    {
+      at: { segment: 'mid' },
+      id: 'mid-length',
+      on: on(2),
+      text: '3 cm',
+      type: 'length',
+    },
+    segment('top', 2),
+    name(2, on(3)),
+  ];
+  // The middle cuboid comes off with its marks; the top's move down with it.
+  expect(marksAfter(marks, kinds, 1, null)).toEqual([
+    marks[0],
+    { ...segment('top', 1), on: ['cube', 'cuboid'] },
+    name(1, ['cube', 'cuboid']),
+  ]);
+  // The cube turns to a cuboid: its own marks stay kept for a cube, those
+  // above it alone show on.
+  const turned = marksAfter(marks, kinds, 0, 'cuboid');
+  expect(turned?.map(({ on: made }) => made.join(' '))).toEqual([
+    'cube',
+    'cuboid cuboid',
+    'cuboid cuboid',
+    'cuboid cuboid cuboid',
+    'cuboid cuboid cuboid',
+  ]);
+  expect(turned?.[4]).toEqual(name(2, ['cuboid', 'cuboid', 'cuboid']));
+  // Not past what the board takes of a run.
+  const full = Array.from({ length: 2 * SOLID_MARKS_MAX }, (_, i) => ({
+    ...segment(`kept-${i}`, 1),
+    on: ['cuboid', 'cuboid'] as SolidKind[],
+  }));
+  expect(marksAfter([...full, marks[1]], kinds, 0, 'cuboid')).toBeNull();
+});
+
+it('moves the marks a stacked part makes on the face it stands on with it', () => {
+  // A pyramid's height VO and slant line VA: O and A are stored on the part
+  // below, whose top face the pyramid stands on.
+  const centre = (part: number) => ({ face: 1, part, u: 0.5, v: 0.5 });
+  const lines = (below: number, on: SolidKind[]): SolidMark[] => [
+    {
+      from: corner(below + 1, 4),
+      id: 'vo',
+      on,
+      to: centre(below),
+      type: 'segment',
+    },
+    {
+      from: corner(below + 1, 4),
+      id: 'va',
+      on,
+      to: corner(below, 4),
+      type: 'segment',
+    },
+  ];
+  // The cube under it turns to a cuboid: they stay on the pyramid.
+  const turned = marksAfter(
+    lines(0, ['cube', 'pyramid']),
+    ['cube', 'pyramid'],
+    0,
+    'cuboid'
+  );
+  expect(turned).toEqual(lines(0, ['cuboid', 'pyramid']));
+  const ids = draw(
+    [NEW_PARTS.cuboid, NEW_TOPS.pyramid],
+    DEFAULT_TURN,
+    'dashed',
+    turned ?? []
+  ).marks.map(({ id }) => id);
+  expect(ids).toEqual(['vo', 'va']);
+  // The cuboid under it comes off: they go onto the cube's top, a mark on the
+  // cuboid itself with it.
+  const tower: SolidKind[] = ['cube', 'cuboid', 'pyramid'];
+  const own: SolidMark = {
+    from: corner(0, 4),
+    id: 'own',
+    on: ['cube', 'cuboid'],
+    to: corner(1, 6),
+    type: 'segment',
+  };
+  expect(marksAfter([...lines(1, tower), own], tower, 1, null)).toEqual(
+    lines(0, ['cube', 'pyramid'])
+  );
+});
+
 it('draws a placed point as a dot with its name', () => {
   const figure = draw(cylinder, DEFAULT_TURN, 'dashed', [
     {
@@ -501,8 +684,15 @@ it("takes each mark by its type's keys and its refs' ranges", () => {
       text: '5 cm',
       type: 'length',
     },
+    {
+      at: corner(3, 4),
+      id: 'v',
+      on: ['cube', 'cuboid', 'cuboid', 'pyramid'],
+      text: 'V',
+      type: 'point',
+    },
   ];
-  for (const mark of fits) expect(isSolidMark(mark)).toBe(true);
+  for (const mark of fits) expect(isSolidMark(mark, isId)).toBe(true);
   for (const mark of [
     {
       at: corner(0, 3),
@@ -518,6 +708,29 @@ it("takes each mark by its type's keys and its refs' ranges", () => {
       on: ['torus'],
       to: corner(0, 1),
       type: 'segment',
+    },
+    // Stacks that can't stand.
+    {
+      from: corner(0, 0),
+      id: 's',
+      on: ['sphere', 'sphere', 'sphere', 'sphere'],
+      to: corner(0, 1),
+      type: 'segment',
+    },
+    {
+      from: corner(0, 0),
+      id: 's',
+      on: ['cube', 'cone'],
+      to: corner(0, 1),
+      type: 'segment',
+    },
+    // A segment named by no id.
+    {
+      at: { segment: 's'.repeat(129) },
+      id: 'm',
+      on: ['cube'],
+      text: '6 cm',
+      type: 'length',
     },
     {
       from: corner(0, 0),
@@ -570,7 +783,7 @@ it("takes each mark by its type's keys and its refs' ranges", () => {
       x: 1,
     },
   ])
-    expect(isSolidMark(mark)).toBe(false);
+    expect(isSolidMark(mark, isId)).toBe(false);
 });
 
 it('names a placed point O at a centre, M at a midpoint, else the first free letter', () => {

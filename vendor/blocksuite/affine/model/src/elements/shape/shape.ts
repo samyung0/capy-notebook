@@ -64,6 +64,8 @@ function observeMarks(
   transaction: Y.Transaction | null
 ) {
   shape.marksSeen++;
+  // Local change 88: counted once per change, as Y.Map's size walks it.
+  shape.marksCount = shape.marks?.size ?? 0;
   if (!(event && transaction)) return;
   shape.surface.elementUpdated.next({
     id: shape.id,
@@ -79,10 +81,13 @@ function observeMarks(
  * start before 0 or end past the box), or null. It is read often (each frame
  * the shape is in view, each pointer move over it), so it should keep its
  * answer while nothing it reads changes; it must not read `elementBound`,
- * which reads it. */
+ * which reads it. `hit` says whether a point in that frame, in board units,
+ * is on a mark at the view's `zoom`: only a press on a mark takes the shape
+ * by its marks. */
 export const shapeMarksReach: {
   extent: ((model: ShapeElementModel) => XYWH | null) | null;
-} = { extent: null };
+  hit: ((model: ShapeElementModel, point: IVec, zoom: number) => boolean) | null;
+} = { extent: null, hit: null };
 
 export const SHAPE_TEXT_PADDING = 20;
 export const SHAPE_TEXT_VERTICAL_PADDING = 10;
@@ -117,6 +122,10 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
    * board's drawing of them is kept by. */
   marksSeen = 0;
 
+  /** Capy (local change 88): how many marks the shape holds, counted as they
+   * change: bounds, hit tests and culling ask on every frame. */
+  marksCount = 0;
+
   override containsBound(bounds: Bound) {
     return shapeMethods[this.shapeType].containsBound(bounds, this);
   }
@@ -135,7 +144,7 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
 
   /** Capy (local change 88): the box the marks reach past the shape's own. */
   override get drawnXYWH(): XYWH | null {
-    if (!this.marks?.size) return null;
+    if (!this.marksCount) return null;
     return shapeMarksReach.extent?.(this) ?? null;
   }
 
@@ -144,15 +153,15 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
       shapeMethods[this.shapeType].includesPoint.call(this, x, y, {
         ...options,
         ignoreTransparent: options.ignoreTransparent ?? true,
-      }) || this._onMarks(x, y)
+      }) || this._onMarks(x, y, options.zoom ?? 1)
     );
   }
 
-  /** Capy (local change 88): a press in the box the marks reach, outside the
-   * shape's own box, takes the shape, as its figure is one element. */
-  private _onMarks(x: number, y: number) {
-    const drawn = this.drawnXYWH;
-    if (!drawn) return false;
+  /** Capy (local change 88): a press on one of the marks takes the shape, as
+   * its figure is one element; the board says where they are drawn
+   * (`shapeMarksReach.hit`), and empty paper between them takes nothing. */
+  private _onMarks(x: number, y: number, zoom: number) {
+    if (!(this.marksCount && shapeMarksReach.hit)) return false;
     const [bx, by, w, h] = this.deserializedXYWH;
     // The point in the shape's unrotated frame, from its top left.
     const rad = (-(this.rotate ?? 0) * Math.PI) / 180;
@@ -160,9 +169,7 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
     const my = y - by - h / 2;
     const lx = mx * Math.cos(rad) - my * Math.sin(rad) + w / 2;
     const ly = mx * Math.sin(rad) + my * Math.cos(rad) + h / 2;
-    const [dx, dy, dw, dh] = drawn;
-    const inBox = lx >= 0 && lx <= w && ly >= 0 && ly <= h;
-    return !inBox && lx >= dx && lx <= dx + dw && ly >= dy && ly <= dy + dh;
+    return shapeMarksReach.hit(this, [lx, ly], zoom);
   }
 
   @field(DefaultTheme.shapeTextColor)

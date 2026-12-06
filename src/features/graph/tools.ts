@@ -49,7 +49,7 @@ import {
   drawTextFrame,
   frameCornerAt,
 } from './overlay';
-import { movable, settle, slid } from './rules';
+import { movable, ruleRefs, settle, slid } from './rules';
 import { cornersOnSide, type ShapePick } from './shapeKinds';
 import {
   axisNumber,
@@ -194,6 +194,33 @@ type Built = Extract<
   { type: 'angle' | 'arc' | 'circle' | 'polygon' | 'sector' | 'segment' }
 >;
 
+/** What moves with `ids`: what is built on them, and the points standing on
+ * any of that by a rule, again until no more join. A dragged point catches on
+ * none of it, which would chase itself (Q on PX, P dropped on QY). */
+function movingWith(
+  elements: readonly GraphElement[],
+  ids: Iterable<string>
+): Set<string> {
+  const out = new Set(ids);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const element of elements) {
+      if (out.has(element.id)) continue;
+      const on = [
+        ...namedPoints(element),
+        ...(element.type === 'point' && element.rule
+          ? ruleRefs(element.rule)
+          : []),
+      ];
+      if (on.some((id) => out.has(id))) {
+        out.add(element.id);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
 /** Whether a pixel is inside a closed path of pixels. */
 function inside([x, y]: Vec, path: Vec[]) {
   let within = false;
@@ -216,6 +243,10 @@ export const toolsFor = (polar: boolean, only?: readonly Tool[] | null) =>
  * the shape's outline catches them as a side or circle does, and it offers
  * its own tools. */
 export type ShapeHold = {
+  /** A ready-made point's id as the shape has it now: a corner of a board
+   * polygon (`rect-1`) is the polygon's (`polygon-1`) once a dragged or
+   * nudged corner made it one (F1). */
+  current(id: string): string;
   /** Whether a point is the shape's own: a ready-made centre or corner not
    * stored, which the eraser and Delete leave. */
   fixed(id: string): boolean;
@@ -334,8 +365,10 @@ export type ToolHost = {
   ctx: CanvasRenderingContext2D;
   /** The elements as drawn now; the same array until they change. */
   elements(): GraphElement[];
-  /** One finished change: every element the graph holds after it. */
-  write(next: GraphElement[]): void;
+  /** One finished change: every element the graph holds after it; with
+   * `join` it joins the step before where the graph keeps steps (a run of
+   * arrow presses, P7). */
+  write(next: GraphElement[], join?: boolean): void;
   /** The camera, in the frame's pixels. */
   view(): View;
   /** The frame's size in pixels; it starts at the canvas's top left. */
@@ -343,6 +376,8 @@ export type ToolHost = {
   /** A pointer event's place in the frame's pixels. */
   local(event: MouseEvent): Vec;
   polar(): boolean;
+  /** Whether the grid is drawn: its points win over the guides near them. */
+  grid(): boolean;
   /** Whether sizes and lengths may be measured: not on a student's answer,
    * where they would answer the question (Epo 2026-12-05, L1). */
   measures(): boolean;
@@ -427,6 +462,9 @@ export function graphTools(host: ToolHost) {
   let free = false;
   /** What the point being dragged caught, for the overlay. */
   let dragCaught: Caught | null = null;
+  /** The last arrow press's selection and the elements after it: the next
+   * press joins its step while both still hold (P7). */
+  let nudging: { selected: Set<string>; wrote: GraphElement[] } | null = null;
 
   const elements = () => host.elements();
   const find = (id: string | undefined) =>
@@ -634,16 +672,18 @@ export function graphTools(host: ToolHost) {
     return mark && corner !== null ? { corner, id: mark.id } : null;
   };
 
-  /** Every write puts ruled points where their rules say (P3–P5). */
   /** Ruled points put where their rules put them, the shape's outline among
-   * what they may stand on (P3). */
+   * what they may stand on (P3); every write goes through it. */
   const settled = (list: GraphElement[]) => {
     const extra = outline();
     return extra.length
       ? settle([...extra, ...list]).slice(extra.length)
       : settle(list);
   };
-  const write = (next: GraphElement[]) => host.write(settled(next));
+  const write = (next: GraphElement[]) => {
+    nudging = null;
+    host.write(settled(next));
+  };
   const add = (mark: GraphElement) => {
     if (host.full()) {
       host.refused();
@@ -717,14 +757,19 @@ export function graphTools(host: ToolHost) {
       (tool === 'angle' && ids.length === 2);
     return {
       arc: null,
-      before: reads ? coordsOf(ids.at(-2)) : null,
+      before: reads ? pointById(ids.at(-2)) : null,
       from: pointById(ids.at(-1)),
     };
   };
   /** The shape's outline (N1), which catches points as a side or circle. */
   const outline = () => shape()?.outline() ?? [];
+  /** The sides of what the tool is building so far, by their ends. */
+  const sidesBuilt = () => {
+    const ids = building?.ids ?? [];
+    return ids.slice(1).map((id, i): [string, string] => [ids[i], id]);
+  };
   /** Where a pixel lands and what holds it there (board 11): `exclude` is
-   * what a dragged point is part of, which it can't stand on. */
+   * what moves with a dragged point, which it can't stand on. */
   const catchHere = (
     px: Vec,
     follow: ReturnType<typeof followed> | null,
@@ -739,6 +784,16 @@ export function graphTools(host: ToolHost) {
       free,
       fresh: building?.fresh ?? [],
       from: follow?.from ?? null,
+      // A shape's figure has no grid (N1); a hidden one draws no points.
+      gridStep:
+        shape() || !host.grid()
+          ? 0
+          : Math.min(
+              minors()[0] * host.view().ppuX,
+              minors()[1] * host.view().ppuY
+            ),
+      sides: follow ? sidesBuilt() : [],
+      tenths,
       typed: follow?.from ? typedAngle : null,
       view: host.view(),
     });
@@ -777,9 +832,11 @@ export function graphTools(host: ToolHost) {
   /** Moved copies with what holds them put right: each arc's end on its
    * circle (E1), each ruled point where its rule puts it (P3–P5). */
   const holdMoved = (changed: GraphElement[]): GraphElement[] => {
-    // A shape's still points stay where its outline puts them (N1, F1).
+    // A shape's still points stay where its outline puts them (N1, F1), a
+    // crossing or touching point where its lines put it, from where it was.
     const moving = changed.filter(
-      (mark) => !(mark.type === 'point' && shape()?.still(mark.id))
+      (mark) =>
+        !(mark.type === 'point' && (shape()?.still(mark.id) || !movable(mark)))
     );
     const carried = new Map(
       heldOnArcs(elements(), moving).map((mark) => [mark.id, mark])
@@ -797,11 +854,11 @@ export function graphTools(host: ToolHost) {
     if (!movable(point)) return [];
     if (point.rule)
       return holdMoved([slid(point, plane(px), [...outline(), ...elements()])]);
-    // Not onto what it is part of, which would chase itself.
+    // Not onto what moves with it, which would chase itself.
     const caught = catchHere(
       px,
       null,
-      withDependents([...outline(), ...elements()], new Set([point.id]))
+      movingWith([...outline(), ...elements()], [point.id])
     );
     dragCaught = caught;
     const lands = caught.point && caught.point.id !== point.id;
@@ -937,7 +994,8 @@ export function graphTools(host: ToolHost) {
         : [...out, { id: newId(), points: [a, b], ticks, type: 'segment' }];
     };
     for (const { id, rule } of fresh) {
-      if (rule?.kind === 'equal') {
+      // The Angle tool draws no sides to tick.
+      if (rule?.kind === 'equal' && tool !== 'angle') {
         const used = new Set(
           out.flatMap((mark) =>
             mark.type === 'segment' && mark.ticks ? [mark.ticks] : []
@@ -959,16 +1017,26 @@ export function graphTools(host: ToolHost) {
           like.arcs && like.arcs > 1
             ? like.arcs
             : ([2, 3].find((n) => !used.has(n)) ?? 2);
-        out = [
-          ...out.map((mark) => (mark === like ? { ...like, arcs } : mark)),
-          {
+        // The Angle tool's own mark at that corner takes them, rather than
+        // a second one over it.
+        const own = out.find(
+          (mark) =>
+            mark.type === 'angle' &&
+            mark.points[1] === rule.at &&
+            [mark.points[0], mark.points[2]].includes(rule.from) &&
+            [mark.points[0], mark.points[2]].includes(id)
+        );
+        out = out.map((mark) =>
+          mark === like || mark === own ? { ...mark, arcs } : mark
+        );
+        if (!own)
+          out.push({
             arcs,
             id: newId(),
             points: [rule.from, rule.at, id],
             type: 'angle',
             ...(host.measures() && { measure: true }),
-          },
-        ];
+          });
       }
     }
     return out;
@@ -1153,7 +1221,7 @@ export function graphTools(host: ToolHost) {
       // on one, adds none over it; on a shape (N1) it keeps that point (a
       // ready-made centre or corner is stored so).
       const caught = exact ? null : landAt(px);
-      const on = caught?.point ?? pointOn(at);
+      const on = caught ? caught.point : pointOn(at);
       if (on) shape()?.keep(on.id);
       else
         add({
@@ -1706,6 +1774,7 @@ export function graphTools(host: ToolHost) {
     pressed = true;
     pointer = at;
     free = event.altKey;
+    nudging = null;
     // A Shapes press lands its first corner; the release lands the next, or
     // a click waits for one (K1).
     if (tool === 'shape' && !building) {
@@ -2179,9 +2248,19 @@ export function graphTools(host: ToolHost) {
       };
     },
     /** Arrow keys (P7): what is selected moves a pixel, ten with Shift (the
-     * caller's step), a ruled point along what it stands on; true when there
-     * was something to move. */
+     * caller's step), a ruled point along what it stands on unless that
+     * moves too; true when there was something to move. A run of presses
+     * is one step. */
     nudge(dx: number, dy: number) {
+      // A corner nudged into a polygon's took its id (F1): the selection
+      // follows it, its run going on.
+      const hold = shape();
+      if (hold && [...selected].some((id) => hold.current(id) !== id)) {
+        const renamed = new Set([...selected].map((id) => hold.current(id)));
+        if (nudging?.selected === selected)
+          nudging = { ...nudging, selected: renamed };
+        selected = renamed;
+      }
       const list = elements();
       const group = new Set(
         list.filter(({ id }) => selected.has(id)).map(({ id }) => id)
@@ -2189,17 +2268,39 @@ export function graphTools(host: ToolHost) {
       if (tool !== 'select' || !group.size) return false;
       const view = host.view();
       const by: Vec = [dx / view.ppuX, -dy / view.ppuY];
+      const moved = movedGroup(list, group, by);
+      // A point on a side nudged with the side goes along, its rule kept.
+      const moving = movingWith(
+        list,
+        moved.map(({ id }) => id)
+      );
       const changed = holdMoved(
-        movedGroup(list, group, by).map((mark) =>
-          mark.type === 'point' && mark.rule
+        moved.map((mark) =>
+          mark.type === 'point' &&
+          mark.rule &&
+          !ruleRefs(mark.rule).some((id) => moving.has(id))
             ? slid(mark, mark.coords, [...outline(), ...list])
             : mark
         )
       ).filter((mark) => !sameJson(mark, find(mark.id)));
-      if (changed.length)
-        write(
-          list.map((mark) => changed.find(({ id }) => id === mark.id) ?? mark)
+      if (changed.length) {
+        // Joined while the press before wrote last, on this selection, and
+        // the elements are as it left them (no Undo, row edit or co-editor's
+        // change since). A shape's
+        // corner refits its frame, moving what was written, so its run holds
+        // while the selection does: its board joins only the step it last
+        // wrote, which an Undo takes off.
+        const join =
+          nudging?.selected === selected &&
+          (hold !== null || nudging.wrote === list);
+        host.write(
+          settled(
+            list.map((mark) => changed.find(({ id }) => id === mark.id) ?? mark)
+          ),
+          join
         );
+        nudging = { selected, wrote: elements() };
+      }
       host.redraw();
       return true;
     },

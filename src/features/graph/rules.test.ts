@@ -7,6 +7,7 @@ import {
   settle,
   slid,
   touchPoints,
+  tracksOf,
 } from './rules';
 
 type Point = Extract<GraphElement, { type: 'point' }>;
@@ -63,7 +64,9 @@ describe('places on a track (Epo 2026-12-06, P3)', () => {
 
   it('finds where two cross, and where tangents from a point touch, counterclockwise first', () => {
     const where = at(corners);
-    expect(crossings(AB, circle, where)).toEqual([[2, 0]]);
+    expect(crossings(tracksOf(AB, where), tracksOf(circle, where))).toEqual([
+      [2, 0],
+    ]);
     const [first, second] = touchPoints(circle, [4, 0], where);
     // Seen from (4, 0) the touching points sit at ±60° round the centre.
     expect(first[0]).toBeCloseTo(1);
@@ -80,7 +83,7 @@ describe('settle (P3–P5)', () => {
       AB,
       circle,
       point('M', [2, 0], { rule: { kind: 'on', of: 'AB', t: 0.5 } }),
-      point('X', [2, 0], { rule: { kind: 'cross', of: ['AB', 'c'], pick: 0 } }),
+      point('X', [2, 0], { rule: { kind: 'cross', of: ['AB', 'c'] } }),
     ];
     const next = settle(elements);
     expect(coordsOf(next, 'M')?.coords).toEqual([4, 0]);
@@ -115,6 +118,39 @@ describe('settle (P3–P5)', () => {
     expect(next[1]).toEqual(point('M', [1, 1]));
   });
 
+  it('keeps a crossing on its own as the other goes, and leaves one whose crossing went past an end', () => {
+    // AB crosses the circle round K at (2, 0) and (6, 0); A moves past (2, 0).
+    const next = settle([
+      point('A', [3, 0]),
+      point('B', [8, 0]),
+      AB,
+      point('K', [4, 0]),
+      { center: 'K', id: 'k', radius: 2, type: 'circle' },
+      point('X', [6, 0], { rule: { kind: 'cross', of: ['AB', 'k'] } }),
+      point('Y', [2, 0], { rule: { kind: 'cross', of: ['AB', 'k'] } }),
+    ]);
+    expect(coordsOf(next, 'X')?.coords).toEqual([6, 0]);
+    expect(coordsOf(next, 'Y')?.coords).toEqual([2, 0]);
+  });
+
+  it('keeps a point on an arc within its sweep as an end moves', () => {
+    const arc: GraphElement = {
+      center: 'O',
+      id: 'arc',
+      points: ['S', 'E'],
+      type: 'arc',
+    };
+    // The arc narrows from 90° to 30°: a point at 45° goes to its end.
+    const next = settle([
+      point('O', [0, 0]),
+      point('S', [2, 0]),
+      point('E', [Math.sqrt(3), 1]),
+      arc,
+      point('P', [1, 1], { rule: { kind: 'on', of: 'arc', t: 45 } }),
+    ]);
+    expect(coordsOf(next, 'P')?.coords).toEqual([1.7321, 1]);
+  });
+
   it('follows a ruled corner with a point on its side', () => {
     const next = settle([
       point('A', [0, 0]),
@@ -140,8 +176,23 @@ describe('slid (P3)', () => {
       t: 0.75,
     });
     const crossing = point('X', [2, 0], {
-      rule: { kind: 'cross', of: ['AB', 'c'], pick: 0 },
+      rule: { kind: 'cross', of: ['AB', 'c'] },
     });
     expect(slid(crossing, [3, 2], elements)).toEqual(crossing);
+  });
+
+  it('keeps an angle-ruled point off its vertex when dropped on it', () => {
+    const elements: GraphElement[] = [
+      ...corners,
+      { id: 'right', points: ['B', 'A', 'C'], type: 'angle' },
+      point('V', [3, 3]),
+      point('R', [6, 3]),
+    ];
+    const F = point('F', [3, 5], {
+      rule: { at: 'V', far: 2, from: 'R', kind: 'angle', of: 'right' },
+    });
+    expect(slid(F, [3, 3], [...elements, F]).rule).toMatchObject({
+      far: 0.0001,
+    });
   });
 });

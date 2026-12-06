@@ -1,14 +1,24 @@
 /* Catching while a point is placed (Epo 2026-12-06, board 11): one catch at a
- * time, a point or crossing first (a side's middle and a tangent's touching
- * point count as points), then a side or circle, then an angle, a parallel or
- * perpendicular, an equal length or angle, or lining up with a point. What it
- * catches on a side, at a crossing or touching point, or at an equal length
- * or angle comes with the rule that keeps it there (rules.ts); an angle step,
- * a parallel and lining up only place. Alt catches nothing. */
+ * time, a typed angle first, then a point or crossing (a side's middle and a
+ * tangent's touching point count as points), then a side or circle, then a
+ * grid point, then an angle, a parallel or perpendicular, an equal length or
+ * angle, or lining up with a point. What it catches on a side, at a crossing
+ * or touching point, or at an equal length or angle comes with the rule that
+ * keeps it there (rules.ts); a typed angle, an angle step, a parallel and
+ * lining up only place: in their direction to a ten-thousandth, as a rule
+ * keeps its place, a lined-up point's free coordinate to a tenth of the
+ * grid's small step, as a loose click lands. Alt catches nothing. */
 import { m } from '@/i18n';
 import { angleDegrees } from './measure';
 import type { GraphElement, PointRule, Vec } from './model';
-import { crossings, isTrack, nearestOn, touchPoints, tracksOf } from './rules';
+import {
+  crossings,
+  gapTo,
+  isTrack,
+  nearestOn,
+  touchPoints,
+  tracksOf,
+} from './rules';
 import { toPlane, toScreen, type View } from './view';
 
 type Point = Extract<GraphElement, { type: 'point' }>;
@@ -18,7 +28,7 @@ const POINT_REACH = 11;
 const TRACK_REACH = 8;
 const TURN_REACH = 6;
 /** The angle reading's steps (P1). */
-export const TURN_STEP = 15;
+const TURN_STEP = 15;
 const DEGREE = Math.PI / 180;
 
 /** What the overlay draws for a catch: the angle reading at a corner (from
@@ -55,14 +65,24 @@ export type CatchContext = {
   view: View;
   /** Where it lands with nothing caught: the grid, or where it is. */
   base(px: Vec): Vec;
+  /** The drawn grid's small step in pixels, 0 with none drawn: a grid point
+   * `base` lands on within a quarter of it (and a guide's reach) wins over
+   * the guides. */
+  gridStep: number;
+  /** To a tenth of the grid's small step, as a loose click lands: a
+   * lined-up point's free coordinate, so no long tail is stored. */
+  tenths(at: Vec): Vec;
   /** The point the new one follows (a side's first end, the polygon's last
    * corner, a circle's centre), for angles, parallels, lengths, tangents. */
   from: Point | null;
   /** The polygon's side before, by its far end: the angle is read from it. */
-  before: Vec | null;
+  before: Point | null;
+  /** The sides of what is being built, by their ends' ids: a length can
+   * equal them too (P5). */
+  sides: readonly (readonly [string, string])[];
   /** An arc's or sector's centre and start: its sweep is read instead. */
   arc: { centre: Vec; start: Vec } | null;
-  /** Elements not to catch on: what the dragged point is part of. */
+  /** Elements not to catch on: the dragged point and what moves with it. */
   exclude: ReadonlySet<string>;
   /** A number typed for the angle (P1), not yet entered. */
   typed: string | null;
@@ -70,10 +90,15 @@ export type CatchContext = {
   free: boolean;
 };
 
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1]];
 const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const same = (a: Vec, b: Vec) => dist(a, b) < 1e-7;
 const turnOf = (degrees: number) => ((degrees % 360) + 360) % 360;
+/** To a ten-thousandth, as a rule's place is kept (rules.ts): a direction
+ * caught stays exact, with no long tail. */
+const tenThousandths = ([x, y]: Vec): Vec => [
+  Math.round(x * 1e4) / 1e4 || 0,
+  Math.round(y * 1e4) / 1e4 || 0,
+];
 
 /** The names a tag gives an element: a side's two points ("AB"). */
 function nameOf(
@@ -92,38 +117,44 @@ function nameOf(
   return '';
 }
 
-/** The straight pieces a point can line up with in direction, by the ids of
- * their ends, with the element they belong to. */
+/** The straight pieces a new side can line up with, by the ids of their
+ * ends: each side of a segment, line or polygon, lit with its element as it
+ * catches, and the sides of what is being built. */
 function piecesOf(
-  elements: readonly GraphElement[],
-  exclude: ReadonlySet<string>
+  tracks: readonly GraphElement[],
+  sides: readonly (readonly [string, string])[],
+  names: ReadonlyMap<string, string>
 ) {
-  const out: { a: string; b: string; element: GraphElement; side: number }[] =
-    [];
-  for (const element of elements) {
-    if (exclude.has(element.id)) continue;
+  const out: { a: string; b: string; lit: string | null; name: string }[] = [];
+  for (const element of tracks)
     if (element.type === 'segment' || element.type === 'line')
       out.push({
         a: element.points[0],
         b: element.points[1],
-        element,
-        side: 0,
+        lit: element.id,
+        name: nameOf(element, names),
       });
     else if (element.type === 'polygon')
       for (const [i, a] of element.points.entries())
         out.push({
           a,
           b: element.points[(i + 1) % element.points.length],
-          element,
-          side: i,
+          lit: element.id,
+          name: nameOf(element, names, i),
         });
-  }
+  for (const [a, b] of sides)
+    out.push({
+      a,
+      b,
+      lit: null,
+      name: `${names.get(a) ?? ''}${names.get(b) ?? ''}`,
+    });
   return out;
 }
 
 /** Where the next point lands and what holds it there. */
 export function catchAt(px: Vec, context: CatchContext): Caught {
-  const { arc, elements, fresh, from, view } = context;
+  const { arc, elements, exclude, fresh, from, view } = context;
   const plane = (screen: Vec) => toPlane(view, screen);
   const screen = (at: Vec) => toScreen(view, at);
   const all = [...elements, ...fresh];
@@ -143,34 +174,46 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
   };
   if (context.free) return loose;
 
-  // A point already there (S1).
+  // A typed angle wins over anything in reach (P1).
+  const reading = turnGuide(px, context, at, names);
+  if (reading?.typed)
+    return {
+      ...loose,
+      coords: reading.typed.coords,
+      guides: [reading.typed.guide],
+    };
+
+  // A point already there (S1): not the dragged one, nor what moves with it.
+  const points = all.filter(
+    (element): element is Point =>
+      element.type === 'point' && !exclude.has(element.id)
+  );
   let nearest: Point | null = null;
   let reach = POINT_REACH;
-  for (const element of all) {
-    if (element.type !== 'point' || element.hidden) continue;
-    const d = dist(screen(element.coords), px);
+  for (const point of points) {
+    if (point.hidden) continue;
+    const d = dist(screen(point.coords), px);
     if (d <= reach) {
       reach = d;
-      nearest = element;
+      nearest = point;
     }
   }
   if (nearest) return { ...loose, coords: nearest.coords, point: nearest };
 
-  const tracks = elements.filter(
-    (element) => isTrack(element) && !context.exclude.has(element.id)
-  );
-  const reading = turnGuide(px, context, at);
+  // What can be stood on, each one's pieces and circles worked out once.
+  const tracks = elements
+    .filter((element) => isTrack(element) && !exclude.has(element.id))
+    .map((element) => ({ element, pieces: tracksOf(element, at) }));
   // The reading shows wherever the point lands, caught or not.
   const withReading = (caught: Caught): Caught => {
     if (!reading || caught.guides.some(({ kind }) => kind === 'turn'))
       return caught;
-    const turn = turnGuide(screen(caught.coords), context, at);
+    const turn = turnGuide(screen(caught.coords), context, at, names);
     return turn
       ? { ...caught, guides: [turn.guide, ...caught.guides] }
       : caught;
   };
-  const points = [...at.values()];
-  const taken = (xy: Vec) => points.some((point) => same(point, xy));
+  const taken = (xy: Vec) => points.some((point) => same(point.coords, xy));
 
   // Point-like catches: a side's middle, a crossing, a tangent's touch.
   type Candidate = { caught: Caught; d: number };
@@ -178,52 +221,53 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
   const offer = (coords: Vec, d: number, caught: Omit<Caught, 'coords'>) => {
     if (!best || d < best.d) best = { caught: { ...caught, coords }, d };
   };
-  for (const element of tracks) {
+  for (const { element, pieces } of tracks) {
     if (element.type !== 'segment' && element.type !== 'polygon') continue;
-    const sides =
-      element.type === 'segment' ? [0] : element.points.map((_, i) => i);
-    for (const side of sides) {
-      const ids =
-        element.type === 'segment'
-          ? element.points
-          : [
-              element.points[side],
-              element.points[(side + 1) % element.points.length],
-            ];
-      const [a, b] = ids.map((id) => at.get(id));
-      if (!(a && b)) continue;
-      const mid: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    for (const piece of pieces) {
+      if (piece.kind !== 'line') continue;
+      const mid: Vec = [
+        (piece.a[0] + piece.b[0]) / 2,
+        (piece.a[1] + piece.b[1]) / 2,
+      ];
       const d = dist(screen(mid), px);
       if (d <= POINT_REACH && !taken(mid))
         offer(mid, d, {
           guides: [],
           point: null,
-          rule: { kind: 'on', of: element.id, t: side + 0.5 },
+          rule: { kind: 'on', of: element.id, t: piece.offset + 0.5 },
           tag: m.drawing_board_catch_midpoint({
-            name: nameOf(element, names, side),
+            name: nameOf(element, names, piece.offset),
           }),
         });
     }
   }
-  for (let i = 0; i < tracks.length; i++)
-    for (let j = i + 1; j < tracks.length; j++) {
-      const list = crossings(tracks[i], tracks[j], at);
-      list.forEach((xy, pick) => {
+  // Crossings only of pieces in reach, which a crossing in reach is on.
+  const there = plane(px);
+  const reachPlane = POINT_REACH / Math.min(view.ppuX, view.ppuY);
+  const near = tracks.flatMap(({ element, pieces }) => {
+    const close = pieces.filter((piece) => gapTo(piece, there) <= reachPlane);
+    return close.length ? [{ element, pieces: close }] : [];
+  });
+  for (let i = 0; i < near.length; i++)
+    for (let j = i + 1; j < near.length; j++)
+      for (const xy of crossings(near[i].pieces, near[j].pieces)) {
         const d = dist(screen(xy), px);
         if (d <= POINT_REACH && !taken(xy))
           offer(xy, d, {
             guides: [],
             point: null,
-            rule: { kind: 'cross', of: [tracks[i].id, tracks[j].id], pick },
+            rule: {
+              kind: 'cross',
+              of: [near[i].element.id, near[j].element.id],
+            },
             tag: m.drawing_board_catch_crossing(),
           });
-      });
-    }
+      }
   if (from)
-    for (const element of tracks) {
-      if (element.type === 'segment' || element.type === 'line') continue;
-      if (element.type === 'polygon') continue;
-      const [track] = tracksOf(element, at);
+    for (const {
+      element,
+      pieces: [track],
+    } of tracks) {
       if (track?.kind !== 'circle') continue;
       touchPoints(element, from.coords, at).forEach((xy, pick) => {
         const d = dist(screen(xy), px);
@@ -242,20 +286,20 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
   if (best) return withReading((best as Candidate).caught);
 
   // On a side, a line or a circle (P3).
-  for (const element of tracks) {
-    const near = nearestOn(element, plane(px), at);
-    if (!near) continue;
-    const d = dist(screen(near.coords), px);
+  for (const { element } of near) {
+    const on = nearestOn(element, there, at);
+    if (!on) continue;
+    const d = dist(screen(on.coords), px);
     if (d > TRACK_REACH) continue;
     const straight =
       element.type === 'segment' ||
       element.type === 'line' ||
       element.type === 'polygon';
-    const side = element.type === 'polygon' ? Math.floor(near.t) : 0;
-    offer(near.coords, d, {
+    const side = element.type === 'polygon' ? Math.floor(on.t) : 0;
+    offer(on.coords, d, {
       guides: [{ id: element.id, kind: 'lit' }],
       point: null,
-      rule: { kind: 'on', of: element.id, t: near.t },
+      rule: { kind: 'on', of: element.id, t: on.t },
       tag: straight
         ? m.drawing_board_catch_on({ name: nameOf(element, names, side) })
         : m.drawing_board_catch_on_circle(),
@@ -263,56 +307,63 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
   }
   if (best) return withReading((best as Candidate).caught);
 
+  // A drawn grid's point near enough wins over the guides.
+  const gridReach = Math.min(TURN_REACH, context.gridStep / 4);
+  if (gridReach > 0 && dist(screen(loose.coords), px) <= gridReach)
+    return withReading(loose);
+
   // An angle step, a parallel or perpendicular, an equal length or angle,
   // lining up: the one needing the least move.
   const direction: Candidate[] = [];
-  if (reading) {
-    for (const option of reading.options) {
-      const d = dist(screen(option.coords), px);
-      if (d <= TURN_REACH || option.typed)
-        direction.push({
-          caught: {
-            coords: option.coords,
-            guides: [option.guide, ...option.guides],
-            point: null,
-            rule: option.rule,
-            tag: option.tag,
-          },
-          d: option.typed ? -1 : d,
-        });
-    }
+  for (const option of reading?.options ?? []) {
+    const d = dist(screen(option.coords), px);
+    if (d <= TURN_REACH)
+      direction.push({
+        caught: {
+          coords: option.coords,
+          guides: [option.guide, ...option.guides],
+          point: null,
+          rule: option.rule,
+          tag: option.tag,
+        },
+        d,
+      });
   }
-  if (from && !arc) {
-    const fromPx = screen(from.coords);
-    const toward = sub(px, fromPx);
-    const length = Math.hypot(...toward);
-    if (length > POINT_REACH) {
-      for (const piece of piecesOf(tracks, context.exclude)) {
-        const [a, b] = [at.get(piece.a), at.get(piece.b)];
-        if (!(a && b) || piece.a === from.id || piece.b === from.id) continue;
-        const along = sub(screen(b), screen(a));
-        const size = Math.hypot(...along);
-        if (!size) continue;
-        const unit: Vec = [along[0] / size, along[1] / size];
-        const name = nameOf(piece.element, names, piece.side);
+  if (from && !arc && dist(screen(from.coords), px) > POINT_REACH) {
+    const pieces = piecesOf(
+      tracks.map(({ element }) => element),
+      context.sides,
+      names
+    );
+    for (const piece of pieces) {
+      const [a, b] = [at.get(piece.a), at.get(piece.b)];
+      if (!(a && b) || same(a, b)) continue;
+      const lit: Guide[] = piece.lit ? [{ id: piece.lit, kind: 'lit' }] : [];
+      // Parallel or perpendicular to a side not through the point followed,
+      // in plane units: a graph's x and y scales may differ.
+      if (piece.a !== from.id && piece.b !== from.id) {
+        const size = dist(a, b);
+        const unit: Vec = [(b[0] - a[0]) / size, (b[1] - a[1]) / size];
         for (const [axis, tag] of [
-          [unit, m.drawing_board_catch_parallel({ name })],
+          [unit, m.drawing_board_catch_parallel({ name: piece.name })],
           [
             [-unit[1], unit[0]] as Vec,
-            m.drawing_board_catch_perpendicular({ name }),
+            m.drawing_board_catch_perpendicular({ name: piece.name }),
           ],
         ] as const) {
-          const dot = toward[0] * axis[0] + toward[1] * axis[1];
+          const along =
+            (there[0] - from.coords[0]) * axis[0] +
+            (there[1] - from.coords[1]) * axis[1];
           const onto: Vec = [
-            fromPx[0] + axis[0] * dot,
-            fromPx[1] + axis[1] * dot,
+            from.coords[0] + axis[0] * along,
+            from.coords[1] + axis[1] * along,
           ];
-          const d = dist(onto, px);
+          const d = dist(screen(onto), px);
           if (d <= TURN_REACH)
             direction.push({
               caught: {
-                coords: plane(onto),
-                guides: [{ id: piece.element.id, kind: 'lit' }],
+                coords: tenThousandths(onto),
+                guides: lit,
                 point: null,
                 rule: null,
                 tag,
@@ -320,82 +371,79 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
               d,
             });
         }
-        // As long as that side (P5).
-        const want = dist(a, b);
-        const there = plane(px);
-        const now = dist(there, from.coords);
-        if (now) {
-          const coords: Vec = [
-            from.coords[0] + ((there[0] - from.coords[0]) / now) * want,
-            from.coords[1] + ((there[1] - from.coords[1]) / now) * want,
-          ];
-          const d = dist(screen(coords), px);
-          if (d <= TURN_REACH)
-            direction.push({
-              caught: {
-                coords,
-                guides: [{ id: piece.element.id, kind: 'lit' }],
-                point: null,
-                rule: {
-                  from: from.id,
-                  kind: 'equal',
-                  of: [piece.a, piece.b],
-                  turn:
-                    Math.round(
-                      turnOf(
-                        Math.atan2(
-                          coords[1] - from.coords[1],
-                          coords[0] - from.coords[0]
-                        ) / DEGREE
-                      ) * 1e4
-                    ) / 1e4,
-                },
-                tag: m.drawing_board_catch_equal({ name }),
-              },
-              d,
-            });
-        }
       }
+      // As long as that side (P5), one through the point followed too.
+      const want = dist(a, b);
+      const now = dist(there, from.coords);
+      if (!now) continue;
+      const coords: Vec = [
+        from.coords[0] + ((there[0] - from.coords[0]) / now) * want,
+        from.coords[1] + ((there[1] - from.coords[1]) / now) * want,
+      ];
+      const d = dist(screen(coords), px);
+      if (d <= TURN_REACH)
+        direction.push({
+          caught: {
+            coords,
+            guides: lit,
+            point: null,
+            rule: {
+              from: from.id,
+              kind: 'equal',
+              of: [piece.a, piece.b],
+              turn:
+                Math.round(
+                  turnOf(
+                    Math.atan2(
+                      coords[1] - from.coords[1],
+                      coords[0] - from.coords[0]
+                    ) / DEGREE
+                  ) * 1e4
+                ) / 1e4,
+            },
+            tag: m.drawing_board_catch_equal({ name: piece.name }),
+          },
+          d,
+        });
     }
   }
   // Straight above, below or level with a point (P2).
-  for (const point of all) {
-    if (point.type !== 'point' || point.hidden || point.id === from?.id)
-      continue;
+  const [freeX, freeY] = context.tenths(plane(px));
+  for (const point of points) {
+    if (point.hidden || point.id === from?.id) continue;
     const [x, y] = screen(point.coords);
-    if (Math.abs(px[0] - x) <= TURN_REACH)
-      direction.push({
-        caught: {
-          coords: plane([x, px[1]]),
-          guides: [{ from: [x, y], kind: 'dotted', to: [x, px[1]] }],
-          point: null,
-          rule: null,
-          tag: null,
-        },
-        d: Math.abs(px[0] - x) + 0.01,
-      });
-    if (Math.abs(px[1] - y) <= TURN_REACH)
-      direction.push({
-        caught: {
-          coords: plane([px[0], y]),
-          guides: [{ from: [x, y], kind: 'dotted', to: [px[0], y] }],
-          point: null,
-          rule: null,
-          tag: null,
-        },
-        d: Math.abs(px[1] - y) + 0.01,
-      });
+    const lined: [number, Vec][] = [
+      [Math.abs(px[0] - x), [point.coords[0], freeY]],
+      [Math.abs(px[1] - y), [freeX, point.coords[1]]],
+    ];
+    for (const [gap, coords] of lined)
+      if (gap <= TURN_REACH)
+        direction.push({
+          caught: {
+            coords,
+            guides: [{ from: [x, y], kind: 'dotted', to: screen(coords) }],
+            point: null,
+            rule: null,
+            tag: null,
+          },
+          d: gap + 0.01,
+        });
   }
   direction.sort((p, q) => p.d - q.d);
   const [first] = direction;
-  if (first) return withReading(first.caught);
-  return withReading(loose);
+  return withReading(first ? first.caught : loose);
 }
 
 /** The angle reading at the point a new one follows (P1): from the side
  * before, else the side through it nearest the pointer, else level; an arc's
- * sweep from its start. With the 15° steps and equal angles it can catch. */
-function turnGuide(px: Vec, context: CatchContext, at: Map<string, Vec>) {
+ * sweep from its start. With a typed angle to place at, and the 15° steps and
+ * equal angles it can catch. */
+function turnGuide(
+  px: Vec,
+  context: CatchContext,
+  at: ReadonlyMap<string, Vec>,
+  names: ReadonlyMap<string, string>
+) {
   const { arc, before, elements, from, typed, view } = context;
   if (!from) return null;
   const screen = (xy: Vec) => toScreen(view, xy);
@@ -413,8 +461,11 @@ function turnGuide(px: Vec, context: CatchContext, at: Map<string, Vec>) {
     };
   else if (before)
     ref = {
-      id: [...at.entries()].find(([, xy]) => same(xy, before))?.[0] ?? null,
-      turn: Math.atan2(before[1] - vertex[1], before[0] - vertex[0]),
+      id: before.id,
+      turn: Math.atan2(
+        before.coords[1] - vertex[1],
+        before.coords[0] - vertex[0]
+      ),
     };
   else {
     const pointer = Math.atan2(there[1] - vertex[1], there[0] - vertex[0]);
@@ -459,22 +510,27 @@ function turnGuide(px: Vec, context: CatchContext, at: Map<string, Vec>) {
     const turn = ref.turn + sign * deg * DEGREE;
     return [vertex[0] + far * Math.cos(turn), vertex[1] + far * Math.sin(turn)];
   };
-  const guideFor = (deg: number, typedText: string | null) => {
-    // On screen, y runs down: the arc is drawn from the screen angles.
-    const [a, b] = [ray(0), ray(deg)].map((xy) =>
-      sub(screen(xy), screen(vertex))
-    );
+  const guideFor = (deg: number, typedText: string | null): Guide => {
+    // On screen, y runs down: the arc is drawn from the screen angles, an
+    // arc's counterclockwise sweep turning the negative way there.
+    const [a, b] = [ray(0), ray(deg)].map((xy) => {
+      const [x, y] = screen(xy);
+      const [vx, vy] = screen(vertex);
+      return [x - vx, y - vy];
+    });
     const start = Math.atan2(a[1], a[0]);
     let turn = Math.atan2(b[1], b[0]) - start;
     if (arc) {
-      if (turn < 0) turn += Math.PI * 2;
+      // A tiny turn is float error at the start: none, not a full turn.
+      if (turn > 1e-9) turn -= Math.PI * 2;
+      else if (turn > 0) turn = 0;
     } else {
       if (turn > Math.PI) turn -= Math.PI * 2;
       if (turn < -Math.PI) turn += Math.PI * 2;
     }
     return {
       degrees: deg,
-      kind: 'turn' as const,
+      kind: 'turn',
       right: !arc && Math.abs(deg - 90) < 1e-6,
       start,
       sweep: turn,
@@ -482,69 +538,58 @@ function turnGuide(px: Vec, context: CatchContext, at: Map<string, Vec>) {
       vertex: screen(vertex),
     };
   };
+  const guide = guideFor(degrees, typed);
+  const typedValue = typed ? Number(typed) : Number.NaN;
+  // A typed angle exactly, on its ray as far out as the pointer.
+  if (Number.isFinite(typedValue) && typedValue > 0 && typedValue < 360)
+    return {
+      guide,
+      options: [],
+      typed: {
+        coords: tenThousandths(ray(typedValue)),
+        guide: guideFor(typedValue, typed),
+      },
+    };
   const options: {
     coords: Vec;
     guide: Guide;
     guides: Guide[];
     rule: PointRule | null;
     tag: string | null;
-    typed: boolean;
   }[] = [];
-  const typedValue = typed ? Number(typed) : Number.NaN;
-  if (Number.isFinite(typedValue) && typedValue > 0 && typedValue < 360)
+  const step = Math.round(degrees / TURN_STEP) * TURN_STEP;
+  if (step > 0 && step < 360)
     options.push({
-      coords: ray(typedValue),
-      guide: guideFor(typedValue, typed),
+      coords: tenThousandths(ray(step)),
+      guide: guideFor(step, null),
       guides: [],
       rule: null,
       tag: null,
-      typed: true,
     });
-  else {
-    const step = Math.round(degrees / TURN_STEP) * TURN_STEP;
-    if (step > 0 && step < 360)
+  // As large as an angle already marked (P5), from a side's end.
+  if (!arc && ref.id)
+    for (const element of elements) {
+      if (element.type !== 'angle') continue;
+      const [p, v, q] = element.points.map((id) => at.get(id));
+      if (!(p && v && q)) continue;
+      const size = angleDegrees(p, v, q, element.reflex);
+      if (Math.abs(size - step) < 1e-6) continue;
       options.push({
-        coords: ray(step),
-        guide: guideFor(step, null),
-        guides: [],
-        rule: null,
-        tag: null,
-        typed: false,
+        coords: ray(size),
+        guide: guideFor(size, null),
+        guides: [{ id: element.id, kind: 'lit' }],
+        rule: {
+          at: from.id,
+          ...(sign < 0 && { clockwise: true }),
+          far: Math.round(far * 1e4) / 1e4,
+          from: ref.id,
+          kind: 'angle',
+          of: element.id,
+        },
+        tag: m.drawing_board_catch_equal_angle({
+          name: element.points.map((id) => names.get(id) ?? '').join(''),
+        }),
       });
-    // As large as an angle already marked (P5), from a side's end.
-    if (!arc && ref.id)
-      for (const element of elements) {
-        if (element.type !== 'angle') continue;
-        const [p, v, q] = element.points.map((id) => at.get(id));
-        if (!(p && v && q)) continue;
-        const size = angleDegrees(p, v, q, element.reflex);
-        if (Math.abs(size - step) < 1e-6) continue;
-        options.push({
-          coords: ray(size),
-          guide: guideFor(size, null),
-          guides: [{ id: element.id, kind: 'lit' }],
-          rule: {
-            at: from.id,
-            ...(sign < 0 && { clockwise: true }),
-            far: Math.round(far * 1e4) / 1e4,
-            from: ref.id,
-            kind: 'angle',
-            of: element.id,
-          },
-          tag: m.drawing_board_catch_equal_angle({
-            name: element.points
-              .map(
-                (id) =>
-                  elements.find(
-                    (each): each is Point =>
-                      each.type === 'point' && each.id === id
-                  )?.name ?? ''
-              )
-              .join(''),
-          }),
-          typed: false,
-        });
-      }
-  }
-  return { guide: guideFor(degrees, typed), options };
+    }
+  return { guide, options, typed: null };
 }

@@ -112,7 +112,7 @@ export const ENUMS = {
 
 /** An element's or block's id, and a key of the lists keyed by id. */
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
-const isId = (value: unknown) =>
+export const isId = (value: unknown) =>
   typeof value === 'string' && ID.test(value) && value !== '__proto__';
 
 /** A Yjs plain value (Any), as stored: no `__proto__` key anywhere (Yjs's Any
@@ -516,11 +516,18 @@ const ELEMENTS: Record<string, Table> = {
   ),
   // A 3D solid (Epo 2026-12-05, B1; 2026-12-06, C1): its parts stacked face to
   // face, each with exactly its sizes, its turn, its hidden edges and its keyed
-  // marks, capped on each run of parts they were made on.
+  // marks, capped on each run of parts they were made on (a stack that can
+  // stand), a length label naming its segment by id.
   solid: element({
     form: req(plain(isSolidForm)),
     hiddenEdges: req(enumOf(HIDDEN_EDGES)),
-    marks: req(keyed(SOLID_MARKS_MAX, isSolidMark, ({ on }) => String(on))),
+    marks: req(
+      keyed(
+        SOLID_MARKS_MAX,
+        (mark) => isSolidMark(mark, isId),
+        ({ on }) => String(on)
+      )
+    ),
     pitch: req(plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX)),
     rotate: opt(number),
     xywh: req(place),

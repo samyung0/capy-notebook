@@ -5,6 +5,7 @@ import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { html, nothing, render } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+import { mergedCap } from '@/api/mergedCap';
 import { userToast } from '@/components/ui/userToast';
 import { degreesText } from '@/features/graph/measure';
 import { drawNameChip, drawTagChip } from '@/features/graph/overlay';
@@ -46,6 +47,7 @@ import {
   isSolidForm,
   kindsOf,
   type LengthAt,
+  marksAfter,
   marksOn,
   NEW_PARTS,
   NEW_TOPS,
@@ -62,6 +64,7 @@ import {
   SOLID_SIZE_MAX,
   SOLID_SIZE_MIN,
   SOLID_TEXT_MAX,
+  type SolidBase,
   type SolidForm,
   type SolidKind,
   type SolidMark,
@@ -1039,20 +1042,49 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   // ------------------------------------------------------------ the panel
 
-  /** The parts written as one value, the marks staying with the parts they
-   * were made on. */
-  const writeForm = (next: SolidForm) => {
+  /** The parts written as one value, with `marks` when they change too. */
+  const writeForm = (next: SolidForm, marks?: SolidMark[]) => {
     if (!isSolidForm(next)) return;
     letGo();
     shell.write(() => {
       model.form = next;
+      if (marks) model.writeMarks(marks);
     });
   };
   const tops = () => model.form.slice(1) as SolidTop[];
+  /** The parts from `base` and `rest` once the part at `index` turned to
+   * `kind` or (null) came off: the marks follow their own parts, and parts
+   * that no longer fit come off too, as a toast says. */
+  const restackTo = (
+    base: SolidBase,
+    rest: SolidTop[],
+    index: number,
+    kind: SolidKind | null
+  ) => {
+    const marks = marksAfter(model.markList, kinds(), index, kind);
+    if (!marks) {
+      userToast({
+        title: m.drawing_board_solid_marks_run_max({
+          max: mergedCap(SOLID_MARKS_MAX),
+        }),
+        variant: 'error',
+      });
+      // The select back to the kind it holds.
+      drawControls();
+      return;
+    }
+    const next = restack(base, rest);
+    writeForm(next, marks);
+    if (next.length <= rest.length)
+      userToast({
+        title: m.drawing_board_solid_parts_dropped(),
+        variant: 'warning',
+      });
+  };
   const setKind = (event: Event) => {
     const kind = (event.target as HTMLSelectElement).value as SolidKind;
     if (kind !== model.form[0].kind)
-      writeForm(restack(NEW_PARTS[kind], tops()));
+      restackTo(NEW_PARTS[kind], tops(), 0, kind);
   };
   /** A stacked part's kind, keeping its height; None takes it away. */
   const setTop = (index: number, event: Event) => {
@@ -1065,7 +1097,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       if ('h' in next && 'h' in was) next.h = was.h;
       rest[index - 1] = next;
     } else rest.splice(index - 1, 1);
-    writeForm(restack(model.form[0], rest));
+    restackTo(model.form[0], rest, index, value ? (value as TopKind) : null);
   };
   const addTop = () => {
     const [kind] = topsFor(model.form);
@@ -1118,7 +1150,7 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
   /** A stacked part's row: what its face below takes, or None. */
   const topRow = (form: SolidForm, index: number) => {
-    const face = topFaceOf(form[index - 1]);
+    const face = topFaceOf(form[index - 1].kind);
     const kind = form[index].kind;
     return html`<label class="capy-solid-on-top">
         <span>${m.drawing_board_solid_on_top()}</span>

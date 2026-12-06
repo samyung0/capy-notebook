@@ -8,6 +8,7 @@ import {
   outlineOf,
   placeAt,
   readyPlaces,
+  SHAPE_TOOLS,
   type ShapeMark,
   takesMarks,
 } from './shapeMarks';
@@ -250,6 +251,22 @@ describe('marks as the editor sees them', () => {
       marksToGraph(stored ? [stored] : [], 'ellipse', circle).at(-1)
     ).toEqual(added);
   });
+});
+
+it("offers the mock's row of tools, none making a mark a shape can't store (board 10)", () => {
+  expect(SHAPE_TOOLS).toEqual([
+    'select',
+    'point',
+    'segment',
+    'shape',
+    'polygon',
+    'circle',
+    'arc',
+    'sector',
+    'angle',
+    'label',
+    'erase',
+  ]);
 });
 
 describe('the board rules', () => {

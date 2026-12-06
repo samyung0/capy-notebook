@@ -22,7 +22,7 @@ import {
   shapeMarksReach,
   TextAlign,
 } from '@blocksuite/affine-model';
-import type { IBound, XYWH } from '@blocksuite/global/gfx';
+import type { IBound, IVec, XYWH } from '@blocksuite/global/gfx';
 import { Bound } from '@blocksuite/global/gfx';
 import { deltaInsertsToChunks } from '@blocksuite/std/inline';
 
@@ -64,10 +64,13 @@ const shapeRenderers: Record<
  * `extent` says where they reach, their box `[x, y, w, h]` in the shape's
  * unrotated frame relative to its top left, in board units (it may start
  * before 0 or end past the box); the shape's figure is its box with it (the
- * selection box, resizing, hit tests, the grid and culling take it). It is
- * read each frame the shape is in view and on each pointer move over it, so
- * it keeps its answer while nothing it reads changes, and it must not read
- * `elementBound`, which reads it. Kept by the model (`shapeMarksReach`). */
+ * selection box, resizing, the grid and culling take it). It is read each
+ * frame the shape is in view and on each pointer move over it, so it keeps
+ * its answer while nothing it reads changes, and it must not read
+ * `elementBound`, which reads it. `hit` says whether a point in that frame,
+ * in board units, is on a mark at the view's `zoom`: a press there takes the
+ * shape, and none elsewhere in the figure does. Kept by the model
+ * (`shapeMarksReach`). */
 export const shapeMarksPainter: {
   paint:
     | ((
@@ -77,6 +80,7 @@ export const shapeMarksPainter: {
       ) => void)
     | null;
   extent?: (model: ShapeElementModel) => XYWH | null;
+  hit?: (model: ShapeElementModel, point: IVec, zoom: number) => boolean;
 } = {
   paint: null,
   get extent() {
@@ -84,6 +88,12 @@ export const shapeMarksPainter: {
   },
   set extent(extent) {
     shapeMarksReach.extent = extent ?? null;
+  },
+  get hit() {
+    return shapeMarksReach.hit ?? undefined;
+  },
+  set hit(hit) {
+    shapeMarksReach.hit = hit ?? null;
   },
 };
 
@@ -113,7 +123,7 @@ export const shape: ElementRenderer<ShapeElementModel> = (
 
   // Capy (local change 86): the renderers move `matrix`, so a marked shape's
   // is kept first.
-  const marked = model.marks?.size ? DOMMatrix.fromMatrix(matrix) : null;
+  const marked = model.marksCount ? DOMMatrix.fromMatrix(matrix) : null;
 
   shapeRenderers[model.shapeType](model, ctx, matrix, renderer, rc, colors);
 

@@ -30,6 +30,8 @@ function setup(start: GraphElement[]) {
     }
   );
   const calls = vi.fn();
+  /** Each element set's `join`. */
+  const joins: boolean[] = [];
   let watching = 0;
   const counted: FigureBinding = {
     ...binding,
@@ -37,8 +39,9 @@ function setup(start: GraphElement[]) {
       calls('delete', id);
       binding.deleteElement(id);
     },
-    setElement: (element) => {
+    setElement: (element, join) => {
       calls('set', element.id);
+      joins.push(Boolean(join));
       binding.setElement(element);
     },
     subscribe: (listener) => {
@@ -88,6 +91,7 @@ function setup(start: GraphElement[]) {
     calls,
     elements,
     frame,
+    joins,
     local,
     /** Whether a frame waits to write. */
     queued: () => queued !== null,
@@ -125,6 +129,18 @@ it('writes a row typed many times in one frame once, with its last value', () =>
   expect(calls.mock.calls).toEqual([['set', 'B']]);
   expect(elements()).toEqual([point('A', 0), point('B', 4)]);
   expect(writer.typing('B')).toBe(false);
+});
+
+it('joins the step before only while every touch since the last write asked to', () => {
+  const { frame, joins, local, writer } = setup(graph.elements);
+  local.elements = [point('A', 0), point('B', 2)];
+  writer.touch(['B'], true);
+  frame();
+  local.elements = [point('A', 3), point('B', 2)];
+  writer.touch(['A']);
+  writer.touch(['A'], true);
+  frame();
+  expect(joins).toEqual([true, false]);
 });
 
 it('writes nothing when a touched row holds what the figure has', () => {

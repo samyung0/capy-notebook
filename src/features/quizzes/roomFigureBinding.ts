@@ -42,8 +42,8 @@ export function roomFigureBinding(
     setChartName: (id, name) => {
       setChartName(docs, at, id, name);
     },
-    setElement: (element) => {
-      setGraphElement(docs, at, element);
+    setElement: (element, join) => {
+      setGraphElement(docs, at, element, join);
     },
     setFields: (values) => {
       setFigureFields(docs, at, values);

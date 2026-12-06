@@ -25,7 +25,7 @@ import {
  * a face is on the face nearest the viewer. */
 
 /** How near a point a press catches it, and how near a line or rim. */
-export const SNAP = 16;
+const SNAP = 16;
 export const NEAR = 8;
 
 export type Tag =
@@ -68,7 +68,7 @@ function namesOf(p: Projection, figure: Figure) {
 
 /** A face's name from its corners' (ABCD), or null for a disc or a corner
  * without one. */
-export function faceName(p: Projection, figure: Figure, flat: Flat) {
+function faceName(p: Projection, figure: Figure, flat: Flat) {
   if (flat.radius !== null) return null;
   const names = namesOf(p, figure);
   const letters = flat.corners.map((id) => names.get(id));
@@ -89,7 +89,7 @@ export function offLine(at: Vec, [a, b]: [Vec, Vec]) {
   return { off: Math.hypot(at[0] - a[0] - t * dx, at[1] - a[1] - t * dy), t };
 }
 /** Whether a pixel is inside a polygon on the screen. */
-export function insidePolygon([x, y]: Vec, polygon: Vec[]) {
+function insidePolygon([x, y]: Vec, polygon: Vec[]) {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i];
@@ -131,10 +131,9 @@ export function catchAt(
 
   for (const { ref, vertex } of solid.corners)
     if (names.has(vertex)) point(ref, 'point', null, true);
+  // A cone's apex, which has no name.
   for (const [index, shape] of solid.parts.entries())
-    if (!shape.named)
-      for (const corner of shape.corners.keys())
-        point({ corner, part: index }, 'apex', null);
+    if (shape.kind === 'cone') point({ corner: 0, part: index }, 'apex', null);
   for (const mark of marks)
     if (mark.type === 'point') point(mark.at, 'point', null, true);
   if (from) {

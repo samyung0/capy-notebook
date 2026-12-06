@@ -11,6 +11,7 @@ import { namedPoints } from '@/features/graph/marks';
 import {
   type FreeMark,
   isFreeMark,
+  type PointRule,
   type RowElement,
 } from '@/features/graph/model';
 import { m } from '@/i18n';
@@ -537,9 +538,15 @@ const POINT_NAME = /^[A-Za-z](?:_[A-Za-z0-9]+)?$/;
 const RESERVED = new Set(['x', 'y', 'e']);
 
 /** What a row parses to, before the editor adds its id and style. A formula
- * row keeps its LaTeX as typed. */
+ * row keeps its LaTeX as typed. A point's row carries the rule a tool caught
+ * it with (P3–P5), which no text gives: retyped, the point is typed free. */
 export type ParsedRow =
-  | { kind: 'point'; name?: string; coords: [number, number] }
+  | {
+      kind: 'point';
+      name?: string;
+      coords: [number, number];
+      rule?: PointRule;
+    }
   | { kind: 'expression'; latex: string }
   | { kind: 'command'; command: Command; points: string[]; radius?: number };
 
@@ -905,6 +912,7 @@ function parsedOf(
         coords: element.coords,
         kind: 'point',
         name: nameOf(element.id) || undefined,
+        ...(element.rule && { rule: element.rule }),
       };
     case 'expression':
       return { kind: 'expression', latex: element.latex };
@@ -1041,6 +1049,7 @@ function toElement(
       type: 'point',
       ...(label && { name: label }),
       ...(style.dotless && { dotless: true }),
+      ...(parsed.rule && { rule: parsed.rule }),
     };
   }
   if (parsed.kind === 'expression')
@@ -1132,7 +1141,12 @@ function toolPointRow(
     key: element.id,
     kind: 'expression',
     latex: pointLatex(name, element.coords),
-    parsed: { coords: element.coords, kind: 'point', name },
+    parsed: {
+      coords: element.coords,
+      kind: 'point',
+      name,
+      ...(element.rule && { rule: element.rule }),
+    },
     style: {
       ...(label !== undefined && { label }),
       ...(element.hidden && { hidden: true }),

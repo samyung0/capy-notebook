@@ -675,9 +675,8 @@ fn point_rule(value: &Value) -> Check {
             number(&map["t"], what)?;
         }
         "cross" => {
-            strict(map, what, &["kind", "of", "pick"], &[])?;
+            strict(map, what, &["kind", "of"], &[])?;
             pair("of")?;
-            index(&map["pick"], what)?;
         }
         "touch" => {
             strict(map, what, &["from", "kind", "of", "pick"], &[])?;

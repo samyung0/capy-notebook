@@ -46,12 +46,12 @@ export const EPS = 1e-6;
 export const samePlace = (a: Vec3, b: Vec3) => length3(sub(a, b)) < EPS;
 
 /** Sides of a round part's rims. */
-export const RIM = 48;
+const RIM = 48;
 
 /** One face of the mesh: a polygon (a disc as its rim), a strip of a round side,
  * or a two-corner strip of a dome's edge. `internal` is a face two stacked parts
  * share, inside the whole. */
-export type MeshFace = {
+type MeshFace = {
   corners: number[];
   internal: boolean;
   /** Outward, unturned. */
@@ -69,7 +69,7 @@ export type Flat = {
   radius: number | null;
 };
 
-export type PartShape = {
+type PartShape = {
   /** Its own corner indices' vertices: a polyhedron's corners, a pyramid's or
    * cone's apex last, a sphere's centre. */
   corners: number[];
@@ -83,8 +83,6 @@ export type PartShape = {
   /** Straight lines up a round side, bottom rim vertex to top or apex. */
   generators: [number, number][];
   kind: SolidKind;
-  /** Whether its corners take letters (a cone's apex doesn't). */
-  named: boolean;
   /** A round side: radius at its bottom and top (a cone's top 0) and their
    * heights. */
   side: { r0: number; r1: number; y0: number; y1: number } | null;
@@ -148,7 +146,6 @@ function build(form: SolidForm): Solid {
       flats: [],
       generators: [],
       kind: part.kind,
-      named: part.kind !== 'cone' && part.kind !== 'cylinder',
       side: null,
     };
     const ring = (y: number, r: number) =>
@@ -410,11 +407,7 @@ function build(form: SolidForm): Solid {
   }
 
   const markable: Solid['markable'] = new Map();
-  const firstRef = new Map<number, CornerRef>();
   for (const [part, shape] of parts.entries()) {
-    shape.corners.forEach((vertex, corner) => {
-      if (!firstRef.has(vertex)) firstRef.set(vertex, { corner, part });
-    });
     if (shape.side || shape.dome || shape.ball) continue;
     for (const [a, b] of shape.edges) {
       const key = edgeKey(shape.corners[a], shape.corners[b]);
@@ -426,7 +419,8 @@ function build(form: SolidForm): Solid {
   const named = new Set<number>();
   let letter = 0;
   for (const [part, shape] of parts.entries()) {
-    if (!shape.named) continue;
+    // A cone's apex, its only corner, takes no letter.
+    if (shape.kind === 'cone') continue;
     shape.corners.forEach((vertex, corner) => {
       if (named.has(vertex)) return;
       named.add(vertex);
@@ -464,15 +458,17 @@ function sides(solid: Solid, flat: Flat) {
   return { first: c[0], u: sub(c[1], c[0]), v: sub(last, c[0]) };
 }
 
+/** How far past its face's edge a place still counts as on it. */
+const SLACK = 1e-6;
+
 /** Whether a place lies on its face: a disc's within its rim, a triangle's
  * within its three sides, a parallelogram's within its four. */
 function inside(flat: Flat, u: number, v: number) {
-  const slack = 1e-6;
-  if (flat.radius !== null) return u * u + v * v <= 1 + slack;
-  if (u < -slack || v < -slack) return false;
+  if (flat.radius !== null) return u * u + v * v <= 1 + SLACK;
+  if (u < -SLACK || v < -SLACK) return false;
   return flat.corners.length === 3
-    ? u + v <= 1 + slack
-    : u <= 1 + slack && v <= 1 + slack;
+    ? u + v <= 1 + SLACK
+    : u <= 1 + SLACK && v <= 1 + SLACK;
 }
 
 /** A place on a flat face as a point, or null off it. */
@@ -488,7 +484,8 @@ export function onFlat(solid: Solid, flat: Flat, u: number, v: number) {
   return add(side.first, add(mul(side.u, u), mul(side.v, v)));
 }
 
-/** A point on a flat face's plane as its place there, or null off the face. */
+/** A point on a flat face's plane as its place there, or null off the face;
+ * one a hair past an edge is put back on it, as a stored place must be. */
 export function placeOn(solid: Solid, flat: Flat, p: Vec3) {
   const { normal, point } = planeOf(solid, flat);
   if (Math.abs(dot(sub(p, point), normal)) > EPS) return null;
@@ -509,7 +506,10 @@ export function placeOn(solid: Solid, flat: Flat, p: Vec3) {
     const d = sub(p, solid.vertices[flat.centre]);
     [u, v] = [d[0] / flat.radius, d[2] / flat.radius];
   }
-  return inside(flat, u, v) ? { u, v } : null;
+  if (!inside(flat, u, v)) return null;
+  const least = flat.radius === null ? 0 : -1;
+  const kept = (share: number) => Math.max(least, Math.min(1, share));
+  return { u: kept(u), v: kept(v) };
 }
 
 /** A flat face's centre as a place there. */
@@ -542,11 +542,6 @@ export function pointOf(solid: Solid, ref: PointRef): Vec3 | null {
   return flat ? onFlat(solid, flat, ref.u, ref.v) : null;
 }
 
-/** A corner's first ref, the one its name is stored on. */
-export function firstCorner(solid: Solid, vertex: number) {
-  return solid.corners.find((corner) => corner.vertex === vertex)?.ref ?? null;
-}
-
 /** Where a point lies: the flat faces it is on, and the straight line up a
  * round side through it (by its angle; at a cone's apex every one). */
 export function surfacesAt(solid: Solid, p: Vec3) {
@@ -573,12 +568,28 @@ export function sideNormal(
   return unit([h * Math.cos(angle), r0 - r1, h * Math.sin(angle)]);
 }
 
-/** The line two points share on the solid's surface: a flat face both lie on,
- * or the line up a round side both lie on; null for a line through the
- * inside. */
+/** Whether two flat faces are one surface: the same face, or faces of two
+ * parts in one plane facing one way (stacked cuboids' sides). */
+function oneSurface(solid: Solid, i: number, j: number) {
+  if (i === j) return true;
+  const [x, y] = [
+    planeOf(solid, solid.flats[i]),
+    planeOf(solid, solid.flats[j]),
+  ];
+  return (
+    dot(x.normal, y.normal) > 1 - EPS &&
+    Math.abs(dot(sub(y.point, x.point), x.normal)) < EPS
+  );
+}
+
+/** The line two points share on the solid's surface: a flat face both lie on
+ * (`a`'s faces), or the line up a round side both lie on; null for a line
+ * through the inside. */
 export function sharedSurface(solid: Solid, a: Vec3, b: Vec3) {
   const [at, to] = [surfacesAt(solid, a), surfacesAt(solid, b)];
-  const flats = at.flats.filter((index) => to.flats.includes(index));
+  const flats = at.flats.filter((index) =>
+    to.flats.some((other) => oneSurface(solid, index, other))
+  );
   if (flats.length) return { flats, side: null };
   for (const one of at.sides)
     for (const other of to.sides) {

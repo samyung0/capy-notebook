@@ -22,8 +22,9 @@ import { boardFirstState } from './boardFirstState';
 import { openRoomStore } from './roomStore';
 
 /* A shape's figure (vendored local change 88): its box with the box its marks
- * reach (`shapeMarksPainter.extent`), which the selection box, hit tests, the
- * grid and resizing take as the shape. */
+ * reach (`shapeMarksPainter.extent`), which the selection box, the grid and
+ * resizing take as the shape, and a press on a mark (`shapeMarksPainter.hit`)
+ * takes it. */
 
 const stores = new StoreExtensionManager([
   RootStoreExtension,
@@ -33,6 +34,8 @@ const stores = new StoreExtensionManager([
 
 /** Marks reaching 60 past the box's left side, in its unrotated frame. */
 const LEFT: XYWH = [-60, 20, 40, 40];
+/** A mark drawn in that box, at (-40, 40). */
+const onMark = ([x, y]: number[]) => Math.hypot(x + 40, y - 40) <= 4;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -92,10 +95,12 @@ function board(grid = true) {
   if (!(shape instanceof ShapeElementModel)) throw new Error('no shape');
 
   const reach: { box: XYWH | null } = { box: LEFT };
-  const before = shapeMarksPainter.extent;
+  const before = { ...shapeMarksPainter };
   shapeMarksPainter.extent = (model) => (model === shape ? reach.box : null);
+  shapeMarksPainter.hit = (model, point) => model === shape && onMark(point);
   onTestFinished(() => {
-    shapeMarksPainter.extent = before;
+    shapeMarksPainter.extent = before.extent;
+    shapeMarksPainter.hit = before.hit;
   });
   let marks = 0;
   /** A mark more on the shape, as the board writes one. */
@@ -107,7 +112,7 @@ function board(grid = true) {
   return { found, gfx, mark, reach, shape };
 }
 
-it("takes a marked shape's figure as its bound, selection box and hit area", () => {
+it("takes a marked shape's figure as its bound and selection box, and a press on a mark as one on it", () => {
   const { found, gfx, mark, shape } = board();
   expect(figureOf(shape)).toBe(shape);
   expect(found(-40, 40)).toBe(false);
@@ -120,9 +125,9 @@ it("takes a marked shape's figure as its bound, selection box and hit area", () 
   expect([rect.x, rect.y, rect.width, rect.height]).toEqual([-60, 0, 160, 100]);
   // The text editors keep the shape's own box.
   expect(getSelectedRect([shape]).width).toBe(100);
-  // On the marks past the outline, not past their box.
+  // On a mark past the outline, not on the paper between the marks.
   expect(shape.includesPoint(-40, 40, { zoom: 1 })).toBe(true);
-  expect(shape.includesPoint(-40, 90, { zoom: 1 })).toBe(false);
+  expect(shape.includesPoint(-55, 25, { zoom: 1 })).toBe(false);
   expect(found(-40, 40)).toBe(true);
 });
 

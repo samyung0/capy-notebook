@@ -46,6 +46,9 @@ export function graphWriter(
   const typing = new Set<string>();
   const refused = new Map<string, string>();
   let frame = 0;
+  /** Whether what waits for the frame joins the step before: only while
+   * every touch since the last write asked to (a run of arrow presses). */
+  let joining: boolean | null = null;
   let closed = false;
   /** While `flush` writes: its own writes make no room, so the watch skips them. */
   let writing = false;
@@ -77,6 +80,8 @@ export function graphWriter(
   const flush = () => {
     frames.cancel(frame);
     frame = 0;
+    const join = joining ?? false;
+    joining = null;
     const figure = binding.read();
     if (figure?.block.type !== 'graph' || !typing.size) return;
     const held = new Map(
@@ -114,7 +119,7 @@ export function graphWriter(
         }
         refused.delete(element.id);
         typing.delete(element.id);
-        binding.setElement(element);
+        binding.setElement(element, join);
       }
     } finally {
       writing = false;
@@ -141,9 +146,11 @@ export function graphWriter(
       watch();
       binding.deleteElement(key);
     },
-    /** Rows changed here: written on the next frame. */
-    touch(keys: Iterable<string>) {
+    /** Rows changed here: written on the next frame, joining the step
+     * before with `join`. */
+    touch(keys: Iterable<string>, join = false) {
       for (const key of keys) typing.add(key);
+      joining = (joining ?? true) && join;
       frame ||= frames.request(flush);
     },
     /** Whether a row holds what the figure does not have yet. */
