@@ -21,6 +21,18 @@ export async function openEditorNote(
 }
 
 /**
+ * An image asks for its link only as it nears the note's scroll area
+ * (MediaAssetView, Epo 2026-12-01), so a test that needs one far down the note
+ * passes every figure on the way.
+ */
+export async function bringUpEditorImages(editor: Locator) {
+  const figures = editor.locator('figure');
+  const count = await figures.count();
+  for (let index = 0; index < count; index += 1)
+    await figures.nth(index).scrollIntoViewIfNeeded();
+}
+
+/**
  * Takes the mock scenario panel off the page. It floats at the bottom right,
  * over the centre since the right panel went (Epo 2026-11-04), and covers what a
  * test may click there.

@@ -1,6 +1,12 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+  test,
+} from '@playwright/test';
 import { m } from '../i18n';
-import { clickTextEnd } from './helpers';
+import { bringUpEditorImages, clickTextEnd } from './helpers';
 
 /* Note Preview (Epo Q669 A, 2026-11-06): the editor stays mounted behind it and
  * Preview draws the readers' rendering from the live editor's text. Runs on a
@@ -487,20 +493,36 @@ test('an image the editor showed appears in Preview with no second ask, offline 
   page,
 }) => {
   test.setTimeout(120_000);
+  const asks: string[] = [];
+  let open = 0;
+  const asset = (request: Request) =>
+    new URL(request.url()).pathname.includes('/editor-assets/');
+  page.on('request', (request) => {
+    if (!asset(request)) return;
+    asks.push(new URL(request.url()).pathname);
+    open += 1;
+  });
+  const settled = (request: Request) => {
+    if (asset(request)) open -= 1;
+  };
+  page.on('requestfinished', settled);
+  page.on('requestfailed', settled);
   await openMatrix(page);
+  // Images ask for their links as they near the screen (Epo 2026-12-01), so
+  // the editor shows them all first.
+  await bringUpEditorImages(page.locator('[data-note-mount="live"]'));
+  await expect.poll(() => open, { timeout: 30_000 }).toBe(0);
   const image = page.locator('[data-note-mount="live"] img[src]').first();
   await image.scrollIntoViewIfNeeded({ timeout: 30_000 });
   await expect(image).toBeVisible({ timeout: 30_000 });
-  const asks: string[] = [];
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname.includes('/editor-assets/'))
-      asks.push(request.url());
-  });
+  const shown = new Set(asks);
+  const before = asks.length;
   await previewOffline(page);
   // Preview has drawn its last lazy part, so nothing can still take it down.
   await expect(longAnswer(page)).toBeAttached({ timeout: 30_000 });
   await expect(preview(page).locator('img[src]').first()).toBeVisible();
-  expect(asks).toEqual([]);
+  expect(shown.size).toBeGreaterThan(0);
+  expect(asks.slice(before)).toEqual([]);
 });
 
 test("Preview draws an embedded quiz's long answer offline: its code came with the editor", async ({

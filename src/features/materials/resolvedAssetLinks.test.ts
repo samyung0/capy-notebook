@@ -68,6 +68,50 @@ it('asks again after a media error, and an abort gets no old link', async () => 
   await expect(assetLink('a', stop.signal, false)).rejects.toBeDefined();
 });
 
+// Epo 2026-12-01: views of one image that ask together send one request, which
+// goes on while any of them still waits.
+it('shares one request between views asking together', async () => {
+  let answer = (_link: ReturnType<typeof link>) => undefined as void;
+  resolveEditorAsset.mockImplementationOnce(
+    (_id: string, signal: AbortSignal) =>
+      new Promise((resolve, reject) => {
+        answer = resolve;
+        signal.addEventListener('abort', () => reject(signal.reason));
+      })
+  );
+  const first = new AbortController();
+  const left = assetLink('a', first.signal, false);
+  const stayed = assetLink('a', fresh(), false);
+  await vi.waitFor(() => expect(resolveEditorAsset).toHaveBeenCalledOnce());
+  first.abort();
+  await expect(left).rejects.toBeDefined();
+  answer(link(60_000));
+  expect((await stayed).url).toBe('https://bucket/a');
+  expect(resolveEditorAsset).toHaveBeenCalledOnce();
+});
+
+it('drops the shared request once every view has left', async () => {
+  let aborted = false;
+  resolveEditorAsset.mockImplementationOnce(
+    (_id: string, signal: AbortSignal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          aborted = true;
+          reject(signal.reason);
+        });
+      })
+  );
+  const views = [new AbortController(), new AbortController()];
+  const asks = views.map((view) => assetLink('a', view.signal, false));
+  await vi.waitFor(() => expect(resolveEditorAsset).toHaveBeenCalledOnce());
+  for (const view of views) view.abort();
+  await Promise.allSettled(asks);
+  expect(aborted).toBe(true);
+  resolveEditorAsset.mockResolvedValueOnce(link(60_000));
+  expect((await assetLink('a', fresh(), false)).url).toBe('https://bucket/a');
+  expect(resolveEditorAsset).toHaveBeenCalledTimes(2);
+});
+
 it('another account in the tab, or a refused read, asks for its own', async () => {
   resolveEditorAsset.mockResolvedValue(link(60_000));
   await assetLink('a', fresh(), false);

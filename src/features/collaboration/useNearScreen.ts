@@ -15,12 +15,16 @@ export function useNearScreen(
   {
     lingerMs = LINGER_MS,
     margin = '100% 0px',
+    root = null,
   }: {
     /** How long it stays true once the element has left. */
     lingerMs?: number;
     /** How far outside the screen counts as near (IntersectionObserver's
      * rootMargin). */
     margin?: string;
+    /** The scroll area it moves in, when not the page: a margin on the page
+     * does not reach past an inner scroll area's clip. */
+    root?: Element | null;
   } = {}
 ) {
   const [near, setNear] = useState(false);
@@ -40,13 +44,13 @@ export function useNearScreen(
           setEntered((count) => count + 1);
         } else linger = setTimeout(() => setNear(false), lingerMs);
       },
-      { rootMargin: margin }
+      { root, rootMargin: margin }
     );
     observer.observe(element);
     return () => {
       clearTimeout(linger);
       observer.disconnect();
     };
-  }, [ref, lingerMs, margin]);
+  }, [ref, lingerMs, margin, root]);
   return { entered, near };
 }

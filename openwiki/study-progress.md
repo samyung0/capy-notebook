@@ -2071,7 +2071,12 @@ from 0 up to each point's or closed part's marks with at most one decimal place
 (Epo 2026-11-18; staff type them in `MarkField`, on the member's result and the
 Approve tab, which refuses keys past one decimal place or above the marks,
 with no message, as `GradeField` does for a grade), and its comment.
-Totals move in the same transaction. A row the AI marked reads its mark in a
+Totals move in the same transaction. Its answer is the attempt as marked, which
+the tab keeps; the tab then reads the report, the assignment (its staff
+counts) and the members' progress (their overall marks) once each, and To do
+and the class's assignment lists follow the stream's `todo` event the server
+sends staff on every mark, and the rest of study is read when next shown (Epo
+2026-12-01; a mark was ten requests). A row the AI marked reads its mark in a
 purple chip until approved, then plain (no "AI" before it: the question says AI
 marked, Epo 2026-11-19), and its pane starts from it, so Approve saves what shows; changing a mark approves it too.
 A rule the answer broke shows as a warning above its marking points (red for copying

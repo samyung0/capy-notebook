@@ -81,7 +81,7 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   per-address bucket that every Claude.ai user would share. After the token
   check each MCP message (any method, `initialize` and `tools/list`
   included) takes one request from the user's general allowance, `user:base`,
-  which the app shares (300 a minute, §7; `ratelimit.Limiter.TakeBase`),
+  which the app shares (180 a minute, §7; `ratelimit.Limiter.TakeBase`),
   after the account and connection checks, so a revoked client's refused
   calls spend none of it. A POST holds one message: a JSON-RPC batch (a JSON
   array, which 2026-07-28 removed and the SDK still serves to older

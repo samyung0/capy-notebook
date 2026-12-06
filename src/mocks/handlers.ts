@@ -2460,10 +2460,14 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.get('/api/files', async ({ request }) => {
-    const { asc, limit, offset, sort } = listParams(request.url);
+    const { asc, limit, list, offset, sort } = listParams(request.url);
     const filter = listFilter(request.url);
+    // The upload panel's status poll names its files.
+    const ids = list('id');
     const rows = db.files
-      .filter((f) => matchesFilter(filter, f))
+      .filter(
+        (f) => matchesFilter(filter, f) && (!ids.length || ids.includes(f.id))
+      )
       .sort(
         sortBy(
           (f) =>

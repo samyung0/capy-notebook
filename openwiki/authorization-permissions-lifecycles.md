@@ -2577,8 +2577,12 @@ deletion, plus Empty trash, which loads every page and confirms the collected
 item count before deleting that snapshot. Items arriving after confirmation are
 not included. Trash targets retain their episode IDs. Actions use the existing
 per-item endpoints sequentially, stop at the first failure, and remove only
-successful items from the selection. The error toast explains the failed
-operation; remaining items stay selected for a manual retry.
+successful items from the selection. Each done item leaves the shown list at
+once, and the lists are read once after the run or its failure, not after
+every item (`holdListRefetches`, Epo 2026-12-01: one request per item). The
+error toast explains the failed operation (a 429 from the per-user allowance,
+code `rate_limited`, has no copy of its own and reads as the generic error);
+remaining items stay selected for a manual retry.
 
 Listing scopes outside a workspace (Sam 2026-10-19). `GET /api/files`,
 `GET /api/materials` and `GET /api/trash` list by default what the caller pays

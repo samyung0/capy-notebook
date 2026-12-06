@@ -57,7 +57,7 @@ import {
   type StreamEvent,
 } from './eventStream';
 import { pagedRows } from './paged';
-import { freshAnswer, isMissing } from './queryClient';
+import { freshAnswer, invalidateItems, isMissing } from './queryClient';
 import { persisted } from './queryPersistence';
 import type {
   AccountStatus,
@@ -115,6 +115,7 @@ import type {
   IntegrationsStatus,
   InvitePreview,
   InvoiceList,
+  Item,
   ItemListParams,
   ItemPage,
   Label,
@@ -1850,9 +1851,14 @@ export function useDeleteEditorAsset() {
   return useMutation({
     mutationFn: (assetId: string) =>
       api.del<void>(`/editor-assets/${encodeURIComponent(assetId)}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.itemsRoot });
-      qc.invalidateQueries({ queryKey: qk.usage });
+    onSuccess: (_data, assetId) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'embed' && row.embed.assetId === assetId
+      );
+      invalidateItemLists(qc, qk.itemsRoot);
+      invalidateItemLists(qc, qk.usage);
     },
   });
 }
@@ -1917,12 +1923,42 @@ export function useMoveFiles(options?: MutationUiOptions) {
     },
   });
 }
+
+/** What a mutation a bulk run may repeat changed: refetched now where shown,
+ * or once at the run's end (holdListRefetches). */
+function invalidateItemLists(qc: QueryClient, queryKey: QueryKey) {
+  void invalidateItems(qc, { queryKey });
+}
+
+/** Drops a done item from every loaded page of a paged list, so it leaves at
+ * once while the list's refetch waits for the end of a bulk run. */
+function dropPagedRows<T>(
+  qc: QueryClient,
+  queryKey: QueryKey,
+  gone: (row: T) => boolean
+) {
+  qc.setQueriesData<InfiniteData<{ items: T[] }>>({ queryKey }, (data) =>
+    data?.pages
+      ? {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.filter((row) => !gone(row)),
+          })),
+        }
+      : data
+  );
+}
+
 function invalidateAfterFileDelete(qc: QueryClient, wsId: string) {
-  qc.invalidateQueries({ queryKey: qk.files(wsId) });
-  qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
-  qc.invalidateQueries({ queryKey: qk.topics(wsId) });
-  qc.invalidateQueries({ queryKey: qk.workspaceStats(wsId) });
-  qc.invalidateQueries({ queryKey: qk.trash() });
+  for (const queryKey of [
+    qk.files(wsId),
+    qk.ownedFilesRoot,
+    qk.topics(wsId),
+    qk.workspaceStats(wsId),
+    qk.trash(),
+  ])
+    invalidateItemLists(qc, queryKey);
 }
 
 /** Deleting a file moves it to the trash; the owner can restore it from
@@ -1982,7 +2018,14 @@ export function useDeleteOwnedFile() {
   return useMutation({
     mutationFn: ({ id }: Pick<SourceFile, 'id' | 'workspaceId'>) =>
       api.del<void>(`/files/${id}`),
-    onSuccess: (_data, file) => invalidateAfterFileDelete(qc, file.workspaceId),
+    onSuccess: (_data, file) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'file' && row.file.id === file.id
+      );
+      invalidateAfterFileDelete(qc, file.workspaceId);
+    },
   });
 }
 
@@ -2063,22 +2106,32 @@ export const useTrash = (
 type TrashTarget = Pick<TrashItem, 'episodeId' | 'id' | 'kind' | 'workspaceId'>;
 
 function invalidateAfterTrashChange(qc: QueryClient, item: TrashTarget) {
-  qc.invalidateQueries({ queryKey: qk.trash() });
-  // An item open from the Trash reopens live.
-  qc.invalidateQueries({
-    queryKey:
-      item.kind === 'material' ? qk.material(item.id) : qk.file(item.id),
-  });
-  qc.invalidateQueries({ queryKey: qk.ownedMaterialsRoot });
-  qc.invalidateQueries({ queryKey: qk.ownedFilesRoot });
-  qc.invalidateQueries({ queryKey: qk.usage });
-  if (item.workspaceId) {
-    qc.invalidateQueries({ queryKey: qk.files(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.materials(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.topics(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.workspaceStats(item.workspaceId) });
-    qc.invalidateQueries({ queryKey: qk.workspace(item.workspaceId) });
-  }
+  dropPagedRows<TrashItem>(
+    qc,
+    qk.trash(),
+    (row) =>
+      row.kind === item.kind &&
+      row.id === item.id &&
+      row.episodeId === item.episodeId
+  );
+  for (const queryKey of [
+    qk.trash(),
+    // An item open from the Trash reopens live.
+    item.kind === 'material' ? qk.material(item.id) : qk.file(item.id),
+    qk.ownedMaterialsRoot,
+    qk.ownedFilesRoot,
+    qk.usage,
+    ...(item.workspaceId
+      ? [
+          qk.files(item.workspaceId),
+          qk.materials(item.workspaceId),
+          qk.topics(item.workspaceId),
+          qk.workspaceStats(item.workspaceId),
+          qk.workspace(item.workspaceId),
+        ]
+      : []),
+  ])
+    invalidateItemLists(qc, queryKey);
 }
 
 /** Restore one trash episode. Each click is its own request; a second click
@@ -2533,6 +2586,38 @@ function applyIngestEvent(
   }
 }
 
+/** Patch the file caches from the ingest poll's answer (ingestPoll.ts), the
+ * fallback for a missed event: what changed is patched as its event would be,
+ * and each list holding a file that ended is read once for the end's fields. */
+export function applyIngestStatuses(qc: QueryClient, files: SourceFile[]) {
+  const ended = new Set<string>();
+  for (const file of files) {
+    const wsId = file.workspaceId || null;
+    const cached = wsId
+      ? qc
+          .getQueryData<SourceFile[]>(qk.files(wsId))
+          ?.find((entry) => entry.id === file.id)
+      : qc.getQueryData<SourceFile>(qk.file(file.id));
+    if (cached?.status === file.status) continue;
+    patchFileInCache(qc, wsId, file.id, {
+      indexed: file.indexed,
+      status: file.status,
+    });
+    if (file.status !== 'ready' && file.status !== 'failed') continue;
+    trackIngestTerminal(qc, wsId, file.id, file.status);
+    ended.add(wsId ?? '');
+    qc.invalidateQueries({ queryKey: qk.file(file.id) });
+    qc.invalidateQueries({
+      queryKey: qk.fileLinks(file.id),
+      refetchType: 'active',
+    });
+  }
+  for (const wsId of ended)
+    qc.invalidateQueries({
+      queryKey: wsId ? qk.files(wsId) : qk.ownedFilesRoot,
+    });
+}
+
 /* ---------------- chat & generate ---------------- */
 
 /** A chat's conversations route: one workspace's, or with null the account
@@ -2778,11 +2863,11 @@ export const useOwnedMaterials = (params: MaterialListParams = {}) =>
 /** A block made, renamed or deleted: the Files page's list and the lists of
  * blocks alone. */
 function invalidateOwnedMaterials(qc: QueryClient) {
-  qc.invalidateQueries({ queryKey: qk.itemsRoot });
-  qc.invalidateQueries({ queryKey: qk.ownedMaterialsRoot });
+  invalidateItemLists(qc, qk.itemsRoot);
+  invalidateItemLists(qc, qk.ownedMaterialsRoot);
   // The workspace reads say whether a quiz or set is held (hasQuiz,
   // hasFlashcards): their own key alone, not what sits under it.
-  qc.invalidateQueries({
+  void invalidateItems(qc, {
     predicate: ({ queryKey }) =>
       queryKey.length === 2 && queryKey[0] === qk.workspace('')[0],
   });
@@ -2929,11 +3014,15 @@ export function useDeleteOwnedMaterial() {
   return useMutation({
     mutationFn: ({ id }: Pick<MaterialListItem, 'id' | 'workspaceId'>) =>
       api.del<void>(`/materials/${id}`),
-    onSuccess: (_data, { workspaceId }) => {
-      if (workspaceId)
-        qc.invalidateQueries({ queryKey: qk.materials(workspaceId) });
+    onSuccess: (_data, { id, workspaceId }) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'material' && row.material.id === id
+      );
+      if (workspaceId) invalidateItemLists(qc, qk.materials(workspaceId));
       invalidateOwnedMaterials(qc);
-      qc.invalidateQueries({ queryKey: qk.trash() });
+      invalidateItemLists(qc, qk.trash());
     },
   });
 }
@@ -3641,23 +3730,32 @@ export function changedAttempts(
   return changed;
 }
 
+/** How recent an attempt's read must be for a report read to take it as
+ * current: a mark's answer lands just before the report read it starts. */
+const HELD_ATTEMPT_MS = 1000;
+
 export function useAssignmentReport(id: string, options?: QueryUiOptions) {
   const qc = useQueryClient();
   return useQuery({
     meta: queryMeta(options),
     queryFn: async () => {
       const before = qc.getQueryData<AssignmentReport>(qk.assignmentReport(id));
+      const asked = Date.now();
       const after = await api.get<AssignmentReport>(
         `/assignments/${id}/report`
       );
       // Attempts keep their 5 minutes otherwise: one whose marks the report
       // says moved reads again, which the open grading pane is (Epo
-      // 2026-11-19).
+      // 2026-11-19). One saved or read just before this read asked (a mark's
+      // answer, useMarkAssignmentAnswer) already holds what moved.
       if (before)
-        for (const attemptId of changedAttempts(before, after))
+        for (const attemptId of changedAttempts(before, after)) {
+          const held = qc.getQueryState(qk.assignmentAttempt(attemptId));
+          if (held && held.dataUpdatedAt >= asked - HELD_ATTEMPT_MS) continue;
           void qc.invalidateQueries({
             queryKey: qk.assignmentAttempt(attemptId),
           });
+        }
       return after;
     },
     queryKey: qk.assignmentReport(id),
@@ -4138,7 +4236,14 @@ export function useDeletePaper() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.del<void>(`/papers/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.itemsRoot }),
+    onSuccess: (_data, id) => {
+      dropPagedRows<Item>(
+        qc,
+        qk.itemsRoot,
+        (row) => row.type === 'submission' && row.submission.id === id
+      );
+      invalidateItemLists(qc, qk.itemsRoot);
+    },
   });
 }
 
@@ -4175,11 +4280,30 @@ export function useMarkAssignmentAnswer(
         `/assignment-attempts/${attemptId}/marks`,
         mark
       ),
+    // The answer is the attempt as marked. A mark also moves the report's rows
+    // and totals, the assignment's staff counts and the members' overall
+    // marks, read again here. To do and the class's assignment lists follow
+    // the stream's `todo` event, which the server sends staff on every mark;
+    // the rest of study is read again when next shown.
     onSuccess: (attempt) => {
       qc.setQueryData(qk.assignmentAttempt(attempt.id), attempt);
+      if (workspaceId)
+        qc.invalidateQueries({
+          queryKey: qk.study(workspaceId),
+          refetchType: 'none',
+        });
       return Promise.all([
-        refreshAssignment(qc, workspaceId, assignmentId),
         qc.invalidateQueries({ queryKey: qk.assignmentReport(assignmentId) }),
+        // The assignment alone: its report sits under its key.
+        qc.invalidateQueries({
+          exact: true,
+          queryKey: qk.assignment(assignmentId),
+        }),
+        workspaceId
+          ? qc.invalidateQueries({
+              queryKey: qk.membersProgress(workspaceId),
+            })
+          : undefined,
       ]);
     },
   });

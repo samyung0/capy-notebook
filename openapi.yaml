@@ -12915,6 +12915,18 @@ paths:
           schema:
             description: Comma-separated workspace ids
             type: string
+        - description: "Comma-separated file ids: only these"
+          explode: false
+          in: query
+          name: id
+          schema:
+            description: "Comma-separated file ids: only these"
+            items:
+              type: string
+            maxItems: 100
+            nullable: true
+            type: array
+            uniqueItems: true
         - description: "Comma-separated locations: workspace, standalone"
           explode: false
           in: query
