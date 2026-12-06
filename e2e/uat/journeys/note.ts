@@ -10,7 +10,11 @@ import { readFile } from 'node:fs/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import type { Browser, Locator, Page } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { showNoteToolbar } from '../../helpers/editor';
+import {
+  bringUpEditorImages,
+  expectEditorLive,
+  showNoteToolbar,
+} from '../../helpers/editor';
 import { showPanelView } from '../../helpers/panelView';
 import { openQuestionCard } from '../../helpers/quizEditor';
 import { m } from '../../i18n';
@@ -476,10 +480,8 @@ export async function deleteAndUndoNoteImage(
   name: string
 ) {
   const { page } = actor;
-  const image = page
-    .locator('[contenteditable="true"]')
-    .first()
-    .locator(`img[alt="${name}"]`);
+  const editor = page.locator('[contenteditable="true"]').first();
+  const image = editor.locator(`img[alt="${name}"]`);
   await aged(run, noteId, [asset.id]);
   const before = await charge(run);
   const sizeBefore = Number((await materialRow(run, noteId)).size_bytes);
@@ -521,6 +523,10 @@ export async function deleteAndUndoNoteImage(
   );
   await expect(image).toBeVisible({ timeout: 60_000 });
   await page.reload();
+  // The reload opens the note at its top, the image under the every-block
+  // import: it resolves only as it nears the note's scroll area.
+  await expectEditorLive(page);
+  await bringUpEditorImages(editor);
   await expect(image).toBeVisible({ timeout: 60_000 });
   await expect
     .poll(() =>
@@ -866,6 +872,9 @@ export async function readView(
     await expect(page.getByText(line, { exact: true })).toBeVisible({
       timeout: 60_000,
     });
+  // The image sits under the every-block import, more than a screen down, and
+  // resolves only as it nears the screen.
+  await bringUpEditorImages(page.locator('[data-slate-editor]'));
   const image = page.locator(`img[alt="${imageName}"]`);
   await expect(image).toBeVisible({ timeout: 60_000 });
   await expect
