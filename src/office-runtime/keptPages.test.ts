@@ -1,15 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 /** keptPages as a build of `release` reads it. */
 async function build(release: string | undefined) {
   vi.resetModules();
-  vi.stubEnv('VITE_RELEASE_SHA', release);
+  vi.doMock('@/lib/release', () => ({ RELEASE: release }));
   return import('./keptPages');
 }
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 describe('a DOCX View record kept on the device (Q792 A)', () => {
   it('reads back its head and parts in the release that drew it', async () => {

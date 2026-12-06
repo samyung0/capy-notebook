@@ -23,7 +23,11 @@ import { AppAuthProvider } from './components/app/AuthProvider';
 import { FirstLoadLoader } from './components/app/BootLoader';
 import { provideRecoveryWriter } from './features/collaboration/recoveryDownload';
 import { getLocale } from './i18n';
-import { initErrorReporting, reportReactError } from './lib/observability';
+import {
+  initErrorReporting,
+  reportReactError,
+  startReplay,
+} from './lib/observability';
 import { startPressFeedback } from './lib/pressFeedback';
 import { whenIdle } from './lib/whenIdle';
 import { router } from './router';
@@ -37,6 +41,12 @@ import { SourceTransferPanel } from './features/workspace/SourceTransferPanel';
 
 // Before the first render, so a crash during mount is still reported.
 initErrorReporting();
+// Sentry's Replay once the first page is in and the browser is idle, so its
+// code never competes with the page's.
+const stopReplayWait = router.subscribe('onResolved', () => {
+  stopReplayWait();
+  whenIdle(startReplay);
+});
 
 // A signed-in page's code starts with the entry, beside Clerk's script and
 // session check, also when nothing stored lets it draw before Clerk answers

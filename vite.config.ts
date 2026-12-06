@@ -357,7 +357,9 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
           authToken: env.SENTRY_AUTH_TOKEN,
           org: env.SENTRY_ORG,
           project: env.SENTRY_PROJECT,
-          release: { name: env.VITE_RELEASE_SHA },
+          // Not written into every chunk (the default): it renamed every file
+          // on each deploy. Sentry.init names the release (src/lib/release.ts).
+          release: { inject: false, name: env.VITE_RELEASE_SHA },
           sourcemaps: { filesToDeleteAfterUpload: ['./dist/**/*.map'] },
           // The EU region has its own API host; the US default silently
           // uploads nothing an EU organization can resolve.
