@@ -38,6 +38,8 @@ const FIGURE_HEAD = /^<svg [^>]*width="180" height="43"/;
 /** The marks over the square's figure, 40 of room round it. */
 const FAR_MARKS = /<svg x="1960" y="-40" width="330" height="180"/;
 const TURNED_FIGURE_HEAD = /^<svg [^>]*width="180" height="57"/;
+/** The marks over a polygon's figure reaching 200 right, 40 of room round it. */
+const FRAMED_MARKS = /<svg x="1960" y="-40" width="280" height="180"/;
 
 /** A keyed list stored in the reverse of its order keys, so only the keys put it
  * right. */
@@ -273,7 +275,9 @@ it('frames a shape by its figure, a mark far past its box drawn', () => {
   expect(svg).toMatch(FAR_MARKS);
 });
 
-it("draws a square's marks on the polygon a dragged corner made it (F1)", () => {
+it("draws a square's marks on the polygon a dragged corner made it, on the square's box (F1)", () => {
+  // The square was the polygon's right half: two of its boxes right of its
+  // middle is 150 right of the polygon's, at 2,200.
   const svg = drawBoardPreview(
     toBase64(
       withElements({
@@ -287,6 +291,7 @@ it("draws a square's marks on the polygon a dragged corner made it (F1)", () => 
         marks: keyedMap([
           { at: [2, 0], id: 'f', shape: 'rect', type: 'point' },
         ]),
+        marksFrame: [0.5, 0, 0.5, 1],
         shapeType: 'polygon',
         strokeWidth: 2,
         type: 'shape',
@@ -297,7 +302,7 @@ it("draws a square's marks on the polygon a dragged corner made it (F1)", () => 
     'workspace',
     true
   );
-  expect(svg).toMatch(FAR_MARKS);
+  expect(svg).toMatch(FRAMED_MARKS);
 });
 
 it('frames a turned shape by its figure as turned', () => {

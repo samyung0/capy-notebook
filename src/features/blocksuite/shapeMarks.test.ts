@@ -339,8 +339,8 @@ describe('the board rules', () => {
       { at: 360, id: 'a', shape: 'ellipse', type: 'point' },
       { at: 'centre', id: 'a', shape: 'rect', type: 'point' },
       { at: 4, id: 'a', shape: 'rect', type: 'point' },
-      { at: [3, 0], id: 'a', shape: 'rect', type: 'point' },
-      { coords: [3, 0], id: 't', shape: 'rect', text: 'far', type: 'text' },
+      { at: [17, 0], id: 'a', shape: 'rect', type: 'point' },
+      { coords: [17, 0], id: 't', shape: 'rect', text: 'far', type: 'text' },
       { coords: [[0, 0]], id: 'l', shape: 'rect', type: 'polyline' },
       { at: 1, id: 'p', shape: 'star', type: 'point' },
     ])

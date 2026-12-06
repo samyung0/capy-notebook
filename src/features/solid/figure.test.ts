@@ -208,6 +208,34 @@ it('names a stack’s corners on, the pyramid’s apex V', () => {
   ).toBe('ABCDEFGHIJKL');
 });
 
+it('names a corner by its latest name mark, which Erase and renames take', () => {
+  const form = stack(NEW_PARTS.cube, NEW_TOPS.pyramid);
+  const [cube, pyramid] = made('cube', 'pyramid');
+  const marks: SolidMark[] = [
+    {
+      at: corner(0, 4),
+      id: nameId(cube, 4),
+      on: [cube],
+      text: 'P',
+      type: 'name',
+    },
+    // E named again with the pyramid on it, on the pyramid's corner A.
+    {
+      at: corner(0, 0),
+      id: nameId(pyramid, 0),
+      on: [pyramid],
+      text: 'Q',
+      type: 'name',
+    },
+  ];
+  const e = (list: SolidMark[]) =>
+    draw(form, DEFAULT_TURN, 'dashed', list).names.find(
+      ({ corner }) => corner?.part === 0 && corner.corner === 4
+    );
+  expect(e(marks)).toMatchObject({ mark: nameId(pyramid, 0), text: 'Q' });
+  expect(e(marks.slice(0, 1))).toMatchObject({ mark: nameId(cube, 4) });
+});
+
 it('fits a card by its outline and the editor by the ball round it', () => {
   const inside = ([x, y]: Vec) =>
     x >= 36 - 1e-6 && x <= 564 + 1e-6 && y >= 36 - 1e-6 && y <= 364 + 1e-6;

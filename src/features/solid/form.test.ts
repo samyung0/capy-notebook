@@ -1,17 +1,21 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { mergedCap } from '@/api/mergedCap';
 import {
   type ElementEntry,
   readElements,
   writeElements,
 } from '@/features/graph/keyed';
 import {
-  marksLeft,
+  clearedMarks,
   NEW_PARTS,
   NEW_TOPS,
+  nameId,
   type PlacedMark,
   placedMarks,
   restack,
+  SOLID_MARKS_KEPT_MAX,
+  SOLID_MARKS_MAX,
   type SolidBase,
   type SolidForm,
   type SolidMark,
@@ -19,104 +23,132 @@ import {
   storedMark,
 } from './form';
 
-/* Marks name the parts they stand on by id (Epo 2026-12-06, "Build both"):
- * where a place two parts share is stored, what a part changing or coming off
- * leaves, and two people changing parts at once. */
+/* Marks name the parts they stand on by id (Epo 2026-12-06, "Build both" and
+ * "Build all four"): where a place two parts share is stored, what a part
+ * changing or coming off leaves, and two people changing parts at once. */
 
 const corner = (part: number, index: number) => ({ corner: index, part });
 /** A face's centre, as the editor catches it. */
 const centre = (part: number, face: number) => ({ face, part, u: 0.5, v: 0.5 });
+/** A place on a face off its centre. */
+const spot = (part: number, face: number) => ({ face, part, u: 0.25, v: 0.25 });
 
 const cube = { ...NEW_PARTS.cube, id: 'cube' } as SolidBase;
 const cuboid = { ...NEW_TOPS.cuboid, id: 'cuboid' } as SolidTop;
 const pyramid = { ...NEW_TOPS.pyramid, id: 'pyramid' } as SolidTop;
 const ids = (marks: PlacedMark[]) => marks.map(({ id }) => id);
 
-it('stores a place two parts share on the part the mark goes with', () => {
+it('stores a place on the face between two parts on the part standing on it', () => {
   const form: SolidForm = [cube, pyramid];
-  // The pyramid's height VO, its foot O caught on the cube's top: stored on
-  // the pyramid's bottom.
-  const height = storedMark(form, {
-    from: corner(1, 4),
-    id: 'vo',
-    to: centre(0, 1),
-    type: 'segment',
-  });
-  expect(height).toEqual({
-    from: corner(0, 4),
-    id: 'vo',
-    on: [{ id: 'pyramid', kind: 'pyramid' }],
-    to: centre(0, 0),
-    type: 'segment',
-  });
-  // A diagonal of the cube's top stays the cube's.
-  const diagonal = storedMark(form, {
-    from: corner(0, 4),
-    id: 'eg',
-    to: corner(0, 6),
-    type: 'segment',
-  });
-  expect(diagonal.on).toEqual([{ id: 'cube', kind: 'cube' }]);
-  // Drawn, the foot is the cube's top centre again, where the editor catches it.
-  expect(placedMarks(form, [height, diagonal])).toEqual([
-    { from: corner(1, 4), id: 'vo', to: centre(0, 1), type: 'segment' },
+  const marks = [
+    // A point P on the cube's top, alone, and the line VP from the apex to it.
+    { at: spot(0, 1), id: 'p', text: 'P', type: 'point' },
+    { from: corner(1, 4), id: 'vp', to: spot(0, 1), type: 'segment' },
+    // E renamed and a diagonal EG of that face; the cube's space diagonal AG.
+    { at: corner(0, 4), id: '', text: 'Q', type: 'name' },
     { from: corner(0, 4), id: 'eg', to: corner(0, 6), type: 'segment' },
+    { from: corner(0, 0), id: 'ag', to: corner(0, 6), type: 'segment' },
+  ] satisfies PlacedMark[];
+  const stored = marks.map((mark) => storedMark(form, mark));
+  expect(stored.map(({ on }) => on.map(({ id }) => id))).toEqual([
+    ['pyramid'],
+    ['pyramid'],
+    ['pyramid'],
+    ['pyramid'],
+    ['cube'],
   ]);
-  // The cube turned to a cuboid: the pyramid's height stays, the cube's
-  // diagonal is kept for a change back.
+  expect(stored[0]).toMatchObject({ at: spot(0, 0) });
+  const name = nameId({ id: 'pyramid', kind: 'pyramid' }, 0);
+  expect(stored[2].id).toBe(name);
+  // Drawn, each is where the editor catches it.
+  expect(placedMarks(form, stored)).toEqual(
+    marks.map((mark, i) => ({ ...mark, id: stored[i].id }))
+  );
+  // The cube turned to a cuboid: P stays with VP, E's name with them; the
+  // cube's space diagonal is kept for a change back.
   const turned: SolidForm = [{ ...NEW_PARTS.cuboid, id: 'cube' }, pyramid];
-  expect(ids(placedMarks(turned, [height, diagonal]))).toEqual(['vo']);
-  expect(ids(placedMarks(form, [height, diagonal]))).toEqual(['vo', 'eg']);
+  expect(ids(placedMarks(turned, stored))).toEqual(['p', 'vp', name, 'eg']);
 });
 
-it('keeps the marks of the part above when a middle part comes off', () => {
+it('keeps P with VP when the part under them comes off', () => {
   const form: SolidForm = [cube, cuboid, pyramid];
-  const height = storedMark(form, {
-    from: corner(2, 4),
-    id: 'vo',
-    to: centre(1, 1),
-    type: 'segment',
-  });
-  const own = storedMark(form, {
-    from: corner(0, 4),
-    id: 'own',
-    to: corner(1, 6),
-    type: 'segment',
-  });
+  const stored = [
+    storedMark(form, { at: spot(1, 1), id: 'p', text: 'P', type: 'point' }),
+    storedMark(form, {
+      from: corner(2, 4),
+      id: 'vp',
+      to: spot(1, 1),
+      type: 'segment',
+    }),
+    // The cuboid's space diagonal, from the corner it shares with the cube.
+    storedMark(form, {
+      from: corner(0, 4),
+      id: 'own',
+      to: corner(1, 6),
+      type: 'segment',
+    }),
+  ];
+  expect(stored.map(({ on }) => on.map(({ id }) => id))).toEqual([
+    ['pyramid'],
+    ['pyramid'],
+    ['cuboid'],
+  ]);
   const after = restack(cube, [pyramid]);
-  const left = marksLeft([height, own], form, after);
-  // The cuboid's own diagonal goes with it; the height stands on the cube.
-  expect(left).toEqual([height]);
-  expect(placedMarks(after, left)).toEqual([
-    { from: corner(1, 4), id: 'vo', to: centre(0, 1), type: 'segment' },
+  expect(placedMarks(after, stored)).toEqual([
+    { at: spot(0, 1), id: 'p', text: 'P', type: 'point' },
+    { from: corner(1, 4), id: 'vp', to: spot(0, 1), type: 'segment' },
   ]);
 });
 
-/** A card's form and marks in a Y.Doc of its own, as a peer holds them. */
+it('clears the marks in view and those of removed parts, not those of other kinds', () => {
+  const form: SolidForm = [cube, cuboid, pyramid];
+  const marks = [
+    { from: corner(0, 0), id: 'base', to: corner(0, 2), type: 'segment' },
+    { from: corner(0, 4), id: 'cuboid', to: corner(1, 6), type: 'segment' },
+    { from: corner(2, 4), id: 'pyramid', to: centre(2, 1), type: 'segment' },
+  ] satisfies PlacedMark[];
+  const stored = marks.map((mark) => storedMark(form, mark));
+  // The base a cuboid now, the middle cuboid off.
+  const after = restack({ ...NEW_PARTS.cuboid, id: 'cube' }, [pyramid]);
+  expect(ids(clearedMarks(after, stored))).toEqual(['base']);
+});
+
+/** A card's form and marks in a Y.Doc of its own, as a peer holds them, with
+ * its own Undo. */
 function peer(clientID: number) {
   const doc = new Y.Doc();
   doc.clientID = clientID;
   const card = doc.getMap<unknown>('card');
   const marks = () => card.get('marks') as Y.Map<ElementEntry<SolidMark>>;
+  const undo = new Y.UndoManager(card, { trackedOrigins: new Set(['local']) });
+  const form = () => card.get('form') as SolidForm;
+  /** As the editor writes a change: the marks, or the form alone. */
+  const write = (list: SolidMark[] | null, next?: SolidForm) => {
+    doc.transact(() => {
+      if (next) card.set('form', next);
+      if (list) writeElements(marks(), list);
+    }, 'local');
+    undo.stopCapturing();
+  };
   return {
     doc,
-    form: () => card.get('form') as SolidForm,
+    form,
     marks: () => readElements(marks().entries()),
     /** As the editor takes the part at `index` off. */
     remove(index: number) {
-      const was = this.form();
-      const rest = was.slice(1) as SolidTop[];
+      const rest = form().slice(1) as SolidTop[];
       rest.splice(index - 1, 1);
-      const next = restack(was[0], rest);
-      this.write(marksLeft(this.marks(), was, next), next);
+      write(null, restack(form()[0], rest));
     },
-    /** As the editor writes a change: the marks, and the form with them. */
-    write(list: SolidMark[], form?: SolidForm) {
-      doc.transact(() => {
-        if (form) card.set('form', form);
-        writeElements(marks(), list);
-      });
+    /** As the editor changes the bottom part's size. */
+    resizeBase() {
+      write(null, [
+        { a: 5, id: 'cube', kind: 'cube' },
+        ...(form().slice(1) as SolidTop[]),
+      ]);
     },
+    undo,
+    write,
   };
 }
 
@@ -127,6 +159,7 @@ function peers(form: SolidForm, marks: SolidMark[], first: number) {
   const b = peer(3 - first);
   a.doc.transact(() => a.doc.getMap('card').set('marks', new Y.Map()));
   a.write(marks, form);
+  a.undo.clear();
   Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc));
   const merge = () => {
     Y.applyUpdate(a.doc, Y.encodeStateAsUpdate(b.doc));
@@ -141,15 +174,40 @@ const tower: SolidForm = [
   { ...NEW_TOPS.cuboid, id: 'upper' },
   pyramid,
 ];
-/** A segment on a part alone, named by the part: a diagonal of a cuboid's
- * top, a pyramid's apex to a side's centre. */
-const own = (part: number): SolidMark =>
-  storedMark(tower, {
-    from: corner(part, 4),
-    id: tower[part].id,
-    to: tower[part].kind === 'pyramid' ? centre(part, 1) : corner(part, 6),
-    type: 'segment',
-  });
+/** The line of the part at `k` alone, as the editor catches it: a cuboid's
+ * space diagonal from the corner below it, a pyramid's apex to a side's
+ * centre. */
+const line = (form: SolidForm, k: number): PlacedMark =>
+  form[k].kind === 'pyramid'
+    ? { from: corner(k, 4), id: form[k].id, to: centre(k, 1), type: 'segment' }
+    : {
+        from: corner(k - 1, 4),
+        id: form[k].id,
+        to: corner(k, 6),
+        type: 'segment',
+      };
+const own = (k: number) => storedMark(tower, line(tower, k));
+/** Each top part's line, on the part where it now stands. */
+const lines = (form: SolidForm) =>
+  form.slice(1).map((_, i) => line(form, i + 1));
+
+it("shows a part's marks again when a peer's form wins over its removal", () => {
+  const won: number[] = [];
+  for (const first of [1, 2]) {
+    const { a, b, merge } = peers(tower, [1, 2, 3].map(own), first);
+    a.remove(1);
+    b.resizeBase();
+    merge();
+    // The removal wrote only the form: every mark is kept, and those of the
+    // parts in whichever form won are drawn on their own parts.
+    const form = a.form();
+    won.push(form.length);
+    expect(a.marks()).toEqual(b.marks());
+    expect(a.marks()).toHaveLength(3);
+    expect(placedMarks(form, a.marks())).toEqual(lines(form));
+  }
+  expect(won.sort()).toEqual([3, 4]);
+});
 
 it('keeps every mark on its own part when two people take parts off at once', () => {
   for (const first of [1, 2]) {
@@ -158,22 +216,15 @@ it('keeps every mark on its own part when two people take parts off at once', ()
     b.remove(2);
     merge();
     expect(a.marks()).toEqual(b.marks());
-    // Whichever form won, the pyramid's mark is on the pyramid and no mark
-    // moved to another part.
+    // Whichever removal won, the other part is back with its marks, and no
+    // mark moved to another part.
     const form = a.form();
-    const top = form.findIndex(({ id }) => id === 'pyramid');
-    expect(placedMarks(form, a.marks())).toEqual([
-      {
-        from: corner(top, 4),
-        id: 'pyramid',
-        to: centre(top, 1),
-        type: 'segment',
-      },
-    ]);
+    expect(form).toHaveLength(3);
+    expect(placedMarks(form, a.marks())).toEqual(lines(form));
   }
 });
 
-it("keeps a peer's mark made as a part comes off on its own part, and one on that part shown with the old form", () => {
+it("keeps a peer's mark made as a part comes off on its own part, and one on that part for Undo", () => {
   for (const first of [1, 2]) {
     const { a, b, merge } = peers(tower, [], first);
     a.remove(1);
@@ -183,10 +234,37 @@ it("keeps a peer's mark made as a part comes off on its own part, and one on tha
     merge();
     const form = a.form();
     expect(form.map(({ id }) => id)).toEqual(['cube', 'upper', 'pyramid']);
-    expect(placedMarks(form, a.marks())).toEqual([
-      { from: corner(2, 4), id: 'pyramid', to: centre(2, 1), type: 'segment' },
-    ]);
+    expect(placedMarks(form, a.marks())).toEqual([line(form, 2)]);
     // Kept, and back with its part.
-    expect(ids(placedMarks(tower, a.marks()))).toEqual(['pyramid', 'cuboid']);
+    a.undo.undo();
+    merge();
+    expect(ids(placedMarks(a.form(), a.marks()))).toEqual([
+      'pyramid',
+      'cuboid',
+    ]);
   }
+});
+
+it('never takes a card past what the board keeps as removals are undone', () => {
+  const { a, b, merge } = peers([cube], [], 1);
+  for (let round = 0; round < 9; round++) {
+    // B stacks a cuboid and draws on it as far as the editor lets it; A takes
+    // it off.
+    const form: SolidForm = [cube, { ...NEW_TOPS.cuboid, id: `top${round}` }];
+    const list = b.marks();
+    const room = Math.min(SOLID_MARKS_MAX, SOLID_MARKS_KEPT_MAX - list.length);
+    const added = Array.from({ length: room }, (_, i) =>
+      storedMark(form, { ...line(form, 1), id: `${round}-${i}` })
+    );
+    b.write([...list, ...added], form);
+    merge();
+    a.remove(1);
+    merge();
+  }
+  for (let round = 0; round < 9; round++) a.undo.undo();
+  merge();
+  // Undo brought parts back, never marks: what the editor kept, under the
+  // board's bound.
+  expect(a.marks()).toHaveLength(SOLID_MARKS_KEPT_MAX);
+  expect(a.marks().length).toBeLessThan(mergedCap(SOLID_MARKS_KEPT_MAX));
 });

@@ -476,8 +476,8 @@ export type FigureMark = {
 
 /** What is drawn, on the screen: the edges in view (each run one line), those
  * behind, a sphere's outline, the ready-made centres the marks use, the names
- * and the marks. A name is a corner's (by its first ref) or a placed point's (by
- * its mark). */
+ * and the marks. A name is a corner's (by its first ref, and the name mark it
+ * shows) or a placed point's (by its mark). */
 export type Figure = {
   circle: { at: Vec; r: number } | null;
   dots: Vec[];
@@ -581,18 +581,20 @@ export function figureOf(
     close();
   }
 
-  const renamed = new Map<string, string>();
+  // A corner's latest name mark, of those its parts keep.
+  const renamed = new Map<string, { id: string; text: string }>();
   for (const mark of marks)
-    if (mark.type === 'name') renamed.set(refKey(mark.at), mark.text);
+    if (mark.type === 'name') renamed.set(refKey(mark.at), mark);
   const names: Figure['names'] = solid.corners.flatMap(
     ({ letter, ref, vertex }) => {
-      const text = renamed.get(refKey(ref)) ?? letter;
+      const name = renamed.get(refKey(ref));
+      const text = name?.text ?? letter;
       if (!text) return [];
       const at: Vec =
         parts[ref.part].kind === 'sphere'
           ? [p.points[vertex][0] + 12, p.points[vertex][1] - 10]
           : away(p.centre, p.points[vertex], NAME_OUT);
-      return [{ at, corner: ref, text }];
+      return [{ at, corner: ref, mark: name?.id, text }];
     }
   );
 

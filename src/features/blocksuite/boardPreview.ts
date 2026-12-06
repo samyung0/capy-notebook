@@ -32,6 +32,7 @@ import { type BoardKind, type Fields, isPlace } from './boardRules';
 import { isPolygonCorners } from './polygonShape';
 import {
   isMarkedShape,
+  isMarksFrame,
   marksBox,
   marksToGraph,
   markTypeOf,
@@ -378,6 +379,7 @@ function shapeMarksOf(box: Box, fields: Fields): ShapeMarks | null {
   const outline = outlineOf({
     corners,
     h: box.h,
+    marksFrame: isMarksFrame(fields.marksFrame) ? fields.marksFrame : undefined,
     shapeType,
     strokeWidth: 0,
     w: box.w,

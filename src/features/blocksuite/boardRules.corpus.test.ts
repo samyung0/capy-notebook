@@ -565,6 +565,7 @@ const CASES: Case[] = [
       surface.updateElement(id, {
         corners: regularPolygon(4).corners,
         from: ShapeType.Rect,
+        marksFrame: [-0.25, 0, 0.5, 1],
         shapeType: ShapeType.Polygon,
       });
     });
@@ -872,7 +873,7 @@ const CASES: Case[] = [
       });
     });
   }),
-  misfits('a point more than two boxes off its shape', async (s) => {
+  misfits("a point more than 16 boxes off its marks' box", async (s) => {
     await s.editor((tab) => {
       const id = tab.surface.addElement({
         ...SHAPE,
@@ -881,7 +882,7 @@ const CASES: Case[] = [
       const shape = tab.surface.getElementById(id) as ShapeElementModel;
       tab.store.transact(() => {
         writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
-          { at: [2.5, 0], id: 'far', shape: 'triangle', type: 'point' },
+          { at: [16.5, 0], id: 'far', shape: 'triangle', type: 'point' },
         ]);
       });
     });
@@ -1611,6 +1612,17 @@ const CASES: Case[] = [
           [1, 1],
           [0.5, -0.1],
         ],
+        shapeType: ShapeType.Polygon,
+      })
+    );
+  }),
+  // A marks frame far past its box would draw marks a long way off.
+  misfits("a polygon's marks frame past its bounds", async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', {
+        ...SHAPE,
+        corners: regularPolygon(4).corners,
+        marksFrame: [0, 0, 1e9, 1],
         shapeType: ShapeType.Polygon,
       })
     );

@@ -51,6 +51,7 @@ export type ShapeProps = BaseElementProps & {
   // Capy (local change 87)
   corners?: [number, number][];
   from?: ShapeType;
+  marksFrame?: [number, number, number, number];
   textHorizontalAlign?: TextAlign;
   textVerticalAlign?: TextVerticalAlign;
   textResizing?: TextResizing;
@@ -189,6 +190,14 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
    * type, leaves it unset or ignores it. */
   @field()
   accessor from: ShapeType | undefined = undefined;
+
+  /** Capy (local change 87): the box a dragged `polygon`'s marks are shared
+   * on, as `[middle x, middle y, width, height]` shares of its own box (from
+   * its middle, y up, unturned): the box they were made on, so a dragged
+   * corner rewrites no mark. Unset, the box itself; other types ignore it. */
+  @field()
+  accessor marksFrame: [number, number, number, number] | undefined =
+    undefined;
 
   @field()
   accessor fillColor: Color = DefaultTheme.shapeFillColor;

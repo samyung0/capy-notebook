@@ -4,7 +4,8 @@
  * circle, a share of a polygon's side), at a circle's centre or on a corner,
  * so it follows the outline as the shape is resized; any other point, and a
  * label, as shares of the shape's box, and a circle's radius as a share of
- * its mean side. The editor sees them as graph elements in the shape's own
+ * its mean side (on a polygon whose corner was dragged, of the box they were
+ * made on: `MarksFrame`). The editor sees them as graph elements in the shape's own
  * frame: its middle at (0, 0), y up, inside the stroke's middle as BlockSuite
  * draws it, the outline a hidden element that catches points as a side or
  * circle does. A polygon's unit is a board pixel; a circle is a round one as
@@ -73,16 +74,53 @@ export const markCorners = (
       : MARK_CORNERS[shapeType];
 
 /** The outline the marks stand on, in the shape's frame; the box it fills
- * in board pixels (`size`) and in the frame's units (`span`). */
-export type Outline = { size: Vec; span: Vec } & (
-  | { kind: 'circle'; r: number }
-  | { corners: Vec[]; kind: 'polygon' }
-);
+ * in board pixels (`size`) and in the frame's units (`span`); the box the
+ * marks' places, labels and circles are shares of, in the frame's units
+ * (`base`): the shape's own, or a dragged polygon's `marksFrame`. */
+export type Outline = {
+  base: { middle: Vec; span: Vec };
+  size: Vec;
+  span: Vec;
+} & ({ kind: 'circle'; r: number } | { corners: Vec[]; kind: 'polygon' });
+
+/** The box a dragged polygon's marks are shared on (vendored local change
+ * 87, F1): `[middle x, middle y, width, height]` as shares of the shape's
+ * box, from its middle, y up. A drag writes it instead of rewriting each
+ * mark, so a peer's edit of a mark keeps and a peer's late mark lands where
+ * it was made. */
+export type MarksFrame = [number, number, number, number];
+/** How far past the shape's box the editor places a point or label, in
+ * boxes from its middle. */
+export const PLACE_REACH = 2;
+/** The sides a marks frame may have, as shares of the shape's box: the
+ * polygon grown to four times the box its marks were made on, or dragged to
+ * a quarter of it. Its middle is within `PLACE_REACH` of the box's. */
+const FRAME_SIDE_MIN = 1 / 4;
+const FRAME_SIDE_MAX = 4;
+/** How far a stored point or label may sit from its box's middle, in shares
+ * of it: one placed `PLACE_REACH` past the shape, on the smallest frame with
+ * its middle furthest off. A shape's marks then reach at most 2 + 16 × 4 =
+ * 66 boxes from its middle; one the editor places, `PLACE_REACH`. */
+const SHARE_MAX = (PLACE_REACH * 2) / FRAME_SIDE_MIN;
+
+/** Whether a value is a marks frame within its bounds. */
+export const isMarksFrame = (value: unknown): value is MarksFrame =>
+  Array.isArray(value) &&
+  value.length === 4 &&
+  value.every((each) => typeof each === 'number' && Number.isFinite(each)) &&
+  Math.abs(value[0]) <= PLACE_REACH &&
+  Math.abs(value[1]) <= PLACE_REACH &&
+  value[2] >= FRAME_SIDE_MIN &&
+  value[2] <= FRAME_SIDE_MAX &&
+  value[3] >= FRAME_SIDE_MIN &&
+  value[3] <= FRAME_SIDE_MAX;
 
 /** What a shape's outline is drawn from: a `polygon`'s own corners are
- * fractions of its box in mark order (vendored local change 87). */
+ * fractions of its box in mark order and its marks may be shared on a frame
+ * of their own (vendored local change 87). */
 export type ShapeFrame = {
   corners?: readonly Vec[];
+  marksFrame?: Readonly<MarksFrame>;
   shapeType: MarkedShape;
   strokeWidth: number;
   /** The shape's box size. */
@@ -94,6 +132,7 @@ export type ShapeFrame = {
 export function outlineOf({
   corners,
   h,
+  marksFrame,
   shapeType,
   strokeWidth,
   w,
@@ -103,9 +142,13 @@ export function outlineOf({
   const [width, height] = size;
   if (shapeType === 'ellipse') {
     const r = (width + height) / 4;
-    return { kind: 'circle', r, size, span: [r * 2, r * 2] };
+    const span: Vec = [r * 2, r * 2];
+    return { base: { middle: [0, 0], span }, kind: 'circle', r, size, span };
   }
+  const [x, y, fw, fh] =
+    shapeType === 'polygon' && marksFrame ? marksFrame : [0, 0, 1, 1];
   return {
+    base: { middle: [x * width, y * height], span: [fw * width, fh * height] },
     corners: markCorners(shapeType, corners).map(
       ([fx, fy]): Vec => [(fx - 0.5) * width, (0.5 - fy) * height]
     ),
@@ -118,26 +161,37 @@ export function outlineOf({
 /** Where a point sits: a circle's centre; along the outline (degrees round a
  * circle from the right, anticlockwise; on a polygon the side's number from
  * its first corner plus the share of it, so a whole number is a corner); or
- * anywhere, as shares of the box from its middle, y up (F1). */
+ * anywhere, as shares of the marks' box from its middle, y up (F1). */
 export type Place = 'centre' | number | Vec;
 
 /** A number without float dust: to a millionth, which no drawing shows. */
 const tidy = (value: number) => Math.round(value * 1e6) / 1e6 || 0;
 const DEGREE = Math.PI / 180;
-/** How far past its box a point or label may sit, in shares of the box. */
-export const PLACE_REACH = 2;
-const share = (value: number, of: number) =>
-  tidy(Math.max(-PLACE_REACH, Math.min(PLACE_REACH, value / of)));
 /** A circle's radius is kept as a share of the box's mean side. */
 const meanSide = ([width, height]: Vec) => (width + height) / 2;
+/** Shares of the marks' box (`Outline.base`) as a place in the frame. */
+const fromShares = (
+  { base: { middle, span } }: Outline,
+  [sx, sy]: Vec
+): Vec => [tidy(middle[0] + sx * span[0]), tidy(middle[1] + sy * span[1])];
+/** A place in the frame, held within `PLACE_REACH` of the shape's box, as
+ * shares of the marks' box. */
+const toShares = (
+  { base: { middle, span }, span: [width, height] }: Outline,
+  [x, y]: Vec
+): Vec => {
+  const near = (value: number, side: number) =>
+    Math.max(-PLACE_REACH * side, Math.min(PLACE_REACH * side, value));
+  return [
+    tidy((near(x, width) - middle[0]) / span[0]),
+    tidy((near(y, height) - middle[1]) / span[1]),
+  ];
+};
 
 /** Where a place is in the shape's frame; null where the outline has no such
  * place (a polygon has no centre, or not that many sides). */
 export function placeAt(outline: Outline, at: Place): Vec | null {
-  if (Array.isArray(at)) {
-    const [width, height] = outline.span;
-    return [tidy(at[0] * width), tidy(at[1] * height)];
-  }
+  if (Array.isArray(at)) return fromShares(outline, at);
   if (outline.kind === 'circle') {
     if (at === 'centre') return [0, 0];
     return [
@@ -220,8 +274,8 @@ export type ShapePoint = Omit<GraphPoint, 'coords'> & { at: Place };
 /** A stored mark, with the shape type it was made on: it is drawn on that
  * type only, so a change of type keeps it for a change back (as a solid's
  * marks keep their kind, Epo 2026-12-05). A label's `coords` are shares of
- * the box, from its middle, y up; a circle's `radius` a share of its mean
- * side. */
+ * the marks' box, from its middle, y up; a circle's `radius` a share of its
+ * mean side. */
 export type ShapeMark = (ShapePoint | GraphText | Built) & {
   shape: MarkedShape;
 };
@@ -265,7 +319,6 @@ export function marksToGraph(
   shape: MarkedShape,
   outline: Outline
 ): GraphElement[] {
-  const [width, height] = outline.span;
   const out: GraphElement[] = [];
   const placed = new Set<string>();
   const corners = outline.kind === 'polygon' ? outline.corners.length : 0;
@@ -286,10 +339,7 @@ export function marksToGraph(
       out.push({ ...rest, coords, ...on });
     } else if (mark.type === 'text') {
       const { shape: _, ...rest } = mark;
-      out.push({
-        ...rest,
-        coords: [tidy(mark.coords[0] * width), tidy(mark.coords[1] * height)],
-      });
+      out.push({ ...rest, coords: fromShares(outline, mark.coords) });
     }
   }
   for (const mark of marks) {
@@ -307,7 +357,7 @@ export function marksToGraph(
     }
     out.push(
       rest.type === 'circle'
-        ? { ...rest, radius: tidy(rest.radius * meanSide(outline.span)) }
+        ? { ...rest, radius: tidy(rest.radius * meanSide(outline.base.span)) }
         : rest
     );
   }
@@ -349,14 +399,13 @@ export function marksBox(elements: readonly GraphElement[]) {
 
 /** A graph element as stored on `shape`: a point at its place on the
  * outline (a ready-made one at its own, one caught on the outline where it
- * caught), any other as shares of the box with what keeps it there; a label
- * as shares of the box; null for a kind a shape does not hold. */
+ * caught), any other as shares of the marks' box with what keeps it there; a
+ * label as shares of it; null for a kind a shape does not hold. */
 export function markOfGraph(
   element: GraphElement,
   shape: MarkedShape,
   outline: Outline
 ): ShapeMark | null {
-  const [width, height] = outline.span;
   if (element.type === 'point') {
     const { coords, rule, ...rest } = element;
     const corners = outline.kind === 'polygon' ? outline.corners.length : 0;
@@ -368,7 +417,7 @@ export function markOfGraph(
       return { ...rest, at: along(outline, rule.t), shape };
     return {
       ...rest,
-      at: [share(coords[0], width), share(coords[1], height)],
+      at: toShares(outline, coords),
       ...(rule && { rule }),
       shape,
     };
@@ -376,16 +425,13 @@ export function markOfGraph(
   if (element.type === 'text')
     return {
       ...element,
-      coords: [
-        share(element.coords[0], width),
-        share(element.coords[1], height),
-      ],
+      coords: toShares(outline, element.coords),
       shape,
     };
   if (element.type === 'circle')
     return {
       ...element,
-      radius: tidy(element.radius / meanSide(outline.span)),
+      radius: tidy(element.radius / meanSide(outline.base.span)),
       shape,
     };
   if (
@@ -404,7 +450,8 @@ type Fields = Record<string, unknown>;
 
 /** A stored mark, as the board's rules take it: a type a shape holds, made on
  * a shape that takes marks, its point at a place that shape can have and its
- * point or label near its box, the rest as every graph element is checked.
+ * point or label within `SHARE_MAX` of its box, the rest as every graph
+ * element is checked.
  * A `polygon` mark may stand on any corner a polygon can have: a merge can
  * leave one past the shape's own corners, and it is then not drawn rather
  * than refusing the whole shape. */
@@ -430,7 +477,7 @@ export function isShapeMark(mark: Fields) {
               (value) =>
                 typeof value === 'number' &&
                 Number.isFinite(value) &&
-                Math.abs(value) <= PLACE_REACH
+                Math.abs(value) <= SHARE_MAX
             );
     return (
       placed &&
@@ -440,7 +487,7 @@ export function isShapeMark(mark: Fields) {
   if (rest.type === 'text')
     return (
       graphElementSchema.safeParse(rest).success &&
-      (rest.coords as Vec).every((value) => Math.abs(value) <= PLACE_REACH)
+      (rest.coords as Vec).every((value) => Math.abs(value) <= SHARE_MAX)
     );
   if (
     rest.type === 'segment' ||

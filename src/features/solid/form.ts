@@ -211,9 +211,10 @@ type MarkBody =
  * the kind each was made on (a label on a segment, its segment's), and each
  * ref's `part` is its place in `on`. It is drawn while each of those parts is
  * there with that kind, so a kind change keeps it for a change back (Epo
- * 2026-12-05) and a part changing or coming off under it leaves it be; taking
- * its part off takes it too (`marksLeft`). A name's id is its corner's
- * (`nameId`), so two renames of one corner are one value. */
+ * 2026-12-05), a part changing or coming off under it leaves it be, and its
+ * own part coming off hides it until a lost race or Undo brings the part back
+ * (Epo 2026-12-06). A name's id is its corner's (`nameId`), so two renames of
+ * one corner are one value. */
 export type SolidMark = { id: string; on: MarkPart[] } & MarkBody;
 /** A mark with each ref on the solid's parts by their place in the form: what
  * the editor makes and the drawing reads. */
@@ -223,8 +224,8 @@ export type MarkType = SolidMark['type'];
 /** The most parts a mark stands on: an angle's three points. */
 const MARK_PARTS_MAX = 3;
 
-/** How many marks a card keeps, those hidden with other kinds or parts among
- * them: each part's in-view cap. */
+/** How many marks a card keeps, those hidden with other kinds or removed parts
+ * among them: each part's in-view cap. */
 export const SOLID_MARKS_KEPT_MAX = SOLID_MARKS_MAX * SOLID_PARTS_MAX;
 
 export const nameId = ({ id, kind }: MarkPart, corner: number) =>
@@ -305,31 +306,37 @@ function across<R extends PartRef>(below: SolidKind, ref: R, up: boolean) {
   return null;
 }
 
-/** A placed mark as stored on the parts it stands on. A place two parts share
- * (a corner, an edge, a place on the face between them) is caught on the lower
- * part; it is stored on the part the mark goes with: on the upper part's bottom
- * when another of the mark's refs is on the upper part (a pyramid's height VO,
- * its slant line VA), else on the lower part's top (a diagonal of a cube's top
- * face). So a part changing or coming off under a part leaves the marks made on
- * that part be. A label on a segment holds no refs: it takes the segment's
- * `on` itself. */
+/** A placed mark as stored on the parts it stands on. A place on the face
+ * between two parts, caught on the lower one, is stored on the part standing
+ * on it unless the mark also uses the lower part off that face (Epo
+ * 2026-12-06): a point there goes with a line from the apex above it, a
+ * diagonal of that face with the part covering it, a cube's space diagonal
+ * stays the cube's. */
 export function storedMark(form: SolidForm, mark: PlacedMark): SolidMark {
-  const refs = refsOf(mark);
-  const lifted = withRefs(mark, (ref) => {
-    const above = ref.part + 1;
-    const up =
-      above < form.length &&
-      refs.some((other) => other.part === above) &&
-      across(form[ref.part].kind, ref, true);
-    return up ? { ...up, part: above } : ref;
-  });
+  let lifted = mark;
+  for (let below = 0; below < form.length - 1; below++) {
+    const { kind } = form[below];
+    const refs = refsOf(lifted).filter(({ part }) => part === below);
+    if (!refs.length || refs.some((ref) => !across(kind, ref, true))) continue;
+    lifted = withRefs(lifted, (ref) => {
+      const up = ref.part === below && across(kind, ref, true);
+      return up ? { ...up, part: below + 1 } : ref;
+    });
+  }
   const parts = [...new Set(refsOf(lifted).map(({ part }) => part))].sort(
     (a, b) => a - b
   );
-  return {
+  const on = parts.map((index) => ({
+    id: form[index].id,
+    kind: form[index].kind,
+  }));
+  const stored: SolidMark = {
     ...withRefs(lifted, (ref) => ({ ...ref, part: parts.indexOf(ref.part) })),
-    on: parts.map((index) => ({ id: form[index].id, kind: form[index].kind })),
+    on,
   };
+  return stored.type === 'name'
+    ? { ...stored, id: nameId(on[0], stored.at.corner) }
+    : stored;
 }
 
 /** The marks drawn on a form: each whose parts are all there with the kinds it
@@ -357,21 +364,16 @@ export function placedMarks(
   });
 }
 
-/** The marks once a solid's parts go from `before` to `after`: those standing
- * on a part taken off go with it, in the same step, so Undo brings both back.
- * The rest stay, a peer's on a part gone before among them, hidden until Undo
- * brings that part back. */
-export function marksLeft(
-  marks: readonly SolidMark[],
-  before: SolidForm,
-  after: SolidForm
-) {
-  const gone = new Set(
-    before
-      .filter(({ id }) => !after.some((part) => part.id === id))
-      .map(({ id }) => id)
+/** What Clear all leaves: the marks kept for a change back, each on parts
+ * all still there, one with another kind. Those shown and those of removed
+ * parts go. */
+export function clearedMarks(form: SolidForm, marks: readonly SolidMark[]) {
+  const kinds = new Map(form.map(({ id, kind }) => [id, kind]));
+  return marks.filter(
+    ({ on }) =>
+      on.every(({ id }) => kinds.has(id)) &&
+      on.some(({ id, kind }) => kinds.get(id) !== kind)
   );
-  return marks.filter(({ on }) => !on.some(({ id }) => gone.has(id)));
 }
 
 /** The most corners and flat faces a part has (a cuboid's). */

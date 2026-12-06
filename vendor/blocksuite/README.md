@@ -1272,8 +1272,12 @@ Outside this directory, for BlockSuite:
     it), which other types leave unset and ignore, and the `from` field, the
     board polygon (`ShapeType`) a `polygon` was made from by a dragged corner,
     which the app's shape marks keep drawing and naming on its corners by index
-    (`markTypeOf`); BlockSuite never reads it, and a polygon made as one or any
-    other type leaves it unset or ignores it. The methods in
+    (`markTypeOf`), and the `marksFrame` field, `[number, number, number,
+    number]`, the box a dragged `polygon`'s marks are shared on as shares of its
+    own box (middle from its middle, y up, then size), so a drag rewrites no
+    mark (`MarksFrame`). BlockSuite never reads `from` or `marksFrame`; a polygon
+    made as one or any other type leaves them unset or ignores them. The
+    methods in
     `elements/shape/api/polygon.ts` read the corners from the element they are
     given (`getPointsFromBoundWithRotation` hands on a copy of the bound, so they
     are taken from the shape first); `api/index.ts` builds the five named
@@ -1291,10 +1295,13 @@ Outside this directory, for BlockSuite:
     corners, xywh })` sets one, and a peer's write and Undo redraw it, as the
     field emits `elementUpdated` with `corners`. The board's rules require 3 to
     12 corners within the box on a `polygon` (`boardRules.ts`;
-    `SHAPE_CORNERS_MIN`/`MAX` in the Go board catalog) and a board polygon type
-    or nothing in `from`. Pinned by
-    `src/features/blocksuite/polygonShape.test.ts` and the polygon cases of
-    `boardRules.corpus.test.ts` and `boardPreview.test.ts`.
+    `SHAPE_CORNERS_MIN`/`MAX` in the Go board catalog), a board polygon type
+    or nothing in `from`, and a `marksFrame` whose middle is within 2 boxes and
+    whose sides are 1/4 to 4 of the box's (`isMarksFrame`), with its marks'
+    shares within 16. Pinned by
+    `src/features/blocksuite/polygonShape.test.ts`, `boardShapeMarks.test.ts`
+    and the polygon cases of `boardRules.corpus.test.ts` and
+    `boardPreview.test.ts`.
 
 88. A shape's selection box holds its marks (Epo 2026-12-06, round 3; marked
     `Capy (local change 88)`). An element may draw past its box: `framework/std`

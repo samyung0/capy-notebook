@@ -8,11 +8,13 @@ import { ShapeElementModel } from '@blocksuite/affine/model';
 import type { GfxController } from '@blocksuite/affine/std/gfx';
 import type { Store } from '@blocksuite/affine/store';
 import { MemoryBlobSource } from '@blocksuite/affine/sync';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { userToast } from '@/components/ui/userToast';
 import { type ElementEntry, writeElements } from '@/features/graph/keyed';
 import type { Vec } from '@/features/graph/model';
+import { m } from '@/i18n';
 import { boardEditorSession } from './boardEditorShell';
 import { boardFirstState } from './boardFirstState';
 import { draggedCorners, markListOf, shapeBinding } from './boardShapeMarks';
@@ -24,14 +26,19 @@ import { type MarkedShape, markTypeOf, type ShapeMark } from './shapeMarks';
  * the map comes with the shape, a peer's is observed (vendored local change
  * 86), so either tab reads and redraws every mark. */
 
+vi.mock('@/components/ui/userToast', () => ({ userToast: vi.fn() }));
+
 const stores = new StoreExtensionManager([
   RootStoreExtension,
   SurfaceStoreExtension,
   ShapeStoreExtension,
 ]);
 
-function tab() {
+/** A tab on the board, as Yjs client `client` if given: of two edits to
+ * one entry at once, the higher client's wins. */
+function tab(client?: number) {
   const doc = new Y.Doc();
+  if (client !== undefined) doc.clientID = client;
   Y.applyUpdate(doc, boardFirstState(), 'room');
   const { dispose, store } = openRoomStore({
     awareness: new Awareness(doc),
@@ -47,14 +54,15 @@ function tab() {
 }
 
 /** Two tabs holding one shape put down: a circle 100 wide at (0, 0), or
- * `props`. */
+ * `props`; as Yjs `clients` if given. */
 function twoTabs(
   props: Record<string, unknown> = {
     shapeType: 'ellipse',
     xywh: '[0,0,100,100]',
-  }
+  },
+  clients: [number?, number?] = []
 ) {
-  const [a, b] = [tab(), tab()];
+  const [a, b] = [tab(clients[0]), tab(clients[1])];
   const sync = () => {
     Y.applyUpdate(
       b.doc,
@@ -222,18 +230,16 @@ function editorOn(
   return { binding, session, shifts };
 }
 
-it('makes a dragged square a polygon from it, its marks kept under their ids and staying put (F1)', () => {
+it('makes a dragged square a polygon from it, sharing its marks on the box they were made on (F1)', () => {
   const { dispose, shape } = square([
-    { at: 2, id: 'rect-2', name: 'C', shape: 'rect', type: 'point' },
     // Free, at the box's top middle.
     { at: [0, 0.5], id: 'f', shape: 'rect', type: 'point' },
-    { id: 's', points: ['rect-0', 'f'], shape: 'rect', type: 'segment' },
-    // Left from an earlier life as a polygon: kept as it is.
+    // Left from an earlier life as a polygon: kept, hidden.
     { at: [0, 0], id: 'old', shape: 'polygon', type: 'point' },
   ]);
-  // Corner 2 (top right, at (50, 50) in the frame) out to (150, 50).
-  const next = draggedCorners(shape, new Map([[2, [150, 50]]]));
-  expect(next).toMatchObject({
+  // Corner 2 (top right, at (50, 50) in the frame) out to (150, 50): the
+  // square is the left half of the polygon.
+  expect(draggedCorners(shape, new Map([[2, [150, 50]]]))).toEqual({
     corners: [
       [0, 1],
       [0.5, 1],
@@ -241,15 +247,10 @@ it('makes a dragged square a polygon from it, its marks kept under their ids and
       [0, 0],
     ],
     from: 'rect',
+    hidden: 1,
+    marksFrame: [-0.25, 0, 0.5, 1],
     xywh: '[0,0,200,100]',
   });
-  expect(next?.marks).toEqual([
-    { at: 2, id: 'rect-2', name: 'C', shape: 'rect', type: 'point' },
-    // Still at (0, 50) in the old frame: (−50, 50) in the new one.
-    { at: [-0.25, 0.5], id: 'f', shape: 'rect', type: 'point' },
-    { id: 's', points: ['rect-0', 'f'], shape: 'rect', type: 'segment' },
-    { at: [0, 0], id: 'old', shape: 'polygon', type: 'point' },
-  ]);
   dispose();
 });
 
@@ -280,27 +281,110 @@ it("keeps every mark through a conversion, the square's on the polygon's corners
   dispose();
 });
 
-it('stops a corner where a free point would leave its reach of the box', () => {
-  // A point on the right side's middle: two boxes out once the box is 40
-  // wide with its middle 30 to the left, short of the left side.
-  const { dispose, shape } = square([
+it("stops a corner where the marks' box would leave its bounds, and keeps none with no mark on it", () => {
+  /** The width and marks' box a drag of both right corners to `x` gives. */
+  const drag = (shape: ShapeElementModel, x: number) => {
+    const next = draggedCorners(
+      shape,
+      new Map<number, Vec>([
+        [1, [x, -50]],
+        [2, [x, 50]],
+      ])
+    );
+    const [left, , width] = JSON.parse(next?.xywh ?? '[]') as number[];
+    expect(left).toBe(0);
+    return { frame: next?.marksFrame, width };
+  };
+  const placed = square([
     { at: [0.5, 0], id: 'f', shape: 'rect', type: 'point' },
   ]);
-  const next = draggedCorners(
-    shape,
-    new Map<number, Vec>([
-      [1, [-30, -50]],
-      [2, [-30, 50]],
-    ])
-  );
-  const [x, , w] = JSON.parse(next?.xywh ?? '[]') as number[];
-  expect(x).toBe(0);
-  expect(w).toBeCloseTo(40, 3);
-  const [f] = next?.marks ?? [];
-  expect(f.type === 'point' && Array.isArray(f.at) && f.at[0]).toBeCloseTo(
-    2,
-    4
-  );
+  // In to 20 wide: the square would be five times the polygon, past four.
+  const squashed = drag(placed.shape, -30);
+  expect(squashed.width).toBeCloseTo(25, 3);
+  expect(squashed.frame?.[2]).toBeCloseTo(4, 3);
+  // Out to 1,000 wide: a tenth, short of a quarter.
+  const grown = drag(placed.shape, 950);
+  expect(grown.width).toBeCloseTo(400, 3);
+  expect(grown.frame?.[2]).toBeCloseTo(0.25, 3);
+  placed.dispose();
+  const bare = square([]);
+  expect(drag(bare.shape, -30)).toEqual({ frame: undefined, width: 20 });
+  expect(drag(bare.shape, 950)).toEqual({ frame: undefined, width: 1000 });
+  bare.dispose();
+});
+
+it('places a new free point anywhere within two boxes of a dragged polygon', async () => {
+  /** Where the editor draws a point placed at `x` on the square dragged out
+   * to 300 wide, its right corners at 250. */
+  const placedOn = async (marks: ShapeMark[], x: number) => {
+    const { dispose, shape, store, surface } = square(marks);
+    const { binding } = editorOn(store, surface, shape);
+    binding.setElement({ coords: [250, -50], id: 'rect-1', type: 'point' });
+    binding.setElement({ coords: [250, 50], id: 'rect-2', type: 'point' });
+    await settled();
+    expect(shape.xywh).toBe('[0,0,300,100]');
+    binding.setElement({ coords: [x, 0], id: 'g', type: 'point' });
+    await settled();
+    const shown = binding.read()?.block;
+    const g = (shown?.type === 'graph' ? shown.elements : []).find(
+      ({ id }) => id === 'g'
+    );
+    dispose();
+    return g?.type === 'point' ? g.coords : null;
+  };
+  const at = (x: number) => [expect.closeTo(x, 3), 0];
+  // With F on the square's box, a third of the polygon's.
+  const f: ShapeMark = { at: [0.5, 0], id: 'f', shape: 'rect', type: 'point' };
+  expect(await placedOn([f], 120)).toEqual(at(120));
+  expect(await placedOn([f], -580)).toEqual(at(-580));
+  // Two boxes out at most.
+  expect(await placedOn([f], 1000)).toEqual(at(600));
+  // With no mark, on the polygon's own box.
+  expect(await placedOn([], 120)).toEqual(at(120));
+});
+
+it('keeps free marks in place through a second drag, and with the box through a resize', async () => {
+  // F at the right side's middle: 100 from the box's left.
+  const { dispose, shape, store, surface } = square([
+    { at: [0.5, 0], id: 'f', shape: 'rect', type: 'point' },
+  ]);
+  const before = markListOf(shape);
+  const { binding, session } = editorOn(store, surface, shape);
+  const reach = () => shapeMarksPainter.extent?.(shape)?.[0];
+  binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
+  await settled();
+  expect(reach()).toBeCloseTo(100, 3);
+  const once = shape.marksFrame;
+  // Corner C, now at (35, 50), out to (85, 50): 150 wide from the same left.
+  binding.setElement({ coords: [85, 50], id: 'rect-2', type: 'point' });
+  await settled();
+  expect(shape.xywh).toBe('[0,0,150,100]');
+  expect(reach()).toBeCloseTo(100, 3);
+  expect(markListOf(shape)).toBe(before);
+  session.history.undo();
+  expect(shape.marksFrame).toEqual(once);
+  // Twice as wide: F with it, 200 from the left.
+  surface.updateElement(shape.id, { xywh: '[0,0,260,100]' });
+  expect(reach()).toBeCloseTo(200, 3);
+  dispose();
+});
+
+it('tells how many marks of an earlier life as a polygon a drag keeps hidden, once', async () => {
+  const { dispose, shape, store, surface } = square([
+    { at: [0, 0], id: 'p', shape: 'polygon', type: 'point' },
+    { at: 1, id: 'polygon-1', shape: 'polygon', type: 'point' },
+    { at: [0, 0], id: 'r', shape: 'rect', type: 'point' },
+    { at: 'centre', id: 'ellipse-o', shape: 'ellipse', type: 'point' },
+  ]);
+  vi.mocked(userToast).mockClear();
+  const { binding } = editorOn(store, surface, shape);
+  binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
+  await settled();
+  binding.setElement({ coords: [-60, 50], id: 'rect-3', type: 'point' });
+  await settled();
+  expect(vi.mocked(userToast).mock.calls).toEqual([
+    [{ title: m.drawing_board_shape_marks_hidden({ count: 2 }) }],
+  ]);
   dispose();
 });
 
@@ -320,10 +404,11 @@ it('undoes a corner drag as its own step, and writes one released as the editor 
   await settled();
   expect(shape.shapeType).toBe('polygon');
   session.history.undo();
-  // The type, corners, what it was made from and each place, together.
+  // The type, corners, what it was made from and its marks' box, together.
   expect(shape).toMatchObject({
     corners: undefined,
     from: undefined,
+    marksFrame: undefined,
     shapeType: 'rect',
   });
   expect(markListOf(shape)).toMatchObject([
@@ -437,8 +522,13 @@ it("draws and edits a peer's late square marks on the polygon it became, with no
     strokeWidth: 0,
     xywh: '[0,0,100,100]',
   });
+  // E, near the top middle, keeps the square's box as the marks' box.
+  const e: ShapeMark = { at: [0, 0.4], id: 'e', shape: 'rect', type: 'point' };
+  write(0, [e]);
+  sync();
   // Made offline on the square as the first tab drags corner B out by 30.
   write(1, [
+    e,
     { id: 's', points: ['rect-0', 'rect-2'], shape: 'rect', type: 'segment' },
     { at: [0.5, 0], id: 'f', shape: 'rect', type: 'point' },
   ]);
@@ -446,10 +536,16 @@ it("draws and edits a peer's late square marks on the polygon it became, with no
   binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
   await settled();
   sync();
-  // The peer's board: F at the same share of the polygon 130 wide, and the
-  // segment from corner A at (0, 100) to corner C at (100, 0).
+  // The peer's board: F where the peer put it, 100 from the polygon's left
+  // as from the square's (E at 50), and the segment from corner A at
+  // (0, 100) to corner C at (100, 0).
   expect(shapes[1]).toMatchObject({ from: 'rect', xywh: '[0,0,130,100]' });
-  expect(shapeMarksPainter.extent?.(shapes[1])).toEqual([130, 50, 0, 0]);
+  const [left, top, width] = shapeMarksPainter.extent?.(shapes[1]) ?? [];
+  expect([left, top, width]).toEqual([
+    expect.closeTo(50, 3),
+    10,
+    expect.closeTo(50, 3),
+  ]);
   expect(shapeMarksPainter.hit?.(shapes[1], [50, 50], 1)).toBe(true);
   // The peer's editor shows and edits them.
   const peer = editorOn(stores[1], surfaces[1], shapes[1]);
@@ -466,16 +562,72 @@ it("draws and edits a peer's late square marks on the polygon it became, with no
     points: ['rect-0', 'rect-2'],
     type: 'segment',
   });
+  // To the polygon's middle: 15 left of the square's.
   peer.binding.setElement({ coords: [0, 10], id: 'f', type: 'point' });
   await settled();
-  expect(markListOf(shapes[1])).toContainEqual({
-    at: [0, 0.1],
-    id: 'f',
-    shape: 'rect',
-    type: 'point',
-  });
+  const f = markListOf(shapes[1]).find(({ id }) => id === 'f');
+  expect(f).toMatchObject({ shape: 'rect', type: 'point' });
+  expect(f?.type === 'point' && f.at).toEqual([
+    expect.closeTo(0.15, 4),
+    expect.closeTo(0.1, 4),
+  ]);
   dispose();
 });
+
+it("keeps a peer's later drag whole through an Undo of an earlier one", async () => {
+  const { dispose, shapes, stores, surfaces, sync, write } = twoTabs({
+    shapeType: 'rect',
+    strokeWidth: 0,
+    xywh: '[0,0,100,100]',
+  });
+  write(0, [{ at: [0.5, 0], id: 'f', shape: 'rect', type: 'point' }]);
+  sync();
+  const first = editorOn(stores[0], surfaces[0], shapes[0]);
+  first.binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
+  await settled();
+  sync();
+  const later = editorOn(stores[1], surfaces[1], shapes[1]);
+  later.binding.setElement({ coords: [-60, 60], id: 'rect-3', type: 'point' });
+  await settled();
+  sync();
+  first.session.history.undo();
+  sync();
+  for (const shape of shapes) {
+    expect(shape).toMatchObject({ from: 'rect', shapeType: 'polygon' });
+    expect(shapeMarksPainter.extent?.(shape)).not.toBeNull();
+  }
+  dispose();
+});
+
+for (const clients of [
+  [1, 2],
+  [2, 1],
+] as const)
+  it(`keeps a peer's rename of a free point made during a conversion (clients ${clients})`, async () => {
+    const { dispose, shapes, stores, surfaces, sync, write } = twoTabs(
+      { shapeType: 'rect', strokeWidth: 0, xywh: '[0,0,100,100]' },
+      [...clients]
+    );
+    const f = (name: string): ShapeMark => ({
+      at: [0.5, 0],
+      id: 'f',
+      name,
+      shape: 'rect',
+      type: 'point',
+    });
+    write(0, [f('F')]);
+    sync();
+    const { binding } = editorOn(stores[0], surfaces[0], shapes[0]);
+    binding.setElement({ coords: [80, -50], id: 'rect-1', type: 'point' });
+    write(1, [f('G')]);
+    await settled();
+    sync();
+    for (const shape of shapes) {
+      expect(shape.shapeType).toBe('polygon');
+      expect(markListOf(shape)).toEqual([f('G')]);
+    }
+    dispose();
+  });
 
 it("reaches as far as its marks, from the shape's top left (F1)", () => {
   const { dispose, shape } = square([

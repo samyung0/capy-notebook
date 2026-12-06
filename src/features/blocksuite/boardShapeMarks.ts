@@ -4,7 +4,8 @@
  * in the page's graph editor over the board, as a plane card is (R1), with
  * the shape's outline under the marks catching points. A dragged corner makes
  * the shape a `polygon` of its own corners (local change 87), made `from` its
- * type, whose marks it keeps. The model is shapeMarks.ts. */
+ * type, whose marks it keeps on the box they were made on (`marksFrame`),
+ * writing none. The model is shapeMarks.ts. */
 import type {
   CanvasRenderer,
   SurfaceBlockComponent,
@@ -51,7 +52,9 @@ import { boardEditorSession } from './boardEditorShell';
 import { planeOpenerOf } from './boardPlaneEditor';
 import {
   isMarkedShape,
+  isMarksFrame,
   type MarkedShape,
+  type MarksFrame,
   markCorners,
   markOfGraph,
   marksBox,
@@ -60,7 +63,6 @@ import {
   type Outline,
   outlineElement,
   outlineOf,
-  PLACE_REACH,
   placeAt,
   readyPlaces,
   SHAPE_MARKS_MAX,
@@ -123,6 +125,7 @@ const outlineOfModel = (model: ShapeElementModel) => {
   return outlineOf({
     corners: model.corners,
     h,
+    marksFrame: model.marksFrame,
     shapeType: shapeOf(model),
     strokeWidth: model.strokeWidth,
     w,
@@ -185,6 +188,7 @@ function drawnMarks(model: ShapeElementModel): Drawn {
     model.shapeType,
     model.corners,
     model.from,
+    model.marksFrame,
   ];
   const known = drawn.get(model);
   if (known?.from.every((value, i) => value === from[i])) return known;
@@ -376,44 +380,17 @@ function ofOtherType(id: string, shape: MarkedShape) {
   );
 }
 
-/** A share of a box `old` frame units wide or high, for a box `size` units
- * wide or high whose middle is `by` from the old one's: the same place. */
-const reshared = ([sx, sy]: Vec, old: Vec, by: Vec, size: Vec): Vec => [
-  (sx * old[0] - by[0]) / size[0],
-  (sy * old[1] - by[1]) / size[1],
-];
-
-/**
- * Marks moved onto a box `old` frame units become `size` with its middle
- * moved by `by` (a polygon's unit is a pixel): what sits by the box keeps its
- * place on the board, within reach of it, and a circle its size. Places on
- * the outline and ids stay: a corner keeps its index.
- */
-function reshare(old: Vec, by: Vec, size: Vec) {
-  const place = (at: Vec) =>
-    reshared(at, old, by, size).map((value) =>
-      tidy(Math.max(-PLACE_REACH, Math.min(PLACE_REACH, value)))
-    ) as Vec;
-  const mean = ([a, b]: Vec) => (a + b) / 2;
-  return (mark: ShapeMark): ShapeMark =>
-    mark.type === 'point' && Array.isArray(mark.at)
-      ? { ...mark, at: place(mark.at) }
-      : mark.type === 'text'
-        ? { ...mark, coords: place(mark.coords) }
-        : mark.type === 'circle'
-          ? { ...mark, radius: tidy((mark.radius * mean(old)) / mean(size)) }
-          : mark;
-}
-
 /**
  * The shape after its corners in `moves` (frame coordinates by mark order)
  * were dragged (Epo 2026-12-06, F1): a `polygon` of its own corners, its box
  * refitted round them and turned as before, made `from` the board polygon it
- * was (a polygon keeps its own), whose marks it keeps under their type and
- * ids, each staying where it is on the board. The corners stop on the way
- * where a free point or label would leave its reach of the box. Marks of
- * other types stay as they are, for a change back. Null when the corners
- * would leave no width or height, or cannot move at all.
+ * was (a polygon keeps its own), and the box its marks are shared on as
+ * shares of the new one (`marksFrame`), so each stays where it is on the
+ * board with no mark written. While a mark is placed on that box (a free
+ * point, a label, a circle) the corners stop where it would leave its
+ * bounds; with none, there is no box but the shape's own. `hidden` counts
+ * the marks of an earlier life as a `polygon` that stay hidden.
+ * Null when the corners would leave no width or height, or cannot move.
  */
 export function draggedCorners(
   model: ShapeElementModel,
@@ -452,25 +429,27 @@ export function draggedCorners(
   const whole = along(1);
   if (whole.size[0] < 1 || whole.size[1] < 1) return null;
   const type = markTypeOfModel(model);
-  const old = outline.span;
   const list = markListOf(model);
-  const shares = list.flatMap((mark) =>
-    mark.shape === type
-      ? mark.type === 'point' && Array.isArray(mark.at)
-        ? [mark.at]
-        : mark.type === 'text'
-          ? [mark.coords]
-          : []
-      : []
+  const { middle, span } = outline.base;
+  /** The marks' box as shares of a box `size` wide whose middle is `by`
+   * from the old one's. */
+  const frameOn = ({ by, size }: { by: Vec; size: Vec }): MarksFrame => [
+    (middle[0] - by[0]) / size[0],
+    (middle[1] - by[1]) / size[1],
+    span[0] / size[0],
+    span[1] / size[1],
+  ];
+  const placed = list.some(
+    (mark) =>
+      mark.shape === type &&
+      (mark.type === 'text' ||
+        mark.type === 'circle' ||
+        (mark.type === 'point' && Array.isArray(mark.at)))
   );
-  const fits = ({ by, size }: { by: Vec; size: Vec }) =>
-    size[0] >= 1 &&
-    size[1] >= 1 &&
-    shares.every((share) =>
-      reshared(share, old, by, size).every(
-        (value) => Math.abs(value) <= PLACE_REACH
-      )
-    );
+  const fits = (at: { by: Vec; size: Vec }) =>
+    at.size[0] >= 1 &&
+    at.size[1] >= 1 &&
+    (!placed || isMarksFrame(frameOn(at)));
   let t = 1;
   if (!fits(whole)) {
     let low = 0;
@@ -482,7 +461,8 @@ export function draggedCorners(
     t = low;
   }
   if (!t) return null;
-  const { by, corners, minX, maxY, size } = t === 1 ? whole : along(t);
+  const moved = t === 1 ? whole : along(t);
+  const { by, corners, minX, maxY, size } = moved;
   const [x, y, w, h] = model.deserializedXYWH;
   const turn = (model.rotate * Math.PI) / 180;
   const [dx, dy] = [by[0], -by[1]];
@@ -498,11 +478,14 @@ export function draggedCorners(
     tidy((cx - minX) / size[0]),
     tidy((maxY - cy) / size[1]),
   ]);
-  const move = reshare(old, by, size);
   return {
     corners: fractions,
     from: type === 'polygon' ? undefined : type,
-    marks: list.map((mark) => (mark.shape === type ? move(mark) : mark)),
+    hidden:
+      shapeOf(model) === 'polygon'
+        ? 0
+        : list.filter((mark) => mark.shape === 'polygon').length,
+    marksFrame: placed ? (frameOn(moved).map(tidy) as MarksFrame) : undefined,
     xywh,
   };
 }
@@ -584,21 +567,26 @@ export function shapeBinding(
     }
     refitting = true;
     try {
-      write(() => {
-        model.surface.store.transact(() => {
-          // `from` only when it changes, so a second drag adds no history.
+      write(
+        () =>
+          // Every field on each drag, `from` too: an Undo of an earlier
+          // drag here then leaves a peer's later one whole.
           gfx.surface?.updateElement(model.id, {
             corners: next.corners,
-            ...(next.from === model.from ? {} : { from: next.from }),
+            from: next.from,
+            marksFrame: next.marksFrame,
             shapeType: 'polygon',
             xywh: next.xywh,
-          });
-          writeMarks(model, next.marks);
-        });
-      }, join);
+          }),
+        join
+      );
     } finally {
       refitting = false;
     }
+    if (next.hidden)
+      userToast({
+        title: m.drawing_board_shape_marks_hidden({ count: next.hidden }),
+      });
   };
 
   /** The frame as last heard. */
@@ -654,6 +642,7 @@ export function shapeBinding(
         model.shapeType,
         model.corners,
         model.from,
+        model.marksFrame,
       ];
       if (!(figure && seen?.every((value, i) => value === now[i]))) {
         seen = now;

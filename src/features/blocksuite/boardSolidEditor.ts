@@ -41,15 +41,13 @@ import {
 } from '@/features/solid/figure';
 import {
   type CornerRef,
+  clearedMarks,
   type FaceRef,
   freeName,
   isSolidForm,
   type LengthAt,
-  type MarkPart,
-  marksLeft,
   NEW_PARTS,
   NEW_TOPS,
-  nameId,
   newPartId,
   type PlacedMark,
   type PointRef,
@@ -387,13 +385,15 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
   };
 
   const shell = openBoardEditor(gfx, model.id, {
-    // The marks in view: those of parts not in view stay for a change back.
+    // The marks in view and those of removed parts: those of a part's other
+    // kinds stay for a change back.
     clear: {
-      empty: () => !shown().length,
+      empty: () =>
+        clearedMarks(model.form, model.markList).length ===
+        model.markList.length,
       run: () => {
         letGo();
-        const now = new Set(shown().map(({ id }) => id));
-        writeMarks(model.markList.filter(({ id }) => !now.has(id)));
+        writeMarks(clearedMarks(model.form, model.markList));
         drawControls();
       },
     },
@@ -477,12 +477,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     );
   const figureNow = (p: Projection) =>
     figureOf(p, model.hiddenEdges, model.markList);
-  /** The part at `index` as a mark names it. */
-  const markPart = (index: number): MarkPart => {
-    const { id, kind } = model.form[index];
-    return { id, kind };
-  };
-
   // ------------------------------------------------------------ hit tests
 
   const labelBox = (at: Vec, text: string, font: string) => {
@@ -580,26 +574,6 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
     drawControls();
     redraw();
   };
-  /** A corner's name typed: its letter back takes the name away. */
-  const rename = (corner: CornerRef, letter: string) => (text: string) => {
-    const part = markPart(corner.part);
-    const id = nameId(part, corner.corner);
-    writeMarks(
-      text === letter
-        ? withoutMark(model.markList, id)
-        : withMark(
-            model.markList,
-            {
-              at: { corner: corner.corner, part: 0 },
-              id,
-              on: [part],
-              text,
-              type: 'name',
-            },
-            model.form
-          )
-    );
-  };
   /** A label's or point's text typed onto its mark as it reads now: none takes
    * a length away and leaves an angle its arc and a point its dot. */
   const relabel =
@@ -614,6 +588,17 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
           : withMark(marks, { ...mark, text }, model.form),
         join
       );
+    };
+  /** A corner's name typed onto the name it shows (`named`), else a new one
+   * stored as marks are; its letter back takes the name away. */
+  const rename =
+    (corner: CornerRef, letter: string, named: string | undefined) =>
+    (text: string) => {
+      if (named && text === letter)
+        writeMarks(withoutMark(model.markList, named));
+      else if (named) relabel(named)(text);
+      else if (text !== letter)
+        addMark({ at: corner, id: '', text, type: 'name' });
     };
   /** A new angle's label typed at once, into the same step. */
   const nameAngle = (next: SolidMark[] | null, id: string) => {
@@ -662,14 +647,9 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
       const marks = model.markList;
       if (mark) writeMarks(withoutMark(marks, mark.id));
       else if (name?.mark) writeMarks(withoutMark(marks, name.mark));
-      else if (name?.corner) {
-        const id = nameId(markPart(name.corner.part), name.corner.corner);
-        if (marks.some((one) => one.id === id))
-          writeMarks(withoutMark(marks, id));
-      }
       return;
     }
-    chosen = mark?.id ?? name?.mark ?? null;
+    chosen = mark?.id ?? (name?.corner ? null : name?.mark) ?? null;
     const label = mark?.label;
     const p = projection();
     if (name?.corner) {
@@ -678,7 +658,12 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
         p.solid.corners.find(
           ({ ref }) => ref.part === corner.part && ref.corner === corner.corner
         )?.letter ?? '';
-      openField(name.at, name.text, FONT.name, rename(corner, letter));
+      openField(
+        name.at,
+        name.text,
+        FONT.name,
+        rename(corner, letter, name.mark)
+      );
     } else if (name?.mark)
       openField(name.at, name.text, FONT.name, relabel(name.mark));
     else if (
@@ -1044,15 +1029,14 @@ function openSolidEditor(gfx: GfxController, model: SolidElementModel) {
 
   // ------------------------------------------------------------ the panel
 
-  /** The parts written as one value; the marks on a part that came off go
-   * with it, in the same step. */
+  /** The parts written as one value, alone: the marks on a part that came off
+   * stay hidden, so a peer's form winning or Undo shows them again, and Clear
+   * all takes them. */
   const writeForm = (next: SolidForm) => {
     if (!isSolidForm(next, isId)) return;
     letGo();
-    const marks = marksLeft(model.markList, model.form, next);
     shell.write(() => {
       model.form = next;
-      if (marks.length < model.markList.length) model.writeMarks(marks);
     });
   };
   const tops = () => model.form.slice(1) as SolidTop[];

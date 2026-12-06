@@ -23,7 +23,7 @@ import {
 } from './boardData';
 import { isKlipyMedia, isListedEmoji, isWebAddress } from './boardPictureData';
 import { isPolygonCorners } from './polygonShape';
-import { isShapeMark, SHAPE_MARKS_MAX } from './shapeMarks';
+import { isMarksFrame, isShapeMark, SHAPE_MARKS_MAX } from './shapeMarks';
 import { isStrokePoints } from './strokePoints';
 
 /* The board's rules (Epo 2026-11-22, "sure A then"): what each stored canvas
@@ -493,6 +493,9 @@ const ELEMENTS: Record<string, Table> = {
       // A circle's or flat polygon's marks (Epo 2026-12-06, N1), capped on each
       // shape type they were made on.
       marks: opt(keyed(SHAPE_MARKS_MAX, isShapeMark, ({ shape }) => shape)),
+      // The box a dragged `polygon`'s marks are shared on (vendored local
+      // change 87), bounded so they reach at most 66 boxes (`isMarksFrame`).
+      marksFrame: opt(plain(isMarksFrame)),
       maxWidth: opt(plain((value) => value === false || finite(value))),
       padding: opt(plain(isPair)),
       radius: opt(number),
