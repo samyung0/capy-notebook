@@ -1,6 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { holdListRefetches } from '@/api/queryClient';
+import { holdListRefetches, queryClient } from '@/api/queryClient';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
 
@@ -107,14 +106,13 @@ export function useFileSelection<T>(
     }
   }
 
-  const qc = useQueryClient();
   const run = useCallback(
     async (targets: T[], mutate: (item: T) => Promise<unknown>) => {
       if (locked.current || targets.length === 0) return;
       markBusy(true);
       try {
         // One request per item; the lists are read once, after the run.
-        await holdListRefetches(qc, async () => {
+        await holdListRefetches(queryClient, async () => {
           for (const item of targets) {
             await mutate(item);
             const done = latest.current.keyOf(item);
@@ -128,7 +126,7 @@ export function useFileSelection<T>(
         markBusy(false);
       }
     },
-    [markBusy, qc]
+    [markBusy]
   );
 
   const active = selected.length > 0;
