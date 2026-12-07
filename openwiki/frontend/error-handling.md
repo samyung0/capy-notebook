@@ -227,7 +227,10 @@ carries already-localized copy. A 409 always names its conflict:
 `revision_conflict` (a stale revision: someone else changed it first, with
 Reload) is distinct from `account_deletion_busy`, `subscription_exists`,
 `subscription_active`, `account_state_changed`, `clone_source_changed`,
-`transfer_self` and `nothing_to_process`. The Go store's
+`transfer_self` and `nothing_to_process`. A 429 `rate_limited` (the
+per-user request limit, 180 a minute) reads "Too many requests. Wait a
+minute, then try again.", in the error toast and on an error screen, with
+no Retry. The Go store's
 specific conflicts wrap `ErrConflict`, so internal callers still see a
 conflict. Zod's own messages follow the UI locale: `src/main.tsx` loads zod's
 Chinese messages for a Chinese UI once the browser is idle after boot (at
