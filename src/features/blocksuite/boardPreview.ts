@@ -1,4 +1,5 @@
 import { drawGraph } from '@/features/graph/draw';
+import { formulaAt, replay } from '@/features/graph/formula';
 import {
   type ElementEntry,
   type Keyed,
@@ -33,15 +34,17 @@ import { decodeStrokePoints, type StrokePoint } from './strokePoints';
  * Strokes are plain lines, connectors straight, formulas their LaTeX, notes a line per
  * paragraph, a placed quiz or set its title and kind, pasted images a grey box, plane
  * cards as the graph engine draws them (numbers included) without their labels and
- * formulas, and no labels on charts. Throws a BoardLoadError for a board that doesn't
- * check out. */
+ * formulas, and no labels on charts; `detail` adds what the MCP viewer shows (link
+ * cards, emoji and mind maps' lines too). Throws a BoardLoadError for a board that
+ * doesn't check out. */
 export function drawBoardPreview(
   saved: string,
   size: { height: number; width: number },
   board: BoardKind,
   /** Cropped to the drawing, at most `size`, instead of centred in it: an
    * inline preview then starts at its column's edge. */
-  fit = false
+  fit = false,
+  detail?: PreviewDetail
 ) {
   let update: Uint8Array;
   try {
@@ -62,6 +65,9 @@ export function drawBoardPreview(
         (block['sys:flavour'] === 'affine:note' &&
           block['prop:displayMode'] !== 'doc') ||
         block['sys:flavour'] === MATERIAL_CARD ||
+        (detail !== undefined &&
+          (block['sys:flavour'] === LINK_CARD ||
+            block['sys:flavour'] === PICTURE_CARD)) ||
         (block['sys:flavour'] === 'affine:image' &&
           isOnCanvas(blocks, id) &&
           isPlace(block['prop:xywh']))
@@ -97,6 +103,25 @@ export function drawBoardPreview(
       kind: 'connector',
     });
   }
+  // A mind map's lines join each node to its parent: BlockSuite draws them from the
+  // tree and never stores them. The viewer draws them as curves of one colour.
+  if (detail)
+    for (const fields of Object.values(elements)) {
+      if (fields.type !== 'mindmap') continue;
+      const nodes = fields.children as Record<string, { parent?: string }>;
+      for (const [id, { parent }] of Object.entries(nodes)) {
+        const child = boxById.get(id);
+        const from = parent ? boxById.get(parent) : undefined;
+        if (!(child && from)) continue;
+        items.push({
+          box: unite([from, child]),
+          ends: branchEnds(from, child),
+          fields,
+          index: String(fields.index ?? ''),
+          kind: 'mindmap',
+        });
+      }
+    }
   // As the board stacks them; at the same place in the stack, a note goes over.
   items.sort((a, b) =>
     a.index === b.index
@@ -130,7 +155,7 @@ export function drawBoardPreview(
   const pen: Pen = { pixel: 1 / scale };
   let body = '';
   for (const [i, item] of shown.entries()) {
-    const drawn = drawItem(item, pen, blocks, i);
+    const drawn = drawItem(item, pen, blocks, i, detail);
     if (!drawn) continue;
     // A block keeps its turn as `prop:rotate` (a note, local change 56; an image).
     const rotate =
@@ -146,6 +171,12 @@ export function drawBoardPreview(
   return `${head(width, height)}<g transform="matrix(${num(scale)} 0 0 ${num(scale)} ${num(tx)} ${num(ty)})" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Inter, Arial, sans-serif">${body}</g></svg>`;
 }
 
+/** What the MCP viewer draws over a list preview (D9, Epo 2026-12-05): a plane's labels
+ * and formulas, and formula cards as math. A formula draws once KaTeX has laid it out
+ * (in the page's DOM, with KaTeX's fonts loaded); until then a card shows its LaTeX and
+ * a plane leaves it out, and `refresh` is called when it's ready, to draw again. */
+export type PreviewDetail = { refresh: () => void };
+
 type Item = {
   box: Box;
   ends?: [Vec, Vec];
@@ -156,6 +187,11 @@ type Item = {
 /** A placed quiz or flashcard set, named as the board catalog names it: this module
  * draws without the board's own code, which the app imports it without. */
 const MATERIAL_CARD = 'affine:embed-capy-material';
+/** A web link (boardCards) and an emoji or GIF (boardPicture), named the same way. */
+const LINK_CARD = 'affine:embed-capy-link';
+const PICTURE_CARD = 'affine:embed-capy-picture';
+/** A mind map's lines: BlockSuite colours them by style and branch; one grey here. */
+const BRANCH = '#929292';
 
 /** One preview pixel in board units: lines never thinner, points never closer. */
 type Pen = { pixel: number };
@@ -170,7 +206,8 @@ function drawItem(
   pen: Pen,
   blocks: Record<string, Fields>,
   /** The item's place in the preview, so its own ids stay its own. */
-  n: number
+  n: number,
+  detail: PreviewDetail | undefined
 ) {
   switch (kind) {
     case 'brush':
@@ -189,16 +226,26 @@ function drawItem(
       );
     case 'connector':
       return ends ? drawConnector(ends, fields, pen) : '';
+    case 'mindmap':
+      return ends ? drawBranch(ends, pen) : '';
     case 'plane':
-      return drawPlane(box, fields, pen, n);
+      return drawPlane(box, fields, pen, n, detail);
     case 'chart':
       return drawChart(box, fields, pen);
     case 'formula':
-      return drawFormula(box, String(fields.latex ?? ''));
+      return detail
+        ? drawFormulaMath(box, String(fields.latex ?? ''), n, detail)
+        : drawFormula(box, String(fields.latex ?? ''));
     case 'affine:note':
       return drawNote(box, fields, blocks);
     case MATERIAL_CARD:
       return drawMaterialCard(box, fields);
+    case LINK_CARD:
+      return drawLinkCard(box, fields);
+    case PICTURE_CARD:
+      return fields['prop:kind'] === 'emoji'
+        ? emoji(box, String(fields['prop:label'] ?? ''))
+        : rect(box, '#f1f1ef', '#d9d9d6', pen.pixel);
     case 'affine:image':
       return `${rect(box, '#f1f1ef', '#d9d9d6', pen.pixel)}`;
     default:
@@ -343,6 +390,21 @@ function drawConnector([from, to]: [Vec, Vec], fields: Fields, pen: Pen) {
   return out;
 }
 
+/** From the parent's side facing the child to the child's near side, as BlockSuite's
+ * layouts place them (a child right of its parent, or left of it). */
+function branchEnds(from: Box, to: Box): [Vec, Vec] {
+  const right = to.x + to.w / 2 >= from.x + from.w / 2;
+  return [
+    [right ? from.x + from.w : from.x, from.y + from.h / 2],
+    [right ? to.x : to.x + to.w, to.y + to.h / 2],
+  ];
+}
+
+function drawBranch([from, to]: [Vec, Vec], pen: Pen) {
+  const middle = (from[0] + to[0]) / 2;
+  return `<path d="M${num(from[0])} ${num(from[1])}C${num(middle)} ${num(from[1])} ${num(middle)} ${num(to[1])} ${num(to[0])} ${num(to[1])}" stroke="${BRANCH}" stroke-width="${num(Math.max(3, pen.pixel))}"/>`;
+}
+
 function endPoint(end: unknown, boxById: Map<string, Box>): Vec | null {
   const { id, position } = (end ?? {}) as {
     id?: string;
@@ -364,14 +426,21 @@ const listOf = <E extends Keyed>(value: unknown) =>
 
 /** The card as the graph engine draws it on the light export paper (one renderer for
  * every graph, Epo 2026-11-16), at no less than half the card's own size so its marks
- * keep a pixel. No labels or formulas: the preview can't lay a formula out, and better
- * none than a broken one (Epo 2026-11-08). */
-function drawPlane(box: Box, fields: Fields, pen: Pen, n: number) {
+ * keep a pixel. No labels or formulas without `detail`: a list preview can't lay a
+ * formula out, and better none than a broken one (Epo 2026-11-08). */
+function drawPlane(
+  box: Box,
+  fields: Fields,
+  pen: Pen,
+  n: number,
+  detail: PreviewDetail | undefined
+) {
   const { h, w, x, y } = box;
   const k = Math.max(1 / pen.pixel, 0.5);
-  const elements = listOf<GraphElement>(fields.elements).filter(
-    ({ type }) => type !== 'text' && type !== 'formula'
-  );
+  const all = listOf<GraphElement>(fields.elements);
+  const elements = detail
+    ? all
+    : all.filter(({ type }) => type !== 'text' && type !== 'formula');
   const recorder = new SvgRecorder(w * k, h * k, canvasMeasure, `p${n}`);
   const view: View = {
     left: Number(fields.x0),
@@ -392,7 +461,8 @@ function drawPlane(box: Box, fields: Fields, pen: Pen, n: number) {
       },
       elements,
     },
-    EXPORT_PAPER
+    EXPORT_PAPER,
+    detail?.refresh
   );
   return recorder.nested(x, y, w, h);
 }
@@ -452,6 +522,21 @@ function drawFormula(box: Box, latex: string) {
   return `<text x="${num(box.x + box.w / 2)}" y="${num(box.y + box.h / 2)}" font-size="${num(fontSize)}" text-anchor="middle" dominant-baseline="central" fill="${INK}">${escapeText(latex)}</text>`;
 }
 
+/** The formula as KaTeX lays it out, stretched to its box as the board draws it (a
+ * box of another shape stretches the glyphs too); its LaTeX until laid out. */
+function drawFormulaMath(
+  box: Box,
+  latex: string,
+  n: number,
+  { refresh }: PreviewDetail
+) {
+  const drawn = formulaAt(latex, refresh);
+  if (!drawn) return drawFormula(box, latex);
+  const recorder = new SvgRecorder(drawn.w, drawn.h, canvasMeasure, `f${n}`);
+  replay(recorder, drawn);
+  return `<g transform="matrix(${box.w / drawn.w} 0 0 ${box.h / drawn.h} ${num(box.x)} ${num(box.y)})">${recorder}</g>`;
+}
+
 /** The note's box and a line per paragraph, cut off at its edges. */
 function drawNote(box: Box, note: Fields, blocks: Record<string, Fields>) {
   const texts: string[] = [];
@@ -488,16 +573,33 @@ function drawNote(box: Box, note: Fields, blocks: Record<string, Fields>) {
 /** A placed quiz or flashcard set: its box with the title and what it is, as the
  * note card draws its paragraphs (Epo 2026-11-09). */
 function drawMaterialCard(box: Box, card: Fields) {
-  const { h, w, x, y } = box;
   const what =
     card['prop:kind'] === 'flashcards'
       ? m.drawing_board_flashcards()
       : card['prop:kind'] === 'film'
         ? m.drawing_board_film()
         : m.drawing_board_quiz();
-  const title = String(card['prop:title'] ?? '');
+  return drawCard(box, `${String(card['prop:title'] ?? '')}\n${what}`);
+}
+
+/** A link card as its address, without the page's title or picture (the viewer
+ * fetches nothing). */
+function drawLinkCard(box: Box, card: Fields) {
+  return drawCard(box, String(card['prop:url'] ?? '').replace(SCHEME, ''));
+}
+const SCHEME = /^https?:\/\//;
+
+/** A white card with its text at the top left, cut at its edges. */
+function drawCard(box: Box, text: string) {
+  const { h, w, x, y } = box;
   const inner = { h: h - 16, w: w - 20, x: x + 10, y: y + 8 };
-  return `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" rx="6" fill="#fff" stroke="#e6e6e6" stroke-width="1"/><svg x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" viewBox="${num(x)} ${num(y)} ${num(w)} ${num(h)}" overflow="hidden">${lines(inner, `${title}\n${what}`, FONT_SIZE_NOTE, '#1d1d1f', 'left')}</svg>`;
+  return `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" rx="6" fill="#fff" stroke="#e6e6e6" stroke-width="1"/><svg x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" viewBox="${num(x)} ${num(y)} ${num(w)} ${num(h)}" overflow="hidden">${lines(inner, text, FONT_SIZE_NOTE, '#1d1d1f', 'left')}</svg>`;
+}
+
+/** An emoji filling its box, as the picture card draws it. */
+function emoji({ h, w, x, y }: Box, label: string) {
+  if (!label) return '';
+  return `<text x="${num(x + w / 2)}" y="${num(y + h / 2)}" font-size="${num(Math.min(w, h) * 0.8)}" text-anchor="middle" dominant-baseline="central" fill="${INK}" stroke="none">${escapeText(label)}</text>`;
 }
 
 function lines(

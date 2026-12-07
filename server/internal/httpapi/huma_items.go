@@ -24,6 +24,7 @@ type itemsListInput struct {
 	Dir         string `query:"dir" enum:"asc,desc" default:"desc"`
 	Limit       int    `query:"limit" minimum:"1" maximum:"100" default:"40"`
 	Cursor      string `query:"cursor" doc:"Opaque cursor from the previous page"`
+	Canvases    bool   `query:"canvases" doc:"Also the canvases the caller holds, kind canvas: its own, and with scope all the ones shared with its workspaces (MCP's list_files; the Files page lists them on their own page)"`
 }
 
 type itemPageOutput struct {
@@ -61,7 +62,7 @@ func (a *api) listItems(ctx context.Context, in *itemsListInput) (*itemPageOutpu
 	page, err := a.s.ListItems(ctx, userID(ctx), store.ItemListFilter{
 		Kinds: csv(in.Kind), WorkspaceIDs: csv(in.WorkspaceID), Locations: csv(in.Location),
 		Query: strings.TrimSpace(in.Query), TopicID: in.TopicID, All: in.Scope == "all",
-		Sort: in.Sort, Ascending: in.Dir == "asc", Limit: in.Limit, Cursor: in.Cursor,
+		Sort: in.Sort, Ascending: in.Dir == "asc", Limit: in.Limit, Cursor: in.Cursor, Canvases: in.Canvases,
 	})
 	if err != nil {
 		return nil, hErr(err)

@@ -45,6 +45,8 @@ pub fn router(app: Shared) -> Router {
             post(document).layer(axum::extract::DefaultBodyLimit::max(MAX_UNDO_BODY + 1)),
         )
         .route("/internal/documents/create", post(document))
+        .route("/internal/boards/read", post(board))
+        .route("/internal/boards/edit", post(board))
         .route("/internal/materials/live", post(live_note))
         .route("/internal/commands", post(command))
         .route("/internal/markdown/convert", post(markdown))
@@ -431,6 +433,50 @@ async fn document(
     }
 }
 
+/// `/internal/boards/{read,edit}`: an MCP agent's canvas reads and edits
+/// (`board_agent.rs`), answered as the documents routes answer.
+async fn board(
+    State(app): State<Shared>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authorized(&app, &headers) {
+        return json_response(
+            StatusCode::UNAUTHORIZED,
+            json!({ "message": "invalid service secret" }),
+        );
+    }
+    if body.len() > MAX_INTERNAL_BODY {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "code": "invalid_input", "message": "board request body is too large" }),
+        );
+    }
+    // Runs to its end once started, as a document edit does (r1 M2).
+    let work = tokio::spawn({
+        let (app, path) = (app.clone(), uri.path().to_owned());
+        async move { crate::board_agent::board(&app, &path, &body).await }
+    });
+    let result = work
+        .await
+        .unwrap_or_else(|error| Err(crate::edits::DocumentError::Unknown(error.to_string())));
+    match result {
+        Ok(value) => json_response(StatusCode::OK, value),
+        Err(error) => {
+            let (status, body) = error.status_and_body();
+            if let crate::edits::DocumentError::Unavailable(reason) = error {
+                return unavailable(uri.path(), reason, body);
+            }
+            if status >= 500 {
+                crate::observe::capture(error.message(), None, &[("stage", "board_request")]);
+            }
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+            json_response(status, body)
+        }
+    }
+}
+
 /// `/internal/materials/live`: a note room's live content when it holds edits
 /// its projected content lacks, for a detailed read's note changes (Q417).
 async fn live_note(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
@@ -768,6 +814,7 @@ pub(crate) mod tests {
             projection_failures: Default::default(),
             projection_refused: Default::default(),
             projection_slots: Default::default(),
+            board_edits: Default::default(),
             pubsub: Default::default(),
             next_connection: Default::default(),
             next_channel: Default::default(),

@@ -33,18 +33,20 @@ const pageRoom = 36_000
 // fetch reads one item (§5 row 4): its content in the retrieval service, or
 // through the app's own routes its Plate JSON (format plate, GET
 // /api/materials/{id}), a note's comment threads (part comments, …/discussions,
-// which lists them to the note's owner and editors, D9) or the user's own
-// marks on a PDF (part annotations, GET /api/files/{id}/annotations).
+// which lists them to the note's owner and editors, D9), the user's own marks
+// on a PDF (part annotations, GET /api/files/{id}/annotations) or a canvas's
+// board as records (fetchCanvas).
 func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
 		id, _ := args["id"].(string)
 		format, _ := args["format"].(string)
 		part, _ := args["part"].(string)
 		cursor, _ := args["cursor"].(string)
+		block, _ := args["block_id"].(string)
 		if format == "plate" && part != "" && part != "content" {
 			return nil, refusal("format plate goes with part content only")
 		}
-		if block, _ := args["block_id"].(string); block != "" && (format == "plate" || part != "" && part != "content") {
+		if block != "" && (format == "plate" || part != "" && part != "content") {
 			return nil, refusal("block_id reads a note's content in blocks only")
 		}
 		if err := t.heldBack(ctx, c, id); err != nil {
@@ -57,6 +59,15 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 			return t.fetchAnnotations(ctx, c, id, cursor)
 		case format == "plate":
 			return t.fetchPlate(ctx, c, id, cursor)
+		}
+		// A canvas reads through its own routes (canvas.go), a page of its
+		// records or with block_id one record.
+		canvas, err := t.isCanvas(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if canvas {
+			return t.fetchCanvas(ctx, c, id, block, cursor)
 		}
 		return t.callPipeline(ctx, c, entry, args)
 	}
@@ -75,7 +86,7 @@ func (t *tools) material(ctx context.Context, c *call, id string) (apimodel.Mate
 		return m, err
 	}
 	if m.Kind == "canvas" {
-		return m, refusal("Canvases cannot be read yet.")
+		return m, refusal("A canvas has no Plate JSON or comments: fetch reads its records without format or part.")
 	}
 	return m, nil
 }

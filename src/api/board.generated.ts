@@ -10,6 +10,80 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "color",
+          "required": false,
+          "unset": true,
+          "value": "colour"
+        },
+        {
+          "name": "lineWidth",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "points",
+          "required": true,
+          "unset": false,
+          "value": "strokePoints"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
@@ -17,6 +91,80 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "color",
+          "required": false,
+          "unset": true,
+          "value": "colour"
+        },
+        {
+          "name": "lineWidth",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "points",
+          "required": true,
+          "unset": false,
+          "value": "strokePoints"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
@@ -24,6 +172,194 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "color",
+          "required": false,
+          "unset": true,
+          "value": "colour"
+        },
+        {
+          "name": "fillColor",
+          "required": false,
+          "unset": true,
+          "value": "colour"
+        },
+        {
+          "name": "filled",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "fontFamily",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "fontSize",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "fontStyle",
+          "required": false,
+          "unset": true,
+          "value": "enum:fontStyle"
+        },
+        {
+          "name": "fontWeight",
+          "required": false,
+          "unset": true,
+          "value": "enum:fontWeight"
+        },
+        {
+          "name": "maxWidth",
+          "required": false,
+          "unset": true,
+          "value": "maxWidth"
+        },
+        {
+          "name": "padding",
+          "required": false,
+          "unset": true,
+          "value": "pair"
+        },
+        {
+          "name": "radius",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "roughness",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "shadow",
+          "required": false,
+          "unset": true,
+          "value": "shadow"
+        },
+        {
+          "name": "shapeStyle",
+          "required": false,
+          "unset": true,
+          "value": "enum:shapeStyle"
+        },
+        {
+          "name": "shapeType",
+          "required": true,
+          "unset": false,
+          "value": "enum:shapeType"
+        },
+        {
+          "name": "strokeColor",
+          "required": false,
+          "unset": true,
+          "value": "colour"
+        },
+        {
+          "name": "strokeStyle",
+          "required": false,
+          "unset": true,
+          "value": "enum:strokeStyle"
+        },
+        {
+          "name": "strokeWidth",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "unset": true,
+          "value": "text"
+        },
+        {
+          "name": "textAlign",
+          "required": false,
+          "unset": true,
+          "value": "enum:textAlign"
+        },
+        {
+          "name": "textHorizontalAlign",
+          "required": false,
+          "unset": true,
+          "value": "enum:textAlign"
+        },
+        {
+          "name": "textResizing",
+          "required": false,
+          "unset": true,
+          "value": "enum:textResizing"
+        },
+        {
+          "name": "textVerticalAlign",
+          "required": false,
+          "unset": true,
+          "value": "enum:textVerticalAlign"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
@@ -31,6 +367,146 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "frontEndpointStyle",
+          "required": false,
+          "unset": true,
+          "value": "enum:pointStyle"
+        },
+        {
+          "name": "labelConstraints",
+          "required": false,
+          "unset": true,
+          "value": "labelConstraints"
+        },
+        {
+          "name": "labelDisplay",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "labelOffset",
+          "required": false,
+          "unset": true,
+          "value": "labelOffset"
+        },
+        {
+          "name": "labelStyle",
+          "required": false,
+          "unset": true,
+          "value": "labelStyle"
+        },
+        {
+          "name": "labelXYWH",
+          "required": false,
+          "unset": true,
+          "value": "box"
+        },
+        {
+          "name": "mode",
+          "required": true,
+          "unset": false,
+          "value": "enum:connectorMode"
+        },
+        {
+          "name": "rearEndpointStyle",
+          "required": false,
+          "unset": true,
+          "value": "enum:pointStyle"
+        },
+        {
+          "name": "rough",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "roughness",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "source",
+          "required": true,
+          "unset": false,
+          "value": "connection"
+        },
+        {
+          "name": "stroke",
+          "required": false,
+          "unset": true,
+          "value": "colour"
+        },
+        {
+          "name": "strokeStyle",
+          "required": false,
+          "unset": true,
+          "value": "enum:strokeStyle"
+        },
+        {
+          "name": "strokeWidth",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "target",
+          "required": true,
+          "unset": false,
+          "value": "connection"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "unset": true,
+          "value": "text"
+        }
       ]
     },
     {
@@ -38,6 +514,110 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "color",
+          "required": false,
+          "unset": true,
+          "value": "colour"
+        },
+        {
+          "name": "fontFamily",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "fontSize",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "fontStyle",
+          "required": false,
+          "unset": true,
+          "value": "enum:fontStyle"
+        },
+        {
+          "name": "fontWeight",
+          "required": false,
+          "unset": true,
+          "value": "enum:fontWeight"
+        },
+        {
+          "name": "hasMaxWidth",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "text",
+          "required": true,
+          "unset": false,
+          "value": "text"
+        },
+        {
+          "name": "textAlign",
+          "required": false,
+          "unset": true,
+          "value": "enum:textAlign"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
@@ -45,6 +625,62 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "children",
+          "required": true,
+          "unset": false,
+          "value": "groupChildren"
+        },
+        {
+          "name": "title",
+          "required": true,
+          "unset": false,
+          "value": "text"
+        }
       ]
     },
     {
@@ -52,6 +688,98 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "elements",
+          "required": true,
+          "unset": false,
+          "value": "keyed:ELEMENTS_MAX:graphElement"
+        },
+        {
+          "name": "fit",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "polar",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "ppu",
+          "required": true,
+          "unset": false,
+          "value": "positive"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "x0",
+          "required": true,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        },
+        {
+          "name": "y0",
+          "required": true,
+          "unset": false,
+          "value": "number"
+        }
       ]
     },
     {
@@ -59,6 +787,98 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "axisMax",
+          "required": true,
+          "unset": false,
+          "value": "axisMax"
+        },
+        {
+          "name": "axisStep",
+          "required": true,
+          "unset": false,
+          "value": "positive"
+        },
+        {
+          "name": "bars",
+          "required": true,
+          "unset": false,
+          "value": "keyed:BARS_MAX:bar"
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "unset": false,
+          "value": "enum:chartKind"
+        },
+        {
+          "name": "labels",
+          "required": true,
+          "unset": false,
+          "value": "keyed:LABELS_MAX:pieLabel"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "spokes",
+          "required": true,
+          "unset": false,
+          "value": "keyed:SPOKES_MAX:spoke"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
@@ -66,12 +886,136 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "latex",
+          "required": true,
+          "unset": false,
+          "value": "upTo:LATEX_MAX"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
       "type": "mindmap",
       "boards": [
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "children",
+          "required": true,
+          "unset": false,
+          "value": "mindmapChildren"
+        },
+        {
+          "name": "layoutType",
+          "required": true,
+          "unset": false,
+          "value": "enum:layoutType"
+        },
+        {
+          "name": "style",
+          "required": true,
+          "unset": false,
+          "value": "enum:mindmapStyle"
+        }
       ]
     }
   ],
@@ -82,6 +1026,38 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:title",
+          "required": false,
+          "unset": false,
+          "value": "text"
+        }
       ]
     },
     {
@@ -92,6 +1068,38 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:elements",
+          "required": true,
+          "unset": false,
+          "value": "surfaceElements"
+        }
       ]
     },
     {
@@ -102,6 +1110,86 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:background",
+          "required": false,
+          "unset": false,
+          "value": "background"
+        },
+        {
+          "name": "prop:comments",
+          "required": false,
+          "unset": true,
+          "value": "booleanMap"
+        },
+        {
+          "name": "prop:displayMode",
+          "required": false,
+          "unset": false,
+          "value": "enum:noteDisplayMode"
+        },
+        {
+          "name": "prop:edgeless",
+          "required": false,
+          "unset": false,
+          "value": "edgeless"
+        },
+        {
+          "name": "prop:hidden",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:index",
+          "required": false,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "prop:lockedBySelf",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:rotate",
+          "required": false,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
@@ -114,6 +1202,86 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:createdAt",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:createdBy",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "prop:meta:updatedAt",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:updatedBy",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "prop:collapsed",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:comments",
+          "required": false,
+          "unset": true,
+          "value": "booleanMap"
+        },
+        {
+          "name": "prop:text",
+          "required": false,
+          "unset": false,
+          "value": "text"
+        },
+        {
+          "name": "prop:textAlign",
+          "required": false,
+          "unset": true,
+          "value": "enum:textAlign"
+        },
+        {
+          "name": "prop:type",
+          "required": false,
+          "unset": false,
+          "value": "enum:paragraphType"
+        }
       ]
     },
     {
@@ -126,6 +1294,98 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:createdAt",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:createdBy",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "prop:meta:updatedAt",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:updatedBy",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "prop:checked",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:collapsed",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:comments",
+          "required": false,
+          "unset": true,
+          "value": "booleanMap"
+        },
+        {
+          "name": "prop:order",
+          "required": false,
+          "unset": false,
+          "value": "listOrder"
+        },
+        {
+          "name": "prop:text",
+          "required": false,
+          "unset": false,
+          "value": "text"
+        },
+        {
+          "name": "prop:textAlign",
+          "required": false,
+          "unset": true,
+          "value": "enum:textAlign"
+        },
+        {
+          "name": "prop:type",
+          "required": false,
+          "unset": false,
+          "value": "enum:listType"
+        }
       ]
     },
     {
@@ -140,6 +1400,122 @@ export const BOARD_CATALOG = {
       "boards": [
         "question",
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:createdAt",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:createdBy",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "prop:meta:updatedAt",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:meta:updatedBy",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "prop:caption",
+          "required": false,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "prop:comments",
+          "required": false,
+          "unset": true,
+          "value": "booleanMap"
+        },
+        {
+          "name": "prop:height",
+          "required": false,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:index",
+          "required": false,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "prop:lockedBySelf",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:rotate",
+          "required": false,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:size",
+          "required": false,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:sourceId",
+          "required": false,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "prop:textAlign",
+          "required": false,
+          "unset": true,
+          "value": "enum:textAlign"
+        },
+        {
+          "name": "prop:width",
+          "required": false,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:xywh",
+          "required": false,
+          "unset": false,
+          "value": "place"
+        }
       ]
     },
     {
@@ -149,6 +1525,74 @@ export const BOARD_CATALOG = {
       ],
       "boards": [
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:index",
+          "required": false,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "prop:lockedBySelf",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:rotate",
+          "required": true,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        },
+        {
+          "name": "prop:kind",
+          "required": true,
+          "unset": false,
+          "value": "card:picture"
+        },
+        {
+          "name": "prop:label",
+          "required": true,
+          "unset": false,
+          "value": "card:picture"
+        },
+        {
+          "name": "prop:ref",
+          "required": true,
+          "unset": false,
+          "value": "card:picture"
+        }
       ]
     },
     {
@@ -158,6 +1602,68 @@ export const BOARD_CATALOG = {
       ],
       "boards": [
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:index",
+          "required": false,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "prop:lockedBySelf",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:rotate",
+          "required": true,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        },
+        {
+          "name": "prop:url",
+          "required": true,
+          "unset": false,
+          "value": "card:link"
+        },
+        {
+          "name": "prop:videoId",
+          "required": true,
+          "unset": false,
+          "value": "card:link"
+        }
       ]
     },
     {
@@ -167,6 +1673,74 @@ export const BOARD_CATALOG = {
       ],
       "boards": [
         "workspace"
+      ],
+      "keys": [
+        {
+          "name": "sys:children",
+          "required": true,
+          "unset": false,
+          "value": "children"
+        },
+        {
+          "name": "sys:flavour",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "sys:id",
+          "required": false,
+          "unset": true,
+          "value": "id"
+        },
+        {
+          "name": "sys:version",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "prop:index",
+          "required": false,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "prop:lockedBySelf",
+          "required": false,
+          "unset": false,
+          "value": "boolean"
+        },
+        {
+          "name": "prop:rotate",
+          "required": true,
+          "unset": false,
+          "value": "number"
+        },
+        {
+          "name": "prop:xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        },
+        {
+          "name": "prop:kind",
+          "required": true,
+          "unset": false,
+          "value": "card:material"
+        },
+        {
+          "name": "prop:materialId",
+          "required": true,
+          "unset": false,
+          "value": "card:material"
+        },
+        {
+          "name": "prop:title",
+          "required": true,
+          "unset": false,
+          "value": "card:material"
+        }
       ]
     }
   ],
@@ -179,6 +1753,171 @@ export const BOARD_CATALOG = {
       ]
     }
   ],
+  "defaults": {
+    "chart": {
+      "rotate": 0
+    },
+    "connector": {
+      "mode": 2,
+      "roughness": 1.4,
+      "stroke": "#929292",
+      "strokeStyle": "solid",
+      "strokeWidth": 4
+    },
+    "formula": {
+      "rotate": 0
+    },
+    "group": {},
+    "mindmap": {
+      "layoutType": 0,
+      "style": 1
+    },
+    "plane": {
+      "fit": false,
+      "polar": false,
+      "rotate": 0
+    },
+    "shape": {
+      "fillColor": "#fcd34d",
+      "filled": false,
+      "maxWidth": false,
+      "padding": [
+        10,
+        20
+      ],
+      "radius": 0,
+      "rotate": 0,
+      "roughness": 1.4,
+      "shadow": null,
+      "shapeStyle": "General",
+      "shapeType": "rect",
+      "strokeColor": "#fcd34d",
+      "strokeStyle": "solid",
+      "strokeWidth": 4,
+      "textResizing": 1
+    },
+    "text": {
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 16,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "center"
+    }
+  },
+  "enums": {
+    "chartKind": [
+      "bar",
+      "pie"
+    ],
+    "connectorMode": [
+      0,
+      1,
+      2
+    ],
+    "fontStyle": [
+      "italic",
+      "normal"
+    ],
+    "fontWeight": [
+      "700",
+      "300",
+      "500",
+      "400",
+      "600"
+    ],
+    "labelAnchor": [
+      "bottom",
+      "center",
+      "top"
+    ],
+    "layoutType": [
+      2,
+      1,
+      0
+    ],
+    "listType": [
+      "bulleted",
+      "numbered",
+      "todo",
+      "toggle"
+    ],
+    "mindmapStyle": [
+      4,
+      1,
+      3,
+      2
+    ],
+    "noteDisplayMode": [
+      "both",
+      "doc",
+      "edgeless"
+    ],
+    "noteShadow": [
+      "--affine-note-shadow-box",
+      "--affine-note-shadow-film",
+      "--affine-note-shadow-float",
+      "",
+      "--affine-note-shadow-paper",
+      "--affine-note-shadow-sticker"
+    ],
+    "paragraphType": [
+      "text",
+      "quote",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6"
+    ],
+    "pointStyle": [
+      "Arrow",
+      "Circle",
+      "Diamond",
+      "None",
+      "Triangle"
+    ],
+    "shapeStyle": [
+      "General",
+      "Scribbled"
+    ],
+    "shapeType": [
+      "rect",
+      "ellipse",
+      "diamond",
+      "triangle",
+      "rightTriangle",
+      "parallelogram",
+      "trapezium",
+      "pentagon",
+      "hexagon"
+    ],
+    "strokeStyle": [
+      "dash",
+      "none",
+      "solid"
+    ],
+    "textAlign": [
+      "center",
+      "left",
+      "right"
+    ],
+    "textResizing": [
+      0,
+      1
+    ],
+    "textVerticalAlign": [
+      "bottom",
+      "center",
+      "top"
+    ]
+  },
   "limits": {
     "AXIS_MAX": 1000000000,
     "BARS_MAX": 24,
@@ -186,6 +1925,7 @@ export const BOARD_CATALOG = {
     "BOARD_IMAGE_MAX": 1048576,
     "CANVAS_BOARD_MAX": 4194304,
     "CARD_TITLE_MAX": 120,
+    "ELEMENTS_MAX": 100,
     "LABELS_MAX": 60,
     "LABEL_LENGTH_MAX": 24,
     "LATEX_MAX": 2000,

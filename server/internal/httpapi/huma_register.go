@@ -626,6 +626,7 @@ func registerRoutes(api huma.API, a *api) {
 	a.registerHidden(api)
 	a.registerMaterials(api)
 	a.registerCanvas(api)
+	a.registerCanvasBoard(api)
 	a.registerOpens(api)
 	a.registerQuizzes(api)
 	a.registerFlashcards(api)

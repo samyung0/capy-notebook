@@ -55,7 +55,11 @@ type ItemListFilter struct {
 	// All adds the files and blocks of the caller's own and member workspaces
 	// it does not pay for, as Recent lists them; submissions and embeds are
 	// always its own.
-	All       bool
+	All bool
+	// Canvases adds the canvases the caller holds (MCP's list_files, kind
+	// canvas): its own, and with All the ones shared with its workspaces. The
+	// Files page lists none; they have their own page (ListCanvases).
+	Canvases  bool
 	Sort      string
 	Ascending bool
 	Limit     int
@@ -63,7 +67,8 @@ type ItemListFilter struct {
 }
 
 // itemMaterialKinds are the blocks the list holds. Canvases have their own
-// page and list (ListCanvases; Epo 2026-11-10).
+// page and list (ListCanvases; Epo 2026-11-10), and join it only for MCP
+// (ItemListFilter.Canvases).
 var itemMaterialKinds = []string{"note", "quiz", "flashcards"}
 
 // Every branch yields the same columns: the row's type and id, a key unique
@@ -123,8 +128,10 @@ func (f ListFilter) where(args *[]any, kind, workspaceID string) (string, error)
 
 // itemUnionSQL is the four tables as one, for the caller $1. All files reads
 // the caller's own rows and its workspaces' others' rows as separate branches,
-// each on its own index (TestItemsCost, 2026-11-09).
-func itemUnionSQL(all bool) string {
+// each on its own index (TestItemsCost, 2026-11-09). canvases adds the
+// canvases the caller holds a role on (materialAccessRow.canvasRole, as
+// lostCanvasSQL reads it), each under the workspace it was drawn in.
+func itemUnionSQL(all, canvases bool) string {
 	fileBranch := func(scope string) string {
 		return `SELECT 'file' AS type, f.id, 'file:' || f.id AS key, f.added_at AS at, lower(f.name) AS name,
 			f.size_bytes AS size, f.kind::text AS kind, lower(` + fileWorkspaceNameSQL + `) AS ws_name,
@@ -150,6 +157,18 @@ func itemUnionSQL(all bool) string {
 	UNION ALL
 	` + materialBranch(`m.workspace_id IN (`+memberWorkspacesSQL("$1")+`) AND m.owner_user_id<>$1
 			AND workspace_item_visible(`+materialHiddenSQL+`, m.workspace_id, $1)`)
+	}
+	if canvases {
+		scope := `m.owner_user_id=$1`
+		if all {
+			scope = `(m.owner_user_id=$1 OR m.canvas_workspace_id = ANY(ARRAY(` + memberWorkspacesSQL("$1") + `)))`
+		}
+		materials += `
+	UNION ALL
+	SELECT 'material', m.id, 'material:' || m.id, m.created_at, lower(m.title), m.size_bytes, m.kind::text,
+			lower(COALESCE(cw.name, '')), m.canvas_workspace_id, NULL
+		FROM materials m LEFT JOIN workspaces cw ON cw.id=m.canvas_workspace_id
+		WHERE ` + scope + ` AND m.kind='canvas' AND m.trashed_at IS NULL AND NOT ` + lostCanvasSQL("m", "$1")
 	}
 	return files + `
 	UNION ALL
@@ -228,7 +247,7 @@ func (s *Store) ListItems(ctx context.Context, userID string, f ItemListFilter) 
 	args = append(args, cursorArgs...)
 	args = append(args, f.Limit+1)
 	rows, err := s.pool.Query(ctx, `SELECT u.type, u.id, u.key, u.at, u.name, u.size, u.kind, u.ws_name
-		FROM (`+itemUnionSQL(f.All)+`) u`+where+
+		FROM (`+itemUnionSQL(f.All, f.Canvases)+`) u`+where+
 		orderClause(sort, "u.key", f.Ascending)+fmt.Sprintf(` LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return ItemPage{}, err
@@ -268,7 +287,12 @@ func (s *Store) ListItems(ctx context.Context, userID string, f ItemListFilter) 
 	}
 
 	ids := map[ItemType][]string{}
+	var canvasIDs []string
 	for _, p := range page {
+		if p.typ == ItemMaterial && p.kind == string(MaterialCanvas) {
+			canvasIDs = append(canvasIDs, p.id)
+			continue
+		}
 		ids[p.typ] = append(ids[p.typ], p.id)
 	}
 	files := map[string]*File{}
@@ -303,6 +327,11 @@ func (s *Store) ListItems(ctx context.Context, userID string, f ItemListFilter) 
 			materials[res.Items[i].ID] = &res.Items[i]
 		}
 	}
+	if len(canvasIDs) > 0 {
+		if err := s.canvasItems(ctx, userID, canvasIDs, materials); err != nil {
+			return ItemPage{}, err
+		}
+	}
 	embeds := map[string]*EditorAssetItem{}
 	if len(ids[ItemEmbed]) > 0 {
 		res, err := s.ListEditorAssets(ctx, userID, EditorAssetFilter{IDs: ids[ItemEmbed], Limit: len(ids[ItemEmbed])})
@@ -331,4 +360,27 @@ func (s *Store) ListItems(ctx context.Context, userID string, f ItemListFilter) 
 		}
 	}
 	return out, nil
+}
+
+// canvasItems reads the canvases ListItems picked as material rows into out:
+// the workspace a canvas sits in is the one it was drawn in.
+func (s *Store) canvasItems(ctx context.Context, userID string, ids []string, out map[string]*MaterialListItem) error {
+	rows, err := s.pool.Query(ctx, `SELECT m.id, m.title, COALESCE(m.canvas_workspace_id, ''),
+			`+workspaceNameSQL("m.canvas_workspace_id", "COALESCE(cw.name, '')")+`,
+			m.privacy, m.created_at, m.updated_at, m.size_bytes, m.owner_user_id=$1
+		FROM materials m LEFT JOIN workspaces cw ON cw.id=m.canvas_workspace_id
+		WHERE m.id = ANY($2) AND m.kind='canvas' AND m.trashed_at IS NULL`, userID, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		item := MaterialListItem{Kind: MaterialCanvas}
+		if err := rows.Scan(&item.ID, &item.Title, &item.WorkspaceID, &item.WorkspaceName,
+			&item.Privacy, &item.CreatedAt, &item.UpdatedAt, &item.SizeBytes, &item.IsOwner); err != nil {
+			return err
+		}
+		out[item.ID] = &item
+	}
+	return rows.Err()
 }

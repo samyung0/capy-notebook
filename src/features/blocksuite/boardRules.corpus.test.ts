@@ -1737,6 +1737,64 @@ it("holds BlockSuite's own enums", () => {
     );
 });
 
+/** Each element type's least add: the inputs BlockSuite's `addElement` needs. */
+const ADD_INPUTS: Record<
+  keyof typeof BOARD_CATALOG.defaults,
+  Record<string, unknown>
+> = {
+  chart: {
+    axisMax: 10,
+    axisStep: 2,
+    bars: keyedElements([]),
+    kind: 'bar',
+    labels: keyedElements([]),
+    spokes: keyedElements([]),
+    xywh: '[0,0,320,240]',
+  },
+  connector: { source: { position: [0, 0] }, target: { position: [5, 5] } },
+  formula: { latex: 'x', xywh: '[0,0,100,40]' },
+  group: { children: {} },
+  mindmap: { children: {} },
+  plane: {
+    elements: keyedElements([]),
+    ppu: 30,
+    x0: 0,
+    xywh: '[0,0,300,200]',
+    y0: 0,
+  },
+  shape: { xywh: '[0,0,100,100]' },
+  text: { text: new Y.Text('x'), xywh: '[0,0,32,32]' },
+};
+/** What an add writes that isn't a default: its identity, order and place (and the
+ * optional keys it sets to `undefined`, which is no value). */
+const NOT_DEFAULTS = new Set(['id', 'index', 'seed', 'type', 'xywh']);
+
+// BlockSuite fills an element's defaults only as it adds one, never on load, so
+// collab's board writer writes the catalog's: a BlockSuite upgrade that changes one
+// fails here.
+it("holds BlockSuite's own element defaults", () => {
+  const { dispose, doc, surface } = openTab();
+  for (const [type, inputs] of Object.entries(ADD_INPUTS)) {
+    const id = surface.addElement({ ...inputs, type });
+    const element = canvasOf(doc).get(id) as Y.Map<unknown>;
+    const written = Object.fromEntries(
+      [...element.entries()].filter(
+        ([key, value]) =>
+          !(
+            NOT_DEFAULTS.has(key) ||
+            Object.hasOwn(inputs, key) ||
+            value === undefined ||
+            value instanceof Y.AbstractType
+          )
+      )
+    );
+    expect(written, type).toStrictEqual(
+      BOARD_CATALOG.defaults[type as keyof typeof ADD_INPUTS]
+    );
+  }
+  dispose();
+});
+
 for (const each of CASES)
   it(`${each.fits ? 'fits' : 'misfits'} ${each.name}`, async () => {
     const results = verdicts(await updatesOf(each), each.board ?? 'workspace');
