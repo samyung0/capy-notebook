@@ -1,4 +1,4 @@
-import { memo, Suspense, useMemo, useState } from 'react';
+import { memo, type ReactNode, Suspense, useMemo, useState } from 'react';
 import {
   useDeleteAllDrawings,
   useDeleteDrawing,
@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { SkeletonCardGrid } from '@/components/ui/feedback';
 import { Menu } from '@/components/ui/Menu';
+import { TwoWaySwitch } from '@/components/ui/TwoWaySwitch';
+import { CanvasesList } from '@/features/files/CanvasesList';
 import { formatFileSize } from '@/features/files/fileUtils';
 import { useHeaderAction } from '@/features/files/headerAction';
 import { useTabFilters } from '@/features/files/tabFilters';
@@ -40,8 +42,47 @@ import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/errors';
 import { waitsForConnection } from '@/lib/online';
 
+type CanvasShows = 'canvases' | 'drawings';
+
+/** Files › Canvas (Epo 2026-12-07, B): the caller's canvases, and behind the
+ * switch beside the toolbar their marked practice drawings. */
+export function CanvasTab({
+  headerSlot,
+  view,
+  onViewChange,
+}: {
+  /** Where Drawings' Delete all goes on phones. */
+  headerSlot: HTMLElement | null;
+  view: ListView;
+  onViewChange: (view: ListView) => void;
+}) {
+  const [shows, setShows] = useState<CanvasShows>('canvases');
+  const toggle = (
+    <TwoWaySwitch
+      className="w-auto"
+      label={m.files_canvas_shows()}
+      onChange={setShows}
+      options={[
+        { label: m.files_canvas_canvases(), value: 'canvases' },
+        { label: m.files_canvas_drawings(), value: 'drawings' },
+      ]}
+      value={shows}
+    />
+  );
+  return shows === 'canvases' ? (
+    <CanvasesList before={toggle} onViewChange={onViewChange} view={view} />
+  ) : (
+    <DrawingsList
+      before={toggle}
+      headerSlot={headerSlot}
+      onViewChange={onViewChange}
+      view={view}
+    />
+  );
+}
+
 /**
- * Files › Canvas (Epo 2026-11-06, mocks S2 list and S3 grid): the drawn answers
+ * Files › Canvas › Drawings (Epo 2026-11-06, mocks S2 list and S3 grid): the drawn answers
  * the caller pays for whose parts are marked, newest first, so they can delete
  * them; marks stay. Only practice drawings: an assignment's is free and kept as
  * handed in, on its results (Epo 2026-11-25). Each is named by its quiz, with
@@ -49,11 +90,13 @@ import { waitsForConnection } from '@/lib/online';
  * data. The Files toolbar with Location and Workspace filters and Delete all;
  * a drawing opens its own board, read only (Epo 2026-11-26).
  */
-export function CanvasTab({
+function DrawingsList({
+  before,
   headerSlot,
   view,
   onViewChange,
 }: {
+  before: ReactNode;
   /** Where Delete all goes on phones. */
   headerSlot: HTMLElement | null;
   view: ListView;
@@ -115,6 +158,7 @@ export function CanvasTab({
       {header.portal}
       <ListToolbar
         action={header.toolbarAction}
+        before={before}
         filters={tab.filters}
         onResetFilters={tab.reset}
         onViewChange={onViewChange}
