@@ -84,7 +84,9 @@ const SKEW_FIX = `(() => {
 // would, instead of once Clerk has loaded: the files a cold run of the same
 // deploy fetched before the page was usable (--routes-from, a probe result),
 // less the entry; the canvas files the build lists (`#canvas-files`) stay
-// prefetches, as the app requests them.
+// prefetches, as the app requests them. `anonymous`: the page's own early
+// Clerk tag (index.html's) made anonymous again, as it was before the
+// classic tag (2026-12-07), to compare both on one deploy.
 const simulate = new Set(args.simulate.split(',').filter(Boolean));
 const fapiHost = Buffer.from(env.CLERK_PUBLISHABLE_KEY.slice(8), 'base64').toString().replace(/\$$/, '');
 const CLERK_EARLY = `(() => {
@@ -110,6 +112,14 @@ const CLERK_EARLY = `(() => {
   };
   new MutationObserver((_, obs) => { if (document.head) { obs.disconnect(); add(); } })
     .observe(document, { childList: true, subtree: true });
+})();`;
+const ANONYMOUS_CLERK = `(() => {
+  const append = Element.prototype.append;
+  Element.prototype.append = function (...nodes) {
+    for (const n of nodes)
+      if (n instanceof HTMLScriptElement && n.hasAttribute('data-clerk-js-script')) n.crossOrigin = 'anonymous';
+    return append.apply(this, nodes);
+  };
 })();`;
 function routeFiles(page) {
   if (!args['routes-from']) throw new Error('--simulate routes needs --routes-from');
@@ -291,6 +301,7 @@ async function openOnce(browser, state, page, setupPage, trace) {
   if (offset) await ctx.addInitScript(SKEW_FIX);
   await ctx.addInitScript(MARKS);
   if (simulate.has('clerk')) await ctx.addInitScript(CLERK_EARLY);
+  if (simulate.has('anonymous')) await ctx.addInitScript(ANONYMOUS_CLERK);
   if (simulate.has('routes')) await ctx.addInitScript(ROUTES_EARLY(routeFiles(page)));
   const tab = await ctx.newPage();
   if (args.throttle) {

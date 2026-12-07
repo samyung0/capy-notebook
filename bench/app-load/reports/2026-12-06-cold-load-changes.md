@@ -169,8 +169,88 @@ A deploy that changes nothing in the code no longer makes a returning
 visitor download the app again (change 2); that saving is the whole cold
 cost above, once per deploy, and is not in this table.
 
+## On UAT (2026-12-07, `b4afe6482`)
+
+Main landed changes 1, 2 and 4 as `b4afe6482`; UAT's page carries
+`<meta name="capy-release" content="b4afe6482…">`. Same link as 2026-12-06
+(`colo=KIX` over the VPN). Raw results in `2026-12-07-uat/`.
+
+`probe.cjs --runs 6` against 2026-12-06's run on `4741fcbeb`, medians in ms:
+
+| Page | Deploy | Clerk loaded | `/api/me` | First page | Usable |
+| --- | --- | --- | --- | --- | --- |
+| Canvas | 2026-12-06 | 2892 | 3852 | 2975 | 5902 |
+| Canvas | `b4afe6482` | 3426 | 4413 | 3497 | 6111 |
+| /todo | 2026-12-06 | 2810 | 3450 | 2864 | 3443 |
+| /todo | `b4afe6482` | 3440 | 4264 | 3517 | 4298 |
+
+Slower, but so was the link: the HTML's last byte came at 769 and 900 ms
+(655 and 511 on 2026-12-06), and Clerk's script, the same 85 KB, took a
+median ~2.0 s to download on both pages (~1.1 and ~1.6 s). Two days apart,
+this link's spread hides the change.
+
+So the change was measured on the one deploy instead: `--simulate anonymous`
+(new in `probe.cjs`) puts `crossorigin` back on the page's Clerk tag, as UAT
+served it before; six rounds, interleaved (`2026-12-07-uat/uat-ab.sh`):
+
+| Page | Clerk tag | Clerk loaded | `/api/me` | First page | Usable |
+| --- | --- | --- | --- | --- | --- |
+| Canvas | anonymous (before) | 4153 | 5198 | 4215 | 7311 |
+| Canvas | classic (deployed) | 3374 | 4677 | 3647 | **6729** |
+| /todo | anonymous (before) | 5093 | 5984 | 5149 | 6070 |
+| /todo | classic (deployed) | 3988 | 4672 | 4050 | **4683** |
+
+Clerk's `/v1/environment` (`2026-12-07-uat/clerk-conn.mjs`):
+
+| Runs | New connection | Setup | The call |
+| --- | --- | --- | --- |
+| 2026-12-06, 12 runs | 12 of 12 | ~260 ms | ~460 ms |
+| `b4afe6482`, 12 runs | 0 of 12 | - | ~290 ms |
+| Interleaved, anonymous | 12 of 12 | ~450 ms | ~750 ms |
+| Interleaved, classic | 0 of 12 | - | ~230–380 ms |
+
+The shared connection holds on UAT in every run and saves its whole setup,
+~0.45 s on today's link. The usable gap (0.6 s canvas, 1.4 s /todo) carries
+the link's noise too: single runs spread from 3.5 to 8.9 s (/todo,
+classic) and 6.1 to 12.6 s (canvas, anonymous).
+
+Changes 2 and 4 on UAT: the entry is 37 files, 514 KB on the wire (560 on
+2026-12-06), and Replay's chunk (46 KB) starts 0–6 ms after the first page draws
+in all 36 runs.
+
+## The next deploy (`9d78d0630`, 2026-12-07)
+
+Five branches landed on `b4afe6482` (audio captions, the empty-note check,
+the rate-limit copy, card editing on its own page, the canvas without Slate),
+changing 27 source files and two messages. The same probe after it
+(`2026-12-07-uat/uat-9d78.json`) against the names `b4afe6482` served
+(`renames.mjs`):
+
+| Files the page loads | Kept their name | Bytes kept |
+| --- | --- | --- |
+| Entry | 9 of 37 | 12 of 514 KB |
+| Canvas page past the entry | 50 of 125 | 188 of 1351 KB |
+| /todo past the entry | 40 of 87 | 125 of 1182 KB |
+
+Better than before change 2 (35 of 37 entry files renamed on every deploy),
+but a returning visitor still downloaded almost the whole entry again. The
+release is out of every file; the renames cascade from changed code instead.
+A file names the files it imports (and its preload lists the stylesheets),
+so a changed file renames every file that names it, and theirs. Of the 118
+renamed files, nine name no other renamed file, so their own content changed
+(`roots.mjs`); the two that reach most are shared by nearly everything:
+
+- `feedback` (369 KB raw), a shared chunk that also holds the messages,
+  which this deploy added to: 106 renamed files reach it.
+- The one stylesheet (297 KB raw), which changes with any new utility class:
+  every chunk whose preload list names it (38) renamed.
+
+`yjs` (87 KB) renamed too, likely as the new `awarenessWire` module joined
+that chunk. So a deploy that adds a message or a class renames most of the
+app. Stopping the cascade takes an import map (files import stable names;
+`index.html` maps them to hashed files), not chunk grouping. Not proposed
+here.
+
 ## What is not measured yet
 
-- On UAT after the deploy: the classic tag's shared connection, and the
-  first deploy after this one (which should rename only changed chunks).
 - Real error replays after the change.
