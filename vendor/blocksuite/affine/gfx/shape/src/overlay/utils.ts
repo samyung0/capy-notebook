@@ -11,7 +11,7 @@ export const drawGeneralShape = (
   type: string,
   xywh: XYWH,
   options: Options,
-  // Capy (local change 87): a `polygon`'s own corners.
+  // Capy (local change 88): a `polygon`'s own corners.
   own?: [number, number][]
 ) => {
   ctx.setLineDash(options.strokeLineDash ?? []);

@@ -172,7 +172,7 @@ export class AffineToolbarWidget extends WidgetComponent {
   }
 
   setReferenceElementWithElements(gfx: GfxController, elements: GfxModel[]) {
-    // Capy (local change 88): over each element's figure.
+    // Capy (local change 89): over each element's figure.
     const surfaceBounds = getCommonBoundWithRotation(elements.map(figureOf));
 
     const getBoundingClientRect = () => {

@@ -197,7 +197,7 @@ export const NodePropsSchema = z.object({
   'shape:trapezium': ShapeSchema,
   'shape:pentagon': ShapeSchema,
   'shape:hexagon': ShapeSchema,
-  // Capy (local change 87)
+  // Capy (local change 88)
   'shape:polygon': ShapeSchema,
 });
 

@@ -94,7 +94,7 @@ export function startObserve(
     observerDisposable[prop] = () => {
       value.unobserve(fn);
     };
-    // Capy (local change 86): an optional field not set yet (a shape's marks)
+    // Capy (local change 87): an optional field not set yet (a shape's marks)
     // has nothing to observe until it is.
   } else if (value !== undefined) {
     console.warn(

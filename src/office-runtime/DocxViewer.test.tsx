@@ -111,7 +111,7 @@ vi.mock('./runtimeMenus', async (importOriginal) => ({
 }));
 
 // Records kept on the device hold for a release (Q887 A).
-vi.stubEnv('VITE_RELEASE_SHA', 'test');
+vi.doMock('@/lib/release', () => ({ RELEASE: 'test' }));
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { DocxViewer } = await import('./DocxViewer');

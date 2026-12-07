@@ -52,6 +52,8 @@ var readRequiredPrivileges = []columnPrivilege{
 	{"plan_limits", "image_max_bytes", "SELECT"},
 	{"plan_limits", "text_file_max_bytes", "SELECT"},
 	{"plan_limits", "topics_per_workspace", "SELECT"},
+	{"plan_limits", "item_banks_per_user", "SELECT"},
+	{"plan_limits", "questions_per_item_bank", "SELECT"},
 	{"resource_credit_rates", "resource_key", "SELECT"},
 	{"resource_credit_rates", "version", "SELECT"},
 	{"resource_credit_rates", "unit", "SELECT"},

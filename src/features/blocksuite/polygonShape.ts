@@ -1,5 +1,5 @@
 /* A Shapes polygon with its own corners (Epo 2026-12-06, N1 and F1): BlockSuite's
- * `polygon` shape type (vendored local change 87), its `corners` stored as shares
+ * `polygon` shape type (vendored local change 88), its `corners` stored as shares
  * of its box in the marks' corner order, from the bottom-left-most corner,
  * anticlockwise as the page shows it (`inMarkOrder` in graph/shapeKinds.ts), so a
  * corner keeps its index when one is dragged. */

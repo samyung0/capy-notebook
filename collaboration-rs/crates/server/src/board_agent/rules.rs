@@ -429,7 +429,7 @@ pub fn fits(value: &str, held: &Held, id: &str) -> bool {
             finite(value).is_some_and(|n| n > 0.0 && n <= catalog::limits::AXIS_MAX as f64)
         }),
         // A `polygon` shape's own corners and the box a dragged one's marks
-        // are shared on (vendored local change 87).
+        // are shared on (vendored local change 88).
         "polygonCorners" => plain(held, shape_marks::is_polygon_corners),
         "marksFrame" => plain(held, shape_marks::is_marks_frame),
         // A solid's parts stacked face to face, and its tilt (Epo

@@ -11,7 +11,7 @@ import {
 } from '@blocksuite/std/gfx';
 import type { BlockModel } from '@blocksuite/store';
 
-/** Capy (local change 88): the selection box takes each element's figure, its
+/** Capy (local change 89): the selection box takes each element's figure, its
  * box with what it draws past it (a shape's marks); a text editor over an
  * element takes its box. */
 function boxOf(element: GfxModel, figures: boolean): XYWH {
@@ -22,7 +22,7 @@ function boxOf(element: GfxModel, figures: boolean): XYWH {
 
 export function getSelectedRect(
   selected: GfxModel[],
-  // Capy (local change 88)
+  // Capy (local change 89)
   figures = false
 ): DOMRect {
   if (selected.length === 0) {

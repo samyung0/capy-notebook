@@ -21,11 +21,11 @@ export enum ShapeType {
   Trapezium = 'trapezium',
   Pentagon = 'pentagon',
   Hexagon = 'hexagon',
-  // Capy (local change 87): a polygon with its own corners (`corners`).
+  // Capy (local change 88): a polygon with its own corners (`corners`).
   Polygon = 'polygon',
 }
 
-/** Capy (local change 87): a shape's corners as fractions of its box: a named
+/** Capy (local change 88): a shape's corners as fractions of its box: a named
  * polygon's from POLYGON_SHAPES, a `polygon`'s its own (none when it holds no
  * list of them), undefined for the shapes drawn otherwise. */
 export function cornersOf(shape: {

@@ -32,6 +32,23 @@ vi.mock('@/api/hooks', () => ({
   useTodo: () => ({ data: todo }),
   useUnreadNotificationCount: () => ({ data: { count: 0 } }),
 }));
+const flags = vi.hoisted(() => ({ explore: true }));
+vi.mock('@/lib/features', async (load) => {
+  const actual = await load<typeof import('@/lib/features')>();
+  return {
+    ...actual,
+    features: {
+      ...actual.features,
+      get explore() {
+        return flags.explore;
+      },
+    },
+  };
+});
+const publicBank = vi.hoisted(() => ({ id: '' }));
+vi.mock('@/api/itemBanks', () => ({
+  useBankPublicOnly: (bankId?: string) => !!bankId && bankId === publicBank.id,
+}));
 vi.mock('@/features/guide/GettingStartedRow', () => ({
   GettingStartedRow: () => null,
 }));
@@ -75,4 +92,37 @@ it('puts a dot on the To do row while anything is open', () => {
   const todoRow = row(renderToStaticMarkup(<Sidebar />), '/todo');
   expect(todoRow).toContain('bg-solid-error');
   expect(todoRow).toContain(m.todo_nav_count({ count: '1' }));
+});
+
+it('marks Explore, not Question banks, on a bank reached because it is public', () => {
+  route.pathname = '/question-banks/bk_mine';
+  expect(row(renderToStaticMarkup(<Sidebar />), '/question-banks')).toContain(
+    'bg-action'
+  );
+  publicBank.id = 'bk_pub';
+  route.pathname = '/question-banks/bk_pub';
+  // Explore sits with Search and Notifications (Epo 2026-12-06).
+  const html = renderToStaticMarkup(<Sidebar account />);
+  expect(row(html, '/question-banks')).not.toContain('bg-action');
+  expect(row(html, '/explore')).toContain('bg-action');
+  expect(html.indexOf('href="/explore"')).toBeGreaterThan(
+    html.indexOf('href="/notifications"')
+  );
+  expect(html.indexOf('href="/explore"')).toBeLessThan(
+    html.indexOf('href="/"')
+  );
+});
+
+it('marks Question banks on a public bank while Explore is off, and on a path that does not decode', () => {
+  publicBank.id = 'bk_pub';
+  flags.explore = false;
+  route.pathname = '/question-banks/bk_pub';
+  expect(row(renderToStaticMarkup(<Sidebar />), '/question-banks')).toContain(
+    'bg-action'
+  );
+  flags.explore = true;
+  route.pathname = '/question-banks/%E0%A4';
+  expect(row(renderToStaticMarkup(<Sidebar />), '/question-banks')).toContain(
+    'bg-action'
+  );
 });

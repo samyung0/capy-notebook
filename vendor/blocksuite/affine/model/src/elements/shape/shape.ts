@@ -46,9 +46,9 @@ export type ShapeProps = BaseElementProps & {
   roughness?: number;
 
   text?: Y.Text;
-  // Capy (local change 86)
-  marks?: Y.Map<unknown>;
   // Capy (local change 87)
+  marks?: Y.Map<unknown>;
+  // Capy (local change 88)
   corners?: [number, number][];
   from?: ShapeType;
   marksFrame?: [number, number, number, number];
@@ -58,7 +58,7 @@ export type ShapeProps = BaseElementProps & {
   maxWidth?: false | number;
 } & Partial<TextStyleProps>;
 
-/** Capy (local change 86): a change to the marks reaches no field, so the
+/** Capy (local change 87): a change to the marks reaches no field, so the
  * shape says so itself, and the board draws them again. */
 function observeMarks(
   event: Y.YEvent<Y.Map<unknown>> | null,
@@ -66,7 +66,7 @@ function observeMarks(
   transaction: Y.Transaction | null
 ) {
   shape.marksSeen++;
-  // Local change 88: counted once per change, as Y.Map's size walks it.
+  // Local change 89: counted once per change, as Y.Map's size walks it.
   shape.marksCount = shape.marks?.size ?? 0;
   if (!(event && transaction)) return;
   shape.surface.elementUpdated.next({
@@ -77,7 +77,7 @@ function observeMarks(
   });
 }
 
-/** Capy (local change 88): what a shape's marks reach, which the board sets
+/** Capy (local change 89): what a shape's marks reach, which the board sets
  * through `shapeMarksPainter.extent` (`affine/gfx/shape`): their box in the
  * shape's unrotated frame relative to its top left, in board units (it may
  * start before 0 or end past the box), or null. It is read often (each frame
@@ -109,7 +109,7 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
       props.text = new Y.Text(props.text);
     }
 
-    // Capy (local change 86): marks given plain become the stored map.
+    // Capy (local change 87): marks given plain become the stored map.
     if (props.marks && !(props.marks instanceof Y.Map)) {
       const marks = new Y.Map<unknown>();
       for (const [id, entry] of Object.entries(props.marks))
@@ -120,11 +120,11 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
     return props;
   }
 
-  /** Capy (local change 86): how many times the marks changed, which the
+  /** Capy (local change 87): how many times the marks changed, which the
    * board's drawing of them is kept by. */
   marksSeen = 0;
 
-  /** Capy (local change 88): how many marks the shape holds, counted as they
+  /** Capy (local change 89): how many marks the shape holds, counted as they
    * change: bounds, hit tests and culling ask on every frame. */
   marksCount = 0;
 
@@ -144,7 +144,7 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
     return shapeMethods[this.shapeType].getRelativePointLocation(point, this);
   }
 
-  /** Capy (local change 88): the box the marks reach past the shape's own. */
+  /** Capy (local change 89): the box the marks reach past the shape's own. */
   override get drawnXYWH(): XYWH | null {
     if (!this.marksCount) return null;
     return shapeMarksReach.extent?.(this) ?? null;
@@ -159,7 +159,7 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
     );
   }
 
-  /** Capy (local change 88): a press on one of the marks takes the shape, as
+  /** Capy (local change 89): a press on one of the marks takes the shape, as
    * its figure is one element; the board says where they are drawn
    * (`shapeMarksReach.hit`), and empty paper between them takes nothing. */
   private _onMarks(x: number, y: number, zoom: number) {
@@ -177,21 +177,21 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
   @field(DefaultTheme.shapeTextColor)
   accessor color!: Color;
 
-  /** Capy (local change 87): a `polygon`'s corners as fractions of its box, in
+  /** Capy (local change 88): a `polygon`'s corners as fractions of its box, in
    * the board's mark order (from the bottom-left-most corner, anticlockwise as
    * the page shows it), so a corner keeps its index as it is dragged. Other
    * shape types leave it unset and ignore it. */
   @field()
   accessor corners: [number, number][] | undefined = undefined;
 
-  /** Capy (local change 87): the board polygon a `polygon` was made from by
+  /** Capy (local change 88): the board polygon a `polygon` was made from by
    * a dragged corner, whose marks it keeps drawing on its own corners, by
    * index (the app's `markTypeOf`). A polygon made as one, and every other
    * type, leaves it unset or ignores it. */
   @field()
   accessor from: ShapeType | undefined = undefined;
 
-  /** Capy (local change 87): the box a dragged `polygon`'s marks are shared
+  /** Capy (local change 88): the box a dragged `polygon`'s marks are shared
    * on, as `[middle x, middle y, width, height]` shares of its own box (from
    * its middle, y up, unturned): the box they were made on, so a dragged
    * corner rewrites no mark. Unset, the box itself; other types ignore it. */
@@ -218,7 +218,7 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
   @field(FontWeight.Regular as FontWeight)
   accessor fontWeight!: FontWeight;
 
-  /** Capy (local change 86): the board's marks on a circle or a flat polygon
+  /** Capy (local change 87): the board's marks on a circle or a flat polygon
    * (Epo 2026-12-06, N1), one entry per mark id. The map comes with the shape,
    * as a group's children do, so two people's first marks go into one map;
    * a shape another writer made may lack it. */

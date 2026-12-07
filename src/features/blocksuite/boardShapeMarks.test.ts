@@ -709,7 +709,7 @@ it("reaches as far as its marks, from the shape's top left (F1)", () => {
   dispose();
 });
 
-it('takes a press on a mark, not on the paper between marks (local change 88)', () => {
+it('takes a press on a mark, not on the paper between marks (local change 89)', () => {
   const { dispose, shape, store } = square([
     { at: [1.5, 0.4], id: 'p', shape: 'rect', type: 'point' },
     { at: [1.5, -0.4], id: 'q', shape: 'rect', type: 'point' },

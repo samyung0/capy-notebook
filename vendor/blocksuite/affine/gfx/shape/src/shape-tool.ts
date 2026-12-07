@@ -28,7 +28,7 @@ import { ShapeOverlay } from './overlay/shape-overlay.js';
 
 export type ShapeToolOption = {
   shapeName: ShapeName;
-  /** Capy (local change 87): a `polygon`'s corners, as fractions of its box
+  /** Capy (local change 88): a `polygon`'s corners, as fractions of its box
    * in the board's mark order, and the size a click places it at. */
   corners?: [number, number][];
   size?: [number, number];
@@ -85,7 +85,7 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
       shapeType: getShapeType(shapeName),
       xywh: bound.serialize(),
       radius: attributes.radius,
-      // Capy (local change 87)
+      // Capy (local change 88)
       ...(shapeName === ShapeType.Polygon && { corners }),
     });
 
@@ -244,7 +244,7 @@ export class ShapeTool extends BaseTool<ShapeToolOption> {
       default:
         options.strokeLineDash = [];
     }
-    // Capy (local change 87): with the tool's corners and size.
+    // Capy (local change 88): with the tool's corners and size.
     this._shapeOverlay = new ShapeOverlay(this.gfx, this.activatedOption, options, {
       shapeStyle: attributes.shapeStyle,
       fillColor: attributes.fillColor,

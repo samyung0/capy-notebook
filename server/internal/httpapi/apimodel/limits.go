@@ -14,6 +14,8 @@ import (
 type (
 	WorkspaceName        string
 	WorkspaceDescription string
+	ItemBankName         string
+	ItemBankDescription  string
 	TopicName            string
 	TopicDescription     string
 	FileName             string
@@ -40,6 +42,12 @@ func (WorkspaceName) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Sche
 }
 func (WorkspaceDescription) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	return withMax(s, fieldlimits.WorkspaceDescription)
+}
+func (ItemBankName) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	return withMax(s, fieldlimits.ItemBankName)
+}
+func (ItemBankDescription) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
+	return withMax(s, fieldlimits.ItemBankDescription)
 }
 func (TopicName) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 	return withMax(s, fieldlimits.TopicName)

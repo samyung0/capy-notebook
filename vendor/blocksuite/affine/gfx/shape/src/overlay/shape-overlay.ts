@@ -25,19 +25,19 @@ import type { Shape } from './shape';
 // shape dragged from the toolbar is, and a click places it there (ShapeTool.click).
 // AFFiNE hung it from the pointer by its top-left corner.
 // Local change 46 sizes it as the click places it (`getShapeSize`), local
-// change 87 at the tool's own size when it has one (a `polygon`).
+// change 88 at the tool's own size when it has one (a `polygon`).
 function centredOn(x: number, y: number, [w, h]: [number, number]): XYWH {
   return [x - w / 2, y - h / 2, w, h];
 }
 
-/** Capy (local change 87): the size a click places the tool's shape at. */
+/** Capy (local change 88): the size a click places the tool's shape at. */
 const sizeOf = ({ shapeName, size }: ShapeToolOption): [number, number] =>
   size ?? getShapeSize(shapeName);
 
 export class ShapeOverlay extends ToolOverlay {
   shape: Shape;
 
-  /** Capy (local change 87): the size the shape is drawn at. */
+  /** Capy (local change 88): the size the shape is drawn at. */
   private size: [number, number];
 
   constructor(

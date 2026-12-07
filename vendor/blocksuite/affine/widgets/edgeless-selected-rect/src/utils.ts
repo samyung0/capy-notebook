@@ -165,7 +165,7 @@ export class AutoCompleteShapeOverlay extends Overlay {
     type: TARGET_SHAPE_TYPE,
     options: Options,
     shapeStyle: ShapeStyle,
-    // Capy (local change 87): a `polygon`'s own corners.
+    // Capy (local change 88): a `polygon`'s own corners.
     corners?: [number, number][]
   ) {
     super(gfx);
@@ -353,7 +353,7 @@ export function createShapeElement(
     shapeType,
     radius: getShapeRadius(targetType),
     text: new Y.Text(),
-    // Capy (local change 87): a `polygon` takes the one it follows' corners.
+    // Capy (local change 88): a `polygon` takes the one it follows' corners.
     ...(shapeType === ShapeType.Polygon &&
       current instanceof ShapeElementModel && { corners: current.corners }),
   });

@@ -1093,9 +1093,9 @@ or floating add bar but Add question under the cards, Undo, Redo and the live
 state above them.
 
 `QuestionDialog` (board Dialog, Epo 2026-11-15) is the same `QuestionCard` in
-a dialog, used by the bank (`ItemBankList`, `/qb`): Edit question with its
-close, the card (Add part in its footer), the Topic row under it when the
-class has topics, then Save. A quiz's questions never open it: they edit in
+a dialog, used by item banks (`BankQuestions`) and `/qb`: Edit question with
+its close, the card (Add part in its footer), a bank question's Tags under it,
+then Save. A quiz's questions never open it: they edit in
 place on the quiz's page and in a note. There is no outline or "Edit all details" any
 more. Its title names the question ("Edit question 10").
 What keeps the question from being marked comes from `questionIssues`
@@ -1466,144 +1466,383 @@ server or publisher. Existing private workspace editor assets are separate.
 
 ## Item banks
 
-Item banks (Epo 2026-11-14, `todo-graded-quizzes.md`) are not the `/qb` bank
-above: they keep a teacher's or learner's own questions for reuse, in the
-shared question format as a quiz holds it (validated with the quiz policy,
-`questions.Policy{}`), each with up to 10 free-text tags (35 characters, no
-comma). There are two kinds, both rows of `item_bank_questions` (migration
-`0175_item_banks.sql`):
+Item banks are not the `/qb` bank above: they keep people's own questions for
+reuse, in the shared question format as a quiz holds it (validated with the
+quiz policy, `questions.Policy{}`), each with up to 10 free-text tags (35
+characters, no comma). Since Epo 2026-12-03 (`todo-question-banks.md`,
+Canvas's model, migration `0209_item_banks.sql`) **banks belong to people**:
+an `item_banks` row has an owner (`user_id`), a name (1–80 characters), a
+description (up to 500, shown with its line breaks), a privacy (`private`,
+`link` or `public`, the last listed on [Explore](#explore)) and its questions
+(`item_bank_questions.bank_id`). There is no class
+bank and no topic on a bank question. Who may do what (owner, editor, viewer;
+workspace shares; link grants; owner lifecycle) is in
+[authorization-permissions-lifecycles.md](authorization-permissions-lifecycles.md);
+who pays for copies is in
+[backend-storage-quota.md](backend-storage-quota.md).
 
-- **My bank**, one per account (`user_id`), seen only by its owner. It is the
-  third tab of the sidebar's Study page (`/learning?tab=bank`), with New
-  question in the page header.
-- **A class's bank**, one per class workspace (`workspace_id`), seen and
-  edited by its owner and editor members (`assignmentStaff`); a viewer member,
-  link or public visitor, and a personal workspace get 404. It is the fourth
-  tab of the staff's Study (Overview, Topics, Practice, Question bank;
-  `/workspaces/<id>/study/bank`). A personal workspace has no staff, so it has none: its
-  people use My bank.
+- **My bank**: every account has one default bank (`is_default`, made by a
+  trigger on `users`, its name empty: its owner sees "My bank", anyone it is
+  shared with "<owner>’s bank", `bankName`). It cannot be renamed or deleted
+  (422) but shares like any other.
+- **Cover** (Epo 2026-12-05): a bank may carry cover art, `item_banks.cover`,
+  as workspaces, quizzes and flashcard sets do: a style or an uploaded image
+  (`POST /api/item-banks/{id}/cover-uploads`, then `cover` in the settings
+  `PATCH`; `clearCover: true` removes it). Its owner sets it; a frozen owner
+  may only remove it. Bank reads and lists carry it (an image cover's
+  `imageUrl` signed), and a duplicate keeps it, an image charged to whoever
+  duplicates. Details: [thumbnails.md](thumbnails.md#cover-images).
+- **Caps** follow the plan (Epo 2026-12-03): an account owns 5 banks on Free
+  and 50 on Pro, its default included, and a bank holds 100 questions on Free
+  and 2,000 on Pro by its owner's plan, whoever adds to it
+  (`plan_limits.item_banks_per_user` and `questions_per_item_bank`,
+  `planlimits.Limits.ItemBanks` and `BankQuestions`; one copy or move names at
+  most 2,000, `fieldlimits.BankQuestionIDs`, which Pro's cap stays within). An
+  account or bank past its cap after a downgrade keeps everything and adds no
+  more, as topics do: no new bank, and no question made, copied, moved or
+  duplicated into a full bank (a duplicate of a bank larger than the
+  copier's cap is refused whole). A bank is shared with at most 20 workspaces
+  on both plans (`ItemBankSharesPerBank`). Each is refused with 409
+  `item_bank_limit`, `bank_question_limit` (both toasts give the Free and Pro
+  numbers and offer the subscription page) or `item_bank_share_limit`
+  (`codeCopy`).
+- **Routes** name a bank by its id (`/api/item-banks/{bankId}/…`).
+  `GET /api/item-banks` lists every bank the caller reaches with its count,
+  role, owner (`id`, `name`, `avatarUrl`) and `updatedAt`: My bank, their own A–Z, then the others A–Z; an
+  owner's rows also carry `shares` and, while `link` or `public`,
+  `sharePath`. A public bank the caller reaches only because it is public is
+  not in it; `GET /api/item-banks/{bankId}` opens it as a viewer with
+  `publicOnly: true`, so the page can lead back to Explore.
+  `GET /api/workspaces/{id}/item-banks` lists the banks shared with a
+  workspace, each with `workspaceRole`, for its staff. `POST /api/item-banks`
+  makes one (`workspaceId` also shares it with that workspace to edit);
+  `PATCH` renames, describes or changes privacy; `PUT`/`DELETE
+  …/shares/{workspaceId}` share and unshare; `POST …/duplicate` copies a bank
+  the caller reads, questions and images, into a new bank of theirs named
+  "<name> copy"; `POST …/questions/copy` (`targetBankId`, `questionIds`,
+  `move`) copies picks into a bank the caller edits, and `move` deletes them
+  from the source, which the caller must edit too.
+- **A bank's questions** (`GET …/questions?q=&tags=&ascending=&cursor=`) page
+  newest first, or oldest with `ascending`, and return `total`, the filtered
+  count. `ids` (comma-separated, at most 150, else 422) instead reads those of
+  the bank's questions in the order named, with no page, `total` counting
+  them; an id the bank does not hold is left out (`bankQuestionsByID`, for
+  the MCP tools, `mcp.md`). Search matches `search_text`, the lowercased stem, group, part and
+  solution text plus answer options, accepted answers, ordering items and
+  matching prompts (`questions.SearchText`, text blocks without their bold,
+  italic and underline markers), with typos tolerated as global search does
+  (`search_typos`, migration 0172: per word 0 edits under five letters, 1 from
+  five, 2 from nine). A search lists questions holding the query as typed
+  first, then by fewest typos, then newest; a question with typos shows only
+  while fewer than three hits are closer (`listBankSearch`), and its pages
+  carry an offset rather than a keyset, the hits being re-ranked each page. On
+  a full bank of long questions a search holding the query takes ~10 ms and a
+  typo search ~0.3 s. Tags keeps questions holding any picked tag; `GET
+  …/tags` lists a bank's tags, A–Z, each with how many questions hold it
+  (`{tags: [{name, count}]}`), for the filter, the tag input's suggestions and
+  the bank's topics.
+  No folders, random draws or item statistics.
 
-Every route names the bank the same way, `me` or the workspace id
-(`/api/item-banks/{bank}/…`); `GET /api/item-banks?workspaceId=` lists every
-bank the caller reaches, with counts (Epo 2026-11-21): the class they are in
-first when they are its staff, then My bank, then every other class they own or
-edit, A–Z (`store.ItemBanks`). Users making banks of their own comes later.
-A bank's list (`GET …/questions?q=&tags=&cursor=`) pages newest first and
-returns `total`, the filtered count. Search matches `search_text`, the
-lowercased stem, group, part and solution text plus answer options, accepted
-answers, ordering items and matching prompts (`questions.SearchText`, text
-blocks without their bold, italic and underline markers), with
-typos tolerated as global search does (`search_typos`, migration 0172: per
-word 0 edits under five letters, 1 from five, 2 from nine). A search lists
-questions holding the query as typed first, then by fewest typos, then
-newest; a question with typos shows only while fewer than three hits are
-closer (`listBankSearch`), and its pages carry an offset rather than a
-keyset, the hits being re-ranked each page. On a full bank of long questions
-a search holding the query takes ~10 ms and a typo search ~0.3 s; Tags
-keeps questions holding any picked tag; `GET …/tags` lists a bank's tags for
-the filter and the tag input's suggestions. No folders, random draws or item
-statistics; at most 2,000 questions a bank (`bank_question_limit`).
+**Pages** (Epo 2026-12-03, mock round 2,
+https://claude.ai/artifact/N3S2cW94gVQ21xvLWqEAJS):
 
-**Topics** (Epo 2026-11-15, `todo-question-topics.md`). A class bank's
-question may carry topics of its own, the shared format's `topicIds`, of the
-workspace's topics; tags stay free text and never count toward mastery. As
-read (`bankQuestionRead`), an id the workspace no longer holds, or any id in
-My bank, is left out (the list too once empty), as a quiz question's is
-ignored. The list shows a coloured badge per topic, in the class's topic
-order, before the plain tags (column Topic and tags, `TopicAndTags`), and
-`topics=` (comma-separated ids) keeps questions carrying any of them. The bank page
-(class bank and My bank) and From question bank have one Filter button at every
-width, as Practice's (Epo 2026-11-15, `BankFilter` in `TopicAndTags.tsx`): a
-Topic group in a class bank whose class has topics, then a Tags group, still
-sent as `topics=` and `tags=`. The bank dialog
-shows the Topics field under its card (`TopicField`, "No topic" first).
-Add to bank sends the topics the quiz question counts toward (its own, else
-the quiz's) into its class's own bank; any other bank, My bank or another
-class's bank, gets each topic's name as a plain tag instead, commas turned to
-spaces and cut to 35 characters by whole characters (`bankCopy`, `topicTag`).
-The dialog's Topics field shows only when the class has topics. A copy out
-(`CreateQuizFromBank`, `CopyBankQuestionsToQuiz`) keeps the topics only in a
-quiz of the bank's own workspace; elsewhere it follows the new quiz's topic.
+- **Question banks** (`/question-banks`, `src/routes/ItemBanks.tsx`, the
+  sidebar's Tools): Files' list (`ItemList`/`ItemCard`, `BankTable` in
+  `BankRows.tsx`) with Name (and a muted note: whom an owner's bank is shared
+  with and its link, else Can edit or Can view), Owner (picture and name, You
+  for one's own), Questions and Updated, sorted from the header in the browser
+  (Updated newest first by default); Filter by Owner (Mine, Shared with me);
+  New bank. A row opens its bank; its ⋮ (`BankMenu`) has Edit details and
+  Share for the owner, Duplicate for everyone, and Delete for the owner but
+  never My bank (`ConfirmDialog` naming its question count).
+- **A bank** (`/question-banks/$bankId`, `src/routes/ItemBank.tsx`): back to
+  Question banks, its name, "N questions · Shared with …" for its owner or
+  "<owner>’s · You can view and copy / You can edit" for others, its
+  description, and Share (owner) or Duplicate (others). Below,
+  `BankQuestions.tsx` is Files' toolbar: Sort Newest or Oldest added (hidden
+  from md in the list, whose Added header sorts), Filter by tag, Search, New
+  question for editors, grid or list (`capy.bankQuestions.view`). The grid's
+  cards draw the question whole with its keys on a 400px page scaled to the
+  card, as a note's preview, once near the screen (`QuestionPreview` in
+  `BankQuestionItems.tsx`), titled by the answer type's icon and its first
+  words, then tags · marks (marks alone on phones). The list (no Type column)
+  draws the question whole up to 240px, once its row comes near the screen,
+  with a fade and Show all, then Marks,
+  Tags and Added; phones put the facts under it. Items pick as Files' do
+  (`useFileSelection`, `ItemPick`): the selection bar copies picks to a bank
+  (`BankTargetMenu`: the caller's banks, then those shared with them to edit,
+  then New bank), and for editors moves or deletes them. A question opens in
+  `QuestionDialog` for editors (Tags under the card, `BankTagsField`, saved in
+  one create or `PUT …/questions/{id}`) and read-only (`QuestionView`, keys
+  shown) for viewers. A bank opened only because it is public (`publicOnly`,
+  board GalleryBank) leads back to Explore, and the sidebar marks Explore
+  rather than Question banks (`useNavPath` reads the cached bank,
+  `useBankPublicOnly`), while Explore is on (`features.explore`; off, both
+  stay on Question banks and More from is left out); its line names the author with their picture, then
+  "Question bank · N questions · Updated <date>"; Share copies the bank's page
+  link (a visitor cannot change its privacy) and there is no Duplicate; an
+  About column beside the questions from `lg` (above them below that) shows
+  its description, its tags as Topics with their counts, and More from
+  <author>: the author's other public banks (`/api/explore?kind=bank&author=
+  <owner.id>&limit=4`, less this one; none, no section), each a small stacked
+  preview of its newest question (`QuestionPreview` on a 240px `--frame`),
+  its name and question count, opening that bank.
+- **New bank and Edit details** (`BankFormDialog`, `SimpleDialog` with the
+  generated validators' limits): name and description; My bank's edits its
+  description alone.
+- **Share** (`BankShareDialog`): the app's `ShareDialog` with Private ("Only
+  you and the selected workspaces."), Shared link and Public ("Anyone signed
+  in can find this bank on Explore and open it."; offered while Explore is on,
+  or while the bank is public already), then Workspaces: the
+  workspaces the owner staffs and has not shared with, Can view or Can edit,
+  and each share with its role and a remove. A link opens through
+  `/open/{token}` (kind `bank`) onto the bank's page.
+- **A class's Study › Question bank** (`WorkspaceBankPage`, staff only): the
+  banks shared with the class in the same list, its last column "This class
+  can" (Edit or View); New bank there makes a bank of the caller's shared with
+  the class to edit.
 
-Questions come in only by hand: New question opens `QuestionDialog` staged
-(`onSave`, quiz policy) on a blank question, and a quiz question's ⋮ in the
-editor offers Add to bank with a submenu of the workspace's bank and My bank
-only (`AddToBankItem` keeps those two of the list), sending a copy (`withoutBlanks`), off while the keys load or
-the question has an issue. A row opens the same dialog to edit; its ⋮ edits
-or deletes it. On the bank page (class bank and My bank) the dialog, for an
-edit or a New question, has Tags under Topic (Epo 2026-11-15, as Canvas's
-item editor "Tags and Metadata"): the tag input (`BankTagsField`, `TagSelect`
-offering the bank's tags from `GET …/tags`, the generated tag validators),
-saved with the question in one create or `PUT /api/item-banks/{bank}/questions/{id}`.
-Other callers (/qb, Make a quiz's list) show no Tags.
+**Questions in** come by hand: New question opens `QuestionDialog` staged on a
+blank question; a quiz question's ⋮ in the editor offers **Add to bank**
+(`AddToBankItem`), a submenu of the banks the caller may add to, grouped My
+banks and Shared with me, and New bank, which makes one and adds to it. It
+sends a copy (`withoutBlanks`), off while the keys load or the question has an
+issue; the topics it counts toward (its own, else the quiz's) become tags of
+their names, commas turned to spaces, cut to 35 characters by whole
+characters, once whatever their case, at most ten (`bankCopy`, `topicTag`).
 
-Questions go out through New quiz's **From question bank** way (From the bank until Epo
-2026-11-20; `BankPicker.tsx`, for Study's Add practice and New graded quiz's first step,
-whose Settings sends the
-graded quiz's settings with the picks, Epo 2026-11-16): a choice of every bank
-the caller reaches (`GET /api/item-banks?workspaceId=`, so another class's
-questions can go into this class's quiz; My bank alone shows no choice; its
-options say the class's name and Personal, without "bank", Epo 2026-11-16),
-Search, Filter, Select all N (loads every page of the
-filter first) and a box per question with its text, types, marks and tags. A dialog
-wider than 48rem (Epo 2026-11-20: New quiz, New graded quiz and the editor's dialog are
-1040px wide) puts the banks in a column on the left (vertical `Tabs`, each row's question
-count at its right, Epo 2026-11-21; the column scrolls when they overflow) and the questions in
-three columns of cards (its rows padded 10px), a picked card's border in the accent; a narrower one, a tablet's or
-a phone's, puts a switch of two banks, or a select of more, above one column of rows
-(container queries, `@3xl`). Picks
-belong to the bank shown: switching banks starts them over; they keep the order
-picked across searches. The footer counts "N questions · M marks", or says why
-the picks exceed a quiz's bounds (`quizBounds`). The primary button calls
-`POST /api/item-banks/{bank}/quizzes` (`workspaceId`, `questionIds` in order,
-at most 150, `title`, `gradedQuiz` from a graded quiz's dialog, which makes it
-hidden and waiting for the graded quiz, study-progress.md The owned quiz): the
-caller must edit the workspace and read the
-bank (else 404). `CreateQuizFromBank` copies each question with fresh question
-and part ids (one question may sit in a bank twice), checks `QuizBounds` (422),
-and makes the quiz as Create quiz does, in one transaction with its images:
-each image or drawn sample becomes a new `editor_assets` row of the quiz
-(`material_id`) sharing the stored object, charged to the caller after the
-storage gate (uploader pays). An image no longer there or not ready (its payer's
-account was purged, or they deleted it from their Files page, where a bank
-question's images are listed) is dropped as a re-save drops it (Epo
-2026-11-14), and only a part left with nothing in it, or an image over the
-caller's plan cap, fails the copy (422). So a bank edit never reaches a quiz.
+**Questions out** go through New quiz's **From question bank** way
+(`BankPicker.tsx`, for Study's Add practice and New graded quiz's first step,
+whose Settings sends the graded quiz's settings with the picks, Epo
+2026-11-16): every bank the caller reaches, grouped My banks and Shared with
+me with their counts (a column of vertical `Tabs` in a dialog wider than 48rem,
+a grouped select above the questions in a narrower one, container queries
+`@3xl`), Search, Filter by tag, Select all N (loads every page of the filter
+first) and the bank's questions as its page's grid cards, a click picking or
+unpicking one. Picks belong to the bank shown: switching banks starts them
+over; they keep the order picked across searches. The footer counts "N
+questions · M marks", or says why the picks exceed a quiz's bounds
+(`quizBounds`). The primary button calls `POST
+/api/item-banks/{bankId}/quizzes` (`workspaceId`, `questionIds` in order, at
+most 150, `title`, `gradedQuiz` from a graded quiz's dialog, which makes it
+hidden and waiting for the graded quiz, study-progress.md The owned quiz;
+`topicId`, a topic of that workspace, files it there, else 422): the
+caller must edit the workspace and read the bank (else 404).
+`CreateQuizFromBank` copies each question with fresh question and part ids
+(one question may sit in a bank twice), checks `QuizBounds` (422), and makes
+the quiz as Create quiz does, in one transaction with its images: each image
+or drawn sample becomes a new `editor_assets` row of the quiz (`material_id`)
+sharing the stored object, charged to the caller after the storage gate
+(uploader pays). An image no longer there or not ready (its payer's account
+was purged, or they deleted it from their Files page, where a bank question's
+images are listed) is dropped as a re-save drops it (Epo 2026-11-14), and only
+a part left with nothing in it, or an image over the caller's plan cap, fails
+the copy (422). So a bank edit never reaches a quiz.
 
 The quiz editor's add bar (`QuestionPane`: beside the open card, at the bottom
-on narrow panes, spread across a phone, and the empty quiz's bar) has
-**From the bank** after Add question (Epo 2026-11-15, boards Main and Phone).
-It opens the same picker in a dialog (`BankQuestionsDialog` in
-`BankPicker.tsx`) with every bank the caller reaches, whose footer counts the
-picks against the quiz's bounds together with the questions it holds and whose
-"Add N questions" calls `POST /api/quizzes/{id}/bank-questions` (`bank`,
-`questionIds` in order, at most 150; operation `copyBankQuestionsToQuiz`). The
-caller must have account edit, edit the quiz (`assertMaterialOwner`, as
-`getQuizForEdit`), and read the bank (else 404); a trashed quiz or another kind
-is 404. `CopyBankQuestionsToQuiz` shares `CreateQuizFromBank`'s copy
-(`readBankCopies`: fresh ids, the topic kept only when the quiz sits in the
-bank's own class, `QuizBounds` 422; `copyBankAssetsTx`: the images become the
-quiz's own `editor_assets` under its upload locks, charged to the caller) but
-writes no content: it answers `{questions}` and the editor inserts them through
-its live rooms after the open card, else at the end (`insertQuestions`, one
-undo step), refusing with an error toast when they would pass the quiz's bounds
-as the quiz stands then, and opens the first. An image copy the editor never
-inserts is trashed by the quiz's next save that does not name it (the editor
-asset lifecycle). The graded quiz page's Questions tab has it too (it is
-`QuizEditor`).
+on narrow panes, spread across a phone, and the empty quiz's bar) has **From
+the bank** after Add question (Epo 2026-11-15, boards Main and Phone). It opens
+the same picker in a dialog (`BankQuestionsDialog` in `BankPicker.tsx`) whose
+footer counts the picks against the quiz's bounds together with the questions
+it holds and whose "Add N questions" calls `POST
+/api/quizzes/{id}/bank-questions` (`bankId`, `questionIds` in order, at most
+150; operation `copyBankQuestionsToQuiz`). The caller must have account edit,
+edit the quiz (`assertMaterialOwner`, as `getQuizForEdit`), and read the bank
+(else 404); a trashed quiz or another kind is 404. `CopyBankQuestionsToQuiz`
+shares `CreateQuizFromBank`'s copy (`readBankCopies`: fresh ids, `QuizBounds`
+422; `copyBankAssetsTx`: the images become the quiz's own `editor_assets` under
+its upload locks, charged to the caller) but writes no content: it answers
+`{questions}` and the editor inserts them through its live rooms after the open
+card, else at the end (`insertQuestions`, one undo step), refusing with an
+error toast when they would pass the quiz's bounds as the quiz stands then, and
+opens the first. An image copy the editor never inserts is trashed by the
+quiz's next save that does not name it (the editor asset lifecycle). The graded
+quiz page's Questions tab has it too (it is `QuizEditor`).
 
-The page (`ItemBankList`) is the
-mock's table (Question, Type, Marks, Topic and tags, Added) from 740px of pane, one row
-with its facts under it below.
+With `insert: true` (an MCP agent's copy, `copy_bank_questions` `quiz_id`)
+the route also appends the copies to the quiz's end itself, through the
+document authority (`EditDocument` with `add_question` commands and no
+`after_question_id`, `insertBankCopies`). It checks the quiz owner's account
+(`editErr`, with `HideOtherAccountLock`) and `StorageFullErr` before copying
+any image, and when the authority refuses the edit (the whole quiz past its
+bounds, a 409) it deletes the image copies it just made
+(`DeleteEditorAsset`, so their bytes are released at once) and passes the
+refusal on.
+
+**Dropped images are named** (Epo 2026-11-18, no silent deletes). The bank
+question writes (`POST`/`PUT …/questions`), `…/questions/copy`,
+`…/duplicate`, `…/quizzes` and `/api/quizzes/{id}/bank-questions` answer
+`droppedAssets`, `[{questionId, assetId}]`: the images a write could not adopt
+(`writeBankQuestionTx`) or a copy left out (`quizCopies`,
+`copyBankQuestionsTx`), each with the question written or copied. The app's
+dialogs do not show them yet; MCP passes them on as `images_dropped`.
 
 Images and drawn samples are editor assets. A write keeps the question's own
 (`editor_assets.bank_question_id`), copies any other asset the caller may read
 (the resolve rule) into a new row sharing the stored object and charged to the
 caller after the storage gate (uploader pays), drops the rest
 (`RewriteAssetIDs`), and deletes the question's images it no longer names.
-Deleting the question deletes its images; they resolve for the bank's readers
-only. The bank dialog has no image upload of its own yet (`uploadAsset` is not
+Deleting the question, or its bank, deletes its images; they resolve for the
+bank's viewers and up. In Files they show as a question bank's, with nothing to
+open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
 passed), so new images come from a quiz.
+
+## Explore
+
+Explore (Epo 2026-12-03, the Gallery mock; `server/internal/store/explore.go`)
+is one list of what accounts share with every signed-in account: public
+workspaces, public item banks, and quizzes and flashcard sets public on their
+own or inside a public workspace (not trashed, hidden, embedded in a note, or
+a graded quiz's own quiz), each under a live owner (not deleted, pending
+deletion or suspended). It shows no clone counts and offers no Clone ("i dont
+want to promote cloning"); the counters went with migration 0211. Signed-out
+visitors get 401.
+
+`GET /api/explore` takes:
+
+- `kind` (required): `all`, `workspace`, `bank`, `quiz` or `flashcards`. `all`
+  is one query over the four (`UNION ALL`), ordered and paged together.
+- `q` (up to 200 characters): an item matches when its name holds the query,
+  case-folded, or each query word is within the edits its length allows of
+  the name's words (`search_typos`, as the account search's `searchMatch`). The
+  name is a workspace's name, or one of its tags holding the query; a bank's
+  name, a default bank's being "<author>’s bank"; a quiz's or set's title. A
+  hit with typos shows only while fewer than three hits of its kind are
+  closer (as the account search's `fewestTypos`). With `q` the page also
+  carries `counts` (`all`, `workspace`, `bank`, `quiz`, `flashcards`): every
+  kind's hits, whatever `kind` asks for, for the tabs, even on an empty page.
+- `sort`: `newest` (created, newest first; the default), `updated` (last
+  changed, newest first), `name` (A–Z, case-folded) or `match` (with `q` only,
+  else 422): the query as typed first, then fewer typos, then newest, as a
+  bank search ranks. Ties go by id. A workspace has no change time of its own:
+  its `updatedAt` is the latest of its creation, a file a visitor sees being
+  added and such a material changing. A bank's is its own (`item_banks.updated_at`).
+- `author` (a user id): that account's items only, for "More from" boxes.
+- `limit` (1–50, default 50) and `cursor`: newest, updated and name page by
+  keyset, match by offset (`searchOffset`, as a bank search). A malformed
+  cursor is 400.
+
+Every item has `id`, `kind`, `name`, `createdAt`, `updatedAt` and `author`
+(`id`, `name`, `avatarUrl`, resolved as users' are), and `cover` when the
+item has one (Epo 2026-12-05: any kind; an image cover with its signed
+`imageUrl`, [thumbnails.md](thumbnails.md#cover-images)); a card with a cover
+shows only the cover. A workspace adds `iconId` and `fileCount` (files a
+visitor sees); a bank `description`,
+`isDefault` (its name is then empty; the app names it), `questionCount` and
+`question`, its newest question answer-free (`LearnerViewsSeeded` on the bank's
+id, so a card draws the same view on every load), absent for an empty bank; a
+quiz `questionCount`, `workspaceId` and `preview`, and a flashcard set
+`cardCount`, `workspaceId` and `preview`, the stored card previews Files
+draws (`MaterialPreview`, see [thumbnails.md](thumbnails.md#material-previews)),
+the counts read from them.
+
+**Cost.** The per-kind fields, a workspace's `updatedAt` among them, are read
+for the page's rows only. The list works out every public workspace's
+`updatedAt` only to sort by `updated` (otherwise it carries the creation time,
+which no other sort reads), so that sort's cost grows with the public
+workspaces and what they hold; a stored change time would replace it if that
+gets slow. Quizzes and flashcard sets are listed in two parts, public on their
+own (by `materials_privacy_idx`) and in a public workspace (by
+`workspaces_privacy_idx`, then the workspace's materials), so neither reads
+every material of the kind. One statement reads the page and the counts: the
+hits, their typos worked out once, are a CTE both read, and the page comes
+back as one JSON array, so a page with no rows still brings the counts.
+
+**The page** (`src/routes/Explore.tsx`, `src/features/explore/`): the title
+Explore, a full-width search (debounced, `useDebounced`), Tabs All,
+Workspaces, Question banks, Quizzes and Flashcards, each with its count while
+a query is typed (held while another tab loads), and the shared toolbar's
+Sort: Newest, Recently updated and A–Z, with Best match first and picked while
+a query is typed, back to Newest once it is cleared (`exploreParams`). One
+infinite query (`exploreQuery`, key `['explore', params]`) serves every tab and
+order; the route prefetches All by Newest, and the list without a query is
+stored for offline (`persisted`). Every bank write (`refresh` in
+`src/api/itemBanks.ts`: a bank's details, privacy, deletion, duplicate, and
+its questions made, edited, deleted, copied or moved) and a workspace's,
+quiz's or flashcard set's privacy change invalidate every Explore list
+(`qk.exploreAll`), More from included, as does a cover set on a bank, quiz
+or flashcard set. The grid is `ExploreGrid` (by its own width: two columns
+up to 620px, then cards of at least 280px with a 20px gap, so three 364px
+cards at 1440px, larger than the other lists', Epo 2026-12-06; text steps up
+on cards from 320px) with `ListEnd`; loading,
+paused, failed and empty states are the list pages' (`common_no_matches` /
+`common_nothing_yet`), the skeletons the cards' shape.
+
+`ExploreCard` (Epo 2026-12-05, "Cards and banners" direction 1 round 2) is
+one landscape block per item, 16:10 (3:2 on a phone's narrower card, for the
+text), so every card in a row is the same height: the author's picture and
+name top-left, the title (two lines) and a plain kind line ("Quiz · 20
+questions", no icons) bottom-left. With a cover (`shownCover`) the block is
+only the cover: style art or an image cover's image cropped around its focal
+point (`CoverFill`), white text over a dark fade, or near-black over a pale
+one on light style art (paper, shelf; `paint.light`, as covers elsewhere).
+Without one the kind's tint (workspace the accent-1 tint, bank info, flashcard
+set success, quiz Catppuccin peach over the card colour; all follow the theme)
+carries the default picture between the author and the title, faded into the
+tint under the text: a bank's newest question on stacked pages
+(`QuestionPreview stacked`), a quiz's first question and two choices on a
+page, a set's first card with one tilted behind; a workspace without a cover
+is its tint alone. An image cover whose image is gone (no `imageUrl`) shows
+the default look. The query is marked in a title on a tint. The face
+(`ExploreCardFace`, `exploreFace`) is also the cover picker's preview.
+
+**Covers** (Epo 2026-12-05): a bank's owner sets its cover from the ⋮ on the
+bank's page (beside Share; Change cover, Edit details, Duplicate, Delete) and
+in the bank list (`BankMenu`); a quiz's or flashcard set's editors from its ⋮
+in Files (`useBlockActions`, owners) and in a workspace's file tree and the
+open item's header (`ContentActions`); a workspace's managers in Workspace
+settings (`CoverField`). Each opens `CoverPicker`
+(`src/features/workspace/CoverPicker.tsx`, `src/features/explore/ItemCoverDialog.tsx`),
+mounted when opened: tabs Covers (every style, its variants, colours and
+Shuffle) and Upload (none for a workspace not made yet). Upload takes a
+dropped or chosen image, shrinks it in a worker (`fitCoverImage`: WebP, JPEG
+on Safari, long side 1600px, the 2 MiB image cap), samples its average colour
+as the cover's `color`, and shows it whole in a frame with a window of the
+card's 16:10 shape over it (`FocalFrame`): dragging, or the arrow keys on its
+handle (a slider along that one axis, Home and End its ends), moves the
+window along the axis the image has room on, which is the focal point
+`x`/`y`; the card preview beside it follows. Replace image and Remove image
+change only the draft. Use cover uploads a new image through the item's
+cover-uploads route (`uploadCoverImage`, the editor-asset upload flow) and
+saves `cover` with its asset; Remove cover sends `clearCover` (`coverPatch`;
+writes never send `imageUrl`). The upload happens once: a save that fails
+keeps its asset for the next try. While either saves the picker cannot be
+closed, and nothing saves once it is gone. A picked image shows by a local
+`blob:` link, which the picker revokes when it closes unless Use cover handed
+it out: Workspace settings keeps showing it until the form saves
+(`CoverField` owns it and revokes it when another cover replaces it or the
+form closes), and a bank, quiz or set revokes it once the server has saved
+(`revokeLocalImage`). An image that fails to load in the picker leaves the
+drop box. Workspace settings sends `cover` only when the field changed
+(`submittedValues`); a new workspace's or copy's art cover takes its preview's
+seed, an image cover none, and Clone starts from the source's shown cover
+(`shownCover`: none once its image is gone). Files' grid shows a quiz's or
+set's cover in place of its preview (`Thumbnail.cover`), its count pill kept.
+The uploader's cover images are rows of the Files list (`EmbedItem`, purpose
+`cover`): "Cover of" their item (`materialTitle`, a default bank My bank)
+with the image icon, opening the item (`materialId`,
+`workspaceId` or `bankId` by `coverOf`) and deleted for good like an embed;
+the item then shows its default look, and the delete refreshes workspaces,
+banks, materials and Explore.
+
+MSW's demo set (`src/mocks/publicMaterials.ts`, `db.ts`, `itemBanks.ts`,
+`explore.ts`, `covers.ts`) holds ten workspaces (personal and class, every
+cover style, an image cover and two without, names from "Ethics" to one past
+two lines, 0 to 46 files), ten banks (a default one, 1 to 120 questions, each
+led by another question type; style and image covers on four), six
+quizzes and six flashcard sets (style covers, the demo images and none),
+each opening to its content, and the caller's own public standalone quizzes
+and sets; its search tolerates typos as the server's `search_typos` does. The
+three cover-uploads routes keep an upload's bytes as an object URL for the
+tab, and every cover write (`coverWrite`) stores the cover with its link, so
+Change cover works end to end on the caller's banks, quizzes, sets and
+workspaces (the demo images are generated abstract art in
+`src/mocks/fixtures/covers/`; a reload resets them, as all mock data). The
+caller's own image cover on Shared cell biology cards is a Files row
+(`coverEmbed`); deleting it leaves the set's cover without its link. Cards open the item in the app:
+`/workspaces/$id`, `/question-banks/$bankId`, `/materials/$id`,
+`/flashcards/$id`. There is no Filter (subject and level wait for the data)
+and no verified badge.
 
 ## Revisions and grading
 
@@ -1796,7 +2035,7 @@ malformed question loses fields instead of failing the read.
 | `GET /api/quizzes/{id}` | anyone who can read the quiz, owners and editors included | none |
 | `GET /api/quizzes/{id}/edit` | whoever may edit it (`assertMaterialOwner`, the content-edit check); others 404 | full |
 | `GET /api/materials/{id}` for a quiz | readers; the workspace view (`materialdoc.LearnerQuiz`) | none |
-| `GET /api/explore/quizzes` | anyone; pages of 50 read from the stored preview: a question count, no questions | none |
+| `GET /api/explore` | any signed-in account; pages of at most 50; a quiz from its stored preview (a question count, no questions), a public bank's newest question as `LearnerView` | none |
 | `GET /api/public/quizzes/{token}` | signed-out visitors | none |
 | `GET /api/workspaces/{id}/review` | workspace readers; question items | none |
 | `GET /api/bank/questions/{id}`, `GET /api/bank/questions?ids=` | bank readers, editors included (View mode); `editor` still reports the grant | none |

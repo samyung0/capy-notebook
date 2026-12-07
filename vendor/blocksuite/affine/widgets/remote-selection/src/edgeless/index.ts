@@ -118,7 +118,7 @@ export class EdgelessRemoteSelectionWidget extends WidgetComponent<RootBlockMode
         const elements = selection.elements
           .map(id => this.crud.getElementById(id))
           .filter(element => element) as GfxModel[];
-        // Capy (local change 88): round each element's figure.
+        // Capy (local change 89): round each element's figure.
         const rect = getSelectedRect(elements, true);
 
         if (rect.width === 0 || rect.height === 0) return;

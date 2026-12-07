@@ -1,5 +1,5 @@
 // Capy (local change 46): draws the board's polygons (POLYGON_SHAPES) as
-// diamond.ts draws a diamond; local change 87 a `polygon` from its own corners.
+// diamond.ts draws a diamond; local change 88 a `polygon` from its own corners.
 import type {
   CanvasRenderer,
   RoughCanvas,

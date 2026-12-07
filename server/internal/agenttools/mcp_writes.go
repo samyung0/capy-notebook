@@ -50,7 +50,8 @@ func mcpWriteDefinitions() []Definition {
 	update := write("Change an item", false)
 	trash := write("Move an item to the trash", true)
 	restore := write("Restore an item from the trash", false)
-	bankCopy := write("Copy bank questions into a quiz", false)
+	bankSave := write("Create or change a question bank", true)
+	bankCopy := write("Copy bank questions", false)
 	upload := write("Upload a file", false)
 	upload.Heavy, upload.FileParams = true, []string{"file"}
 	retry := write("Process a file again", false)
@@ -148,18 +149,60 @@ func mcpWriteDefinitions() []Definition {
 			MCP: &restore,
 		}),
 		mcpOnly(Definition{
-			Name: "copy_bank_questions",
-			Description: "Copy questions from Capy's question bank (browse_bank) into a workspace the user " +
-				"edits: appended to a quiz there (quiz_id), or as a new quiz (quiz_name, filed in topic_id " +
-				"when given). Questions you write yourself go through save_questions. A new quiz starts " +
-				"hidden from members. Returns the quiz's id.",
+			Name: "save_bank",
+			Description: "Create a question bank, or with bank_id change its name or description, or remove " +
+				"questions from it. Write its questions with save_questions and copy them with " +
+				"copy_bank_questions; deleting a whole bank, sharing, privacy and its cover stay in Capy. " +
+				"Creating one is refused past the user's plan limit for banks. With workspace_id the new " +
+				"bank is also shared with that workspace's owner and editors, who may then edit its " +
+				"questions. Renaming and describing need the bank's owner; My bank keeps its name. " +
+				"remove_question_ids needs an editor or the owner and removes those questions for good: a " +
+				"bank has no trash, and copies already in quizzes stay. Returns the bank as browse_bank " +
+				"lists it.",
 			InputSchema: obj(map[string]any{
-				"question_ids": idList("Bank question ids from browse_bank, at most 20, in the order to add them.", 1, 20),
-				"workspace_id": str("The workspace, from list_workspaces."),
-				"quiz_id":      str("A quiz of that workspace to append to; exclusive with quiz_name."),
-				"quiz_name":    text("The name of a new quiz; exclusive with quiz_id.", fieldlimits.MaterialTitle),
-				"topic_id":     str("With quiz_name: a topic of the workspace to file the new quiz in."),
-			}, "question_ids", "workspace_id"),
+				"bank_id": str("A bank id from browse_bank: change this one. Omit to create."),
+				"name":    text("The bank's name; required to create.", fieldlimits.ItemBankName),
+				"description": map[string]any{"type": "string", "maxLength": fieldlimits.ItemBankDescription,
+					"description": "What the bank holds; empty clears it."},
+				"workspace_id": str("Only when creating: also share the bank with this workspace's owner and " +
+					"editors, who may edit it."),
+				"remove_question_ids": idList("With bank_id: bank question ids to remove for good, at most 150.",
+					1, 150),
+			}),
+			MCP: &bankSave,
+		}),
+		mcpOnly(Definition{
+			Name: "copy_bank_questions",
+			Description: "Copy questions out of a question bank the user reads (browse_bank). Targets: " +
+				"another bank they edit (target_bank_id; with move, also remove them from this bank, which " +
+				"they must edit); the end of a quiz they edit (quiz_id); or a new quiz in a workspace they " +
+				"edit (workspace_id and quiz_name, filed in topic_id when given). A new quiz starts hidden " +
+				"from members. With duplicate instead of question_ids, copy the whole bank, its description " +
+				"included, into a new bank of the user's named name or \"<name> copy\". Every copy is its " +
+				"own: later edits to the bank never reach it. Images are copied too and count against the " +
+				"user's storage. An image Capy cannot copy is left out and named in images_dropped, except " +
+				"that a move, and a copy into a quiz of an image over the user's plan's image size, is " +
+				"refused instead. At most 150 questions go into a quiz, within a quiz's limits. Refused " +
+				"when the target bank is full for its owner's plan, past the user's bank limit for a " +
+				"duplicate, or past their storage. To put a quiz's questions into a bank, fetch the quiz " +
+				"and save them with save_questions and bank_id. Returns how many were copied and where.",
+			InputSchema: obj(map[string]any{
+				"bank_id": str("The bank to copy from, from browse_bank."),
+				"question_ids": map[string]any{
+					"type": "array", "minItems": 1, "maxItems": fieldlimits.BankQuestionIDs, "uniqueItems": true,
+					"items": map[string]any{"type": "string", "minLength": 1},
+					"description": "Bank question ids from browse_bank, in the order to add them: at most " +
+						"2,000, or 150 into a quiz.",
+				},
+				"target_bank_id": str("A bank the user edits: copy into it."),
+				"move":           boolean("With target_bank_id: also remove the questions from bank_id."),
+				"quiz_id":        str("A quiz the user edits: add the questions at its end."),
+				"workspace_id":   str("With quiz_name: the workspace for the new quiz."),
+				"quiz_name":      text("The new quiz's title.", fieldlimits.MaterialTitle),
+				"topic_id":       str("With quiz_name: a topic of the workspace to file the new quiz in."),
+				"duplicate":      boolean("Copy the whole bank into a new bank of the user's; no question_ids."),
+				"name":           text("With duplicate: the new bank's name.", fieldlimits.ItemBankName),
+			}, "bank_id"),
 			MCP: &bankCopy,
 		}),
 		mcpOnly(Definition{
@@ -227,10 +270,11 @@ func mcpWriteDefinitions() []Definition {
 				`outside workspaces with workspace_id "none", under a new name and optionally in a topic. ` +
 				"A file's copy shares the original's processing, so nothing is processed again: prefer " +
 				"it to downloading and uploading a file again. A class's viewers cannot copy its items. " +
+				"A quiz or flashcard set from explore may be copied too, when the user asks for a copy. " +
 				"Returns the copy's id.",
 			InputSchema: obj(map[string]any{
 				"type":         itemType(),
-				"id":           str("The item to copy, from list_files."),
+				"id":           str("The item to copy, from list_files or explore."),
 				"workspace_id": str(`A workspace id from list_workspaces, or "none" for the user's own items outside workspaces.`),
 				"name":         text("The copy's name.", fieldlimits.FileName),
 				"topic_id":     str("A topic of that workspace to put the copy in."),

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -849,115 +850,39 @@ func TestConcurrentFileClonesKeepTheCapAndOneTopic(t *testing.T) {
 	}
 }
 
-// Explore lists what its workspace shows everyone: a hidden quiz or flashcard
-// set stays off it, even in a public workspace.
-func TestExploreLeavesOutHiddenItems(t *testing.T) {
+// A graded quiz's own quiz stays off Explore (migration 0174), even in a
+// public workspace.
+func TestExploreLeavesOutAGradedQuizsQuiz(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
-	owner := newBlobTestUser(t, s, "u_explore_hidden_owner")
-	ws, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Public"})
+	owner := newBlobTestUser(t, s, "u_explore_graded_owner")
+	ws, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Public class"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET privacy='public', share_role='viewer' WHERE id=$1`, ws.ID); err != nil {
+	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET privacy='public', kind='class' WHERE id=$1`, ws.ID); err != nil {
 		t.Fatal(err)
 	}
-	shown, err := s.CreateQuiz(ctx, Quiz{UserID: owner, Name: "Shown", WorkspaceID: ws.ID, WorkspaceName: ws.Name, Questions: json.RawMessage(`[]`), Privacy: PrivacyPrivate})
+	quiz, err := s.CreateQuiz(ctx, Quiz{UserID: owner, Name: "Paper", WorkspaceID: ws.ID, WorkspaceName: ws.Name, Questions: json.RawMessage(`[]`), Privacy: PrivacyPrivate})
 	if err != nil {
 		t.Fatal(err)
 	}
-	hidden, err := s.CreateQuiz(ctx, Quiz{UserID: owner, Name: "Hidden", WorkspaceID: ws.ID, WorkspaceName: ws.Name, Questions: json.RawMessage(`[]`), Privacy: PrivacyPrivate})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.pool.Exec(ctx, `UPDATE materials SET hidden=true WHERE id=$1`, hidden.ID); err != nil {
-		t.Fatal(err)
-	}
-	quizzes, _, err := s.ListPublicQuizzes(ctx, owner, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	listed := map[string]bool{}
-	for _, quiz := range quizzes {
-		listed[quiz.ID] = true
-	}
-	if !listed[shown.ID] || listed[hidden.ID] {
-		t.Fatalf("listed %v, want %s and not %s", listed, shown.ID, hidden.ID)
-	}
-}
-
-// Explore offers Clone by the clone rule: in a public workspace only its
-// members and effective editors; a standalone public item to every reader.
-func TestExploreCanCloneFollowsTheCloneRule(t *testing.T) {
-	s := openAccessTestStore(t)
-	ctx := context.Background()
-	owner := newBlobTestUser(t, s, "u_explore_clone_owner")
-	member := newBlobTestUser(t, s, "u_explore_clone_member")
-	stranger := newBlobTestUser(t, s, "u_explore_clone_stranger")
-	ws, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Public"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET privacy='public', share_role='viewer' WHERE id=$1`, ws.ID); err != nil {
-		t.Fatal(err)
-	}
-	itemCloneMember(t, s, ws.ID, member, "viewer")
-	inWorkspace, err := s.CreateQuiz(ctx, Quiz{UserID: owner, Name: "In workspace", WorkspaceID: ws.ID, WorkspaceName: ws.Name, Questions: json.RawMessage(`[]`), Privacy: PrivacyPrivate})
-	if err != nil {
-		t.Fatal(err)
-	}
-	standalone, err := s.CreateQuiz(ctx, Quiz{UserID: owner, Name: "Standalone", Questions: json.RawMessage(`[]`), Privacy: PrivacyPublic})
-	if err != nil {
-		t.Fatal(err)
-	}
-	canClone := func(userID string) map[string]bool {
+	listed := func() bool {
 		t.Helper()
-		quizzes, _, err := s.ListPublicQuizzes(ctx, userID, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := map[string]bool{}
-		for _, q := range quizzes {
-			out[q.ID] = q.CanClone
-		}
-		return out
+		return slices.Contains(exploreIDs(explored(t, s, ExploreFilter{Kind: "quiz", Author: owner})), quiz.ID)
 	}
-	check := func(label, userID string, wantInWorkspace bool) {
-		t.Helper()
-		got := canClone(userID)
-		if got[inWorkspace.ID] != wantInWorkspace || !got[standalone.ID] {
-			t.Fatalf("%s: in workspace %v (want %v), standalone %v (want true)",
-				label, got[inWorkspace.ID], wantInWorkspace, got[standalone.ID])
-		}
+	if !listed() {
+		t.Fatal("the quiz is not listed before its graded quiz")
 	}
-	check("member", member, true)
-	check("public viewer", stranger, false)
-	// A public editor share role carries content authority, so Clone shows.
-	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET share_role='editor' WHERE id=$1`, ws.ID); err != nil {
-		t.Fatal(err)
-	}
-	check("public editor", stranger, true)
-
-	// A class: its viewer member no longer clones, and once a graded quiz owns
-	// the quiz nobody does.
-	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET kind='class', share_role='viewer' WHERE id=$1`, ws.ID); err != nil {
-		t.Fatal(err)
-	}
-	check("class viewer member", member, false)
-	check("class public viewer", stranger, false)
-	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET share_role='editor' WHERE id=$1`, ws.ID); err != nil {
-		t.Fatal(err)
-	}
-	check("class public editor", stranger, true)
 	now := time.Now().UTC()
 	due := now.Add(time.Hour)
-	if _, err := s.makeAssignment(ctx, owner, ws.ID, AssignmentForm{Kind: AssignmentMarked, Title: "Paper", QuizID: inWorkspace.ID,
+	if _, err := s.makeAssignment(ctx, owner, ws.ID, AssignmentForm{Kind: AssignmentMarked, Title: "Paper", QuizID: quiz.ID,
 		Questions: frozenFixture(t), DueAt: &due, Attempts: 1, AssignAll: true, Assignees: []string{}, Marking: MarkingAIApprove, ShowAnswers: AnswersAfterClose, ShowGrades: GradesAutomatic, Files: []AssignmentFileRef{}}, now); err != nil {
 		t.Fatal(err)
 	}
-	// A graded quiz's own quiz leaves Explore for everyone (migration 0174).
-	check("assigned, class public editor", stranger, false)
-	check("assigned, owner", owner, false)
+	if listed() {
+		t.Fatal("a graded quiz's own quiz is listed")
+	}
 }
 
 // A file copy keeps its made-from names (scope_file_names), as a material

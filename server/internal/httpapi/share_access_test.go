@@ -117,9 +117,7 @@ func TestShareHTTPReads(t *testing.T) {
 		{"anon links", "", "/api/files/f_missing/links", 401},
 		{"anon asset resolve", "", "/api/editor-assets/a_missing/resolve", 401},
 		{"anon material", "", "/api/materials/note_e2e_private", 401},
-		{"anon explore workspace", "", "/api/explore/workspaces", 401},
-		{"anon explore quiz", "", "/api/explore/quizzes", 401},
-		{"anon explore flashcards", "", "/api/explore/flashcards", 401},
+		{"anon explore", "", "/api/explore?kind=all", 401},
 		{"signed-in link ws", "u_other", "/api/workspaces/ws_e2e_link", 200},
 		{"signed-in link quiz", "u_other", "/api/quizzes/qz_e2e_link", 200},
 		{"signed-in link flashcards", "u_other", "/api/flashcards/dk_e2e_link", 200},
@@ -313,7 +311,7 @@ func TestShareHTTPWritesAndClone(t *testing.T) {
 func TestShareHTTPExploreAndAttempts(t *testing.T) {
 	h := openShareHTTP(t)
 
-	rec := doReq(t, h, http.MethodGet, "/api/explore/workspaces", "u_other", nil)
+	rec := doReq(t, h, http.MethodGet, "/api/explore?kind=workspace&author=u_owner", "u_other", nil)
 	if rec.Code != 200 {
 		t.Fatal(rec.Body.String())
 	}
@@ -325,28 +323,11 @@ func TestShareHTTPExploreAndAttempts(t *testing.T) {
 			names[n] = ws
 		}
 	}
-	public, ok := names["E2E Public Workspace"]
-	if !ok {
+	if _, ok := names["E2E Public Workspace"]; !ok {
 		t.Fatalf("public workspace missing from explore: %#v", names)
 	}
 	if _, ok := names["E2E Link Workspace"]; ok {
 		t.Fatal("link workspace must not appear on explore")
-	}
-	// Explore rows carry the caller's real grant: a public viewer share role
-	// reads but cannot clone, and no membership means no role.
-	if public["canClone"] != false || public["isOwner"] != false || public["role"] != nil {
-		t.Fatalf("visitor explore row = %#v", public)
-	}
-	rec = doReq(t, h, http.MethodGet, "/api/explore/workspaces", "u_owner", nil)
-	if rec.Code != 200 {
-		t.Fatal(rec.Body.String())
-	}
-	page.Items = nil
-	_ = json.Unmarshal(rec.Body.Bytes(), &page)
-	for _, ws := range page.Items {
-		if ws["name"] == "E2E Public Workspace" && (ws["canClone"] != true || ws["isOwner"] != true || ws["role"] != "owner") {
-			t.Fatalf("owner explore row = %#v", ws)
-		}
 	}
 
 	rec = doReq(t, h, http.MethodPost, "/api/quizzes/qz_e2e_link/check", "", map[string]any{

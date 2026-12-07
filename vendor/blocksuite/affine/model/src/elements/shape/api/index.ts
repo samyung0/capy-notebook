@@ -21,7 +21,7 @@ export const shapeMethods: Record<ShapeType, typeof rect> = {
   trapezium: named(ShapeType.Trapezium),
   pentagon: named(ShapeType.Pentagon),
   hexagon: named(ShapeType.Hexagon),
-  // Capy (local change 87): its own corners, none when it holds no list.
+  // Capy (local change 88): its own corners, none when it holds no list.
   polygon: polygon(({ corners }) =>
     Array.isArray(corners) ? (corners as [number, number][]) : []
   ),

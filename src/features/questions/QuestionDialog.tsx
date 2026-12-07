@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import type { TagInput, Topic } from '@/api/types';
+import type { TagInput } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { userToast } from '@/components/ui/userToast';
@@ -15,7 +15,6 @@ import { errorCopy } from '@/lib/errors';
 import type { UploadQuestionAsset } from './BlockEditor';
 import { issueMessages, questionIssues } from './issues';
 import { QuestionCard } from './QuestionCard';
-import { TopicField, withTopics } from './TopicField';
 import { type Question, withoutBlanks } from './types';
 import { questionSchema, validateQuestion } from './validation';
 
@@ -31,11 +30,9 @@ export interface QuestionDialogProps {
   policy?: 'quiz' | 'bank';
   question: Question;
   questionNumber?: number;
-  /** An item bank's question (Epo 2026-11-15): its Tags under Topic, saved
-   * with it, offering the bank's tags. */
+  /** An item bank's question (Epo 2026-11-15): its Tags under the card,
+   * saved with it, offering the bank's tags. */
   tags?: { catalog: string[]; initial: string[] };
-  /** A class bank's topics: the question's Topic under the card. */
-  topics?: Topic[];
   uploadAsset?: UploadQuestionAsset;
 }
 
@@ -51,8 +48,8 @@ export function QuestionDialog(props: QuestionDialogProps) {
 
 /**
  * The question card in a dialog (Epo 2026-11-15, board Dialog): Edit question
- * with its close, the same card the quiz page edits in place, the Topic row
- * under it and a bank question's Tags, then Cancel and Save: it edits a draft
+ * with its close, the same card the quiz page edits in place, a bank
+ * question's Tags under it, then Cancel and Save: it edits a draft
  * Save checks and hands over (the bank, Make a quiz's list). A quiz's
  * questions edit in place instead, on its page and in a note.
  */
@@ -66,7 +63,6 @@ function QuestionDialogSession({
   questionNumber,
   policy = 'quiz',
   bankAssetsUrl,
-  topics,
   tags,
   uploadAsset,
 }: QuestionDialogProps) {
@@ -228,16 +224,6 @@ function QuestionDialogSession({
           return true;
         }}
       />
-      {topics && topics.length > 0 && (
-        <div className="mt-3.5">
-          <TopicField
-            empty={m.bank_no_topic()}
-            onChange={(topicIds) => setDraft(withTopics(draft, topicIds))}
-            topicIds={draft.topicIds}
-            topics={topics}
-          />
-        </div>
-      )}
       {tags && (
         <div className="mt-3.5">
           <Controller

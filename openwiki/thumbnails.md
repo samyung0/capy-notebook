@@ -167,8 +167,9 @@ statement: `createMaterialTx`, `UpdateMaterial`, `ProjectMaterialContent` (the
 Yjs projection) and the workspace and material clones (recomputed, since a
 clone drops media it could not copy). `materialdoc.Preview` derives it; it is
 answer-free and about 1 KB at most. `MaterialListItem` and trash rows return it
-as `preview`; the client types the union by hand. Explore's quiz list reads
-only its `questionCount`, never the quiz's content. The workspace tree's
+as `preview`; the client types the union by hand. Explore returns a quiz's
+and a flashcard set's `preview` too, with `questionCount` and `cardCount` read
+from it, never their content. The workspace tree's
 `MaterialRef` carries none (nothing there draws it, and the tree refetches
 often). The empty viewer's 2x2 grid reads `GET /api/workspaces/{id}/recent`
 instead: the four newest live files (by added time, thumbnails signed) and
@@ -263,6 +264,54 @@ Sources: [maker](../server/internal/assetthumb/assetthumb.go),
 [store test](../server/internal/store/editor_assets_test.go)
 (`TestEditorAssetThumbnailFollowsItsAsset`),
 [upload test](../server/internal/httpapi/editor_asset_thumbnails_test.go).
+
+## Cover images
+
+A workspace, an item bank, a quiz or a flashcard set may carry cover art
+(`cover`, package `cover`, Epo 2026-12-05). A card with a cover shows only the
+cover; without one it shows its default look (a quiz's or set's preview, a
+workspace's or bank's generated art). Covers show on Explore cards and in
+place of a quiz's or set's preview on Files cards, not on the item's page.
+
+- Style `image` shows an uploaded image: `{style: "image", color, asset, x,
+  y}`. `asset` is the editor asset id the item's cover upload answered, `x`
+  and `y` (0..1) the focal point a card's crop centres on, and `color` shows
+  while the image loads. The stored cover never holds a URL.
+- Reads fill `cover.imageUrl` with the same hour-stable link as list
+  thumbnails (`signCovers`: one query for the page's images, then local
+  signing). Every response that drives a card signs it: `GET /api/explore`
+  (every kind), the bank list, get and patch answers, quiz and flashcard set
+  reads, `GET /api/items` and `GET /api/materials` (quizzes and sets),
+  `GET /api/workspaces/{id}/recent`, the recent opens, and workspace reads and
+  lists. Handlers sign only covers of items the caller already reads, so the
+  link follows the item's read rule: a stranger gets it for a public item.
+- An image may go while its cover still names it: its payer deletes it from
+  their Files page, or their account is purged. The item keeps the cover (its
+  style, colour and focal point) and reads give it no link, so the card shows
+  the cover's colour. A details save that resends that cover (the settings
+  dialog does) still saves and touches no image; a clone or duplicate made
+  then has no cover and shows its kind's default look, which stays readable
+  where a bare colour would carry an image the copy cannot have.
+- No small copy is made: the browser compresses the upload as it does editor
+  images (WebP, JPEG on Safari), and cards show the image itself.
+- In the browser (`src/api/covers.ts`, `src/lib/coverArt.ts`): `fitCoverImage`
+  shrinks a picked image in the compression worker to a 1600px long side
+  within the 2 MiB image cap, the picker samples its average colour for
+  `color`, and `uploadCoverImage` sends it through the item's cover-uploads
+  route at Use cover. `coverPaint` gives an image cover a `photo` (its link and
+  `focalPosition(x, y)` as an object-position) and `CoverFill` draws it as an
+  `object-fit: cover` image over its colour, so every card shape (Explore's
+  16:10, a workspace banner, Files' 16:11) crops around the same point.
+  `shownCover` drops an image cover without `imageUrl`, so the card falls back
+  to its default look; writes strip `imageUrl` (`coverPatch`, `storedCover`).
+  The picker is in [question-bank.md](question-bank.md) (Explore, Covers).
+
+Lifecycle and charging are in `backend-storage-quota.md` (Cover images).
+
+Sources: [store](../server/internal/store/covers.go),
+[signing](../server/internal/httpapi/covers.go),
+[store test](../server/internal/store/covers_test.go),
+[route test](../server/internal/httpapi/covers_test.go).
 
 ## Browser captures
 

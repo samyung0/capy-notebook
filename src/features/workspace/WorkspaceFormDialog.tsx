@@ -44,6 +44,23 @@ const WorkspaceFormBody = CreateWorkspaceBody.extend({
   cover: UpdateWorkspaceBody.shape.cover.nullable(),
 });
 
+/** What a submit sends. A new workspace's seedless art cover takes the seed
+ * its preview drew with; an image cover takes none (the API refuses one). An
+ * edit leaves out a cover it did not change, so saving other fields never
+ * rewrites it. */
+export function submittedValues(
+  values: WorkspaceFormValues,
+  mode: 'create' | 'clone' | 'edit',
+  coverDirty: boolean,
+  draftSeed: string
+): WorkspaceFormValues {
+  const { cover, ...rest } = values;
+  if (mode === 'edit') return coverDirty ? values : rest;
+  return cover && cover.style !== 'image' && !cover.seed
+    ? { ...values, cover: { ...cover, seed: draftSeed } }
+    : values;
+}
+
 export function WorkspaceFormDialog({
   open,
   setOpen,
@@ -70,7 +87,7 @@ export function WorkspaceFormDialog({
   const formId = useId();
   const phone = useIsPhone();
   const {
-    formState: { isDirty, isValid, isSubmitting },
+    formState: { dirtyFields, isDirty, isValid, isSubmitting },
     handleSubmit,
     control,
     reset,
@@ -118,11 +135,8 @@ export function WorkspaceFormDialog({
   const submit = handleSubmit(async (values) => {
     setFormError(null);
     try {
-      const { cover } = values;
       await onSubmit(
-        mode !== 'edit' && cover && !cover.seed
-          ? { ...values, cover: { ...cover, seed: draftSeed } }
-          : values
+        submittedValues(values, mode, !!dirtyFields.cover, draftSeed)
       );
       setOpen(false);
     } catch (error) {
@@ -180,6 +194,7 @@ export function WorkspaceFormDialog({
               onChange={field.onChange}
               ownerId={ownerId}
               value={field.value ?? null}
+              workspaceId={mode === 'edit' ? workspace.id : undefined}
             />
           </div>
         )}

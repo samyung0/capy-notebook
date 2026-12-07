@@ -6,7 +6,7 @@
  * nothing. Another release's record, or one that fails to read, is a miss: the
  * file is laid out as before (Q885 A).
  */
-const RELEASE = import.meta.env.VITE_RELEASE_SHA as string | undefined;
+import { RELEASE } from '@/lib/release';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

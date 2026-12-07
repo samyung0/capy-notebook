@@ -308,7 +308,7 @@ export class EdgelessAutoComplete extends WithDisposable(LitElement) {
       xywh: nextBound.serialize(),
       rotate: curShape.rotate,
       shapeType: curShape.shapeType,
-      // Capy (local change 87): a `polygon`'s own corners.
+      // Capy (local change 88): a `polygon`'s own corners.
       corners: curShape.corners,
     };
     const startPoint = curShape.getRelativePointLocation(startPosition);
@@ -676,7 +676,7 @@ export class EdgelessAutoComplete extends WithDisposable(LitElement) {
     );
     this._autoCompleteOverlay.linePoints = path;
     this._autoCompleteOverlay.renderShape = ctx => {
-      // Capy (local change 87): with a `polygon`'s own corners.
+      // Capy (local change 88): with a `polygon`'s own corners.
       const at = { ...bound, corners: current.corners, rotate: current.rotate };
       shapeMethods[targetType].draw(ctx, at);
     };

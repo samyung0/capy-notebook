@@ -165,11 +165,48 @@ the workspace (`materialEffectiveAccess`, `live_access`).
 An item bank question's images and drawn samples (question-bank.md, Item banks)
 are `editor_assets` rows with a `bank_question_id` and no workspace or material,
 charged to whoever added or copied them in and checked by `gateStorageTx` as a
-clone's are; deleting the question, the class workspace or the owner's account
-releases them, and the payer deletes one from their Files page (Epo 2026-11-14,
-listed with the bank's name even after they leave the class). The question
-JSON itself is not charged: a bank holds at most 2,000 questions, each within
-the quiz bounds.
+clone's are. Every copy charges the copier and shares the stored object: a
+question copied or moved into another bank, a whole bank duplicated (refused
+whole when it would pass the copier's quota), and a pick copied into a quiz;
+copying someone else's bank never bills its owner. Deleting the question, its
+bank or the payer's account releases them, and the payer deletes one from
+their Files page (Epo 2026-11-14, titled Question bank, with nothing to
+open, even after they lose access to it). The question JSON itself is not charged: an account owns
+at most 5 banks on Free and 50 on Pro, and a bank holds at most 100 questions
+on Free and 2,000 on Pro by its owner's plan (`plan_limits.item_banks_per_user`
+and `questions_per_item_bank`, Epo 2026-12-03, question-bank.md), each within
+the quiz bounds; one copy moves at most 64 MiB of question JSON
+(`BankCopyMaxBytes`).
+
+**Cover images** (Epo 2026-12-05, thumbnails.md Cover images). An image cover
+of a workspace, item bank, quiz or flashcard set is an `editor_assets` row of
+purpose `cover` owned by the item: a workspace's names the workspace and no
+material, a quiz's or set's names the material (and its workspace), a bank's
+names `item_bank_id` (migration 0211) and nothing else. It is uploaded through
+the item's cover-uploads route (`/api/workspaces/{id}/cover-uploads`,
+`/api/item-banks/{id}/cover-uploads`, `/api/materials/{id}/cover-uploads`),
+charged to its uploader and capped by the uploader's plan image cap
+(`EditorAssetBytes`), checked as an editor image is (imagecheck) and counted
+with images in the storage breakdown. Only the uploader's storage gates it: a
+quiz or set whose payer is at its limit still takes an editor's cover upload,
+as its details patch takes the cover. A finished upload waits in the trash
+until a cover names it, so one never used goes with the trash sweep a day
+later; setting a cover takes it out, and replacing or removing the cover
+deletes the image the old cover showed, which releases its bytes at once
+(another editor's upload not yet used is left to the sweep). Deleting the item
+deletes its cover image. A clone of a workspace, quiz or flashcard set (a
+workspace's quizzes and sets too) and a bank's duplicate keep an image cover
+as a new row over the same object, charged to whoever copies it past
+`gateStorageTx` as a clone's assets are; a workspace clone's image cover must
+be its source's. Cover images are left out of everything that follows
+content: content saves never trash them, pastes never adopt them, frozen
+copies and question copies never take them, MCP places none in a question
+(`material_asset_ids`), and no small copy is made. The uploader's Files page
+lists each with its embeds (`purpose: "cover"`, `coverOf` the item's kind,
+`materialTitle` its name; `materialId`, `workspaceId` or `bankId` to open it),
+lost once they no longer read the item, and they delete it there
+(`DELETE /api/editor-assets/{id}`) as any image they pay for. The item then
+keeps its cover with no image (thumbnails.md Cover images).
 
 A graded quiz's own quiz (study-progress.md, The owned quiz) is charged to
 whoever made it, as any material is, and goes with their account purge (Epo
@@ -1156,9 +1193,9 @@ pool connection while they wait, then take the repeatable-read snapshot once
 the locks are held; a clone burst therefore cannot starve unrelated database
 work. Workspace operations take the workspace fence before material fences.
 Public deletion takes the same source fence before account, workspace, or
-storage rows, while before-delete triggers also protect direct SQL and cascade
-cleanup. The trigger cleans the detached popularity counter only after earlier
-clones release the fence, so a clone cannot leave an orphan counter behind.
+storage rows. Until migration 0211 a before-delete trigger also took it for
+direct SQL and cascades, only to clean up a clone counter after earlier
+clones; Explore stopped ordering by clones and the counters went with it.
 
 ## Image compression and checks
 
@@ -1680,3 +1717,6 @@ source's topics with their descriptions and is refused with
 `too_many_topics` when they are more than the cloner's plan allows, as it is
 for files. The chat agent lists every topic on each model call, which the cap
 also bounds.
+
+Item banks are capped by their owner's plan the same way (5 banks of 100
+questions on Free, 50 of 2,000 on Pro; question-bank.md, Item banks).

@@ -9,11 +9,13 @@ export interface BankQuestionsCopyReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * me, or a class workspace's id
+     * A bank the caller reads
      * @minLength 1
      * @maxLength 64
      */
-  bank: string;
+  bankId: string;
+  /** Also add the copies to the end of the quiz, through its live rooms, as an MCP agent's copy does; without it the editor inserts them itself */
+  insert?: boolean;
   /**
      * Bank questions to copy, in this order
      * @minItems 1

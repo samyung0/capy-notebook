@@ -17,10 +17,9 @@ q?: string;
  */
 tags?: string;
 /**
- * Comma-separated topic ids: a class bank's questions with any of these as a topic of their own
- * @maxLength 2000
+ * Oldest first; a search ranks by relevance
  */
-topics?: string;
+ascending?: boolean;
 /**
  * @minimum 1
  * @maximum 100
@@ -30,4 +29,9 @@ limit?: number;
  * Opaque cursor from the previous page
  */
 cursor?: string;
+/**
+ * Comma-separated, at most 150: read these questions of the bank, in this order, with no page; ids the bank does not hold are left out. Other filters, limit and cursor go unused
+ * @maxLength 9750
+ */
+ids?: string;
 };

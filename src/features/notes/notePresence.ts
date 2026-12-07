@@ -7,8 +7,11 @@ import {
   type TRange,
 } from 'platejs';
 import type { Awareness } from 'y-protocols/awareness';
-import * as Y from 'yjs';
-import { base64ToBytes, bytesToBase64 } from '@/lib/base64';
+import {
+  encodePosition,
+  MAX_PRESENCE_BYTES,
+  throttled,
+} from '@/features/collaboration/awarenessWire';
 import { CURSOR_SEND_MS } from './cursorThrottle';
 
 /**
@@ -39,8 +42,6 @@ export type NotePointer = [blockId: string, x: number, y: number];
 /** The first and last block of a run of adjacent selected blocks. */
 export type BlockRun = [firstId: string, lastId: string];
 
-/** The room's cap on one awareness state (`MAX_AWARENESS_ENTRY`). */
-export const MAX_PRESENCE_BYTES = 4 * 1024;
 const MAX_POSITION = 64;
 const MAX_ID = 64;
 const MAX_RUNS = 16;
@@ -150,22 +151,6 @@ export function setNotePresence(awareness: Awareness, fields: NotePresence) {
     awareness.setLocalState(next);
 }
 
-const encodePosition = (position: Y.RelativePosition) =>
-  bytesToBase64(Y.encodeRelativePosition(position));
-
-/** A position a peer's `s` or `f` names; null when it names none. */
-export function decodePosition(value: string): Y.RelativePosition | null {
-  try {
-    const position = Y.decodeRelativePosition(base64ToBytes(value));
-    // A caret names an item. One naming a root type (`tname`) is skipped:
-    // resolving it would make the note's Y.Doc create that root type and keep
-    // it, one per name a peer sends (Epo 2026-10-29, Q546).
-    return position.tname === null ? position : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The editor's caret in the compact shape, in place of slate-yjs's
  * `sendCursorPosition` (which sent its relative positions as JSON beside a
@@ -189,30 +174,6 @@ export function sendCaret(
   const s = encodePosition(anchor);
   const f = encodePosition(focus);
   setNotePresence(awareness, { f: f === s ? undefined : f, s });
-}
-
-/** Calls `send` at most every `ms`, and once after the last `schedule`;
- * `send` reads what to send when it runs. */
-export function throttled(send: () => void, ms = CURSOR_SEND_MS) {
-  let last = Number.NEGATIVE_INFINITY;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const run = () => {
-    timer = undefined;
-    last = Date.now();
-    send();
-  };
-  return {
-    cancel() {
-      clearTimeout(timer);
-      timer = undefined;
-    },
-    schedule() {
-      if (timer) return;
-      const wait = last + ms - Date.now();
-      if (wait <= 0) run();
-      else timer = setTimeout(run, wait);
-    },
-  };
 }
 
 const share = (at: number, start: number, size: number) =>

@@ -1411,7 +1411,7 @@ func (s *Store) copyFrozenAssetsTx(ctx context.Context, tx pgx.Tx, assignmentID,
 	rows, err := tx.Query(ctx, `SELECT s.id, s.object_path, s.size_bytes, h.id FROM editor_assets s
 		LEFT JOIN LATERAL (SELECT x.id FROM editor_assets x WHERE x.assignment_id=$3 AND x.object_path=s.object_path
 			AND x.status='ready' AND x.trashed_at IS NULL LIMIT 1) h ON true
-		WHERE s.id = ANY($1) AND s.workspace_id=$2 AND s.status='ready' AND s.trashed_at IS NULL FOR SHARE OF s`, uniqueStrings(ids), wsID, assignmentID)
+		WHERE s.id = ANY($1) AND s.workspace_id=$2 AND s.status='ready' AND s.trashed_at IS NULL AND s.purpose<>'cover' FOR SHARE OF s`, uniqueStrings(ids), wsID, assignmentID)
 	if err != nil {
 		return nil, err
 	}

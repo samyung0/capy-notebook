@@ -86,11 +86,7 @@ import * as Y from 'yjs';
 import { BOARD_CATALOG } from '@/api/board.generated';
 import type { MaterialPreview } from '@/api/types';
 import { userToast } from '@/components/ui/userToast';
-import {
-  cardEditable,
-  cardEditing,
-  setCardEditing,
-} from '@/features/canvas/materialCardHosts';
+import { cardEditable } from '@/features/canvas/materialCardHosts';
 import { TOOL_ICONS } from '@/features/graph/toolIcons';
 import {
   cardCountLabel,
@@ -1857,8 +1853,10 @@ export const boardToolbar = [
     config: { actions: [editLinkAction] },
     id: BlockFlavourIdentifier('affine:surface:embed-capy-link'),
   }),
-  // A quiz or set card's Edit, and Done while it is edited, for whoever may edit
-  // its material (Epo 2026-11-13): the card itself has no button.
+  // A quiz or set card's Edit, for whoever may edit its material (Epo
+  // 2026-11-13): the card itself has no button. It opens the material as the
+  // header's double click does, its own page on a workspace canvas and a dialog
+  // on the account's (Epo 2026-12-07: the card is too small to edit in).
   ToolbarModuleExtension({
     config: {
       actions: [
@@ -1887,20 +1885,16 @@ export const boardToolbar = [
               };
             }
             if (!cardEditable(model.id)) return null;
-            const editing = cardEditing()?.id === card.id;
-            const label = editing ? m.drawing_board_done() : m.action_edit();
             return {
-              active: editing,
               icon: html`${hugeIcon(Pen01Icon)}`,
-              label,
+              label: m.action_edit(),
               run: () =>
-                setCardEditing(
-                  editing
-                    ? null
-                    : { id: card.id, materialId: card.props.materialId }
+                workspaceOf(ctx.std)?.open(
+                  card.props.materialId,
+                  card.props.kind
                 ),
               showLabel: true,
-              tooltip: label,
+              tooltip: m.action_edit(),
             };
           },
           id: 'a.edit-card',

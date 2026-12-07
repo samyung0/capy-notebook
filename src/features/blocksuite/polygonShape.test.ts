@@ -17,7 +17,7 @@ import { openRoomStore } from './roomStore';
 
 /* A Shapes polygon with its own corners (Epo 2026-12-06, N1): the regular one
  * the Shapes panel places, and BlockSuite's `polygon` shape type (vendored
- * local change 87) drawn, hit and kept by those corners, from a peer and
+ * local change 88) drawn, hit and kept by those corners, from a peer and
  * through Undo. */
 
 it('builds a regular polygon on a flat bottom side, in mark order', () => {

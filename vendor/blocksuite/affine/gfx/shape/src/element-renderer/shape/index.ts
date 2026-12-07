@@ -54,13 +54,13 @@ const shapeRenderers: Record<
   trapezium: polygon,
   pentagon: polygon,
   hexagon: polygon,
-  // Capy (local change 87)
+  // Capy (local change 88)
   polygon,
 };
 
-/** Capy (local change 86): what draws a shape's marks, which the board sets.
+/** Capy (local change 87): what draws a shape's marks, which the board sets.
  * It draws in the shape's frame: its box inside half the stroke, turned with
- * it (set here, as `rect` leaves another frame behind). Local change 88:
+ * it (set here, as `rect` leaves another frame behind). Local change 89:
  * `extent` says where they reach, their box `[x, y, w, h]` in the shape's
  * unrotated frame relative to its top left, in board units (it may start
  * before 0 or end past the box); the shape's figure is its box with it (the
@@ -121,13 +121,13 @@ export const shape: ElementRenderer<ShapeElementModel> = (
   );
   const colors = { color, fillColor, strokeColor };
 
-  // Capy (local change 86): the renderers move `matrix`, so a marked shape's
+  // Capy (local change 87): the renderers move `matrix`, so a marked shape's
   // is kept first.
   const marked = model.marksCount ? DOMMatrix.fromMatrix(matrix) : null;
 
   shapeRenderers[model.shapeType](model, ctx, matrix, renderer, rc, colors);
 
-  // Capy (local change 86): the board's marks, over the shape and under its
+  // Capy (local change 87): the board's marks, over the shape and under its
   // text.
   if (marked && shapeMarksPainter.paint) {
     const [, , w, h] = model.deserializedXYWH;

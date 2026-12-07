@@ -46,9 +46,9 @@ import {
   updateDerivedProps,
   watch,
 } from './decorators/index.js';
-// Capy (local change 86)
+// Capy (local change 87)
 import { startObserve } from './decorators/observer.js';
-// Capy (local change 88)
+// Capy (local change 89)
 import { figureOf } from '../../figure.js';
 import type { SurfaceBlockModel } from './surface-model.js';
 
@@ -118,7 +118,7 @@ export abstract class GfxPrimitiveElementModel<
   }
 
   /**
-   * Capy (local change 88): what this element draws past its box (a shape's
+   * Capy (local change 89): what this element draws past its box (a shape's
    * marks), as a box in its own unrotated frame relative to its top left, in
    * model units; null when it draws inside its box. Its figure (`figureOf`)
    * is the box with it.
@@ -130,7 +130,7 @@ export abstract class GfxPrimitiveElementModel<
   /**
    * The bound of the element after rotation.
    * The bound without rotation should be created by `Bound.deserialize(this.xywh)`.
-   * Capy (local change 88): of its figure, with what it draws past its box.
+   * Capy (local change 89): of its figure, with what it draws past its box.
    */
   get elementBound() {
     const figure = figureOf(this);
@@ -573,7 +573,7 @@ export function syncElementFromY(
         }
 
         model['_preserved'].set(key, value);
-        // Capy (local change 86): a peer's new map or array in an observed
+        // Capy (local change 87): a peer's new map or array in an observed
         // field (a shape's first marks) is observed, as a local set is.
         if (value instanceof Y.Map || value instanceof Y.Array)
           startObserve(key, model);

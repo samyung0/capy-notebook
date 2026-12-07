@@ -465,7 +465,7 @@ export class EdgelessSelectedRectWidget extends WidgetComponent<RootBlockModel> 
     const { zoom, selection, gfx } = this;
 
     const elements = selection.selectedElements;
-    // Capy (local change 88): round each element's figure.
+    // Capy (local change 89): round each element's figure.
     const rect = getSelectedRect(elements, true);
 
     // Compensate for outer CSS scale (e.g. embed-edgeless-synced-doc),
@@ -712,7 +712,7 @@ export class EdgelessSelectedRectWidget extends WidgetComponent<RootBlockModel> 
           elements,
           element => element.id,
           element => {
-            // Capy (local change 88): round its figure.
+            // Capy (local change 89): round its figure.
             const figure = figureOf(element);
             const [modelX, modelY, w, h] =
               figure === element

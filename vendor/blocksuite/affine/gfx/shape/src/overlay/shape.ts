@@ -11,7 +11,7 @@ export abstract class Shape {
 
   xywh: XYWH;
 
-  /** Capy (local change 87): a `polygon`'s own corners. */
+  /** Capy (local change 88): a `polygon`'s own corners. */
   corners?: [number, number][];
 
   constructor(

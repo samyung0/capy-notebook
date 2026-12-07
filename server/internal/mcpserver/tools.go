@@ -85,6 +85,8 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"list_files":           bind(t, t.listFiles),
 		"download_file":        bind(t, t.downloadFile),
 		"browse_bank":          bind(t, t.browseBank),
+		"explore":              bind(t, t.explore),
+		"save_bank":            bind(t, t.saveBank),
 		"list_chats":           bind(t, t.listChats),
 		"list_notifications":   bind(t, t.listNotifications),
 		"get_account":          bind(t, t.getAccount),
@@ -115,6 +117,9 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		},
 		"view_pages": func(entry agenttools.MCPEntry) func(*mcp.Server) {
 			return bind(t, t.viewPages(entry))(entry)
+		},
+		"save_questions": func(entry agenttools.MCPEntry) func(*mcp.Server) {
+			return bind(t, t.saveQuestions(entry))(entry)
 		},
 	}
 }
@@ -305,9 +310,14 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 				return nil, zero, err
 			}
 			// The detail (a database error, an internal host) stays in the
-			// log line and Sentry; the client gets the trace id to quote.
+			// log line and Sentry; the client gets the trace id to quote, and
+			// what a bank write says landed before it failed (failedWrite).
 			report(ctx, c, start, outcomeFailed, err)
-			return nil, zero, fmt.Errorf("%s failed; Capy's logs hold the detail (trace %s)", c.tool, obs.TraceID(ctx))
+			text := c.tool + " failed;"
+			if failure := (*failedWrite)(nil); errors.As(err, &failure) {
+				text = c.tool + " failed: " + failure.said + "."
+			}
+			return nil, zero, fmt.Errorf("%s Capy's logs hold the detail (trace %s)", text, obs.TraceID(ctx))
 		}
 		return func(s *mcp.Server) { mcp.AddTool(s, tool, run) }
 	}
@@ -478,11 +488,8 @@ func fits(out any, schema map[string]any) error {
 		return nil
 	}
 	properties, _ := schema["properties"].(map[string]any)
-	switch {
-	case properties["limit"] != nil:
+	if properties["limit"] != nil {
 		return refusal("the result is over 16,000 tokens: ask for fewer with a smaller limit")
-	case properties["question_ids"] != nil:
-		return refusal("the result is over 16,000 tokens: name fewer question_ids")
 	}
 	return refusal("the result is over 16,000 tokens")
 }
@@ -616,6 +623,16 @@ var refusalGuidance = map[string]string{
 	"account_locked":           "The user's account cannot make changes. Tell the user.",
 }
 
+// limitGuidance are the bank routes' 409 codes for a plan limit
+// (todo-question-banks-mcp.md §5.3), passed on with what to do next whatever
+// their 4xx status, beside refusalGuidance's 403 rule.
+var limitGuidance = map[string]string{
+	"item_bank_limit": "The user owns as many question banks as their plan allows, My bank included, so none was made. " +
+		"Tell the user: they can delete a bank in Capy or upgrade; get_account shows the plan.",
+	"bank_question_limit": "The bank would hold more questions than its owner's plan allows (for a duplicate, the user's own plan), " +
+		"so nothing was added. Tell the user: copy fewer questions or into another bank, or the bank's owner can upgrade.",
+}
+
 func newRouteErr(rec *recorder) *routeErr {
 	e := &routeErr{status: rec.status, eventID: rec.header.Get(obs.ErrorEventHeader)}
 	if seconds, err := strconv.Atoi(rec.header.Get("Retry-After")); err == nil {
@@ -639,6 +656,10 @@ func newRouteErr(rec *recorder) *routeErr {
 	e.code, e.detail = body.Code, cmp.Or(body.Message, body.Detail)
 	if guidance, ok := refusalGuidance[body.Code]; ok && rec.status == http.StatusForbidden {
 		e.message = body.Code + ": " + e.detail + "\n" + guidance
+		return e
+	}
+	if guidance, ok := limitGuidance[body.Code]; ok && rec.status < http.StatusInternalServerError {
+		e.message = body.Code + ": " + cmp.Or(body.Message, body.Detail) + "\n" + guidance
 		return e
 	}
 	if rec.status == http.StatusNotFound || rec.status == http.StatusForbidden {

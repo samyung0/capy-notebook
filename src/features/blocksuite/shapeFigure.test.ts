@@ -21,7 +21,7 @@ import * as Y from 'yjs';
 import { boardFirstState } from './boardFirstState';
 import { openRoomStore } from './roomStore';
 
-/* A shape's figure (vendored local change 88): its box with the box its marks
+/* A shape's figure (vendored local change 89): its box with the box its marks
  * reach (`shapeMarksPainter.extent`), which the selection box, the grid and
  * resizing take as the shape, and a press on a mark (`shapeMarksPainter.hit`)
  * takes it. */

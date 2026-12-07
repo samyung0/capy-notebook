@@ -1071,7 +1071,7 @@ func TestViewOnlyNoteTakesNoNewMedia(t *testing.T) {
 	if !errors.As(err, &quota) || quota.UserID != owner {
 		t.Fatalf("an image for a full payer's note = %v, want the payer's storage_quota_exceeded", err)
 	}
-	if err := s.AssertEditorAssetRoom(ctx, ws.ID, note.ID, editor, 100); !errors.As(err, &quota) || quota.UserID != owner {
+	if err := s.AssertEditorAssetRoom(ctx, AssetScope{WorkspaceID: ws.ID, MaterialID: note.ID}, editor, 100); !errors.As(err, &quota) || quota.UserID != owner {
 		t.Fatalf("the create check for a full payer's note = %v, want the payer's storage_quota_exceeded", err)
 	}
 }

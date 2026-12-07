@@ -7,6 +7,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { del, get, set } from 'idb-keyval';
+import { RELEASE } from '@/lib/release';
 
 /**
  * The query cache kept across visits, so a page paints from the last visit
@@ -23,7 +24,6 @@ export const persisted = { gcTime: PERSIST_MAX_AGE } as const;
 
 const KEY = 'capy-query-cache';
 const WRITE_DELAY = 1000;
-const RELEASE = import.meta.env.VITE_RELEASE_SHA as string | undefined;
 
 interface StoredCache {
   /** The release and account it was written for; any other is discarded. */

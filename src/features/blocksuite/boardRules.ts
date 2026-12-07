@@ -435,7 +435,7 @@ const NAMED: Record<Named, Rule> = {
   labelOffset: plain(isLabelOffset),
   labelStyle: plain(isLabelStyle),
   listOrder: plain((value) => value === null || finite(value)),
-  // The box a dragged `polygon`'s marks are shared on (vendored local change 87).
+  // The box a dragged `polygon`'s marks are shared on (vendored local change 88).
   marksFrame: plain(isMarksFrame),
   maxWidth: plain((value) => value === false || finite(value)),
   mindmapChildren: mapOf(
@@ -452,7 +452,7 @@ const NAMED: Record<Named, Rule> = {
   // A solid's tilt (Epo 2026-12-05, R1).
   pitch: plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX),
   place: plain(isPlace),
-  // A `polygon` shape's own corners (vendored local change 87).
+  // A `polygon` shape's own corners (vendored local change 88).
   polygonCorners: plain(isPolygonCorners),
   positive: plain((value) => finite(value) && value > 0),
   shadow: plain(isShadow),
@@ -563,7 +563,7 @@ function tableOf(keys: readonly CatalogKey[]): Table {
 }
 
 /** What an element type checks across its keys: a `polygon` shape draws from
- * its corners, so it has them (vendored local change 87). */
+ * its corners, so it has them (vendored local change 88). */
 const WHOLE: Partial<Record<string, (map: Y.Map<unknown>) => boolean>> = {
   shape: (shape) =>
     plainAt(shape, 'shapeType') !== 'polygon' ||

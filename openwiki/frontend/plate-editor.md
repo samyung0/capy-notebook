@@ -249,8 +249,8 @@ decorations inside a void, so a caret on an inline equation is drawn right
 after it; a caret on a block void (a block equation, an image, an embed) is not
 drawn. Positions beside an inline element resolve through the slate-yjs patch
 (Mermaid source below). A peer's `s` or `f` that decodes to a position on a
-root type (`tname`) instead of an item is skipped (`decodePosition`; Epo
-2026-10-29, Q546): resolving it would make this tab's note `Y.Doc` create
+root type (`tname`) instead of an item is skipped (`decodePosition` in
+`collaboration/awarenessWire.ts`; Epo 2026-10-29, Q546): resolving it would make this tab's note `Y.Doc` create
 that root type and keep it, one per name a peer sends. Carets always name
 items.
 
@@ -722,7 +722,23 @@ drag, and closes on a still click outside the media. Exports scale a
 percentage against the 560px image cap. In edit mode the image toolbar adds a
 caption (Plate `CaptionPlugin`; the field focuses in place and an empty one hides
 on blur), open in new tab and replace; replace keeps the node id, width and
-caption. The YouTube toolbar has open on YouTube and a link editor that accepts
+caption. An audio clip has the same caption and toolbar without replace (Epo
+2026-12-06), the toolbar floating over its top-right corner above the player:
+over the player it would hide the player's own volume and menu buttons, and
+beside it it would narrow it. Exports write an audio clip's caption after its
+link, as an image's after the picture. A media frame's toolbar (images,
+audio, YouTube, Mermaid, interactive blocks) shows on hover, or from a press
+on the block until a press outside it (`useActiveOnPress`, `data-active`), so
+on a touch screen it shows once the block is tapped, as Notion's and
+AFFiNE's do, never all the time (Epo 2026-12-06); hidden, it takes no taps.
+Content that takes every tap itself (an audio clip's browser player, YouTube's
+and an interactive block's iframe) sends the page nothing, so in an editable
+note a clear cover (`MediaShield`) lies over it on touch screens until the
+block is pressed: the first tap shows the toolbar, then the content takes
+taps, as AFFiNE covers an iframe until its block is selected (Epo
+2026-12-06, "follow what other apps do"). A mouse shows the toolbar on hover,
+so nothing is covered there, nor on read-only and shared pages.
+Films and embedded quizzes and sets show theirs while selected. The YouTube toolbar has open on YouTube and a link editor that accepts
 any link `youtubeVideoId` parses. View mode and read-only editors show only the
 open button. A YouTube block shows the video's poster with a play
 button everywhere; YouTube's player (about 1 MB) loads only once it is clicked
@@ -2683,7 +2699,7 @@ design, option d), and the nudge's release file on 2026-10-17.
   room stops and keeps what it painted (the stored copy or the last live
   value), with no strip. The nudge reloads the page later.
 - **Reload waits for the new app.** It reads the release file below and
-  compares it with the tab's `VITE_RELEASE_SHA` (`reloadIntoNewRelease`,
+  compares it with the tab's release (`reloadIntoNewRelease`,
   `src/lib/appRelease.ts`):
   - another release reloads the page;
   - the same release, or a failed check, changes the strip to "The update is
@@ -2691,8 +2707,10 @@ design, option d), and the nudge's release file on 2026-10-17.
     about 2 to 3 minutes after the new collaboration server starts refusing.
 - **The draft sweep** sends `X-Capy-Protocol`. An `outdated` answer stops
   sweeps for the page load, marks no row and marks the update available.
-- **The release nudge.** The client build writes its `VITE_RELEASE_SHA` (the
-  same value as the HTML's `capy-release` meta) to `/release.txt`
+- **The release nudge.** The client build writes its `RELEASE_SHA` (the
+  same value as the HTML's `capy-release` meta, which is how the tab knows
+  its own release: `src/lib/release.ts`, not compiled in, so a deploy renames
+  only changed chunks) to `/release.txt`
   (`vite.config.ts`); `public/_headers` serves it `no-store`, and it is a
   static asset, so the SPA fallback never answers it on a deploy. Local dev
   and MSW have no release file and read nothing.
@@ -2700,7 +2718,7 @@ design, option d), and the nudge's release file on 2026-10-17.
     fetches `/release.txt` with `cache: 'no-store'` (`checkReleaseOnFocus`).
     Only a full revision counts: a 404, the SPA fallback's HTML or a failed
     fetch change nothing.
-  - When it differs from `VITE_RELEASE_SHA`, the next path change becomes a
+  - When it differs from the tab's release, the next path change becomes a
     full page load, with nothing shown. A `?file=` or other search change
     stays in the page, as does a move between one workspace's pages
     (`/workspaces/<id>/study/practice` and the like, `workspaceOfPath`), so
@@ -4780,12 +4798,10 @@ open or server-side content command lazily initializes a fresh Y.Doc from the
 cloned projection, exactly like any other uninitialized material.
 
 The clone transaction uses a repeatable-read SQL snapshot without locking the
-source workspace or material. Source popularity counters are stored separately,
-so incrementing a clone count cannot block an accepted Yjs store or projection.
-Source deletion waits on the same per-resource clone advisory lock in a
-before-delete trigger, ahead of cascaded material/blob teardown, then cleans
-those counters. This prevents a late first clone from recreating an orphan
-counter. Source-owner and target account lifecycle rows are locked in
+source workspace or material, and nothing counts clones (migration 0211), so a
+clone cannot block an accepted Yjs store or projection. Source deletion through
+the app takes the same per-resource clone advisory lock before its teardown.
+Source-owner and target account lifecycle rows are locked in
 canonical ID order. Clones also lock only the physical blob refcount rows they
 copy, in stable path order, so the reaper cannot delete shared bytes before the
 new references commit. None of these locks reads or waits for Yjs state.
@@ -6189,7 +6205,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   61, Epo 2026-11-13). After the hexagon, a **regular polygon** tile (Epo 2026-12-06, N1,
   board 10) shows a Sides stepper (− 8 +, 3 to 12; `POLYGON_CORNERS_MIN`/`MAX` from the
   board catalog) under it while picked, its count kept per board for the session; it
-  places a `polygon` shape (local change 87) whose `corners` are the regular polygon
+  places a `polygon` shape (local change 88) whose `corners` are the regular polygon
   fitted to its box, standing on a flat bottom side (`regularPolygon` in
   `polygonShape.ts`), clicked at its own width by 100 or drawn by box as the other
   shapes. A `polygon` stores its corners as shares of the box in the marks' corner order
@@ -6386,7 +6402,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   - a Shapes circle;
   - a board polygon: square-cornered rect, triangle, diamond, right triangle,
     parallelogram, trapezium, pentagon or hexagon;
-  - a `polygon` of its own corners (vendored local change 87).
+  - a `polygon` of its own corners (vendored local change 88).
 
   A rounded rect takes none. Such a shape has a Marks button in its toolbar between Text
   and Connect, in the `custom:affine:surface:*` module (the mind map owns the shape's),
@@ -6431,14 +6447,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     before Done closes the editor:
     - its box refits round the corners, keeping its turn, its corners stored as shares
       of the box in mark order, and it records the board polygon it came from (`from`,
-      vendored local change 87; a second drag keeps it, a shape made as a `polygon` has
+      vendored local change 88; a second drag keeps it, a shape made as a `polygon` has
       none);
     - its marks keep their type and ids: the shape's marks are those made on
       `markTypeOf` (a `polygon`'s `from`, else its own type), so `rect-1` stays corner 1,
       and a peer's mark on the old type, merged however late, shows on the polygon in
       every tab with no write;
     - it writes no mark (Epo 2026-12-06, "Build all four"): it records the box the marks
-      were made on as shares of its own (`marksFrame`, vendored local change 87; unset
+      were made on as shares of its own (`marksFrame`, vendored local change 88; unset
       is the box itself, and only a `polygon` reads it), and free points, labels and
       circle radii are read and written through it (`outlineOf`), so they keep their
       place on the board, a peer's edit of one during the drag survives, and a peer's
@@ -6496,9 +6512,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   those shares, and a kind a figure does not hold.
 
   **Drawing.** The marks draw over the shape and under its text, turned with it, through
-  `shapeMarksPainter` (vendored local change 86, which also lets BlockSuite observe a
+  `shapeMarksPainter` (vendored local change 87, which also lets BlockSuite observe a
   Y.Map a peer sets). The figure reaches as far as its marks (`shapeMarksPainter.extent`,
-  local change 88): the selection box and its handles, resizing (which scales the shape's
+  local change 89): the selection box and its handles, resizing (which scales the shape's
   own box, its marks with it), turning, hit tests (only a press on a mark or its label
   takes the shape, `shapeMarksPainter.hit`, not the paper between marks), the grid and
   culling take the shape's box with it, so the shape stays drawn while only its marks are
@@ -7142,30 +7158,23 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     `focus` listener, since the app's queries never refetch on focus), and
     `WorkspaceCanvas` invalidates the quiz and material queries of the material the
     item dialog showed when the dialog closes (the dialog's saves go through its live
-    room, not the snapshot query). **Edit on the card** (Epo 2026-11-12; on the
-    toolbar since 2026-11-13): a person who can edit the material
+    room, not the snapshot query). **Edit** (Epo 2026-11-13; opens elsewhere since 2026-12-07,
+    the card being too small to edit in): a person who can edit the material
     (`capabilities.canEditContent` from `useMaterial`, read once the card is near)
     gets Edit on the card's floating toolbar (`a.edit-card`), not in its body. The
-    page tells the board which cards those are and the board's toolbar names the card
-    being edited, both through `materialCardHosts.ts` (`setCardEditable`,
-    `setCardEditing`, `onCardState`); the board sets a selected card's selection again
-    when that changes, so its toolbar follows. Edit swaps the body for
-    the note embed's editor (`AppEmbedEdit`: per-question Edit and Remove for a quiz,
-    per-card Edit and Add card for a set) on its live rooms; Done (lit, where Edit
-    was) swaps back and
-    invalidates the material's quiz and material queries so every card redraws. One
-    card edits at a time (`CanvasMaterialCards`): with no note seat to join inside,
-    each edited card takes its own places among the user's 22 joined documents. The
-    editor gets no `onEmpty`, so it behaves as the item's own page: a quiz may lose
-    its last question, a set keeps its last card. A card stops editing on Done,
-    another card's Edit or leaving the board, and each of those reads its material
-    again. Edit shows on `canEditContent`, so an owner at their storage limit gets
-    none. While a card is edited the board's Undo and Redo (the ☰ menu, ⌘Z and ⇧⌘Z
-    or Ctrl+Y on the board, not in a field) act on its quiz's or set's own history,
-    not the canvas's, as the plane's editor takes them while open (Epo 2026-11-13):
-    the editor lends its `UndoTarget` through `UndoSink` (`useLendUndo`, in
-    `collaboration/undo.ts`) to `lendCardUndo`, and `cardUndo()` reads it; a
-    question's dialog keeps its own. A card is placed 440 by 500 screen pixels for a quiz and 400 by 340 for a
+    page tells the board which cards those are through `materialCardHosts.ts`
+    (`setCardEditable`, `onCardState`); the board sets a selected card's selection
+    again when that changes, so its toolbar follows. Edit opens the material as the
+    header's double click does (`WorkspaceLinks.open`): its own page on a workspace
+    canvas (the item opened in the workspace's centre pane), the editor dialog on
+    the account's Canvas page (`CanvasMaterialDialog`). The card never becomes an
+    editor; the board's Undo and Redo stay the canvas's. Edit shows on
+    `canEditContent`, so an owner at their storage limit gets none. The card's body
+    carries BlockSuite's `data-range-sync-exclude`, so the runner's own fields keep
+    their caret: the range binding otherwise read a caret in a contenteditable
+    outside its own lines (a long answer's Plate editor) as invalid and removed it
+    at each key, and vendor/blocksuite local change 86 keeps such a Plate block's
+    `data-block-id` from being read as a board block. A card is placed 440 by 500 screen pixels for a quiz and 400 by 340 for a
     set (Epo 2026-11-13), and a set's card face takes the height its card has, under
     the count and above Previous and Next (`fill` on `AppEmbedView`, `StudyBody` and
     `CardStack`), where a note's set sizes it from the window; a quiz scrolls in its
@@ -7495,7 +7504,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       presence. Any other key, type or bound drops the whole state, silently, on the
       server and in the receiver (`readBoardPresence`), one vector list checking both.
       BlockSuite's own awareness (its `selectionV2`) stays on the page and never
-      reaches the room. It is sent at most every 50 ms and only on a change; a caret is
+      reaches the room. The 4 KiB cap, the base64 position codec and the send
+      throttle are a note's, from `collaboration/awarenessWire.ts`: that file
+      imports no Slate, so the canvas page loads none (`notePresence.ts`, which
+      held them until 2026-12-07, imports Slate for note carets). It is sent at
+      most every 50 ms and only on a change; a caret is
       sent as soon as it is placed, and the pointer goes null as a card's editor
       opens over it. Whoever may edit the canvas sends and hears it,
       also while their own board is read-only for a time (a frozen account, a full

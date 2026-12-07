@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -67,9 +68,13 @@ func (a *api) listItems(ctx context.Context, in *itemsListInput) (*itemPageOutpu
 	if err != nil {
 		return nil, hErr(err)
 	}
-	// Every row is one the caller may read, so it may see its thumbnail.
+	// Every row is one the caller may read, so it may see its thumbnail and
+	// cover.
+	var covers []*cover.Cover
 	for _, item := range page.Items {
 		switch {
+		case item.Material != nil:
+			covers = append(covers, item.Material.Cover)
 		case item.File != nil:
 			files := []store.File{*item.File}
 			if err := a.signFileThumbnails(ctx, files); err != nil {
@@ -81,6 +86,9 @@ func (a *api) listItems(ctx context.Context, in *itemsListInput) (*itemPageOutpu
 				return nil, hErr(err)
 			}
 		}
+	}
+	if err := a.signCovers(ctx, covers...); err != nil {
+		return nil, err
 	}
 	return &itemPageOutput{Body: page}, nil
 }

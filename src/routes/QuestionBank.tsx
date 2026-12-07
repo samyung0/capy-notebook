@@ -50,6 +50,7 @@ import { PhoneTopRow } from '@/components/app/Sidebar';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { Skeleton, SkeletonList } from '@/components/ui/feedback';
+import { Highlight } from '@/components/ui/Highlight';
 import { Icon } from '@/components/ui/Icon';
 import { InputError } from '@/components/ui/Input';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -1169,19 +1170,6 @@ function PanelHeading({
         <PanelHeader actions={searchButton} title={title} />
       )}
     </div>
-  );
-}
-
-/** Bolds the first case-insensitive match of the search in a label. */
-function Highlight({ text, needle }: { text: string; needle: string }) {
-  const at = needle ? text.toLocaleLowerCase().indexOf(needle) : -1;
-  if (at < 0) return text;
-  return (
-    <>
-      {text.slice(0, at)}
-      <b className="font-extrabold">{text.slice(at, at + needle.length)}</b>
-      {text.slice(at + needle.length)}
-    </>
   );
 }
 

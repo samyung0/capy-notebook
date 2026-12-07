@@ -117,7 +117,7 @@ export const isMarksFrame = (value: unknown): value is MarksFrame =>
 
 /** What a shape's outline is drawn from: a `polygon`'s own corners are
  * fractions of its box in mark order and its marks may be shared on a frame
- * of their own (vendored local change 87). */
+ * of their own (vendored local change 88). */
 export type ShapeFrame = {
   corners?: readonly Vec[];
   marksFrame?: Readonly<MarksFrame>;

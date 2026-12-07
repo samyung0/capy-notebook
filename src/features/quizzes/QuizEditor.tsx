@@ -100,7 +100,6 @@ function QuizEditorBody({
   quizId,
   sources,
   topics,
-  workspaceId,
 }: {
   content: Y.Doc;
   head?: ReactNode;
@@ -114,8 +113,6 @@ function QuizEditorBody({
   quizId: string;
   sources: ReactNode;
   topics?: QuestionTopics;
-  /** The quiz's workspace ('' for none), for From the bank's banks. */
-  workspaceId: string;
 }) {
   const { picked, setPicked } = pick;
   const figures = useMemo(() => figureRoom({ content, keys }), [content, keys]);
@@ -228,7 +225,6 @@ function QuizEditorBody({
               onClose={() => setBank({ ...bank, open: false })}
               open={bank.open}
               quizId={quizId}
-              workspaceId={workspaceId}
             />
           )}
         </Suspense>
@@ -372,7 +368,6 @@ function QuizOpeningPaint({
         quizId={quizId}
         sources={sources}
         topics={topics}
-        workspaceId=""
       />
     </div>
   );
@@ -573,7 +568,6 @@ export function QuizEditor({
               quizId={quizId}
               sources={sources}
               topics={topics}
-              workspaceId={workspaceId ?? ''}
             />
           </CollaborationHold>
         </div>

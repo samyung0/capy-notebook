@@ -7,7 +7,7 @@ import {
 } from '@blocksuite/global/gfx';
 
 import type { GfxController } from '../..';
-// Capy (local change 88)
+// Capy (local change 89)
 import { boxInFigure, figureOf } from '../../figure';
 import type { GfxModel } from '../../model/model';
 
@@ -34,7 +34,7 @@ export const DEFAULT_HANDLES: ResizeHandle[] = [
 
 type ReadonlyIBound = Readonly<Required<IBound>>;
 
-/** Capy (local change 88): an element's figure (its box with what it draws
+/** Capy (local change 89): an element's figure (its box with what it draws
  * past it), or its box `orig` when it draws inside it. */
 function figureAt(el: GfxModel, orig: ReadonlyIBound): ReadonlyIBound {
   const figure = figureOf(el);
@@ -235,7 +235,7 @@ export class ResizeController {
       h: el.h,
       rotate: el.rotate,
     }));
-    // Capy (local change 88): the handles sit on the figures, which scale
+    // Capy (local change 89): the handles sit on the figures, which scale
     // with their boxes.
     const figures = elements.map((el, i) => figureAt(el, originals[i]));
     const originalBound: IBound =
@@ -339,7 +339,7 @@ export class ResizeController {
 
   private resizeSingle(
     box: ReadonlyIBound,
-    // Capy (local change 88): the figure the handles sit on, `box` itself
+    // Capy (local change 89): the figure the handles sit on, `box` itself
     // for most elements; the box keeps its place in it.
     orig: ReadonlyIBound,
     model: GfxModel,
@@ -391,7 +391,7 @@ export class ResizeController {
       Math.abs(bottomRight.x - topLeft.x),
       Math.abs(bottomRight.y - topLeft.y)
     );
-    // Capy (local change 88): the figure scaled, its box with it.
+    // Capy (local change 89): the figure scaled, its box with it.
     if (orig !== box)
       newBound = Bound.from(
         boxInFigure(box, orig, newBound, scaleX, scaleY, orig.rotate)
@@ -465,7 +465,7 @@ export class ResizeController {
       h: el.h,
       rotate: el.rotate,
     }));
-    // Capy (local change 88): a selection turns about its figures' middle.
+    // Capy (local change 89): a selection turns about its figures' middle.
     const figures = elements.map((el, i) => figureAt(el, originals[i]));
 
     const startPt = this.gfx.viewport.toModelCoordFromClientCoord([
@@ -545,7 +545,7 @@ export class ResizeController {
     const { orig, figure, model, startPt, currentPt, snap, onRotateUpdate } =
       option;
 
-    // Capy (local change 88): about the figure's middle, its box's for most
+    // Capy (local change 89): about the figure's middle, its box's for most
     // elements.
     const center = {
       x: figure.x + figure.w / 2,
@@ -573,7 +573,7 @@ export class ResizeController {
       .translate(center.x, center.y)
       .rotate(targetRotate - orig.rotate)
       .translate(-center.x, -center.y);
-    // Capy (local change 88): a box off its figure's middle goes round it.
+    // Capy (local change 89): a box off its figure's middle goes round it.
     const middle = new DOMPoint(
       orig.x + orig.w / 2,
       orig.y + orig.h / 2
@@ -609,7 +609,7 @@ export class ResizeController {
     onRotateUpdate?: RotateOption['onRotateUpdate'];
   }) {
     const { models, startPt, currentPt, onRotateUpdate } = option;
-    // Capy (local change 88)
+    // Capy (local change 89)
     const commonBound = getCommonBoundWithRotation(option.figures);
 
     const center = {

@@ -19,7 +19,7 @@ import { useEditorScrollArea } from '@/features/notes/editorScrollArea';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { mediaWidth } from './document';
-import { MediaFrame } from './MediaFrame';
+import { AudioFrame, MediaFrame } from './MediaFrame';
 import { assetLink, heldAssetLink } from './resolvedAssetLinks';
 
 // Loaded when used: the authenticated resolve (with the app's query client
@@ -221,8 +221,9 @@ export function openEditorAsset(assetId: string) {
 }
 
 /** Presentational media renderer shared by the editable node component and the
- * static preview. Resolves the asset URL and renders by media type. Images get
- * the hover `toolbar`, optional resize handles and a `caption` slot.
+ * static preview. Resolves the asset URL and renders by media type. Images and
+ * audio get the hover `toolbar` and a `caption` slot, images also optional
+ * resize handles.
  *
  * A node is a skeleton while its asset resolves (so a finished upload's
  * skeleton gives way to the image itself). In an editable note (`ownerId`) it
@@ -235,12 +236,16 @@ export function MediaAssetView({
   element,
   onWidthChange,
   ownerId,
+  shield = false,
   toolbar,
 }: {
   caption?: ReactNode;
   element: MediaAssetNode;
   onWidthChange?: (width: string) => void;
   ownerId?: string;
+  /** An audio clip's player takes its first tap on a touch screen to show the
+   * toolbar (`AudioFrame`). */
+  shield?: boolean;
   toolbar?: ReactNode;
 }) {
   // Resolved as it nears the screen, as embeds join their rooms; in a note,
@@ -351,13 +356,15 @@ export function MediaAssetView({
           </Suspense>
         )}
       {asset.status === 'ready' && !waiting && element.type === 'audio' && (
-        <audio
-          className="w-full"
-          controls
-          key={`${asset.url} ${retried}`}
-          onError={onMediaError}
-          src={asset.url}
-        />
+        <AudioFrame shield={shield} toolbar={toolbar}>
+          <audio
+            className="w-full"
+            controls
+            key={`${asset.url} ${retried}`}
+            onError={onMediaError}
+            src={asset.url}
+          />
+        </AudioFrame>
       )}
       {caption}
     </figure>

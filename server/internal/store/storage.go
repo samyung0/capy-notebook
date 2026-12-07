@@ -810,7 +810,7 @@ func (s *Store) storageBreakdown(ctx context.Context, userID string) (StorageBre
 		+ COALESCE((SELECT sum(size_bytes) FROM assets
 			WHERE purpose IN ('pdf','file') AND on_canvas IS NOT TRUE), 0),
 		COALESCE((SELECT sum(size_bytes) FROM assets
-			WHERE purpose IN ('image','audio') AND on_canvas IS NOT TRUE), 0),
+			WHERE purpose IN ('image','audio','cover') AND on_canvas IS NOT TRUE), 0),
 		COALESCE((SELECT sum(board_bytes + image_bytes + picture_bytes) FROM drawings WHERE user_id=$1 AND NOT assignment), 0)
 		+ COALESCE((SELECT sum(board_bytes + picture_bytes) FROM drawings WHERE billed_to=$1), 0)
 		+ COALESCE((SELECT sum(size_bytes) FROM materials WHERE owner_user_id=$1 AND kind = 'canvas'), 0)

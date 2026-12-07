@@ -5,8 +5,8 @@ import {
   useParams,
   useRouter,
 } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
-import { useQuiz, useWorkspace } from '@/api/hooks';
+import { useRef } from 'react';
+import { useQuiz } from '@/api/hooks';
 import { isMissing } from '@/api/queryClient';
 import { PagePanel } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
@@ -26,9 +26,7 @@ import {
 } from '@/features/quizzes/drawing/drawingValue';
 import { useLiveQuizQuestions } from '@/features/quizzes/liveQuizReads';
 import { useQuizRun } from '@/features/quizzes/quizRun';
-import { CloneItemDialog } from '@/features/workspace/CloneItemDialog';
 import { OnlyYouChip } from '@/features/workspace/HiddenChip';
-import { useAccountFrozen } from '@/features/workspace/WorkspaceHealth';
 import { m } from '@/i18n';
 
 const NO_QUESTIONS: LearnerQuestion[] = [];
@@ -65,13 +63,6 @@ function Attempt({ quizId }: { quizId: string }) {
     quiz?.questions ?? NO_QUESTIONS,
     !!quiz
   );
-  const [cloning, setCloning] = useState(false);
-  // In a workspace only its members and editors clone, and an embedded item
-  // goes with its note.
-  const { data: workspace } = useWorkspace(quiz?.workspaceId ?? '', {
-    errorBoundary: false,
-  });
-  const frozen = useAccountFrozen();
   const navigate = useNavigate();
   const router = useRouter();
   const canGoBack = useCanGoBack();
@@ -103,37 +94,8 @@ function Attempt({ quizId }: { quizId: string }) {
   return (
     <RemovedAssetsContext.Provider value={removed}>
       <DrawingDraftScope.Provider value={quizDraftScope(quiz.id)}>
+        {/* No Clone here (Epo 2026-12-03), as on the flashcard page. */}
         <AttemptBody
-          actions={
-            !quiz.canEdit &&
-            !quiz.parentMaterialId &&
-            (!quiz.workspaceId || workspace?.canClone) && (
-              <>
-                <Button
-                  disabled={frozen}
-                  iconLeft="plus"
-                  onClick={() => setCloning(true)}
-                  rounded="large"
-                  size="sm"
-                  variant="outline"
-                >
-                  {m.action_clone_quiz()}
-                </Button>
-                {cloning && (
-                  <CloneItemDialog
-                    item={{
-                      id: quiz.id,
-                      kind: 'quiz',
-                      name: quiz.name,
-                      type: 'material',
-                      workspaceId: quiz.workspaceId,
-                    }}
-                    onClose={() => setCloning(false)}
-                  />
-                )}
-              </>
-            )
-          }
           // A class member's own practice is theirs alone (Epo 2026-11-20).
           badge={quiz.onlyYou && <OnlyYouChip />}
           control={control}

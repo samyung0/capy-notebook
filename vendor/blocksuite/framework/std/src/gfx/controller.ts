@@ -19,7 +19,7 @@ import {
   GfxClassExtenderIdentifier,
   GfxExtensionIdentifier,
 } from './extension.js';
-// Capy (local change 88)
+// Capy (local change 89)
 import { figureOf } from './figure.js';
 import { GridManager } from './grid.js';
 import { gfxControllerKey } from './identifiers.js';
@@ -58,7 +58,7 @@ export class GfxController extends LifeCycleWatcher {
   }
 
   get elementsBound() {
-    // Capy (local change 88): each element's figure.
+    // Capy (local change 89): each element's figure.
     return getCommonBoundWithRotation(this.gfxElements.map(figureOf));
   }
 

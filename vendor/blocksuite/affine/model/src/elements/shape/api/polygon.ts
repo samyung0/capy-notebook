@@ -1,5 +1,5 @@
 // Capy (local change 46): the board's polygon shapes (POLYGON_SHAPES), built as
-// diamond.ts is from a polygon's corners. Local change 87: a `polygon` shape
+// diamond.ts is from a polygon's corners. Local change 88: a `polygon` shape
 // reads its own (`corners`), so every method takes the corners from the
 // element it is given.
 import type { IBound, IVec } from '@blocksuite/global/gfx';
@@ -29,7 +29,7 @@ type Cornered = { corners?: unknown };
 const cornersOn = (corners: Corners, { x, y, w, h }: IBound): IVec[] =>
   corners.map(([fx, fy]) => [x + fx * w, y + fy * h]);
 
-/** Capy (local change 87): traces corners laid on `bound` as the current path,
+/** Capy (local change 88): traces corners laid on `bound` as the current path,
  * turned by its `rotate` about its middle, as a polygon's `draw` does. */
 export function tracePolygon(
   ctx: CanvasRenderingContext2D,

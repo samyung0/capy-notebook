@@ -556,7 +556,7 @@ export class EdgelessAutoCompletePanel extends WithDisposable(LitElement) {
       targetType,
       options,
       shapeStyle,
-      // Capy (local change 87): a `polygon` follows its source's corners.
+      // Capy (local change 88): a `polygon` follows its source's corners.
       isShape(currentSource) ? currentSource.corners : undefined
     );
 

@@ -20,7 +20,7 @@ export class ShapeFactory {
     type: string,
     options: Options,
     shapeStyle: ShapeStyle,
-    // Capy (local change 87): a `polygon`'s own corners.
+    // Capy (local change 88): a `polygon`'s own corners.
     corners?: [number, number][]
   ): Shape {
     switch (type) {

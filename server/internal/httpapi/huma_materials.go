@@ -201,6 +201,9 @@ func (a *api) listOwnedMaterials(ctx context.Context, in *materialsListInput) (*
 	if err != nil {
 		return nil, hErr(err)
 	}
+	if err := a.signMaterialCovers(ctx, page.Items); err != nil {
+		return nil, err
+	}
 	return &materialPageOutput{Body: page}, nil
 }
 

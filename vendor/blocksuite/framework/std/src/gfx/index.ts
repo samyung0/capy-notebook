@@ -15,7 +15,7 @@ export {
 export { GfxController } from './controller.js';
 export type { CursorType, StandardCursor } from './cursor.js';
 export { GfxExtension, GfxExtensionIdentifier } from './extension.js';
-// Capy (vendor/blocksuite/README.md, local change 88).
+// Capy (vendor/blocksuite/README.md, local change 89).
 export { boxInFigure, type Drawing, figureOf } from './figure.js';
 export { GridManager } from './grid.js';
 export { GfxControllerIdentifier } from './identifiers.js';

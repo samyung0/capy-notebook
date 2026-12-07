@@ -6,9 +6,9 @@
  * tab (a stale edge cannot loop it), with nothing shown. A room join or draft
  * send refused for the client protocol marks the update too.
  */
+import { RELEASE } from './release';
 import { workspaceOfPath } from './workspacePath';
 
-const RELEASE = import.meta.env.VITE_RELEASE_SHA as string | undefined;
 /** The last `<own release>><served release>` this tab loaded for. */
 const LOADED_KEY = 'capy-update-load';
 /** A deploy's revision (scripts/env/config.py). Anything else, such as the

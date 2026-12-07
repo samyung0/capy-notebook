@@ -140,91 +140,6 @@ func TestCloneStopsAfterThreeSerializationFailures(t *testing.T) {
 	}
 }
 
-func TestMaterialCloneCounterCleanupWaitsForCloneFence(t *testing.T) {
-	s := openMaterialTestStore(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	ownerID := newBlobTestUser(t, s, "u_clone_counter_fence")
-	content, err := materialdoc.Marshal(materialdoc.Empty())
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := s.CreateMaterial(ctx, Material{
-		CreatedBy: ownerID, Kind: "note", Title: "Counter fence", Content: content,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	lockKey := "clone-source:material:" + source.ID
-	cloneConn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cloneConn.Release()
-	if _, err := cloneConn.Exec(ctx,
-		`SELECT pg_advisory_lock(hashtextextended($1, 0))`, lockKey); err != nil {
-		t.Fatal(err)
-	}
-	locked := true
-	defer func() {
-		if locked {
-			_, _ = cloneConn.Exec(context.Background(),
-				`SELECT pg_advisory_unlock(hashtextextended($1, 0))`, lockKey)
-		}
-	}()
-
-	deleteConn, err := s.pool.Acquire(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer deleteConn.Release()
-	var deletePID int
-	if err := deleteConn.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&deletePID); err != nil {
-		t.Fatal(err)
-	}
-	deleteResult := make(chan error, 1)
-	go func() {
-		_, deleteErr := deleteConn.Exec(ctx, `DELETE FROM materials WHERE id=$1`, source.ID)
-		deleteResult <- deleteErr
-	}()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		var waiting bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(
-			SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted
-		)`, deletePID).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("material delete did not wait for the clone counter fence")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if _, err := cloneConn.Exec(ctx, `INSERT INTO material_clone_counts
-		(material_id, clone_count) VALUES ($1,1)`, source.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cloneConn.Exec(ctx,
-		`SELECT pg_advisory_unlock(hashtextextended($1, 0))`, lockKey); err != nil {
-		t.Fatal(err)
-	}
-	locked = false
-	if err := <-deleteResult; err != nil {
-		t.Fatal(err)
-	}
-	var remaining int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM material_clone_counts
-		WHERE material_id=$1`, source.ID).Scan(&remaining); err != nil {
-		t.Fatal(err)
-	}
-	if remaining != 0 {
-		t.Fatalf("orphan material clone counters = %d, want 0", remaining)
-	}
-}
-
 func assertAccountRowRemainsUnlocked(
 	t *testing.T,
 	s *Store,
@@ -417,14 +332,6 @@ func TestConcurrentMaterialClonesBothComplete(t *testing.T) {
 			t.Fatalf("concurrent material clone: %v", err)
 		}
 	}
-	var cloneCount int
-	if err := s.pool.QueryRow(ctx, `SELECT clone_count FROM material_clone_counts WHERE material_id=$1`, source.ID).
-		Scan(&cloneCount); err != nil {
-		t.Fatal(err)
-	}
-	if cloneCount != len(targets) {
-		t.Fatalf("material clone_count=%d, want %d", cloneCount, len(targets))
-	}
 }
 
 func TestMaterialCloneDoesNotWaitForSourceRow(t *testing.T) {
@@ -559,14 +466,6 @@ func TestConcurrentWorkspaceClonesBothComplete(t *testing.T) {
 			t.Fatalf("concurrent workspace clone: %v", err)
 		}
 	}
-	var cloneCount int
-	if err := s.pool.QueryRow(ctx, `SELECT clone_count FROM workspace_clone_counts WHERE workspace_id=$1`, source.ID).
-		Scan(&cloneCount); err != nil {
-		t.Fatal(err)
-	}
-	if cloneCount != len(targets) {
-		t.Fatalf("workspace clone_count=%d, want %d", cloneCount, len(targets))
-	}
 }
 
 func TestWorkspaceCloneDoesNotWaitForSourceRow(t *testing.T) {
@@ -657,9 +556,8 @@ func TestSuspendedOwnerHidesCloneSources(t *testing.T) {
 	if _, err := s.CloneMaterial(ctx, targetID, earlier.ID, CloneTarget{WorkspaceID: workspace.ID, Name: "Back"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("copy into a suspended owner's workspace = %v, want not found", err)
 	}
-	explore, _, err := s.ListPublicWorkspaces(ctx, targetID, "")
-	if err != nil || slices.ContainsFunc(explore, func(w PublicWorkspace) bool { return w.ID == workspace.ID }) {
-		t.Fatalf("explore = %v (%v), want the workspace left out", explore, err)
+	if explore := exploreIDs(explored(t, s, ExploreFilter{Kind: "workspace", Author: ownerID})); slices.Contains(explore, workspace.ID) {
+		t.Fatalf("explore = %v, want the workspace left out", explore)
 	}
 	if role, err := s.MaterialEffectiveRole(ctx, targetID, earlier.ID); err != nil || role != RoleOwner {
 		t.Fatalf("earlier copy role = %q (%v), want the cloner's own", role, err)

@@ -1079,10 +1079,6 @@
       "kind": "variable",
       "targets": ["workflow", "build"]
     },
-    "VITE_RELEASE_SHA": {
-      "kind": "variable",
-      "targets": ["local"]
-    },
     "VITE_SENTRY_DSN": {
       "kind": "variable",
       "targets": ["workflow", "build"]

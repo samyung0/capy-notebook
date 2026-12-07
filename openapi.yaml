@@ -1604,11 +1604,14 @@ components:
           format: uri
           readOnly: true
           type: string
-        bank:
-          description: me, or a class workspace's id
+        bankId:
+          description: A bank the caller reads
           maxLength: 64
           minLength: 1
           type: string
+        insert:
+          description: Also add the copies to the end of the quiz, through its live rooms, as an MCP agent's copy does; without it the editor inserts them itself
+          type: boolean
         questionIds:
           description: Bank questions to copy, in this order
           items:
@@ -1618,8 +1621,130 @@ components:
           type: array
           uniqueItems: true
       required:
-        - bank
+        - bankId
         - questionIds
+      type: object
+    BankQuizMade:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/BankQuizMade.json
+          format: uri
+          readOnly: true
+          type: string
+        assignmentId:
+          type: string
+        audioMaxBytes:
+          format: int64
+          type: integer
+        capabilities:
+          $ref: "#/components/schemas/AccessCapabilities"
+        color:
+          $ref: "#/components/schemas/UserColor"
+        content:
+          $ref: "#/components/schemas/Envelope"
+        contentBytes:
+          description: UTF-8 byte length of persisted content JSON
+          format: int64
+          type: integer
+        createdAt:
+          format: date-time
+          type: string
+        droppedAssets:
+          description: "Images the copies left out, by the bank question copied: not ready, or no longer there"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        embedCredits:
+          additionalProperties:
+            $ref: "#/components/schemas/Provenance"
+          type: object
+        hidden:
+          type: boolean
+        id:
+          type: string
+        imageMaxBytes:
+          format: int64
+          type: integer
+        isOwner:
+          type: boolean
+        kind:
+          $ref: "#/components/schemas/MaterialKind"
+        maxDepth:
+          format: int64
+          type: integer
+        nodeCount:
+          format: int64
+          type: integer
+        parentMaterialId:
+          type: string
+        position:
+          format: int64
+          type: integer
+        privacy:
+          $ref: "#/components/schemas/Privacy"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        removedAssetIds:
+          items:
+            type: string
+          nullable: true
+          type: array
+        revision:
+          format: int64
+          type: integer
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+        scopeFileNames:
+          items:
+            type: string
+          type: array
+        scopeTopics:
+          items:
+            type: string
+          type: array
+        sharePath:
+          type: string
+        storageFull:
+          $ref: "#/components/schemas/StorageFullBy"
+        title:
+          type: string
+        topicId:
+          nullable: true
+          type: string
+        trash:
+          $ref: "#/components/schemas/Trashed"
+        updatedAt:
+          format: date-time
+          type: string
+        workspaceId:
+          type: string
+        workspaceName:
+          type: string
+      required:
+        - droppedAssets
+        - id
+        - workspaceId
+        - workspaceName
+        - kind
+        - title
+        - content
+        - contentBytes
+        - nodeCount
+        - maxDepth
+        - topicId
+        - position
+        - scopeTopics
+        - scopeFileNames
+        - privacy
+        - createdAt
+        - updatedAt
+        - revision
+        - isOwner
+        - capabilities
+        - imageMaxBytes
+        - audioMaxBytes
       type: object
     BankQuizReq:
       additionalProperties: false
@@ -1644,6 +1769,10 @@ components:
         title:
           maxLength: 120
           minLength: 1
+          type: string
+        topicId:
+          description: File the quiz in this topic of the workspace
+          maxLength: 64
           type: string
         workspaceId:
           description: The workspace the quiz is made in; the caller edits it
@@ -2500,14 +2629,70 @@ components:
           format: uri
           readOnly: true
           type: string
+        droppedAssets:
+          description: "Images the copies left out, by the bank question copied: not ready, or no longer there"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
         questions:
-          description: The copies in the shared question format, in the order asked, for the editor to insert through the quiz's live rooms
+          description: "The copies in the shared question format, in the order asked: for the editor to insert through the quiz's live rooms, or with insert as added"
           items:
             additionalProperties: {}
             type: object
           type: array
       required:
         - questions
+        - droppedAssets
+      type: object
+    CopyItemBankQuestionsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CopyItemBankQuestionsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          description: Questions copied
+          format: int64
+          type: integer
+        droppedAssets:
+          description: Images the copy left out, by the question copied; a move refuses instead
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+      required:
+        - count
+        - droppedAssets
+      type: object
+    CopyItemBankQuestionsReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CopyItemBankQuestionsReq.json
+          format: uri
+          readOnly: true
+          type: string
+        move:
+          description: Also delete them from this bank, which the caller edits
+          type: boolean
+        questionIds:
+          items:
+            type: string
+          maxItems: 2000
+          minItems: 1
+          type: array
+          uniqueItems: true
+        targetBankId:
+          description: A bank the caller edits
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - targetBankId
+        - questionIds
       type: object
     CopyQuizToGradedQuizReq:
       additionalProperties: false
@@ -2527,8 +2712,17 @@ components:
     Cover:
       additionalProperties: false
       properties:
+        asset:
+          description: "An image cover's image: the editor asset id its cover upload answered"
+          maxLength: 64
+          type: string
         color:
+          description: The art's colour; an image cover's shows while its image loads
           pattern: ^#[0-9a-f]{6}$
+          type: string
+        imageUrl:
+          description: An image cover's image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item's default look
+          readOnly: true
           type: string
         kind:
           description: The symbols, icons or paper of a symbols, doodles or paper cover
@@ -2558,7 +2752,20 @@ components:
             - type
             - geo
             - hero
+            - image
           type: string
+        x:
+          description: An image cover's focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)
+          format: double
+          maximum: 1
+          minimum: 0
+          type: number
+        "y":
+          description: An image cover's focal point down the image, 0 the top and 1 the bottom
+          format: double
+          maximum: 1
+          minimum: 0
+          type: number
       required:
         - style
         - color
@@ -2791,6 +2998,30 @@ components:
           type: string
         workspaceId:
           type: string
+      type: object
+    CreateItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/CreateItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          maxLength: 500
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        workspaceId:
+          description: Also share it with this workspace to edit; the caller owns or edits it as a member
+          maxLength: 64
+          type: string
+      required:
+        - name
+        - description
       type: object
     CreateMaterialReq:
       additionalProperties: false
@@ -3248,6 +3479,30 @@ components:
       required:
         - deleted
       type: object
+    DroppedAsset:
+      additionalProperties: false
+      properties:
+        assetId:
+          type: string
+        questionId:
+          type: string
+      required:
+        - questionId
+        - assetId
+      type: object
+    DuplicateItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/DuplicateItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          maxLength: 80
+          type: string
+      type: object
     EditorAssetItem:
       additionalProperties: false
       properties:
@@ -3255,6 +3510,16 @@ components:
           type: string
         bank:
           type: boolean
+        bankId:
+          type: string
+        coverOf:
+          description: "A cover image's item: workspace, bank, quiz or flashcards; materialTitle is its name"
+          enum:
+            - workspace
+            - bank
+            - quiz
+            - flashcards
+          type: string
         createdAt:
           format: date-time
           type: string
@@ -3272,6 +3537,7 @@ components:
           enum:
             - image
             - audio
+            - cover
           type: string
         sizeBytes:
           format: int64
@@ -3423,6 +3689,134 @@ components:
         - description
         - cover
         - subjects
+      type: object
+    ExploreAuthor:
+      additionalProperties: false
+      properties:
+        avatarUrl:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+      type: object
+    ExploreCounts:
+      additionalProperties: false
+      properties:
+        all:
+          format: int64
+          type: integer
+        bank:
+          format: int64
+          type: integer
+        flashcards:
+          format: int64
+          type: integer
+        quiz:
+          format: int64
+          type: integer
+        workspace:
+          format: int64
+          type: integer
+      required:
+        - all
+        - workspace
+        - bank
+        - quiz
+        - flashcards
+      type: object
+    ExploreItem:
+      additionalProperties: false
+      properties:
+        author:
+          $ref: "#/components/schemas/ExploreAuthor"
+        cardCount:
+          description: Flashcard sets, from the stored preview
+          format: int64
+          type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art, any kind; absent means none, the kind's default look
+        createdAt:
+          format: date-time
+          type: string
+        description:
+          description: Banks
+          type: string
+        fileCount:
+          description: "Workspaces: the files a visitor sees"
+          format: int64
+          type: integer
+        iconId:
+          description: Workspaces
+          type: string
+        id:
+          type: string
+        isDefault:
+          description: "Banks: its author's default bank, with no name of its own"
+          type: boolean
+        kind:
+          $ref: "#/components/schemas/ExploreItemKind"
+        name:
+          description: A workspace's or bank's name, a quiz's or flashcard set's title; empty for a default bank (isDefault), which the app names after its author
+          type: string
+        preview:
+          additionalProperties: true
+          description: "Quizzes and flashcard sets: the stored card preview Files draws"
+          type: object
+        question:
+          additionalProperties: {}
+          description: "Banks: the newest question, answer-free (as readers see a quiz), for the card; absent for an empty bank"
+          type: object
+        questionCount:
+          description: Banks and quizzes (a quiz's from its stored preview)
+          format: int64
+          type: integer
+        updatedAt:
+          description: "When it or what it holds last changed: a workspace's newest file added or material changed, a bank's newest question change"
+          format: date-time
+          type: string
+        workspaceId:
+          description: Quizzes and flashcard sets in a public workspace
+          type: string
+      required:
+        - id
+        - kind
+        - name
+        - createdAt
+        - updatedAt
+        - author
+      type: object
+    ExploreItemKind:
+      enum:
+        - workspace
+        - bank
+        - quiz
+        - flashcards
+      type: string
+    ExplorePage:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ExplorePage.json
+          format: uri
+          readOnly: true
+          type: string
+        counts:
+          $ref: "#/components/schemas/ExploreCounts"
+          description: "With q only: the hits of every kind, whatever kind asks for"
+        items:
+          items:
+            $ref: "#/components/schemas/ExploreItem"
+          type: array
+        nextCursor:
+          type: string
+      required:
+        - items
       type: object
     Extraction:
       additionalProperties: false
@@ -3891,6 +4285,9 @@ components:
           type: integer
         color:
           $ref: "#/components/schemas/UserColor"
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
         id:
           type: string
         isOwner:
@@ -4459,26 +4856,132 @@ components:
     ItemBank:
       additionalProperties: false
       properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ItemBank.json
+          format: uri
+          readOnly: true
+          type: string
         count:
           description: Questions in it
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
+        description:
+          type: string
         id:
-          description: me for the caller's own bank, else the class workspace's id
           type: string
-        kind:
-          enum:
-            - personal
-            - workspace
-          type: string
+        isDefault:
+          type: boolean
         name:
-          description: The workspace's name; empty for the caller's own bank
+          description: Empty for the default bank, which the app calls My bank
           type: string
+        owner:
+          $ref: "#/components/schemas/ExploreAuthor"
+          description: Its owner; the id finds their other public banks on Explore
+        privacy:
+          $ref: "#/components/schemas/ItemBankPrivacy"
+        publicOnly:
+          description: The caller reaches it only because it is public, as from Explore; their bank list leaves it out
+          type: boolean
+        role:
+          $ref: "#/components/schemas/ItemBankRole"
+        sharePath:
+          description: Its signed link, /open/{token}, while privacy is link or public; its owner only
+          type: string
+        shares:
+          description: The workspaces it is shared with; its owner only
+          items:
+            $ref: "#/components/schemas/ItemBankShare"
+          type: array
+        updatedAt:
+          description: When it or one of its questions last changed
+          format: date-time
+          type: string
+        workspaceRole:
+          $ref: "#/components/schemas/ItemBankShareRole"
       required:
         - id
-        - kind
         - name
+        - description
+        - isDefault
+        - role
+        - privacy
         - count
+        - owner
+        - updatedAt
+        - publicOnly
+        - shares
+      type: object
+    ItemBankDuplicate:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ItemBankDuplicate.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          description: Questions in it
+          format: int64
+          type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
+        description:
+          type: string
+        droppedAssets:
+          description: "Images the copy left out, by the question copied: the caller cannot read them, they are not ready or over the caller's plan cap"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        id:
+          type: string
+        isDefault:
+          type: boolean
+        name:
+          description: Empty for the default bank, which the app calls My bank
+          type: string
+        owner:
+          $ref: "#/components/schemas/ExploreAuthor"
+          description: Its owner; the id finds their other public banks on Explore
+        privacy:
+          $ref: "#/components/schemas/ItemBankPrivacy"
+        publicOnly:
+          description: The caller reaches it only because it is public, as from Explore; their bank list leaves it out
+          type: boolean
+        role:
+          $ref: "#/components/schemas/ItemBankRole"
+        sharePath:
+          description: Its signed link, /open/{token}, while privacy is link or public; its owner only
+          type: string
+        shares:
+          description: The workspaces it is shared with; its owner only
+          items:
+            $ref: "#/components/schemas/ItemBankShare"
+          type: array
+        updatedAt:
+          description: When it or one of its questions last changed
+          format: date-time
+          type: string
+        workspaceRole:
+          $ref: "#/components/schemas/ItemBankShareRole"
+      required:
+        - droppedAssets
+        - id
+        - name
+        - description
+        - isDefault
+        - role
+        - privacy
+        - count
+        - owner
+        - updatedAt
+        - publicOnly
+        - shares
       type: object
     ItemBankPage:
       additionalProperties: false
@@ -4502,15 +5005,15 @@ components:
         - items
         - total
       type: object
+    ItemBankPrivacy:
+      enum:
+        - private
+        - link
+        - public
+      type: string
     ItemBankQuestion:
       additionalProperties: false
       properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/ItemBankQuestion.json
-          format: uri
-          readOnly: true
-          type: string
         createdAt:
           format: date-time
           type: string
@@ -4557,6 +5060,84 @@ components:
         - question
         - tags
       type: object
+    ItemBankQuestionWrite:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ItemBankQuestionWrite.json
+          format: uri
+          readOnly: true
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        droppedAssets:
+          description: "Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap, or no image"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        id:
+          type: string
+        question:
+          additionalProperties: {}
+          type: object
+        tags:
+          items:
+            type: string
+          type: array
+        updatedAt:
+          format: date-time
+          type: string
+      required:
+        - droppedAssets
+        - id
+        - question
+        - tags
+        - createdAt
+        - updatedAt
+      type: object
+    ItemBankRole:
+      enum:
+        - owner
+        - editor
+        - viewer
+      type: string
+    ItemBankShare:
+      additionalProperties: false
+      properties:
+        iconId:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/ItemBankShareRole"
+        workspaceId:
+          type: string
+      required:
+        - workspaceId
+        - name
+        - iconId
+        - role
+      type: object
+    ItemBankShareRole:
+      enum:
+        - viewer
+        - editor
+      type: string
+    ItemBankTag:
+      additionalProperties: false
+      properties:
+        count:
+          description: Questions holding it
+          format: int64
+          type: integer
+        name:
+          type: string
+      required:
+        - name
+        - count
+      type: object
     ItemBankTagsOutputBody:
       additionalProperties: false
       properties:
@@ -4568,7 +5149,7 @@ components:
           type: string
         tags:
           items:
-            type: string
+            $ref: "#/components/schemas/ItemBankTag"
           type: array
       required:
         - tags
@@ -5003,7 +5584,7 @@ components:
           nullable: true
           type: string
         itemKind:
-          description: The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing
+          description: The kind of item the call named or made (an assignment for a member's attempt at it too; item_bank a question bank); null for a listing
           enum:
             - file
             - material
@@ -5012,6 +5593,7 @@ components:
             - workspace
             - asset
             - assignment
+            - item_bank
           nullable: true
           type: string
         itemName:
@@ -5036,7 +5618,7 @@ components:
           nullable: true
           type: string
         operation:
-          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, or send_feedback (feedback to Capy's developers, outside workspaces); the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"
+          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, send_feedback (feedback to Capy's developers, outside workspaces), or for question banks create_bank, update_bank, remove_bank_questions, save_bank_questions, copy_to_bank and duplicate_bank; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"
           nullable: true
           type: string
         outcome:
@@ -5425,6 +6007,9 @@ components:
         cardCount:
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: A quiz's or flashcard set's cover art, which its card shows instead of its preview; absent means none
         createdAt:
           format: date-time
           type: string
@@ -6693,229 +7278,6 @@ components:
         - license
         - retrievedAt
       type: object
-    PublicFlashcardSet:
-      additionalProperties: false
-      properties:
-        author:
-          type: string
-        canClone:
-          type: boolean
-        canEdit:
-          type: boolean
-        canEditContent:
-          type: boolean
-        cardCount:
-          format: int64
-          type: integer
-        clones:
-          format: int64
-          type: integer
-        color:
-          $ref: "#/components/schemas/UserColor"
-        id:
-          type: string
-        isOwner:
-          type: boolean
-        name:
-          type: string
-        parentMaterialId:
-          type: string
-        privacy:
-          $ref: "#/components/schemas/Privacy"
-        provenance:
-          $ref: "#/components/schemas/Provenance"
-        removedAssetIds:
-          items:
-            type: string
-          nullable: true
-          type: array
-        revision:
-          format: int64
-          type: integer
-        sharePath:
-          type: string
-        workspaceId:
-          type: string
-        workspaceName:
-          type: string
-      required:
-        - author
-        - clones
-        - canClone
-        - revision
-        - id
-        - name
-        - workspaceId
-        - workspaceName
-        - color
-        - privacy
-        - cardCount
-        - isOwner
-        - canEdit
-        - canEditContent
-      type: object
-    PublicFlashcardSetPage:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/PublicFlashcardSetPage.json
-          format: uri
-          readOnly: true
-          type: string
-        items:
-          items:
-            $ref: "#/components/schemas/PublicFlashcardSet"
-          type: array
-        nextCursor:
-          type: string
-      required:
-        - items
-      type: object
-    PublicQuiz:
-      additionalProperties: false
-      properties:
-        author:
-          type: string
-        canClone:
-          type: boolean
-        clones:
-          format: int64
-          type: integer
-        id:
-          type: string
-        name:
-          type: string
-        questionCount:
-          format: int64
-          type: integer
-        workspaceId:
-          type: string
-      required:
-        - id
-        - name
-        - workspaceId
-        - author
-        - clones
-        - canClone
-      type: object
-    PublicQuizPage:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/PublicQuizPage.json
-          format: uri
-          readOnly: true
-          type: string
-        items:
-          items:
-            $ref: "#/components/schemas/PublicQuiz"
-          type: array
-        nextCursor:
-          type: string
-      required:
-        - items
-      type: object
-    PublicWorkspace:
-      additionalProperties: false
-      properties:
-        author:
-          type: string
-        autoProcess:
-          type: boolean
-        canClone:
-          type: boolean
-        capabilities:
-          $ref: "#/components/schemas/AccessCapabilities"
-        clones:
-          format: int64
-          type: integer
-        cover:
-          $ref: "#/components/schemas/Cover"
-          description: The card's cover art; absent means none
-        createdAt:
-          format: date-time
-          type: string
-        description:
-          type: string
-        fileCount:
-          format: int64
-          type: integer
-        filesLimit:
-          format: int64
-          type: integer
-        hasFlashcards:
-          description: The workspace holds a flashcard set the caller may open (single read only)
-          type: boolean
-        hasQuiz:
-          description: The workspace holds a quiz the caller may open (single read only)
-          type: boolean
-        iconId:
-          type: string
-        id:
-          type: string
-        isOwner:
-          type: boolean
-        kind:
-          $ref: "#/components/schemas/WorkspaceKind"
-          description: "What it is used for: decides who sees what in Study and how an editor is named"
-        name:
-          type: string
-        privacy:
-          $ref: "#/components/schemas/Privacy"
-        role:
-          $ref: "#/components/schemas/WorkspaceRole"
-        sharePath:
-          type: string
-        shareRole:
-          $ref: "#/components/schemas/ShareRole"
-        tags:
-          items:
-            $ref: "#/components/schemas/Tag"
-          type: array
-        topicCount:
-          format: int64
-          type: integer
-      required:
-        - author
-        - clones
-        - autoProcess
-        - description
-        - id
-        - name
-        - iconId
-        - kind
-        - privacy
-        - shareRole
-        - sharePath
-        - tags
-        - topicCount
-        - fileCount
-        - filesLimit
-        - createdAt
-        - isOwner
-        - capabilities
-        - canClone
-      type: object
-    PublicWorkspacePage:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/PublicWorkspacePage.json
-          format: uri
-          readOnly: true
-          type: string
-        items:
-          items:
-            $ref: "#/components/schemas/PublicWorkspace"
-          type: array
-        nextCursor:
-          type: string
-      required:
-        - items
-      type: object
     QuestionCredit:
       additionalProperties: false
       properties:
@@ -6948,6 +7310,9 @@ components:
           type: boolean
         canEditContent:
           type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
         createdAt:
           format: date-time
           type: string
@@ -7822,6 +8187,20 @@ components:
         noteAiEnabled:
           type: boolean
       type: object
+    ShareItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ShareItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        role:
+          $ref: "#/components/schemas/ItemBankShareRole"
+      required:
+        - role
+      type: object
     ShareRedemption:
       additionalProperties: false
       properties:
@@ -7837,6 +8216,7 @@ components:
           enum:
             - workspace
             - material
+            - bank
           type: string
         materialKind:
           $ref: "#/components/schemas/MaterialKind"
@@ -9742,12 +10122,44 @@ components:
           format: uri
           readOnly: true
           type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
         color:
           $ref: "#/components/schemas/UserColor"
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
         name:
           maxLength: 120
           minLength: 1
           type: string
+      type: object
+    UpdateItemBankReq:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/UpdateItemBankReq.json
+          format: uri
+          readOnly: true
+          type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
+        description:
+          maxLength: 500
+          type: string
+        name:
+          description: Not for the default bank
+          maxLength: 80
+          minLength: 1
+          type: string
+        privacy:
+          $ref: "#/components/schemas/ItemBankPrivacy"
       type: object
     UpdateLabelReq:
       additionalProperties: false
@@ -9820,6 +10232,12 @@ components:
           format: uri
           readOnly: true
           type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
         name:
           maxLength: 120
           minLength: 1
@@ -12735,10 +13153,62 @@ paths:
       summary: Update an event
       tags:
         - Schedule
-  /api/explore/flashcards:
+  /api/explore:
     get:
-      operationId: exploreFlashcardSets
+      operationId: explore
       parameters:
+        - description: all lists every kind together
+          explode: false
+          in: query
+          name: kind
+          required: true
+          schema:
+            description: all lists every kind together
+            enum:
+              - all
+              - workspace
+              - bank
+              - quiz
+              - flashcards
+            type: string
+        - description: "Words the name holds, typos tolerated as the account search does: a workspace's name or tags, a bank's name, a quiz's or flashcard set's title"
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: "Words the name holds, typos tolerated as the account search does: a workspace's name or tags, a bank's name, a quiz's or flashcard set's title"
+            maxLength: 200
+            type: string
+        - description: "newest: created, newest first; updated: last changed, newest first; name: A–Z; match: best match first, with q only"
+          explode: false
+          in: query
+          name: sort
+          schema:
+            default: newest
+            description: "newest: created, newest first; updated: last changed, newest first; name: A–Z; match: best match first, with q only"
+            enum:
+              - newest
+              - updated
+              - name
+              - match
+            type: string
+        - description: Only this account's items
+          explode: false
+          in: query
+          name: author
+          schema:
+            description: Only this account's items
+            maxLength: 64
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int64
+            maximum: 50
+            minimum: 1
+            type: integer
         - description: Opaque cursor from the previous page
           explode: false
           in: query
@@ -12751,7 +13221,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicFlashcardSetPage"
+                $ref: "#/components/schemas/ExplorePage"
           description: OK
         default:
           content:
@@ -12759,61 +13229,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Public flashcards
-      tags:
-        - Explore
-  /api/explore/quizzes:
-    get:
-      operationId: exploreQuizzes
-      parameters:
-        - description: Opaque cursor from the previous page
-          explode: false
-          in: query
-          name: cursor
-          schema:
-            description: Opaque cursor from the previous page
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PublicQuizPage"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Public quizzes
-      tags:
-        - Explore
-  /api/explore/workspaces:
-    get:
-      operationId: exploreWorkspaces
-      parameters:
-        - description: Opaque cursor from the previous page
-          explode: false
-          in: query
-          name: cursor
-          schema:
-            description: Opaque cursor from the previous page
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PublicWorkspacePage"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Public workspaces
+      summary: Public workspaces, question banks, quizzes and flashcard sets, one kind or all, a page at a time; with q, the hits of each kind
       tags:
         - Explore
   /api/extractions/{id}:
@@ -13742,15 +14158,6 @@ paths:
   /api/item-banks:
     get:
       operationId: listItemBanks
-      parameters:
-        - description: "The workspace the caller is in: its class bank comes first when they are its staff"
-          explode: false
-          in: query
-          name: workspaceId
-          schema:
-            description: "The workspace the caller is in: its class bank comes first when they are its staff"
-            maxLength: 64
-            type: string
       responses:
         "200":
           content:
@@ -13764,19 +14171,151 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: "Every bank the caller reaches: the class they are in first when they are its staff, then their own, then every other class they own or edit, A–Z"
+      summary: "Every bank the caller reaches: their default, their own A–Z, then the others A–Z"
       tags:
         - Item banks
-  /api/item-banks/{bank}/questions:
+    post:
+      operationId: createItemBank
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemBankReq"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Make a bank of the caller's, optionally shared with a workspace to edit
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}:
+    delete:
+      operationId: deleteItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a bank of the caller's for good; the default bank stays (422)
+      tags:
+        - Item banks
+    get:
+      operationId: getItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: One bank the caller reaches
+      tags:
+        - Item banks
+    patch:
+      operationId: updateItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemBankReq"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Rename, describe or change the privacy of a bank of the caller's
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/duplicate:
+    post:
+      operationId: duplicateItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DuplicateItemBankReq"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBankDuplicate"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Copy a bank the caller reads, images and all, into a new bank of theirs
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/questions:
     get:
       operationId: listItemBankQuestions
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
         - description: Words the question's text or answers hold
@@ -13795,14 +14334,13 @@ paths:
             description: "Comma-separated: questions holding any of these tags"
             maxLength: 2000
             type: string
-        - description: "Comma-separated topic ids: a class bank's questions with any of these as a topic of their own"
+        - description: Oldest first; a search ranks by relevance
           explode: false
           in: query
-          name: topics
+          name: ascending
           schema:
-            description: "Comma-separated topic ids: a class bank's questions with any of these as a topic of their own"
-            maxLength: 2000
-            type: string
+            description: Oldest first; a search ranks by relevance
+            type: boolean
         - explode: false
           in: query
           name: limit
@@ -13818,6 +14356,14 @@ paths:
           name: cursor
           schema:
             description: Opaque cursor from the previous page
+            type: string
+        - description: "Comma-separated, at most 150: read these questions of the bank, in this order, with no page; ids the bank does not hold are left out. Other filters, limit and cursor go unused"
+          explode: false
+          in: query
+          name: ids
+          schema:
+            description: "Comma-separated, at most 150: read these questions of the bank, in this order, with no page; ids the bank does not hold are left out. Other filters, limit and cursor go unused"
+            maxLength: 9750
             type: string
       responses:
         "200":
@@ -13838,12 +14384,10 @@ paths:
     post:
       operationId: createItemBankQuestion
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
       requestBody:
@@ -13857,7 +14401,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ItemBankQuestion"
+                $ref: "#/components/schemas/ItemBankQuestionWrite"
           description: Created
         default:
           content:
@@ -13865,19 +14409,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Copy a question into a bank
+      summary: Copy a question into a bank the caller edits
       tags:
         - Item banks
-  /api/item-banks/{bank}/questions/{id}:
+  /api/item-banks/{bankId}/questions/copy:
+    post:
+      operationId: copyItemBankQuestions
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CopyItemBankQuestionsReq"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CopyItemBankQuestionsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Copy or move picked questions into another bank the caller edits
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/questions/{id}:
     delete:
       operationId: deleteItemBankQuestion
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
         - in: path
@@ -13901,12 +14475,10 @@ paths:
     put:
       operationId: updateItemBankQuestion
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
         - in: path
@@ -13926,7 +14498,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ItemBankQuestion"
+                $ref: "#/components/schemas/ItemBankQuestionWrite"
           description: OK
         default:
           content:
@@ -13937,16 +14509,14 @@ paths:
       summary: Replace a bank question and its tags
       tags:
         - Item banks
-  /api/item-banks/{bank}/quizzes:
+  /api/item-banks/{bankId}/quizzes:
     post:
       operationId: createBankQuiz
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
       requestBody:
@@ -13960,7 +14530,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Material"
+                $ref: "#/components/schemas/BankQuizMade"
           description: Created
         default:
           content:
@@ -13971,16 +14541,79 @@ paths:
       summary: Copy picked bank questions, images and all, into a new quiz in a workspace the caller edits
       tags:
         - Item banks
-  /api/item-banks/{bank}/tags:
+  /api/item-banks/{bankId}/shares/{workspaceId}:
+    delete:
+      operationId: unshareItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - in: path
+          name: workspaceId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Stop sharing a bank of the caller's with a workspace
+      tags:
+        - Item banks
+    put:
+      operationId: shareItemBank
+      parameters:
+        - in: path
+          name: bankId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - in: path
+          name: workspaceId
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareItemBankReq"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBank"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Share a bank of the caller's with a workspace they own or edit, or change the share's role
+      tags:
+        - Item banks
+  /api/item-banks/{bankId}/tags:
     get:
       operationId: listItemBankTags
       parameters:
-        - description: me, or a class workspace's id
-          in: path
-          name: bank
+        - in: path
+          name: bankId
           required: true
           schema:
-            description: me, or a class workspace's id
             maxLength: 64
             type: string
       responses:
@@ -13996,7 +14629,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Every tag a bank's questions hold
+      summary: Every tag a bank's questions hold, with how many hold it
       tags:
         - Item banks
   /api/items:
@@ -15751,7 +16384,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself
+      summary: Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself, or with insert they are added to its end
       tags:
         - Item banks
   /api/quizzes/{id}/check:
@@ -17452,6 +18085,34 @@ paths:
       summary: Cancel a pending workspace invite
       tags:
         - Workspace collaboration
+  /api/workspaces/{id}/item-banks:
+    get:
+      operationId: listWorkspaceItemBanks
+      parameters:
+        - description: A workspace the caller owns or edits as a member
+          in: path
+          name: id
+          required: true
+          schema:
+            description: A workspace the caller owns or edits as a member
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemBanksOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The banks shared with a workspace, for its owner and editors
+      tags:
+        - Item banks
   /api/workspaces/{id}/materials:
     get:
       operationId: listMaterials

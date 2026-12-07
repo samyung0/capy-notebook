@@ -570,7 +570,7 @@ export function QuestionPane({
           keysPending={keysPending}
           menu={(close) => (
             <>
-              {/* A copy into this class's bank or My bank (mock QuizMenus). */}
+              {/* A copy into a bank the editor may add to (Epo 2026-12-03). */}
               <AddToBankItem
                 disabled={keysPending || questionIssues(question).length > 0}
                 onDone={close}

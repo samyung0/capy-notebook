@@ -375,7 +375,7 @@ function drawShape(box: Box, fields: Fields, pen: Pen) {
       outline = `<path d="M${num(x + w / 2)} ${num(y)}L${num(x + w)} ${num(y + h)}L${num(x)} ${num(y + h)}Z" ${paint}/>`;
       break;
     default: {
-      // A `polygon` from its own corners (vendored local change 87), which
+      // A `polygon` from its own corners (vendored local change 88), which
       // the board's rules have checked.
       const corners: Vec[] | undefined =
         fields.shapeType === 'polygon' && isPolygonCorners(fields.corners)

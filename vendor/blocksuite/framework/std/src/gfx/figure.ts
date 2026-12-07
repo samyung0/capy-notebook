@@ -1,4 +1,4 @@
-// Capy (vendor/blocksuite/README.md, local change 88): an element's figure, its
+// Capy (vendor/blocksuite/README.md, local change 89): an element's figure, its
 // box with what it draws past it (a shape's marks), which the selection box,
 // resizing, turning, the grid (so the hit candidates) and the renderer's
 // culling take as the element; a press takes it only on what it draws there

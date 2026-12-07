@@ -1240,8 +1240,22 @@ Outside this directory, for BlockSuite:
     by "drags a connector's end by its handle with its label this tab's" in
     `src/features/blocksuite/connectorLabel.test.ts`.
 
-86. A shape holds marks drawn over it (Epo 2026-12-06, N1; marked `Capy (local
-    change 86)`). `affine/model` `elements/shape/shape.ts` adds an observed
+86. The text selection's scope reads only BlockSuite's own blocks
+    (`framework/std` `event/control/range.ts`, marked `Capy (local change 86)`;
+    Sentry CAPY-WEB-B on UAT, 2026-12-07). Upstream took the nearest element
+    with a `data-block-id` attribute as the block. The app's Plate editors put
+    the same attribute on their blocks, so a caret in a canvas card's Plate
+    field (a quiz's long answer) named an element with no block id, and
+    `store.getParent(undefined)` threw at every selection change. The search
+    now walks up past any such element to the nearest `BlockComponent`, the
+    card itself. Pinned by "a quiz card's long answer takes typing on the
+    canvas" in `e2e/editor/drawing-board.spec.ts`, which also needs the card
+    body's `data-range-sync-exclude` (`src/features/blocksuite/boardCards.ts`,
+    no vendored edit): without it the range binding removed the field's caret
+    at each key.
+
+87. A shape holds marks drawn over it (Epo 2026-12-06, N1; marked `Capy (local
+    change 87)`). `affine/model` `elements/shape/shape.ts` adds an observed
     `marks` field, a Y.Map of the app's keyed shape marks
     (`src/features/blocksuite/shapeMarks.ts`) that every new shape is made with,
     as a group's `children` (so two people's first marks go into one map, and
@@ -1250,7 +1264,7 @@ Outside this directory, for BlockSuite:
     `elementUpdated` with `marks`. `affine/gfx/shape`
     `element-renderer/shape/index.ts` exports `shapeMarksPainter`, which the app
     sets (`boardShapeMarks.ts`); for a shape whose map holds anything (its
-    `marksCount`, local change 88) the
+    `marksCount`, local change 89) the
     renderer keeps `matrix` before the shape renderers move it, and after the
     shape and before its text sets the shape's frame (its box inside half the
     stroke, turned about its middle) for the painter, as `rect` leaves another
@@ -1262,8 +1276,8 @@ Outside this directory, for BlockSuite:
     `src/features/blocksuite/boardShapeMarks.test.ts` and the shape-marks cases
     of `boardRules.corpus.test.ts`.
 
-87. A `polygon` shape with its own corners (Epo 2026-12-06, N1 and F1; marked
-    `Capy (local change 87)`). `affine/model` `consts/shape.ts` adds
+88. A `polygon` shape with its own corners (Epo 2026-12-06, N1 and F1; marked
+    `Capy (local change 88)`). `affine/model` `consts/shape.ts` adds
     `ShapeType.Polygon` (`'polygon'`) and `cornersOf(shape)`: a named polygon's
     `POLYGON_SHAPES` corners, a `polygon`'s own (none when it holds no list), or
     `undefined` for the other types. `elements/shape/shape.ts` adds the `corners`
@@ -1303,8 +1317,8 @@ Outside this directory, for BlockSuite:
     and the polygon cases of `boardRules.corpus.test.ts` and
     `boardPreview.test.ts`.
 
-88. A shape's selection box holds its marks (Epo 2026-12-06, round 3; marked
-    `Capy (local change 88)`). An element may draw past its box: `framework/std`
+89. A shape's selection box holds its marks (Epo 2026-12-06, round 3; marked
+    `Capy (local change 89)`). An element may draw past its box: `framework/std`
     `gfx/model/surface/element-model.ts` adds `drawnXYWH` (null upstream), that
     drawing's box in the element's unrotated frame relative to its top left, and
     the new `gfx/figure.ts` (exported from `gfx/index.ts`) gives `figureOf`, the

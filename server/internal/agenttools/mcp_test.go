@@ -43,8 +43,8 @@ func TestMCPCatalog(t *testing.T) {
 		assertClosed(t, tool.Name, tool.InputSchema)
 		byName[tool.Name] = tool
 	}
-	for _, name := range []string{"list_workspaces", "list_files", "download_file", "browse_bank",
-		"list_chats", "list_notifications", "get_account", "get_guide", "search", "fetch", "view_pages",
+	for _, name := range []string{"list_workspaces", "list_files", "download_file", "browse_bank", "explore",
+		"save_bank", "copy_bank_questions", "list_chats", "list_notifications", "get_account", "get_guide", "search", "fetch", "view_pages",
 		"create_note", "save_questions", "save_flashcards", "edit_document", "edit_canvas", "create_canvas",
 		"view_canvas"} {
 		if !mcpNames[name] {
@@ -86,6 +86,14 @@ func TestMCPCatalog(t *testing.T) {
 	// The viewer's own read (§6.6): a Go read only the page calls.
 	if view := byName["view_canvas"]; !view.AppOnly || !view.ReadOnly || view.Pipeline || view.Viewer != "" {
 		t.Errorf("view_canvas = %+v", view)
+	}
+	// The bank tools (todo-question-banks-mcp.md §8): save_bank removes
+	// questions, so it is destructive; the reads are read-only.
+	for name, want := range map[string][2]bool{"browse_bank": {true, false}, "explore": {true, false},
+		"save_bank": {false, true}, "copy_bank_questions": {false, false}} {
+		if tool := byName[name]; tool.ReadOnly != want[0] || tool.Destructive != want[1] || tool.Pipeline {
+			t.Errorf("%s annotations = %+v", name, tool)
+		}
 	}
 }
 

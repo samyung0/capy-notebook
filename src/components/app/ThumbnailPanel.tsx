@@ -1,5 +1,6 @@
 import { memo, type ReactNode, useState } from 'react';
 import type { FileKind, FileTextPreview, MaterialPreview } from '@/api/types';
+import { CoverFill } from '@/components/ui/CoverArt';
 import { FileIcon, type FileIconName } from '@/components/ui/FileIcon';
 import {
   CardsLive,
@@ -13,10 +14,14 @@ import {
   useMermaidDrawing,
 } from '@/features/materials/preview/MermaidPreview';
 import { cn } from '@/lib/cn';
+import type { CoverPaint } from '@/lib/coverArt';
 
 /** What a row offers its thumbnail: a file's page-1 image or opening text,
  * or a material's stored live preview. */
 export interface Thumbnail {
+  /** A quiz's or flashcard set's cover (coverPaint), drawn in place of its
+   * preview (Epo 2026-12-05). */
+  cover?: CoverPaint;
   /** A file row's kind: picks the image crop and the dark-mode dim. */
   fileKind?: FileKind;
   /** The row's own question or card count, shown even without a preview. */
@@ -34,6 +39,7 @@ const PAGE_KINDS: FileKind[] = ['pdf', 'doc', 'slides', 'sheet'];
  * row then shows the bare icon); a failed image is not retried. */
 export const ThumbnailPanel = memo(function ThumbnailPanel({
   icon,
+  cover,
   fileKind,
   thumbnailUrl,
   preview,
@@ -55,7 +61,9 @@ export const ThumbnailPanel = memo(function ThumbnailPanel({
     </div>
   );
   let body: ReactNode = null;
-  if (thumbnailUrl && thumbnailUrl !== failedUrl) {
+  if (cover) {
+    body = <CoverFill paint={cover} />;
+  } else if (thumbnailUrl && thumbnailUrl !== failedUrl) {
     body = (
       <img
         alt=""

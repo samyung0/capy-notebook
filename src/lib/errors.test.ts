@@ -90,6 +90,8 @@ describe('frontend error normalization', () => {
     const busy = await api.post('/account/restore', {}).catch((e) => e);
     vi.stubGlobal('fetch', reply('checkout_starting', 409));
     const starting = await api.post('/billing/checkout', {}).catch((e) => e);
+    vi.stubGlobal('fetch', reply('rate_limited', 429));
+    const limited = await api.post('/files/trash', {}).catch((e) => e);
     vi.unstubAllGlobals();
 
     expect(stale).toMatchObject({ code: 'revision_conflict', status: 409 });
@@ -110,6 +112,11 @@ describe('frontend error normalization', () => {
     expect(describeError(starting).title).toBe(
       m.error_checkout_starting_title()
     );
+    // The per-user request limit says to wait, with no Retry.
+    expect(describeError(limited)).toEqual({
+      description: m.error_rate_limited_body(),
+      title: m.error_rate_limited_title(),
+    });
   });
 
   it('classifies coded quota failures independently of status', () => {
@@ -122,6 +129,21 @@ describe('frontend error normalization', () => {
     expect(errorKind(error)).toBe('quota');
     expect(describeError(error).action).toBe('subscription');
   });
+
+  it.each([
+    ['item_bank_limit', m.error_item_bank_limit_body({ free: 5, pro: 50 })],
+    [
+      'bank_question_limit',
+      m.error_bank_question_limit_body({ free: 100, pro: 2000 }),
+    ],
+  ])(
+    'gives %s the Free and Pro caps and the subscription page',
+    (code, body) => {
+      expect(
+        describeError(new ApiError(409, 'Conflict', undefined, { code }))
+      ).toMatchObject({ action: 'subscription', description: body });
+    }
+  );
 
   it('classifies workspace file-cap failures distinctly from storage quota', () => {
     const error = new ApiError(403, 'Forbidden', undefined, {

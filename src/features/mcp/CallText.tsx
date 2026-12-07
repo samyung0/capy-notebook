@@ -10,8 +10,8 @@ import { callAction, goneItem } from './labels';
 export const VIEWPORT: RefObject<Element | null> = { current: null };
 
 /** The item a call named by its current name: a link where the item has a
- * page of its own (a file; a note, quiz or set; an assignment, open on its
- * class's Assignments page), else what it was once gone or out of the
+ * page of its own (a file; a note, quiz or set; a question bank; an
+ * assignment, open on its class's Assignments page), else what it was once gone or out of the
  * reader's reach. */
 function CallItem({
   itemId,
@@ -38,6 +38,16 @@ function CallItem({
         className="font-semibold text-fg hover:underline"
         params={{ materialId: itemId }}
         to="/materials/$materialId"
+      >
+        {itemName}
+      </Link>
+    );
+  if (itemKind === 'item_bank')
+    return (
+      <Link
+        className="font-semibold text-fg hover:underline"
+        params={{ bankId: itemId }}
+        to="/question-banks/$bankId"
       >
         {itemName}
       </Link>

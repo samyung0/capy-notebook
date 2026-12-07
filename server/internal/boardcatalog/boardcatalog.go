@@ -222,7 +222,7 @@ func Get() Catalog {
 			{Type: "highlighter", Boards: both, Keys: stroke},
 			{Type: "shape", Boards: both, Keys: element(
 				opt("color", "colour"),
-				// A `polygon`'s own corners (vendored local change 87); other types
+				// A `polygon`'s own corners (vendored local change 88); other types
 				// ignore them. A `polygon` holds them (boardRules' and collab's
 				// whole-shape check).
 				opt("corners", "polygonCorners"),
@@ -233,13 +233,13 @@ func Get() Catalog {
 				opt("fontStyle", "enum:fontStyle"),
 				opt("fontWeight", "enum:fontWeight"),
 				// The board polygon a `polygon` was made from by a dragged corner,
-				// whose marks it draws (vendored local change 87).
+				// whose marks it draws (vendored local change 88).
 				opt("from", "enum:boardPolygon"),
 				// A circle's or flat polygon's marks (Epo 2026-12-06, N1), capped on
 				// each shape type they were made on.
 				opt("marks", "keyed:SHAPE_MARKS_MAX:shapeMark"),
 				// The box a dragged `polygon`'s marks are shared on (vendored local
-				// change 87), bounded so they reach at most 66 boxes.
+				// change 88), bounded so they reach at most 66 boxes.
 				opt("marksFrame", "marksFrame"),
 				opt("maxWidth", "maxWidth"),
 				opt("padding", "pair"),

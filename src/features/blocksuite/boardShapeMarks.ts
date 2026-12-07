@@ -1,9 +1,9 @@
 /* A canvas shape's figure on the board (Epo 2026-12-06, N1, F1): drawn over
  * the shape and under its text by BlockSuite's shape renderer (vendored local
- * change 86), its reach part of the shape's own (local change 88), and edited
+ * change 87), its reach part of the shape's own (local change 89), and edited
  * in the page's graph editor over the board, as a plane card is (R1), with
  * the shape's outline under the marks catching points. A dragged corner makes
- * the shape a `polygon` of its own corners (local change 87), made `from` its
+ * the shape a `polygon` of its own corners (local change 88), made `from` its
  * type, whose marks it keeps on the box they were made on (`marksFrame`),
  * writing none. The model is shapeMarks.ts. */
 import type {
@@ -203,7 +203,7 @@ function drawnMarks(model: ShapeElementModel): Drawn {
   return next;
 }
 
-// The figure reaches as far as its marks (local change 88): their box in
+// The figure reaches as far as its marks (local change 89): their box in
 // board units from the shape's top left, unrotated.
 shapeMarksPainter.extent = (model) => {
   if (!takesMarks(model)) return null;
@@ -231,7 +231,7 @@ const HIT_PX = 4;
 const NAME_ROOM = 16;
 let measurer: CanvasRenderingContext2D | null = null;
 
-// A press on a mark takes the shape (local change 88), not one on the empty
+// A press on a mark takes the shape (local change 89), not one on the empty
 // paper between its marks: the point is in board units from the shape's top
 // left, unrotated.
 shapeMarksPainter.hit = (model, [x, y], zoom) => {

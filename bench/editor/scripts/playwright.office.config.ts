@@ -81,7 +81,7 @@ export default defineConfig({
       VITE_OFFICE_RUNTIME_ORIGIN: `${scheme}://localhost:${runtimePort}`,
       // A release, as deploys name theirs: kept View pages hold for one, so
       // warm reopens draw them (Q887 A, Q889 A).
-      VITE_RELEASE_SHA: 'bench',
+      RELEASE_SHA: 'bench',
     },
     ignoreHTTPSErrors: tls,
     reuseExistingServer: false,

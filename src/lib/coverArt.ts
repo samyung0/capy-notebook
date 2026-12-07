@@ -57,6 +57,9 @@ export type CoverPaint = {
   light: boolean;
   /** A bottom shade keeps white text readable on busy art. */
   shade: boolean;
+  /** An image cover's image and the object-position its focal point gives;
+   * `color` fills behind it while it loads. */
+  photo?: { src: string; position: string };
 };
 
 type Kind = NonNullable<CoverConfig['kind']>;
@@ -378,6 +381,47 @@ function bigType(color: string, label: string) {
   );
 }
 
+/** The shape an image cover is placed in: Explore's 16:10 card. Other
+ * cards (a workspace's banner, Files' 16:11 thumbnail) crop around the same
+ * focal point. */
+export const CARD_RATIO = 16 / 10;
+
+/** A colour as the API stores it: #rrggbb, lower-case. */
+export const hexColor = (r: number, g: number, b: number) =>
+  `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** An image cover's focal point as an object-position: the card crops
+ * around it, so 0 keeps the left (top) edge and 1 the right (bottom). */
+export const focalPosition = (x: number, y: number) =>
+  `${Math.round(x * 1000) / 10}% ${Math.round(y * 1000) / 10}%`;
+
+/** The cover a card shows: an image cover whose image is gone (no
+ * `imageUrl` on the read) shows the item's default look instead. */
+export const shownCover = (cover?: CoverConfig | null) =>
+  cover && (cover.style !== 'image' || cover.imageUrl) ? cover : undefined;
+
+/** A cover as a write sends it: without the link reads fill in. */
+export function storedCover(cover: CoverConfig): CoverConfig {
+  const { imageUrl: _link, ...stored } = cover;
+  return stored;
+}
+
+/** A write's cover fields: the cover, or clearCover for none (the API
+ * refuses cover: null). */
+export const coverPatch = (cover: CoverConfig | null) =>
+  cover ? { cover: storedCover(cover) } : { clearCover: true };
+
+/** A cover's image link when it is a picked image's local one (`blob:`),
+ * which the CoverPicker hands to whoever takes its Use cover. */
+export const localImage = (cover?: CoverConfig | null) =>
+  cover?.imageUrl?.startsWith('blob:') ? cover.imageUrl : undefined;
+
+/** Lets a picked image's local link go once nothing shows it. */
+export function revokeLocalImage(cover?: CoverConfig | null) {
+  const link = localImage(cover);
+  if (link) URL.revokeObjectURL(link);
+}
+
 /**
  * Draws a cover from its stored config. The art is seeded by the cover's own
  * seed (Shuffle) or else the owner's id, so it never changes between renders.
@@ -448,6 +492,20 @@ export function coverPaint(
         ...base,
         image: HERO[cover.pattern as keyof typeof HERO]('#ffffff', 0.28),
         repeat: true,
+      };
+    case 'image':
+      // The server's Cover.Check guarantees an image cover's focal point.
+      return {
+        ...base,
+        image: 'none',
+        ...(cover.imageUrl
+          ? {
+              photo: {
+                position: focalPosition(cover.x!, cover.y!),
+                src: cover.imageUrl,
+              },
+            }
+          : {}),
       };
     default:
       throw new Error(`Unknown cover style ${cover.style satisfies never}`);

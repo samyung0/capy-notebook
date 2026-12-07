@@ -202,7 +202,7 @@ export const shapeDomRenderer = (
   // Apply shape-specific clipping, border-radius, and potentially clear innerHTML
   applyShapeSpecificStyles(model, element, zoom);
 
-  // Capy (local change 87): a `polygon`'s own corners too.
+  // Capy (local change 88): a `polygon`'s own corners too.
   const corners = cornersOf(model);
   if (
     model.shapeType === 'diamond' ||
