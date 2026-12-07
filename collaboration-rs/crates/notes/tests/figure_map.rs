@@ -1079,7 +1079,7 @@ fn update_block_refuses_what_a_writer_may_not_store() {
             json!({}),
             json!({ "elements": ["p1"] })
         )),
-        "update_block: Lines must refer to existing points."
+        "update_block: segment s1 names p1, which is not a point of the graph"
     );
     assert_eq!(
         message(update_block(

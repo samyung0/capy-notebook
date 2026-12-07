@@ -568,15 +568,22 @@ test('a paused note takes no edit', async ({ page }) => {
       cells: [...root.querySelectorAll('table tr:first-child > *')].map(
         (cell) => Math.round(cell.getBoundingClientRect().width)
       ),
-      media: [
-        ...root.querySelectorAll('[data-media-resize-handle="right"]'),
-      ].map((handle) =>
-        Math.round(handle.parentElement?.getBoundingClientRect().width ?? 0)
+      // By block: an image nearing the screen as the test scrolls resolves
+      // and brings its own handle (Epo 2026-12-01).
+      media: Object.fromEntries(
+        [...root.querySelectorAll('[data-media-resize-handle="right"]')].map(
+          (handle) => [
+            handle.closest('[data-block-id]')?.getAttribute('data-block-id'),
+            Math.round(
+              handle.parentElement?.getBoundingClientRect().width ?? 0
+            ),
+          ]
+        )
       ),
     }));
   const laidOut = await widths();
   expect(laidOut.cells.length).toBeGreaterThan(1);
-  expect(laidOut.media.length).toBeGreaterThan(0);
+  expect(Object.keys(laidOut.media).length).toBeGreaterThan(0);
 
   // Typing, a paste and a drop.
   await content.getByText(INTRO).click();
@@ -621,7 +628,9 @@ test('a paused note takes no edit', async ({ page }) => {
 
   await page.waitForTimeout(500);
   expect(await content.evaluate(texts, INTRO)).toEqual(text);
-  expect(await widths()).toEqual(laidOut);
+  const after = await widths();
+  expect(after.cells).toEqual(laidOut.cells);
+  expect(after.media).toMatchObject(laidOut.media);
   await holdRooms(page, false);
   await expect(paused).toHaveCount(0, { timeout: 30_000 });
 });

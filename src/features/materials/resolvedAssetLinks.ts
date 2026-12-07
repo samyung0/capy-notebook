@@ -18,6 +18,63 @@ export function heldAssetLink(assetId: string) {
   return link && live(link) ? link : undefined;
 }
 
+interface Asking {
+  controller: AbortController;
+  promise: Promise<ResolvedEditorAsset>;
+  /** Callers still waiting; the request stops once none is. */
+  waiting: number;
+}
+
+/** Resolves in flight, by asset: views of one image that ask together (a
+ * note, its Preview and an embed of the same quiz) share one request. */
+const asking = new Map<string, Asking>();
+
+function ask(assetId: string, signal: AbortSignal) {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  let request = asking.get(assetId);
+  if (!request) {
+    const controller = new AbortController();
+    const started: Asking = {
+      controller,
+      // Its module holds the upload code, which shared pages never load.
+      promise: import('@/api/editorAssets').then(({ resolveEditorAsset }) =>
+        resolveEditorAsset(assetId, controller.signal)
+      ),
+      waiting: 0,
+    };
+    started.promise
+      .catch(() => undefined)
+      .finally(() => {
+        if (asking.get(assetId) === started) asking.delete(assetId);
+      });
+    asking.set(assetId, started);
+    request = started;
+  }
+  const shared = request;
+  shared.waiting += 1;
+  return new Promise<ResolvedEditorAsset>((resolve, reject) => {
+    const leave = () => {
+      shared.waiting -= 1;
+      if (shared.waiting === 0) {
+        shared.controller.abort();
+        if (asking.get(assetId) === shared) asking.delete(assetId);
+      }
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    shared.promise.then(
+      (link) => {
+        signal.removeEventListener('abort', leave);
+        resolve(link);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', leave);
+        reject(error);
+      }
+    );
+  });
+}
+
 /** The asset's link, asking only when none is good. `again`: the one held failed. */
 export async function assetLink(
   assetId: string,
@@ -27,9 +84,7 @@ export async function assetLink(
   const held = again ? undefined : links.get(assetId);
   if (held && live(held)) return held;
   try {
-    // Its module holds the upload code, which shared pages never load.
-    const { resolveEditorAsset } = await import('@/api/editorAssets');
-    const link = await resolveEditorAsset(assetId, signal);
+    const link = await ask(assetId, signal);
     links.set(assetId, link);
     return link;
   } catch (error) {
@@ -51,4 +106,5 @@ export async function assetLink(
 /** At sign-out: another account in this tab asks for its own. */
 export function forgetAssetLinks() {
   links.clear();
+  asking.clear();
 }

@@ -120,6 +120,7 @@ export const exploreResponseItemsItemCoverXMin = 0;
 export const exploreResponseItemsItemCoverXMax = 1;
 export const exploreResponseItemsItemCoverYMin = 0;
 export const exploreResponseItemsItemCoverYMax = 1;
+export const listOwnedFilesQueryIdMax = 100;
 export const listOwnedFilesQueryQMax = 120;
 export const listOwnedFilesQueryLimitDefault = 40;
 export const listOwnedFilesQueryLimitMax = 100;

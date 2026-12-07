@@ -3146,6 +3146,9 @@ func validMark(v, marks float64) bool {
 	return v >= 0 && v <= marks && math.Abs(tenths-math.Round(tenths)) < 1e-9
 }
 
+// markNumber writes marks as a refusal names them: 2, or 1.5.
+func markNumber(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
 // MarkAssignmentAnswer applies an owner's or editor member's marks: a waiting
 // open part stops waiting, and any part's mark can change (§7, board G3m). Each
 // change is a new answer event; a question that stops waiting after the
@@ -3319,7 +3322,8 @@ func applyPartMarks(question map[string]any, marks []AssignmentPartMark, actorID
 			}
 			for i, v := range mark.Items {
 				if !validMark(v, itemMarks[i]) {
-					return nil, assignmentInput("a mark is out of range")
+					return nil, assignmentInput(fmt.Sprintf("part %s: marking point %d is 0 to %s with at most one decimal place",
+						mark.PartID, i+1, markNumber(itemMarks[i])))
 				}
 				awarded += v
 			}
@@ -3331,7 +3335,8 @@ func applyPartMarks(question map[string]any, marks []AssignmentPartMark, actorID
 			p["itemAwards"] = mark.Items
 		} else {
 			if mark.Mark == nil || !validMark(*mark.Mark, partMarks) {
-				return nil, assignmentInput("a mark is out of range")
+				return nil, assignmentInput(fmt.Sprintf("part %s: a mark is 0 to %s with at most one decimal place",
+					mark.PartID, markNumber(partMarks)))
 			}
 			awarded = *mark.Mark
 		}

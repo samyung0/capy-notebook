@@ -33,7 +33,7 @@ export async function hideScenarioPanel(page: Page) {
     });
 }
 
-export { clickTextEnd } from '../helpers/editor';
+export { bringUpEditorImages, clickTextEnd } from '../helpers/editor';
 
 /** Select one rendered text line and wait for Slate's range to update. */
 export async function selectEditorLine(page: Page, line: Locator) {

@@ -894,7 +894,7 @@ func (a *api) checkFooterLicence(ctx context.Context, mt store.Material, merged,
 var nestingBlocks = []string{"column_group", "callout", "table"}
 
 // noteImageProperties adds to the image and audio blocks of a note's
-// inspected page the asset each shows (assetId, name) and its caption, which
+// inspected page the asset each shows (assetId, name), its caption and width, which
 // the inspection leaves out, and to a block holding blocks (columns, a
 // callout, a table) the images and audio inside it: read from the note as its
 // live room projects it, so a block the projection does not hold yet keeps
@@ -936,6 +936,9 @@ func (a *api) noteImageProperties(ctx context.Context, id string, blocks []store
 		blocks[i].Properties["assetId"], blocks[i].Properties["name"] = image.AssetID, image.Name
 		if image.Caption != "" {
 			blocks[i].Properties["caption"] = image.Caption
+		}
+		if image.Width != "" {
+			blocks[i].Properties["width"] = image.Width
 		}
 	}
 	return nil
@@ -988,7 +991,7 @@ func (a *api) cardImages(ctx context.Context, id string, blocks []store.Inspecte
 func isMediaBlock(typ string) bool { return typ == "img" || typ == "audio" }
 
 // imageOf reads an image or audio node with an asset: its id, type, asset,
-// file name and caption text.
+// file name, caption text and width.
 func imageOf(node map[string]any) (store.InspectedImage, bool) {
 	var image store.InspectedImage
 	image.AssetID, _ = node["assetId"].(string)
@@ -998,6 +1001,7 @@ func imageOf(node map[string]any) (store.InspectedImage, bool) {
 	}
 	image.ID, _ = node["id"].(string)
 	image.Name, _ = node["name"].(string)
+	image.Width, _ = node["width"].(string)
 	caption, _ := node["caption"].([]any)
 	for _, leaf := range caption {
 		if s, ok := leaf.(map[string]any)["text"].(string); ok {

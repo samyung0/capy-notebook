@@ -26,8 +26,6 @@ var subjectTemplates = map[string]string{
 	"subscription-started.zh":       "你已升级到 Capy Notebook Pro",
 	"welcome.en":                    "Welcome to Capy Notebook",
 	"welcome.zh":                    "欢迎使用 Capy Notebook",
-	"workspace-invite-accepted.en":  "{{.MemberName}} joined {{.WorkspaceName}}",
-	"workspace-invite-accepted.zh":  "{{.MemberName}} 已加入 {{.WorkspaceName}}",
 	"workspace-invite.en":           "{{.InviterName}} invited you to {{.WorkspaceName}} on Capy Notebook",
 	"workspace-invite.zh":           "{{.InviterName}} 邀请你加入 Capy Notebook 工作区 {{.WorkspaceName}}",
 }

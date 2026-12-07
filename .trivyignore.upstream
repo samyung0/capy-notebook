@@ -1,0 +1,16 @@
+# OS-package advisories the scan of the upstream images deploy/docker-compose.prod.yml
+# runs as they are (.github/workflows/audit.yml scan_upstream_images) skips. Kept
+# apart from .trivyignore so they never hide the same advisory in an image we
+# build. One CVE id per line with its reason and an expiry; pin the next clean
+# upstream rebuild and drop the entry.
+
+# pgvector/pgvector:0.8.7-pg16 (bookworm, upstream build 2026-11-12, none newer;
+# Epo 2026-12-06): libpam-modules, zstd/libzstd1 and zlib1g. Postgres binds the
+# private address only and runs no PAM logins.
+CVE-2025-6020 exp:2026-12-20
+CVE-2026-124851 exp:2026-12-20
+CVE-2026-85091 exp:2026-12-20
+
+# redis:7.4.12-alpine (alpine 3.21.10, upstream build 2026-11-12, none newer;
+# Epo 2026-12-06): busybox and ssl_client. Redis binds the private address only.
+CVE-2026-140044 exp:2026-12-20

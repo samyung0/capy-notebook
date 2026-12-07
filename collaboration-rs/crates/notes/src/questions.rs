@@ -916,19 +916,28 @@ fn block_in(value: &Value, live: bool, policy: &Policy) -> Result<Block, String>
                     *kind,
                     "line" | "segment" | "angle" | "arc" | "sector" | "polygon"
                 );
+                // Each names the element and the point, so a writer sees
+                // which one to fix.
                 if has_points {
+                    if let Some(missing) = points.iter().find(|p| !point_ids.contains(p.as_str())) {
+                        return fail(format!(
+                            "{kind} {id} names {missing}, which is not a point of the graph"
+                        ));
+                    }
                     let unique: HashSet<&String> = points.iter().collect();
-                    if points.iter().any(|p| !point_ids.contains(p.as_str()))
-                        || unique.len() != points.len()
-                    {
-                        return fail("Lines must refer to existing points.");
+                    if unique.len() != points.len() {
+                        return fail(format!("{kind} {id} names a point twice"));
                     }
                 }
-                if let Some(center) = center
-                    && (!point_ids.contains(center.as_str())
-                        || (has_points && points.contains(center)))
-                {
-                    return fail("Circle centers must refer to existing points.");
+                if let Some(center) = center {
+                    if !point_ids.contains(center.as_str()) {
+                        return fail(format!(
+                            "{kind} {id}'s center {center} is not a point of the graph"
+                        ));
+                    }
+                    if has_points && points.contains(center) {
+                        return fail(format!("{kind} {id}'s center is one of its points too"));
+                    }
                 }
             }
             Ok(Block {

@@ -81,7 +81,7 @@ client ─HTTPS─▶ Cloudflare ─tunnel─▶ gateway
   per-address bucket that every Claude.ai user would share. After the token
   check each MCP message (any method, `initialize` and `tools/list`
   included) takes one request from the user's general allowance, `user:base`,
-  which the app shares (300 a minute, §7; `ratelimit.Limiter.TakeBase`),
+  which the app shares (180 a minute, §7; `ratelimit.Limiter.TakeBase`),
   after the account and connection checks, so a revoked client's refused
   calls spend none of it. A POST holds one message: a JSON-RPC batch (a JSON
   array, which 2026-07-28 removed and the SDK still serves to older
@@ -355,7 +355,7 @@ study run the app's own routes as the caller (read class); `get_guide`
 |---|---|---|
 | `list_workspaces` | `GET /api/workspaces`; with `workspace_id`, `GET /api/workspaces/{id}`, `…/topics`, `…/dashboard` and `…/members` | `workspaces` (id, name, description, kind, role, `can_edit`, `can_manage_members`, counts, tags), paged by `cursor`; with `workspace_id`, `topics`, `dashboard` (owner, member count, activity) and `members`, which the members route lists only to members (a 403 there leaves them out), paged by `members_cursor` |
 | `list_files` | `GET /api/items` (with the new `topicId` filter, `ListItems`), or `GET /api/trash` when `trashed` | `items`: files, notes, quizzes, flashcard sets, left-over answer files and embedded images and audio, with status, indexed, hidden, topic and size; `next_cursor`. `scope` defaults to `all`; `workspace_id: "none"` is `location=standalone`. With `trashed` only `workspace_id`, `kind`, `limit` and `cursor` apply; the trash route's `workspaceId` is a workspace the caller owns |
-| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment; with `asset_id` instead of `file_id`, an image or audio clip of a note, quiz or flashcard set, admitted by the app's `GET /api/editor-assets/{id}/resolve` (`EditorAssetReadable`: whoever may open what it belongs to), held back as its material or assignment is, logged against that, and linked as `/dl/asset.{asset}.…` whose every fetch runs the resolve route again (Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to") | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256`, and a `curl -fL -o '<name>' '<url>'` command |
+| `download_file` | `GET /api/files/{id}/links`, which admits the file's readers and its payer (`fileReadOrPayer`) and names the bytes; with `attempt_id`, a paper's file through `GET /api/assignment-attempts/{id}/paper/{fileId}/links`, or with `assignment_id`, a submitted file of an unmarked assignment through `GET /api/assignments/{id}/hand-in/{fileId}/links` (those routes decide who reads: the class's staff once handed in, the member who handed it in), named by `store.MCPSubmissionFile` and logged against the assignment; with `asset_id` instead of `file_id`, an image or audio clip of a note, quiz or flashcard set, admitted by the app's `GET /api/editor-assets/{id}/resolve` (`EditorAssetReadable`: whoever may open what it belongs to), held back as its material or assignment is, logged against that, and linked as `/dl/asset.{asset}.…` whose every fetch runs the resolve route again (Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to") | `url` (a `/dl` link good for an hour), `expires_at`, name, kind, size, `sha256` (a file's; an asset has none), and a `curl -fL -o '<name>' '<url>'` command |
 | `browse_bank` | `GET /api/bank/syllabus` and `/api/bank/progress`; with `topic_id`, `GET /api/bank/topics/{id}/summary`; with `question_ids`, `GET /api/bank/questions?ids` | the syllabus and the caller's answered topics, paged by subject then answered topic (`cursor`); a topic's questions with the caller's latest score, paged; or questions in the stored format, answer-free as the route serves them |
 | `list_chats` | `GET /api/conversations` or `/api/workspaces/{id}/conversations`; with `conversation_id`, `GET /api/conversations/{id}` and its messages | the caller's own chats, or one chat with its messages, which the route returns whole and the tool pages (one message longer than a result is cut, `content_truncated`) |
 | `list_notifications` | `GET /api/notifications` and `…/unread-count` | `unread_count`, `notifications` (kind, time, read, workspace, link, data); nothing is marked read. The app writes each one's sentence from its kind and `data` (`NotificationItem.tsx`), so the description keys every kind and `system` `data.code` to its meaning and data fields (MCP testing 2026-12-03, Epo "Yes, fix all three"); a code added there needs its line here |
@@ -410,7 +410,7 @@ app and `view_pages` reads a submission's file:
 | Tool | Class | Reads | Result |
 |---|---|---|---|
 | `search` | read | account chat's hybrid search (`search_account`, its reranker's `score` kept on each hit it scored: Epo 2026-12-03, "maybe add a confidence/any score for the search response for agents if possible") over the user's workspaces and their files outside workspaces, labelled by `label_passages`; `file_ids` (≤100) limits it after an access check. A note outside workspaces is never indexed ([agentic-retrieval](agentic-retrieval.md)), so the description sends the agent to `fetch` for one (MCP testing on UAT, 2026-12-03) | ChatGPT's search shape: `results` with `id`, `title`, `url` (the app's `/files/{id}` or `/materials/{id}`), `kind` (file or note), `text`, workspace, topic, `section`, `pages`, `score` (the reranker's relevance, 0 to 1 to two places, absent on a hit it did not score: the reranker off, busy or failed, or the hit past its 20 candidates), a file's `cursor` (its passage, where `fetch` reads on) and `has_unindexed_edits` where the item has saved edits the index lacks (one query, `store.unindexed_items`, in place of the chat's per-item change loads; it reads saved state, so a note edited in a live room before its projection is not flagged, and fetch reads the live note), and `author` (`{id, name}`: who uploaded the file or wrote the note, `store.item_authors`) with `by_you` (§8). Quizzes and sets are not indexed, so not searched |
-| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text, the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
+| `fetch` | read | a file: its indexed passages (`store.read_file_range`), each under its number, pages and heading, without the words it carries from the passage before; a note (or mindmap, diagram): the inspect route's blocks as `[id] (type) text`, with images by asset id (Pipeline writes, Images), a figure's or table view's JSON under `block:` summed up past the chat's 5,000 characters with a pointer to `block_id`; with `block_id` (Epo 2026-12-05, "should we have like a fetch_embed … for resolving large embeds like table views"), that one top-level block, its JSON whole, paged by a cursor `<offset>.<mark>` into its text (pages of `TEXT_BUDGET`, 36,000 bytes as `_cost` measures, which `get_guide`'s notes topic repeats with the rule that pages split mid-JSON and are joined before parsing), the mark a hash of that text, so a block changed between pages is refused rather than joined from two versions (`_fetch_block`); an Office file: its indexed text, as any file; a quiz or set: the inspect route's questions or cards as stored-format JSON, keys only for its editors (the route's `learnerInspectedQuestions`). In Go through the app: `format: "plate"` (`GET /api/materials/{id}`, which projects the live room first and strips a quiz's keys for everyone), `part: "comments"` (`…/discussions`, the note's owner and editors only, each thread with its anchored block's text) and `part: "annotations"` (`GET /api/files/{id}/annotations`, the user's own marks) | ChatGPT's fetch shape: `id`, `title`, `url`, `text`, `metadata` (format, workspace, `can_edit`, counts, `author` and `by_you`), `kind`, and `next_cursor` while more remains; each comment and thread names its `author` and `by_you` too. Canvases are refused |
 | `view_pages` | heavy | up to four pages of a PDF or an image file, any page (`capture.render_file`, at the chat's capture size); with `attempt_id` or `assignment_id`, a submission's PDF or image, admitted by its link route as `download_file` is and drawn by `/paper/pages` (Go, `viewPages`), the pages logged against the assignment; with `asset_ids` alone, up to four images of notes, quizzes and flashcard sets, each admitted as `download_file`'s `asset_id` is, read from the bucket and fitted as a question's figure is for the grader (JPEG, 1568 px), in Go (`viewAssets`, Epo 2026-12-05, "give a way for agent to see every single picture that they have an asset id to"). The schema requires neither `file_id` nor `asset_ids` (a top-level `oneOf` is refused by some clients): Go refuses a call with neither or both | `pages` (number, width, height) as JSON, then each page as an image (a submission's: `file_id`, `name`, `pages`, `images`; assets': `images` naming each `asset_id` and `name`, and `images_unreadable` for one whose object cannot be read); an Office file is refused (no LibreOffice runs) with a pointer to `download_file` and `fetch`, as is a page past the file and a submission's file that is neither PDF nor image |
 
 **Other people's text** (§8). An outside agent holds what Capy returns next
@@ -830,7 +830,10 @@ Undo (D14): an undo payload a receipt carries is dropped.
   nothing restored), and one restored first is kept. An audio clip uploaded
   to the note is placed the same way and becomes an audio block as the
   editor makes one, without a width (`store.PlaceMaterialMediaAssets`,
-  `materialdoc.ResolveAssetRefs`; Epo 2026-12-05, "Place it in notes");
+  `materialdoc.ResolveAssetRefs`; Epo 2026-12-05, "Place it in notes"); the
+  Rust edit admits an `audio` naming an asset with no URL as it does such an
+  `img` (`inserts_media`; until 2026-12-06 it refused every audio block, which
+  the UAT recheck found as "media nodes cannot be inserted by an edit");
   `fetch` shows it as `![caption](asset:<id>)` too (`noteImageProperties`
   reads audio blocks, and each nested one names its `type`), and
   `download_file`'s `asset_id` reads its bytes. `create_upload_link` refuses
@@ -841,11 +844,13 @@ Undo (D14): an undo payload a receipt carries is dropped.
   `asset:` image keeps what the converter made of it before: a paragraph
   holding a link with no URL (`materialdoc.LinkAssetRefs`, D17). `fetch`
   shows each top-level image block as `![caption](asset:<id>)` (an empty
-  alt with no caption), the caption as the alt text the converter reads back,
-  so a `replace_block` that copies the line keeps it, and the images nested
+  alt with no caption), the caption as the alt text the converter reads back
+  and the title `"small"` on one at half width (`width` `"50%"`, what the
+  converter makes of that title; Epo 2026-12-06), so a `replace_block` that
+  copies the line keeps both (another width set in the app is not kept), and the images nested
   in a column group, callout or table as indented
   `[id] (img) ![caption](asset:<id>)` lines under their block (the editor has no toggle element): its read of the inspect route
-  sends `assets`, and Go adds the block's `assetId`, `name` and `caption`,
+  sends `assets`, and Go adds the block's `assetId`, `name`, `caption` and `width`,
   or the nested images (`images`), from the note as its live room projects
   it (`noteImageProperties`); the chat's inspect sends no `assets` and reads
   as before.
@@ -862,7 +867,8 @@ Undo (D14): an undo payload a receipt carries is dropped.
   edits merge entry by entry, and a write stops at the caps an editor stops
   at (`CheckWritten` on a create, `check_written` on an edit). `fetch` shows
   one as `[id] (table_view)` with no text and its block JSON, summed up past
-  5,000 characters with a pointer to `fetch`'s `block_id`, which reads it
+  5,000 characters with its row, column and view counts (MCP's `_list_counts`;
+  the chat's summary is unchanged) and a pointer to `fetch`'s `block_id`, which reads it
   whole (the `fetch` row). `update_block` changes it in place; a `replace_block`
   expects `""` and rewrites the whole block as one fence under a new id, so
   an edit someone makes to the old block while the call runs is lost with it.
@@ -875,8 +881,12 @@ Undo (D14): an undo payload a receipt carries is dropped.
   names the fence and `get_guide`'s notes topic gives the graph JSON (board,
   every element kind, the `fieldlimits` bounds), which `save_questions` points
   to for a quiz's graph block too. A formula row's LaTeX is not checked
-  anywhere (Epo 2026-11-18): one the browser cannot read draws nothing. The
-  chat's format is unchanged.
+  anywhere (Epo 2026-11-18): one the browser cannot read draws nothing. A
+  graph naming a point it does not hold is refused naming the element and the
+  point ("segment s1 names p1, which is not a point of the graph"; a point
+  named twice and a center likewise), in the question schema's Rust check
+  (2026-12-06; it said "Lines must refer to existing points." for every kind
+  before). The chat's format is unchanged.
 - **update_block** (Epo 2026-12-05, "do we not have like a
   edit_block/delete/insert block over replace block? (so id stays the same",
   then "sure"). MCP's `edit_document` takes `{type: update_block, block_id,

@@ -511,7 +511,11 @@ invalid link or unavailable workspace. Network and server failures keep the
 invitation panel visible with inline error copy and a retry action. The mutation
 does not also emit a global toast, except at the workspace cap
 (`workspace_limit_exceeded`), which toasts the limit and keeps the panel and
-its stashed invite for another try. On the owner's side, sending an invite and
+its stashed invite for another try. A live link opened in another account
+(`invite_other_account`, Epo 2026-12-06) shows "Account mismatch" with Cancel
+and Log in; Log in holds the stashed token past the page and signs out to
+`/sign-in?redirect_url=/workspace-invites/-`, so the invite opens again after
+sign-in (authorization §). On the owner's side, sending an invite and
 cancelling a pending one render their failures inline under the form and the
 pending list (`FormAlert`) instead of the global toast, and a pending list
 that fails to load shows an inline error with Retry in its section rather than
@@ -1182,9 +1186,17 @@ upload. A failed one is labelled "Error processing file"
 (`files_processing_error`, the file tree's label, since nothing was parsed)
 with the conversion message as its detail (`files_convert_failed`), and a
 `ready` one still named as legacy reads "not searchable".
-Each status label takes its icon's colour. The event stream only follows the open workspace,
-so the panel polls the files list every four seconds for other workspaces with
-unfinished rows, and the runner's wave gate polls every five. Closing the panel
+Each status label takes its icon's colour. The event streams patch a file's
+status as it goes (the open workspace's, and the owner's notifications for a
+standalone file). For everything else (another workspace, a missed event) one
+poll asks after every file still ingesting in a single
+`GET /api/files?scope=all&id=…` every 10 s (`ingestPoll.ts`, Epo 2026-12-01:
+the request carries the ids, not one request per file), for the panel's rows,
+the runner's wave gate and a Make a quiz wait's files alike. It asks nothing
+from a hidden tab, unless an upload's next wave waits on a file, and asks at
+once when the tab shows again; a file it finds ready, failed or gone ends its
+wait, and a list holding a file that ended is read once. A Make a quiz wait
+whose list read failed reads it again at the same 10 s pace. Closing the panel
 clears its rows only; the transfers continue, and the `beforeunload` guard
 follows the store's separate unsent count.
 

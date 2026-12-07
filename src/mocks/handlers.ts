@@ -2057,6 +2057,25 @@ export const handlers = [
     return HttpResponse.json(ws);
   }),
   http.get('/api/workspace-invites/:token', ({ params }) => {
+    // A live link opened in another account says so, as the gateway's does
+    // (Epo 2026-12-06): `mock-other-account` and a token sent to someone else.
+    const otherAccount =
+      params.token === 'mock-other-account' ||
+      mockWorkspaceInvites.some(
+        (item) =>
+          item.token === params.token &&
+          pendingInvite(item) &&
+          !!item.invitedUserId &&
+          item.invitedUserId !== db.user.id
+      );
+    if (otherAccount)
+      return HttpResponse.json(
+        {
+          code: 'invite_other_account',
+          message: 'this invitation is for another account',
+        },
+        { status: 403 }
+      );
     // Scenario and spec links (mock-…) open as any invite would; what
     // Accept answers is the scenario's.
     if (String(params.token).startsWith('mock-'))
@@ -2439,10 +2458,14 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.get('/api/files', async ({ request }) => {
-    const { asc, limit, offset, sort } = listParams(request.url);
+    const { asc, limit, list, offset, sort } = listParams(request.url);
     const filter = listFilter(request.url);
+    // The upload panel's status poll names its files.
+    const ids = list('id');
     const rows = db.files
-      .filter((f) => matchesFilter(filter, f))
+      .filter(
+        (f) => matchesFilter(filter, f) && (!ids.length || ids.includes(f.id))
+      )
       .sort(
         sortBy(
           (f) =>

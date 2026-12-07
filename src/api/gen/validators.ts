@@ -3425,6 +3425,8 @@ export const ConfirmExtractionResponse = zod.object({
 /**
  * @summary List the files the caller pays for, or can open (scope=member)
  */
+export const listOwnedFilesQueryIdMax = 100;
+
 export const listOwnedFilesQueryQMax = 120;
 
 export const listOwnedFilesQueryScopeDefault = `owned`;
@@ -3438,6 +3440,7 @@ export const listOwnedFilesQueryLimitMax = 100;
 export const ListOwnedFilesQueryParams = zod.object({
   "kind": zod.string().optional().describe('Comma-separated file kinds'),
   "workspaceId": zod.string().optional().describe('Comma-separated workspace ids'),
+  "id": zod.array(zod.string()).max(listOwnedFilesQueryIdMax).nullish().describe('Comma-separated file ids: only these'),
   "location": zod.string().optional().describe('Comma-separated locations: workspace, standalone'),
   "q": zod.string().max(listOwnedFilesQueryQMax).optional().describe('Keeps files whose name holds this text, any case'),
   "scope": zod.enum(['owned', 'all', 'member']).default(listOwnedFilesQueryScopeDefault).describe('owned: the files the caller pays for, wherever they sit (the Files page\'s My files); all: those plus every file in its own workspaces and those it is a member of (All files); member: the files the caller can open, in its workspaces, those it is a member of and link or public ones it opened'),

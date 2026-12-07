@@ -62,9 +62,9 @@ A table view holds records people sort, group and edit in the app as a table or 
 - columns: 1 to {{.TableColumns}}, exactly one of kind `title`; the other kinds are `text`, `number`, `select`, `date` and `checkbox`. A select column's options: up to {{.TableOptions}}, each colour gray, brown, orange, yellow, green, blue, purple, pink or red.
 - rows: up to {{.TableRows}}, each its `id` and one key per filled cell, a column's id: text of up to {{.TableCell}} characters, a number of at most {{.TableNumber}} either way, a select option's id, a `"YYYY-MM-DD"` date, or true or false. Leave empty cells out.
 - views: up to {{.TableViews}}, kind `table` or `kanban`; `groupBy`, a select column's id, on a kanban only; `sort` optional. The first view is the one a reader sees.
-- Ids are 1 to {{.TableID}} letters, digits, `_` or `-`, starting with a letter or digit, unique in their list; no column is called `id`. Names and the title hold up to {{.TableName}} characters. A note holds at most {{.TableCount}} table views. No other keys.
+- Ids are 1 to {{.TableID}} letters, digits, `_` or `-`, starting with a letter or digit, unique in their list; no column is called `id`. Names and the title hold up to {{.TableName}} characters. A note holds at most {{.TableCount}} table views. No other keys: unlike a graph's, the fence's JSON has no `type`.
 
-fetch shows a table view as `(table_view)` with no text and its JSON under `block:`, summed up past 5,000 characters; fetch with its block_id reads it whole. Change one with update_block. New rows go at the end; to reorder them, replace_block with expected_text `""` and one fence of the whole block rewrites it as a new block, which loses an edit someone makes to the old one meanwhile.
+fetch shows a table view as `(table_view)` with no text and its JSON under `block:`, summed up past 5,000 characters; fetch with its block_id reads it whole, a page at a time. A page holds up to 36,000 bytes of the result as escaped JSON text (each `"` counts two), about 28,000 characters of a table's JSON, and may end in the middle of a value: join the pages' text before parsing it. Change one with update_block. New rows go at the end; to reorder them, replace_block with expected_text `""` and one fence of the whole block rewrites it as a new block, which loses an edit someone makes to the old one meanwhile.
 
 ## Graphs
 
@@ -85,10 +85,10 @@ A graph is a coordinate plane Capy draws: formula rows, points and what is built
   - expression: latex, a formula row as typed in Capy, up to {{.GraphFormula}} characters: `y=` a function of x (`y=0.5x^{2}-3`) or an equation in x and y (`x^{2}+y^{2}=4`), a restriction inside it (`"latex": "y=x^{2}\\left\\lbrace 0\\le x\\le 2\\right\\rbrace"`, each backslash doubled in JSON). Capy does not check it: a row it cannot read draws nothing.
   - point: coords `[x, y]`; name optional, up to {{.GraphName}} characters, its label.
   - line (through two points) and segment (between them): points, two point ids; a segment's ticks (1 to 3 marks segments of equal length) and arrow (an arrowhead at its second point) are optional.
-  - polygon: points, 3 to {{.GraphPolygon}} point ids; shade fills it.
+  - polygon: points, 3 to {{.GraphPolygon}} point ids; `"shade": true` fills it.
   - circle: center, a point id, and radius, a number above 0.
-  - angle: points, three point ids with the vertex in the middle; label optional.
-  - arc and sector: center, a point id, and points, two other point ids, drawn counterclockwise from the first; a sector may shade.
+  - angle: points, three point ids with the vertex in the middle; label optional, text of up to {{.GraphName}} characters.
+  - arc and sector: center, a point id, and points, two other point ids, drawn counterclockwise from the first; `"shade": true` fills a sector.
   - text: coords and text (up to {{.GraphLabel}} characters). formula: coords and latex (up to {{.GraphLatex}} characters), drawn as math. Each takes size, {{.TextMin}} to {{.TextMax}} pixels, optional.
   - polyline and curve: coords, 1 to {{.GraphPath}} points `[x, y]`; a curve's handles, optional, give each point a pair of Bézier handles `[[x, y], [x, y]]`. ellipse: center `[x, y]` and radii `[rx, ry]`.
   - dash: true draws an expression, line, segment, polygon, circle, arc, sector, polyline, curve or ellipse dashed; arrow: true puts an arrowhead at a polyline's last point.
@@ -99,8 +99,8 @@ fetch shows a graph as `(graph)` with its JSON under `block:`. Change one with u
 ## Images and audio
 
 1. A new note can name no uploads: create it first.
-2. create_upload_link with the note's id as material_id, then run its curl line. The PUT answers the asset's id. An image is PNG, JPEG, GIF or WebP, at most 2 MiB and {{.ImageSide}} px on each side; an audio clip is MP3, WAV, OGG, FLAC, M4A or AAC. The uploads topic has the rest.
-3. Place it with insert_markdown or replace_block: `![caption](asset:<id>)`. An image's `![caption](asset:<id> "small")` shows it at half width. An audio clip becomes a player.
+2. create_upload_link with the note's id as material_id, then run its curl line. The PUT answers the asset's id. An image is PNG, JPEG, GIF or WebP, at most 2 MiB and {{.ImageSide}} px on each side; an audio clip is MP3, WAV, OGG, FLAC, M4A or AAC, as large as the user's plan allows one file. The uploads topic has the rest.
+3. Place it with insert_markdown or replace_block: `![caption](asset:<id>)`. An image's `![caption](asset:<id> "small")` shows it at half width, and fetch shows a half-width image that way; a width set by hand in the app is not kept by a rewrite. An audio clip becomes a player.
 
 An upload the note does not use is set aside by the note's next save once it is a minute old, and deleted a day later; placing it before then brings it back.
 

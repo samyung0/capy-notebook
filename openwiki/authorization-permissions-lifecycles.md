@@ -701,17 +701,24 @@ Sources: [migration](../server/migrations/0140_hidden_from_members.sql),
   A live account without a nonblank email still receives the in-app invite
   notification, but no email-outbox row is created. Role changes and removals
   are in-app notifications only; they never email. An acceptance tells the
-  owner who sent the invite (a `system` notification coded
-  `workspace_invite_accepted` plus the `workspace-invite-accepted` email under
-  the invitation opt-out); after an ownership transfer the old owner is not
-  told.
+  owner who sent the invite in-app only (a `system` notification coded
+  `workspace_invite_accepted`, no email); after an ownership transfer the old
+  owner is not told.
   Invite acceptance joins the workspace owner lifecycle, so a missing,
   frozen, suspended, deletion-pending, deleted, expired, revoked, or
   otherwise invalid invite uses the same non-disclosing unavailable-workspace
   response as a missing shared workspace. A frozen recipient is refused with
-  `account_over_quota`, since joining is an edit. An invite that belongs to
-  another account answers the same 404 as a missing one, by invite id or by
-  token, so neither is an existence oracle. Before Accept the invite page reads
+  `account_over_quota`, since joining is an edit. Accept answers an invite that
+  belongs to another account with the same 404 as a missing one, by invite id
+  or by token. The invite page's read is the one exception (Epo 2026-12-06): a
+  live invite's token (pending, unexpired, sent to an account, its owner
+  available) read by another account answers 403 `invite_other_account`, and
+  the page says "Account mismatch" with Log in, which signs this account out
+  and returns to the invite after sign-in, its token held in the tab's stash
+  (`holdStashedToken`), never in the address bar. Only the invited account is
+  ever sent the link, so this tells the inviter nothing; it tells the link's
+  holder only that the link is live. An invite id read by another account
+  still answers 404, so no id is an existence oracle. Before Accept the invite page reads
   the invite (`GET /api/workspace-invites/{token}`: its role, the workspace's
   kind and name and its owner's name and avatar, so the invitee sees what they
   join and a class's viewer can agree to what they share) under the same rules, the
@@ -2650,8 +2657,12 @@ deletion, plus Empty trash, which loads every page and confirms the collected
 item count before deleting that snapshot. Items arriving after confirmation are
 not included. Trash targets retain their episode IDs. Actions use the existing
 per-item endpoints sequentially, stop at the first failure, and remove only
-successful items from the selection. The error toast explains the failed
-operation; remaining items stay selected for a manual retry.
+successful items from the selection. Each done item leaves the shown list at
+once, and the lists are read once after the run or its failure, not after
+every item (`holdListRefetches`, Epo 2026-12-01: one request per item). The
+error toast explains the failed operation (a 429 from the per-user allowance,
+code `rate_limited`, has no copy of its own and reads as the generic error);
+remaining items stay selected for a manual retry.
 
 Listing scopes outside a workspace (Sam 2026-10-19). `GET /api/files`,
 `GET /api/materials` and `GET /api/trash` list by default what the caller pays

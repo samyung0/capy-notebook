@@ -81,6 +81,9 @@ func TestClassifyNamesTheLimiterRules(t *testing.T) {
 
 func TestDefaultConfigRaisesAIAndAddsBurst(t *testing.T) {
 	cfg := DefaultConfig()
+	if cfg.Authenticated.Limit != 180 || cfg.Authenticated.Window != time.Minute || cfg.Authenticated.burst() != 180 {
+		t.Fatalf("authenticated = %+v", cfg.Authenticated)
+	}
 	if cfg.AI.Limit != 200 || cfg.AI.Window != time.Hour || cfg.AI.Burst != 15 {
 		t.Fatalf("AI hourly = %+v", cfg.AI)
 	}

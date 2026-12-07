@@ -1777,6 +1777,17 @@ it never sees the identity. `server/internal/ratelimit` uses Redis GCRA so
 limits hold across replicas — the in-process counters it replaces only ever
 worked with one.
 
+**Base class** (`Authenticated` in `ratelimit.go`): every signed-in request
+takes one bucket per user (`user:<id>`), shared by all their tabs and devices,
+180 a minute with a burst of 180; a route class comes on top of it, not
+instead (the share page class replaces it). Epo lowered it from 300 on
+2026-12-01, once the browser's per-item fan-outs were cut to one request per
+action (an upload wave's ingest polls, a note's image resolves, a selection's
+list refetches, a saved mark's refetches) and external agents were to share
+it: browsing peaks under 70 a minute
+([browser request rates](../bench/gateway/reports/2026-12-01-browser-request-rates.md)).
+Signed-out callers take the anonymous class, 60 a minute per address.
+
 **Route classes** (`middleware.go`): request cost across this API varies by four
 orders of magnitude. Listing workspaces touches one index. A chat turn gets
 12 responses before its first write, 4 tool calls per response and 160 per

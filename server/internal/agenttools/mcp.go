@@ -247,7 +247,8 @@ func mcpFetch() *MCPTool {
 		"part": enum("What to read: content (the default), comments (a note's comment threads) or "+
 			"annotations (the user's marks on a PDF).", "content", "comments", "annotations"),
 		"block_id": str("A note's top-level block id, as [id]: read that block alone, its JSON whole " +
-			"(a large table view), a page at a time. Content in blocks only."),
+			"(a large table view), a page at a time; pages split the JSON anywhere, so join their text " +
+			"before parsing. Content in blocks only."),
 		"cursor": cursor("next_cursor from the previous page of the same read."),
 	}, "id")
 	return &m
@@ -311,7 +312,7 @@ func mcpOnlyDefinitions() []Definition {
 				"client that cannot fetch a URL, such as a chat app (Claude.ai individual plans, ChatGPT). " +
 				"Each fetch of the link checks again that this app still has access and that the user can " +
 				"still open the file, then redirects to the bytes. Returns the link, the file's name, kind, " +
-				"size and SHA-256, and a curl command that saves it. A file handed in for an assignment takes " +
+				"size, the SHA-256 of a file (an image or audio clip by asset_id has none), and a curl command that saves it. A file handed in for an assignment takes " +
 				"its attempt_id (a paper answered by upload: the attempt's paperFiles) or assignment_id (an " +
 				"assignment's handed-in files: the report's members' files, or the user's own mine.handIn), " +
 				"from get_assignment: the class's owner and editors read it once handed in, a member their " +

@@ -81,6 +81,7 @@ import {
 } from './chatFixtures';
 import { demoImageCover, materialCover, materialCovers } from './covers';
 import { dialogFiles, dialogSourceFile } from './dialogFiles';
+import { mockSvgAsset } from './editorAssets';
 import {
   buildDrawingQuizNoteValue,
   buildEditorNoteValue,
@@ -125,10 +126,13 @@ import {
   standaloneOfficeFixtures,
 } from './officeFixtures';
 import {
+  buildImagePerfDocument,
   buildSmallPerfDocument,
+  PERF_IMAGE_NOTE,
   PERF_LARGE_NOTE,
   PERF_SMALL_NOTE,
   PERF_WORKSPACE_ID,
+  perfImageAssetId,
 } from './perfSeed';
 import {
   biologyDefinitions,
@@ -3884,8 +3888,31 @@ if (import.meta.env.VITE_LOAD_TEST_SEED === 'true') {
       topicId: null,
       workspaceId: PERF_WORKSPACE_ID,
       workspaceName: 'Biology 101',
+    }),
+    makeMaterial({
+      capabilities: ownerCapabilities,
+      content: createMaterialDocument(
+        buildImagePerfDocument().value as MaterialValue
+      ),
+      createdAt: days(0),
+      id: PERF_IMAGE_NOTE.id,
+      kind: 'note',
+      privacy: 'private',
+      role: 'owner',
+      scopeFileNames: [],
+      scopeTopics: [],
+      title: PERF_IMAGE_NOTE.title,
+      topicId: null,
+      workspaceId: PERF_WORKSPACE_ID,
+      workspaceName: 'Biology 101',
     })
   );
+  for (let index = 0; index < PERF_IMAGE_NOTE.images; index++)
+    mockSvgAsset(
+      perfImageAssetId(index),
+      `figure-${index + 1}.svg`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="hsl(${(index * 37) % 360} 60% 70%)"/><text x="32" y="64" font-size="40">${index + 1}</text></svg>`
+    );
 }
 
 /* ---------------- near-limit fixtures ---------------- */
