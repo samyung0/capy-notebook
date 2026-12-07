@@ -9,7 +9,6 @@ import { SimpleDialog } from '@/components/ui/Dialog';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { Skeleton, Spinner } from '@/components/ui/feedback';
 import { Input, InputError } from '@/components/ui/Input';
-import { Separator } from '@/components/ui/Separator';
 import { canManageWorkspaceSettings } from '@/features/workspace/access';
 import { ShareDialog } from '@/features/workspace/ShareDialog';
 import {
@@ -89,8 +88,7 @@ export function MembersRoster({
   return (
     <PracticeFrame>
       {header ?? <h1 className="t-page-title">{m.study_panel_members()}</h1>}
-      {/* First, as the settings page has it; a line then parts it from the
-          invitation. An editor's list starts with its own top line. */}
+      {/* First, as the settings page has it. */}
       {shares && (
         <section aria-label={m.workspace_sharing()} className="tab-body-mt">
           <ShareDialog
@@ -110,79 +108,10 @@ export function MembersRoster({
             shareRole={workspace.shareRole}
             workspaceId={workspace.id}
           />
-          {canManage && <Separator className="mt-6" />}
         </section>
       )}
-      {canManage && (
-        <>
-          {/* Between the sharing line and the list's top line, 14px each way;
-              without sharing it starts the tab body. */}
-          <form
-            className={cn(
-              'flex flex-wrap gap-2',
-              shares ? 'mt-3.5' : 'tab-body-mt'
-            )}
-            onSubmit={onInvite}
-          >
-            <Controller
-              control={control}
-              name="identifier"
-              render={({ field, fieldState }) => (
-                // Phones: the field on its own line, the role and Invite under
-                // it, ending where the rows' buttons do.
-                <div className="w-full sm:w-auto sm:min-w-48 sm:flex-1">
-                  <Input
-                    {...field}
-                    aria-invalid={fieldState.invalid}
-                    disabled={isSubmitting}
-                    placeholder={m.members_invite_placeholder()}
-                  />
-                  {fieldState.invalid && (
-                    <InputError errors={[fieldState.error]} />
-                  )}
-                </div>
-              )}
-            />
-            <div className="ml-auto flex gap-2">
-              <Controller
-                control={control}
-                name="role"
-                render={({ field }) => (
-                  <RoleSelect
-                    className={roleWidth}
-                    disabled={isSubmitting}
-                    label={m.members_invite_role()}
-                    onChange={field.onChange}
-                    options={roles}
-                    value={field.value as AssignableRole}
-                  />
-                )}
-              />
-              <Button
-                className="w-20 sm:w-22"
-                disabled={inviteDisabled}
-                type="submit"
-              >
-                {isSubmitting ? <Spinner /> : m.members_invite()}
-              </Button>
-            </div>
-          </form>
-          <FormAlert
-            errorId={inviteError?.errorId}
-            message={inviteError?.message ?? null}
-          />
-        </>
-      )}
-      {!membersData && membersError && (
-        <InlineErrorState
-          className="py-6"
-          errorId={unexpectedErrorId(membersError)}
-          message={describeError(membersError).title}
-          onRetry={() => void refetchMembers()}
-        />
-      )}
-      {/* Titled as Pending invitations is, rows unruled and as tall as To do's
-          (Epo 2026-12-07). */}
+      {/* Titled as Pending invitations is, the invitation under its heading,
+          rows unruled and as tall as To do's (Epo 2026-12-07). */}
       <section
         aria-labelledby="members-people-title"
         className={shares || canManage ? 'mt-6' : 'tab-body-mt'}
@@ -190,7 +119,67 @@ export function MembersRoster({
         <h2 className="t-subtitle" id="members-people-title">
           {m.study_panel_members()}
         </h2>
-        <ul className="mt-1.5">
+        {canManage && (
+          <>
+            <form className="mt-1.5 flex flex-wrap gap-2" onSubmit={onInvite}>
+              <Controller
+                control={control}
+                name="identifier"
+                render={({ field, fieldState }) => (
+                  // Phones: the field on its own line, the role and Invite under
+                  // it, ending where the rows' buttons do.
+                  <div className="w-full sm:w-auto sm:min-w-48 sm:flex-1">
+                    <Input
+                      {...field}
+                      aria-invalid={fieldState.invalid}
+                      disabled={isSubmitting}
+                      placeholder={m.members_invite_placeholder()}
+                    />
+                    {fieldState.invalid && (
+                      <InputError errors={[fieldState.error]} />
+                    )}
+                  </div>
+                )}
+              />
+              <div className="ml-auto flex gap-2">
+                <Controller
+                  control={control}
+                  name="role"
+                  render={({ field }) => (
+                    <RoleSelect
+                      className={roleWidth}
+                      disabled={isSubmitting}
+                      label={m.members_invite_role()}
+                      onChange={field.onChange}
+                      options={roles}
+                      value={field.value as AssignableRole}
+                    />
+                  )}
+                />
+                <Button
+                  className="w-20 sm:w-22"
+                  disabled={inviteDisabled}
+                  type="submit"
+                >
+                  {isSubmitting ? <Spinner /> : m.members_invite()}
+                </Button>
+              </div>
+            </form>
+            <FormAlert
+              errorId={inviteError?.errorId}
+              message={inviteError?.message ?? null}
+            />
+          </>
+        )}
+        {!membersData && membersError && (
+          <InlineErrorState
+            className="py-6"
+            errorId={unexpectedErrorId(membersError)}
+            message={describeError(membersError).title}
+            onRetry={() => void refetchMembers()}
+          />
+        )}
+        <ul className={canManage ? 'mt-3.5' : 'mt-1.5'}>
           {/* Loading: rows shaped as members, avatar and name. */}
           {!membersData &&
             !membersError &&
