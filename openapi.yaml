@@ -6296,8 +6296,6 @@ components:
         overall:
           format: double
           type: number
-        storageFull:
-          type: boolean
         topics:
           items:
             $ref: "#/components/schemas/SummaryTopic"
@@ -6308,7 +6306,6 @@ components:
         - userId
         - name
         - joinedAt
-        - storageFull
         - assignments
         - topics
         - missed
@@ -6339,8 +6336,6 @@ components:
         practiceWeek:
           format: int64
           type: integer
-        storageFull:
-          type: boolean
         topics:
           items:
             $ref: "#/components/schemas/SummaryTopic"
@@ -6351,7 +6346,6 @@ components:
         - userId
         - name
         - practiceWeek
-        - storageFull
         - topics
         - assigned
         - done

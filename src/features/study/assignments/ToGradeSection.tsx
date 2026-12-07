@@ -2,8 +2,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { useAssignments } from '@/api/hooks';
 import type { Assignment } from '@/api/types';
 import { InlineErrorState } from '@/components/app/ErrorState';
-import { Button } from '@/components/ui/Button';
 import { SkeletonList } from '@/components/ui/feedback';
+import { UnderlineLink } from '@/components/ui/UnderlineLink';
 import { TO_GRADE } from '@/features/workspace/workspacePreload';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -81,15 +81,14 @@ export function ToGradeSection({ workspaceId }: { workspaceId: string }) {
     <section className="@container flex flex-col">
       <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
         <h2 className="t-subtitle">{m.dashboard_to_grade()}</h2>
-        <Button
-          iconRight="navigationForward"
+        {/* An underlined link without the arrow (Epo 2026-12-07). */}
+        <UnderlineLink
+          noArrow
           onClick={() => void navigate(assignmentsLink(workspaceId))}
-          size="sm"
           type="button"
-          variant="outline"
         >
           {m.dashboard_all_assignments()}
-        </Button>
+        </UnderlineLink>
       </div>
       {isPending && <SkeletonList count={3} rowHeight={40} />}
       {!data && error && (

@@ -164,6 +164,14 @@
       true
     );
     </script>
+    <!-- Tailwind's layer order, before any stylesheet: a layer ranks by where it
+         is first named, and the build may link a chunk whose CSS opens with
+         `@layer components` (feedback.css's spinner) ahead of Tailwind's. That
+         put components under base, whose reset zeroed every padding and margin
+         the component layer sets (the toast's, on UAT 2026-12-07). -->
+    <style>
+    @layer properties, theme, base, components, utilities;
+    </style>
     <!-- Boot loader until React replaces #root: the Spinner's leapfrog
          (src/components/ui/feedback.css) at the app's 28px spinner size, on the page
          colours of the style and theme set above. Own class names, because

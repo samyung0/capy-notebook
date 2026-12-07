@@ -423,7 +423,7 @@ objects for the reaper.
   two attempt checks read one clock, so its bucket writes don't run a time
   limit's grace out.
 - **Seen and deleted.** Billing's breakdown shows practice drawings as
-  Canvas; Files › Canvas lists the payer's marked practice drawings, and an
+  Canvas; Files › Canvas lists the payer's marked practice drawings after their canvases, and an
   assignment's shows only on its assignment's page and in Grading (Epo
   2026-11-26). Only practice drawings may be deleted; an assignment's stays as
   handed in (Epo 2026-11-25), on its maker's bill once billed (its picture

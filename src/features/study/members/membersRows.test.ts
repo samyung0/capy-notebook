@@ -31,7 +31,6 @@ const member = (
   missing: 0,
   name,
   practiceWeek: 0,
-  storageFull: false,
   topics: [],
   userId: name,
   ...over,

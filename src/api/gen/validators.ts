@@ -12806,7 +12806,6 @@ export const GetWorkspaceMembersProgressResponse = zod.object({
   "name": zod.string(),
   "overall": zod.number().optional(),
   "practiceWeek": zod.int(),
-  "storageFull": zod.boolean(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
   "group": zod.enum(['topic', 'others']),
@@ -12882,7 +12881,6 @@ export const GetWorkspaceMemberProfileResponse = zod.object({
   "missing": zod.int(),
   "name": zod.string(),
   "overall": zod.number().optional(),
-  "storageFull": zod.boolean(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
   "group": zod.enum(['topic', 'others']),
