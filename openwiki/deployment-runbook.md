@@ -1624,8 +1624,9 @@ Two content security policies, both built once per SPA build by
   host decoded from `VITE_CLERK_PUBLISHABLE_KEY`, and a key that names no plain
   host fails the build; no page the Worker renders loads Clerk, Epo 2026-11-06,
   Q668), `https://challenges.cloudflare.com` (Clerk's Turnstile on sign-up) and
-  `https://apis.google.com` (the Drive picker), to learn what the app itself
-  would need before anything there is enforced.
+  `https://apis.google.com` (the Drive picker) and `'wasm-unsafe-eval'`
+  (ManimGX's film engine compiles WebAssembly in `/films/engine-frame.html`),
+  to learn what the app itself would need before anything there is enforced.
 
 Go's own HTML behind `/api/*` (the unsubscribe page) has no images and no
 policy. The values reach the pages two ways:

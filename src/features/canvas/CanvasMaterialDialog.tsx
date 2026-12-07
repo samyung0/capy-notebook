@@ -50,7 +50,7 @@ export function CanvasMaterialDialog({
       {material && <AccessLostNotice material={material} />}
       {material && (
         <Suspense fallback={<EmbedLoading />}>
-          {/* As a canvas card's Edit: with no onEmpty a quiz may lose its last
+          {/* As the item's own page: with no onEmpty a quiz may lose its last
               question, a set keeps its last card. */}
           <AppEmbedEdit materialId={material.id} refKind={material.kind} />
         </Suspense>
