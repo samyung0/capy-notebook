@@ -244,10 +244,14 @@ export const toolsFor = (polar: boolean, only?: readonly Tool[] | null) =>
  * its own tools. */
 export type ShapeHold = {
   /** Whether a point is the shape's own: a ready-made centre or corner not
-   * stored, which the eraser and Delete leave. */
+   * stored, which the eraser leaves and Delete does not change (its name is
+   * only the editor's: the board draws none). */
   fixed(id: string): boolean;
   /** Stores a ready-made point as it is, so the board draws it. */
   keep(id: string): void;
+  /** Whether a point is a ready-made centre or corner, stored or not: Delete
+   * leaves the point, taking a stored one's name. */
+  own(id: string): boolean;
   /** The shape's outline as hidden elements on its ready-made points, which
    * points catch on and stand on (`on` it). */
   outline(): GraphElement[];
@@ -692,6 +696,21 @@ export function graphTools(host: ToolHost) {
     write(elements().map((old) => (old.id === mark.id ? mark : old)));
   /** Whether a point stays when erased: a shape's own (N1). */
   const fixed = (id: string) => shape()?.fixed(id) ?? false;
+  const own = (id: string) => shape()?.own(id) ?? false;
+  /** Whether a point stays when Delete takes it (Epo 2026-12-07): a shape's
+   * own, or one something not going with it is built on. Delete takes its
+   * name instead, so a dot's Delete never takes a shape. */
+  const stays = (
+    mark: GraphElement,
+    list: readonly GraphElement[],
+    going: ReadonlySet<string>
+  ) =>
+    mark.type === 'point' &&
+    (own(mark.id) ||
+      list.some(
+        (element) =>
+          !going.has(element.id) && namedPoints(element).includes(mark.id)
+      ));
   /** Takes these away, and what is built on them. */
   const remove = (ids: ReadonlySet<string>) => {
     const kept = [...ids].filter((id) => !fixed(id));
@@ -1549,7 +1568,7 @@ export function graphTools(host: ToolHost) {
     ctx.stroke();
   };
   /** What a catch shows (board 11): the angle reading at its corner, the
-   * element it caught on lit, a dotted line to the point it lines up with,
+   * element it caught on lit (a polygon's side alone), a dotted line to the point it lines up with,
    * a tangent's right angle. */
   const drawGuides = (caught: Caught, list: GraphElement[], width: number) => {
     const all = [...outline(), ...list];
@@ -1558,7 +1577,20 @@ export function graphTools(host: ToolHost) {
       ctx.lineWidth = 1.5;
       if (guide.kind === 'lit') {
         const mark = all.find(({ id }) => id === guide.id);
-        if (mark) stroke({ ...mark, hidden: false }, all, HALO, 8);
+        if (!mark) continue;
+        // A polygon's side alone, as a segment between its corners.
+        const lit: GraphElement =
+          mark.type === 'polygon' && guide.side !== undefined
+            ? {
+                id: mark.id,
+                points: [
+                  mark.points[guide.side],
+                  mark.points[(guide.side + 1) % mark.points.length],
+                ],
+                type: 'segment',
+              }
+            : mark;
+        stroke({ ...lit, hidden: false }, all, HALO, 8);
       } else if (guide.kind === 'dotted') {
         ctx.lineWidth = 1;
         ctx.setLineDash([2, 4]);
@@ -2152,12 +2184,59 @@ export function graphTools(host: ToolHost) {
       hot = null;
     },
     commitLabel,
-    /** Delete or Backspace: removes what's selected and what is built on it, true
-     * when something was. */
+    /** Whether Delete changes this mark: not a point that stays with no name
+     * left, nor a shape's own not stored. */
+    deletable(id: string) {
+      const list = elements();
+      const mark = list.find((element) => element.id === id);
+      return Boolean(
+        mark &&
+          !(
+            mark.type === 'point' &&
+            stays(mark, list, new Set([id])) &&
+            (!mark.name || fixed(id))
+          )
+      );
+    },
+    /** Delete or Backspace: removes what's selected and what is built on it,
+     * a point that stays (`stays`) losing its name instead and staying
+     * selected; true when something changed. */
     deleteSelected() {
-      if (!elements().some(({ id }) => selected.has(id))) return false;
-      remove(selected);
-      selected = new Set();
+      const list = elements();
+      const staying = new Set(
+        list
+          .filter(
+            (element) =>
+              selected.has(element.id) && stays(element, list, selected)
+          )
+          .map(({ id }) => id)
+      );
+      const gone = withDependents(
+        list,
+        new Set([...selected].filter((id) => !staying.has(id)))
+      );
+      let changed = false;
+      const next = list.flatMap((element): GraphElement[] => {
+        if (gone.has(element.id)) {
+          changed = true;
+          return [];
+        }
+        if (
+          !(
+            element.type === 'point' &&
+            element.name &&
+            staying.has(element.id) &&
+            !fixed(element.id)
+          )
+        )
+          return [element];
+        changed = true;
+        const { name: _, ...rest } = element;
+        return [rest];
+      });
+      if (!changed) return false;
+      write(next);
+      selected = new Set([...selected].filter((id) => staying.has(id)));
       editing = null;
       host.changed();
       host.redraw();

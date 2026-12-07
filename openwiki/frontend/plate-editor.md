@@ -6393,8 +6393,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   to the tools by `ShapeHold.outline`). Points catch on it as on any side or circle, and
   then slide along it.
   - The centre O and the corners, lettered anticlockwise from the bottom left, are
-    ready-made points. Point on one stores it (`ShapeHold.keep`) so the board draws it.
-    The eraser and Delete leave one that is not stored (`ShapeHold.fixed`).
+    ready-made points. One not stored is named by its own letter while no other point
+    has it, so taking one corner's name off moves no other (Epo 2026-12-07). Point on one stores it (`ShapeHold.keep`) so the board draws it.
+    The eraser leaves one that is not stored (`ShapeHold.fixed`), and Delete leaves any
+    (`ShapeHold.own`): a stored one loses its name, while one not stored, whose letter
+    only the editor shows, has no Delete.
   - The centre stays put (`ShapeHold.still`). Every corner drags, the shape's own too.
   - Dragging a corner makes the shape a `polygon` (`draggedCorners`) as its own undo
     step, joined only with writes of the same task (a run of arrow nudges) and written
@@ -6433,7 +6436,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       change and closes only when the shape goes or takes no marks.
   - Added polygons and circles draw in the shape's line colour and width
     (`ShapeEditing.stroke`, `drawGraph`'s and `drawMarks`'s `ShapeLine`), on the board,
-    in the editor and in the preview.
+    in the editor and in the preview. The editor draws them and the outline as wide in
+    screen pixels as the shape's line is on the board at 100%, like the other marks, not
+    grown with its zoom (Epo 2026-12-07).
 
   **Storage.** A shape's `marks` field is a keyed list (`readElements`/`writeElements`,
   D10) of graph elements. A point is stored by its place (`Place`):
@@ -6490,13 +6495,26 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
      the point followed and those being built included, so an isosceles triangle takes
      three clicks), or straight above, below or level with a point. Lining up rounds the
      free coordinate to tenths; the other directions round as rule places do (1e-4).
+     - Which shows (Epo 2026-12-07, "Yes, build all five"): first those about the point
+       followed (the angle reading's steps and equal angles), on what is being built,
+       or on what that point belongs to (an end, corner or centre of, or what an `on`,
+       `cross` or `touch` rule keeps it on: `belongingTo`): their sides, and lining up
+       with their points;
+       then other sides and lining up with other points. Within a group, the one needing
+       the least move. So a 15° step in reach beats a side the point is not on.
+     - Hints landing within 1 px of the one picked (`TIE_REACH`) are one place: one
+       keeping a rule shows, then a related one, then the first listed, so equal sides
+       don't swap as the pointer moves.
+     - A side or angle is a hint only with all its points labelled (named and not
+       hidden), since its tag names it.
 
   A dragged point catches neither its own old place nor anything that stands on it,
   by name or through a rule, so no two rules come to hold each other.
 
-  Catching shows its guides: the element caught, lit; a dotted line to the point lined
-  up with; a tangent's right angle; and a tag such as "on AB", "midpoint of AB" or
-  "parallel to AB" in place of the coordinates.
+  Catching shows its guides: the element caught, lit (a polygon's side alone, `side` on
+  the `lit` guide); a dotted line to the point lined up with; a tangent's right angle;
+  and a tag such as "on AB", "midpoint of AB" or "parallel to AB" in place of the
+  coordinates.
   - **The angle reading** (P1) is always shown at the point the next one follows. It
     reads from the side before, else the side through that point nearest the pointer,
     else level, and an arc's or sector's sweep from its start. A right angle shows the
@@ -6801,9 +6819,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   empty last row (`data-new`, drawn by the same template as the row it becomes so its
   field keeps focus) adds a row. A row that can't be read shows the dialog's warning
   icon with its reason and keeps its text, unwritten, until it can; Escape puts it back
-  as it was. Moving a named point drags what's built on it; erasing it (Erase, Delete)
-  takes what's built on it too, while deleting its row in the list leaves those rows
-  with their issue, as in the dialog. At 100 rows (`ELEMENTS_MAX`) or more (`graphFull`
+  as it was. Moving a named point drags what's built on it; erasing it takes what's built
+  on it too, while deleting its row in the list leaves those rows with their issue, as
+  in the dialog. Delete (the key, or the mark bar's) on a point something not selected
+  with it is built on takes only its name (Epo 2026-12-07), so a dot's Delete never
+  takes a shape; with no name left the bar has no Delete (`deletable`). The bar's Dot
+  turns the dot off and keeps the name (`dotless`). At 100 rows (`ELEMENTS_MAX`) or more (`graphFull`
   in `questions/graph.ts`) the list shows no new row, "+ Label" is disabled and a
   tool's new mark is turned away, the issue line above the editor then reading
   `question_ui_graph_elements_max` while the plane stays full. Every add is checked
@@ -6868,8 +6889,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   under it the picked fill (the `fill` of the line the slice starts at; erasing that
   line drops it, No fill clears it). A label goes where it's clicked, kept as an angle and
   a share of the radius (`reach`), so it stays put as the card resizes. Select
-  (Epo 2026-11-09) selects bars, pie lines and pie labels as the plane does (a click,
-  Shift-click, a selection box; Delete removes them all, Escape lets go) and drags the
+  (Epo 2026-11-09) selects bars, pie lines and pie labels with a click, Shift-click or a
+  selection box, as the plane does (Delete removes them all, Escape lets go), and drags the
   one pressed: a bar up or down to its value, a line round to a new
   angle (off the other lines, its fill going with it), a label anywhere on the card, in
   the pie or out of it (Epo 2026-11-13; it only went round before). A pie label picked

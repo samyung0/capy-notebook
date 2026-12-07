@@ -562,7 +562,7 @@ function Flag({
 /** The bar over the one selected point or construction (D1), placed by the
  * editor over the mark (`barRef`): an angle's label, arcs and Reflex; a
  * point's name and Dot; a segment's label, marks and Dashed; an arc's or
- * sector's Shade, Dashed and Swap ends; Delete on each. */
+ * sector's Shade, Dashed and Swap ends; Delete on each it changes. */
 export function GraphMarkBar({
   barRef,
   mark,
@@ -574,11 +574,12 @@ export function GraphMarkBar({
   barRef: (bar: HTMLDivElement | null) => void;
   mark: GraphElement;
   measures: boolean;
-  onDelete: () => void;
+  /** None where Delete would change nothing (a nameless point that stays). */
+  onDelete?: () => void;
   onUpdate: (mark: GraphElement) => void;
   points: ReadonlyMap<string, Vec>;
 }) {
-  const remove = (
+  const remove = onDelete && (
     <>
       <Divider />
       <ToolbarButton label={m.action_delete()} onClick={onDelete}>

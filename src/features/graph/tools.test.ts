@@ -126,6 +126,7 @@ const anyShape: ShapeHold = {
   fixed: () => false,
   keep: () => undefined,
   outline: () => [],
+  own: () => false,
   still: () => false,
   tools: ['select', 'point', 'segment', 'polygon', 'angle', 'erase'],
 };
@@ -516,6 +517,7 @@ describe("a shape's marks (Epo 2026-12-06, N1, F1)", () => {
     outline: () => [
       { center: 'O', hidden: true, id: 's-outline', radius: 2, type: 'circle' },
     ],
+    own: (id) => id === 'O',
     still: (id) => id === 'O',
     tools: ['select', 'point', 'segment', 'erase'],
   };
@@ -551,6 +553,19 @@ describe("a shape's marks (Epo 2026-12-06, N1, F1)", () => {
       coords: [5, 7],
       rule: { kind: 'on', of: 's-outline', t: 90 },
     });
+  });
+
+  it("takes only a stored ready-made point's name on Delete, and leaves one not stored", () => {
+    const stored: ShapeHold = { ...hold, fixed: () => false };
+    const { click, state, tools } = setup(centre, { shape: stored });
+    click(px(5, 5));
+    expect(tools.deleteSelected()).toBe(true);
+    expect(state.elements[0]).toEqual({
+      coords: [5, 5],
+      id: 'O',
+      type: 'point',
+    });
+    expect(setup(centre, { shape: hold }).tools.deletable('O')).toBe(false);
   });
 
   it('stores a ready-made point a Point press lands on, adding none over it', () => {
@@ -661,13 +676,32 @@ describe('select', () => {
     ]);
   });
 
-  it('boxes what it touches on empty paper, and Delete takes them with what is built on them', () => {
+  it('boxes what it touches on empty paper, and Delete takes them', () => {
     const { drag, state, tools } = setup(named);
-    drag(px(0.5, 0.5), px(1.5, 1.5));
-    expect(tools.selected('A')).toBe(true);
-    expect(tools.selected('B')).toBe(false);
+    drag(px(0.5, 0.5), px(5.5, 1.5));
+    expect(['A', 'B', 'AB'].every((id) => tools.selected(id))).toBe(true);
+    expect(tools.selected('line')).toBe(false);
     expect(tools.deleteSelected()).toBe(true);
-    expect(state.elements.map(({ id }) => id)).toEqual(['B', 'line']);
+    expect(state.elements.map(({ id }) => id)).toEqual(['line']);
+  });
+
+  it('takes only the name of a point something else is built on (Epo 2026-12-07)', () => {
+    const { click, state, tools } = setup(named);
+    click(px(1, 1));
+    expect(tools.deleteSelected()).toBe(true);
+    expect(state.elements.map(({ id }) => id)).toEqual([
+      'A',
+      'B',
+      'AB',
+      'line',
+    ]);
+    expect(state.elements[0]).toEqual({
+      coords: [1, 1],
+      id: 'A',
+      type: 'point',
+    });
+    expect(tools.selected('A')).toBe(true);
+    expect(tools.deletable('A')).toBe(false);
   });
 
   it("shows a curve point's handles and bends the curve with one", () => {
@@ -816,8 +850,8 @@ describe('precise drawing (Epo 2026-12-06, P1–P7)', () => {
     const { click, state, tools } = setup([A, B, AB, C]);
     tools.pick('segment');
     click(px(1, 5));
-    // 4.05 out at 43°, no grid point in a guide's reach.
-    const turn = 43 * (Math.PI / 180);
+    // 4.05 out at 40°, no grid point or 15° step in a guide's reach.
+    const turn = 40 * (Math.PI / 180);
     click(px(1 + 4.05 * Math.cos(turn), 5 + 4.05 * Math.sin(turn)));
     const end = state.elements.find(
       (mark) => mark.type === 'point' && mark.rule?.kind === 'equal'

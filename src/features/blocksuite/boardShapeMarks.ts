@@ -323,8 +323,9 @@ function outlineElements(outline: Outline): GraphElement[] {
 }
 
 /** The marks made on the shape's type, with the centre and corners not
- * stored yet as points ready to use: the centre O, the corners named in turn
- * from A, as no stored point is named. */
+ * stored yet as points ready to use: the centre O and each corner its own
+ * letter from A while no other point has it (Epo 2026-12-07: one corner's
+ * name taken off or changed moves no other), else the next free name. */
 function editedElements(model: ShapeElementModel, outline: Outline) {
   const shape = markTypeOfModel(model);
   const stored = new Set(markListOf(model).map(({ id }) => id));
@@ -338,13 +339,21 @@ function editedElements(model: ShapeElementModel, outline: Outline) {
     const coords = placeAt(outline, at);
     if (stored.has(id) || !coords) continue;
     const taken = [...marks, ...ready];
-    const free = !taken.some(
-      (element) => element.type === 'point' && element.name === 'O'
-    );
+    const own =
+      at === 'centre'
+        ? 'O'
+        : typeof at === 'number'
+          ? String.fromCharCode(65 + at)
+          : null;
+    const free =
+      own !== null &&
+      !taken.some(
+        (element) => element.type === 'point' && element.name === own
+      );
     ready.push({
       coords,
       id,
-      name: at === 'centre' && free ? 'O' : freePointName(taken),
+      name: free ? own : freePointName(taken),
       type: 'point',
     });
   }
@@ -790,7 +799,6 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
   if (!session) return;
   session.board.append(root);
   const outline = outlineOfModel(model);
-  const [kx] = scaleOf(outline);
   const editing: ShapeEditing = {
     catching: [outlineElement(held.markType, outline)],
     hold: {
@@ -798,15 +806,18 @@ export function openShapeMarks(gfx: GfxController, model: ShapeElementModel) {
       fixed: (id) => isReady(model, id) && !isStored(model, id),
       keep: (id) => binding.keep(id),
       outline: () => editing.catching,
+      own: (id) => isReady(model, id),
       // A circle's centre stays where it is; a corner drags (F1).
       still: (id) => held.markType === 'ellipse' && isReady(model, id),
       tools: SHAPE_TOOLS,
     },
     outline: outlineElements(outline),
-    // Added shapes in the shape's own line, its width in frame units.
+    // The outline and added shapes in the shape's own line, as wide on
+    // screen as on the board at 100%, as the other marks are (Epo
+    // 2026-12-07): not grown with the editor's zoom.
     stroke: {
       ink: strokeInk(model, renderer as CanvasRenderer),
-      width: model.strokeWidth / kx,
+      width: model.strokeWidth,
     },
   };
   const binding = shapeBinding(gfx, held, editing, session.write);

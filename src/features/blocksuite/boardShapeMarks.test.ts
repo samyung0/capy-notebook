@@ -212,6 +212,7 @@ function editorOn(
         fixed: () => false,
         keep: () => undefined,
         outline: () => [],
+        own: () => false,
         still: () => false,
         tools: [],
       },
@@ -251,6 +252,21 @@ it('makes a dragged square a polygon from it, sharing its marks on the box they 
     marksFrame: [-0.25, 0, 0.5, 1],
     xywh: '[0,0,200,100]',
   });
+  dispose();
+});
+
+it("names each ready-made corner by its own letter while it is free, whatever another's name (Epo 2026-12-07)", () => {
+  // Corner A stored with no name, corner C stored as B.
+  const { dispose, shape, store, surface } = square([
+    { at: 0, id: 'rect-0', shape: 'rect', type: 'point' },
+    { at: 2, id: 'rect-2', name: 'B', shape: 'rect', type: 'point' },
+  ]);
+  const shown = editorOn(store, surface, shape).binding.read()?.block;
+  const elements = shown?.type === 'graph' ? shown.elements : [];
+  const nameOf = (id: string) =>
+    elements.find((element) => element.id === id && element.type === 'point');
+  expect(nameOf('rect-1')).toMatchObject({ name: 'A' });
+  expect(nameOf('rect-3')).toMatchObject({ name: 'D' });
   dispose();
 });
 

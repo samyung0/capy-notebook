@@ -15,8 +15,8 @@ export type ShapeEditing = {
    * the shape's box): the editor's camera follows, so nothing moves on
    * screen. The editor sets it. */
   shifted?: (by: Vec) => void;
-  /** Added shapes (polygons, circles) draw in the shape's line colour, `width`
-   * frame units wide. */
+  /** The outline and added shapes (polygons, circles) draw in the shape's
+   * line colour, `width` screen pixels wide: the shape's line at 100%. */
   stroke: { ink: string; width: number };
 };
 

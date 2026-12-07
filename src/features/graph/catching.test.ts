@@ -215,6 +215,84 @@ describe('catching (Epo 2026-12-06, board 11)', () => {
     ).toMatchObject({ rule: equal, tag: '= AB' });
   });
 
+  it('gives a length hint only for a side with both ends labelled (Epo 2026-12-07)', () => {
+    // From E: AB is 4 long, CD 3 with D unnamed; the pointer at 40°.
+    const E = point('E', [1, 5]);
+    const C = point('C', [6, 8]);
+    const CD: GraphElement = { id: 'CD', points: ['C', 'D'], type: 'segment' };
+    const turn = 40 * (Math.PI / 180);
+    // D unnamed, then named but hidden.
+    for (const D of [
+      { coords: [9, 8], id: 'D', type: 'point' },
+      { ...point('D', [9, 8]), hidden: true },
+    ] satisfies Point[]) {
+      const out = (r: number) =>
+        catchAt(
+          px(1 + r * Math.cos(turn), 5 + r * Math.sin(turn)),
+          context([A, B, AB, C, D, CD, E], { from: E })
+        );
+      expect(out(4.03).tag).toBe('= AB');
+      expect(out(3.03).tag).toBeNull();
+    }
+  });
+
+  it('keeps one hint among sides of the same length, the first listed', () => {
+    // CD is longer than AB by a hundred-thousandth: one place on screen.
+    const C = point('C', [1, 8]);
+    const D = point('D', [5.000_01, 8]);
+    const CD: GraphElement = { id: 'CD', points: ['C', 'D'], type: 'segment' };
+    const E = point('E', [1, 4]);
+    const turn = 40 * (Math.PI / 180);
+    for (const r of [3.97, 4.03])
+      expect(
+        catchAt(
+          px(1 + r * Math.cos(turn), 4 + r * Math.sin(turn)),
+          context([A, B, AB, C, D, CD, E], { from: E })
+        ).tag
+      ).toBe('= AB');
+  });
+
+  it('puts hints on what the point followed belongs to first', () => {
+    // From E, an end of EF (3 long); GH, 3.1 long, is nearer the pointer.
+    const E = point('E', [2, 5]);
+    const F = point('F', [2, 8]);
+    const EF: GraphElement = { id: 'EF', points: ['E', 'F'], type: 'segment' };
+    const G = point('G', [6, 1]);
+    const H = point('H', [9.1, 1]);
+    const GH: GraphElement = { id: 'GH', points: ['G', 'H'], type: 'segment' };
+    const turn = 40 * (Math.PI / 180);
+    const at = px(2 + 3.09 * Math.cos(turn), 5 + 3.09 * Math.sin(turn));
+    expect(
+      catchAt(at, context([E, F, EF, G, H, GH], { from: E }))
+    ).toMatchObject({ rule: { kind: 'equal', of: ['E', 'F'] }, tag: '= EF' });
+  });
+
+  it('lines up with a point of what the point followed belongs to before a nearer hint on another figure', () => {
+    // From B after AB: 4 px off straight above A, 0.4 px off as long as CD.
+    const C = point('C', [5, 9]);
+    const D = point('D', [9.93, 9]);
+    const CD: GraphElement = { id: 'CD', points: ['C', 'D'], type: 'segment' };
+    const caught = catchAt(
+      px(1.1, 4),
+      context([A, B, AB, C, D, CD], { before: A, from: B })
+    );
+    expect(caught.coords[0]).toBe(1);
+    expect(caught.guides.some(({ kind }) => kind === 'dotted')).toBe(true);
+  });
+
+  it("lights only the polygon's side a catch names", () => {
+    const C = point('C', [5, 5]);
+    const ABC: GraphElement = {
+      id: 'ABC',
+      points: ['A', 'B', 'C'],
+      type: 'polygon',
+    };
+    const [x, y] = px(5, 2);
+    const caught = catchAt([x + 4, y], context([A, B, C, ABC]));
+    expect(caught.tag).toBe('on BC');
+    expect(caught.guides).toContainEqual({ id: 'ABC', kind: 'lit', side: 1 });
+  });
+
   it('skips the dragged point: neither landing on it nor lining up with it', () => {
     const P = point('P', [3, 4]);
     const dragged = { exclude: new Set(['P']) };

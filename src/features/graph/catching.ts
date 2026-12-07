@@ -2,13 +2,16 @@
  * time, a typed angle first, then a point or crossing (a side's middle and a
  * tangent's touching point count as points), then a side or circle, then a
  * grid point, then an angle, a parallel or perpendicular, an equal length or
- * angle, or lining up with a point. What it catches on a side, at a crossing
+ * angle, or lining up with a point: of these, those at the point followed or
+ * on what it belongs to first (Epo 2026-12-07), and only sides and angles
+ * whose points are all labelled. What it catches on a side, at a crossing
  * or touching point, or at an equal length or angle comes with the rule that
  * keeps it there (rules.ts); a typed angle, an angle step, a parallel and
  * lining up only place: in their direction to a ten-thousandth, as a rule
  * keeps its place, a lined-up point's free coordinate to a tenth of the
  * grid's small step, as a loose click lands. Alt catches nothing. */
 import { m } from '@/i18n';
+import { namedPoints } from './marks';
 import { angleDegrees } from './measure';
 import type { GraphElement, PointRule, Vec } from './model';
 import {
@@ -27,13 +30,17 @@ type Point = Extract<GraphElement, { type: 'point' }>;
 const POINT_REACH = 11;
 const TRACK_REACH = 8;
 const TURN_REACH = 6;
+/** Hints landing this near each other on screen are one place, one of them
+ * shown by a fixed order, so a tiny move doesn't swap between equal sides. */
+const TIE_REACH = 1;
 /** The angle reading's steps (P1). */
 const TURN_STEP = 15;
 const DEGREE = Math.PI / 180;
 
 /** What the overlay draws for a catch: the angle reading at a corner (from
  * `start` radians turning `sweep`, a right-angle square at 90°), an element
- * lit, a dotted line to a point lined up with, or a tangent's right angle. */
+ * lit (a polygon's `side` alone, by its number), a dotted line to a point
+ * lined up with, or a tangent's right angle. */
 export type Guide =
   | {
       degrees: number;
@@ -44,7 +51,7 @@ export type Guide =
       typed: string | null;
       vertex: Vec;
     }
-  | { id: string; kind: 'lit' }
+  | { id: string; kind: 'lit'; side?: number }
   | { from: Vec; kind: 'dotted'; to: Vec }
   | { at: Vec; kind: 'square'; toward: [Vec, Vec] };
 
@@ -118,37 +125,55 @@ function nameOf(
 }
 
 /** The straight pieces a new side can line up with, by the ids of their
- * ends: each side of a segment, line or polygon, lit with its element as it
- * catches, and the sides of what is being built. */
+ * ends: each side of a segment, line or polygon, lit as it catches (a
+ * polygon's side alone), and the sides of what is being built. A side with an
+ * end not labelled has no name to give a hint (Epo 2026-12-07): none. */
 function piecesOf(
   tracks: readonly GraphElement[],
   sides: readonly (readonly [string, string])[],
-  names: ReadonlyMap<string, string>
+  labels: ReadonlyMap<string, string>
 ) {
-  const out: { a: string; b: string; lit: string | null; name: string }[] = [];
-  for (const element of tracks)
-    if (element.type === 'segment' || element.type === 'line')
-      out.push({
-        a: element.points[0],
-        b: element.points[1],
-        lit: element.id,
-        name: nameOf(element, names),
-      });
-    else if (element.type === 'polygon')
-      for (const [i, a] of element.points.entries())
-        out.push({
-          a,
-          b: element.points[(i + 1) % element.points.length],
-          lit: element.id,
-          name: nameOf(element, names, i),
-        });
-  for (const [a, b] of sides)
+  const out: {
+    a: string;
+    b: string;
+    lit: Guide | null;
+    name: string;
+    of: string | null;
+  }[] = [];
+  const add = (a: string, b: string, of: string | null, side?: number) => {
+    const [first, second] = [labels.get(a), labels.get(b)];
+    if (!(first && second)) return;
     out.push({
       a,
       b,
-      lit: null,
-      name: `${names.get(a) ?? ''}${names.get(b) ?? ''}`,
+      lit:
+        of === null
+          ? null
+          : { id: of, kind: 'lit', ...(side !== undefined && { side }) },
+      name: `${first}${second}`,
+      of,
     });
+  };
+  for (const element of tracks)
+    if (element.type === 'segment' || element.type === 'line')
+      add(element.points[0], element.points[1], element.id);
+    else if (element.type === 'polygon')
+      for (const [i, a] of element.points.entries())
+        add(a, element.points[(i + 1) % element.points.length], element.id, i);
+  for (const [a, b] of sides) add(a, b, null);
+  return out;
+}
+
+/** What the point followed belongs to, by id: what it is an end, corner or
+ * centre of, and what its rule keeps it on. Hints on their sides and lining
+ * up with their points come first. */
+function belongingTo(from: Point, elements: readonly GraphElement[]) {
+  const out = new Set<string>();
+  for (const element of elements)
+    if (namedPoints(element).includes(from.id)) out.add(element.id);
+  const rule = from.rule;
+  if (rule?.kind === 'on' || rule?.kind === 'touch') out.add(rule.of);
+  if (rule?.kind === 'cross') for (const id of rule.of) out.add(id);
   return out;
 }
 
@@ -160,10 +185,13 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
   const all = [...elements, ...fresh];
   const at = new Map<string, Vec>();
   const names = new Map<string, string>();
+  // The names drawn: a hidden point's isn't.
+  const labels = new Map<string, string>();
   for (const element of all)
     if (element.type === 'point') {
       at.set(element.id, element.coords);
       if (element.name) names.set(element.id, element.name);
+      if (element.name && !element.hidden) labels.set(element.id, element.name);
     }
   const loose: Caught = {
     coords: context.base(px),
@@ -175,7 +203,7 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
   if (context.free) return loose;
 
   // A typed angle wins over anything in reach (P1).
-  const reading = turnGuide(px, context, at, names);
+  const reading = turnGuide(px, context, at, labels);
   if (reading?.typed)
     return {
       ...loose,
@@ -208,7 +236,7 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
   const withReading = (caught: Caught): Caught => {
     if (!reading || caught.guides.some(({ kind }) => kind === 'turn'))
       return caught;
-    const turn = turnGuide(screen(caught.coords), context, at, names);
+    const turn = turnGuide(screen(caught.coords), context, at, labels);
     return turn
       ? { ...caught, guides: [turn.guide, ...caught.guides] }
       : caught;
@@ -295,9 +323,17 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
       element.type === 'segment' ||
       element.type === 'line' ||
       element.type === 'polygon';
-    const side = element.type === 'polygon' ? Math.floor(on.t) : 0;
+    // The closing side's far end reads as its count of sides.
+    const side =
+      element.type === 'polygon' ? Math.floor(on.t) % element.points.length : 0;
     offer(on.coords, d, {
-      guides: [{ id: element.id, kind: 'lit' }],
+      guides: [
+        {
+          id: element.id,
+          kind: 'lit',
+          ...(element.type === 'polygon' && { side }),
+        },
+      ],
       point: null,
       rule: { kind: 'on', of: element.id, t: on.t },
       tag: straight
@@ -313,8 +349,18 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
     return withReading(loose);
 
   // An angle step, a parallel or perpendicular, an equal length or angle,
-  // lining up: the one needing the least move.
-  const direction: Candidate[] = [];
+  // lining up: those at the point followed, on what it belongs to or on what
+  // is being built first (`related`), then the one needing the least move.
+  const direction: (Candidate & { related: boolean })[] = [];
+  const own = from ? belongingTo(from, all) : new Set<string>();
+  // The points of those and of what is being built, to line up with first.
+  const kin = new Set([
+    ...fresh.map(({ id }) => id),
+    ...context.sides.flat(),
+    ...all.flatMap((element) =>
+      own.has(element.id) ? namedPoints(element) : []
+    ),
+  ]);
   for (const option of reading?.options ?? []) {
     const d = dist(screen(option.coords), px);
     if (d <= TURN_REACH)
@@ -327,18 +373,20 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
           tag: option.tag,
         },
         d,
+        related: true,
       });
   }
   if (from && !arc && dist(screen(from.coords), px) > POINT_REACH) {
     const pieces = piecesOf(
       tracks.map(({ element }) => element),
       context.sides,
-      names
+      labels
     );
     for (const piece of pieces) {
       const [a, b] = [at.get(piece.a), at.get(piece.b)];
       if (!(a && b) || same(a, b)) continue;
-      const lit: Guide[] = piece.lit ? [{ id: piece.lit, kind: 'lit' }] : [];
+      const lit: Guide[] = piece.lit ? [piece.lit] : [];
+      const related = piece.of === null || own.has(piece.of);
       // Parallel or perpendicular to a side not through the point followed,
       // in plane units: a graph's x and y scales may differ.
       if (piece.a !== from.id && piece.b !== from.id) {
@@ -369,6 +417,7 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
                 tag,
               },
               d,
+              related,
             });
         }
       }
@@ -404,6 +453,7 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
             tag: m.drawing_board_catch_equal({ name: piece.name }),
           },
           d,
+          related,
         });
     }
   }
@@ -426,23 +476,40 @@ export function catchAt(px: Vec, context: CatchContext): Caught {
             rule: null,
             tag: null,
           },
-          d: gap + 0.01,
+          d: gap,
+          related: kin.has(point.id),
         });
   }
-  direction.sort((p, q) => p.d - q.d);
-  const [first] = direction;
-  return withReading(first ? first.caught : loose);
+  let first: (typeof direction)[number] | null = null;
+  for (const hint of direction)
+    if (
+      !first ||
+      (hint.related && !first.related) ||
+      (hint.related === first.related && hint.d < first.d)
+    )
+      first = hint;
+  if (!first) return withReading(loose);
+  // Those landing where it does are one place: one keeping a rule shows,
+  // then a related one, then the first listed.
+  const place = screen(first.caught.coords);
+  const rank = (hint: (typeof direction)[number]) =>
+    (hint.caught.rule ? 2 : 0) + (hint.related ? 1 : 0);
+  const shown = direction
+    .filter((hint) => dist(screen(hint.caught.coords), place) <= TIE_REACH)
+    .reduce((best, hint) => (rank(hint) > rank(best) ? hint : best));
+  return withReading(shown.caught);
 }
 
 /** The angle reading at the point a new one follows (P1): from the side
  * before, else the side through it nearest the pointer, else level; an arc's
  * sweep from its start. With a typed angle to place at, and the 15° steps and
- * equal angles it can catch. */
+ * equal angles it can catch: an angle with its points labelled, which names
+ * it. */
 function turnGuide(
   px: Vec,
   context: CatchContext,
   at: ReadonlyMap<string, Vec>,
-  names: ReadonlyMap<string, string>
+  labels: ReadonlyMap<string, string>
 ) {
   const { arc, before, elements, from, typed, view } = context;
   if (!from) return null;
@@ -571,7 +638,9 @@ function turnGuide(
     for (const element of elements) {
       if (element.type !== 'angle') continue;
       const [p, v, q] = element.points.map((id) => at.get(id));
-      if (!(p && v && q)) continue;
+      const named = element.points.map((id) => labels.get(id));
+      if (!(p && v && q && named.every(Boolean))) continue;
+      const angleName = named.join('');
       const size = angleDegrees(p, v, q, element.reflex);
       if (Math.abs(size - step) < 1e-6) continue;
       options.push({
@@ -587,7 +656,7 @@ function turnGuide(
           of: element.id,
         },
         tag: m.drawing_board_catch_equal_angle({
-          name: element.points.map((id) => names.get(id) ?? '').join(''),
+          name: angleName,
         }),
       });
     }

@@ -454,7 +454,15 @@ export const GraphEditor = memo(function GraphEditor({
         ),
         join
       );
-      for (const id of before.keys()) if (!kept.has(id)) writer.remove(id);
+      const gone = [...before.keys()].filter((id) => !kept.has(id));
+      for (const id of gone) writer.remove(id);
+      // A write that takes some and changes others (Delete taking a point's
+      // name and marks beside it) is one step: the changes go in this task.
+      if (
+        gone.length &&
+        next.some((element) => before.get(element.id) !== element)
+      )
+        writer.flush();
     },
     refused: () => setCapped(true),
   };
@@ -1021,11 +1029,8 @@ function GraphStage({
           : { ...now.graph, elements: shown },
       now.paper,
       redraw,
-      // A shape's added shapes in its own line (F1).
-      figure && {
-        ink: figure.stroke.ink,
-        width: figure.stroke.width * now.view.ppuX,
-      }
+      // A shape's outline and added shapes in its own line (F1).
+      figure?.stroke
     );
     now.tools.drawOverlay(now.paper.ink);
     placeBar();
@@ -1631,7 +1636,11 @@ function GraphStage({
           key={chosen.id}
           mark={chosen}
           measures={measures}
-          onDelete={() => tools.deleteSelected()}
+          onDelete={
+            tools.deletable(chosen.id)
+              ? () => tools.deleteSelected()
+              : undefined
+          }
           onUpdate={(mark) => tools.update(mark)}
           points={pointsById(graph.elements)}
         />
