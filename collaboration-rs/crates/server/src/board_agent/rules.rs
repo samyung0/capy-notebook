@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use yrs::Any;
 
 use super::records::{Held, NATIVE};
+use super::{shape_marks, solid};
 use crate::board_catalog::{self as catalog, Block, Element, EnumValue, Key};
 
 /// The board a canvas is in the catalog (a question's answer board is the
@@ -49,6 +50,8 @@ pub fn limit(name: &str) -> Option<i64> {
         "MATERIAL_ID_MAX" => MATERIAL_ID_MAX,
         "PICTURE_LABEL_MAX" => PICTURE_LABEL_MAX,
         "PICTURE_REF_MAX" => PICTURE_REF_MAX,
+        "SHAPE_MARKS_MAX" => SHAPE_MARKS_MAX,
+        "SOLID_MARKS_KEPT_MAX" => SOLID_MARKS_KEPT_MAX,
         "SPOKES_MAX" => SPOKES_MAX,
         _ => return None,
     })
@@ -236,7 +239,7 @@ fn optional_colour(value: Option<&Any>) -> bool {
 }
 
 /// One item of a keyed list, by the item name its value gives.
-fn item_fits(item: &str, key: &str, entry: &Any) -> bool {
+pub fn item_fits(item: &str, key: &str, entry: &Any) -> bool {
     if item == "graphElement" {
         // The graph model's one element check (quizzes, notes, planes).
         return notes::figure_map::check_entry("elements", key, entry).is_ok();
@@ -258,21 +261,45 @@ fn item_fits(item: &str, key: &str, entry: &Any) -> bool {
                     && number("reach")
                     && text_size(field(element, "size"))
             }
+            // A circle's or flat polygon's marks (Epo 2026-12-06, N1).
+            "shapeMark" => shape_marks::is_shape_mark(element),
+            // A solid's marks, naming parts and segments by id.
+            "solidMark" => solid::is_solid_mark(element),
             "spoke" => number("angle") && optional_colour(field(element, "fill")),
             _ => false,
         }
 }
 
-/// A keyed list (a plane's elements, a chart's bars, labels and lines): id
-/// to `{order, element}`, at most `cap` entries.
+/// What a keyed list's items are counted in (`boardRules.ts` `GROUPS`): a
+/// shape's marks on each shape type they were made on, every other list's
+/// as one.
+pub fn group_of<'a>(item: &str, element: &'a Any) -> Option<&'a str> {
+    match (item, field(element, "shape")) {
+        ("shapeMark", Some(Any::String(shape))) => Some(shape),
+        _ => None,
+    }
+}
+
+/// A keyed list (a plane's elements, a chart's bars, labels and lines, a
+/// shape's or solid's marks): id to `{order, element}`, at most `cap`
+/// entries in each group.
 fn keyed(held: &Held, cap: usize, item: &str) -> bool {
     let Held::Map(entries) = held else {
         return false;
     };
-    entries.len() <= cap
-        && entries
-            .iter()
-            .all(|(key, entry)| is_id(key) && plain(entry, |entry| item_fits(item, key, entry)))
+    let mut counts: std::collections::HashMap<Option<&str>, usize> =
+        std::collections::HashMap::new();
+    entries.iter().all(|(key, entry)| {
+        let Held::Plain(entry) = entry else {
+            return false;
+        };
+        let fits = is_id(key) && is_plain(entry) && item_fits(item, key, entry);
+        let count = counts
+            .entry(field(entry, "element").and_then(|element| group_of(item, element)))
+            .or_default();
+        *count += 1;
+        fits && *count <= cap
+    })
 }
 
 fn map_of(held: &Held, fits: impl Fn(&str, &Held) -> bool) -> bool {
@@ -401,6 +428,16 @@ pub fn fits(value: &str, held: &Held, id: &str) -> bool {
         "axisMax" => plain(held, |value| {
             finite(value).is_some_and(|n| n > 0.0 && n <= catalog::limits::AXIS_MAX as f64)
         }),
+        // A `polygon` shape's own corners and the box a dragged one's marks
+        // are shared on (vendored local change 87).
+        "polygonCorners" => plain(held, shape_marks::is_polygon_corners),
+        "marksFrame" => plain(held, shape_marks::is_marks_frame),
+        // A solid's parts stacked face to face, and its tilt (Epo
+        // 2026-12-05, R1; 2026-12-06, C1).
+        "solidForm" => plain(held, solid::is_solid_form),
+        "pitch" => plain(held, |value| {
+            finite(value).is_some_and(|n| n.abs() <= PITCH_MAX)
+        }),
         "id" => matches!(held, Held::Plain(Any::String(own)) if &**own == id),
         "text" => matches!(held, Held::Text(text) if text.fits),
         "strokePoints" => matches!(held, Held::Bytes(bytes) if stroke_points(bytes)),
@@ -471,7 +508,23 @@ pub fn element_fits(id: &str, stored: &BTreeMap<String, Held>) -> Result<(), Str
     if !is_id(id) {
         return Err(format!("{id} is not an element id"));
     }
-    table_fits(stored, element.keys, id).map_err(|why| format!("{kind} {id}: {why}"))
+    table_fits(stored, element.keys, id)
+        .and_then(|()| whole_fits(kind, stored))
+        .map_err(|why| format!("{kind} {id}: {why}"))
+}
+
+/// A solid's tilt at most, either way (`solid/figure.ts`).
+const PITCH_MAX: f64 = 89.9;
+
+/// What an element type checks across its keys (`boardRules.ts` `WHOLE`):
+/// a `polygon` shape draws from its corners, so it has them.
+fn whole_fits(kind: &str, stored: &BTreeMap<String, Held>) -> Result<(), String> {
+    let polygon = matches!(stored.get("shapeType"), Some(Held::Plain(Any::String(shape))) if &**shape == "polygon");
+    let cornered = matches!(stored.get("corners"), Some(Held::Plain(corners)) if shape_marks::is_polygon_corners(corners));
+    if kind == "shape" && polygon && !cornered {
+        return Err("a polygon shape needs its corners".into());
+    }
+    Ok(())
 }
 
 /// A block under its key `id`, as the board's rules take it, one block at a

@@ -4,13 +4,13 @@ A canvas is a drawing board: shapes, text, connectors, formulas, coordinate plan
 
 ## Reading
 
-fetch with the canvas's id answers its records as a JSON list in z-order, the bottom one first, a page at a time (next_cursor reads on). metadata gives the board's version, bounds (the box every record fits in) and count. A record is its id, type and seen, then every key it stores, defaults included. A record too large for a page alone shows its id, type, seen and box, with `"cut": true`: fetch with its id as block_id reads it whole.
+fetch with the canvas's id answers its records in `text`, a JSON list in z-order, the bottom one first, a page at a time (next_cursor reads on). metadata gives the board's version, bounds (the box every record fits in) and count. A record is its id, type and seen, then every key it stores, defaults included. A record too large for a page alone shows its id, type, seen and box, with `"cut": true`: fetch with its id as block_id reads it whole.
 
 seen is a hash of the record as stored. edit, replace and remove name it: if someone changed the record since you read it, the whole call is refused with code stale and those records as they are now; send the ops again with the new seen. edit_canvas answers each record it wrote with its new seen, so the next call needs no fetch.
 
 ## Records
 
-- Every record but a connector, group or mind map has x, y, w and h: its box in board units (pixels at 100% zoom), x to the right and y down. The origin means nothing: draw from (0, 0), or beside the bounds fetch gave. rotate turns a record clockwise about its centre, in degrees.
+- Every record but a connector, group or mind map has x, y, w and h: its box in board units (pixels at 100% zoom), x to the right and y down. The origin means nothing: draw from (0, 0), or beside the bounds fetch gave. rotate turns a record clockwise about its centre, in degrees. `"hidden": true` leaves a record undrawn (the editor hides a folded mind map's nodes this way).
 - Text (a shape's or connector's text, a text record, a group's title, a note's blocks) is a plain string: no markdown or math. Formatting a person added is dropped on read and lost when you rewrite the text.
 - Lists (a plane's elements, a chart's bars, labels and spokes, a group's children, a mind map's nodes, a note's blocks) are arrays in order.
 - Give only the keys you want to differ: an add fills every key you leave out with the editor's default, and an edit setting a key to null puts its default back, or removes an optional key that has none.
@@ -42,6 +42,7 @@ Each page gives its types' keys:
 - canvas-math: plane (a coordinate plane with its graph), formula (LaTeX) and chart (bar or pie).
 - canvas-cards: note (a card of paragraphs, lists and images), image, material (a quiz, flashcard set or film), link and picture (an emoji).
 - canvas-mindmaps: mindmap (shapes joined as a tree).
+- canvas-geometry: a shape's figure (points, segments, angles and labels marked on a circle or polygon with no axes, as question papers draw figures), polygons of their own corners, rules that keep points where they belong (on planes too), and solid (a 3D solid with its marks).
 
 Freehand strokes (brush and highlighter) and KLIPY GIFs and stickers (a picture of kind klipy) are people's alone: fetch shows them (a stroke's box and pointCount, never its points), edit moves or turns them (x, y and rotate; a stroke's w, h and lineWidth stay as drawn) and remove takes them away, but no op adds one.
 

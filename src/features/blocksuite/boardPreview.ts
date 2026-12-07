@@ -104,7 +104,10 @@ export function drawBoardPreview(
       fields,
       index: String(fields.index ?? fields['prop:index'] ?? ''),
       kind,
-      marks: kind === 'shape' ? shapeMarksOf(box, fields) : null,
+      marks:
+        kind === 'shape'
+          ? shapeMarksOf(box, fields, detail !== undefined)
+          : null,
     };
   });
   // A connector sits where its ends are: BlockSuite never stores its place.
@@ -212,10 +215,21 @@ type Item = {
  * `prop:rotate` (a note, local change 56; an image). */
 const turnOf = (item: Item) =>
   Number(item.fields.rotate ?? item.fields['prop:rotate']) || 0;
+/** Room round a marked shape's figure for the names beside its points, which a
+ * frame cropped to the drawing (the MCP viewer's) would cut. */
+const NAME_ROOM = 24;
 /** Where an item draws, as turned: a shape with its marks' reach (its
- * figure), turned about its box's middle. */
+ * figure) and room for their names, turned about its box's middle. */
 function figureOf(item: Item): Box {
-  const figure = item.marks?.figure ?? item.box;
+  const marked = item.marks?.figure;
+  const figure = marked
+    ? {
+        h: marked.h + NAME_ROOM * 2,
+        w: marked.w + NAME_ROOM * 2,
+        x: marked.x - NAME_ROOM,
+        y: marked.y - NAME_ROOM,
+      }
+    : item.box;
   const turn = (turnOf(item) * Math.PI) / 180;
   if (!turn) return figure;
   const [cx, cy] = [item.box.x + item.box.w / 2, item.box.y + item.box.h / 2];
@@ -408,9 +422,14 @@ const MARK_ROOM = 40;
 type ShapeMarks = { elements: GraphElement[]; figure: Box; outline: Outline };
 
 /** A circle's or flat polygon's marks (Epo 2026-12-06, N1) and how far they
- * reach, as the board draws them over it, without their labels as a plane
- * card's (`drawPlane`); null with none to draw. */
-function shapeMarksOf(box: Box, fields: Fields): ShapeMarks | null {
+ * reach, as the board draws them over it; their labels only with `labels`,
+ * as a plane card's (`drawPlane`; the MCP viewer draws them, Epo 2026-12-07);
+ * null with none to draw. */
+function shapeMarksOf(
+  box: Box,
+  fields: Fields,
+  labels: boolean
+): ShapeMarks | null {
   const shapeType = fields.shapeType;
   if (
     !fields.marks ||
@@ -435,7 +454,7 @@ function shapeMarksOf(box: Box, fields: Fields): ShapeMarks | null {
     listOf<ShapeMark>(fields.marks),
     markTypeOf({ corners, from: fields.from, shapeType }),
     outline
-  ).filter(({ type }) => type !== 'text');
+  ).filter(({ type }) => labels || type !== 'text');
   if (!elements.length) return null;
   const reach = marksBox(elements);
   const [[sizeX, sizeY], [spanX, spanY]] = [outline.size, outline.span];

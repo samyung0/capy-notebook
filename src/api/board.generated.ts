@@ -1913,6 +1913,12 @@ export const BOARD_CATALOG = {
       "strokeWidth": 4,
       "textResizing": 1
     },
+    "solid": {
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "rotate": 0,
+      "yaw": -34
+    },
     "text": {
       "color": {
         "dark": "#ffffff",

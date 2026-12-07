@@ -419,6 +419,8 @@ func Get() Catalog {
 				"shapeType": "rect", "strokeColor": "#fcd34d", "strokeStyle": "solid", "strokeWidth": 4,
 				"textResizing": 1,
 			},
+			// SolidElementModel's own field defaults (boardSolid.ts).
+			"solid": {"hiddenEdges": "dashed", "pitch": 24, "rotate": 0, "yaw": -34},
 			"text": {
 				"color":      map[string]any{"dark": "#ffffff", "light": "#000000"},
 				"fontFamily": "blocksuite:surface:Inter", "fontSize": 16, "fontStyle": "normal",

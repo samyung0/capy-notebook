@@ -56,9 +56,25 @@ const BOARD = toBase64(
       latex: '\\frac{1}{2}bh',
       type: 'formula',
       xywh: '[400,600,160,60]',
+    },
+    {
+      index: 'b3',
+      marks: keyedMap([
+        {
+          coords: [0, 0],
+          id: 'l',
+          shape: 'triangle',
+          text: 'Side h',
+          type: 'text',
+        },
+      ]),
+      shapeType: 'triangle',
+      type: 'shape',
+      xywh: '[600,600,200,200]',
     }
   )
 );
+const SHAPE_LABEL = />Side h</;
 
 // D9 (Epo 2026-12-05): the MCP viewer draws plane labels and formulas, and formula
 // cards as math.
@@ -71,6 +87,18 @@ it('draws plane labels and formulas, and formula cards as math, with detail', ()
   expect(svg).not.toMatch(CARD_SOURCE);
   expect(formulaAt).toHaveBeenCalledWith('x^2', refresh);
   expect(formulaAt).toHaveBeenCalledWith('\\frac{1}{2}bh', refresh);
+});
+
+// Epo 2026-12-07: the viewer draws a shape's labels too.
+it("draws a shape's labels with detail and leaves them out by default", () => {
+  expect(
+    drawBoardPreview(BOARD, SIZE, 'workspace', true, {
+      refresh: () => undefined,
+    })
+  ).toMatch(SHAPE_LABEL);
+  expect(drawBoardPreview(BOARD, SIZE, 'workspace', true)).not.toMatch(
+    SHAPE_LABEL
+  );
 });
 
 it('leaves plane labels and formulas out and shows a card its LaTeX by default', () => {

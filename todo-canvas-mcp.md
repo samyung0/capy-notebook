@@ -332,3 +332,24 @@ These use the same secret as `/internal/documents/*`.
 - **Which tools show it:** `edit_canvas` and `create_canvas` carry `_meta.ui.resourceUri`. `fetch` doesn't, because a tool's UI shows on every call and `fetch` reads every kind of item.
 - **The page:** draws `drawBoardPreview` from `view_canvas`'s state, with plane labels and formulas, and has an Open in Capy button (`ui/open-link`).
 - **Guide pages:** `canvas`, `canvas-shapes`, `canvas-math`, `canvas-cards` and `canvas-mindmaps`, in `server/internal/mcpserver/guides/`. Their key lists and limits come from the catalog.
+
+## 7. Geometry over MCP (2026-12-07, after `claude/canvas-geometry-95f2d4`)
+
+The canvas-geometry branch merged into this branch. Its keys sit in the board catalog: a shape's `corners`, `from`, `marks` and `marksFrame`, and the `solid` element. Epo's picks ("Yes, all recommended"; recorded in `human/mcp.md`):
+
+- **Q1. Rust checks the geometry keys** as `boardRules` does:
+  - polygon corners, marks frame, shape marks counted per shape type, and "a polygon has corners";
+  - solid form, marks and pitch.
+  - An added shape or solid gets an empty marks map, and a solid gets the model's defaults.
+  - A write bringing a solid past 32 marks in view is refused.
+- **Q2. Collab places ruled points.** After an add or replace of a plane or shape, or an edit setting its `elements` or `marks`, it puts every point with a rule where the rule says. This matches `rules.ts` `settle`; on a shape it runs in the figure's frame. A shared TS/Rust fixture holds the two equal.
+- **Q3. A `canvas-geometry` get_guide page** covers shape figures, own-corner and regular polygons, rules, and solids. `canvas-shapes` and `canvas-math` point to it, and `canvas-math` lists the plane elements' geometry fields.
+- **Q4. Agents write a solid's marks as stored refs**: part, corner, edge and face numbers, with the guide's numbering per kind.
+- **Q5. The viewer draws a shape's labels.**
+- **Q6. The blind-test harness stays uncommitted.**
+
+Findings and the blind-test plan: the session notes `canvas-mcp-geometry-plan.md`.
+
+Built on this branch (2026-12-07). Collab also refuses what settling would drop from the agent's own write: a rule naming a missing element, removing what a rule stands on, a rule on a ready-made point or beside a number `at`, a ready-made point away from its place, a new mark on another shape type. People's merged leftovers are settled as the editor settles them. Blind tests (10 runs, no refusals, every board opens with no misfit): `canvas-mcp-geometry-blind-tests.md` in the session notes.
+
+Open, for Epo: a right angle at a ruled point draws as an arc (`graph/draw.ts` wants 90° within 1e-9 rad, ruled points are stored to 1e-4), and a `lineFace` drop inside a solid draws solid.

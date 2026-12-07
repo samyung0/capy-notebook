@@ -48,8 +48,10 @@ fn add(record: Value) -> Value {
 
 /// Every kind an agent adds (§2.1, D4): shapes and text, connectors, a
 /// formula, a plane with graph elements, bar and pie charts, a group, a mind
-/// map over its shapes, a note with every block kind, an image, and quiz,
-/// link and emoji cards.
+/// map over its shapes, a note with every block kind, an image, quiz, link
+/// and emoji cards, a marked triangle (a point on a ruled cevian put where
+/// its rule says), a regular hexagon of its own corners and a stacked solid
+/// with marks.
 fn every_kind() -> Value {
     json!([
         add(
@@ -123,6 +125,34 @@ fn every_kind() -> Value {
         add(
             json!({"type": "picture", "id": "p1", "x": 1100, "y": 500, "w": 96, "h": 96, "kind": "emoji", "ref": crate::board_catalog::EMOJI[0]})
         ),
+        add(
+            json!({"type": "shape", "id": "tri", "shapeType": "triangle", "x": 1000, "y": 100, "w": 104, "h": 84, "marks": [
+                {"id": "triangle-0", "type": "point", "shape": "triangle", "at": 0, "name": "A"},
+                {"id": "triangle-1", "type": "point", "shape": "triangle", "at": 1, "name": "B"},
+                {"id": "triangle-2", "type": "point", "shape": "triangle", "at": 2, "name": "C"},
+                {"id": "M", "type": "point", "shape": "triangle", "at": 0.5, "name": "M"},
+                {"id": "AB", "type": "segment", "shape": "triangle", "points": ["triangle-0", "triangle-1"], "ticks": 1},
+                {"id": "CM", "type": "segment", "shape": "triangle", "points": ["triangle-2", "M"], "dash": true},
+                {"id": "A", "type": "angle", "shape": "triangle", "points": ["triangle-1", "triangle-0", "triangle-2"], "arcs": 1, "measure": true},
+                {"id": "P", "type": "point", "shape": "triangle", "at": [0.3, 0.3], "name": "P", "rule": {"kind": "on", "of": "CM", "t": 0.5}},
+                {"id": "label", "type": "text", "shape": "triangle", "coords": [0.6, 0.6], "text": "isosceles"},
+            ]})
+        ),
+        add(
+            json!({"type": "shape", "id": "hex", "shapeType": "polygon", "x": 1000, "y": 250, "w": 115, "h": 100,
+                "corners": [[0.25, 1], [0.75, 1], [1, 0.5], [0.75, 0], [0.25, 0], [0, 0.5]]})
+        ),
+        add(
+            json!({"type": "solid", "id": "so", "x": 700, "y": 200, "w": 200, "h": 180, "form": [
+                {"id": "base1", "kind": "cuboid", "w": 6, "d": 4, "h": 3},
+                {"id": "top1", "kind": "pyramid", "h": 3},
+            ], "marks": [
+                {"id": "name-base1-cuboid-0", "on": [{"id": "base1", "kind": "cuboid"}], "type": "name", "at": {"part": 0, "corner": 0}, "text": "A"},
+                {"id": "name-top1-pyramid-4", "on": [{"id": "top1", "kind": "pyramid"}], "type": "name", "at": {"part": 0, "corner": 4}, "text": "V"},
+                {"id": "AG", "on": [{"id": "base1", "kind": "cuboid"}], "type": "segment", "from": {"part": 0, "corner": 0}, "to": {"part": 0, "corner": 6}},
+                {"id": "len", "on": [{"id": "base1", "kind": "cuboid"}], "type": "length", "at": {"part": 0, "edge": [0, 1]}, "text": "6 cm"},
+            ]})
+        ),
     ])
 }
 
@@ -171,7 +201,7 @@ fn every_kind_is_added_and_read_back() {
         ids,
         [
             "s1", "s2", "c1", "c2", "t1", "f1", "pl", "bars", "pie", "g1", "m1", "m2", "mm", "n1",
-            "i1", "q1", "yt", "p1"
+            "i1", "q1", "yt", "p1", "tri", "hex", "so"
         ]
     );
     assert_eq!(edited.answer["removed"], json!([]));
@@ -183,7 +213,7 @@ fn every_kind_is_added_and_read_back() {
         .map(|record| record["id"].as_str().unwrap())
         .collect();
     assert_eq!(order, ids, "records read in the order they were added");
-    assert_eq!(answer["count"], 18);
+    assert_eq!(answer["count"], 21);
     assert_eq!(answer["version"], edited.answer["version"]);
     assert_eq!(
         answer["bounds"],
@@ -270,6 +300,48 @@ fn every_kind_is_added_and_read_back() {
     );
     drop(txn);
     assert_eq!(record(&doc, "p1")["label"], "\u{1f600}");
+
+    // A shape's marks in order, a ruled point put where its rule says (the
+    // middle of CM is the box's middle); a polygon with its corners; a
+    // solid with its form, marks and BlockSuite's turn.
+    let tri = record(&doc, "tri");
+    let marks: Vec<&str> = tri["marks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|mark| mark["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            "triangle-0",
+            "triangle-1",
+            "triangle-2",
+            "M",
+            "AB",
+            "CM",
+            "A",
+            "P",
+            "label"
+        ]
+    );
+    assert_eq!(tri["marks"][7]["at"], json!([0, 0]));
+    assert_eq!(record(&doc, "hex")["corners"][2], json!([1, 0.5]));
+    assert_eq!(record(&doc, "hex")["marks"], json!([]));
+    let so = record(&doc, "so");
+    assert_eq!(
+        so["form"][1],
+        json!({ "id": "top1", "kind": "pyramid", "h": 3 })
+    );
+    assert_eq!(so["marks"][2]["id"], "AG");
+    assert_eq!(
+        (
+            so["hiddenEdges"].clone(),
+            so["pitch"].clone(),
+            so["yaw"].clone()
+        ),
+        (json!("dashed"), json!(24), json!(-34))
+    );
 
     // Each z-order key is one BlockSuite can keep placing between.
     let txn = doc.transact();
@@ -650,6 +722,348 @@ fn an_edit_that_changes_nothing_has_no_update() {
     )
     .unwrap();
     assert!(edited.update.is_none());
+}
+
+/// The geometry keys are checked as the browser checks them (Epo
+/// 2026-12-07, Q1 A): a polygon has its corners, a shape's mark stands
+/// where its type can have one, at most 100 on each type; a solid's form
+/// stacks, its tilt is short of a quarter turn, and a write brings no more
+/// than 32 of its marks into view unless it keeps fewer than it found.
+#[test]
+fn geometry_is_checked_as_the_browser_checks_it() {
+    let doc = first_state();
+    let why = |record: Value| refused(&doc, json!([add(record)])).message;
+    let shape = |fields: Value| {
+        let mut record = json!({ "type": "shape", "x": 0, "y": 0, "w": 10, "h": 10 });
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        record
+    };
+    assert!(
+        why(shape(json!({ "shapeType": "polygon" }))).contains("a polygon shape needs its corners")
+    );
+    assert!(
+        why(shape(
+            json!({ "shapeType": "polygon", "corners": [[0, 0], [1, 1]] })
+        ))
+        .contains("corners does not fit")
+    );
+    assert!(
+        why(shape(json!({ "shapeType": "triangle", "marks": [{ "id": "O", "type": "point", "shape": "triangle", "at": "centre" }] })))
+            .contains("marks: O does not fit")
+    );
+    let points = |shape: &str, n: usize| -> Vec<Value> {
+        (0..n)
+            .map(|i| json!({ "id": format!("{shape}{i}"), "type": "point", "shape": shape, "at": [0, 0] }))
+            .collect()
+    };
+    run(
+        &doc,
+        json!([add(shape(
+            json!({ "id": "full", "marks": points("rect", 100) })
+        ))]),
+    )
+    .unwrap();
+    // 150 more on another type, kept from before a person changed the type:
+    // each type counts on its own.
+    {
+        let marks = match element_map(&doc, "full").get(&doc.transact(), "marks") {
+            Some(Out::YMap(marks)) => marks,
+            _ => panic!("no marks map"),
+        };
+        let mut txn = doc.transact_mut();
+        for (i, mark) in points("triangle", 150).into_iter().enumerate() {
+            let entry = json!({ "order": format!("t{i:04}"), "element": mark });
+            marks.insert(
+                &mut txn,
+                format!("triangle{i}"),
+                notes::figure_map::json_any(&entry),
+            );
+        }
+    }
+    run(
+        &doc,
+        json!([{ "op": "edit", "id": "full", "seen": seen(&doc, "full"), "set": { "x": 5 } }]),
+    )
+    .unwrap();
+    assert!(
+        why(shape(json!({ "marks": points("triangle", 1) })))
+            .contains("mark triangle0 is on triangle, but the shape's marks are on rect")
+    );
+    assert!(
+        why(shape(json!({ "marks": points("rect", 101) })))
+            .contains("101 items on rect, at most 100")
+    );
+
+    let cuboid = json!([{ "id": "base1", "kind": "cuboid", "w": 6, "d": 4, "h": 3 }]);
+    let solid = |id: &str, form: &Value, marks: Vec<Value>| json!({ "type": "solid", "id": id, "x": 0, "y": 0, "w": 100, "h": 100, "form": form, "marks": marks });
+    let on = |kind: &str, n: usize| -> Vec<Value> {
+        (0..n)
+            .map(|i| json!({ "id": format!("{kind}{i}"), "on": [{ "id": "base1", "kind": kind }], "type": "point",
+                "at": { "part": 0, "edge": [0, 1], "t": i as f64 / 64.0 }, "text": "" }))
+            .collect()
+    };
+    let cone_on_cube = json!([{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "cone", "h": 2 }]);
+    assert!(why(solid("s", &cone_on_cube, Vec::new())).contains("form does not fit"));
+    let mut tilted = solid("s", &cuboid, Vec::new());
+    tilted["pitch"] = json!(95);
+    assert!(why(tilted).contains("pitch does not fit"));
+    assert!(
+        why(json!({ "type": "solid", "x": 0, "y": 0, "w": 9, "h": 9 }))
+            .contains("form is required")
+    );
+    assert!(why(solid("s", &cuboid, on("cuboid", 33))).contains("33 in view, at most 32"));
+    // Marks made on another kind are kept out of view.
+    run(
+        &doc,
+        json!([add(solid(
+            "so",
+            &cuboid,
+            [on("cuboid", 32), on("cube", 32)].concat()
+        ))]),
+    )
+    .unwrap();
+    // People's merged marks past the cap stay; an agent's write adds none.
+    {
+        let marks = match element_map(&doc, "so").get(&doc.transact(), "marks") {
+            Some(Out::YMap(marks)) => marks,
+            _ => panic!("no marks map"),
+        };
+        let extra =
+            notes::figure_map::json_any(&json!({ "order": "Zz", "element": on("cuboid", 33)[32] }));
+        marks.insert(&mut doc.transact_mut(), "cuboid32", extra);
+    }
+    let edit =
+        |set: Value| json!([{ "op": "edit", "id": "so", "seen": seen(&doc, "so"), "set": set }]);
+    run(&doc, edit(json!({ "x": 10 }))).unwrap();
+    assert!(
+        refused(&doc, edit(json!({ "marks": on("cuboid", 34) })))
+            .message
+            .contains("34 in view, at most 32")
+    );
+}
+
+/// What settling would lose from a write is refused instead: a rule naming
+/// an element the figure doesn't hold, a rule on a ready-made corner, a ready
+/// corner away from its place, and a rule beside a number `at`.
+#[test]
+fn rules_settling_would_drop_are_refused() {
+    let doc = first_state();
+    let why = |record: Value| refused(&doc, json!([add(record)])).message;
+    let plane = json!({ "type": "plane", "x": 0, "y": 0, "w": 300, "h": 300, "elements": [
+        { "id": "A", "type": "point", "coords": [0, 0] },
+        { "id": "M", "type": "point", "coords": [1, 1], "rule": { "kind": "on", "of": "AB", "t": 0.5 } },
+    ] });
+    assert!(why(plane).contains("point M: its rule names AB, which is not in the figure"));
+    let corner = json!({ "type": "shape", "shapeType": "triangle", "x": 0, "y": 0, "w": 100, "h": 100, "marks": [
+        { "id": "c", "type": "circle", "center": "triangle-0", "radius": 0.5, "shape": "triangle" },
+        { "id": "triangle-1", "type": "point", "at": 1, "shape": "triangle",
+          "rule": { "kind": "on", "of": "c", "t": 0 } },
+    ] });
+    assert!(
+        why(corner).contains("point triangle-1 stands where its shape puts it and takes no rule")
+    );
+    let triangle = |marks: Value| json!({ "type": "shape", "shapeType": "triangle", "x": 0, "y": 0, "w": 100, "h": 100, "marks": marks });
+    assert!(
+        why(triangle(
+            json!([{ "id": "triangle-0", "type": "point", "at": 1.5, "shape": "triangle" }])
+        ))
+        .contains("point triangle-0 stands where its shape puts it: its at is 0")
+    );
+    let on_outline = triangle(json!([
+        { "id": "s", "type": "segment", "points": ["triangle-0", "triangle-2"], "shape": "triangle" },
+        { "id": "X", "type": "point", "at": 0.5, "shape": "triangle",
+          "rule": { "kind": "cross", "of": ["s", "triangle-outline"] } },
+    ]));
+    assert!(why(on_outline).contains("point X is on the outline by its number at"));
+}
+
+/// What people's merges leave is kept as the editor keeps it: a rule whose
+/// element went is dropped when the figure is written again, a list past its
+/// cap is taken back while it grows no longer, and a solid's form may bring
+/// more than 32 marks into view.
+#[test]
+fn people_s_merged_figures_are_kept_as_the_editor_keeps_them() {
+    let doc = first_state();
+    run(&doc, json!([add(json!({ "id": "pl", "type": "plane", "x": 0, "y": 0, "w": 300, "h": 300,
+        "x0": -1, "y0": 5, "ppu": 40, "elements": [
+        { "id": "A", "type": "point", "coords": [0, 0] },
+        { "id": "B", "type": "point", "coords": [4, 0] },
+        { "id": "AB", "type": "segment", "points": ["A", "B"] },
+        { "id": "M", "type": "point", "coords": [1, 1], "rule": { "kind": "on", "of": "AB", "t": 0.5 } },
+    ] }))]))
+    .unwrap();
+    let edit = |id: &str, set: Value| json!([{ "op": "edit", "id": id, "seen": seen(&doc, id), "set": set }]);
+    // The agent's own removal of what M stands on is refused.
+    let without_ab: Vec<Value> = record(&doc, "pl")["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|element| element["id"] != "AB")
+        .cloned()
+        .collect();
+    assert!(
+        refused(&doc, edit("pl", json!({ "elements": without_ab })))
+            .message
+            .contains("point M: its rule names AB, which this write removes")
+    );
+    // A person deletes AB while another places M on it.
+    {
+        let elements = match element_map(&doc, "pl").get(&doc.transact(), "elements") {
+            Some(Out::YMap(elements)) => elements,
+            _ => panic!("no elements map"),
+        };
+        elements.remove(&mut doc.transact_mut(), "AB");
+    }
+    let mut elements = record(&doc, "pl")["elements"].as_array().unwrap().clone();
+    elements.push(json!({ "id": "C", "type": "point", "coords": [0, 3] }));
+    // Renaming M keeps its rule as it was: settling drops it.
+    for element in &mut elements {
+        if element["id"] == "M" {
+            element["name"] = json!("M");
+        }
+    }
+    run(&doc, edit("pl", json!({ "elements": elements }))).unwrap();
+    let m = record(&doc, "pl")["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|element| element["id"] == "M")
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        m,
+        json!({ "coords": [2, 0], "id": "M", "name": "M", "type": "point" })
+    );
+
+    // 150 marks on one type, as two people's adds merge them.
+    run(
+        &doc,
+        json!([add(
+            json!({ "id": "sq", "type": "shape", "x": 0, "y": 0, "w": 100, "h": 100 })
+        )]),
+    )
+    .unwrap();
+    {
+        let marks = match element_map(&doc, "sq").get(&doc.transact(), "marks") {
+            Some(Out::YMap(marks)) => marks,
+            _ => panic!("no marks map"),
+        };
+        let mut txn = doc.transact_mut();
+        for i in 0..150 {
+            let mark = json!({ "order": format!("a{i:04}"), "element":
+                { "id": format!("p{i}"), "type": "point", "at": [0, 0], "shape": "rect" } });
+            marks.insert(
+                &mut txn,
+                format!("p{i}"),
+                notes::figure_map::json_any(&mark),
+            );
+        }
+    }
+    run(&doc, edit("sq", json!({ "x": 10 }))).unwrap();
+    let mut marks = record(&doc, "sq")["marks"].as_array().unwrap().clone();
+    marks[0]["name"] = json!("P");
+    run(&doc, edit("sq", json!({ "marks": marks }))).unwrap();
+    marks.push(json!({ "id": "p150", "type": "point", "at": [0, 0], "shape": "rect" }));
+    assert!(
+        refused(&doc, edit("sq", json!({ "marks": marks })))
+            .message
+            .contains("151 items on rect, at most 100")
+    );
+
+    // 32 marks in view on the cube and 32 kept on the top part as a cuboid.
+    let on = |part: &str, kind: &str| -> Vec<Value> {
+        (0..32)
+            .map(|i| json!({ "id": format!("{part}{i}"), "on": [{ "id": part, "kind": kind }], "type": "point",
+                "at": { "part": 0, "edge": [0, 1], "t": i as f64 / 64.0 }, "text": "" }))
+            .collect()
+    };
+    let marks: Vec<Value> = [on("base1", "cube"), on("top1", "cuboid")].concat();
+    run(&doc, json!([add(json!({ "id": "so", "type": "solid", "x": 0, "y": 0, "w": 100, "h": 100,
+        "form": [{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "pyramid", "h": 2 }],
+        "marks": marks }))]))
+    .unwrap();
+    run(&doc, edit("so", json!({ "form": [{ "id": "base1", "kind": "cube", "a": 4 }, { "id": "top1", "kind": "cuboid", "h": 2 }] })))
+        .unwrap();
+}
+
+/// An edit of a polygon's corners settles its ruled marks again, as the
+/// editor's corner drag does.
+#[test]
+fn a_corners_edit_settles_the_figure_again() {
+    let doc = first_state();
+    run(&doc, json!([add(json!({ "id": "q", "type": "shape", "shapeType": "polygon", "x": 0, "y": 0, "w": 100, "h": 100,
+        "strokeWidth": 0, "corners": [[0, 1], [1, 1], [1, 0], [0, 0]], "marks": [
+        { "id": "AC", "type": "segment", "points": ["polygon-0", "polygon-2"], "shape": "polygon" },
+        { "id": "BD", "type": "segment", "points": ["polygon-1", "polygon-3"], "shape": "polygon" },
+        { "id": "K", "type": "point", "at": [0.3, 0.3], "rule": { "kind": "cross", "of": ["AC", "BD"] }, "shape": "polygon" },
+    ] }))]))
+    .unwrap();
+    let k = |doc: &Doc| {
+        record(doc, "q")["marks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|mark| mark["id"] == "K")
+            .unwrap()["at"]
+            .clone()
+    };
+    assert_eq!(k(&doc), json!([0, 0]));
+    run(
+        &doc,
+        json!([{ "op": "edit", "id": "q", "seen": seen(&doc, "q"),
+        "set": { "corners": [[0, 1], [1, 1], [1, 0], [0.5, 0]] } }]),
+    )
+    .unwrap();
+    // AC is y = x and BD runs from (0.5, -0.5) to (0, 0.5): they cross at 1/6.
+    assert_eq!(k(&doc), json!([0.166667, 0.166667]));
+}
+
+/// Ruled points are stored where their rules put them, whatever coordinates
+/// the agent sent (Epo 2026-12-07, Q2 A): on a plane in its units, on a
+/// shape as places on it; an edit of the list settles it again.
+#[test]
+fn ruled_points_are_stored_where_their_rules_put_them() {
+    let doc = first_state();
+    let elements = |b: [i32; 2]| {
+        json!([
+            { "id": "A", "type": "point", "coords": [0, 0] },
+            { "id": "B", "type": "point", "coords": b },
+            { "id": "AB", "type": "segment", "points": ["A", "B"] },
+            { "id": "M", "type": "point", "coords": [9, 9], "rule": { "kind": "on", "of": "AB", "t": 0.25 } },
+        ])
+    };
+    run(
+        &doc,
+        json!([add(
+            json!({ "type": "plane", "id": "pl", "x": 0, "y": 0, "w": 300, "h": 200,
+            "x0": 0, "y0": 0, "ppu": 20, "elements": elements([4, 0]) })
+        )]),
+    )
+    .unwrap();
+    assert_eq!(record(&doc, "pl")["elements"][3]["coords"], json!([1, 0]));
+    run(
+        &doc,
+        json!([{ "op": "edit", "id": "pl", "seen": seen(&doc, "pl"), "set": { "elements": elements([8, 0]) } }]),
+    )
+    .unwrap();
+    assert_eq!(record(&doc, "pl")["elements"][3]["coords"], json!([2, 0]));
+
+    // A circle 100 across inside its stroke: the tangent from E, a radius
+    // right of the rim, touches it 60° round.
+    run(
+        &doc,
+        json!([add(json!({ "type": "shape", "id": "c", "shapeType": "ellipse", "x": 0, "y": 0, "w": 104, "h": 104, "marks": [
+            { "id": "ellipse-o", "type": "point", "shape": "ellipse", "at": "centre", "name": "O" },
+            { "id": "E", "type": "point", "shape": "ellipse", "at": [1, 0], "name": "E" },
+            { "id": "T", "type": "point", "shape": "ellipse", "at": [0, 0], "name": "T",
+                "rule": { "kind": "touch", "of": "ellipse-outline", "from": "E", "pick": 0 } },
+        ] }))]),
+    )
+    .unwrap();
+    assert_eq!(record(&doc, "c")["marks"][2]["at"], json!([0.25, 0.433013]));
 }
 
 /// The boards `fixtures/agent-boards.json` pins: every kind an agent adds,
@@ -1104,7 +1518,7 @@ fn reads_come_in_pages_within_their_budget() {
     let all = super::page(&built, &request(0, None, None)).unwrap();
     assert_eq!(
         (all["count"].clone(), all["next"].clone()),
-        (json!(18), Value::Null)
+        (json!(21), Value::Null)
     );
     let ids = |page: &Value| -> Vec<String> {
         page["records"]
@@ -1145,7 +1559,7 @@ fn reads_come_in_pages_within_their_budget() {
         (record(&doc, "n1"), Value::Null)
     );
     assert!(super::page(&built, &request(0, None, Some("nope"))).is_err());
-    assert!(super::page(&built, &request(19, None, None)).is_err());
+    assert!(super::page(&built, &request(22, None, None)).is_err());
 }
 
 fn fixture_boards() -> Vec<(&'static str, Doc)> {
@@ -1162,6 +1576,8 @@ fn fixture_boards() -> Vec<(&'static str, Doc)> {
             { "op": "edit", "id": "yt", "seen": seen(&edited, "yt"), "set": { "url": "https://example.com/page" } },
             { "op": "remove", "id": "p1", "seen": seen(&edited, "p1") },
             { "op": "remove", "id": "i1", "seen": seen(&edited, "i1") },
+            { "op": "edit", "id": "tri", "seen": seen(&edited, "tri"), "set": { "x": 1010 } },
+            { "op": "edit", "id": "so", "seen": seen(&edited, "so"), "set": { "yaw": 20, "hiddenEdges": "hidden" } },
         ]),
     )
     .unwrap();

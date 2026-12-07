@@ -34,10 +34,10 @@ const AREA_HEAD = /^<svg [^>]*width="180" height="113"/;
 const CARD_NOTE_BOX =
   /<rect [^>]*rx="16" fill="#fff" fill-opacity="0.5" stroke="#e6e6e6"/;
 const RED_SLICE = /<path d="M[^"]*A[^"]*Z" fill="#e03131"\/>/;
-const FIGURE_HEAD = /^<svg [^>]*width="180" height="43"/;
+const FIGURE_HEAD = /^<svg [^>]*width="180" height="44"/;
 /** The marks over the square's figure, 40 of room round it. */
 const FAR_MARKS = /<svg x="1960" y="-40" width="330" height="180"/;
-const TURNED_FIGURE_HEAD = /^<svg [^>]*width="180" height="57"/;
+const TURNED_FIGURE_HEAD = /^<svg [^>]*width="180" height="58"/;
 /** The marks over a polygon's figure reaching 200 right, 40 of room round it. */
 const FRAMED_MARKS = /<svg x="1960" y="-40" width="280" height="180"/;
 
@@ -270,7 +270,7 @@ it('frames a shape by its figure, a mark far past its box drawn', () => {
     'workspace',
     true
   );
-  // 2,266 by 536 with its margin, 180 wide.
+  // 2,290 by 560 with its margin and the names' room, 180 wide.
   expect(svg).toMatch(FIGURE_HEAD);
   expect(svg).toMatch(FAR_MARKS);
 });
@@ -325,7 +325,7 @@ it('frames a turned shape by its figure as turned', () => {
     'workspace',
     true
   );
-  // 2,116 by 666 with its margin, 180 wide.
+  // 2,140 by 690 with its margin and the names' room, 180 wide.
   expect(svg).toMatch(TURNED_FIGURE_HEAD);
 });
 

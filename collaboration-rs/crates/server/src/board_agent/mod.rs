@@ -27,6 +27,9 @@
 mod cache;
 pub mod records;
 pub mod rules;
+pub mod settle;
+pub mod shape_marks;
+pub mod solid;
 pub mod write;
 
 use std::collections::HashSet;

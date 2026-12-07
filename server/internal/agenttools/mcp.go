@@ -304,7 +304,7 @@ func mcpViewPages() *MCPTool {
 // internal/mcpserver/guides (Epo 2026-12-05).
 var MCPGuideTopics = []string{
 	"notes", "quizzes", "flashcards", "uploads",
-	"canvas", "canvas-shapes", "canvas-math", "canvas-cards", "canvas-mindmaps",
+	"canvas", "canvas-shapes", "canvas-math", "canvas-cards", "canvas-mindmaps", "canvas-geometry",
 }
 
 func mcpOnlyDefinitions() []Definition {
@@ -434,7 +434,7 @@ func mcpOnlyDefinitions() []Definition {
 				"table views, placing images and audio), quizzes (the question format, ids, images, " +
 				"graded quizzes), flashcards (cards and their images), uploads (file types, image and " +
 				"audio rules, the PUT's answers) and canvas (records, ops and the page for each kind: " +
-				"canvas-shapes, canvas-math, canvas-cards, canvas-mindmaps). Read a topic before writing " +
+				"canvas-shapes, canvas-math, canvas-cards, canvas-mindmaps, canvas-geometry). Read a topic before writing " +
 				"that kind of item, or when a write is refused and its description does not say why.",
 			InputSchema: obj(map[string]any{
 				"topic": map[string]any{"type": "string", "enum": MCPGuideTopics},

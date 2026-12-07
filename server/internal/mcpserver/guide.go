@@ -175,7 +175,7 @@ var canvasBlocks = map[string]string{
 var (
 	unwritten = []string{"id", "type", "index", "seed", "comments", "xywh", "lockedBySelf", "points"}
 	derived   = map[string]string{"link": "videoId", "picture": "label", "material": "title"}
-	filled    = []string{"rotate", "material.kind"}
+	filled    = []string{"rotate", "material.kind", "solid.marks"}
 )
 
 // keyLine is a record type's keys as its guide lists them.

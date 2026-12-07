@@ -1043,6 +1043,36 @@ none (`board_agent/write.rs`).
 - `boardRules.corpus.test.ts` holds the defaults equal to BlockSuite's, and
   `boardAgentWrites.test.ts` runs the browser's board checks over the agent
   boards fixture (`crates/server/fixtures/agent-boards.json`).
+- **Geometry** (Epo 2026-12-07, Q1 A, Q2 A, Q4 A), ports of the browser's
+  checks and settling:
+  - `shape_marks.rs` (shapeMarks.ts, shapeKinds.ts, polygonShape.ts): a
+    polygon's `corners`, `marksFrame`, a shape mark, and a shape's outline
+    and marks as graph elements. A shape mark gets the plane element's check
+    (`notes::figure_map::check_element`).
+  - `solid.rs` (form.ts): a solid's `form` and marks as stored refs, and the
+    marks in view. A write that leaves more than 32 in view, and more than
+    the solid showed before, is refused (checked on a write of its marks, not
+    of its form); people's merged marks past it stay.
+  - `settle.rs` (graph/rules.ts): an add or replace of a plane or shape, and
+    an edit sending `elements`, `marks`, or a shape's `corners`, `from`,
+    `marksFrame`, `radius` or `shapeType`, is settled before the rules check,
+    so ruled points are stored where their rules put them. Its arithmetic is
+    JavaScript's (`Math.round`, V8's `Math.hypot`); `fixtures/settle-cases.json`
+    pins the answers for both sides (`settleParity.test.ts`). What settling
+    would drop from the agent's own write (against the stored record) is
+    refused instead: a rule it sends naming an element the figure doesn't
+    hold, a removal of an element a rule stands on, a rule on a ready-made
+    point (the editor drags the corner) or beside a number `at` (the outline
+    is its rule), a ready-made point away from its place, and a new or changed
+    mark on another shape type. A rule a person's edit left without its
+    element is dropped, as the editor drops it. An edit of `radius` settles
+    too.
+  - A keyed list past its cap (a shape type's marks, a plane's elements) is
+    refused only when it is also longer than the record held, as the editor's
+    caps take people's merges; a list item that doesn't fit is named.
+  - A new shape or solid gets an empty `marks` map, as BlockSuite's model
+    makes one; a shape's marks are capped per mark type, a polygon needs its
+    corners, and a solid starts from the catalog's `defaults.solid`.
 
 **The viewer App** (MCP Apps, `io.modelcontextprotocol/ui`):
 - `edit_canvas` and `create_canvas` carry
@@ -1073,7 +1103,7 @@ none (`board_agent/write.rs`).
 - **The page** (`server/internal/mcpserver/viewer/canvas.html`, built by
   `pnpm gen:mcp-viewer` from `src/mcp-viewer/`) calls the app-only tool
   `view_canvas` for the board's saved state. It draws the board with
-  `drawBoardPreview`'s detail option: plane labels and formulas as math, link
+  `drawBoardPreview`'s detail option: plane and shape labels, formulas as math, link
   cards as their address, emoji, and mind maps' lines (one grey curve each;
   BlockSuite draws them from the tree and never stores them). Images and GIFs
   stay grey boxes, as the page fetches nothing. It has an Open in Capy button
@@ -1087,8 +1117,19 @@ none (`board_agent/write.rs`).
   call and `fetch` reads every kind of item.
 
 **The guide:** `get_guide` serves the canvas pages `canvas`, `canvas-shapes`,
-`canvas-math`, `canvas-cards` and `canvas-mindmaps`. Their key lists, enums,
-limits and defaults come from the board catalog.
+`canvas-math`, `canvas-cards`, `canvas-mindmaps` and `canvas-geometry` (Epo
+2026-12-07). Their key lists, enums, limits and defaults come from the board
+catalog. `canvas-geometry` covers:
+- a shape's figure: which shapes take marks, each type's corners in order, the
+  ready-made points, a point's `at` and labels and circles as shares;
+- polygons of their own corners, a regular one's corners, and `from` and
+  `marksFrame` (the editor's, left alone);
+- point rules on planes and figures, which Capy places;
+- solids: the form's parts and stacking, the turn, each kind's corner, edge
+  and face numbers, and the mark types with stored refs (Epo 2026-12-07:
+  agents write a solid's marks as stored, not by letter).
+
+The viewer draws a shape's labels as it draws a plane's (Epo 2026-12-07). A marked shape is framed with room for its points' names, which the viewer's crop to the drawing would otherwise cut (`boardPreview.ts` `NAME_ROOM`).
 
 ## Download links
 

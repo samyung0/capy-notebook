@@ -22,7 +22,7 @@ use yrs::{
 };
 
 use super::records::{self, FIRST_INDEX, Found, Held, Place, Texts};
-use super::rules;
+use super::{rules, settle, solid};
 use crate::board_catalog::{self, Block, Element, Key};
 
 /// The most ops one call takes (Epo D9).
@@ -478,7 +478,9 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 stored.insert("index".into(), Held::Plain(Any::from(index.as_str())));
                 let seed = f64::from(self.rng.random_range(0..(1u32 << 31)));
                 stored.insert("seed".into(), Held::Plain(Any::Number(seed)));
+                settle::settle_element(kind, &mut stored, None).map_err(Refusal::invalid)?;
                 rules::element_fits(&id, &stored).map_err(Refusal::invalid)?;
+                solid_marks_fit(kind, None, &stored)?;
                 let map = layout
                     .elements
                     .insert(txn, id.as_str(), MapPrelim::default());
@@ -545,10 +547,18 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
             if replace {
                 fill_element(&kind, &mut stored);
             }
+            // A figure written is settled as the editor settles its own.
+            if replace || FIGURES.iter().any(|key| set.contains_key(*key)) {
+                settle::settle_element(&kind, &mut stored, Some(&current))
+                    .map_err(Refusal::invalid)?;
+            }
             if matches!(kind.as_str(), "brush" | "highlighter") {
                 stroke_keeps_size(&current, &stored)?;
             }
             rules::element_fits(id, &stored).map_err(Refusal::invalid)?;
+            if replace || set.contains_key("marks") {
+                solid_marks_fit(&kind, Some(&current), &stored)?;
+            }
             sync(txn, &map, &current, &stored);
         } else if let Some(Out::YMap(map)) = layout.blocks.get(txn, id) {
             let current = records::held_map(txn, &map);
@@ -970,6 +980,42 @@ fn same_type(kind: &str, record: &JsonMap<String, Value>, replace: bool) -> Resu
     }
 }
 
+/// The keys a plane's or shape's figure is written or drawn from: an edit of
+/// any settles it again, as the editor's corner drag does.
+const FIGURES: [&str; 7] = [
+    "elements",
+    "marks",
+    "corners",
+    "from",
+    "marksFrame",
+    "radius",
+    "shapeType",
+];
+
+/// A solid's marks in view kept within the editor's cap, unless the write
+/// shows no more than the solid did `before` it (`boardSolidEditor.ts`: the
+/// editor adds no mark past it; people's merged marks may be past it).
+fn solid_marks_fit(
+    kind: &str,
+    before: Option<&BTreeMap<String, Held>>,
+    stored: &BTreeMap<String, Held>,
+) -> Result<(), Refusal> {
+    if kind != "solid" {
+        return Ok(());
+    }
+    let in_view = |stored: &BTreeMap<String, Held>| {
+        solid::marks_in_view(stored.get("form"), stored.get("marks"))
+    };
+    let (shown, before) = (in_view(stored), before.map_or(0, in_view));
+    let max = board_catalog::limits::SOLID_MARKS_MAX as usize;
+    if shown > max && shown > before {
+        return Err(Refusal::invalid(format!(
+            "marks: {shown} in view, at most {max}"
+        )));
+    }
+    Ok(())
+}
+
 /// A freehand stroke's edit keeps its w, h and lineWidth: BlockSuite fits a
 /// stroke's points to a new box or line width only for a change made in a
 /// person's editor (`BrushElementModel`'s derives), never for one it
@@ -1143,11 +1189,9 @@ fn set_key(
     let refuse = |why: &str| Refusal::invalid(format!("{name}: {why}"));
     let rule = key.value;
     let held_value = if let Some(rest) = rule.strip_prefix("keyed:") {
-        let cap = rest
-            .split_once(':')
-            .and_then(|(cap, _)| rules::limit(cap))
-            .unwrap_or_default();
-        keyed_list(value, held, cap as usize).map_err(|why| refuse(&why))?
+        let (cap, item) = rest.split_once(':').unwrap_or_default();
+        let cap = rules::limit(cap).unwrap_or_default();
+        keyed_list(value, held, cap as usize, item).map_err(|why| refuse(&why))?
     } else {
         match rule {
             "text" => Held::Text(Texts::of(
@@ -1192,12 +1236,37 @@ fn nested_map(value: &Value) -> Held {
 }
 
 /// A keyed list from its items in order (each with its `id`), at most
-/// `cap`: each entry `{order, element}`, a held entry's order key kept while
-/// it still rises (`notes::order::rising`, as the browser's `risingOrders`).
-fn keyed_list(value: &Value, held: Option<&Held>, cap: usize) -> Result<Held, String> {
+/// `cap` in each group (a shape's marks on each shape type:
+/// [rules::group_of]) unless the list held more and this one holds no more,
+/// as the editor's caps take people's merged lists: each entry `{order,
+/// element}`, a held entry's order key kept while it still rises
+/// (`notes::order::rising`, as the browser's `risingOrders`).
+fn keyed_list(value: &Value, held: Option<&Held>, cap: usize, item: &str) -> Result<Held, String> {
     let items = value.as_array().ok_or("a list of items")?;
-    if items.len() > cap {
-        return Err(format!("{} items, at most {cap}", items.len()));
+    let elements: Vec<Any> = items.iter().map(notes::figure_map::json_any).collect();
+    let held_elements: Vec<Any> = held
+        .map(records::keyed_items)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, _, element)| element)
+        .collect();
+    let counts = |elements: &[Any]| {
+        let mut counts: HashMap<Option<String>, usize> = HashMap::new();
+        for element in elements {
+            *counts
+                .entry(rules::group_of(item, element).map(str::to_owned))
+                .or_default() += 1;
+        }
+        counts
+    };
+    let held_counts = counts(&held_elements);
+    if let Some((group, count)) = counts(&elements).into_iter().find(|(group, count)| {
+        *count > cap && *count > held_counts.get(group).copied().unwrap_or_default()
+    }) {
+        return Err(match group {
+            Some(shape) => format!("{count} items on {shape}, at most {cap}"),
+            None => format!("{count} items, at most {cap}"),
+        });
     }
     let held_orders: HashMap<String, String> = held
         .map(records::keyed_items)
@@ -1223,14 +1292,22 @@ fn keyed_list(value: &Value, held: Option<&Held>, cap: usize) -> Result<Held, St
         .collect();
     let orders = notes::order::rising(&pairs);
     let mut entries = BTreeMap::new();
-    for ((item, id), order) in items.iter().zip(&ids).zip(orders) {
+    for ((element, id), order) in elements.into_iter().zip(&ids).zip(orders) {
         let entry: HashMap<String, Any> = [
             ("order".to_owned(), Any::from(order.as_str())),
-            ("element".to_owned(), notes::figure_map::json_any(item)),
+            ("element".to_owned(), element),
         ]
         .into_iter()
         .collect();
-        entries.insert((*id).to_owned(), Held::Plain(Any::Map(Arc::new(entry))));
+        let entry = Any::Map(Arc::new(entry));
+        // Named here, where the list's own rule would only say it doesn't fit.
+        if item == "graphElement" {
+            notes::figure_map::check_entry("elements", id, &entry)
+                .map_err(|why| format!("{id}: {why}"))?;
+        } else if !rules::item_fits(item, id, &entry) {
+            return Err(format!("{id} does not fit"));
+        }
+        entries.insert((*id).to_owned(), Held::Plain(entry));
     }
     Ok(Held::Map(entries))
 }
@@ -1341,8 +1418,9 @@ fn default_of(element: &Element, key: &Key) -> Result<Option<Held>, Refusal> {
 
 /// The required keys a new element left out that `addElement` takes from
 /// its inputs, not [element_defaults]: a text's, group's, plane's, chart's,
-/// formula's and mind map's own. A place and a connector's ends have none:
-/// the record gives them.
+/// formula's and mind map's own, and a shape's and solid's marks map. A
+/// place, a connector's ends and a solid's form have none: the record gives
+/// them.
 fn fill_element(kind: &str, stored: &mut BTreeMap<String, Held>) {
     let number = |n: f64| Held::Plain(Any::Number(n));
     let text = |s: &str| Held::Plain(Any::from(s));
@@ -1390,6 +1468,9 @@ fn fill_element(kind: &str, stored: &mut BTreeMap<String, Held>) {
         }
         "formula" => vec![("latex", text(""))],
         "mindmap" => vec![("children", empty())],
+        // BlockSuite makes a shape's and a solid's marks map with it, so two
+        // people's first marks land in one map.
+        "shape" | "solid" => vec![("marks", empty())],
         _ => Vec::new(),
     };
     for (key, value) in defaults {

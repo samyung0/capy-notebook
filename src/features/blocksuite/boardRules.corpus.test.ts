@@ -72,8 +72,9 @@ import {
 } from './boardData';
 import { boardFirstState } from './boardFirstState';
 import { PICTURE_FLAVOUR, PictureStoreExtension } from './boardPicture';
-// The plane's and formula's modules register their element types.
+// The plane's, formula's and solid's modules register their element types.
 import './boardFormula';
+import './boardSolid';
 import { moveArea } from './boardArea';
 import { AREA_PROP } from './boardGeometry';
 import {
@@ -2014,6 +2015,10 @@ const ADD_INPUTS: Record<
     y0: 0,
   },
   shape: { xywh: '[0,0,100,100]' },
+  solid: {
+    form: [{ d: 4, h: 3, id: 'abcd1234', kind: 'cuboid', w: 6 }],
+    xywh: '[0,0,300,250]',
+  },
   text: { text: new Y.Text('x'), xywh: '[0,0,32,32]' },
 };
 /** What an add writes that isn't a default: its identity, order and place (and the

@@ -13,6 +13,7 @@ An outline with optional text inside:
 - shapeType: triangle points up, rightTriangle has its right angle at the bottom left; rotate turns either.
 - Left at its defaults an outline is yellow ({{.Default.shape.strokeColor}}), {{.Default.shape.strokeWidth}} px wide and unfilled. The editor draws people's shapes black and 2 px wide: give strokeColor and strokeWidth. fillColor paints only with `"filled": true`.
 - radius rounds a rect's corners: below 1 a share of its shorter side, from 1 in pixels.
+- `"shapeType": "polygon"` draws its own `corners`, and `marks` are a geometry figure drawn on the shape: canvas-geometry has both.
 - strokeStyle `"dash"` dashes the outline and `"none"` drops it. shapeStyle `"Scribbled"` draws it by hand, roughness setting how much.
 - Text is black, 16 px, regular and centred unless color, fontSize, fontWeight, fontStyle, textAlign (across) or textVerticalAlign say otherwise. fontFamily is `"blocksuite:surface:Inter"`, `"blocksuite:surface:ComicNeue"`, `"blocksuite:surface:Lora"` or `"blocksuite:surface:JetBrainsMono"`.
 - Text wraps inside the box less its padding ([top and bottom, left and right], {{.Default.shape.padding}} unless set) and is never clipped, so give the shape room: w at least 0.6 × fontSize for each character of the longest line, plus twice the side padding, and h at least 1.3 × fontSize a line, plus twice the top padding. At 16 px a 100-wide rect wraps "Triangles". textResizing works only while a person types.

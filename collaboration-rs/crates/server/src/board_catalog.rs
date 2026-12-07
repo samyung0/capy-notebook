@@ -1865,6 +1865,15 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "solid",
+        &[
+            ("hiddenEdges", "\"dashed\""),
+            ("pitch", "24"),
+            ("rotate", "0"),
+            ("yaw", "-34"),
+        ],
+    ),
+    (
         "text",
         &[
             ("color", "{\"dark\":\"#ffffff\",\"light\":\"#000000\"}"),

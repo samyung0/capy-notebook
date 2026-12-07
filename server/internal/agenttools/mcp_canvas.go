@@ -71,9 +71,10 @@ func canvasOps() map[string]any {
 
 // canvasFormat is what both tools say of the records, pointing to get_guide's
 // canvas topic for the full format.
-var canvasFormat = fmt.Sprintf("A canvas holds records: shapes, text, connectors, groups, formulas, coordinate "+
-	"planes with their graph elements, charts, mind maps, note cards, quiz, flashcard and film cards, link cards, "+
-	"emoji and uploaded images. get_guide's canvas topic gives the format, coordinates, colours and limits, and "+
+var canvasFormat = fmt.Sprintf("A canvas holds records: shapes (a geometry figure is marks on a shape), text, "+
+	"connectors, groups, formulas, coordinate planes with their graph elements, charts, 3D solids, mind maps, note "+
+	"cards, quiz, flashcard and film cards, link cards, emoji and uploaded images. get_guide's canvas topic gives "+
+	"the format, coordinates, colours and limits, and "+
 	"names the page with each type's keys: read them before drawing. Freehand strokes and GIF stickers cannot be added (you may move or remove ones a "+
 	"person placed). A material card names a quiz, flashcard set or film by materialId and Capy fills in its "+
 	"title; an image's asset is an image uploaded to this canvas with create_upload_link and the canvas's id as "+

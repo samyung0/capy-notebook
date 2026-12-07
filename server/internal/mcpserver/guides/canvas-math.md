@@ -16,12 +16,12 @@ A coordinate plane card with axes and a grid, drawing a graph:
 - `"polar": true` draws rings and spokes in place of the square grid. fit is the editor's: leave it out.
 - elements: up to {{.Limit.ELEMENTS_MAX}}, each with an id unique in the plane (up to {{.GraphID}} characters). `"hidden": true` keeps one undrawn. No other keys than these:
   - expression: latex, a formula row as typed in Capy, up to {{.GraphFormula}} characters: `y=` a function of x (`y=0.5x^{2}-3`) or an equation in x and y (`x^{2}+y^{2}=4`), a restriction inside it (`"latex": "y=x^{2}\\left\\lbrace 0\\le x\\le 2\\right\\rbrace"`, each backslash doubled in JSON). Capy does not check it: a row it cannot read draws nothing.
-  - point: coords `[x, y]`; name optional, up to {{.GraphName}} characters, its label.
-  - line (through two points) and segment (between them): points, two point ids; a segment's ticks (1 to 3 marks segments of equal length) and arrow (an arrowhead at its second point) are optional.
+  - point: coords `[x, y]`; name optional, up to {{.GraphName}} characters, its label; dotless: true shows the name without the dot, as exam figures print vertices; rule keeps it on a line, at a crossing, where a tangent touches, at an equal length or at an equal angle, and Capy then places it (canvas-geometry).
+  - line (through two points) and segment (between them): points, two point ids; a segment's ticks (1 to 3 marks segments of equal length), arrow (an arrowhead at its second point), label (text by its middle, up to {{.GraphName}} characters) and measure (true shows its length instead) are optional.
   - polygon: points, 3 to {{.GraphPolygon}} point ids; shade fills it.
   - circle: center, a point id, and radius, a number above 0.
-  - angle: points, three point ids with the vertex in the middle; label optional.
-  - arc and sector: center, a point id, and points, two other point ids, drawn counterclockwise from the first; a sector may shade.
+  - angle: points, three point ids with the vertex in the middle, marked the way under 180° (a square at 90°); arcs (1 to 3, equal counts marking equal angles), label (text, up to {{.GraphName}} characters), measure (true shows its size in degrees) and reflex (true marks the rest of the turn) are optional.
+  - arc and sector: center, a point id, and points, two other point ids, drawn counterclockwise from the first (clockwise: true turns it the other way), at the first point's distance from the center, the second giving only the direction where it ends; a sector may shade.
   - text: coords and text (up to {{.GraphLabel}} characters). formula: coords and latex (up to {{.GraphLatex}} characters), drawn as math. Each takes size, {{.TextMin}} to {{.TextMax}} pixels, optional.
   - polyline and curve: coords, 1 to {{.GraphPath}} points `[x, y]`; a curve's handles, optional, give each point a pair of Bézier handles `[[x, y], [x, y]]`. ellipse: center `[x, y]` and radii `[rx, ry]`.
   - dash: true draws an expression, line, segment, polygon, circle, arc, sector, polyline, curve or ellipse dashed; arrow: true puts an arrowhead at a polyline's last point.

@@ -27,6 +27,8 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 		"canvas-math":     {"elements: up to 100", "`ppu` (required, number above 0)", "up to 24 characters"},
 		"canvas-cards":    {"`1f600` 😀, `1f602` 😂", "`materialId` (required, string)", "`blocks` (list of blocks)"},
 		"canvas-mindmaps": {"`nodes` (required, list of nodes)", "`layoutType` (0 | 1 | 2, default `0`)"},
+		"canvas-geometry": {"Up to 100 marks a shape type", "`form` (required, list of parts)", "At most 4 parts",
+			"`hiddenEdges` (\"dashed\" | \"hidden\" | \"shown\", default `\"dashed\"`)"},
 	} {
 		res := callTool(t, session, "get_guide", map[string]any{"topic": topic})
 		var out getGuideOut
