@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { Controller } from 'react-hook-form';
 import { useMe, useUpdateWorkspaceSharing } from '@/api/hooks';
 import type { AssignableRole, Workspace, WorkspaceMember } from '@/api/types';
@@ -21,7 +21,6 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
 import { PracticeFrame } from '../practice/studyPage';
-import { StorageFullChip } from './StorageFullChip';
 
 /** Members without marks (Epo 2026-11-11, mock C "Manage in place"): everyone in
  * a personal workspace, a class's viewers, who see no one's marks, and the
@@ -31,18 +30,7 @@ import { StorageFullChip } from './StorageFullChip';
  * confirmation. Roles and buttons each keep one width, so every row ends on
  * the same line. Whoever shares the workspace (owner and editors) sets its
  * link sharing above the people, in the settings page's order. */
-export function MembersRoster({
-  header,
-  storageFull,
-  workspace,
-}: {
-  /** A class's staff: the Members heading with its tabs, in place of this
-   * page's own. */
-  header?: ReactNode;
-  /** A class's staff: the members whose storage is full, marked on their row. */
-  storageFull?: ReadonlySet<string>;
-  workspace: Workspace;
-}) {
+export function MembersRoster({ workspace }: { workspace: Workspace }) {
   const canManage = workspace.capabilities.canManageMembers;
   const shares = canManageWorkspaceSettings(workspace);
   const { data: me } = useMe({ errorBoundary: false });
@@ -87,7 +75,7 @@ export function MembersRoster({
       : roles.find((option) => option.value === role)?.label;
   return (
     <PracticeFrame>
-      {header ?? <h1 className="t-page-title">{m.study_panel_members()}</h1>}
+      <h1 className="t-page-title">{m.study_panel_members()}</h1>
       {/* First, as the settings page has it. */}
       {shares && (
         <section aria-label={m.workspace_sharing()} className="tab-body-mt">
@@ -213,7 +201,6 @@ export function MembersRoster({
                     </span>
                   )}
                 </p>
-                {storageFull?.has(member.userId) && <StorageFullChip />}
               </div>
               {canManage && member.role !== 'owner' && stacks && (
                 // Phones: the role and Remove would take a line of their own;

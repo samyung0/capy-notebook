@@ -654,19 +654,11 @@ under the workspace's `study` key).
   whose topic headers sort the members by their standing there (weakest Not
   started to Mastered, then share right). A line opens the profile; there is
   no accordion.
-- **Storage full** (Epo 2026-11-08, added since the mock): a red chip by the
-  name while the member's own storage is full (`StorageUsage.Full`; the list
-  reads every member's in one query, `membersStorageFull`). Hover or tap says
-  "Their storage is full. They can't upload files, except work they submit."
-  (Q722, submissions never charge their member since Epo 2026-11-25, and go
-  on the maker's storage at the close since 2026-12-01;
-  [backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)).
-  It shows to class staff, owner and editor members alike (Q720), on the
-  member's row in Members, where the owner acts on it, and on the profile; not
-  in Overview, Topics or an assignment's pages (Epo 2026-11-12). While any
-  member's storage is full the rail's Members carries a red
-  dot (`useMembersNeedAction`, from the same members query, asked only by
-  staff).
+- **No storage flag** (Epo 2026-12-07; a red Storage full chip and the
+  rail's Members dot from 2026-11-08 until then): a member's full storage is
+  not shown on Members, the profile or the rail, since assignment uploads go
+  on the maker's storage
+  ([backend-storage-quota.md](backend-storage-quota.md#submissions-billed-at-the-close)).
 - **Topics** (G4, `show=topics`): members × topics, by name, at every width (a
   phone scrolls it sideways), 64px rows, each cell
   the member's label as a pill with "9 of 10 right" (or "–" and Not started),
@@ -730,7 +722,7 @@ under the workspace's `study` key).
   left to the profile.
 
 MSW (`src/mocks/members.ts`) serves Biology 101's viewers with the boards' own
-numbers, Farah's storage full.
+numbers.
 
 ### Make my own practice
 

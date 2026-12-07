@@ -7,7 +7,6 @@ import type { MenuItem } from '@/components/ui/Menu';
 import { PendingDot } from '@/components/ui/PendingDot';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { useAssignmentCount } from '@/features/study/assignments/useAssignmentCount';
-import { useMembersNeedAction } from '@/features/study/members/membersAttention';
 import { type StudyPage, studyView } from '@/features/study/practice/studyView';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -182,7 +181,6 @@ export function WorkspaceRail({
 }) {
   const { data: unread } = useUnreadNotificationCount({ errorBoundary: false });
   const assignmentCount = useAssignmentCount(workspace);
-  const membersNeedAction = useMembersNeedAction(workspace);
   return (
     // No panel of its own: on the shell like the app sidebar's background, so a
     // page frame shows straight through. Its items reach 4px into the shell's
@@ -199,7 +197,6 @@ export function WorkspaceRail({
         <RailItem
           active={active === section.value}
           count={section.value === 'todo' ? assignmentCount : undefined}
-          dot={section.value === 'members' && membersNeedAction}
           icon={section.icon}
           key={section.value}
           label={section.label}

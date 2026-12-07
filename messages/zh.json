@@ -3562,8 +3562,6 @@
   "members_more_topics": "+{count}",
   "members_empty": "还没有成员。你邀请的成员会显示在这里。",
   "members_load_failed": "无法加载成员",
-  "members_storage_full": "存储空间已满",
-  "members_storage_full_hint": "其存储空间已满，无法上传文件，交作业除外。",
   "members_all": "全部成员",
   "members_labels_need": "标签至少需要 3 道题",
   "members_count_needs_practice_one": "1 人需要练习",

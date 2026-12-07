@@ -3669,8 +3669,6 @@
   "members_more_topics": "+{count}",
   "members_empty": "No members yet. Members you invite show here.",
   "members_load_failed": "Couldn't load members",
-  "members_storage_full": "Storage full",
-  "members_storage_full_hint": "Their storage is full. They can't upload files, except work they submit.",
   "members_all": "All members",
   "members_labels_need": "Labels need at least 3 questions",
   "members_count_needs_practice_one": "1 needs practice",

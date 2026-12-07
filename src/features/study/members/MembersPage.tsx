@@ -28,13 +28,11 @@ import { unexpectedErrorId } from '@/lib/errors';
 import { useLoadingReveal } from '@/lib/useLoadingReveal';
 import { percentText } from '../assignments/assignmentText';
 import { ListRow, PracticeFrame, RowScore } from '../practice/studyPage';
-import { studyView } from '../practice/studyView';
 import { TopicQuestionsPage } from '../practice/TopicQuestions';
 import { studyLink } from '../studyRoutes';
 import { LabelPill } from '../topicLabels';
 import { MemberProfilePage } from './MemberProfile';
 import { MembersRoster } from './MembersRoster';
-import { storageFullOf } from './membersAttention';
 import {
   focusOf,
   type MembersSort,
@@ -50,29 +48,13 @@ import {
 /** Members (its own page on the rail since Epo 2026-11-11): the people, with
  * sharing and invitations (`MembersRoster`). A class's owner and teaching
  * assistants manage them there; their marks are on Study (Epo 2026-11-13).
- * Every other member gets the list without marks; a visitor who is no member
- * has no Members (`studyView`). */
+ * A visitor who is no member has no Members (`studyView`). A member's full
+ * storage is no longer flagged: assignment uploads charge the assignment's
+ * maker (Epo 2026-12-07). */
 export function MembersPage({ workspaceId }: { workspaceId: string }) {
   const { data: ws } = useWorkspace(workspaceId);
   if (!ws) return null;
-  return studyView(ws).manages ? (
-    <StaffRoster workspace={ws} />
-  ) : (
-    <MembersRoster workspace={ws} />
-  );
-}
-
-/** A class's staff: the people under the page's title, a member whose
- * storage is full flagged (the rail's dot). */
-function StaffRoster({ workspace }: { workspace: Workspace }) {
-  const { data } = useMembersProgress(workspace.id, { errorBoundary: false });
-  return (
-    <MembersRoster
-      header={<h1 className="t-page-title">{m.study_panel_members()}</h1>}
-      storageFull={storageFullOf(data)}
-      workspace={workspace}
-    />
-  );
+  return <MembersRoster workspace={ws} />;
 }
 
 /** Study for a class's owner and teaching assistants (Epo 2026-11-13; Members'
