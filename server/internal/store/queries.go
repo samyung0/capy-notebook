@@ -1540,7 +1540,8 @@ func (s *Store) createMaterialTx(ctx context.Context, tx pgx.Tx, mt Material) (s
 	return mt.ID, nil
 }
 
-// ErrEmptyMaterial means a draft carried no questions, cards, diagram or text.
+// ErrEmptyMaterial means a draft carried no questions, cards or diagram, or a
+// note nothing but empty text (materialdoc.NoteIsBlank).
 var ErrEmptyMaterial = errors.New("material content is empty")
 
 // MaterialDraft is the kind-discriminated input the fixed Generate workflow
@@ -1646,11 +1647,11 @@ func (d MaterialDraft) material() (Material, error) {
 		}
 		mt.Content = content
 	case "note":
-		text, err := materialdoc.ExtractNoteText(d.Content)
+		empty, err := materialdoc.NoteIsBlank(d.Content)
 		if err != nil {
 			return Material{}, err
 		}
-		if strings.TrimSpace(text) == "" && !d.Blank {
+		if empty && !d.Blank {
 			return Material{}, ErrEmptyMaterial
 		}
 		mt.Content = d.Content
