@@ -218,9 +218,39 @@ Changes 2 and 4 on UAT: the entry is 37 files, 514 KB on the wire (560 on
 2026-12-06), and Replay's chunk (46 KB) starts 0–6 ms after the first page draws
 in all 36 runs.
 
+## The next deploy (`9d78d0630`, 2026-12-07)
+
+Five branches landed on `b4afe6482` (audio captions, the empty-note check,
+the rate-limit copy, card editing on its own page, the canvas without Slate),
+changing 27 source files and two messages. The same probe after it
+(`2026-12-07-uat/uat-9d78.json`) against the names `b4afe6482` served
+(`renames.mjs`):
+
+| Files the page loads | Kept their name | Bytes kept |
+| --- | --- | --- |
+| Entry | 9 of 37 | 12 of 514 KB |
+| Canvas page past the entry | 50 of 125 | 188 of 1351 KB |
+| /todo past the entry | 40 of 87 | 125 of 1182 KB |
+
+Better than before change 2 (35 of 37 entry files renamed on every deploy),
+but a returning visitor still downloaded almost the whole entry again. The
+release is out of every file; the renames cascade from changed code instead.
+A file names the files it imports (and its preload lists the stylesheets),
+so a changed file renames every file that names it, and theirs. Of the 118
+renamed files, nine name no other renamed file, so their own content changed
+(`roots.mjs`); the two that reach most are shared by nearly everything:
+
+- `feedback` (369 KB raw), a shared chunk that also holds the messages,
+  which this deploy added to: 106 renamed files reach it.
+- The one stylesheet (297 KB raw), which changes with any new utility class:
+  every chunk whose preload list names it (38) renamed.
+
+`yjs` (87 KB) renamed too, likely as the new `awarenessWire` module joined
+that chunk. So a deploy that adds a message or a class renames most of the
+app. Stopping the cascade takes an import map (files import stable names;
+`index.html` maps them to hashed files), not chunk grouping. Not proposed
+here.
+
 ## What is not measured yet
 
-- The first deploy after `b4afe6482`, which should rename only the chunks
-  whose code changed; this deploy's names are in the `2026-12-07-uat`
-  results.
 - Real error replays after the change.

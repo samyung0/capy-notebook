@@ -47,3 +47,13 @@ shortest paths: zod and react-hook-form come with the canvas picker's rename
 dialog (`useCanvasPicker` → `NameFormDialog`), yaml with the plane editor
 (`PlaneEditorHost` → `GraphEditor` → `materials/staticViews` →
 `materials/document` → `materials/blocks`). Not changed here.
+
+## On UAT (`9d78d0630`)
+
+The probe on the deploy that carried it (`2026-12-07-uat/uat-9d78.json`,
+six runs, against `uat-1207.json` on `b4afe6482`): the canvas page's files
+past the entry went from 251 to 245 and 1421 to 1350 KB on the wire; the
+difference is Slate's chunks (four `index` chunks and `index.es`, −68 KB)
+and `notePresence` for the smaller `awarenessWire`, −225 KB raw against the
+build's −231 KB. The usable time (median 6111 → 6764 ms) moved with the
+link, whose single runs spread 5.1 to 10.0 s.
