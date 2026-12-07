@@ -41,7 +41,7 @@ export interface MCPWorkspaceCall {
      */
   itemId: string | null;
   /**
-     * The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing
+     * The kind of item the call named or made (an assignment for a member's attempt at it too; item_bank a question bank); null for a listing
      * @nullable
      */
   itemKind: MCPWorkspaceCallItemKind;
@@ -58,7 +58,7 @@ export interface MCPWorkspaceCall {
      */
   materialKind: MCPWorkspaceCallMaterialKind;
   /**
-     * A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, or send_feedback (feedback to Capy's developers, outside workspaces); the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read
+     * A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, send_feedback (feedback to Capy's developers, outside workspaces), or for question banks create_bank, update_bank, remove_bank_questions, save_bank_questions, copy_to_bank and duplicate_bank; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read
      * @nullable
      */
   operation: string | null;

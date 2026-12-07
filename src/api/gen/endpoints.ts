@@ -39,6 +39,7 @@ import type {
   BankQuestionBatchParams,
   BankQuestionsCopyReq,
   BankQuestionsParams,
+  BankQuizMade,
   BankQuizReq,
   BankReviewInputBody,
   BankSaveInputBody,
@@ -65,6 +66,8 @@ import type {
   Conversation,
   ConversationPage,
   CopyBankQuestionsOutputBody,
+  CopyItemBankQuestionsOutputBody,
+  CopyItemBankQuestionsReq,
   CopyQuizToGradedQuizReq,
   CreateBlankFileReq,
   CreateCanvasInputBody,
@@ -75,6 +78,7 @@ import type {
   CreateEventReq,
   CreateExtractionReq,
   CreateFlashcardSetReq,
+  CreateItemBankReq,
   CreateMaterialReq,
   CreateQuizReq,
   CreateWorkspaceInviteReq,
@@ -90,11 +94,11 @@ import type {
   DrawingSavedOutputBody,
   DrawingUpload,
   DrawingsDeletedOutputBody,
+  DuplicateItemBankReq,
   ErrorModel,
   Event,
-  ExploreFlashcardSetsParams,
-  ExploreQuizzesParams,
-  ExploreWorkspacesParams,
+  ExplorePage,
+  ExploreParams,
   Extraction,
   File,
   FileGradedQuizReq,
@@ -122,9 +126,11 @@ import type {
   IntegrationsStatus,
   InvitePreview,
   InvoiceList,
+  ItemBank,
+  ItemBankDuplicate,
   ItemBankPage,
-  ItemBankQuestion,
   ItemBankQuestionReq,
+  ItemBankQuestionWrite,
   ItemBankTagsOutputBody,
   ItemBanksOutputBody,
   ItemPage,
@@ -138,7 +144,6 @@ import type {
   ListConversationsParams,
   ListDrawingsParams,
   ListItemBankQuestionsParams,
-  ListItemBanksParams,
   ListItemsParams,
   ListMCPConnectionCallsParams,
   ListModelsParams,
@@ -185,9 +190,6 @@ import type {
   PendingWorkspaceInvite,
   Practice,
   ProjectMaterialReq,
-  PublicFlashcardSetPage,
-  PublicQuizPage,
-  PublicWorkspacePage,
   PurgeTrashedParams,
   Quiz,
   RateReviewItemReq,
@@ -208,6 +210,7 @@ import type {
   SearchResult,
   SetChatPrefsReq,
   SetModelPrefsReq,
+  ShareItemBankReq,
   ShareRedemption,
   SourceCandidateReadOutputBody,
   SourceCandidateResponse,
@@ -256,6 +259,7 @@ import type {
   UpdateEventReq,
   UpdateFileReq,
   UpdateFlashcardSetReq,
+  UpdateItemBankReq,
   UpdateLabelReq,
   UpdateMaterialReq,
   UpdateMeReq,
@@ -4957,26 +4961,26 @@ const res = await fetch(getUpdateEventUrl(id),
 
 
 
-export type exploreFlashcardSetsResponse200 = {
-  data: PublicFlashcardSetPage
+export type exploreResponse200 = {
+  data: ExplorePage
   status: 200
 }
 
-export type exploreFlashcardSetsResponseDefault = {
+export type exploreResponseDefault = {
   data: ErrorModel
   status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type exploreFlashcardSetsResponseSuccess = (exploreFlashcardSetsResponse200) & {
+export type exploreResponseSuccess = (exploreResponse200) & {
   headers: Headers;
 };
-export type exploreFlashcardSetsResponseError = (exploreFlashcardSetsResponseDefault) & {
+export type exploreResponseError = (exploreResponseDefault) & {
   headers: Headers;
 };
 
-export type exploreFlashcardSetsResponse = (exploreFlashcardSetsResponseSuccess | exploreFlashcardSetsResponseError)
+export type exploreResponse = (exploreResponseSuccess | exploreResponseError)
 
-export const getExploreFlashcardSetsUrl = (params?: ExploreFlashcardSetsParams,) => {
+export const getExploreUrl = (params: ExploreParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -4988,15 +4992,15 @@ export const getExploreFlashcardSetsUrl = (params?: ExploreFlashcardSetsParams,)
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/explore/flashcards?${stringifiedParams}` : `/api/explore/flashcards`
+  return stringifiedParams.length > 0 ? `/api/explore?${stringifiedParams}` : `/api/explore`
 }
 
 /**
- * @summary Public flashcards
+ * @summary Public workspaces, question banks, quizzes and flashcard sets, one kind or all, a page at a time; with q, the hits of each kind
  */
-export const exploreFlashcardSets = async (params?: ExploreFlashcardSetsParams, options?: RequestInit): Promise<exploreFlashcardSetsResponse> => {
+export const explore = async (params: ExploreParams, options?: RequestInit): Promise<exploreResponse> => {
 
-  const res = await fetch(getExploreFlashcardSetsUrl(params),
+  const res = await fetch(getExploreUrl(params),
   {
     ...options,
     method: 'GET'
@@ -5008,122 +5012,8 @@ export const exploreFlashcardSets = async (params?: ExploreFlashcardSetsParams, 
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
 
-  const data: exploreFlashcardSetsResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as exploreFlashcardSetsResponse
-}
-
-
-
-export type exploreQuizzesResponse200 = {
-  data: PublicQuizPage
-  status: 200
-}
-
-export type exploreQuizzesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type exploreQuizzesResponseSuccess = (exploreQuizzesResponse200) & {
-  headers: Headers;
-};
-export type exploreQuizzesResponseError = (exploreQuizzesResponseDefault) & {
-  headers: Headers;
-};
-
-export type exploreQuizzesResponse = (exploreQuizzesResponseSuccess | exploreQuizzesResponseError)
-
-export const getExploreQuizzesUrl = (params?: ExploreQuizzesParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/explore/quizzes?${stringifiedParams}` : `/api/explore/quizzes`
-}
-
-/**
- * @summary Public quizzes
- */
-export const exploreQuizzes = async (params?: ExploreQuizzesParams, options?: RequestInit): Promise<exploreQuizzesResponse> => {
-
-  const res = await fetch(getExploreQuizzesUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: exploreQuizzesResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as exploreQuizzesResponse
-}
-
-
-
-export type exploreWorkspacesResponse200 = {
-  data: PublicWorkspacePage
-  status: 200
-}
-
-export type exploreWorkspacesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type exploreWorkspacesResponseSuccess = (exploreWorkspacesResponse200) & {
-  headers: Headers;
-};
-export type exploreWorkspacesResponseError = (exploreWorkspacesResponseDefault) & {
-  headers: Headers;
-};
-
-export type exploreWorkspacesResponse = (exploreWorkspacesResponseSuccess | exploreWorkspacesResponseError)
-
-export const getExploreWorkspacesUrl = (params?: ExploreWorkspacesParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/api/explore/workspaces?${stringifiedParams}` : `/api/explore/workspaces`
-}
-
-/**
- * @summary Public workspaces
- */
-export const exploreWorkspaces = async (params?: ExploreWorkspacesParams, options?: RequestInit): Promise<exploreWorkspacesResponse> => {
-
-  const res = await fetch(getExploreWorkspacesUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-)
-
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-  const data: exploreWorkspacesResponse['data'] = body ? JSON.parse(body) : {}
-  return { data, status: res.status, headers: res.headers } as exploreWorkspacesResponse
+  const data: exploreResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as exploreResponse
 }
 
 
@@ -6985,27 +6875,20 @@ export type listItemBanksResponseError = (listItemBanksResponseDefault) & {
 
 export type listItemBanksResponse = (listItemBanksResponseSuccess | listItemBanksResponseError)
 
-export const getListItemBanksUrl = (params?: ListItemBanksParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getListItemBanksUrl = () => {
 
-  Object.entries(params || {}).forEach(([key, value]) => {
 
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
 
-  const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/item-banks?${stringifiedParams}` : `/api/item-banks`
+  return `/api/item-banks`
 }
 
 /**
- * @summary Every bank the caller reaches: the class they are in first when they are its staff, then their own, then every other class they own or edit, A–Z
+ * @summary Every bank the caller reaches: their default, their own A–Z, then the others A–Z
  */
-export const listItemBanks = async (params?: ListItemBanksParams, options?: RequestInit): Promise<listItemBanksResponse> => {
+export const listItemBanks = async ( options?: RequestInit): Promise<listItemBanksResponse> => {
 
-  const res = await fetch(getListItemBanksUrl(params),
+  const res = await fetch(getListItemBanksUrl(),
   {
     ...options,
     method: 'GET'
@@ -7019,6 +6902,300 @@ export const listItemBanks = async (params?: ListItemBanksParams, options?: Requ
 
   const data: listItemBanksResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as listItemBanksResponse
+}
+
+
+
+export type createItemBankResponse201 = {
+  data: ItemBank
+  status: 201
+}
+
+export type createItemBankResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createItemBankResponseSuccess = (createItemBankResponse201) & {
+  headers: Headers;
+};
+export type createItemBankResponseError = (createItemBankResponseDefault) & {
+  headers: Headers;
+};
+
+export type createItemBankResponse = (createItemBankResponseSuccess | createItemBankResponseError)
+
+export const getCreateItemBankUrl = () => {
+
+
+
+
+  return `/api/item-banks`
+}
+
+/**
+ * @summary Make a bank of the caller's, optionally shared with a workspace to edit
+ */
+export const createItemBank = async (createItemBankReq: NonReadonly<CreateItemBankReq>, options?: RequestInit): Promise<createItemBankResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getCreateItemBankUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createItemBankReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: createItemBankResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as createItemBankResponse
+}
+
+
+
+export type deleteItemBankResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteItemBankResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteItemBankResponseSuccess = (deleteItemBankResponse204) & {
+  headers: Headers;
+};
+export type deleteItemBankResponseError = (deleteItemBankResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteItemBankResponse = (deleteItemBankResponseSuccess | deleteItemBankResponseError)
+
+export const getDeleteItemBankUrl = (bankId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}`
+}
+
+/**
+ * @summary Delete a bank of the caller's for good; the default bank stays (422)
+ */
+export const deleteItemBank = async (bankId: string, options?: RequestInit): Promise<deleteItemBankResponse> => {
+
+  const res = await fetch(getDeleteItemBankUrl(bankId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: deleteItemBankResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as deleteItemBankResponse
+}
+
+
+
+export type getItemBankResponse200 = {
+  data: ItemBank
+  status: 200
+}
+
+export type getItemBankResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getItemBankResponseSuccess = (getItemBankResponse200) & {
+  headers: Headers;
+};
+export type getItemBankResponseError = (getItemBankResponseDefault) & {
+  headers: Headers;
+};
+
+export type getItemBankResponse = (getItemBankResponseSuccess | getItemBankResponseError)
+
+export const getGetItemBankUrl = (bankId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}`
+}
+
+/**
+ * @summary One bank the caller reaches
+ */
+export const getItemBank = async (bankId: string, options?: RequestInit): Promise<getItemBankResponse> => {
+
+  const res = await fetch(getGetItemBankUrl(bankId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getItemBankResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getItemBankResponse
+}
+
+
+
+export type updateItemBankResponse200 = {
+  data: ItemBank
+  status: 200
+}
+
+export type updateItemBankResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateItemBankResponseSuccess = (updateItemBankResponse200) & {
+  headers: Headers;
+};
+export type updateItemBankResponseError = (updateItemBankResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateItemBankResponse = (updateItemBankResponseSuccess | updateItemBankResponseError)
+
+export const getUpdateItemBankUrl = (bankId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}`
+}
+
+/**
+ * @summary Rename, describe or change the privacy of a bank of the caller's
+ */
+export const updateItemBank = async (bankId: string,
+    updateItemBankReq: NonReadonly<UpdateItemBankReq>, options?: RequestInit): Promise<updateItemBankResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getUpdateItemBankUrl(bankId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateItemBankReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: updateItemBankResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as updateItemBankResponse
+}
+
+
+
+export type duplicateItemBankResponse201 = {
+  data: ItemBankDuplicate
+  status: 201
+}
+
+export type duplicateItemBankResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type duplicateItemBankResponseSuccess = (duplicateItemBankResponse201) & {
+  headers: Headers;
+};
+export type duplicateItemBankResponseError = (duplicateItemBankResponseDefault) & {
+  headers: Headers;
+};
+
+export type duplicateItemBankResponse = (duplicateItemBankResponseSuccess | duplicateItemBankResponseError)
+
+export const getDuplicateItemBankUrl = (bankId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}/duplicate`
+}
+
+/**
+ * @summary Copy a bank the caller reads, images and all, into a new bank of theirs
+ */
+export const duplicateItemBank = async (bankId: string,
+    duplicateItemBankReq: NonReadonly<DuplicateItemBankReq>, options?: RequestInit): Promise<duplicateItemBankResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getDuplicateItemBankUrl(bankId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(duplicateItemBankReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: duplicateItemBankResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as duplicateItemBankResponse
 }
 
 
@@ -7042,7 +7219,7 @@ export type listItemBankQuestionsResponseError = (listItemBankQuestionsResponseD
 
 export type listItemBankQuestionsResponse = (listItemBankQuestionsResponseSuccess | listItemBankQuestionsResponseError)
 
-export const getListItemBankQuestionsUrl = (bank: string,
+export const getListItemBankQuestionsUrl = (bankId: string,
     params?: ListItemBankQuestionsParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -7055,16 +7232,16 @@ export const getListItemBankQuestionsUrl = (bank: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/item-banks/${bank}/questions?${stringifiedParams}` : `/api/item-banks/${bank}/questions`
+  return stringifiedParams.length > 0 ? `/api/item-banks/${bankId}/questions?${stringifiedParams}` : `/api/item-banks/${bankId}/questions`
 }
 
 /**
  * @summary A bank's questions, newest first, a page at a time, with the filtered count
  */
-export const listItemBankQuestions = async (bank: string,
+export const listItemBankQuestions = async (bankId: string,
     params?: ListItemBankQuestionsParams, options?: RequestInit): Promise<listItemBankQuestionsResponse> => {
 
-  const res = await fetch(getListItemBankQuestionsUrl(bank,params),
+  const res = await fetch(getListItemBankQuestionsUrl(bankId,params),
   {
     ...options,
     method: 'GET'
@@ -7083,7 +7260,7 @@ export const listItemBankQuestions = async (bank: string,
 
 
 export type createItemBankQuestionResponse201 = {
-  data: ItemBankQuestion
+  data: ItemBankQuestionWrite
   status: 201
 }
 
@@ -7101,18 +7278,18 @@ export type createItemBankQuestionResponseError = (createItemBankQuestionRespons
 
 export type createItemBankQuestionResponse = (createItemBankQuestionResponseSuccess | createItemBankQuestionResponseError)
 
-export const getCreateItemBankQuestionUrl = (bank: string,) => {
+export const getCreateItemBankQuestionUrl = (bankId: string,) => {
 
 
 
 
-  return `/api/item-banks/${bank}/questions`
+  return `/api/item-banks/${bankId}/questions`
 }
 
 /**
- * @summary Copy a question into a bank
+ * @summary Copy a question into a bank the caller edits
  */
-export const createItemBankQuestion = async (bank: string,
+export const createItemBankQuestion = async (bankId: string,
     itemBankQuestionReq: NonReadonly<ItemBankQuestionReq>, options?: RequestInit): Promise<createItemBankQuestionResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -7129,7 +7306,7 @@ export const createItemBankQuestion = async (bank: string,
     }
     return headers;
   };
-const res = await fetch(getCreateItemBankQuestionUrl(bank),
+const res = await fetch(getCreateItemBankQuestionUrl(bankId),
   {
     ...options,
     method: 'POST',
@@ -7143,6 +7320,71 @@ const res = await fetch(getCreateItemBankQuestionUrl(bank),
 
   const data: createItemBankQuestionResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as createItemBankQuestionResponse
+}
+
+
+
+export type copyItemBankQuestionsResponse200 = {
+  data: CopyItemBankQuestionsOutputBody
+  status: 200
+}
+
+export type copyItemBankQuestionsResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type copyItemBankQuestionsResponseSuccess = (copyItemBankQuestionsResponse200) & {
+  headers: Headers;
+};
+export type copyItemBankQuestionsResponseError = (copyItemBankQuestionsResponseDefault) & {
+  headers: Headers;
+};
+
+export type copyItemBankQuestionsResponse = (copyItemBankQuestionsResponseSuccess | copyItemBankQuestionsResponseError)
+
+export const getCopyItemBankQuestionsUrl = (bankId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}/questions/copy`
+}
+
+/**
+ * @summary Copy or move picked questions into another bank the caller edits
+ */
+export const copyItemBankQuestions = async (bankId: string,
+    copyItemBankQuestionsReq: NonReadonly<CopyItemBankQuestionsReq>, options?: RequestInit): Promise<copyItemBankQuestionsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getCopyItemBankQuestionsUrl(bankId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(copyItemBankQuestionsReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: copyItemBankQuestionsResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as copyItemBankQuestionsResponse
 }
 
 
@@ -7166,22 +7408,22 @@ export type deleteItemBankQuestionResponseError = (deleteItemBankQuestionRespons
 
 export type deleteItemBankQuestionResponse = (deleteItemBankQuestionResponseSuccess | deleteItemBankQuestionResponseError)
 
-export const getDeleteItemBankQuestionUrl = (bank: string,
+export const getDeleteItemBankQuestionUrl = (bankId: string,
     id: string,) => {
 
 
 
 
-  return `/api/item-banks/${bank}/questions/${id}`
+  return `/api/item-banks/${bankId}/questions/${id}`
 }
 
 /**
  * @summary Delete a bank question
  */
-export const deleteItemBankQuestion = async (bank: string,
+export const deleteItemBankQuestion = async (bankId: string,
     id: string, options?: RequestInit): Promise<deleteItemBankQuestionResponse> => {
 
-  const res = await fetch(getDeleteItemBankQuestionUrl(bank,id),
+  const res = await fetch(getDeleteItemBankQuestionUrl(bankId,id),
   {
     ...options,
     method: 'DELETE'
@@ -7200,7 +7442,7 @@ export const deleteItemBankQuestion = async (bank: string,
 
 
 export type updateItemBankQuestionResponse200 = {
-  data: ItemBankQuestion
+  data: ItemBankQuestionWrite
   status: 200
 }
 
@@ -7218,19 +7460,19 @@ export type updateItemBankQuestionResponseError = (updateItemBankQuestionRespons
 
 export type updateItemBankQuestionResponse = (updateItemBankQuestionResponseSuccess | updateItemBankQuestionResponseError)
 
-export const getUpdateItemBankQuestionUrl = (bank: string,
+export const getUpdateItemBankQuestionUrl = (bankId: string,
     id: string,) => {
 
 
 
 
-  return `/api/item-banks/${bank}/questions/${id}`
+  return `/api/item-banks/${bankId}/questions/${id}`
 }
 
 /**
  * @summary Replace a bank question and its tags
  */
-export const updateItemBankQuestion = async (bank: string,
+export const updateItemBankQuestion = async (bankId: string,
     id: string,
     itemBankQuestionReq: NonReadonly<ItemBankQuestionReq>, options?: RequestInit): Promise<updateItemBankQuestionResponse> => {
 
@@ -7248,7 +7490,7 @@ export const updateItemBankQuestion = async (bank: string,
     }
     return headers;
   };
-const res = await fetch(getUpdateItemBankQuestionUrl(bank,id),
+const res = await fetch(getUpdateItemBankQuestionUrl(bankId,id),
   {
     ...options,
     method: 'PUT',
@@ -7267,7 +7509,7 @@ const res = await fetch(getUpdateItemBankQuestionUrl(bank,id),
 
 
 export type createBankQuizResponse201 = {
-  data: Material
+  data: BankQuizMade
   status: 201
 }
 
@@ -7285,18 +7527,18 @@ export type createBankQuizResponseError = (createBankQuizResponseDefault) & {
 
 export type createBankQuizResponse = (createBankQuizResponseSuccess | createBankQuizResponseError)
 
-export const getCreateBankQuizUrl = (bank: string,) => {
+export const getCreateBankQuizUrl = (bankId: string,) => {
 
 
 
 
-  return `/api/item-banks/${bank}/quizzes`
+  return `/api/item-banks/${bankId}/quizzes`
 }
 
 /**
  * @summary Copy picked bank questions, images and all, into a new quiz in a workspace the caller edits
  */
-export const createBankQuiz = async (bank: string,
+export const createBankQuiz = async (bankId: string,
     bankQuizReq: NonReadonly<BankQuizReq>, options?: RequestInit): Promise<createBankQuizResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -7313,7 +7555,7 @@ export const createBankQuiz = async (bank: string,
     }
     return headers;
   };
-const res = await fetch(getCreateBankQuizUrl(bank),
+const res = await fetch(getCreateBankQuizUrl(bankId),
   {
     ...options,
     method: 'POST',
@@ -7327,6 +7569,125 @@ const res = await fetch(getCreateBankQuizUrl(bank),
 
   const data: createBankQuizResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as createBankQuizResponse
+}
+
+
+
+export type unshareItemBankResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unshareItemBankResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type unshareItemBankResponseSuccess = (unshareItemBankResponse204) & {
+  headers: Headers;
+};
+export type unshareItemBankResponseError = (unshareItemBankResponseDefault) & {
+  headers: Headers;
+};
+
+export type unshareItemBankResponse = (unshareItemBankResponseSuccess | unshareItemBankResponseError)
+
+export const getUnshareItemBankUrl = (bankId: string,
+    workspaceId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}/shares/${workspaceId}`
+}
+
+/**
+ * @summary Stop sharing a bank of the caller's with a workspace
+ */
+export const unshareItemBank = async (bankId: string,
+    workspaceId: string, options?: RequestInit): Promise<unshareItemBankResponse> => {
+
+  const res = await fetch(getUnshareItemBankUrl(bankId,workspaceId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: unshareItemBankResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as unshareItemBankResponse
+}
+
+
+
+export type shareItemBankResponse200 = {
+  data: ItemBank
+  status: 200
+}
+
+export type shareItemBankResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type shareItemBankResponseSuccess = (shareItemBankResponse200) & {
+  headers: Headers;
+};
+export type shareItemBankResponseError = (shareItemBankResponseDefault) & {
+  headers: Headers;
+};
+
+export type shareItemBankResponse = (shareItemBankResponseSuccess | shareItemBankResponseError)
+
+export const getShareItemBankUrl = (bankId: string,
+    workspaceId: string,) => {
+
+
+
+
+  return `/api/item-banks/${bankId}/shares/${workspaceId}`
+}
+
+/**
+ * @summary Share a bank of the caller's with a workspace they own or edit, or change the share's role
+ */
+export const shareItemBank = async (bankId: string,
+    workspaceId: string,
+    shareItemBankReq: NonReadonly<ShareItemBankReq>, options?: RequestInit): Promise<shareItemBankResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getShareItemBankUrl(bankId,workspaceId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(shareItemBankReq)
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: shareItemBankResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as shareItemBankResponse
 }
 
 
@@ -7350,20 +7711,20 @@ export type listItemBankTagsResponseError = (listItemBankTagsResponseDefault) & 
 
 export type listItemBankTagsResponse = (listItemBankTagsResponseSuccess | listItemBankTagsResponseError)
 
-export const getListItemBankTagsUrl = (bank: string,) => {
+export const getListItemBankTagsUrl = (bankId: string,) => {
 
 
 
 
-  return `/api/item-banks/${bank}/tags`
+  return `/api/item-banks/${bankId}/tags`
 }
 
 /**
- * @summary Every tag a bank's questions hold
+ * @summary Every tag a bank's questions hold, with how many hold it
  */
-export const listItemBankTags = async (bank: string, options?: RequestInit): Promise<listItemBankTagsResponse> => {
+export const listItemBankTags = async (bankId: string, options?: RequestInit): Promise<listItemBankTagsResponse> => {
 
-  const res = await fetch(getListItemBankTagsUrl(bank),
+  const res = await fetch(getListItemBankTagsUrl(bankId),
   {
     ...options,
     method: 'GET'
@@ -10687,7 +11048,7 @@ export const getCopyBankQuestionsToQuizUrl = (id: string,) => {
 }
 
 /**
- * @summary Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself
+ * @summary Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself, or with insert they are added to its end
  */
 export const copyBankQuestionsToQuiz = async (id: string,
     bankQuestionsCopyReq: NonReadonly<BankQuestionsCopyReq>, options?: RequestInit): Promise<copyBankQuestionsToQuizResponse> => {
@@ -13961,6 +14322,56 @@ export const cancelWorkspaceInvite = async (id: string,
 
   const data: cancelWorkspaceInviteResponse['data'] = body ? JSON.parse(body) : undefined
   return { data, status: res.status, headers: res.headers } as cancelWorkspaceInviteResponse
+}
+
+
+
+export type listWorkspaceItemBanksResponse200 = {
+  data: ItemBanksOutputBody
+  status: 200
+}
+
+export type listWorkspaceItemBanksResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listWorkspaceItemBanksResponseSuccess = (listWorkspaceItemBanksResponse200) & {
+  headers: Headers;
+};
+export type listWorkspaceItemBanksResponseError = (listWorkspaceItemBanksResponseDefault) & {
+  headers: Headers;
+};
+
+export type listWorkspaceItemBanksResponse = (listWorkspaceItemBanksResponseSuccess | listWorkspaceItemBanksResponseError)
+
+export const getListWorkspaceItemBanksUrl = (id: string,) => {
+
+
+
+
+  return `/api/workspaces/${id}/item-banks`
+}
+
+/**
+ * @summary The banks shared with a workspace, for its owner and editors
+ */
+export const listWorkspaceItemBanks = async (id: string, options?: RequestInit): Promise<listWorkspaceItemBanksResponse> => {
+
+  const res = await fetch(getListWorkspaceItemBanksUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: listWorkspaceItemBanksResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as listWorkspaceItemBanksResponse
 }
 
 

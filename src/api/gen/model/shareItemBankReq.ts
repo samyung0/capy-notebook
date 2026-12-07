@@ -4,11 +4,10 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
-import type { PublicWorkspace } from './publicWorkspace.ts';
+import type { ItemBankShareRole } from './itemBankShareRole.ts';
 
-export interface PublicWorkspacePage {
+export interface ShareItemBankReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  items: PublicWorkspace[];
-  nextCursor?: string;
+  role: ItemBankShareRole;
 }

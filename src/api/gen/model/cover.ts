@@ -8,8 +8,18 @@ import type { CoverKind } from './coverKind.ts';
 import type { CoverStyle } from './coverStyle.ts';
 
 export interface Cover {
-  /** @pattern ^#[0-9a-f]{6}$ */
+  /**
+     * An image cover's image: the editor asset id its cover upload answered
+     * @maxLength 64
+     */
+  asset?: string;
+  /**
+     * The art's colour; an image cover's shows while its image loads
+     * @pattern ^#[0-9a-f]{6}$
+     */
   color: string;
+  /** An image cover's image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item's default look */
+  readonly imageUrl?: string;
   /** The symbols, icons or paper of a symbols, doodles or paper cover */
   kind?: CoverKind;
   /**
@@ -26,4 +36,16 @@ export interface Cover {
      */
   seed?: string;
   style: CoverStyle;
+  /**
+     * An image cover's focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)
+     * @minimum 0
+     * @maximum 1
+     */
+  x?: number;
+  /**
+     * An image cover's focal point down the image, 0 the top and 1 the bottom
+     * @minimum 0
+     * @maximum 1
+     */
+  y?: number;
 }

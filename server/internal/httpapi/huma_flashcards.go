@@ -78,8 +78,13 @@ func (a *api) updateFlashcardSet(ctx context.Context, in *updateFlashcardSetInpu
 	if err := a.assertMaterialOwner(ctx, in.ID); err != nil {
 		return nil, hErr(err)
 	}
+	coverArt, clearCover, err := in.Body.CoverPatch.Check()
+	if err != nil {
+		return nil, err
+	}
 	set, err := a.s.UpdateFlashcardSet(ctx, in.ID, store.FlashcardSetPatch{
-		Name: apimodel.Str(in.Body.Name), Color: in.Body.Color, UpdatedBy: userID(ctx),
+		Name: apimodel.Str(in.Body.Name), Color: in.Body.Color, Cover: coverArt, ClearCover: clearCover,
+		UpdatedBy: userID(ctx),
 	})
 	if err != nil {
 		return nil, hErr(err)
@@ -117,6 +122,9 @@ func (a *api) flashcardSetOutputWithAccess(ctx context.Context, id string, set s
 	}
 	if set.RemovedAssetIDs, err = a.s.MaterialRemovedAssetIDs(ctx, id); err != nil {
 		return nil, storedContentError(ctx, id, err)
+	}
+	if err := a.signCovers(ctx, set.Cover); err != nil {
+		return nil, err
 	}
 	return &flashcardSetOutput{Body: set}, nil
 }

@@ -23,7 +23,6 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
-	"github.com/samyung0/capy-notebook/server/internal/bank"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -727,21 +726,40 @@ func TestLargeReadsPageUnderTheBudget(t *testing.T) {
 			"kind": "class", "capabilities": map[string]bool{}, "tags": []any{}})
 	}
 	mux.HandleFunc("GET /api/workspaces", func(w http.ResponseWriter, _ *http.Request) { write(w, workspaces) })
-	var exams []bank.Exam
-	for e := range 3 {
-		exam := bank.Exam{ID: fmt.Sprintf("e%d", e), Label: "Exam", Subjects: []bank.Subject{}}
-		for s := range 20 {
-			subject := bank.Subject{ID: fmt.Sprintf("e%d-s%d", e, s), Label: "Subject"}
-			for tp := range 40 {
-				subject.Topics = append(subject.Topics, bank.BankTopic{ID: fmt.Sprintf("e%d-s%d-t%d", e, s, tp), Label: "A topic label"})
-			}
-			exam.Subjects = append(exam.Subjects, subject)
-		}
-		exams = append(exams, exam)
+	var banks []store.ItemBank
+	for i := range 120 {
+		banks = append(banks, store.ItemBank{ID: fmt.Sprintf("ib_%d", i), Name: "Bank", Description: long[:500],
+			Role: store.BankOwner, Privacy: store.BankPrivate, Owner: store.ExploreAuthor{ID: "user_mcp", Name: "Me"}})
 	}
-	mux.HandleFunc("GET /api/bank/syllabus", func(w http.ResponseWriter, _ *http.Request) { write(w, bank.Syllabus{Exams: exams}) })
-	mux.HandleFunc("GET /api/bank/progress", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, map[string]any{"topics": []bank.TopicProgress{{TopicID: "e0-s0-t0", TopicLabel: "A topic label"}}})
+	mux.HandleFunc("GET /api/item-banks", func(w http.ResponseWriter, _ *http.Request) { write(w, map[string]any{"items": banks}) })
+	mux.HandleFunc("GET /api/item-banks/ib_0", func(w http.ResponseWriter, _ *http.Request) { write(w, banks[0]) })
+	mux.HandleFunc("GET /api/item-banks/ib_0/tags", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"tags": []store.ItemBankTag{{Name: "cells", Count: 30}}})
+	})
+	// Two route pages of questions, 20 and 10, each question about 4 KB; one
+	// question alone is over the budget and comes back cut.
+	question := func(n int) store.ItemBankQuestion {
+		text := strings.Repeat("A cell divides. ", 250)
+		if n == 5 {
+			text = strings.Repeat("A long one. ", 6_000)
+		}
+		return store.ItemBankQuestion{ID: fmt.Sprintf("bq_%d", n), Tags: []string{"cells"},
+			Question: map[string]any{"id": "q", "stem": []any{map[string]any{"type": "text", "text": text}}}}
+	}
+	mux.HandleFunc("GET /api/item-banks/ib_0/questions", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("limit") != "20" {
+			http.Error(w, "limit", http.StatusBadRequest)
+			return
+		}
+		page := store.ItemBankPage{Total: 30, NextCursor: "c2"}
+		first := 0
+		if r.URL.Query().Get("cursor") == "c2" {
+			page.NextCursor, first = "", 20
+		}
+		for n := first; n < min(first+20, 30); n++ {
+			page.Items = append(page.Items, question(n))
+		}
+		write(w, page)
 	})
 	quoted := strings.Repeat(`"quoted" \path\ <b> `, 40)
 	var nodes []map[string]any
@@ -790,16 +808,31 @@ func TestLargeReadsPageUnderTheBudget(t *testing.T) {
 	if seen != 50 {
 		t.Fatalf("list_workspaces pages hold %d workspaces, want 50", seen)
 	}
-	subjects, answered := 0, 0
+	listed := 0
 	pages := readAll("browse_bank", map[string]any{}, "cursor")
 	for _, page := range pages {
-		for _, exam := range page["exams"].([]any) {
-			subjects += len(exam.(map[string]any)["subjects"].([]any))
-		}
-		answered += len(page["answered_topics"].([]any))
+		listed += len(page["banks"].([]any))
 	}
-	if len(pages) < 2 || subjects != 60 || answered != 1 {
-		t.Fatalf("browse_bank: %d pages, %d subjects, %d answered", len(pages), subjects, answered)
+	if len(pages) < 2 || listed != 120 {
+		t.Fatalf("browse_bank: %d pages, %d banks", len(pages), listed)
+	}
+	var banked []string
+	pages = readAll("browse_bank", map[string]any{"bank_id": "ib_0"}, "cursor")
+	for _, page := range pages {
+		for _, raw := range page["questions"].([]any) {
+			q := raw.(map[string]any)
+			if q["id"] == "bq_5" && (q["cut"] != true || q["json"] == nil) {
+				t.Fatalf("the long question = %.200v", q)
+			}
+			banked = append(banked, q["id"].(string))
+		}
+	}
+	want := make([]string, 30)
+	for i := range want {
+		want[i] = fmt.Sprintf("bq_%d", i)
+	}
+	if len(pages) < 4 || !slices.Equal(banked, want) {
+		t.Fatalf("bank questions: %d pages read %v", len(pages), banked)
 	}
 	var read []map[string]any
 	for _, page := range readAll("fetch", map[string]any{"id": "m_1", "format": "plate"}, "cursor") {
@@ -821,7 +854,6 @@ func TestFitsNamesOnlyArgumentsTheToolTakes(t *testing.T) {
 	over := strings.Repeat("x", resultBudget)
 	want := map[string]string{
 		"list_files":      "the result is over 16,000 tokens: ask for fewer with a smaller limit",
-		"browse_bank":     "the result is over 16,000 tokens: name fewer question_ids",
 		"list_workspaces": "the result is over 16,000 tokens",
 	}
 	for _, entry := range agenttools.MCPTools() {
@@ -845,6 +877,8 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"list_files":           reflect.TypeFor[listFilesIn](),
 		"download_file":        reflect.TypeFor[downloadFileIn](),
 		"browse_bank":          reflect.TypeFor[browseBankIn](),
+		"explore":              reflect.TypeFor[exploreIn](),
+		"save_bank":            reflect.TypeFor[saveBankIn](),
 		"list_chats":           reflect.TypeFor[listChatsIn](),
 		"list_notifications":   reflect.TypeFor[listNotificationsIn](),
 		"get_account":          reflect.TypeFor[getAccountIn](),
@@ -873,6 +907,11 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		if !entry.Pipeline {
 			entries = append(entries, entry)
 		}
+	}
+	// save_questions stays a pipeline tool, with a Go handler that takes its
+	// bank_id calls (todo-question-banks-mcp.md §3.3).
+	if (&tools{}).handlers()["save_questions"] == nil {
+		t.Error("save_questions has no Go handler")
 	}
 	if len(entries) != len(inputs) {
 		t.Fatalf("%d catalog tools, %d inputs here", len(entries), len(inputs))

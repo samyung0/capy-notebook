@@ -1,6 +1,10 @@
 import { parseHTML } from 'linkedom';
 import { expect, it, vi } from 'vitest';
-import type { AssignmentFormReq, ItemBankQuestion } from '@/api/types';
+import type {
+  AssignmentFormReq,
+  ItemBank,
+  ItemBankQuestion,
+} from '@/api/types';
 import { getLocale, m } from '@/i18n';
 
 // The locale resolves before a window exists, then linkedom's document goes
@@ -41,25 +45,36 @@ const copy = vi.hoisted(() => vi.fn());
 vi.mock('@/api/hooks', () => ({
   useCopyBankQuestions: () => ({ isPending: false, mutate: copy }),
   useCreateBankQuiz: () => ({ isPending: false, mutateAsync: create }),
-  useTopics: (wsId: string) => ({
-    data: wsId ? [{ id: 'tp_cells', name: 'Cells', workspaceId: wsId }] : [],
-  }),
 }));
+const bank = (
+  id: string,
+  name: string,
+  count: number,
+  role: ItemBank['role']
+): ItemBank => ({
+  count,
+  description: '',
+  id,
+  isDefault: id === 'bk_me',
+  name,
+  owner:
+    role === 'owner'
+      ? { id: 'u_me', name: 'Kate Malone' }
+      : { id: 'u_lee', name: 'Ms Lee' },
+  privacy: 'private',
+  publicOnly: false,
+  role,
+  shares: [],
+  updatedAt: '2026-12-01T10:00:00Z',
+});
 vi.mock('@/api/itemBanks', () => ({
-  PERSONAL_BANK: 'me',
   useItemBankQuestions: () => ({
     data: {
       pageParams: [''],
       pages: [
         {
           items: [
-            {
-              ...question('bq1', 'Define osmosis.', 1),
-              question: {
-                ...question('bq1', 'Define osmosis.', 1).question,
-                topicIds: ['tp_cells'],
-              },
-            },
+            question('bq1', 'Define osmosis.', 1),
             question('bq2', 'Explain turgor.', 2),
           ],
           total: 2,
@@ -72,13 +87,17 @@ vi.mock('@/api/itemBanks', () => ({
   }),
   useItemBanks: () => ({
     data: [
-      { count: 2, id: 'ws_bio', kind: 'workspace', name: 'Biology' },
-      { count: 2, id: 'me', kind: 'personal', name: '' },
-      { count: 5, id: 'ws_chem', kind: 'workspace', name: 'Chemistry' },
+      bank('bk_me', '', 2, 'owner'),
+      bank('bk_cells', 'Biology — cells', 2, 'owner'),
+      bank('bk_chem', 'Year 10 Chemistry', 5, 'viewer'),
     ],
   }),
-  useItemBankTags: () => ({ data: ['osmosis'] }),
+  useItemBankTags: () => ({ data: [{ count: 2, name: 'osmosis' }] }),
 }));
+// The cards draw their pictures only near the screen; linkedom has no
+// IntersectionObserver.
+vi.mock('@/lib/useNear', () => ({ useNear: () => false }));
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@/components/app/ListToolbar', () => ({
   FilterPopover: () => null,
   toggleValue: () => [],
@@ -88,7 +107,9 @@ vi.mock('@/components/app/ListEnd', () => ({ ListEnd: () => null }));
 vi.mock('@/components/ui/Select', () => ({
   Select: () => null,
   SelectContent: () => null,
+  SelectGroup: () => null,
   SelectItem: () => null,
+  SelectLabel: () => null,
   SelectTrigger: () => null,
   SelectValue: () => null,
 }));
@@ -143,45 +164,55 @@ const byText = (selector: string, text: string) =>
     element.textContent?.includes(text)
   );
 const note = () => document.querySelector('[data-note]')?.textContent ?? '';
+/** A question card's pick button, by its text. */
+const pick = (text: string) =>
+  document.querySelector(
+    `[aria-label="${m.files_select_item({ name: text })}"]`
+  );
 
-// From the bank: every bank the user reaches in a column, each with its
-// question count, a box per question; the picks, in the order picked, go to
-// the server as one copy, and switching banks starts the picks over. A class
-// bank's question shows its topic.
+// From the bank: every bank the user reaches in a column, theirs then those
+// shared with them, each with its count; a click on a card picks it; the
+// picks, in the order picked, go to the server as one copy, and switching
+// banks starts the picks over.
 it('copies the questions picked from the bank shown', async () => {
   const root = createRoot(document.getElementById('root') as never);
   await act(async () => root.render(<Harness />));
   expect(
-    [...document.querySelectorAll('[role=tab]')].map((tab) => tab.textContent)
-  ).toEqual(['Biology2', `${m.bank_personal()}2`, 'Chemistry5']);
-  expect(byText('[role=checkbox]', 'Define osmosis.')?.textContent).toContain(
-    'Cells'
-  );
+    [...document.querySelectorAll('h3, [role=tab]')].map(
+      (row) => row.textContent
+    )
+  ).toEqual([
+    m.bank_my_banks(),
+    `${m.bank_my_bank()}2`,
+    'Biology — cells2',
+    m.bank_shared_with_me(),
+    'Year 10 Chemistry5',
+  ]);
 
-  await click(byText('[role=checkbox]', 'Explain turgor.'));
-  await click(byText('[role=checkbox]', 'Define osmosis.'));
+  await click(pick('Explain turgor.'));
+  await click(pick('Define osmosis.'));
   expect(note()).toContain(m.question_ui_question_count({ count: 2 }));
   expect(note()).toContain(m.question_ui_marks({ count: 3 }));
   await click(byText('button', m.action_continue()));
   expect(create).toHaveBeenCalledWith({
-    bank: 'ws_bio',
+    bankId: 'bk_me',
     gradedQuiz: form,
     questionIds: ['bq2', 'bq1'],
     title: 'Biology quiz 1',
   });
 
-  await click(byText('[role=tab]', m.bank_personal()));
+  await click(byText('[role=tab]', 'Biology — cells'));
   expect(note()).toBe('');
-  await click(byText('[role=checkbox]', m.bank_select_all({ count: 2 })));
+  await click(byText('button', m.bank_select_all({ count: 2 })));
   expect(note()).toContain(m.question_ui_question_count({ count: 2 }));
 
-  // Another class's bank copies into this class's quiz.
+  // A bank shared to view copies too.
   create.mockClear();
-  await click(byText('[role=tab]', 'Chemistry'));
-  await click(byText('[role=checkbox]', 'Explain turgor.'));
+  await click(byText('[role=tab]', 'Year 10 Chemistry'));
+  await click(pick('Explain turgor.'));
   await click(byText('button', m.action_continue()));
   expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ bank: 'ws_chem', questionIds: ['bq2'] })
+    expect.objectContaining({ bankId: 'bk_chem', questionIds: ['bq2'] })
   );
   await act(async () => root.unmount());
 });
@@ -199,16 +230,15 @@ it('starts the quiz dialog over each time it opens', async () => {
           onClose={() => {}}
           open={open}
           quizId="qz_1"
-          workspaceId="ws_bio"
         />
       )
     );
   await render(true);
-  await click(byText('[role=checkbox]', 'Explain turgor.'));
+  await click(pick('Explain turgor.'));
   expect(note()).toContain(m.question_ui_one_question());
   await click(byText('button', m.bank_add_one_question()));
   expect(copy).toHaveBeenCalledWith(
-    { bank: 'ws_bio', questionIds: ['bq2'] },
+    { bankId: 'bk_me', questionIds: ['bq2'] },
     expect.anything()
   );
   await render(false);

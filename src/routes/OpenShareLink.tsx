@@ -9,7 +9,7 @@ import { useStashedToken } from '@/lib/useStashedToken';
 
 /** `/open/{token}`, a summary page's Open: presents the share link once for
  * the signed-in viewer (Google's resource key, Sam 2026-10-18), then opens
- * the workspace or material by id. A forged token or a private resource shows
+ * the workspace, material or question bank by id. A forged token or a private resource shows
  * the private-workspace panel. */
 export default function OpenShareLink() {
   const { token: param } = useParams({ strict: false }) as { token: string };
@@ -33,6 +33,12 @@ export default function OpenShareLink() {
       params={{ workspaceId: data.id }}
       replace
       to="/workspaces/$workspaceId"
+    />
+  ) : data.kind === 'bank' ? (
+    <Navigate
+      params={{ bankId: data.id }}
+      replace
+      to="/question-banks/$bankId"
     />
   ) : (
     <Navigate

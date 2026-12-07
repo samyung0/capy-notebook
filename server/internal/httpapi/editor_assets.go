@@ -42,6 +42,16 @@ var editorAssetRules = map[string]map[string][]string{
 	},
 }
 
+func init() {
+	// An item's cover image (Epo 2026-12-05) takes what an editor image does,
+	// compressed the same way in the browser (fitImage: WebP, JPEG on Safari).
+	editorAssetRules["cover"] = editorAssetRules["image"]
+}
+
+// imagePurpose says whether an asset of the purpose is an image the complete
+// reads back and checks (imagecheck).
+func imagePurpose(purpose string) bool { return purpose == "image" || purpose == "cover" }
+
 type reserveEditorAssetRequest struct {
 	Name        string `json:"name"`
 	Purpose     string `json:"purpose"`
@@ -73,7 +83,7 @@ func validateEditorAssetMetadata(
 	}
 	rule, ok := editorAssetRules[in.Purpose]
 	if !ok {
-		return "", "", "", errors.New("purpose must be image, audio or board")
+		return "", "", "", errors.New("purpose must be image, audio, board or cover")
 	}
 	// The uploader's plan cap (the browser shrinks larger images first), never
 	// above the storage ceiling.
@@ -100,9 +110,12 @@ func validateEditorAssetMetadata(
 
 // editorAssetScope is where a material's editor assets live: always the
 // material, so its saves and purge delete them, and its workspace when it has
-// one.
+// one. A cover image's is its item: a workspace alone, a material or a bank.
 type editorAssetScope struct {
-	workspaceID, materialID string
+	workspaceID, materialID, bankID string
+	// cover: the cover-uploads routes, whose uploads are cover images and
+	// nothing else.
+	cover bool
 	// The material's kind: a canvas takes no board asset.
 	kind store.MaterialKind
 	// The uploader's plan limits, which cap each asset (EditorAssetBytes).
@@ -132,31 +145,95 @@ func (a *api) editorAssetScopeFor(w http.ResponseWriter, r *http.Request) (edito
 	return editorAssetScope{workspaceID: workspaceID, materialID: materialID, kind: kind, limits: limits}, true
 }
 
-// createEditorAssetUpload opens one image, audio clip or board upload for a
-// material (Epo 2026-12-02; see uploads.go): it checks the metadata, reserves
-// the uploader's storage (M16) and answers the presigned PUT to the upload's
-// pending key. An upload past the upload rate class is told when to send
-// (uploadWait). With ?check=1 it runs the checks alone and answers 204, as a
-// source's create does.
-func (a *api) createEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
+func (s editorAssetScope) store() store.AssetScope {
+	return store.AssetScope{WorkspaceID: s.workspaceID, MaterialID: s.materialID, BankID: s.bankID, Cover: s.cover}
+}
+
+// owns says whether the upload belongs to the scope.
+func (s editorAssetScope) owns(upload store.EditorAssetUpload) bool {
+	return upload.WorkspaceID == s.workspaceID && upload.MaterialID == s.materialID && upload.ItemBankID == s.bankID
+}
+
+// assetScopeFunc admits the caller to a route's uploads and resolves their
+// scope, answering the refusal itself.
+type assetScopeFunc func(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool)
+
+// materialCoverScope admits an editor of the route's quiz or flashcard set to
+// its cover image, as its details patch does.
+func (a *api) materialCoverScope(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool) {
 	scope, ok := a.editorAssetScopeFor(w, r)
 	if !ok {
-		return
+		return scope, false
 	}
-	if r.URL.Query().Get("check") == "1" {
-		if err := a.checkEditorAssetUpload(w, r, scope); err != nil {
+	if scope.kind != store.MaterialQuiz && scope.kind != store.MaterialFlashcards {
+		answerError(w, r, huma.Error422UnprocessableEntity(store.ErrCoverKind.Error()))
+		return scope, false
+	}
+	scope.cover = true
+	return scope, true
+}
+
+// workspaceCoverScope admits the route's workspace's owner and editor members
+// to its cover image, as its details patch does; the store rechecks.
+func (a *api) workspaceCoverScope(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool) {
+	if err := a.s.AssertWorkspaceMemberEditor(r.Context(), uid(r), id(r)); err != nil {
+		answerError(w, r, hErr(err))
+		return editorAssetScope{}, false
+	}
+	limits, err := a.s.PayerPlanLimits(r.Context(), uid(r))
+	if err != nil {
+		answerError(w, r, err)
+		return editorAssetScope{}, false
+	}
+	return editorAssetScope{workspaceID: id(r), cover: true, limits: limits}, true
+}
+
+// bankCoverScope admits the route's bank's owner to its cover image, as its
+// details patch does; the store rechecks.
+func (a *api) bankCoverScope(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool) {
+	bank, err := a.s.GetItemBank(r.Context(), uid(r), id(r))
+	if err == nil && bank.Role != store.BankOwner {
+		err = store.ErrForbidden
+	}
+	if err != nil {
+		answerError(w, r, bankError(err))
+		return editorAssetScope{}, false
+	}
+	limits, err := a.s.PayerPlanLimits(r.Context(), uid(r))
+	if err != nil {
+		answerError(w, r, err)
+		return editorAssetScope{}, false
+	}
+	return editorAssetScope{bankID: bank.ID, cover: true, limits: limits}, true
+}
+
+// createAssetUpload opens one image, audio clip or board upload for a
+// material, or a cover image for an item (Epo 2026-12-02; see uploads.go):
+// it checks the metadata, reserves the uploader's storage (M16) and answers
+// the presigned PUT to the upload's pending key. An upload past the upload
+// rate class is told when to send (uploadWait). With ?check=1 it runs the
+// checks alone and answers 204, as a source's create does.
+func (a *api) createAssetUpload(scopeFor assetScopeFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, ok := scopeFor(w, r)
+		if !ok {
+			return
+		}
+		if r.URL.Query().Get("check") == "1" {
+			if err := a.checkEditorAssetUpload(w, r, scope); err != nil {
+				answerError(w, r, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		start, err := a.startEditorAssetUpload(w, r, scope)
+		if err != nil {
 			answerError(w, r, err)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
-		return
+		writeJSON(w, http.StatusCreated, start)
 	}
-	start, err := a.startEditorAssetUpload(w, r, scope)
-	if err != nil {
-		answerError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, start)
 }
 
 func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, scope editorAssetScope) (uploadStart, error) {
@@ -164,8 +241,8 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 	if a.blob == nil {
 		return uploadStart{}, errors.New("blob store not configured")
 	}
-	var in reserveEditorAssetRequest
-	if err := readUploadRequest(w, r, &in); err != nil {
+	in, err := readAssetUploadRequest(w, r, scope)
+	if err != nil {
 		return uploadStart{}, err
 	}
 	name, ext, contentType, err := a.checkEditorAsset(in, scope)
@@ -173,7 +250,7 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 		return uploadStart{}, err
 	}
 	// Refused before it waits for its class; the reservation gates again.
-	if err := a.s.AssertEditorAssetRoom(ctx, scope.workspaceID, scope.materialID, uid(r), in.SizeBytes); err != nil {
+	if err := a.s.AssertEditorAssetRoom(ctx, scope.store(), uid(r), in.SizeBytes); err != nil {
 		return uploadStart{}, err
 	}
 	if err := a.s.AssertOpenUploadRoom(ctx, uid(r)); err != nil {
@@ -186,7 +263,7 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 	uploadID := randID("eau")
 	incoming := incomingObjectKey(uploadID, store.ObjectKeyID("blob")+ext)
 	if _, _, err := a.s.CreateEditorAssetReservation(ctx, store.NewEditorAssetReservation{
-		AssetID: assetID, UploadID: uploadID, WorkspaceID: scope.workspaceID, MaterialID: scope.materialID, CreatedBy: uid(r),
+		AssetID: assetID, UploadID: uploadID, WorkspaceID: scope.workspaceID, MaterialID: scope.materialID, BankID: scope.bankID, CreatedBy: uid(r),
 		Name: name, Purpose: in.Purpose, ObjectPath: incoming, FinalPath: editorAssetObjectKey(assetID, ext),
 		ContentType: contentType, DeclaredSize: in.SizeBytes, ExpiresAt: time.Now().UTC().Add(uploadSessionTTL),
 	}); err != nil {
@@ -200,24 +277,42 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 	return start, nil
 }
 
+// readAssetUploadRequest reads a create's metadata; a cover-uploads route's
+// purpose may be left out.
+func readAssetUploadRequest(w http.ResponseWriter, r *http.Request, scope editorAssetScope) (reserveEditorAssetRequest, error) {
+	var in reserveEditorAssetRequest
+	if err := readUploadRequest(w, r, &in); err != nil {
+		return in, err
+	}
+	if scope.cover && in.Purpose == "" {
+		in.Purpose = "cover"
+	}
+	return in, nil
+}
+
 // checkEditorAssetUpload runs a create's checks with nothing opened: the
 // metadata and the uploader's room, not the open-upload cap.
 func (a *api) checkEditorAssetUpload(w http.ResponseWriter, r *http.Request, scope editorAssetScope) error {
-	var in reserveEditorAssetRequest
-	if err := readUploadRequest(w, r, &in); err != nil {
+	in, err := readAssetUploadRequest(w, r, scope)
+	if err != nil {
 		return err
 	}
 	if _, _, _, err := a.checkEditorAsset(in, scope); err != nil {
 		return err
 	}
-	return a.s.AssertEditorAssetRoom(r.Context(), scope.workspaceID, scope.materialID, uid(r), in.SizeBytes)
+	return a.s.AssertEditorAssetRoom(r.Context(), scope.store(), uid(r), in.SizeBytes)
 }
 
-// checkEditorAsset checks an editor asset's metadata.
+// checkEditorAsset checks an editor asset's metadata. A cover-uploads route
+// takes cover images alone (its purpose may be left out), and a material's
+// editor-assets route none.
 func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetScope) (name, ext, contentType string, err error) {
 	freeLimits, err := a.s.PlanLimits(store.PlanFree)
 	if err != nil {
 		return "", "", "", err
+	}
+	if scope.cover != (in.Purpose == "cover") {
+		return "", "", "", huma.Error400BadRequest("a cover image goes through its item's cover-uploads route, and only there")
 	}
 	// A canvas's board lives in its room (Epo 2026-11-18); a board asset is a
 	// quiz's: a drawn canvas block's or a drawn sample answer's.
@@ -231,24 +326,27 @@ func (a *api) checkEditorAsset(in reserveEditorAssetRequest, scope editorAssetSc
 	return name, ext, contentType, nil
 }
 
-// completeEditorAssetUpload verifies an uploaded editor asset and marks it
-// ready. Like a source's complete it claims the upload and moves the object
-// to its final key first, where it must be the declared size and type and
-// open with its type's signature, and an image's header passes its checks
-// (Q286) on a read-back that also makes its thumbnail. A refused upload
-// discards its pending asset at once, which releases the reservation and
-// queues its keys for the reaper. A complete runs to its end once started.
-func (a *api) completeEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
-	scope, ok := a.editorAssetScopeFor(w, r)
-	if !ok {
-		return
+// completeAssetUpload verifies an uploaded editor asset and marks it ready.
+// Like a source's complete it claims the upload and moves the object to its
+// final key first, where it must be the declared size and type and open with
+// its type's signature, and an image's header passes its checks (Q286) on a
+// read-back that also makes a content image's thumbnail (a cover image needs
+// none: cards show the image). A refused upload discards its pending asset at
+// once, which releases the reservation and queues its keys for the reaper. A
+// complete runs to its end once started.
+func (a *api) completeAssetUpload(scopeFor assetScopeFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, ok := scopeFor(w, r)
+		if !ok {
+			return
+		}
+		asset, err := a.finishEditorAssetUpload(context.WithoutCancel(r.Context()), scope, chi.URLParam(r, "uploadId"))
+		if err != nil {
+			answerError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, asset)
 	}
-	asset, err := a.finishEditorAssetUpload(context.WithoutCancel(r.Context()), scope, chi.URLParam(r, "uploadId"))
-	if err != nil {
-		answerError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, asset)
 }
 
 func (a *api) finishEditorAssetUpload(ctx context.Context, scope editorAssetScope, uploadID string) (store.EditorAsset, error) {
@@ -256,7 +354,7 @@ func (a *api) finishEditorAssetUpload(ctx context.Context, scope editorAssetScop
 	if err != nil {
 		return store.EditorAsset{}, err
 	}
-	if upload.CreatedBy != userID(ctx) || upload.MaterialID != scope.materialID {
+	if upload.CreatedBy != userID(ctx) || !scope.owns(upload) {
 		return store.EditorAsset{}, store.ErrNotFound
 	}
 	if upload.Status == "completed" {
@@ -282,7 +380,7 @@ func (a *api) finishEditorAssetUpload(ctx context.Context, scope editorAssetScop
 		}
 		return store.EditorAsset{}, err
 	}
-	if image != nil {
+	if image != nil && asset.Purpose == "image" {
 		a.thumbnailEditorImages(ctx, []editorImage{{asset.ID, func() ([]byte, error) { return image, nil }}})
 	}
 	return asset, nil
@@ -302,7 +400,7 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 	key := upload.FinalPath
 	ext := strings.ToLower(filepath.Ext(upload.FinalPath))
 	var image []byte
-	if asset.Purpose == "image" {
+	if imagePurpose(asset.Purpose) {
 		// At most the plan image cap (2 MiB): read whole, for the header
 		// check (Q286) and the thumbnail.
 		spool, _, err := readBackUpload(ctx, a.blob, upload.ID, key, upload.DeclaredSize)
@@ -338,25 +436,27 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 	return asset, image, err
 }
 
-// cancelEditorAssetUpload gives up the caller's open editor-asset upload whose
-// PUT failed: its pending asset goes now rather than at its deadline.
-func (a *api) cancelEditorAssetUpload(w http.ResponseWriter, r *http.Request) {
-	scope, ok := a.editorAssetScopeFor(w, r)
-	if !ok {
-		return
+// cancelAssetUpload gives up the caller's open editor-asset upload whose PUT
+// failed: its pending asset goes now rather than at its deadline.
+func (a *api) cancelAssetUpload(scopeFor assetScopeFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scope, ok := scopeFor(w, r)
+		if !ok {
+			return
+		}
+		upload, err := a.s.GetEditorAssetUpload(r.Context(), chi.URLParam(r, "uploadId"))
+		if err == nil && (upload.CreatedBy != uid(r) || !scope.owns(upload)) {
+			err = store.ErrNotFound
+		}
+		if err == nil {
+			err = a.s.MarkEditorAssetUploadExpired(r.Context(), upload.ID)
+		}
+		if err != nil {
+			answerError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
-	upload, err := a.s.GetEditorAssetUpload(r.Context(), chi.URLParam(r, "uploadId"))
-	if err == nil && (upload.CreatedBy != uid(r) || upload.MaterialID != scope.materialID) {
-		err = store.ErrNotFound
-	}
-	if err == nil {
-		err = a.s.MarkEditorAssetUploadExpired(r.Context(), upload.ID)
-	}
-	if err != nil {
-		answerError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // releaseEditorAssetUpload discards a failed upload's pending asset, which

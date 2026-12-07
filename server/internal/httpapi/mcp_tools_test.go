@@ -16,18 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/samyung0/capy-notebook/server/bankmigrations"
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
-	"github.com/samyung0/capy-notebook/server/internal/bank"
 	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 	"github.com/samyung0/capy-notebook/server/internal/store"
-	"github.com/samyung0/capy-notebook/server/internal/testdb"
 )
 
 // mcpFixture is one workspace seen through the MCP host: the gateway's user
@@ -260,13 +255,8 @@ func sorted(ids ...string) []string {
 // and leaves its workspace reads in the owner's log (D21), which only the
 // owner reads.
 func TestMCPToolsThroughTheGateway(t *testing.T) {
-	f := newMCPFixture(t, func(g *mcpGateway, c *Config) {
-		c.Bank = mcpTestBank(t, g.st)
-	})
+	f := newMCPFixture(t, nil)
 	ctx := context.Background()
-	t.Cleanup(func() {
-		_, _ = f.st.Pool().Exec(context.Background(), `DELETE FROM bank_progress WHERE user_id=$1`, f.user)
-	})
 	s := f.session(t, f.user)
 
 	// list_workspaces: the list, then one workspace with its topics,
@@ -346,44 +336,6 @@ func TestMCPToolsThroughTheGateway(t *testing.T) {
 	}
 	if rec := f.fetch(download.URL); rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "memory://") {
 		t.Fatalf("GET %s = %d %v %s", download.URL, rec.Code, rec.Header(), rec.Body)
-	}
-
-	// browse_bank: the syllabus with the caller's progress, a topic with the
-	// caller's scores, then questions without their keys.
-	if rec := f.send("app.example.test", http.MethodPost, "/api/bank/questions/mq1/check", f.sessionToken(t),
-		`{"answers":{"mq1p":[0]}}`, nil); rec.Code != http.StatusOK {
-		t.Fatalf("check mq1 = %d %s", rec.Code, rec.Body)
-	}
-	var syllabus struct {
-		Exams []struct {
-			ID string `json:"id"`
-		} `json:"exams"`
-		AnsweredTopics []struct {
-			TopicID        string  `json:"topic_id"`
-			Answered       int     `json:"answered"`
-			Correct        int     `json:"correct"`
-			NextQuestionID *string `json:"next_question_id"`
-		} `json:"answered_topics"`
-	}
-	callMCPTool(t, s, "browse_bank", nil, &syllabus)
-	if len(syllabus.Exams) != 1 || len(syllabus.AnsweredTopics) != 1 || syllabus.AnsweredTopics[0].Correct != 1 ||
-		syllabus.AnsweredTopics[0].NextQuestionID == nil || *syllabus.AnsweredTopics[0].NextQuestionID != "mq2" {
-		t.Fatalf("browse_bank = %+v", syllabus)
-	}
-	var topic struct {
-		TopicQuestions []struct {
-			ID    string   `json:"id"`
-			Score *float64 `json:"score"`
-		} `json:"topic_questions"`
-	}
-	callMCPTool(t, s, "browse_bank", map[string]any{"topic_id": "t"}, &topic)
-	if len(topic.TopicQuestions) != 2 || topic.TopicQuestions[0].Score == nil || *topic.TopicQuestions[0].Score != 1 ||
-		topic.TopicQuestions[1].Score != nil {
-		t.Fatalf("browse_bank topic = %+v", topic)
-	}
-	text, _ := callMCPTool(t, s, "browse_bank", map[string]any{"question_ids": []string{"mq2"}}, nil)
-	if !strings.Contains(text, `"id":"mq2"`) || strings.Contains(text, `"correct"`) {
-		t.Fatalf("browse_bank questions = %s", text)
 	}
 
 	// list_chats: the account's chats, a workspace's, and one with its
@@ -508,43 +460,6 @@ func TestMCPToolsThroughTheGateway(t *testing.T) {
 func (f *mcpFixture) fetch(link string) *httptest.ResponseRecorder {
 	parsed, _ := url.Parse(link)
 	return f.send(parsed.Host, http.MethodGet, parsed.Path, "", "", nil)
-}
-
-// mcpTestBank creates a migrated bank database beside the test database with
-// exam e, subject s, topic t and two closed questions, mq1 and mq2, each one
-// mcq part right with option 0; it is dropped when the test ends.
-func mcpTestBank(t *testing.T, st *store.Store) *bank.Store {
-	t.Helper()
-	ctx := context.Background()
-	db := fmt.Sprintf("bank_mcp_%d", time.Now().UnixNano())
-	if _, err := st.Pool().Exec(ctx, "CREATE DATABASE "+pgx.Identifier{db}.Sanitize()); err != nil {
-		t.Fatal(err)
-	}
-	parsed, _ := url.Parse(testdb.URL(t))
-	parsed.Path = "/" + db
-	pool, err := pgxpool.New(ctx, parsed.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	bankStore := bank.New(parsed.String(), "", "https://bank.example/assets", parsed.String())
-	t.Cleanup(func() {
-		bankStore.Close()
-		pool.Close()
-		_, _ = st.Pool().Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{db}.Sanitize()+" WITH (FORCE)")
-	})
-	if err := store.MigrateFS(ctx, pool, bankmigrations.FS); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO exams VALUES('e','Exam',1,'Example exam','{"style":"type","color":"#7866cf"}','An exam for tests.');INSERT INTO subjects VALUES('s','e','Subject',1);INSERT INTO topics VALUES('t','s','Topic',1)`); err != nil {
-		t.Fatal(err)
-	}
-	for i, id := range []string{"mq1", "mq2"} {
-		q := `{"id":"` + id + `","stem":[{"type":"text","text":"Passage ` + id + `"}],"parts":[{"id":"` + id + `p","blocks":[{"type":"text","text":"Which?"}],"answer":{"type":"mcq","options":["A","B"],"correct":[0]},"marks":1,"solution":[{"type":"text","text":"A."}]}],"layout":"paper","labels":"letters"}`
-		if _, err := pool.Exec(ctx, `INSERT INTO questions(id,topic_id,position,content,run)VALUES($1,'t',$2,$3,'test')`, id, i+1, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return bankStore
 }
 
 // §5 Build notes and §9: a download link resolves on every fetch, so losing

@@ -1,5 +1,6 @@
 import {
   infiniteQueryOptions,
+  type QueryClient,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -7,67 +8,113 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { Question } from '@/features/questions/types';
-import { api } from './client';
-import type { ItemBank, ItemBankPage, ItemBankQuestion } from './types';
+import { api, qk } from './client';
+import type {
+  CopyItemBankQuestionsReq,
+  CreateItemBankReq,
+  ItemBank,
+  ItemBankPage,
+  ItemBankQuestion,
+  ItemBankShareRole,
+  ItemBankTag,
+  UpdateItemBankReq,
+} from './types';
 
-/** Item banks (todo-graded-quizzes.md): the caller's own bank is `me`; a class
- * workspace's is named by the workspace's id, and only its owner and editors
- * reach it. A question goes in and comes out as a copy. */
-export const PERSONAL_BANK = 'me';
+/** Item banks (todo-question-banks.md, Epo 2026-12-03): banks belong to
+ * people, as Canvas's do. Every account has a default My bank; a workspace
+ * reaches a bank only through a share, and a Shared link lets a signed-in
+ * holder view and copy. A question goes in and comes out as a copy. */
 
 export interface ItemBankFilter {
+  /** Oldest added first. */
+  ascending?: boolean;
   /** Words the question's text or answers hold. */
   q?: string;
   /** Questions holding any of these tags. */
   tags?: string[];
-  /** A class bank's questions whose topic is one of these. */
-  topics?: string[];
 }
 
 export const itemBankKeys = {
   all: ['item-banks'] as const,
-  /** The banks the caller may use from a workspace, or with none their own. */
-  banks: (workspaceId?: string) =>
-    ['item-banks', 'list', workspaceId ?? ''] as const,
-  questions: (bank: string, filter: ItemBankFilter) =>
+  bank: (bankId: string) => ['item-banks', 'bank', bankId] as const,
+  /** Every bank the caller reaches. */
+  banks: () => ['item-banks', 'list'] as const,
+  questions: (bankId: string, filter: ItemBankFilter) =>
     [
       'item-banks',
-      bank,
+      'bank',
+      bankId,
       'questions',
       filter.q ?? '',
       filter.tags ?? [],
-      filter.topics ?? [],
+      !!filter.ascending,
     ] as const,
-  tags: (bank: string) => ['item-banks', bank, 'tags'] as const,
+  tags: (bankId: string) => ['item-banks', 'bank', bankId, 'tags'] as const,
+  /** The banks shared with a workspace. */
+  workspace: (workspaceId: string) =>
+    ['item-banks', 'workspace', workspaceId] as const,
 };
 
-const bankPath = (bank: string) => `/item-banks/${encodeURIComponent(bank)}`;
+const bankPath = (bankId: string) =>
+  `/item-banks/${encodeURIComponent(bankId)}`;
 
-/** Every bank the caller reaches: the class they are in first when they are
- * its staff, then their own, then every other class they own or edit, A–Z. */
-export const itemBanksQuery = (workspaceId?: string) =>
+/** Every bank the caller reaches: My bank, their own A–Z, then the others. */
+export const itemBanksQuery = () =>
+  queryOptions({
+    queryFn: ({ signal }) =>
+      api
+        .get<{ items: ItemBank[] }>('/item-banks', { signal })
+        .then((body) => body.items),
+    queryKey: itemBankKeys.banks(),
+  });
+
+export const useItemBanks = (enabled = true) =>
+  useQuery({ ...itemBanksQuery(), enabled, meta: { errorBoundary: false } });
+
+/** The banks shared with a workspace, each with what the workspace may do
+ * (`workspaceRole`); for its owner and editors. */
+export const workspaceItemBanksQuery = (workspaceId: string) =>
   queryOptions({
     queryFn: ({ signal }) =>
       api
         .get<{ items: ItemBank[] }>(
-          `/item-banks${workspaceId ? `?${new URLSearchParams({ workspaceId })}` : ''}`,
+          `/workspaces/${encodeURIComponent(workspaceId)}/item-banks`,
           { signal }
         )
         .then((body) => body.items),
-    queryKey: itemBankKeys.banks(workspaceId),
+    queryKey: itemBankKeys.workspace(workspaceId),
   });
 
-export const useItemBanks = (workspaceId?: string, enabled = true) =>
+export const useWorkspaceItemBanks = (workspaceId: string) =>
   useQuery({
-    ...itemBanksQuery(workspaceId),
-    enabled,
+    ...workspaceItemBanksQuery(workspaceId),
     meta: { errorBoundary: false },
   });
 
-/** A bank's questions, newest first, a page at a time; `total` counts every
- * match. */
+export const itemBankQuery = (bankId: string) =>
+  queryOptions({
+    queryFn: ({ signal }) => api.get<ItemBank>(bankPath(bankId), { signal }),
+    queryKey: itemBankKeys.bank(bankId),
+  });
+
+export const useItemBank = (bankId: string) =>
+  useQuery({ ...itemBankQuery(bankId), meta: { errorBoundary: false } });
+
+/** Whether the open bank, as last read, is one the caller reaches only
+ * because it is public (the nav then marks Explore); reads the cache only. */
+export function useBankPublicOnly(bankId: string | undefined) {
+  const { data: publicOnly } = useQuery({
+    ...itemBankQuery(bankId ?? ''),
+    enabled: false,
+    select: (bank) => bank.publicOnly,
+  });
+  return publicOnly === true;
+}
+
+/** A bank's questions, newest first (or oldest), a page at a time; `total`
+ * counts every match. */
 export const itemBankQuestionsQuery = (
-  bank: string,
+  bankId: string,
   filter: ItemBankFilter = {}
 ) =>
   infiniteQueryOptions({
@@ -77,57 +124,163 @@ export const itemBankQuestionsQuery = (
       const search = new URLSearchParams();
       if (filter.q) search.set('q', filter.q);
       if (filter.tags?.length) search.set('tags', filter.tags.join(','));
-      if (filter.topics?.length) search.set('topics', filter.topics.join(','));
+      if (filter.ascending) search.set('ascending', 'true');
       if (pageParam) search.set('cursor', pageParam);
       const qs = search.toString();
       return api.get<ItemBankPage>(
-        `${bankPath(bank)}/questions${qs ? `?${qs}` : ''}`,
+        `${bankPath(bankId)}/questions${qs ? `?${qs}` : ''}`,
         { signal }
       );
     },
-    queryKey: itemBankKeys.questions(bank, filter),
+    queryKey: itemBankKeys.questions(bankId, filter),
   });
 
-export const useItemBankQuestions = (bank: string, filter: ItemBankFilter) =>
+export const useItemBankQuestions = (bankId: string, filter: ItemBankFilter) =>
   useInfiniteQuery({
-    ...itemBankQuestionsQuery(bank, filter),
+    ...itemBankQuestionsQuery(bankId, filter),
     meta: { errorBoundary: false },
   });
 
-/** Every tag the bank's questions hold, for its Tags filter and tag input. */
-export const itemBankTagsQuery = (bank: string) =>
+/** Every tag the bank's questions hold, A–Z, each with how many hold it: the
+ * Tags filter, the tag input, a public bank's Topics. */
+export const itemBankTagsQuery = (bankId: string) =>
   queryOptions({
     meta: { errorBoundary: false },
     queryFn: ({ signal }) =>
       api
-        .get<{ tags: string[] }>(`${bankPath(bank)}/tags`, { signal })
+        .get<{ tags: ItemBankTag[] }>(`${bankPath(bankId)}/tags`, { signal })
         .then((body) => body.tags),
-    queryKey: itemBankKeys.tags(bank),
+    queryKey: itemBankKeys.tags(bankId),
   });
-export const useItemBankTags = (bank: string) =>
-  useQuery(itemBankTagsQuery(bank));
+export const useItemBankTags = (bankId: string) =>
+  useQuery(itemBankTagsQuery(bankId));
+
+/** Bank rows, counts and questions all change together: refetch them all,
+ * and Explore's lists, whose cards show a public bank's name, count and newest
+ * question (More from reads them too). */
+const refresh = (qc: QueryClient) =>
+  Promise.all([
+    qc.invalidateQueries({ queryKey: itemBankKeys.all }),
+    qc.invalidateQueries({ queryKey: qk.exploreAll }),
+  ]);
+
+/** A bank's latest state in its own query and the lists. */
+const store = (qc: QueryClient, bank: ItemBank) => {
+  qc.setQueryData(itemBankKeys.bank(bank.id), bank);
+  void refresh(qc);
+};
+
+export function useCreateItemBank() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateItemBankReq) =>
+      api.post<ItemBank>('/item-banks', body),
+    onSuccess: (bank) => store(qc, bank),
+  });
+}
+
+export function useUpdateItemBank() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: UpdateItemBankReq & { id: string }) =>
+      api.patch<ItemBank>(bankPath(id), body),
+    onSuccess: (bank) => store(qc, bank),
+  });
+}
+
+export function useDeleteItemBank() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (bankId: string) => api.del<void>(bankPath(bankId)),
+    onSuccess: (_, bankId) => {
+      qc.removeQueries({ queryKey: itemBankKeys.bank(bankId) });
+      void refresh(qc);
+    },
+  });
+}
+
+export function useDuplicateItemBank() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (bankId: string) =>
+      api.post<ItemBank>(`${bankPath(bankId)}/duplicate`, {}),
+    onSuccess: (bank) => store(qc, bank),
+  });
+}
+
+/** Shares the bank with a workspace's owner and editors, or changes what
+ * they may do. */
+export function useShareItemBank() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bankId,
+      role,
+      workspaceId,
+    }: {
+      bankId: string;
+      role: ItemBankShareRole;
+      workspaceId: string;
+    }) =>
+      api.put<ItemBank>(
+        `${bankPath(bankId)}/shares/${encodeURIComponent(workspaceId)}`,
+        { role }
+      ),
+    onSuccess: (bank) => store(qc, bank),
+  });
+}
+
+export function useUnshareItemBank() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bankId,
+      workspaceId,
+    }: {
+      bankId: string;
+      workspaceId: string;
+    }) =>
+      api.del<void>(
+        `${bankPath(bankId)}/shares/${encodeURIComponent(workspaceId)}`
+      ),
+    onSuccess: () => refresh(qc),
+  });
+}
+
+/** Copies picked questions into another bank, or moves them there. */
+export function useCopyItemBankQuestions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bankId,
+      ...body
+    }: CopyItemBankQuestionsReq & { bankId: string }) =>
+      api.post<{ count: number }>(`${bankPath(bankId)}/questions/copy`, body),
+    onSuccess: () => refresh(qc),
+  });
+}
 
 /** A question copied into a bank (New question, Add to bank), or with `id`
  * an edit of one. */
 export interface SaveBankQuestion {
-  bank: string;
+  bankId: string;
   id?: string;
   question: Question;
   tags: string[];
 }
 
 export const saveItemBankQuestion = ({
-  bank,
+  bankId,
   id,
   question,
   tags,
 }: SaveBankQuestion) =>
   id
     ? api.put<ItemBankQuestion>(
-        `${bankPath(bank)}/questions/${encodeURIComponent(id)}`,
+        `${bankPath(bankId)}/questions/${encodeURIComponent(id)}`,
         { question, tags }
       )
-    : api.post<ItemBankQuestion>(`${bankPath(bank)}/questions`, {
+    : api.post<ItemBankQuestion>(`${bankPath(bankId)}/questions`, {
         question,
         tags,
       });
@@ -136,15 +289,13 @@ export function useSaveItemBankQuestion() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: saveItemBankQuestion,
-    onSuccess: () => qc.invalidateQueries({ queryKey: itemBankKeys.all }),
+    onSuccess: () => refresh(qc),
   });
 }
 
-export function useDeleteItemBankQuestion() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ bank, id }: { bank: string; id: string }) =>
-      api.del<void>(`${bankPath(bank)}/questions/${encodeURIComponent(id)}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: itemBankKeys.all }),
-  });
-}
+/** Deletes one question; a selection's run refreshes the bank once at its
+ * end (refreshItemBanks), not after each. */
+export const deleteItemBankQuestion = (bankId: string, id: string) =>
+  api.del<void>(`${bankPath(bankId)}/questions/${encodeURIComponent(id)}`);
+
+export const refreshItemBanks = refresh;

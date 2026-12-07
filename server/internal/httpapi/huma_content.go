@@ -229,6 +229,9 @@ func (a *api) listWorkspaceRecent(ctx context.Context, in *workspaceIDInput) (*w
 	if err := a.signFileThumbnails(ctx, res.Files); err != nil {
 		return nil, hErr(err)
 	}
+	if err := a.signMaterialCovers(ctx, res.Materials); err != nil {
+		return nil, err
+	}
 	return &workspaceRecentOutput{Body: res}, nil
 }
 

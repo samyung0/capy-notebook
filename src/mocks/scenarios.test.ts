@@ -47,7 +47,6 @@ describe('mock user scenarios', () => {
     const runtimeOnly = [
       'none',
       'offline',
-      'connection-reconnecting',
       'collab-chaos',
       'onboarding-get-started',
     ];

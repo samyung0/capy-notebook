@@ -1,6 +1,7 @@
 import { HttpResponse, http } from 'msw';
 import type { EditorAssetItem } from '@/api/types';
 import { fromBase64, toBase64 } from '@/features/blocksuite/base64';
+import { coverEmbed, forgetCoverImage } from './covers';
 import {
   cancelMockUpload,
   openMockUpload,
@@ -85,7 +86,8 @@ export const mockImageAssets = (materialId: string) =>
     .map(([id]) => id);
 
 /** The viewer's images and audio (M16) as GET /api/items lists them: one in a
- * set it can open, one in a note it can no longer open. Deletes splice it. */
+ * set it can open, one in a note it can no longer open, and a cover image.
+ * Deletes splice it. */
 export const embeds: EditorAssetItem[] = [
   {
     assetId: 'asset_mock_cell_diagram',
@@ -111,6 +113,7 @@ export const embeds: EditorAssetItem[] = [
     sizeBytes: 482_000,
     workspaceName: 'Study group',
   },
+  coverEmbed,
 ];
 
 export const editorAssetHandlers = [
@@ -165,6 +168,7 @@ export const editorAssetHandlers = [
     const i = embeds.findIndex((item) => item.assetId === params.id);
     if (i < 0) return new HttpResponse(null, { status: 404 });
     embeds.splice(i, 1);
+    forgetCoverImage(String(params.id));
     return new HttpResponse(null, { status: 204 });
   }),
   http.get('/api/editor-assets/:id/resolve', async ({ params }) => {

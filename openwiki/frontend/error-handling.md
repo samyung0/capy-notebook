@@ -313,7 +313,8 @@ not offline use: without a service worker the app itself does not load offline.
   the dashboard recents, notifications and the unread count,
   the review overview, quiz attempts (the quiz page resumes its open one from
   it), calendar events, labels, tasks, tags, notification preferences,
-  integrations, models, Explore, and the question bank's syllabus and progress.
+  integrations, models, Explore without a search, and the question bank's
+  syllabus and progress.
   Infinite lists keep their first page.
 - Chat messages (account and workspace chat) are stored for the 10
   conversations fetched most recently, each with its latest 40 messages (10
@@ -536,11 +537,14 @@ stays a 500.
 Nothing app-wide sits above the page, so connection and account state never
 shift the layout. `AccountStatusBanner` shows only the viewer's own account, one
 tinted card with a faint icon at a time, and is empty otherwise: frozen,
-over-quota grace, storage full (red), storage near the limit (amber), offline,
-reconnecting (stream disconnected). The full and near cards read
+over-quota grace, storage full (red), storage near the limit (amber), offline
+(`navigator.onLine`). A dropped events stream shows nothing (Epo 2026-12-03):
+it reconnects by itself and reads its lists again, a failed read or save shows
+its own error, and Safari cuts the stream the moment a tab starts leaving for
+another site, which painted a Reconnecting card while the next site loaded.
+The full and near cards read
 `account.storageUsage` from `/me` and show "You've used X of Y" (whole
-megabytes, "96 MB of 100 MB") with a Subscription link. The connection card carries `[data-connection-status="offline"]`
-or `"reconnecting"`. Suspended, deleted and deletion-pending accounts keep the
+megabytes, "96 MB of 100 MB") with a Subscription link. The offline card carries `[data-connection-status="offline"]`. Suspended, deleted and deletion-pending accounts keep the
 full-screen `AccountBlockedScreen`.
 
 It sits inside the page below the title of Workspaces and of a workspace's
@@ -593,11 +597,11 @@ error code shows (the offline toast when offline); a refetch that shows no
 status refusing writes (none, or near the limit) also shows the plain toast.
 Outside a workspace the toast keeps the
 own-account copy ("Account frozen"). Outside workspaces the pages read `/me`
-(`useAccountFrozen`): Workspaces, Create, Thinking, Schedule and Explore
-disable their create controls, Schedule hides event and label Edit, the Canvas
-page is read-only, the dashboard calendar stops creating slots, and their page
-headers show the same red triangle (`AccountStatusButton`) that opens the
-storage details dialog. Flashcard study and quiz attempts only disable
+(`useAccountFrozen`): Workspaces, Create, Thinking and Schedule disable their
+create controls, Schedule hides event and label Edit, the Canvas page is
+read-only, the dashboard calendar stops creating slots, and their page headers,
+and Explore's (which creates nothing), show the same red triangle
+(`AccountStatusButton`) that opens the storage details dialog. Flashcard study and quiz attempts only disable
 cloning. A room that turns read-only while open for a storage, frozen or
 lapsed-plan refusal or a demotion (`room-read-only` on the writer's next update,
 or a read token or `collaboration-read-only` refusal on rejoining) drops the
@@ -787,7 +791,7 @@ preload, `freshAnswer`, whatever the read's stale time), or the stream
 connected with it; a row cached from the persisted store or an earlier visit
 does not count, so opening a workspace the person was removed from while away says only
 that it is unavailable, whichever read lands first. A refused
-workspace stream is no fault: no Reconnecting card, and the stream
+workspace stream is no fault: no backoff, and the stream
 reconnects without `?workspace=`, so notifications keep arriving until the
 person leaves the page.
 
@@ -882,7 +886,7 @@ room; the editor drops to view and discards the typed edit. Mock text saves do
 not publish: the journeys read them from the mock room (`savedSourceState` in
 `src/mocks/collaboration.ts`), while view mode shows the file's link.
 
-Offline and reconnecting buttons only preview application status. Real network
+The offline button only previews application status. Real network
 loss requires Playwright browser offline emulation; the collaboration mock
 follows it (its providers leave the room while the browser is offline), and
 `setCollaborationReachable(false)` in `src/mocks/collaboration.ts` keeps the
@@ -899,8 +903,7 @@ See the [coverage audit](msw-scenarios-audit.md) for those limits.
 - Error surface: `[data-error-surface="page"]`,
   `[data-error-surface="panel"]` or `[data-error-surface="inline"]`, also
   carrying `role="alert"`.
-- Offline/reconnecting status: `[data-connection-status="offline"]` or
-  `[data-connection-status="reconnecting"]`.
+- Offline status: `[data-connection-status="offline"]`.
 - Non-disclosing shared-resource state:
   `[data-testid="private-or-unavailable"]`.
 - Development panel: `[data-testid="mock-scenario-panel"]`.

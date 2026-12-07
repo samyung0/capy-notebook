@@ -130,6 +130,21 @@ describe('frontend error normalization', () => {
     expect(describeError(error).action).toBe('subscription');
   });
 
+  it.each([
+    ['item_bank_limit', m.error_item_bank_limit_body({ free: 5, pro: 50 })],
+    [
+      'bank_question_limit',
+      m.error_bank_question_limit_body({ free: 100, pro: 2000 }),
+    ],
+  ])(
+    'gives %s the Free and Pro caps and the subscription page',
+    (code, body) => {
+      expect(
+        describeError(new ApiError(409, 'Conflict', undefined, { code }))
+      ).toMatchObject({ action: 'subscription', description: body });
+    }
+  );
+
   it('classifies workspace file-cap failures distinctly from storage quota', () => {
     const error = new ApiError(403, 'Forbidden', undefined, {
       code: 'files_limit_exceeded',

@@ -4,14 +4,36 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
-import type { ItemBankKind } from './itemBankKind.ts';
+import type { Cover } from './cover.ts';
+import type { ExploreAuthor } from './exploreAuthor.ts';
+import type { ItemBankPrivacy } from './itemBankPrivacy.ts';
+import type { ItemBankRole } from './itemBankRole.ts';
+import type { ItemBankShare } from './itemBankShare.ts';
+import type { ItemBankShareRole } from './itemBankShareRole.ts';
 
 export interface ItemBank {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
   /** Questions in it */
   count: number;
-  /** me for the caller's own bank, else the class workspace's id */
+  /** The card's cover art; absent means none */
+  cover?: Cover;
+  description: string;
   id: string;
-  kind: ItemBankKind;
-  /** The workspace's name; empty for the caller's own bank */
+  isDefault: boolean;
+  /** Empty for the default bank, which the app calls My bank */
   name: string;
+  /** Its owner; the id finds their other public banks on Explore */
+  owner: ExploreAuthor;
+  privacy: ItemBankPrivacy;
+  /** The caller reaches it only because it is public, as from Explore; their bank list leaves it out */
+  publicOnly: boolean;
+  role: ItemBankRole;
+  /** Its signed link, /open/{token}, while privacy is link or public; its owner only */
+  sharePath?: string;
+  /** The workspaces it is shared with; its owner only */
+  shares: ItemBankShare[];
+  /** When it or one of its questions last changed */
+  updatedAt: string;
+  workspaceRole?: ItemBankShareRole;
 }

@@ -1,10 +1,11 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { useCloneWorkspace } from '@/api/hooks';
-import type { PublicWorkspace } from '@/api/types';
+import type { Workspace } from '@/api/types';
 import { userToast } from '@/components/ui/userToast';
 import { m } from '@/i18n';
 import { trackItemCloned } from '@/lib/analytics';
+import { shownCover, storedCover } from '@/lib/coverArt';
 import { cloneErrorMessage } from './CloneItemDialog';
 import { WorkspaceFormDialog } from './WorkspaceFormDialog';
 
@@ -29,7 +30,7 @@ export function CloneWorkspaceDialog({
   open: boolean;
   setOpen: (open: boolean) => void;
   workspace: Pick<
-    PublicWorkspace,
+    Workspace,
     | 'topicCount'
     | 'cover'
     | 'description'
@@ -46,10 +47,11 @@ export function CloneWorkspaceDialog({
   const { mutateAsync: cloneWorkspace } = useCloneWorkspace({
     errorToast: false,
   });
-  // No id: the copy's cover art previews and saves with a fresh seed.
+  // No id: the copy's cover art previews and saves with a fresh seed. An
+  // image cover whose image is gone starts as none.
   const draft = useMemo(
     () => ({
-      cover: workspace.cover,
+      cover: shownCover(workspace.cover),
       description: workspace.description,
       iconId: workspace.iconId,
       // An owner's copy sits next to the source, so its name tells them apart.
@@ -68,7 +70,7 @@ export function CloneWorkspaceDialog({
       mode="clone"
       onSubmit={async ({ cover, ...values }) => {
         const { skippedMaterials, workspace: cloned } = await cloneWorkspace({
-          body: { ...values, ...(cover ? { cover } : {}) },
+          body: { ...values, ...(cover ? { cover: storedCover(cover) } : {}) },
           id: workspace.id,
         });
         trackItemCloned('workspace');

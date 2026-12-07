@@ -5,9 +5,4 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type ExploreQuizzesParams = {
-/**
- * Opaque cursor from the previous page
- */
-cursor?: string;
-};
+export type ItemBankQuestionWriteQuestion = {[key: string]: unknown};

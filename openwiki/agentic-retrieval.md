@@ -4196,8 +4196,8 @@ materials are sources.
   routes have no provenance field at all. Files carry the same `provenance jsonb` column
   and the same `store.Provenance` type, for generated files written from the library (no
   tool writes one yet); uploads leave it null. It is returned on every file and material response —
-  file get and list, material get and list, quiz, flashcard set, their public
-  Explore forms and the public workspace material document — with
+  file get and list, material get and list, quiz, flashcard set and the public
+  workspace material document — with
   `getPublicWorkspaceSummary` the one exception. Every path that copies a row
   into another workspace or library carries it: the workspace clone, for its
   files as well as its materials, and the single file and material clones

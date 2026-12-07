@@ -5,9 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type ExploreWorkspacesParams = {
-/**
- * Opaque cursor from the previous page
- */
-cursor?: string;
-};
+export interface DroppedAsset {
+  assetId: string;
+  questionId: string;
+}

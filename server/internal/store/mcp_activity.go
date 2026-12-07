@@ -26,6 +26,8 @@ const (
 	MCPItemAsset = "asset"
 	// An assignment, which also names a member's attempt at it.
 	MCPItemAssignment = "assignment"
+	// A question bank, which belongs to no workspace.
+	MCPItemBank = "item_bank"
 )
 
 // MCPItem is the one item a call named or made; the zero value is none.
@@ -75,7 +77,9 @@ func (w MCPWrite) stored() MCPWrite {
 }
 
 // RecordMCPReads writes one row per workspace a read touched. A workspace
-// deleted since the read takes no row.
+// deleted since the read takes no row, and so does one the user owns no part
+// of: a visitor's read of a public or link workspace logs nothing there, as
+// the app keeps no visitor log (Epo 2026-12-06, "Stop logging them").
 func (s *Store) RecordMCPReads(ctx context.Context, call MCPCallRef, reads []MCPRead) error {
 	if len(reads) == 0 {
 		return nil
@@ -97,7 +101,8 @@ func (s *Store) RecordMCPReads(ctx context.Context, call MCPCallRef, reads []MCP
 		SELECT 'read', w.id, $1, $2, $3, $4, NULLIF(r.kind, ''), NULLIF(r.item, ''),
 			string_to_array(NULLIF(r.pages, ''), ',')::int[]
 		FROM unnest($5::text[], $6::text[], $7::text[], $8::text[]) AS r(workspace, kind, item, pages)
-			JOIN workspaces w ON w.id = r.workspace`,
+			JOIN workspaces w ON w.id = r.workspace
+		WHERE w.id IN (`+memberWorkspacesSQL("$1")+`)`,
 		call.UserID, call.ConnectionID, call.CallID, call.Tool, workspaces, kinds, items, pages)
 	return err
 }
@@ -145,12 +150,12 @@ type MCPWorkspaceCall struct {
 	ClientApp    *string   `json:"clientApp" enum:"claude,claude_code,chatgpt,codex,vscode,cursor,zed" doc:"The official app the client is, recognised from its CIMD client id or its DCR redirect URIs, never its name; null when it is none of them or its metadata was not read"`
 	CallID       string    `json:"callId" doc:"The tool call's server-minted id: a read of several workspaces has a row in each, and an upload link's upload has a row of its own under the call that made the link"`
 	Tool         string    `json:"tool" doc:"The MCP tool, such as fetch or save_topic"`
-	Operation    *string   `json:"operation" doc:"A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, or send_feedback (feedback to Capy's developers, outside workspaces); the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"`
+	Operation    *string   `json:"operation" doc:"A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, send_feedback (feedback to Capy's developers, outside workspaces), or for question banks create_bank, update_bank, remove_bank_questions, save_bank_questions, copy_to_bank and duplicate_bank; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"`
 	Outcome      string    `json:"outcome" enum:"succeeded,unknown" doc:"A write's: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded"`
 	WorkspaceID  *string   `json:"workspaceId" doc:"Null for a write outside workspaces, or an unknown one that named no workspace of the user's"`
 	// WorkspaceName is the workspace's current name to the reader.
 	WorkspaceName *string `json:"workspaceName" doc:"The workspace's current name; null when the reader is no longer in it"`
-	ItemKind      *string `json:"itemKind" enum:"file,material,chat,topic,workspace,asset,assignment" doc:"The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing"`
+	ItemKind      *string `json:"itemKind" enum:"file,material,chat,topic,workspace,asset,assignment,item_bank" doc:"The kind of item the call named or made (an assignment for a member's attempt at it too; item_bank a question bank); null for a listing"`
 	ItemID        *string `json:"itemId" doc:"The item the call named or made; null for a listing"`
 	ItemName      *string `json:"itemName" doc:"The item's current name as the reader may see it in the app; null when it is gone or out of the reader's reach (another member's chat, an item hidden from the reader, one moved where the reader cannot open it)"`
 	// MaterialKind follows itemName's reach, so a hidden item's kind stays
@@ -184,7 +189,8 @@ type MCPCallFilter struct {
 // they edit, or their own outside workspaces (trash included, which they may
 // restore); their own chat; a topic or workspace of theirs; an asset of a
 // material they may see; an assignment of a class of theirs they own or edit,
-// or one given to them.
+// or one given to them; a question bank they reach, a default bank named as
+// the app names it (My bank, or its owner's).
 func mcpItemNameSQL(reader string) string {
 	return `CASE a.item_kind
 		WHEN 'file' THEN (SELECT f.name FROM files f LEFT JOIN scope s ON s.id=f.workspace_id
@@ -198,6 +204,10 @@ func mcpItemNameSQL(reader string) string {
 		WHEN 'topic' THEN (SELECT t.name FROM topics t JOIN scope s ON s.id=t.workspace_id WHERE t.id=a.item_id)
 		WHEN 'workspace' THEN (SELECT s.name FROM scope s WHERE s.id=a.item_id)
 		WHEN 'assignment' THEN asg.title
+		WHEN 'item_bank' THEN (SELECT CASE WHEN NOT b.is_default THEN b.name
+				WHEN b.user_id=` + reader + ` THEN 'My bank' ELSE COALESCE(bo.name, '') || '’s bank' END
+			FROM item_banks b JOIN users bo ON bo.id=b.user_id
+			WHERE b.id=a.item_id AND ` + bankReadableSQL("b.id", reader) + `)
 	END`
 }
 

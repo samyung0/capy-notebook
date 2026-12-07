@@ -171,14 +171,21 @@ func itemUnionSQL(all bool) string {
 				top.workspace_name, top.trashed_at, top.canvas_workspace_id, top.kind, top.owner_user_id, top.canvas_shared
 			FROM materials m JOIN materials top ON top.id=COALESCE(m.parent_material_id, m.id)
 			WHERE m.id=a.material_id OFFSET 0) top
-		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')
+		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio','cover')
 			AND (` + embedHomeLostSQL("top", "$1") + ` OR (top.asset_trashed_at IS NULL AND top.trashed_at IS NULL))
 	UNION ALL
-	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at, '', a.size_bytes, a.purpose::text,
-			lower(COALESCE(` + workspaceNameSQL("q.workspace_id", "bw.name") + `, '')), q.workspace_id, NULL
+	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at, '', a.size_bytes, a.purpose::text, '', NULL, NULL
 		FROM editor_assets a JOIN item_bank_questions q ON q.id=a.bank_question_id
-			LEFT JOIN workspaces bw ON bw.id=q.workspace_id
-		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')`
+		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose IN ('image','audio')
+	UNION ALL
+	-- A workspace's or bank's cover image, named after its item.
+	SELECT 'embed', a.id, 'embed:' || a.id, a.created_at,
+			lower(COALESCE(` + workspaceNameSQL("cw.id", "cw.name") + `, cb.name, '')), a.size_bytes, a.purpose::text,
+			lower(COALESCE(` + workspaceNameSQL("cw.id", "cw.name") + `, '')), cw.id, NULL
+		FROM editor_assets a
+		LEFT JOIN workspaces cw ON cw.id=a.workspace_id
+		LEFT JOIN item_banks cb ON cb.id=a.item_bank_id
+		WHERE a.user_id=$1 AND a.status='ready' AND a.trashed_at IS NULL AND a.purpose='cover' AND a.material_id IS NULL`
 }
 
 // ListItems pages through the Files page's list: what the caller pays for,

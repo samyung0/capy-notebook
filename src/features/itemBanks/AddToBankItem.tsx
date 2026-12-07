@@ -1,19 +1,25 @@
-import { useParams } from '@tanstack/react-router';
-import { createItemBankQuestionBodyTagsItemMax } from '@/api/gen/validatorLimits';
+import { useState } from 'react';
+import {
+  createItemBankQuestionBodyTagsItemMax,
+  createItemBankQuestionBodyTagsMax,
+} from '@/api/gen/validatorLimits';
 import { useItemBanks, useSaveItemBankQuestion } from '@/api/itemBanks';
 import type { ItemBank, Question, Topic } from '@/api/types';
 import { Icon } from '@/components/ui/Icon';
 import { Popover, PopoverTrigger } from '@/components/ui/Popover';
+import { Separator } from '@/components/ui/Separator';
 import {
   ToolbarPopoverButton,
   ToolbarPopoverContent,
+  ToolbarPopoverGroup,
   ToolbarPopoverItem,
 } from '@/components/ui/ToolbarPopover';
 import { userToast } from '@/components/ui/userToast';
 import { withTopics } from '@/features/questions/TopicField';
 import { withoutBlanks } from '@/features/questions/types';
 import { m } from '@/i18n';
-import { bankName } from './bankText';
+import { BankFormDialog } from './BankFormDialog';
+import { bankName, writableBanks } from './bankText';
 
 /** A topic's name as a bank tag: a tag holds no comma, so each becomes a
  * space, and it is cut to a tag's length by whole characters, never half an
@@ -27,28 +33,26 @@ export const topicTag = (name: string) => {
   return tag.trim();
 };
 
-/** The copy a bank takes (Epo 2026-11-15): its class's own bank keeps the
- * topics it counts toward; any other bank (My bank) gets each topic's name as
- * a plain tag instead. */
-export function bankCopy(question: Question, bank: ItemBank, topics: Topic[]) {
-  const copy = withoutBlanks(question);
-  if (bank.kind === 'workspace' && bank.id === topics[0]?.workspaceId)
-    return {
-      question: withTopics(
-        copy,
-        topics.map((topic) => topic.id)
-      ),
-      tags: [],
-    };
-  const tags = new Set(topics.map((topic) => topicTag(topic.name)));
-  tags.delete('');
-  return { question: withTopics(copy, []), tags: [...tags] };
+/** The copy a bank takes (Epo 2026-12-03): a bank knows no class's topics, so
+ * each topic the question counts toward becomes a plain tag of its name,
+ * once whatever its case, up to the tags a bank question holds. */
+export function bankCopy(question: Question, topics: Topic[]) {
+  const tags = new Map<string, string>();
+  for (const topic of topics) {
+    const tag = topicTag(topic.name);
+    if (tag && !tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
+  }
+  return {
+    question: withTopics(withoutBlanks(question), []),
+    tags: [...tags.values()].slice(0, createItemBankQuestionBodyTagsMax),
+  };
 }
 
 /**
- * A quiz question's Add to bank (mock QuizMenus): a submenu of the banks the
- * editor may use, this class's bank and My bank, each taking a copy of the
- * question as it stands. Mounted with its menu, so the banks load on open.
+ * A quiz question's Add to bank (Epo 2026-12-03, board AddToBank): a submenu
+ * of the banks the caller may add to, theirs then those shared with them to
+ * edit, and New bank, each taking a copy of the question as it stands.
+ * Mounted with its menu, so the banks load on open.
  */
 export function AddToBankItem({
   disabled,
@@ -64,44 +68,68 @@ export function AddToBankItem({
   /** The topics it counts toward: its own, else its quiz's. */
   topics: Topic[];
 }) {
-  const { workspaceId } = useParams({ strict: false }) as {
-    workspaceId?: string;
-  };
-  const { data } = useItemBanks(workspaceId, !disabled);
-  // Only this workspace's bank and My bank (Epo 2026-11-21); From the bank
-  // lists every bank.
-  const banks = (data ?? []).filter(
-    (bank) => bank.kind === 'personal' || bank.id === workspaceId
-  );
+  const { data: banks = [] } = useItemBanks(!disabled);
+  const { mine, shared } = writableBanks(banks);
   const { mutateAsync: save } = useSaveItemBankQuestion();
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <ToolbarPopoverButton disabled={disabled}>
-          <span className="flex size-4.5 shrink-0 items-center justify-center">
-            <Icon name="archive" />
-          </span>
-          <span className="min-w-0 flex-1">{m.bank_add_to()}</span>
-          <Icon className="ml-auto" name="chevronRight" />
-        </ToolbarPopoverButton>
-      </PopoverTrigger>
-      <ToolbarPopoverContent align="start" className="w-52" side="left">
-        {banks.map((bank) => (
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const add = (bank: ItemBank) =>
+    void save({ bankId: bank.id, ...bankCopy(question, topics) }).then(() =>
+      userToast({ title: m.bank_added({ bank: bankName(bank) }) })
+    );
+  const group = (label: string, list: ItemBank[]) =>
+    list.length > 0 && (
+      <ToolbarPopoverGroup label={label}>
+        {list.map((bank) => (
           <ToolbarPopoverItem
             key={bank.id}
             label={bankName(bank)}
             onClick={() => {
               onDone();
-              void save({
-                bank: bank.id,
-                ...bankCopy(question, bank, topics),
-              }).then(() =>
-                userToast({ title: m.bank_added({ bank: bankName(bank) }) })
-              );
+              add(bank);
             }}
           />
         ))}
-      </ToolbarPopoverContent>
-    </Popover>
+      </ToolbarPopoverGroup>
+    );
+  return (
+    <>
+      <Popover onOpenChange={setOpen} open={open}>
+        <PopoverTrigger asChild>
+          <ToolbarPopoverButton disabled={disabled}>
+            <span className="flex size-4.5 shrink-0 items-center justify-center">
+              <Icon name="archive" />
+            </span>
+            <span className="min-w-0 flex-1">{m.bank_add_to()}</span>
+            <Icon className="ml-auto" name="chevronRight" />
+          </ToolbarPopoverButton>
+        </PopoverTrigger>
+        <ToolbarPopoverContent align="start" className="w-52" side="left">
+          {group(m.bank_my_banks(), mine)}
+          {group(m.bank_shared_with_me(), shared)}
+          {mine.length + shared.length > 0 && <Separator className="my-1" />}
+          <ToolbarPopoverItem
+            icon={<Icon name="plus" />}
+            label={m.bank_new()}
+            onClick={() => {
+              setOpen(false);
+              setCreating(true);
+            }}
+          />
+        </ToolbarPopoverContent>
+      </Popover>
+      {/* Beside the submenu, inside the question's menu, so the menu stays
+       * open behind it until the bank is made. */}
+      {creating && (
+        <BankFormDialog
+          onClose={() => {
+            setCreating(false);
+            onDone();
+          }}
+          onDone={add}
+          open
+        />
+      )}
+    </>
   );
 }

@@ -184,23 +184,9 @@ func TestWorkspaceIconPersistsAndClonesWithMemberPermissions(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE workspaces SET privacy='public' WHERE id=$1`, ws.ID); err != nil {
 		t.Fatal(err)
 	}
-	for actor, role := range map[string]WorkspaceRole{owner: RoleOwner, editor: RoleEditor, visitor: ""} {
-		public, _, err := s.ListPublicWorkspaces(ctx, actor, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		found := false
-		for _, item := range public {
-			if item.ID == ws.ID {
-				found = true
-				if item.IconID != selected || item.MemberRole != role {
-					t.Fatalf("Explore lost icon or membership: icon=%s role=%s, want %s", item.IconID, item.MemberRole, role)
-				}
-			}
-		}
-		if !found {
-			t.Fatal("workspace missing from Explore")
-		}
+	public := explored(t, s, ExploreFilter{Kind: "workspace", Author: owner})
+	if len(public) != 1 || public[0].ID != ws.ID || public[0].IconID != selected || public[0].Cover == nil || *public[0].Cover != art {
+		t.Fatalf("Explore lost the icon or cover: %+v", public)
 	}
 	bad := "critters-17"
 	if _, err := s.UpdateWorkspace(ctx, owner, ws.ID, WorkspacePatch{IconID: &bad}); err == nil {

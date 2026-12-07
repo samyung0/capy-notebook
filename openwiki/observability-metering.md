@@ -523,7 +523,7 @@ Pageviews fire once per parameterized TanStack route pattern
 | `subscription_checkout_started` | Checkout returns a `url`, before redirect. |
 | `note_created` | `useCreateNote` succeeds. |
 | `flashcards_study_finished` | Session queue empties after `sessionTotal > 0`. Once per session. |
-| `item_cloned` | Clone succeeds. `source` is `share`, `explore`, or `app` (`/quizzes`, `/flashcards`, and their child routes). Workspace clones still fire only from share or explore call sites. |
+| `item_cloned` | Clone succeeds. `source` is `share` or `app` (`/quizzes`, `/flashcards`, and their child routes). Explore offers no Clone (Epo 2026-12-03), so workspace clones fire only from share call sites. |
 | `invite_accepted` | `useAcceptWorkspaceInvite` succeeds. |
 
 Buckets live in `src/lib/analytics.ts`. Size is bytes. Duration is

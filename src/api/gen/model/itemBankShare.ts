@@ -4,13 +4,11 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { ItemBankShareRole } from './itemBankShareRole.ts';
 
-export interface PublicQuiz {
-  author: string;
-  canClone: boolean;
-  clones: number;
-  id: string;
+export interface ItemBankShare {
+  iconId: string;
   name: string;
-  questionCount?: number;
+  role: ItemBankShareRole;
   workspaceId: string;
 }

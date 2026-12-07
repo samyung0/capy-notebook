@@ -4798,12 +4798,10 @@ open or server-side content command lazily initializes a fresh Y.Doc from the
 cloned projection, exactly like any other uninitialized material.
 
 The clone transaction uses a repeatable-read SQL snapshot without locking the
-source workspace or material. Source popularity counters are stored separately,
-so incrementing a clone count cannot block an accepted Yjs store or projection.
-Source deletion waits on the same per-resource clone advisory lock in a
-before-delete trigger, ahead of cascaded material/blob teardown, then cleans
-those counters. This prevents a late first clone from recreating an orphan
-counter. Source-owner and target account lifecycle rows are locked in
+source workspace or material, and nothing counts clones (migration 0211), so a
+clone cannot block an accepted Yjs store or projection. Source deletion through
+the app takes the same per-resource clone advisory lock before its teardown.
+Source-owner and target account lifecycle rows are locked in
 canonical ID order. Clones also lock only the physical blob refcount rows they
 copy, in stable path order, so the reaper cannot delete shared bytes before the
 new references commit. None of these locks reads or waits for Yjs state.

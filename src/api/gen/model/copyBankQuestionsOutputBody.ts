@@ -5,10 +5,13 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CopyBankQuestionsOutputBodyQuestionsItem } from './copyBankQuestionsOutputBodyQuestionsItem.ts';
+import type { DroppedAsset } from './droppedAsset.ts';
 
 export interface CopyBankQuestionsOutputBody {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The copies in the shared question format, in the order asked, for the editor to insert through the quiz's live rooms */
+  /** Images the copies left out, by the bank question copied: not ready, or no longer there */
+  droppedAssets: DroppedAsset[];
+  /** The copies in the shared question format, in the order asked: for the editor to insert through the quiz's live rooms, or with insert as added */
   questions: CopyBankQuestionsOutputBodyQuestionsItem[];
 }

@@ -4,11 +4,10 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
-import type { PublicFlashcardSet } from './publicFlashcardSet.ts';
 
-export interface PublicFlashcardSetPage {
+export interface DuplicateItemBankReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  items: PublicFlashcardSet[];
-  nextCursor?: string;
+  /** @maxLength 80 */
+  name?: string;
 }

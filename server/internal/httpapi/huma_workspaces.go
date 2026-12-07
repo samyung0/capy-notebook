@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/samyung0/capy-notebook/server/internal/cover"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi/apimodel"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -81,6 +82,9 @@ func (a *api) workspaceOutputFor(
 	if err != nil {
 		return nil, hErr(err)
 	}
+	if err := a.signCovers(ctx, w.Cover); err != nil {
+		return nil, err
+	}
 	return &workspaceOutput{Body: apimodel.FromWorkspaceAccess(w, member, effective, !actor.CanEdit())}, nil
 }
 
@@ -95,9 +99,14 @@ func (a *api) listWorkspaces(ctx context.Context, in *listWorkspacesInput) (*wor
 	}
 	actorReadOnly := !actor.CanEdit()
 	out := make([]apimodel.Workspace, len(res))
+	covers := make([]*cover.Cover, len(res))
 	for i, workspace := range res {
 		effective := store.EffectiveRole(workspace.MemberRole, workspace.Privacy, workspace.ShareRole)
 		out[i] = apimodel.FromWorkspaceAccess(workspace, workspace.MemberRole, effective, actorReadOnly)
+		covers[i] = out[i].Cover
+	}
+	if err := a.signCovers(ctx, covers...); err != nil {
+		return nil, err
 	}
 	return &workspacesOutput{Body: out}, nil
 }
@@ -152,16 +161,11 @@ func (a *api) createWorkspace(ctx context.Context, in *createWorkspaceInput) (*w
 func (a *api) updateWorkspace(ctx context.Context, in *updateWorkspaceInput) (*workspaceOutput, error) {
 	p := store.WorkspacePatch{
 		Name: apimodel.Str(in.Body.Name), IconID: apimodel.Str(in.Body.IconID), Description: apimodel.Str(in.Body.Description),
-		AutoProcess: in.Body.AutoProcess, Cover: in.Body.Cover,
-		ClearCover: in.Body.ClearCover != nil && *in.Body.ClearCover,
+		AutoProcess: in.Body.AutoProcess,
 	}
-	if p.Cover != nil {
-		if p.ClearCover {
-			return nil, huma.Error422UnprocessableEntity("send cover or clearCover, not both")
-		}
-		if err := p.Cover.Check(); err != nil {
-			return nil, huma.Error422UnprocessableEntity(err.Error())
-		}
+	var err error
+	if p.Cover, p.ClearCover, err = in.Body.CoverPatch.Check(); err != nil {
+		return nil, err
 	}
 	if in.Body.Tags != nil {
 		t := apimodel.ToTagRefs(*in.Body.Tags)

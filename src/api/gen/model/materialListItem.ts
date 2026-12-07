@@ -4,12 +4,15 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { Cover } from './cover.ts';
 import type { MaterialKind } from './materialKind.ts';
 import type { MaterialListItemPreview } from './materialListItemPreview.ts';
 import type { Privacy } from './privacy.ts';
 
 export interface MaterialListItem {
   cardCount?: number;
+  /** A quiz's or flashcard set's cover art, which its card shows instead of its preview; absent means none */
+  cover?: Cover;
   createdAt: string;
   hidden?: boolean;
   id: string;
