@@ -3,11 +3,11 @@ import {
   type PptxCommandState,
 } from '@betteroffice/pptx-react';
 import { describe, expect, it } from 'vitest';
+import type { OfficeMenuEntry } from '@/features/files/officeMenus';
 import {
   isOfficeHeaderActions,
   isOfficeMenus,
-  type OfficeMenuEntry,
-} from '@/features/files/officeMenus';
+} from '@/features/files/officeRuntimeChecks';
 import { editorMenus, splitCommand } from './pptxEditorMenus';
 import { presentAction, viewerMenus } from './pptxMenus';
 

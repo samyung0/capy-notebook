@@ -6,7 +6,7 @@ import type { Material } from '@/api/types';
 import { TrashBanner } from '@/features/files/TrashBanner';
 import { m } from '@/i18n';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { MaterialContent } from './CenterContent';
+import { MaterialContent } from './MaterialBody';
 
 const provenance = {
   books: [

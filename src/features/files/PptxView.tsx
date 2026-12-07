@@ -1,11 +1,15 @@
 import { useCallback } from 'react';
 import type { SourceFile } from '@/api/types';
-import { Skeleton } from '@/components/ui/feedback';
 import { SlideFilm } from '@/features/films/SlideFilm';
 import { SlideFilmPicker } from '@/features/films/SlideFilmPicker';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { FileError, FileUnavailable, SourceBanners } from './FileStates';
+import {
+  FileError,
+  FileUnavailable,
+  OfficeStageLoading,
+  SourceBanners,
+} from './FileStates';
 import { useReportEditorStatus } from './fileModeContext';
 import { OfficeHeader } from './OfficeMenuBar';
 import type { OfficeCitation } from './officeProtocol';
@@ -127,9 +131,6 @@ export default function PptxView({
         )}
         ref={runtime.stageRef}
       >
-        {!runtime.analysis && runtime.mode === 'view' && (
-          <Skeleton className="absolute inset-0 h-full w-full" />
-        )}
         <iframe
           allow={runtime.iframeAllow}
           className="h-full w-full border-0"
@@ -139,6 +140,7 @@ export default function PptxView({
           src={runtime.iframeUrl}
           title={m.files_office_presentation_frame_title({ name: file.name })}
         />
+        {!runtime.analysis && runtime.mode === 'view' && <OfficeStageLoading />}
         {runtime.slideFilm && (
           <SlideFilm
             fileId={runtime.slideFilm.fileId}

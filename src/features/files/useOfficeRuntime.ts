@@ -29,7 +29,6 @@ import {
   officeHostCommand,
 } from './officeMenus';
 import {
-  isOfficeRuntimeMessage,
   isOutdatedOfficeRuntime,
   OFFICE_PROTOCOL_VERSION,
   type OfficeAnalysis,
@@ -43,6 +42,7 @@ import {
   type OfficeRenderedPage,
   type OfficeZoom,
 } from './officeProtocol';
+import { isOfficeRuntimeMessage } from './officeRuntimeChecks';
 import {
   getOfficeRuntimeConfig,
   openPresenterWindow,

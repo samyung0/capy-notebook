@@ -1,9 +1,6 @@
 import { STYLES, type Style, THEMES, type Theme } from '@/theme/theme';
 import {
   isOfficeBanner,
-  isOfficeHeaderActions,
-  isOfficeMenus,
-  isOfficeRibbon,
   type OfficeBanner,
   type OfficeHeaderAction,
   type OfficeMenu,
@@ -696,164 +693,8 @@ export function isOutdatedOfficeRuntime(value: unknown): boolean {
   return raw.type === 'initialized' && raw.version !== OFFICE_PROTOCOL_VERSION;
 }
 
-export function isOfficeRuntimeMessage(
-  value: unknown
-): value is OfficeRuntimeMessage {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as {
-    revision?: unknown;
-    type?: unknown;
-    version?: unknown;
-  };
-  const raw = value as Record<string, unknown>;
-  if (
-    raw.version === OFFICE_PROTOCOL_VERSION &&
-    (raw.type === 'initialized' || raw.type === 'activity')
-  )
-    return true;
-  if (raw.version === OFFICE_PROTOCOL_VERSION && isCount(raw.revision)) {
-    if (raw.type === 'checkpoint') return true;
-    if (raw.type === 'keep') return raw.pages instanceof ArrayBuffer;
-    if (raw.type === 'drop-kept') return true;
-    if (raw.type === 'cursor')
-      return raw.cursor === null || isOfficeCursor(raw.cursor);
-    if (raw.type === 'menus')
-      return (
-        isOfficeMenus(raw.menus) &&
-        isOfficeHeaderActions(raw.actions) &&
-        (raw.ribbon === undefined || isOfficeRibbon(raw.ribbon))
-      );
-    if (raw.type === 'banner-action')
-      return raw.action === 'close' || isCount(raw.action);
-    if (raw.type === 'ribbon-focus') return true;
-    if (raw.type === 'rendered')
-      return (
-        typeof raw.id === 'string' &&
-        typeof raw.truncated === 'boolean' &&
-        Array.isArray(raw.pages) &&
-        raw.pages.every(isRenderedPage)
-      );
-    if (raw.type === 'render-failed') return typeof raw.id === 'string';
-    if (raw.type === 'notice')
-      return (OFFICE_NOTICES as readonly unknown[]).includes(raw.notice);
-    if (raw.type === 'font-failed')
-      return typeof raw.family === 'string' && typeof raw.message === 'string';
-    if (raw.type === 'zoom') return isOfficeZoom(raw.zoom);
-    if (raw.type === 'presenting') return typeof raw.presenting === 'boolean';
-    if (raw.type === 'bottom-inset') return isFiniteNumber(raw.inset);
-    if (raw.type === 'open-presenter') return typeof raw.id === 'string';
-    if (raw.type === 'linked-picture')
-      return (
-        typeof raw.url === 'string' &&
-        raw.url.length <= MAX_PICTURE_LINK &&
-        isOfficeRect(raw.rect)
-      );
-    if (
-      raw.type === 'linked-picture-close' ||
-      raw.type === 'request-fullscreen'
-    )
-      return true;
-    if (raw.type === 'position')
-      return (
-        typeof raw.id === 'string' &&
-        (raw.position === null || isOfficePosition(raw.position))
-      );
-    if (raw.type === 'exported')
-      return typeof raw.id === 'string' && raw.bytes instanceof ArrayBuffer;
-    if (
-      raw.type === 'update' ||
-      raw.type === 'collaboration-ready' ||
-      raw.type === 'flushed'
-    )
-      return (
-        isCount(raw.epoch) &&
-        raw.bytes instanceof ArrayBuffer &&
-        (raw.type !== 'flushed' || typeof raw.id === 'string') &&
-        (raw.type !== 'update' || typeof raw.capture === 'boolean')
-      );
-  }
-  return (
-    candidate.version === OFFICE_PROTOCOL_VERSION &&
-    typeof candidate.revision === 'number' &&
-    isRevision(candidate.revision) &&
-    ((candidate.type === 'ready' &&
-      isOfficeAnalysis((candidate as { analysis?: unknown }).analysis) &&
-      isReadyTimings((candidate as { timings?: unknown }).timings)) ||
-      (candidate.type === 'painted' &&
-        isOfficeAnalysis((candidate as { analysis?: unknown }).analysis) &&
-        (candidate as { timings?: unknown }).timings !== undefined &&
-        isReadyTimings((candidate as { timings?: unknown }).timings)) ||
-      (candidate.type === 'mode' &&
-        ['edit', 'view'].includes(
-          String((candidate as { mode?: unknown }).mode)
-        )) ||
-      (candidate.type === 'dirty' &&
-        typeof (candidate as { dirty?: unknown }).dirty === 'boolean') ||
-      (candidate.type === 'save' &&
-        (candidate as { bytes?: unknown }).bytes instanceof ArrayBuffer) ||
-      (candidate.type === 'error' &&
-        typeof (candidate as { message?: unknown }).message === 'string'))
-  );
-}
-
-function isOfficeRect(value: unknown): value is OfficeRect {
-  if (!value || typeof value !== 'object') return false;
-  const rect = value as Record<string, unknown>;
-  return (
-    Number.isFinite(rect.x) &&
-    Number.isFinite(rect.y) &&
-    isFiniteNumber(rect.width) &&
-    isFiniteNumber(rect.height) &&
-    rect.width > 0 &&
-    rect.height > 0
-  );
-}
-
-function isRenderedPage(value: unknown): value is OfficeRenderedPage {
-  if (!value || typeof value !== 'object') return false;
-  const page = value as Record<string, unknown>;
-  return (
-    page.bytes instanceof ArrayBuffer &&
-    isFiniteNumber(page.width) &&
-    isFiniteNumber(page.height)
-  );
-}
-
-function isReadyTimings(value: unknown): boolean {
-  if (value === undefined) return true;
-  if (!value || typeof value !== 'object') return false;
-  const timings = value as Record<string, unknown>;
-  return isFiniteNumber(timings.loadMs) && isFiniteNumber(timings.paintMs);
-}
-
-function isRevision(value: number): boolean {
+export function isRevision(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
-}
-
-function isOfficeAnalysis(value: unknown): value is OfficeAnalysis {
-  if (!value || typeof value !== 'object') return false;
-  const analysis = value as Record<string, unknown>;
-  if (analysis.format === 'docx') {
-    return isCount(analysis.pageCount);
-  }
-  if (analysis.format === 'xlsx') {
-    return (
-      isCount(analysis.sheetCount) &&
-      Array.isArray(analysis.sheetNames) &&
-      analysis.sheetNames.every((name) => typeof name === 'string') &&
-      isFiniteNumber(analysis.contentWidth) &&
-      isFiniteNumber(analysis.contentHeight)
-    );
-  }
-  if (analysis.format === 'pptx') {
-    return (
-      isCount(analysis.slideCount) &&
-      isFiniteNumber(analysis.widthEmu) &&
-      isFiniteNumber(analysis.heightEmu) &&
-      isCount(analysis.textCharacterCount)
-    );
-  }
-  return false;
 }
 
 const isText = (value: unknown): value is string =>
@@ -939,11 +780,11 @@ function isOfficePeer(value: unknown): value is OfficePeer {
   );
 }
 
-function isCount(value: unknown): value is number {
+export function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function isFiniteNumber(value: unknown): value is number {
+export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
@@ -965,7 +806,7 @@ function isCollaboration(value: unknown, worker: boolean): boolean {
 
 // 25–400%, the widest any editor takes: a level outside it never reaches the
 // next frame.
-function isOfficeZoom(value: unknown): value is OfficeZoom {
+export function isOfficeZoom(value: unknown): value is OfficeZoom {
   return (
     value === 'fit' ||
     (typeof value === 'number' && value >= 0.25 && value <= 4)

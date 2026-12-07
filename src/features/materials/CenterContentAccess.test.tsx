@@ -53,7 +53,8 @@ const { queryClient } = await import('@/api/queryClient');
 const { dismissToast, finishToast, shownToasts } = await import(
   '@/components/ui/userToast'
 );
-const { FileBody, MaterialContent } = await import('./CenterContent');
+const { FileBody } = await import('./CenterContent');
+const { MaterialContent } = await import('./MaterialBody');
 
 beforeEach(() => {
   queryClient.clear();
