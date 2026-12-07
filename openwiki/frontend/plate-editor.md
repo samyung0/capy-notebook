@@ -722,7 +722,23 @@ drag, and closes on a still click outside the media. Exports scale a
 percentage against the 560px image cap. In edit mode the image toolbar adds a
 caption (Plate `CaptionPlugin`; the field focuses in place and an empty one hides
 on blur), open in new tab and replace; replace keeps the node id, width and
-caption. The YouTube toolbar has open on YouTube and a link editor that accepts
+caption. An audio clip has the same caption and toolbar without replace (Epo
+2026-12-06), the toolbar floating over its top-right corner above the player:
+over the player it would hide the player's own volume and menu buttons, and
+beside it it would narrow it. Exports write an audio clip's caption after its
+link, as an image's after the picture. A media frame's toolbar (images,
+audio, YouTube, Mermaid, interactive blocks) shows on hover, or from a press
+on the block until a press outside it (`useActiveOnPress`, `data-active`), so
+on a touch screen it shows once the block is tapped, as Notion's and
+AFFiNE's do, never all the time (Epo 2026-12-06); hidden, it takes no taps.
+Content that takes every tap itself (an audio clip's browser player, YouTube's
+and an interactive block's iframe) sends the page nothing, so in an editable
+note a clear cover (`MediaShield`) lies over it on touch screens until the
+block is pressed: the first tap shows the toolbar, then the content takes
+taps, as AFFiNE covers an iframe until its block is selected (Epo
+2026-12-06, "follow what other apps do"). A mouse shows the toolbar on hover,
+so nothing is covered there, nor on read-only and shared pages.
+Films and embedded quizzes and sets show theirs while selected. The YouTube toolbar has open on YouTube and a link editor that accepts
 any link `youtubeVideoId` parses. View mode and read-only editors show only the
 open button. A YouTube block shows the video's poster with a play
 button everywhere; YouTube's player (about 1 MB) loads only once it is clicked

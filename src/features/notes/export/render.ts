@@ -557,14 +557,23 @@ export async function renderExport(
       if (!source) throw new Error('An attachment is unavailable.');
       const name = field(node, 'name') || caption(node) || type;
       if (type === 'audio') {
+        // The caption follows the clip as an image's does, unless it is
+        // already the link's text.
+        const label = name === caption(node) ? '' : caption(node);
         if (!md)
-          return `<p>${link(escapeHtml(name), assetId ? noteUrl : source, true)}</p>`;
+          return (
+            `<p>${link(escapeHtml(name), assetId ? noteUrl : source, true)}</p>` +
+            (label && `<p>${escapeHtml(label)}</p>`)
+          );
         const response = await fetch(source);
         if (!response.ok)
           throw new Error(`Attachment download failed (${response.status}).`);
         const path = `assets/${Object.keys(files).length + 1}-${name.replace(/[^\p{L}\p{N}._-]/gu, '_')}`;
         files[path] = new Uint8Array(await response.arrayBuffer());
-        return `[${escapeMd(name)}](<${path}>)\n\n`;
+        return (
+          `[${escapeMd(name)}](<${path}>)\n\n` +
+          (label && `${escapeMd(label)}\n\n`)
+        );
       }
       return (
         (await picture(

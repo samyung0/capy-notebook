@@ -90,6 +90,48 @@ it('checks the list again when an image fails to load', async () => {
   await act(async () => root.unmount());
 });
 
+// An audio clip has a toolbar and its caption under it, as an image does; the
+// toolbar shows once the clip is pressed (a tap where nothing hovers) until a
+// press elsewhere (Epo 2026-12-06).
+it('shows an audio clip with its caption, and its toolbar once pressed', async () => {
+  const { forgetAssetLinks } = await import('./resolvedAssetLinks');
+  forgetAssetLinks();
+  resolveEditorAsset.mockReset();
+  resolveEditorAsset.mockResolvedValue({
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    url: 'https://bucket/tone.wav',
+  });
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () =>
+    root.render(
+      <MediaAssetView
+        caption={<figcaption>A short test tone</figcaption>}
+        element={{ assetId: 'asset_tone', type: 'audio' }}
+        shield
+        toolbar={<button type="button">Open</button>}
+      />
+    )
+  );
+  const figure = () => document.getElementById('root')!;
+  await act(() =>
+    vi.waitFor(() => expect(figure().querySelector('audio')).not.toBeNull())
+  );
+  const player = figure().querySelector('audio')!;
+  const box = player.parentElement!;
+  expect(box.textContent).toBe('Open');
+  expect(figure().querySelector('figcaption')?.textContent).toBe(
+    'A short test tone'
+  );
+  const press = (target: EventTarget) =>
+    target.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+  // The player takes every tap itself, so the first lands on the cover.
+  press(box.querySelector('[aria-hidden]')!);
+  expect(box.dataset.active).toBe('');
+  press(document.body);
+  expect(box.dataset.active).toBeUndefined();
+  await act(async () => root.unmount());
+});
+
 it('asks once for a link it still holds, and again once it failed', async () => {
   const { assetLink, forgetAssetLinks } = await import('./resolvedAssetLinks');
   forgetAssetLinks();
