@@ -249,8 +249,8 @@ decorations inside a void, so a caret on an inline equation is drawn right
 after it; a caret on a block void (a block equation, an image, an embed) is not
 drawn. Positions beside an inline element resolve through the slate-yjs patch
 (Mermaid source below). A peer's `s` or `f` that decodes to a position on a
-root type (`tname`) instead of an item is skipped (`decodePosition`; Epo
-2026-10-29, Q546): resolving it would make this tab's note `Y.Doc` create
+root type (`tname`) instead of an item is skipped (`decodePosition` in
+`collaboration/awarenessWire.ts`; Epo 2026-10-29, Q546): resolving it would make this tab's note `Y.Doc` create
 that root type and keep it, one per name a peer sends. Carets always name
 items.
 
@@ -7078,7 +7078,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       presence. Any other key, type or bound drops the whole state, silently, on the
       server and in the receiver (`readBoardPresence`), one vector list checking both.
       BlockSuite's own awareness (its `selectionV2`) stays on the page and never
-      reaches the room. It is sent at most every 50 ms and only on a change; a caret is
+      reaches the room. The 4 KiB cap, the base64 position codec and the send
+      throttle are a note's, from `collaboration/awarenessWire.ts`: that file
+      imports no Slate, so the canvas page loads none (`notePresence.ts`, which
+      held them until 2026-12-07, imports Slate for note carets). It is sent at
+      most every 50 ms and only on a change; a caret is
       sent as soon as it is placed, and the pointer goes null as a card's editor
       opens over it. Whoever may edit the canvas sends and hears it,
       also while their own board is read-only for a time (a frozen account, a full
