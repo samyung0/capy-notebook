@@ -90,6 +90,8 @@ describe('frontend error normalization', () => {
     const busy = await api.post('/account/restore', {}).catch((e) => e);
     vi.stubGlobal('fetch', reply('checkout_starting', 409));
     const starting = await api.post('/billing/checkout', {}).catch((e) => e);
+    vi.stubGlobal('fetch', reply('rate_limited', 429));
+    const limited = await api.post('/files/trash', {}).catch((e) => e);
     vi.unstubAllGlobals();
 
     expect(stale).toMatchObject({ code: 'revision_conflict', status: 409 });
@@ -110,6 +112,11 @@ describe('frontend error normalization', () => {
     expect(describeError(starting).title).toBe(
       m.error_checkout_starting_title()
     );
+    // The per-user request limit says to wait, with no Retry.
+    expect(describeError(limited)).toEqual({
+      description: m.error_rate_limited_body(),
+      title: m.error_rate_limited_title(),
+    });
   });
 
   it('classifies coded quota failures independently of status', () => {

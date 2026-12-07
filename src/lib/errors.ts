@@ -128,6 +128,13 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_account_deletion_busy_body(),
         title: m.error_account_deletion_busy_title(),
       };
+    // The per-user request limit (180 a minute): no Retry, which would only
+    // be refused again within the minute.
+    case 'rate_limited':
+      return {
+        description: m.error_rate_limited_body(),
+        title: m.error_rate_limited_title(),
+      };
     case 'subscription_exists':
       return {
         description: m.error_subscription_exists_body(),

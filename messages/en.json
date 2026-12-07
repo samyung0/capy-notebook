@@ -1846,6 +1846,8 @@
   "error_operation_conflict_body": "Reload the page to see the current state, then try again.",
   "error_account_deletion_busy_title": "Still processing your account",
   "error_account_deletion_busy_body": "Your account deletion is still being processed. Try again in a minute.",
+  "error_rate_limited_title": "Too many requests",
+  "error_rate_limited_body": "Wait a minute, then try again.",
   "error_subscription_exists_title": "You already have a subscription",
   "error_subscription_exists_body": "Manage your current plan from the Subscription tab.",
   "error_checkout_starting_title": "Checkout is still opening",
