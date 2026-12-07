@@ -39,6 +39,7 @@ import type {
   BankQuestionBatchParams,
   BankQuestionsCopyReq,
   BankQuestionsParams,
+  BankQuizMade,
   BankQuizReq,
   BankReviewInputBody,
   BankSaveInputBody,
@@ -126,9 +127,10 @@ import type {
   InvitePreview,
   InvoiceList,
   ItemBank,
+  ItemBankDuplicate,
   ItemBankPage,
-  ItemBankQuestion,
   ItemBankQuestionReq,
+  ItemBankQuestionWrite,
   ItemBankTagsOutputBody,
   ItemBanksOutputBody,
   ItemPage,
@@ -7134,7 +7136,7 @@ const res = await fetch(getUpdateItemBankUrl(bankId),
 
 
 export type duplicateItemBankResponse201 = {
-  data: ItemBank
+  data: ItemBankDuplicate
   status: 201
 }
 
@@ -7258,7 +7260,7 @@ export const listItemBankQuestions = async (bankId: string,
 
 
 export type createItemBankQuestionResponse201 = {
-  data: ItemBankQuestion
+  data: ItemBankQuestionWrite
   status: 201
 }
 
@@ -7440,7 +7442,7 @@ export const deleteItemBankQuestion = async (bankId: string,
 
 
 export type updateItemBankQuestionResponse200 = {
-  data: ItemBankQuestion
+  data: ItemBankQuestionWrite
   status: 200
 }
 
@@ -7507,7 +7509,7 @@ const res = await fetch(getUpdateItemBankQuestionUrl(bankId,id),
 
 
 export type createBankQuizResponse201 = {
-  data: Material
+  data: BankQuizMade
   status: 201
 }
 
@@ -11046,7 +11048,7 @@ export const getCopyBankQuestionsToQuizUrl = (id: string,) => {
 }
 
 /**
- * @summary Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself
+ * @summary Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself, or with insert they are added to its end
  */
 export const copyBankQuestionsToQuiz = async (id: string,
     bankQuestionsCopyReq: NonReadonly<BankQuestionsCopyReq>, options?: RequestInit): Promise<copyBankQuestionsToQuizResponse> => {

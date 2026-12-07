@@ -7,8 +7,6 @@
 import type { ItemBankQuestionQuestion } from './itemBankQuestionQuestion.ts';
 
 export interface ItemBankQuestion {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
   createdAt: string;
   id: string;
   question: ItemBankQuestionQuestion;

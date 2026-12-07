@@ -1609,6 +1609,9 @@ components:
           maxLength: 64
           minLength: 1
           type: string
+        insert:
+          description: Also add the copies to the end of the quiz, through its live rooms, as an MCP agent's copy does; without it the editor inserts them itself
+          type: boolean
         questionIds:
           description: Bank questions to copy, in this order
           items:
@@ -1620,6 +1623,128 @@ components:
       required:
         - bankId
         - questionIds
+      type: object
+    BankQuizMade:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/BankQuizMade.json
+          format: uri
+          readOnly: true
+          type: string
+        assignmentId:
+          type: string
+        audioMaxBytes:
+          format: int64
+          type: integer
+        capabilities:
+          $ref: "#/components/schemas/AccessCapabilities"
+        color:
+          $ref: "#/components/schemas/UserColor"
+        content:
+          $ref: "#/components/schemas/Envelope"
+        contentBytes:
+          description: UTF-8 byte length of persisted content JSON
+          format: int64
+          type: integer
+        createdAt:
+          format: date-time
+          type: string
+        droppedAssets:
+          description: "Images the copies left out, by the bank question copied: not ready, or no longer there"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        embedCredits:
+          additionalProperties:
+            $ref: "#/components/schemas/Provenance"
+          type: object
+        hidden:
+          type: boolean
+        id:
+          type: string
+        imageMaxBytes:
+          format: int64
+          type: integer
+        isOwner:
+          type: boolean
+        kind:
+          $ref: "#/components/schemas/MaterialKind"
+        maxDepth:
+          format: int64
+          type: integer
+        nodeCount:
+          format: int64
+          type: integer
+        parentMaterialId:
+          type: string
+        position:
+          format: int64
+          type: integer
+        privacy:
+          $ref: "#/components/schemas/Privacy"
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+        removedAssetIds:
+          items:
+            type: string
+          nullable: true
+          type: array
+        revision:
+          format: int64
+          type: integer
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+        scopeFileNames:
+          items:
+            type: string
+          type: array
+        scopeTopics:
+          items:
+            type: string
+          type: array
+        sharePath:
+          type: string
+        storageFull:
+          $ref: "#/components/schemas/StorageFullBy"
+        title:
+          type: string
+        topicId:
+          nullable: true
+          type: string
+        trash:
+          $ref: "#/components/schemas/Trashed"
+        updatedAt:
+          format: date-time
+          type: string
+        workspaceId:
+          type: string
+        workspaceName:
+          type: string
+      required:
+        - droppedAssets
+        - id
+        - workspaceId
+        - workspaceName
+        - kind
+        - title
+        - content
+        - contentBytes
+        - nodeCount
+        - maxDepth
+        - topicId
+        - position
+        - scopeTopics
+        - scopeFileNames
+        - privacy
+        - createdAt
+        - updatedAt
+        - revision
+        - isOwner
+        - capabilities
+        - imageMaxBytes
+        - audioMaxBytes
       type: object
     BankQuizReq:
       additionalProperties: false
@@ -1644,6 +1769,10 @@ components:
         title:
           maxLength: 120
           minLength: 1
+          type: string
+        topicId:
+          description: File the quiz in this topic of the workspace
+          maxLength: 64
           type: string
         workspaceId:
           description: The workspace the quiz is made in; the caller edits it
@@ -2500,14 +2629,20 @@ components:
           format: uri
           readOnly: true
           type: string
+        droppedAssets:
+          description: "Images the copies left out, by the bank question copied: not ready, or no longer there"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
         questions:
-          description: The copies in the shared question format, in the order asked, for the editor to insert through the quiz's live rooms
+          description: "The copies in the shared question format, in the order asked: for the editor to insert through the quiz's live rooms, or with insert as added"
           items:
             additionalProperties: {}
             type: object
           type: array
       required:
         - questions
+        - droppedAssets
       type: object
     CopyItemBankQuestionsOutputBody:
       additionalProperties: false
@@ -2522,8 +2657,14 @@ components:
           description: Questions copied
           format: int64
           type: integer
+        droppedAssets:
+          description: Images the copy left out, by the question copied; a move refuses instead
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
       required:
         - count
+        - droppedAssets
       type: object
     CopyItemBankQuestionsReq:
       additionalProperties: false
@@ -3337,6 +3478,17 @@ components:
           type: integer
       required:
         - deleted
+      type: object
+    DroppedAsset:
+      additionalProperties: false
+      properties:
+        assetId:
+          type: string
+        questionId:
+          type: string
+      required:
+        - questionId
+        - assetId
       type: object
     DuplicateItemBankReq:
       additionalProperties: false
@@ -4763,6 +4915,74 @@ components:
         - publicOnly
         - shares
       type: object
+    ItemBankDuplicate:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ItemBankDuplicate.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          description: Questions in it
+          format: int64
+          type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: The card's cover art; absent means none
+        description:
+          type: string
+        droppedAssets:
+          description: "Images the copy left out, by the question copied: the caller cannot read them, they are not ready or over the caller's plan cap"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        id:
+          type: string
+        isDefault:
+          type: boolean
+        name:
+          description: Empty for the default bank, which the app calls My bank
+          type: string
+        owner:
+          $ref: "#/components/schemas/ExploreAuthor"
+          description: Its owner; the id finds their other public banks on Explore
+        privacy:
+          $ref: "#/components/schemas/ItemBankPrivacy"
+        publicOnly:
+          description: The caller reaches it only because it is public, as from Explore; their bank list leaves it out
+          type: boolean
+        role:
+          $ref: "#/components/schemas/ItemBankRole"
+        sharePath:
+          description: Its signed link, /open/{token}, while privacy is link or public; its owner only
+          type: string
+        shares:
+          description: The workspaces it is shared with; its owner only
+          items:
+            $ref: "#/components/schemas/ItemBankShare"
+          type: array
+        updatedAt:
+          description: When it or one of its questions last changed
+          format: date-time
+          type: string
+        workspaceRole:
+          $ref: "#/components/schemas/ItemBankShareRole"
+      required:
+        - droppedAssets
+        - id
+        - name
+        - description
+        - isDefault
+        - role
+        - privacy
+        - count
+        - owner
+        - updatedAt
+        - publicOnly
+        - shares
+      type: object
     ItemBankPage:
       additionalProperties: false
       properties:
@@ -4794,12 +5014,6 @@ components:
     ItemBankQuestion:
       additionalProperties: false
       properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          example: https://example.com/schemas/ItemBankQuestion.json
-          format: uri
-          readOnly: true
-          type: string
         createdAt:
           format: date-time
           type: string
@@ -4845,6 +5059,43 @@ components:
       required:
         - question
         - tags
+      type: object
+    ItemBankQuestionWrite:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          example: https://example.com/schemas/ItemBankQuestionWrite.json
+          format: uri
+          readOnly: true
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        droppedAssets:
+          description: "Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller's plan cap, or no image"
+          items:
+            $ref: "#/components/schemas/DroppedAsset"
+          type: array
+        id:
+          type: string
+        question:
+          additionalProperties: {}
+          type: object
+        tags:
+          items:
+            type: string
+          type: array
+        updatedAt:
+          format: date-time
+          type: string
+      required:
+        - droppedAssets
+        - id
+        - question
+        - tags
+        - createdAt
+        - updatedAt
       type: object
     ItemBankRole:
       enum:
@@ -5333,7 +5584,7 @@ components:
           nullable: true
           type: string
         itemKind:
-          description: The kind of item the call named or made (an assignment for a member's attempt at it too); null for a listing
+          description: The kind of item the call named or made (an assignment for a member's attempt at it too; item_bank a question bank); null for a listing
           enum:
             - file
             - material
@@ -5342,6 +5593,7 @@ components:
             - workspace
             - asset
             - assignment
+            - item_bank
           nullable: true
           type: string
         itemName:
@@ -5366,7 +5618,7 @@ components:
           nullable: true
           type: string
         operation:
-          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, or send_feedback (feedback to Capy's developers, outside workspaces); the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"
+          description: "A write's operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link's upload), retry_processing, copy_item, create_material and edit_document for the pipeline's writes, send_feedback (feedback to Capy's developers, outside workspaces), or for question banks create_bank, update_bank, remove_bank_questions, save_bank_questions, copy_to_bank and duplicate_bank; the tool's name (upload for an upload link's) when its outcome is unknown. Null for a read"
           nullable: true
           type: string
         outcome:
@@ -14045,7 +14297,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ItemBank"
+                $ref: "#/components/schemas/ItemBankDuplicate"
           description: Created
         default:
           content:
@@ -14105,6 +14357,14 @@ paths:
           schema:
             description: Opaque cursor from the previous page
             type: string
+        - description: "Comma-separated, at most 150: read these questions of the bank, in this order, with no page; ids the bank does not hold are left out. Other filters, limit and cursor go unused"
+          explode: false
+          in: query
+          name: ids
+          schema:
+            description: "Comma-separated, at most 150: read these questions of the bank, in this order, with no page; ids the bank does not hold are left out. Other filters, limit and cursor go unused"
+            maxLength: 9750
+            type: string
       responses:
         "200":
           content:
@@ -14141,7 +14401,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ItemBankQuestion"
+                $ref: "#/components/schemas/ItemBankQuestionWrite"
           description: Created
         default:
           content:
@@ -14238,7 +14498,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ItemBankQuestion"
+                $ref: "#/components/schemas/ItemBankQuestionWrite"
           description: OK
         default:
           content:
@@ -14270,7 +14530,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Material"
+                $ref: "#/components/schemas/BankQuizMade"
           description: Created
         default:
           content:
@@ -16117,7 +16377,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself
+      summary: Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself, or with insert they are added to its end
       tags:
         - Item banks
   /api/quizzes/{id}/check:

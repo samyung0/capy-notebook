@@ -14,6 +14,8 @@ export interface BankQuestionsCopyReq {
      * @maxLength 64
      */
   bankId: string;
+  /** Also add the copies to the end of the quiz, through its live rooms, as an MCP agent's copy does; without it the editor inserts them itself */
+  insert?: boolean;
   /**
      * Bank questions to copy, in this order
      * @minItems 1

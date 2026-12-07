@@ -192,3 +192,9 @@ ALTER TABLE upload_sessions
 -- Deleting a bank finds its open uploads by it (upload_sessions_material_idx, 0048).
 CREATE INDEX upload_sessions_item_bank_idx
   ON upload_sessions(item_bank_id) WHERE item_bank_id IS NOT NULL;
+
+-- MCP activity names a question bank (todo-question-banks-mcp.md §5 item 5):
+-- an outside agent's bank writes, which sit in no workspace.
+ALTER TABLE mcp_activity DROP CONSTRAINT mcp_activity_item_kind_check;
+ALTER TABLE mcp_activity ADD CONSTRAINT mcp_activity_item_kind_check
+  CHECK (item_kind IN ('file', 'material', 'chat', 'topic', 'workspace', 'asset', 'assignment', 'item_bank'));

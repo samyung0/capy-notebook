@@ -4,10 +4,13 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { DroppedAsset } from './droppedAsset.ts';
 
 export interface CopyItemBankQuestionsOutputBody {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** Questions copied */
   count: number;
+  /** Images the copy left out, by the question copied; a move refuses instead */
+  droppedAssets: DroppedAsset[];
 }

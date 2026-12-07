@@ -5405,6 +5405,10 @@ export const DuplicateItemBankResponse = zod.object({
   "y": zod.number().min(duplicateItemBankResponseCoverYMin).max(duplicateItemBankResponseCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
 }).optional().describe('The card\'s cover art; absent means none'),
   "description": zod.string(),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "questionId": zod.string()
+})).describe('Images the copy left out, by the question copied: the caller cannot read them, they are not ready or over the caller\'s plan cap'),
   "id": zod.string(),
   "isDefault": zod.boolean(),
   "name": zod.string().describe('Empty for the default bank, which the app calls My bank'),
@@ -5446,6 +5450,8 @@ export const listItemBankQuestionsQueryTagsMax = 2000;
 export const listItemBankQuestionsQueryLimitDefault = 50;
 export const listItemBankQuestionsQueryLimitMax = 100;
 
+export const listItemBankQuestionsQueryIdsMax = 9750;
+
 
 
 export const ListItemBankQuestionsQueryParams = zod.object({
@@ -5453,13 +5459,13 @@ export const ListItemBankQuestionsQueryParams = zod.object({
   "tags": zod.string().max(listItemBankQuestionsQueryTagsMax).optional().describe('Comma-separated: questions holding any of these tags'),
   "ascending": zod.boolean().optional().describe('Oldest first; a search ranks by relevance'),
   "limit": zod.int().min(1).max(listItemBankQuestionsQueryLimitMax).default(listItemBankQuestionsQueryLimitDefault),
-  "cursor": zod.string().optional().describe('Opaque cursor from the previous page')
+  "cursor": zod.string().optional().describe('Opaque cursor from the previous page'),
+  "ids": zod.string().max(listItemBankQuestionsQueryIdsMax).optional().describe('Comma-separated, at most 150: read these questions of the bank, in this order, with no page; ids the bank does not hold are left out. Other filters, limit and cursor go unused')
 })
 
 export const ListItemBankQuestionsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "items": zod.array(zod.object({
-  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "createdAt": zod.iso.datetime({"offset":true}),
   "id": zod.string(),
   "question": zod.record(zod.string(), zod.unknown()),
@@ -5496,6 +5502,10 @@ export const CreateItemBankQuestionBody = zod.object({
 export const CreateItemBankQuestionResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "questionId": zod.string()
+})).describe('Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller\'s plan cap, or no image'),
   "id": zod.string(),
   "question": zod.record(zod.string(), zod.unknown()),
   "tags": zod.array(zod.string()),
@@ -5528,7 +5538,11 @@ export const CopyItemBankQuestionsBody = zod.object({
 
 export const CopyItemBankQuestionsResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "count": zod.int().describe('Questions copied')
+  "count": zod.int().describe('Questions copied'),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "questionId": zod.string()
+})).describe('Images the copy left out, by the question copied; a move refuses instead')
 })
 
 
@@ -5577,6 +5591,10 @@ export const UpdateItemBankQuestionBody = zod.object({
 export const UpdateItemBankQuestionResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "questionId": zod.string()
+})).describe('Images the question named that were left out: the caller cannot read them, they are not ready, a cover, over the caller\'s plan cap, or no image'),
   "id": zod.string(),
   "question": zod.record(zod.string(), zod.unknown()),
   "tags": zod.array(zod.string()),
@@ -5616,6 +5634,8 @@ export const createBankQuizBodyQuestionIdsMax = 150;
 
 export const createBankQuizBodyTitleMax = 120;
 
+export const createBankQuizBodyTopicIdMax = 64;
+
 export const createBankQuizBodyWorkspaceIdMax = 64;
 
 
@@ -5649,6 +5669,7 @@ export const CreateBankQuizBody = zod.object({
 }).optional().describe('The New graded quiz dialog\'s settings (CreateMaterialReq.gradedQuiz): the quiz is made with the graded quiz that owns it (assignmentId)'),
   "questionIds": zod.array(zod.string()).min(1).max(createBankQuizBodyQuestionIdsMax).describe('Bank questions to copy, in this order'),
   "title": zod.string().min(1).max(createBankQuizBodyTitleMax),
+  "topicId": zod.string().max(createBankQuizBodyTopicIdMax).optional().describe('File the quiz in this topic of the workspace'),
   "workspaceId": zod.string().min(1).max(createBankQuizBodyWorkspaceIdMax).describe('The workspace the quiz is made in; the caller edits it')
 })
 
@@ -5669,6 +5690,10 @@ export const CreateBankQuizResponse = zod.object({
 }),
   "contentBytes": zod.int().describe('UTF-8 byte length of persisted content JSON'),
   "createdAt": zod.iso.datetime({"offset":true}),
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "questionId": zod.string()
+})).describe('Images the copies left out, by the bank question copied: not ready, or no longer there'),
   "embedCredits": zod.record(zod.string(), zod.object({
   "books": zod.array(zod.object({
   "authors": zod.array(zod.string()),
@@ -7486,11 +7511,11 @@ export const ListMCPConnectionCallsResponse = zod.object({
   "connectionId": zod.string(),
   "id": zod.string().describe('The row\'s id, stable across pages'),
   "itemId": zod.string().nullable().describe('The item the call named or made; null for a listing'),
-  "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal('assignment'),zod.literal(null)]).nullable().describe('The kind of item the call named or made (an assignment for a member\'s attempt at it too); null for a listing'),
+  "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal('assignment'),zod.literal('item_bank'),zod.literal(null)]).nullable().describe('The kind of item the call named or made (an assignment for a member\'s attempt at it too; item_bank a question bank); null for a listing'),
   "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
   "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
   "materialKind": zod.union([zod.literal('mindmap'),zod.literal('diagram'),zod.literal('quiz'),zod.literal('flashcards'),zod.literal('note'),zod.literal('canvas'),zod.literal(null)]).nullable().describe('A material\'s kind when itemName is given; null for other items'),
-  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, create_material and edit_document for the pipeline\'s writes, or send_feedback (feedback to Capy\'s developers, outside workspaces); the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, create_material and edit_document for the pipeline\'s writes, send_feedback (feedback to Capy\'s developers, outside workspaces), or for question banks create_bank, update_bank, remove_bank_questions, save_bank_questions, copy_to_bank and duplicate_bank; the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
   "outcome": zod.enum(['succeeded', 'unknown']).describe('A write\'s: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded'),
   "pages": zod.array(zod.int()).nullable().describe('The pages a page view showed (view_pages, or get_assignment with pages), ascending; null for every other row'),
   "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),
@@ -8623,7 +8648,7 @@ export const GetQuizResponse = zod.object({
 
 
 /**
- * @summary Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself
+ * @summary Copy picked bank questions, images and all, for a quiz the caller edits; the editor inserts the copies itself, or with insert they are added to its end
  */
 export const copyBankQuestionsToQuizPathIdMax = 64;
 
@@ -8641,12 +8666,17 @@ export const copyBankQuestionsToQuizBodyQuestionIdsMax = 150;
 
 export const CopyBankQuestionsToQuizBody = zod.object({
   "bankId": zod.string().min(1).max(copyBankQuestionsToQuizBodyBankIdMax).describe('A bank the caller reads'),
+  "insert": zod.boolean().optional().describe('Also add the copies to the end of the quiz, through its live rooms, as an MCP agent\'s copy does; without it the editor inserts them itself'),
   "questionIds": zod.array(zod.string()).min(1).max(copyBankQuestionsToQuizBodyQuestionIdsMax).describe('Bank questions to copy, in this order')
 })
 
 export const CopyBankQuestionsToQuizResponse = zod.object({
   "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
-  "questions": zod.array(zod.record(zod.string(), zod.unknown())).describe('The copies in the shared question format, in the order asked, for the editor to insert through the quiz\'s live rooms')
+  "droppedAssets": zod.array(zod.object({
+  "assetId": zod.string(),
+  "questionId": zod.string()
+})).describe('Images the copies left out, by the bank question copied: not ready, or no longer there'),
+  "questions": zod.array(zod.record(zod.string(), zod.unknown())).describe('The copies in the shared question format, in the order asked: for the editor to insert through the quiz\'s live rooms, or with insert as added')
 })
 
 
@@ -12104,11 +12134,11 @@ export const ListWorkspaceMCPCallsResponse = zod.object({
   "connectionId": zod.string(),
   "id": zod.string().describe('The row\'s id, stable across pages'),
   "itemId": zod.string().nullable().describe('The item the call named or made; null for a listing'),
-  "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal('assignment'),zod.literal(null)]).nullable().describe('The kind of item the call named or made (an assignment for a member\'s attempt at it too); null for a listing'),
+  "itemKind": zod.union([zod.literal('file'),zod.literal('material'),zod.literal('chat'),zod.literal('topic'),zod.literal('workspace'),zod.literal('asset'),zod.literal('assignment'),zod.literal('item_bank'),zod.literal(null)]).nullable().describe('The kind of item the call named or made (an assignment for a member\'s attempt at it too; item_bank a question bank); null for a listing'),
   "itemName": zod.string().nullable().describe('The item\'s current name as the reader may see it in the app; null when it is gone or out of the reader\'s reach (another member\'s chat, an item hidden from the reader, one moved where the reader cannot open it)'),
   "kind": zod.enum(['read', 'write']).describe('read: a read, one row per workspace it touched; write: a change an outside agent made'),
   "materialKind": zod.union([zod.literal('mindmap'),zod.literal('diagram'),zod.literal('quiz'),zod.literal('flashcards'),zod.literal('note'),zod.literal('canvas'),zod.literal(null)]).nullable().describe('A material\'s kind when itemName is given; null for other items'),
-  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, create_material and edit_document for the pipeline\'s writes, or send_feedback (feedback to Capy\'s developers, outside workspaces); the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
+  "operation": zod.string().nullable().describe('A write\'s operation: create_workspace, update_workspace, create_topic, update_topic, delete_topic, update_item, trash, restore, copy_bank_questions, create_upload_link (a link made, nothing uploaded yet), upload (an upload link\'s upload), retry_processing, copy_item, create_material and edit_document for the pipeline\'s writes, send_feedback (feedback to Capy\'s developers, outside workspaces), or for question banks create_bank, update_bank, remove_bank_questions, save_bank_questions, copy_to_bank and duplicate_bank; the tool\'s name (upload for an upload link\'s) when its outcome is unknown. Null for a read'),
   "outcome": zod.enum(['succeeded', 'unknown']).describe('A write\'s: succeeded once it changed something, unknown when it failed in a way that may have changed something. A read is succeeded'),
   "pages": zod.array(zod.int()).nullable().describe('The pages a page view showed (view_pages, or get_assignment with pages), ascending; null for every other row'),
   "tool": zod.string().describe('The MCP tool, such as fetch or save_topic'),

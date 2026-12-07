@@ -64,6 +64,10 @@ var (
 	// it, because its only figure could not be copied; or a move would lose an
 	// image it could not copy.
 	ErrBankQuestionAssets = errors.New("an image of this question could not be copied")
+	ErrBankTagComma       = errors.New("a tag holds no comma")
+	// ErrTooManyBankQuestionIDs: a read by id names more than BankQuestionIDsMax.
+	ErrTooManyBankQuestionIDs = errors.New("name at most 150 questions at a time")
+	ErrTooManyBankTags        = errors.New("too many tags")
 )
 
 // ItemBankRole is what the caller may do with a bank: its owner manages it
@@ -136,6 +140,19 @@ type ItemBank struct {
 	// WorkspaceRole is what the workspace asked about may do with it (a
 	// workspace's bank list only).
 	WorkspaceRole ItemBankShareRole `json:"workspaceRole,omitempty"`
+	// Dropped is what a duplicate left out (DuplicateItemBank); routes answer
+	// it on their own output.
+	Dropped []DroppedAsset `json:"-"`
+}
+
+// DroppedAsset is an image a bank write or copy could not copy and left out
+// of the question it names (Epo 2026-11-18, no silent deletes): the caller
+// cannot read it, it is not ready, it is a cover, it is over the caller's plan
+// cap, or the id names no image. QuestionID is the question written, or for a
+// copy the question copied.
+type DroppedAsset struct {
+	QuestionID string `json:"questionId"`
+	AssetID    string `json:"assetId"`
 }
 
 // ItemBankShare is one workspace a bank is shared with.
@@ -184,6 +201,9 @@ type ItemBankQuestion struct {
 	Tags      []string       `json:"tags" nullable:"false"`
 	CreatedAt time.Time      `json:"createdAt"`
 	UpdatedAt time.Time      `json:"updatedAt"`
+	// Dropped is the image ids a write left out (writeBankQuestionTx);
+	// routes answer them on their own output.
+	Dropped []string `json:"-"`
 }
 
 type ItemBankPage struct {
@@ -195,12 +215,42 @@ type ItemBankPage struct {
 
 // ItemBankFilter narrows a bank's list: Query matches its words (SearchText),
 // Tags keeps questions holding any of them. Ascending lists the oldest first.
+// IDs reads those questions of the bank instead, in the order given, with no
+// page.
 type ItemBankFilter struct {
 	Query     string
 	Tags      []string
 	Ascending bool
 	Limit     int
 	Cursor    string
+	IDs       []string
+}
+
+// BankQuestionIDsMax bounds the questions one read by id names (an MCP
+// agent's replace check, a quiz's worth).
+const BankQuestionIDsMax = 150
+
+// CleanBankTags trims a question's tags and drops blanks and repeats
+// (case-insensitive, first spelling kept). A comma would split the Tags
+// filter, so a tag holds none, and a question holds at most
+// fieldlimits.BankQuestionTags.
+func CleanBankTags(raw []string) ([]string, error) {
+	tags := []string{}
+	seen := map[string]bool{}
+	for _, t := range raw {
+		tag := strings.TrimSpace(t)
+		if strings.Contains(tag, ",") {
+			return nil, ErrBankTagComma
+		}
+		if key := strings.ToLower(tag); tag != "" && !seen[key] {
+			seen[key] = true
+			tags = append(tags, tag)
+		}
+	}
+	if len(tags) > fieldlimits.BankQuestionTags {
+		return nil, ErrTooManyBankTags
+	}
+	return tags, nil
 }
 
 var bankQuestionSort = listSort{column: "created_at", kind: "time"}
@@ -676,7 +726,8 @@ func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name str
 		if err != nil {
 			return err
 		}
-		if _, err := s.copyBankQuestionsTx(ctx, tx, actorID, bankID, id, nil, false); err != nil {
+		_, dropped, err := s.copyBankQuestionsTx(ctx, tx, actorID, bankID, id, nil, false)
+		if err != nil {
 			return err
 		}
 		// The copy keeps the cover, an image one as its own row charged to
@@ -691,6 +742,7 @@ func (s *Store) DuplicateItemBank(ctx context.Context, actorID, bankID, name str
 			}
 		}
 		bank, err = s.getItemBank(ctx, tx, actorID, id)
+		bank.Dropped = dropped
 		return err
 	})
 	return bank, err
@@ -717,12 +769,14 @@ func duplicateBankName(source bankAccess, ownerName string) string {
 // CopyItemBankQuestions copies picked questions of a bank the caller reads
 // into one they edit, images and all, charged to the caller; move also
 // deletes them from the source, which the caller must edit, and is refused
-// rather than lose an image it cannot copy. It returns how many were copied.
-func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, targetID string, questionIDs []string, move bool) (int, error) {
+// rather than lose an image it cannot copy. It returns how many were copied
+// and the images a copy left out.
+func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, targetID string, questionIDs []string, move bool) (int, []DroppedAsset, error) {
 	if sourceID == targetID {
-		return 0, ErrSameItemBank
+		return 0, nil, ErrSameItemBank
 	}
 	var n int
+	var dropped []DroppedAsset
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := s.lockAccountSessionsTx(ctx, tx, actorID); err != nil {
 			return err
@@ -746,7 +800,7 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 			}
 		}
 		var err error
-		if n, err = s.copyBankQuestionsTx(ctx, tx, actorID, sourceID, targetID, questionIDs, move); err != nil {
+		if n, dropped, err = s.copyBankQuestionsTx(ctx, tx, actorID, sourceID, targetID, questionIDs, move); err != nil {
 			return err
 		}
 		if !move {
@@ -758,7 +812,7 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 		}
 		return touchItemBankTx(ctx, tx, sourceID)
 	})
-	return n, err
+	return n, dropped, err
 }
 
 // copyBankQuestionsTx copies the source bank's questions ids (every one when
@@ -767,8 +821,9 @@ func (s *Store) CopyItemBankQuestions(ctx context.Context, actorID, sourceID, ta
 // time and decodes one at a time, so a copy's memory stays bounded whatever
 // it moves. writeBankQuestionTx copies their images for the caller; strict
 // (a move) refuses an image it cannot copy rather than drop it. The caller
-// holds both banks' admission, the source's still.
-func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sourceID, targetID string, ids []string, strict bool) (int, error) {
+// holds both banks' admission, the source's still. It also returns the images
+// it left out, by the question copied.
+func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sourceID, targetID string, ids []string, strict bool) (int, []DroppedAsset, error) {
 	query := `SELECT id, octet_length(question::text) FROM item_bank_questions WHERE bank_id=$1`
 	args := []any{sourceID}
 	if ids != nil {
@@ -777,7 +832,7 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 	}
 	rows, err := tx.Query(ctx, query+` ORDER BY created_at DESC, id DESC`, args...)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	type sized struct {
 		id    string
@@ -788,32 +843,33 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 		return out, row.Scan(&out.id, &out.bytes)
 	})
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if ids != nil && len(order) != len(ids) {
-		return 0, ErrNotFound
+		return 0, nil, ErrNotFound
 	}
 	var total int64
 	for _, q := range order {
 		total += q.bytes
 	}
 	if total > BankCopyMaxBytes {
-		return 0, ErrBankCopyTooLarge
+		return 0, nil, ErrBankCopyTooLarge
 	}
 	if err := s.assertBankRoomTx(ctx, tx, targetID, len(order)); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if len(order) == 0 {
-		return 0, nil
+		return 0, nil, nil
 	}
 	limits, err := s.planLimitsTx(ctx, tx, actorID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	type source struct {
 		raw  []byte
 		tags []string
 	}
+	var dropped []DroppedAsset
 	for start := 0; start < len(order); {
 		end, size := start, int64(0)
 		for end < len(order) && (end == start || size+order[end].bytes <= bankCopyBatchBytes) {
@@ -826,7 +882,7 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 		}
 		rows, err := tx.Query(ctx, `SELECT id, question, tags FROM item_bank_questions WHERE id = ANY($1::text[])`, batch)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		read := map[string]source{}
 		for rows.Next() {
@@ -834,42 +890,46 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 			var q source
 			if err := rows.Scan(&id, &q.raw, &q.tags); err != nil {
 				rows.Close()
-				return 0, err
+				return 0, nil, err
 			}
 			read[id] = q
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		for i, from := range batch {
 			q, ok := read[from]
 			if !ok {
-				return 0, ErrNotFound
+				return 0, nil, ErrNotFound
 			}
 			delete(read, from)
 			var question map[string]any
 			if err := json.Unmarshal(q.raw, &question); err != nil {
-				return 0, err
+				return 0, nil, err
 			}
 			id := uid("bq")
 			// A microsecond apart, newest first, so the copies list in order.
 			if _, err := tx.Exec(ctx, `INSERT INTO item_bank_questions (id, bank_id, question, created_by, created_at)
 				VALUES ($1, $2, '{}', $3, now() - make_interval(secs => $4::double precision / 1e6))`,
 				id, targetID, actorID, start+i); err != nil {
-				return 0, err
+				return 0, nil, err
 			}
-			if _, err := s.writeBankQuestionTx(ctx, tx, actorID, id, question, q.tags,
-				bankAssetSource{limits: limits, from: from, strict: strict}); err != nil {
-				return 0, err
+			written, err := s.writeBankQuestionTx(ctx, tx, actorID, id, question, q.tags,
+				bankAssetSource{limits: limits, from: from, strict: strict})
+			if err != nil {
+				return 0, nil, err
+			}
+			for _, assetID := range written.Dropped {
+				dropped = append(dropped, DroppedAsset{QuestionID: from, AssetID: assetID})
 			}
 		}
 		start = end
 	}
 	if err := touchItemBankTx(ctx, tx, targetID); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return len(order), nil
+	return len(order), dropped, nil
 }
 
 // ListItemBankQuestions pages through a bank, newest first (oldest with
@@ -877,6 +937,9 @@ func (s *Store) copyBankQuestionsTx(ctx context.Context, tx pgx.Tx, actorID, sou
 func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bankID string, f ItemBankFilter) (ItemBankPage, error) {
 	if _, err := s.itemBankRole(ctx, s.pool, actorID, bankID, BankViewer, bankNoLock); err != nil {
 		return ItemBankPage{}, err
+	}
+	if f.IDs != nil {
+		return s.bankQuestionsByID(ctx, bankID, f.IDs)
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > listPageMax {
@@ -918,6 +981,26 @@ func (s *Store) ListItemBankQuestions(ctx context.Context, actorID, bankID strin
 		page.NextCursor = encodeListCursor(cursorPrimary(bankQuestionSort, last.CreatedAt, "", 0), last.ID)
 	}
 	return page, nil
+}
+
+// bankQuestionsByID reads the named questions of the bank, in the order given;
+// an id the bank does not hold is left out, and Total counts what was found.
+func (s *Store) bankQuestionsByID(ctx context.Context, bankID string, ids []string) (ItemBankPage, error) {
+	if len(ids) > BankQuestionIDsMax {
+		return ItemBankPage{}, ErrTooManyBankQuestionIDs
+	}
+	rows, err := s.pool.Query(ctx, `SELECT q.id, q.question, q.tags, q.created_at, q.updated_at
+		FROM unnest($2::text[]) WITH ORDINALITY AS pick(id, n)
+		JOIN item_bank_questions q ON q.id=pick.id AND q.bank_id=$1
+		ORDER BY pick.n`, bankID, ids)
+	if err != nil {
+		return ItemBankPage{}, err
+	}
+	items, err := pgx.CollectRows(rows, scanBankQuestion)
+	if err != nil {
+		return ItemBankPage{}, err
+	}
+	return ItemBankPage{Items: items, Total: len(items)}, nil
 }
 
 // searchCursor marks a ranked search page's cursor (a bank's, Explore's),
@@ -1102,9 +1185,16 @@ func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bankID, id 
 func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id string, question map[string]any, tags []string, from bankAssetSource) (ItemBankQuestion, error) {
 	// Topics are a workspace's, and a bank belongs to no workspace.
 	delete(question, "topicIds")
-	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, questions.AssetIDs(question), from)
+	named := questions.AssetIDs(question)
+	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, named, from)
 	if err != nil {
 		return ItemBankQuestion{}, err
+	}
+	var dropped []string
+	for _, assetID := range named {
+		if _, ok := idMap[assetID]; !ok && !slices.Contains(dropped, assetID) {
+			dropped = append(dropped, assetID)
+		}
 	}
 	if !questions.RewriteAssetIDs(question, idMap) {
 		return ItemBankQuestion{}, ErrBankQuestionAssets
@@ -1130,7 +1220,9 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	if err != nil {
 		return ItemBankQuestion{}, err
 	}
-	return pgx.CollectExactlyOneRow(rows, scanBankQuestion)
+	item, err := pgx.CollectExactlyOneRow(rows, scanBankQuestion)
+	item.Dropped = dropped
+	return item, err
 }
 
 // bankAssetSource is where a bank question's images come from, as
@@ -1249,27 +1341,32 @@ type BankQuiz struct {
 	GradedQuiz *AssignmentForm
 	// Hidden: starts hidden from members (the request handler sets it).
 	Hidden bool
+	// TopicID files the quiz in a topic of the workspace (the handler checks
+	// it is one).
+	TopicID *string
 }
 
 // CreateQuizFromBank copies the picked questions, in the order given, into a
-// new quiz material in the workspace (readBankCopies, createQuizCopyTx).
-func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, error) {
+// new quiz material in the workspace (readBankCopies, createQuizCopyTx). It
+// also returns the images the copies left out.
+func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, []DroppedAsset, error) {
 	picked, err := s.readBankCopies(ctx, in.ActorID, in.BankID, in.QuestionIDs)
 	if err != nil {
-		return Material{}, err
+		return Material{}, nil, err
 	}
 	var id string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		id, _, err = s.createQuizCopyTx(ctx, tx, Material{
 			CreatedBy: in.ActorID, WorkspaceID: in.WorkspaceID, WorkspaceName: in.WorkspaceName,
-			Title: in.Title, GradedQuiz: in.GradedQuiz, Hidden: in.Hidden,
+			Title: in.Title, GradedQuiz: in.GradedQuiz, Hidden: in.Hidden, TopicID: in.TopicID,
 		}, picked, time.Now())
 		return err
 	})
 	if err != nil {
-		return Material{}, err
+		return Material{}, nil, err
 	}
-	return s.GetMaterial(ctx, id)
+	mt, err := s.GetMaterial(ctx, id)
+	return mt, picked.dropped, err
 }
 
 // QuizCopy makes a graded quiz from a copy of an existing quiz's questions
@@ -1363,17 +1460,17 @@ func (s *Store) createQuizCopyTx(ctx context.Context, tx pgx.Tx, mt Material, pi
 // nothing here writes it. An image copy the editor never inserts is trashed
 // by the quiz's next save that does not name it (pruneMaterialAssetsTx), as an
 // uploaded image left out is. The caller edits the quiz (the handler's check).
-func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, bankID string, questionIDs []string) ([]map[string]any, error) {
+func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, bankID string, questionIDs []string) (BankQuizCopies, error) {
 	quiz, err := s.GetMaterial(ctx, quizID)
 	if err != nil {
-		return nil, err
+		return BankQuizCopies{}, err
 	}
 	if quiz.Kind != MaterialQuiz {
-		return nil, ErrNotFound
+		return BankQuizCopies{}, ErrNotFound
 	}
 	picked, err := s.readBankCopies(ctx, actorID, bankID, questionIDs)
 	if err != nil {
-		return nil, err
+		return BankQuizCopies{}, err
 	}
 	if len(picked.assets) > 0 {
 		err = s.inTx(ctx, func(tx pgx.Tx) error {
@@ -1384,10 +1481,23 @@ func (s *Store) CopyBankQuestionsToQuiz(ctx context.Context, actorID, quizID, ba
 			return s.copyQuizAssetsTx(ctx, tx, actorID, quiz.WorkspaceID, quizID, picked)
 		})
 		if err != nil {
-			return nil, err
+			return BankQuizCopies{}, err
 		}
 	}
-	return picked.questions, nil
+	out := BankQuizCopies{Questions: picked.questions, Dropped: picked.dropped}
+	for _, copied := range picked.assets {
+		out.AssetIDs = append(out.AssetIDs, copied)
+	}
+	return out, nil
+}
+
+// BankQuizCopies is what CopyBankQuestionsToQuiz made: the copies for the
+// quiz, the images they left out, and the quiz's new image rows, charged to
+// the caller.
+type BankQuizCopies struct {
+	Questions []map[string]any
+	Dropped   []DroppedAsset
+	AssetIDs  []string
 }
 
 // quizCopies is questions rewritten for a new quiz, picked from a bank or a
@@ -1398,6 +1508,8 @@ type quizCopies struct {
 	owners    map[string]string // source asset id -> its bank question, or its quiz
 	// fromQuiz: the sources are a quiz's images (material_id), not a bank's.
 	fromQuiz bool
+	// dropped is the images left out, by the question copied (owners).
+	dropped []DroppedAsset
 }
 
 // readBankCopies reads the picked questions, in the order given, rewritten by
@@ -1495,7 +1607,10 @@ func copyQuestions(qs []map[string]any, owners []string, present map[string]stri
 			raw.(map[string]any)["id"] = uuid.NewString()
 		}
 		for _, assetID := range questions.AssetIDs(q) {
-			if present[assetID] == owners[i] && out.assets[assetID] == "" {
+			switch {
+			case present[assetID] != owners[i]:
+				out.dropped = append(out.dropped, DroppedAsset{QuestionID: owners[i], AssetID: assetID})
+			case out.assets[assetID] == "":
 				out.owners[assetID] = owners[i]
 				out.assets[assetID] = uid("asset")
 			}

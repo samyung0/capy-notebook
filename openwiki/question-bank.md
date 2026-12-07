@@ -1524,7 +1524,10 @@ who pays for copies is in
   from the source, which the caller must edit too.
 - **A bank's questions** (`GET …/questions?q=&tags=&ascending=&cursor=`) page
   newest first, or oldest with `ascending`, and return `total`, the filtered
-  count. Search matches `search_text`, the lowercased stem, group, part and
+  count. `ids` (comma-separated, at most 150, else 422) instead reads those of
+  the bank's questions in the order named, with no page, `total` counting
+  them; an id the bank does not hold is left out (`bankQuestionsByID`, for
+  the MCP tools, `mcp.md`). Search matches `search_text`, the lowercased stem, group, part and
   solution text plus answer options, accepted answers, ordering items and
   matching prompts (`questions.SearchText`, text blocks without their bold,
   italic and underline markers), with typos tolerated as global search does
@@ -1622,7 +1625,8 @@ questions · M marks", or says why the picks exceed a quiz's bounds
 (`quizBounds`). The primary button calls `POST
 /api/item-banks/{bankId}/quizzes` (`workspaceId`, `questionIds` in order, at
 most 150, `title`, `gradedQuiz` from a graded quiz's dialog, which makes it
-hidden and waiting for the graded quiz, study-progress.md The owned quiz): the
+hidden and waiting for the graded quiz, study-progress.md The owned quiz;
+`topicId`, a topic of that workspace, files it there, else 422): the
 caller must edit the workspace and read the bank (else 404).
 `CreateQuizFromBank` copies each question with fresh question and part ids
 (one question may sit in a bank twice), checks `QuizBounds` (422), and makes
@@ -1654,6 +1658,24 @@ error toast when they would pass the quiz's bounds as the quiz stands then, and
 opens the first. An image copy the editor never inserts is trashed by the
 quiz's next save that does not name it (the editor asset lifecycle). The graded
 quiz page's Questions tab has it too (it is `QuizEditor`).
+
+With `insert: true` (an MCP agent's copy, `copy_bank_questions` `quiz_id`)
+the route also appends the copies to the quiz's end itself, through the
+document authority (`EditDocument` with `add_question` commands and no
+`after_question_id`, `insertBankCopies`). It checks the quiz owner's account
+(`editErr`, with `HideOtherAccountLock`) and `StorageFullErr` before copying
+any image, and when the authority refuses the edit (the whole quiz past its
+bounds, a 409) it deletes the image copies it just made
+(`DeleteEditorAsset`, so their bytes are released at once) and passes the
+refusal on.
+
+**Dropped images are named** (Epo 2026-11-18, no silent deletes). The bank
+question writes (`POST`/`PUT …/questions`), `…/questions/copy`,
+`…/duplicate`, `…/quizzes` and `/api/quizzes/{id}/bank-questions` answer
+`droppedAssets`, `[{questionId, assetId}]`: the images a write could not adopt
+(`writeBankQuestionTx`) or a copy left out (`quizCopies`,
+`copyBankQuestionsTx`), each with the question written or copied. The app's
+dialogs do not show them yet; MCP passes them on as `images_dropped`.
 
 Images and drawn samples are editor assets. A write keeps the question's own
 (`editor_assets.bank_question_id`), copies any other asset the caller may read

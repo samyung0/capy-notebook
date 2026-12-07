@@ -241,7 +241,7 @@ func TestItemBankPublic(t *testing.T) {
 	if page, err := f.s.ListItemBankQuestions(ctx, stranger, bank.ID, ItemBankFilter{}); err != nil || page.Total != 1 {
 		t.Fatalf("the stranger's questions = %+v, err %v", page, err)
 	}
-	if n, err := f.s.CopyItemBankQuestions(ctx, stranger, bank.ID, defaultBank(t, f.s, stranger), []string{q.ID}, false); err != nil || n != 1 {
+	if n, _, err := f.s.CopyItemBankQuestions(ctx, stranger, bank.ID, defaultBank(t, f.s, stranger), []string{q.ID}, false); err != nil || n != 1 {
 		t.Fatalf("copied into the stranger's bank = %d, err %v", n, err)
 	}
 	if copied, err := f.s.DuplicateItemBank(ctx, stranger, bank.ID, ""); err != nil || copied.Role != BankOwner || copied.Count != 1 {
@@ -251,7 +251,7 @@ func TestItemBankPublic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: stranger, BankID: bank.ID, WorkspaceID: own.ID,
+	if _, _, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: stranger, BankID: bank.ID, WorkspaceID: own.ID,
 		WorkspaceName: own.Name, QuestionIDs: []string{q.ID}, Title: "From a public bank"}); err != nil {
 		t.Fatalf("a quiz from the public bank: %v", err)
 	}
@@ -341,16 +341,16 @@ func TestItemBankDuplicateCopyAndMove(t *testing.T) {
 		}
 	}
 
-	if n, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, false); err != nil || n != 1 {
+	if n, _, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, false); err != nil || n != 1 {
 		t.Fatalf("copy picks = %d, err %v", n, err)
 	}
-	if _, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, true); !errors.Is(err, ErrForbidden) {
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("a viewer moves out: err %v", err)
 	}
-	if _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, bank.ID, []string{plain.ID}, false); !errors.Is(err, ErrSameItemBank) {
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, bank.ID, []string{plain.ID}, false); !errors.Is(err, ErrSameItemBank) {
 		t.Fatalf("copy into the same bank: err %v", err)
 	}
-	if n, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID, plain.ID}, true); err != nil || n != 2 {
+	if n, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID, plain.ID}, true); err != nil || n != 2 {
 		t.Fatalf("move = %d, err %v", n, err)
 	}
 	if left, err := f.s.GetItemBank(ctx, f.user, bank.ID); err != nil || left.Count != 0 {
@@ -405,7 +405,7 @@ func TestItemBankQuestionCapIsTheOwnersPlan(t *testing.T) {
 	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, full, bankQuestion(t, "q2", "One more"), nil); !errors.Is(err, ErrTooManyBankQuestions) {
 		t.Fatalf("a question into a full bank: err %v", err)
 	}
-	if _, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, full, []string{q.ID}, false); !errors.Is(err, ErrTooManyBankQuestions) {
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, full, []string{q.ID}, false); !errors.Is(err, ErrTooManyBankQuestions) {
 		t.Fatalf("copy into a full bank: err %v", err)
 	}
 
@@ -425,7 +425,7 @@ func TestItemBankQuestionCapIsTheOwnersPlan(t *testing.T) {
 	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, theirs.ID, bankQuestion(t, "q3", "The last a Free bank holds"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, theirs.ID, []string{q.ID}, false); err != nil || n != 1 {
+	if n, _, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, theirs.ID, []string{q.ID}, false); err != nil || n != 1 {
 		t.Fatalf("a Free editor's copy into a Pro owner's bank past the Free cap = %d, err %v", n, err)
 	}
 	if _, err := f.s.DuplicateItemBank(ctx, f.user, theirs.ID, ""); !errors.Is(err, ErrTooManyBankQuestions) {
@@ -608,10 +608,10 @@ func TestItemBankMoveKeepsImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := defaultBank(t, f.s, f.user)
-	if _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, true); !errors.Is(err, ErrBankQuestionAssets) {
+	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, true); !errors.Is(err, ErrBankQuestionAssets) {
 		t.Fatalf("move with an image it cannot copy: err %v", err)
 	}
-	if n, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, false); err != nil || n != 1 {
+	if n, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, false); err != nil || n != 1 {
 		t.Fatalf("copy = %d, err %v", n, err)
 	}
 	copied, err := f.s.ListItemBankQuestions(ctx, f.user, mine, ItemBankFilter{})
@@ -796,12 +796,12 @@ func TestCreateQuizFromBankCopiesQuestionsAndImages(t *testing.T) {
 	}
 	banked := first.Question["stem"].([]any)[0].(map[string]any)["image"].(map[string]any)["assetId"].(string)
 
-	if _, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: viewer, BankID: bank.ID, WorkspaceID: f.ws.ID,
+	if _, _, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: viewer, BankID: bank.ID, WorkspaceID: f.ws.ID,
 		WorkspaceName: f.ws.Name, QuestionIDs: []string{first.ID}, Title: "Theirs"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the class's viewer copies from its bank: err %v", err)
 	}
 	// Made with its graded quiz (Epo 2026-11-16), which froze both questions.
-	made, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: editor, BankID: bank.ID, WorkspaceID: f.ws.ID,
+	made, _, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: editor, BankID: bank.ID, WorkspaceID: f.ws.ID,
 		WorkspaceName: f.ws.Name, QuestionIDs: []string{second.ID, first.ID}, Title: "From the bank",
 		GradedQuiz: gradedForm(time.Now().Add(time.Hour)), Hidden: true})
 	if err != nil {
@@ -892,7 +892,7 @@ func TestBankImagesListAndGoMissing(t *testing.T) {
 	if _, err := f.s.pool.Exec(ctx, `DELETE FROM editor_assets WHERE user_id=$1`, editor); err != nil {
 		t.Fatal(err)
 	}
-	made, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: f.user, BankID: bank.ID, WorkspaceID: f.ws.ID,
+	made, _, err := f.s.CreateQuizFromBank(ctx, BankQuiz{ActorID: f.user, BankID: bank.ID, WorkspaceID: f.ws.ID,
 		WorkspaceName: f.ws.Name, QuestionIDs: []string{item.ID}, Title: "From the bank"})
 	if err != nil {
 		t.Fatal(err)
@@ -949,10 +949,11 @@ func TestItemBankCopiesIntoQuiz(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	copies, err := f.s.CopyBankQuestionsToQuiz(ctx, f.user, paper.ID, bank, []string{second.ID, first.ID})
+	result, err := f.s.CopyBankQuestionsToQuiz(ctx, f.user, paper.ID, bank, []string{second.ID, first.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
+	copies := result.Questions
 	if len(copies) != 2 || copies[0]["id"] == copies[1]["id"] || copies[1]["id"] == "q1" ||
 		copies[0]["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"] != "Again" ||
 		copies[1]["parts"].([]any)[0].(map[string]any)["id"] == "p1" || copies[1]["topicIds"] != nil {
