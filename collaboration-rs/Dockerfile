@@ -32,9 +32,14 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && cp target/release/capy-collaboration /usr/local/bin/capy-collaboration
 
 FROM debian:bookworm-slim
+# OS packages take their repository's security fixes at build. The date keys the
+# deploy layer cache: bump it when the daily image scan flags a fixed advisory
+# (openwiki/deployment-runbook.md, Image scan).
+ARG OS_PACKAGES=2026-12-06
 # ca-certificates for Sentry and the gateway over TLS; wget for the compose
 # healthcheck.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ca-certificates wget \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/capy-collaboration /usr/local/bin/capy-collaboration
