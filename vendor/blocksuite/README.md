@@ -1240,6 +1240,20 @@ Outside this directory, for BlockSuite:
     by "drags a connector's end by its handle with its label this tab's" in
     `src/features/blocksuite/connectorLabel.test.ts`.
 
+86. The text selection's scope reads only BlockSuite's own blocks
+    (`framework/std` `event/control/range.ts`, marked `Capy (local change 86)`;
+    Sentry CAPY-WEB-B on UAT, 2026-12-07). Upstream took the nearest element
+    with a `data-block-id` attribute as the block. The app's Plate editors put
+    the same attribute on their blocks, so a caret in a canvas card's Plate
+    field (a quiz's long answer) named an element with no block id, and
+    `store.getParent(undefined)` threw at every selection change. The search
+    now walks up past any such element to the nearest `BlockComponent`, the
+    card itself. Pinned by "a quiz card's long answer takes typing on the
+    canvas" in `e2e/editor/drawing-board.spec.ts`, which also needs the card
+    body's `data-range-sync-exclude` (`src/features/blocksuite/boardCards.ts`,
+    no vendored edit): without it the range binding removed the field's caret
+    at each key.
+
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
 replaces about ninety names with the app's Hugeicons, so the swap itself edits no

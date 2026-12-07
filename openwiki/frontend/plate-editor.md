@@ -6715,30 +6715,23 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     `focus` listener, since the app's queries never refetch on focus), and
     `WorkspaceCanvas` invalidates the quiz and material queries of the material the
     item dialog showed when the dialog closes (the dialog's saves go through its live
-    room, not the snapshot query). **Edit on the card** (Epo 2026-11-12; on the
-    toolbar since 2026-11-13): a person who can edit the material
+    room, not the snapshot query). **Edit** (Epo 2026-11-13; opens elsewhere since 2026-12-07,
+    the card being too small to edit in): a person who can edit the material
     (`capabilities.canEditContent` from `useMaterial`, read once the card is near)
     gets Edit on the card's floating toolbar (`a.edit-card`), not in its body. The
-    page tells the board which cards those are and the board's toolbar names the card
-    being edited, both through `materialCardHosts.ts` (`setCardEditable`,
-    `setCardEditing`, `onCardState`); the board sets a selected card's selection again
-    when that changes, so its toolbar follows. Edit swaps the body for
-    the note embed's editor (`AppEmbedEdit`: per-question Edit and Remove for a quiz,
-    per-card Edit and Add card for a set) on its live rooms; Done (lit, where Edit
-    was) swaps back and
-    invalidates the material's quiz and material queries so every card redraws. One
-    card edits at a time (`CanvasMaterialCards`): with no note seat to join inside,
-    each edited card takes its own places among the user's 22 joined documents. The
-    editor gets no `onEmpty`, so it behaves as the item's own page: a quiz may lose
-    its last question, a set keeps its last card. A card stops editing on Done,
-    another card's Edit or leaving the board, and each of those reads its material
-    again. Edit shows on `canEditContent`, so an owner at their storage limit gets
-    none. While a card is edited the board's Undo and Redo (the ☰ menu, ⌘Z and ⇧⌘Z
-    or Ctrl+Y on the board, not in a field) act on its quiz's or set's own history,
-    not the canvas's, as the plane's editor takes them while open (Epo 2026-11-13):
-    the editor lends its `UndoTarget` through `UndoSink` (`useLendUndo`, in
-    `collaboration/undo.ts`) to `lendCardUndo`, and `cardUndo()` reads it; a
-    question's dialog keeps its own. A card is placed 440 by 500 screen pixels for a quiz and 400 by 340 for a
+    page tells the board which cards those are through `materialCardHosts.ts`
+    (`setCardEditable`, `onCardState`); the board sets a selected card's selection
+    again when that changes, so its toolbar follows. Edit opens the material as the
+    header's double click does (`WorkspaceLinks.open`): its own page on a workspace
+    canvas (the item opened in the workspace's centre pane), the editor dialog on
+    the account's Canvas page (`CanvasMaterialDialog`). The card never becomes an
+    editor; the board's Undo and Redo stay the canvas's. Edit shows on
+    `canEditContent`, so an owner at their storage limit gets none. The card's body
+    carries BlockSuite's `data-range-sync-exclude`, so the runner's own fields keep
+    their caret: the range binding otherwise read a caret in a contenteditable
+    outside its own lines (a long answer's Plate editor) as invalid and removed it
+    at each key, and vendor/blocksuite local change 86 keeps such a Plate block's
+    `data-block-id` from being read as a board block. A card is placed 440 by 500 screen pixels for a quiz and 400 by 340 for a
     set (Epo 2026-11-13), and a set's card face takes the height its card has, under
     the count and above Previous and Next (`fill` on `AppEmbedView`, `StudyBody` and
     `CardStack`), where a note's set sizes it from the window; a quiz scrolls in its

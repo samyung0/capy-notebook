@@ -136,7 +136,7 @@ import { render } from 'lit';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { userToast } from '@/components/ui/userToast';
-import { cardUndo, onCardState } from '@/features/canvas/materialCardHosts';
+import { onCardState } from '@/features/canvas/materialCardHosts';
 import type { PlaneOpener } from '@/features/graph/planeEditing';
 import { contentSizeKilobytes } from '@/features/notes/documentStats';
 import { m } from '@/i18n';
@@ -787,21 +787,19 @@ export function mountDrawingBoard(
       ...(readOnly
         ? []
         : [
-            // A card being edited takes them: its quiz's or set's own history
-            // (Epo 2026-11-13).
             {
-              disabled: !(cardUndo()?.canUndo() ?? store.canUndo),
+              disabled: !store.canUndo,
               icon: Undo03Icon,
               keepsOpen: true,
               label: m.drawing_board_undo(),
-              run: () => (cardUndo() ?? store).undo(),
+              run: () => store.undo(),
             },
             {
-              disabled: !(cardUndo()?.canRedo() ?? store.canRedo),
+              disabled: !store.canRedo,
               icon: Redo03Icon,
               keepsOpen: true,
               label: m.drawing_board_redo(),
-              run: () => (cardUndo() ?? store).redo(),
+              run: () => store.redo(),
             },
           ]),
       { label: m.drawing_board_fit_to_screen(), run: () => gfx.fitToScreen() },
@@ -977,27 +975,6 @@ export function mountDrawingBoard(
     event.stopPropagation();
   };
   document.addEventListener('keydown', slotKeys);
-  // While a card is edited, ⌘Z and ⇧⌘Z (Ctrl+Y) on the board reach its quiz's or
-  // set's history, not the canvas's (Epo 2026-11-13). A field keeps its own undo,
-  // and a dialog over the page (a question's) its own.
-  const cardKeys = (event: KeyboardEvent) => {
-    const history = cardUndo();
-    if (!history || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-    const key = event.key.toLowerCase();
-    const redo = key === 'y' || (key === 'z' && event.shiftKey);
-    if (!redo && key !== 'z') return;
-    const path = event.composedPath();
-    const [target] = path;
-    const onBoard = target === document.body || path.includes(board);
-    if (!onBoard || (target instanceof Element && target.closest(TYPING)))
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (redo) history.redo();
-    else history.undo();
-    if (menu.open) menu.draw();
-  };
-  window.addEventListener('keydown', cardKeys, true);
   const unwatchEditor = options.onEditor
     ? watchBoardEditor(gfx, options.onEditor)
     : null;
@@ -1029,9 +1006,8 @@ export function mountDrawingBoard(
   const symbols = tools ? mountSymbolRow(gfx) : null;
   if (symbols) board.append(symbols.element);
   const unwatchLinks = watchNoteLinks(gfx, board);
-  // A card's toolbar reads who may edit it and which card is edited, which the page
-  // learns after the card is selected: the selection is set again so its toolbar
-  // follows (Edit appears, Edit turns to Done).
+  // A card's toolbar reads who may edit it, which the page learns after the card
+  // is selected: the selection is set again so its toolbar follows (Edit appears).
   const unwatchCards = onCardState(() => {
     const { selection } = gfx;
     const elements = [...selection.selectedIds];
@@ -1512,7 +1488,6 @@ export function mountDrawingBoard(
       for (const type of ['paste', 'drop', 'keydown', 'pointerdown'])
         board.removeEventListener(type, refuseAdd, true);
       ungateWrites();
-      window.removeEventListener('keydown', cardKeys, true);
       unwatchEditor?.();
       unfollow?.();
       menu.dispose();

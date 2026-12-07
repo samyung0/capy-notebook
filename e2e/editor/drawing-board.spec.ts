@@ -2411,7 +2411,7 @@ test("Misc's YouTube tile places a video, and Edit link changes it in place", as
   expect(after?.height).toBeLessThan(before?.height ?? 0);
 });
 
-test("a placed set fills its card, and its Edit is on the card's toolbar", async ({
+test("a placed set fills its card, and its toolbar's Edit opens the set's own page", async ({
   page,
 }) => {
   test.slow();
@@ -2433,13 +2433,15 @@ test("a placed set fills its card, and its Edit is on the card's toolbar", async
   await expect
     .poll(() => body.evaluate((el) => el.scrollHeight - el.clientHeight))
     .toBeLessThanOrEqual(1);
-  // No Edit in the card; the toolbar's Edit opens its editor, Done closes it.
+  // No Edit in the card; the toolbar's Edit opens the set where it's edited,
+  // never in the card (Epo 2026-12-07).
   await expect(card.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-  const toolbar = page.locator('affine-toolbar-widget');
-  await toolbar.getByLabel('Edit', { exact: true }).click();
-  await expect(card).not.toContainText('Card 1 of 6');
-  await toolbar.getByLabel('Done', { exact: true }).click();
-  await expect(card).toContainText('Card 1 of 6');
+  await page
+    .locator('affine-toolbar-widget')
+    .getByLabel('Edit', { exact: true })
+    .click();
+  await expect(page).toHaveURL(/[?&]material=/);
+  await expect(page.locator('capy-material-card')).toHaveCount(0);
 });
 
 test("the note menu's Link places a link card", async ({ page }) => {
@@ -2786,10 +2788,12 @@ test("a chart's data pane on the workspace canvas types bars and slices", async 
   expect((await chart()).labels).toEqual(['Walk']);
 });
 
-test("a quiz card's Undo while edited is the quiz's, not the canvas's", async ({
+test("a quiz card's long answer takes typing on the canvas", async ({
   page,
 }) => {
   test.slow();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/workspaces/ws_bio?view=canvas');
   await page.waitForFunction(
     () => (window as unknown as { __board?: unknown }).__board
@@ -2797,29 +2801,17 @@ test("a quiz card's Undo while edited is the quiz's, not the canvas's", async ({
   await page.locator('capy-misc-button').click();
   const misc = page.locator('capy-misc-panel');
   await misc.getByRole('button', { exact: true, name: 'Quiz' }).click();
-  await misc.getByRole('button', { name: /Genetics check-in/ }).click();
-  const card = page.locator('capy-material-card');
-  await page
-    .locator('affine-toolbar-widget')
-    .getByRole('button', { name: 'Edit' })
-    .click();
-  const first = 'A cross between Aa × Aa gives what genotype ratio?';
-  await expect(card).toContainText(first);
-  // A question opens by its card, and Delete is at the open card's foot.
-  await card
-    .getByRole('button', { exact: true, name: 'Edit question 1' })
-    .click();
-  await card.getByRole('button', { exact: true, name: 'Delete' }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Remove' })
-    .click();
-  await expect(card).not.toContainText(first);
-  // The board's menu Undo brings the question back and leaves the card placed.
-  await page.locator('.capy-board-menu .capy-menu-button').click();
-  await page.getByRole('menuitem', { name: 'Undo' }).click();
-  await expect(card).toContainText(first);
-  await expect(card).toHaveCount(1);
+  await misc.getByRole('button', { name: /Cell biology basics/ }).click();
+  // The long answer is a Plate editor, whose blocks carry `data-block-id` as
+  // the board's do (vendor/blocksuite local change 86).
+  const answer = page
+    .locator('capy-material-card [data-slate-editor="true"]')
+    .first();
+  await answer.scrollIntoViewIfNeeded();
+  await answer.click();
+  await page.keyboard.type('CO2 limits the rate');
+  await expect(answer).toContainText('CO2 limits the rate');
+  expect(errors).toEqual([]);
 });
 
 test('a double click places an inline note on the workspace canvas', async ({
