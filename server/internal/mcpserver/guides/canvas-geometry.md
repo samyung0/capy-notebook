@@ -212,7 +212,7 @@ Mark types:
 
 - `name`: `{"at": <corner>, "text"}`, a corner's name in place of its letter, its `id` exactly `name-<part id>-<kind>-<corner>`, on one part. A corner two parts share takes its name on either part; the later mark shows.
 - `point`: `{"at": <place>, "text"}`, a dot and its name (`""` for none).
-- `segment`: `{"from": <place>, "to": <place>}`, dashed where it runs behind a face. Its ends need no point marks.
+- `segment`: `{"from": <place>, "to": <place>}`, dashed where it runs behind a face or through the inside (a height, a space diagonal) while hidden edges are dashed; with `hidden` one behind a face is not drawn and one through the inside is drawn whole. Its ends need no point marks.
 - `angle`: `{"at": [<place>, <vertex place>, <place>], "text"}`.
 - `lineFace`: `{"line": [<place>, <place>], "face": {"part", "face"}, "text"}`.
   - The angle between a line with one end on the face and that face: it draws the foot dropped from the far end, the line along the face to it, the right angle and the arc.

@@ -6289,8 +6289,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     faces away, so the rim under a cone dashes at the back where both sides beside it
     face away; a smooth side (a cylinder's, cone's or frustum's) draws only where it is
     the outline; a sphere is its circle and equator, a hemisphere its dome's half
-    circle over its rim, with a dot at its centre. Corners are named bottom up across
-    the parts (ABCD below and EFGH above, a prism ABCDEF, a pyramid's apex V, a sphere
+    circle over its rim, its centre dotted only when a mark uses it (Epo 2026-12-07).
+    Corners are named bottom up across the parts (ABCD below and EFGH above, a prism ABCDEF, a pyramid's apex V, a sphere
     O; a stacked cuboid IJKL); a cylinder, cone, frustum or hemisphere has no named
     corners.
   - **Marks** (S1): a keyed list of corner names, placed points, segments, angles at
@@ -6321,16 +6321,23 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   - **How marks draw**: a placed point is a dot (3.5) with its name; a ready-made
     centre a mark uses is a smaller dot. A segment lying in a face dashes while every
     such face faces away, so does one straight up a round side whose side faces away
-    there, and one through the inside (or in a face two parts share) is drawn whole.
+    there. One through the inside, or in the face two stacked parts share (a stacked
+    part covers all of it), dashes with hidden edges dashed (Epo 2026-12-07, a pyramid's
+    height as exam figures draw it; `runsInside` looks at seven places along it, round
+    sides by their true circle, each solid's answers kept so a turn works none out
+    again) and is drawn whole with them shown or hidden; one out through the air beside
+    a stacked part is drawn whole, even where the solid stands in front of it.
     Faces of two parts in one plane, facing the same way, count as one surface. A
     segment standing square on a face at an end, not lying in a face, gets a right
     angle there against another segment from that point lying in the face, or, through
     the inside and at its last end, against the face's line best seen (a height). A
     `lineFace` angle drops the line's far end onto the face's plane, draws the foot
-    line on the face (dashed when it faces away), the dropped line, the right angle at
+    line on the face (dashed when it faces away), the dropped line (dashed through the
+    inside), the right angle at
     the foot and the arc at the line's end on the face; a `faceAngle` draws, from the
     shared edge's middle, a line square to the edge in each face until it leaves the
-    face, and the arc between them. Angle refuses two faces in one plane. A length sits 30 px past an edge's middle, 14 px
+    face (an arm in the face two stacked parts share dashing), and the arc between them.
+    Angle refuses two faces in one plane. A length sits 30 px past an edge's middle, 14 px
     beside a segment (by its id; erasing the segment takes its labels) or 24 px beside a
     round part's outline on the screen's left or right.
   - **Card**: a still drawing at its stored turn (R1): it moves, scales and turns flat

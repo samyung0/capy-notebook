@@ -22,6 +22,7 @@ import {
   placeOn,
   planeOf,
   pointOf,
+  runsInside,
   type Solid,
   samePlace,
   sharedSurface,
@@ -253,16 +254,21 @@ export function chain(pairs: [number, number][]) {
 export const facing = (p: Projection, flat: Flat) => p.shown[flat.face];
 
 /** How a line on the solid draws: lying in a face it dashes while every such face
- * faces away (as do hidden edges), and so up a round side; through the inside, or
- * in a face two parts share, it is drawn whole (the mock's AG and AC). */
+ * faces away (as do hidden edges), and so up a round side. Through the inside, or
+ * in a face two parts share where both cover it, the faces in front hide it, so
+ * it dashes with hidden edges dashed (Epo 2026-12-07: a pyramid's height, as exam
+ * figures draw it) and is drawn whole with them shown or hidden; out through the
+ * air beside a stacked part it is drawn whole. */
 function lineLook(
   p: Projection,
   look: HiddenEdges,
   a: Vec3,
   b: Vec3
 ): 'dashed' | 'none' | 'whole' {
+  const inside = () =>
+    look === 'dashed' && runsInside(p.solid, a, b) ? 'dashed' : 'whole';
   const shared = sharedSurface(p.solid, a, b);
-  if (!shared) return 'whole';
+  if (!shared) return inside();
   const { faces, flats, parts } = p.solid;
   let away: boolean;
   if (shared.side) {
@@ -273,7 +279,8 @@ function lineLook(
     const outer = shared.flats
       .map((index) => flats[index].face)
       .filter((face) => !faces[face].internal);
-    away = outer.length > 0 && !outer.some((face) => p.shown[face]);
+    if (!outer.length) return inside();
+    away = !outer.some((face) => p.shown[face]);
   }
   if (!away || look === 'shown') return 'whole';
   return look === 'hidden' ? 'none' : 'dashed';
@@ -547,11 +554,11 @@ export function figureOf(
   hidden.push(...lines(behind));
 
   for (const { ball, dome } of parts) {
-    if (dome) {
-      const c = vertices[dome.centre];
-      edges.push(outline(c, dome.r, p.turn, true).map(p.onScreen));
-      dots.push(p.onScreen(c));
-    }
+    // A dome's centre shows a dot only when a mark uses it (Epo 2026-12-07).
+    if (dome)
+      edges.push(
+        outline(vertices[dome.centre], dome.r, p.turn, true).map(p.onScreen)
+      );
     if (!ball) continue;
     const c = vertices[ball.centre];
     circle = { at: p.onScreen(c), r: ball.r * p.scale };

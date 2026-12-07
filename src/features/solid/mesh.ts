@@ -605,3 +605,67 @@ export function sharedSurface(solid: Solid, a: Vec3, b: Vec3) {
     }
   return null;
 }
+
+/** The places along a line `runsInside` looks at, its ends left out. */
+const INSIDE_STEPS = 8;
+
+/** Whether a place is inside the whole: on a face two stacked parts share (a
+ * stacked part always covers the whole face it stands on), or strictly inside
+ * a part: a ball or dome by its radius, a round side by its true circle, a
+ * polyhedron by its faces. */
+function insideWhole(solid: Solid, p: Vec3) {
+  if (
+    solid.flats.some(
+      (flat) => solid.faces[flat.face].internal && placeOn(solid, flat, p)
+    )
+  )
+    return true;
+  return solid.parts.some((part, index) => {
+    const round = part.ball ?? part.dome;
+    if (round) {
+      const c = solid.vertices[round.centre];
+      return (
+        length3(sub(p, c)) < round.r - EPS && (!part.dome || p[1] > c[1] + EPS)
+      );
+    }
+    const { side } = part;
+    if (side) {
+      if (p[1] <= side.y0 + EPS || p[1] >= side.y1 - EPS) return false;
+      const r =
+        side.r0 +
+        ((side.r1 - side.r0) * (p[1] - side.y0)) / (side.y1 - side.y0);
+      return Math.hypot(p[0], p[2]) < r - EPS;
+    }
+    return solid.faces.every(
+      ({ corners, normal, part: of }) =>
+        of !== index ||
+        corners.length < 3 ||
+        dot(sub(p, solid.vertices[corners[0]]), normal) < -EPS
+    );
+  });
+}
+
+/** Each solid's lines already looked at, by their ends: the answer is the
+ * same at every turn, so a drag of the view works none out again. */
+const INSIDE = new WeakMap<Solid, Map<string, boolean>>();
+
+/** Whether a line between two places on the solid runs through its inside
+ * (a pyramid's height, a cuboid's diagonal, a radius on the face a cone stands
+ * on), not out through the air beside a stacked part: every place along it
+ * inside the whole. */
+export function runsInside(solid: Solid, a: Vec3, b: Vec3) {
+  let seen = INSIDE.get(solid);
+  if (!seen) {
+    seen = new Map();
+    INSIDE.set(solid, seen);
+  }
+  const key = [...a, ...b].join(' ');
+  let inside = seen.get(key);
+  if (inside === undefined) {
+    inside = true;
+    for (let i = 1; i < INSIDE_STEPS && inside; i++)
+      inside = insideWhole(solid, lerp(a, b, i / INSIDE_STEPS));
+    seen.set(key, inside);
+  }
+  return inside;
+}

@@ -133,13 +133,23 @@ it('draws a sphere as its outline, its equator dashed behind', () => {
   expect(figure.names.map(({ text }) => text)).toEqual(['O']);
 });
 
-it('draws a hemisphere as its dome over its rim, the rim behind dashed, and its centre', () => {
+it('draws a hemisphere as its dome over its rim, the rim behind dashed, its centre dotted only for a mark on it (Epo 2026-12-07)', () => {
   const figure = draw(stack(NEW_PARTS.hemisphere));
   // The dome's outline (48 steps) and the rim's front half are drawn; its back
   // half runs behind the dome.
   expect(pieces(figure.edges)).toBe(48 + 24);
   expect(pieces(figure.hidden)).toBe(24);
-  expect(figure.dots).toHaveLength(1);
+  expect(figure.dots).toEqual([]);
+  const radius = draw(stack(NEW_PARTS.hemisphere), DEFAULT_TURN, 'dashed', [
+    {
+      from: { face: 0, part: 0, u: 0, v: 0 },
+      id: 'r',
+      on: made('hemisphere'),
+      to: { face: 0, part: 0, u: 1, v: 0 },
+      type: 'segment',
+    },
+  ]);
+  expect(radius.dots).toHaveLength(1);
   // From below the flat face shows: the whole rim is drawn.
   expect(
     pieces(draw(stack(NEW_PARTS.hemisphere), { pitch: -24, yaw: -34 }).hidden)
@@ -269,7 +279,7 @@ it('keeps a point in its place on the solid when a size changes', () => {
   expect(rim?.[2]).toBeCloseTo(2.5);
 });
 
-it('draws a segment through the inside whole, one on a face behind dashed', () => {
+it('dashes a segment through the inside from any side, one on a face only behind (Epo 2026-12-07)', () => {
   const marks: SolidMark[] = [
     {
       from: corner(0, 0),
@@ -293,16 +303,52 @@ it('draws a segment through the inside whole, one on a face behind dashed', () =
       )
     );
   // From above the base faces away; from below it faces the viewer.
-  expect(dashed(24)).toEqual({ ac: true, ag: false });
-  expect(dashed(-24)).toEqual({ ac: false, ag: false });
+  expect(dashed(24)).toEqual({ ac: true, ag: true });
+  expect(dashed(-24)).toEqual({ ac: false, ag: true });
   expect(
     draw(cuboid, DEFAULT_TURN, 'hidden', marks).marks.map(
       ({ id, lines }) => `${id}:${lines?.length}`
     )
   ).toEqual(['ag:1', 'ac:0']);
+  // Hidden edges shown: drawn whole.
+  expect(
+    marked(draw(cuboid, DEFAULT_TURN, 'shown', marks), 'ag')?.lines?.[0]?.dashed
+  ).toBe(false);
 });
 
-it('dashes a diameter of a cylinder’s base from above, and a line up its side only behind', () => {
+it('dashes a radius on the face a cone covers, not a line out through the air beside a tall cone', () => {
+  const centre = { face: 1, part: 0, u: 0, v: 0 };
+  const radius: SolidMark = {
+    from: centre,
+    id: 'r',
+    on: made('cylinder'),
+    to: { face: 1, part: 0, u: 1, v: 0 },
+    type: 'segment',
+  };
+  const look = (form: SolidForm, mark: SolidMark) =>
+    marked(draw(form, DEFAULT_TURN, 'dashed', [mark]), mark.id)?.lines?.[0]
+      ?.dashed;
+  expect(look(cylinderCone, radius)).toBe(true);
+  // A frustum narrowing less steeply than the cone on it: from its bottom
+  // rim the line to the apex leaves the solid, to its top's middle it stays in.
+  const notched = stack(NEW_PARTS.frustum, { ...NEW_TOPS.cone, h: 10 });
+  const rim = { face: 0, part: 0, u: 1, v: 0 };
+  const on = made('frustum', 'cone');
+  expect(
+    look(notched, {
+      from: rim,
+      id: 'out',
+      on,
+      to: corner(1, 0),
+      type: 'segment',
+    })
+  ).toBe(false);
+  expect(
+    look(notched, { from: rim, id: 'in', on, to: centre, type: 'segment' })
+  ).toBe(true);
+});
+
+it('dashes a diameter of a cylinder’s base from above, a line up its side only behind, and one across its inside', () => {
   // A at 180°, B at 0° on the base; C above B and D above A on the top.
   const rim = (face: number, u: number) => ({ face, part: 0, u, v: 0 });
   const marks: SolidMark[] = [
@@ -335,8 +381,8 @@ it('dashes a diameter of a cylinder’s base from above, and a line up its side 
       )
     );
   // Turned so +x faces the viewer, then away.
-  expect(look(-90)).toEqual({ ab: true, ac: false, bc: false });
-  expect(look(90)).toEqual({ ab: true, ac: false, bc: true });
+  expect(look(-90)).toEqual({ ab: true, ac: true, bc: false });
+  expect(look(90)).toEqual({ ab: true, ac: true, bc: true });
 });
 
 it('puts a right angle where a segment stands square on a face against another in it', () => {
