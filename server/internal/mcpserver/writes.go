@@ -572,55 +572,6 @@ func (t *tools) restoreItem(ctx context.Context, c *call, in restoreItemIn) (res
 	return restoredItem{Type: in.Type, ID: in.ID, WorkspaceID: place.WorkspaceID, TopicID: place.TopicID}, nil
 }
 
-type copyBankIn struct {
-	QuestionIDs []string `json:"question_ids"`
-	WorkspaceID string   `json:"workspace_id"`
-	QuizID      string   `json:"quiz_id,omitempty"`
-	QuizName    string   `json:"quiz_name,omitempty"`
-	TopicID     string   `json:"topic_id,omitempty"`
-}
-
-func (in copyBankIn) aim(context.Context, Store) store.MCPWrite {
-	aim := store.MCPWrite{WorkspaceID: in.WorkspaceID}
-	if in.QuizID != "" {
-		aim.Item = store.MCPItem{Kind: store.MCPItemMaterial, ID: in.QuizID}
-	}
-	return aim
-}
-
-type copyBankOut struct {
-	QuizID      string `json:"quiz_id"`
-	WorkspaceID string `json:"workspace_id"`
-	Created     bool   `json:"created" jsonschema:"A new quiz was made, hidden from members until shown"`
-}
-
-// copyBankQuestions runs POST /api/bank/copy (§5 row 18).
-func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (copyBankOut, error) {
-	body := map[string]any{"questionIds": in.QuestionIDs, "workspaceId": in.WorkspaceID}
-	for name, value := range map[string]string{"quizId": in.QuizID, "quizName": in.QuizName, "topicId": in.TopicID} {
-		if value != "" {
-			body[name] = value
-		}
-	}
-	var copied struct {
-		WorkspaceID string `json:"workspaceId"`
-		QuizID      string `json:"quizId"`
-	}
-	if err := t.send(ctx, c, http.MethodPost, "/api/bank/copy", nil, body, &copied); err != nil {
-		var route *routeErr
-		if errors.As(err, &route) && route.code == "stale_target" {
-			_, last, _ := strings.Cut(route.message, "stale_target: ")
-			if id, ok := strings.CutSuffix(last, " already exists"); ok {
-				return copyBankOut{}, refusal("bank question " + id + " is already in quiz " + in.QuizID +
-					": a bank question goes in a quiz once, so nothing was copied")
-			}
-		}
-		return copyBankOut{}, err
-	}
-	c.wrote("copy_bank_questions", copied.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: copied.QuizID})
-	return copyBankOut{QuizID: copied.QuizID, WorkspaceID: copied.WorkspaceID, Created: in.QuizID == ""}, nil
-}
-
 type retryIn struct {
 	FileID string `json:"file_id"`
 }

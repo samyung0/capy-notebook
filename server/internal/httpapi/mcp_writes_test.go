@@ -99,10 +99,7 @@ func (f *mcpFixture) activity(t *testing.T, user, path string) store.MCPWorkspac
 // with the item's current name, in the owner's list and the user's
 // per-connection list (D18, D21).
 func TestMCPWriteToolsThroughTheGateway(t *testing.T) {
-	f := newMCPFixture(t, func(g *mcpGateway, c *Config) {
-		c.Bank = mcpTestBank(t, g.st)
-		withUploads(t, g, c)
-	})
+	f := newMCPFixture(t, func(g *mcpGateway, c *Config) { withUploads(t, g, c) })
 	ctx := context.Background()
 	s := f.writeSession(t, f.user)
 
@@ -212,11 +209,20 @@ func TestMCPWriteToolsThroughTheGateway(t *testing.T) {
 	}
 
 	// copy_bank_questions into a new quiz, copy_item outside workspaces.
+	bank, err := f.st.CreateItemBank(ctx, f.user, "Cell bank", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	banked, err := f.st.CreateItemBankQuestion(ctx, f.user, bank.ID, mcpBankQuestion("Cells divide?"), []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var bankCopy struct {
 		QuizID  string `json:"quiz_id"`
 		Created bool   `json:"created"`
 	}
-	callMCPTool(t, s, "copy_bank_questions", map[string]any{"question_ids": []string{"mq1"}, "workspace_id": f.ws.ID, "quiz_name": "Bank quiz"}, &bankCopy)
+	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": bank.ID, "question_ids": []string{banked.ID},
+		"workspace_id": f.ws.ID, "quiz_name": "Bank quiz"}, &bankCopy)
 	if bankCopy.QuizID == "" || !bankCopy.Created {
 		t.Fatalf("copy_bank_questions = %+v", bankCopy)
 	}

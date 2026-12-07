@@ -21,15 +21,15 @@ func answer(w http.ResponseWriter, status int, body any) {
 
 // UAT tool testing 2026-12-03 (Epo, "Yes, make them"): a refusal an agent
 // would misread says what went wrong: a retry of a file that has not failed,
-// a bank question already in the quiz, and trashing a graded quiz's own quiz.
+// a bank past the plan's limit, and trashing a graded quiz's own quiz.
 func TestRefusalsSayWhatWentWrong(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/files/f_ready/retry-processing", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusConflict, map[string]any{"code": "revision_conflict", "message": "someone else changed this first"})
 	})
-	mux.HandleFunc("POST /api/bank/copy", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, http.StatusConflict, map[string]any{"status": 409, "detail": "q_bank already exists",
-			"errors": []any{map[string]any{"message": "stale_target"}}})
+	mux.HandleFunc("POST /api/item-banks", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusConflict, map[string]any{"status": 409, "detail": "too many question banks",
+			"errors": []any{map[string]any{"message": "item_bank_limit"}}})
 	})
 	mux.HandleFunc("DELETE /api/materials/m_own", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusNotFound, map[string]any{"message": "not found"})
@@ -42,8 +42,8 @@ func TestRefusalsSayWhatWentWrong(t *testing.T) {
 		want string
 	}{
 		"retry_processing": {map[string]any{"file_id": "f_ready"}, "only a file whose processing failed is"},
-		"copy_bank_questions": {map[string]any{"question_ids": []string{"q_bank"}, "workspace_id": "ws_1", "quiz_id": "m_quiz"},
-			"bank question q_bank is already in quiz m_quiz"},
+		"save_bank": {map[string]any{"name": "One too many"},
+			"item_bank_limit: too many question banks\nThe user owns as many question banks as their plan allows"},
 		"trash_item": {map[string]any{"type": "material", "id": "m_own"}, "graded quiz as_quiz's own quiz"},
 	} {
 		res := callTool(t, session, tool, tc.args)
@@ -104,5 +104,40 @@ func TestDeleteAssignmentRunsTheAppsDelete(t *testing.T) {
 	want := store.MCPWrite{Operation: "delete_assignment", WorkspaceID: "ws_1", Item: assignmentItem("as_1")}
 	if len(st.writes) != 1 || st.writes[0].write != want || st.writes[0].outcome != "succeeded" {
 		t.Fatalf("write rows = %+v", st.writes)
+	}
+}
+
+// A bank write whose outcome is unknown names its bank (todo-question-banks-
+// mcp.md §3.2, §3.3): save_bank's aim, and save_questions' c.aim set before
+// its first route.
+func TestUnknownBankWritesNameTheBank(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/item-banks/ib_1", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusOK, store.ItemBank{ID: "ib_1", Name: "Cells", Role: store.BankOwner})
+	})
+	mux.HandleFunc("DELETE /api/item-banks/ib_1/questions/bq_1", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusInternalServerError, map[string]any{"message": "boom"})
+	})
+	mux.HandleFunc("GET /api/item-banks/ib_2", func(w http.ResponseWriter, r *http.Request) {
+		answer(w, http.StatusInternalServerError, map[string]any{"message": "boom"})
+	})
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
+	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
+	question := map[string]any{"id": "q1", "stem": []any{}, "layout": "paper", "labels": "letters",
+		"parts": []any{map[string]any{"id": "p1", "blocks": []any{map[string]any{"type": "text", "text": "Name it"}},
+			"answer": map[string]any{"type": "short", "accepted": []any{"osmosis"}}, "marks": 1, "solution": []any{}}}}
+	for i, call := range []struct {
+		tool string
+		args map[string]any
+		bank string
+	}{
+		{"save_bank", map[string]any{"bank_id": "ib_1", "remove_question_ids": []string{"bq_1"}}, "ib_1"},
+		{"save_questions", map[string]any{"bank_id": "ib_2", "questions": []any{question}}, "ib_2"},
+	} {
+		res := callTool(t, session, call.tool, call.args)
+		want := store.MCPWrite{Item: store.MCPItem{Kind: store.MCPItemBank, ID: call.bank}}
+		if !res.IsError || len(st.writes) != i+1 || st.writes[i].write != want || st.writes[i].outcome != store.MCPWriteUnknown {
+			t.Fatalf("%s = %s, activity %+v", call.tool, resultText(res), st.writes)
+		}
 	}
 }

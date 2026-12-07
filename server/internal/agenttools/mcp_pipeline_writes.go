@@ -173,8 +173,11 @@ func mcpPipelineWriteDefinitions() []Definition {
 		"type": "array", "minItems": 1, "maxItems": fieldlimits.QuizParts,
 		"items": map[string]any{"type": "object", "additionalProperties": true,
 			"description": "A question in the stored format fetch returns for a quiz, answers, solutions " +
-				"and mark schemes included; its id names the question it replaces."},
+				"and mark schemes included; its id names the question it replaces. With bank_id it may " +
+				"carry tags."},
 	}
+	questionProps["bank_id"] = str("A question bank the user edits, from browse_bank: add to and replace " +
+		"questions of it.")
 	cardProps := creating("a set")
 	cardProps["set_id"] = str("A flashcard set the user edits, from list_files (a note's embedded set " +
 		"too): add to and replace cards of it. Omit to create a set.")
@@ -192,7 +195,8 @@ func mcpPipelineWriteDefinitions() []Definition {
 	return []Definition{
 		mcpOnly(Definition{
 			Name: "save_questions",
-			Description: "Write quiz questions: create a quiz, or add and replace questions of one (a graded quiz's " +
+			Description: "Write quiz or question bank questions: create a quiz, add and replace questions of one, " +
+				"or add and replace questions of a bank (a graded quiz's " +
 				"own quiz too, whose changes reach members when it is published or republished). Without " +
 				"quiz_id it creates a quiz titled title in a workspace the user edits (filed in topic_id when " +
 				"given) or outside workspaces with workspace_id \"none\"; a new quiz starts hidden from the " +
@@ -204,8 +208,8 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"of the quiz's to replace it). The stem is text shared by every part, often empty; each " +
 				"part's blocks hold its own question. layout paper is the usual one (split is the app's Split " +
 				"view). A part: {id (give any for an added question, whose parts get Capy's ids; a " +
-				"replaced question keeps the part ids sent, which no other question of the quiz may " +
-				"use), blocks (at least one), answer, " +
+				"replaced question (in a quiz) keeps the part ids sent, which no other question of the quiz " +
+				"may use), blocks (at least one), answer, " +
 				"marks (whole, 1 to 20), solution: blocks}; an open or canvas part adds markscheme: [{text, " +
 				"marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", " +
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
@@ -219,7 +223,19 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"them (1) ______, (2) ______}; canvas (drawn; it needs no more). An image block names an " +
 				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
 				"quiz takes its images in a second call. Returns the quiz's id and each question's id and " +
-				"part ids in the order sent.",
+				"part ids in the order sent. With bank_id instead (a bank the user edits, from browse_bank; " +
+				"no quiz_id, title, workspace_id, topic_id or after_question_id): a question whose id is one " +
+				"of the bank's replaces it, and every other is added with a new id. A bank has no order, and " +
+				"a replaced bank question keeps the part ids sent. A question may carry tags (at most 10, no " +
+				"commas): an added question's are its tags, none when left out; a replaced question takes " +
+				"the tags given ([] clears them) and keeps its tags when they are left out. An image block " +
+				"may name any image the user can open (a quiz's, a note's, another bank's), which is copied " +
+				"into the bank and counts against the user's storage; one Capy cannot copy (the user cannot " +
+				"open it, it is unfinished, or it is over their plan's image size) is left out and named in " +
+				"images_dropped. Bank questions are saved one at a time: when one is refused, those before " +
+				"it stay saved and the result says which. save_bank removes a bank's questions. To put bank " +
+				"questions into a quiz, use copy_bank_questions, which copies their images too: with " +
+				"quiz_id this tool refuses a browse_bank row's tags and dates and the bank's images.",
 			InputSchema:        obj(questionProps, "questions"),
 			Mutates:            true,
 			Concurrency:        "mutate",
