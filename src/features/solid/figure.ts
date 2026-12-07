@@ -1,0 +1,853 @@
+import { BOARD_CATALOG } from '@/api/board.generated';
+import {
+  type CornerRef,
+  type MarkType,
+  type PlacedMark,
+  type PointRef,
+  placedMarks,
+  type SolidForm,
+  type SolidMark,
+} from './form';
+import {
+  add,
+  centreOf,
+  cross,
+  dot,
+  EPS,
+  edgeKey,
+  type Flat,
+  flatOf,
+  length3,
+  mul,
+  placeOn,
+  planeOf,
+  pointOf,
+  type Solid,
+  samePlace,
+  sharedSurface,
+  sideNormal,
+  solidOf,
+  sub,
+  unit,
+  type Vec,
+  type Vec3,
+} from './mesh';
+
+/* A solid card's drawing (Epo 2026-12-05, B1/R1/P1; 2026-12-06, S1/C1/H1): its
+ * parts at the stored turn, in parallel projection. Faces face the viewer by
+ * their outward normals; a sharp edge is hidden only when every face beside it
+ * (inside ones left out) faces away, a smooth one (a round side's) is drawn only
+ * where it is the outline, so the hidden edges are worked out for the whole. One
+ * drawing for the board's card, its editor, Look around, the stamp that follows
+ * the pointer and the saved board's preview, so none of them disagree. No
+ * BlockSuite here. */
+
+export type { Vec, Vec3 } from './mesh';
+export type Box = { h: number; w: number; x: number; y: number };
+
+/** The turn: about the upright axis, then towards or away from the viewer, in
+ * degrees. Pitch stops short of straight down, where yaw would mean nothing. */
+export type Turn = { pitch: number; yaw: number };
+export const PITCH_MAX = 89.9;
+export const DEFAULT_TURN: Turn = { pitch: 24, yaw: -34 };
+export const VIEWS = {
+  front: { pitch: 0, yaw: 0 },
+  side: { pitch: 0, yaw: -90 },
+  top: { pitch: PITCH_MAX, yaw: 0 },
+} satisfies Record<string, Turn>;
+/** A drag's turn: half a degree a pixel. */
+export const TURN_PER_PIXEL = 0.5;
+
+/** A turn kept in range: yaw within a turn either way, pitch short of the poles. */
+export const settledTurn = ({ pitch, yaw }: Turn): Turn => ({
+  pitch: Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch)),
+  yaw: ((((yaw + 180) % 360) + 360) % 360) - 180,
+});
+
+/** How edges behind the solid show: dashed (the textbook's way), not at all, or
+ * as the others (the board catalog's `hiddenEdges`). */
+export const HIDDEN_EDGES = BOARD_CATALOG.enums.hiddenEdges;
+export type HiddenEdges = (typeof HIDDEN_EDGES)[number];
+
+const D = Math.PI / 180;
+
+/** A point of the solid as the viewer sees it: x right, y up, z towards them. */
+export function turned(p: Vec3, { pitch, yaw }: Turn): Vec3 {
+  const cy = Math.cos(yaw * D);
+  const sy = Math.sin(yaw * D);
+  const x = p[0] * cy + p[2] * sy;
+  const z = -p[0] * sy + p[2] * cy;
+  const y = p[1];
+  const cp = Math.cos(pitch * D);
+  const sp = Math.sin(pitch * D);
+  return [x, y * cp - z * sp, y * sp + z * cp];
+}
+
+/** `turned` undone. */
+export function unturned(p: Vec3, { pitch, yaw }: Turn): Vec3 {
+  const cp = Math.cos(pitch * D);
+  const sp = Math.sin(pitch * D);
+  const y = p[1] * cp + p[2] * sp;
+  const z = -p[1] * sp + p[2] * cp;
+  const cy = Math.cos(yaw * D);
+  const sy = Math.sin(yaw * D);
+  return [p[0] * cy - z * sy, y, p[0] * sy + z * cy];
+}
+
+/** Steps round a sphere's equator and over a dome's outline. */
+const EQUATOR = 72;
+const OUTLINE = 48;
+
+/** A ball's outline as the viewer sees it, or (`half`) the half of it over its
+ * middle's level: a hemisphere's dome. */
+function outline(c: Vec3, r: number, turn: Turn, half: boolean) {
+  const across = unturned([1, 0, 0], turn);
+  const up = unturned([0, 1, 0], turn);
+  const middle = Math.atan2(up[1], across[1]);
+  const steps = half ? OUTLINE : EQUATOR;
+  const from = half ? middle - Math.PI / 2 : 0;
+  const span = half ? Math.PI : Math.PI * 2;
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = from + (span * i) / steps;
+    return add(c, add(mul(across, r * Math.cos(t)), mul(up, r * Math.sin(t))));
+  });
+}
+
+// ---------------------------------------------------------------- the view
+
+/** The solid fitted in a frame: by its outline as turned (`box`, a card's, so it
+ * fills its card), or by the ball round it (`ball`, the editor's, so it keeps its
+ * size as it turns). */
+export type Fit = 'ball' | 'box';
+
+/** The solid on the screen: each vertex, which faces face the viewer, and its
+ * middle. */
+export type Projection = {
+  centre: Vec;
+  form: SolidForm;
+  /** A point of the solid, unturned, on the screen. */
+  onScreen: (p: Vec3) => Vec;
+  points: Vec[];
+  /** Screen pixels per unit of size. */
+  scale: number;
+  /** Whether each mesh face faces the viewer (a face inside never does). */
+  shown: boolean[];
+  solid: Solid;
+  /** A screen point back onto a plane; null when it is edge on. */
+  toPlane: (at: Vec, point: Vec3, normal: Vec3) => Vec3 | null;
+  turn: Turn;
+};
+
+export function project(
+  form: SolidForm,
+  turn: Turn,
+  frame: Box,
+  fit: Fit,
+  /** Room left round it, for names and lengths. */
+  pad: number
+): Projection {
+  const solid = solidOf(form);
+  const { faces, parts, vertices } = solid;
+  const seen = vertices.map((p) => turned(p, turn));
+  const roomW = frame.w - 2 * pad;
+  const roomH = frame.h - 2 * pad;
+  let scale: number;
+  let middle: Vec = [0, 0];
+  if (fit === 'box') {
+    const reach = [...seen];
+    for (const { ball, dome } of parts) {
+      if (ball) {
+        const [x, y] = seen[ball.centre];
+        reach.push([x - ball.r, y - ball.r, 0], [x + ball.r, y + ball.r, 0]);
+      }
+      if (dome)
+        for (const p of outline(vertices[dome.centre], dome.r, turn, true))
+          reach.push(turned(p, turn));
+    }
+    const xs = reach.map((p) => p[0]);
+    const ys = reach.map((p) => p[1]);
+    const [x0, x1, y0, y1] = [
+      Math.min(...xs),
+      Math.max(...xs),
+      Math.min(...ys),
+      Math.max(...ys),
+    ];
+    scale = Math.min(roomW / (x1 - x0 || 1), roomH / (y1 - y0 || 1));
+    middle = [(x0 + x1) / 2, (y0 + y1) / 2];
+  } else {
+    // Round its middle, which it is centred on, so it keeps its size turning.
+    let radius = Math.max(...vertices.map(length3));
+    for (const { ball, dome } of parts)
+      for (const round of [ball, dome])
+        if (round)
+          radius = Math.max(radius, length3(vertices[round.centre]) + round.r);
+    scale = Math.min(roomW, roomH) / (2 * radius);
+  }
+  scale = Math.max(scale, 0);
+  const cx = frame.x + frame.w / 2;
+  const cy = frame.y + frame.h / 2;
+  const toScreen = ([x, y]: Vec3): Vec => [
+    cx + scale * (x - middle[0]),
+    cy - scale * (y - middle[1]),
+  ];
+  const shown = faces.map(
+    (face) => !face.internal && turned(face.normal, turn)[2] > 1e-9
+  );
+  return {
+    centre: toScreen([0, 0, 0]),
+    form,
+    onScreen: (p) => toScreen(turned(p, turn)),
+    points: seen.map(toScreen),
+    scale,
+    shown,
+    solid,
+    toPlane: (at, point, normal) => {
+      if (!scale) return null;
+      const x = (at[0] - cx) / scale + middle[0];
+      const y = -(at[1] - cy) / scale + middle[1];
+      const n = turned(normal, turn);
+      if (Math.abs(n[2]) < 1e-6) return null;
+      const c = turned(point, turn);
+      const z = c[2] - (n[0] * (x - c[0]) + n[1] * (y - c[1])) / n[2];
+      return unturned([x, y, z], turn);
+    },
+    turn,
+  };
+}
+
+/** Edges joined end to end, so a dashed rim of many short pieces dashes as one
+ * line. */
+export function chain(pairs: [number, number][]) {
+  const ends = new Map<number, number[]>();
+  pairs.forEach(([a, b], k) => {
+    for (const v of [a, b]) {
+      const at = ends.get(v);
+      if (at) at.push(k);
+      else ends.set(v, [k]);
+    }
+  });
+  const used = pairs.map(() => false);
+  const runs: number[][] = [];
+  pairs.forEach(([a, b], k) => {
+    if (used[k]) return;
+    used[k] = true;
+    const run = [a, b];
+    for (const last of [true, false]) {
+      let at = (last ? run.at(-1) : run[0]) as number;
+      for (;;) {
+        const next = ends.get(at)?.find((j) => !used[j]);
+        if (next === undefined) break;
+        used[next] = true;
+        const other = pairs[next][0] === at ? pairs[next][1] : pairs[next][0];
+        if (last) run.push(other);
+        else run.unshift(other);
+        at = other;
+      }
+    }
+    runs.push(run);
+  });
+  return runs;
+}
+
+/** Whether a flat face faces the viewer. */
+export const facing = (p: Projection, flat: Flat) => p.shown[flat.face];
+
+/** How a line on the solid draws: lying in a face it dashes while every such face
+ * faces away (as do hidden edges), and so up a round side; through the inside, or
+ * in a face two parts share, it is drawn whole (the mock's AG and AC). */
+function lineLook(
+  p: Projection,
+  look: HiddenEdges,
+  a: Vec3,
+  b: Vec3
+): 'dashed' | 'none' | 'whole' {
+  const shared = sharedSurface(p.solid, a, b);
+  if (!shared) return 'whole';
+  const { faces, flats, parts } = p.solid;
+  let away: boolean;
+  if (shared.side) {
+    const side = parts[shared.side.part].side;
+    away =
+      !!side && turned(sideNormal(side, shared.side.angle), p.turn)[2] <= 1e-9;
+  } else {
+    const outer = shared.flats
+      .map((index) => flats[index].face)
+      .filter((face) => !faces[face].internal);
+    away = outer.length > 0 && !outer.some((face) => p.shown[face]);
+  }
+  if (!away || look === 'shown') return 'whole';
+  return look === 'hidden' ? 'none' : 'dashed';
+}
+
+/** A round part's outline lines up its side as the viewer sees it: the strips
+ * beside them face opposite ways. Each with its side of the screen and length. */
+export function sideOutlines(p: Projection, part: number) {
+  const { edges, parts, vertices } = p.solid;
+  const shape = parts[part];
+  if (!shape?.side) return [];
+  const lines = shape.generators.flatMap(([a, b]) => {
+    const edge = edges.get(edgeKey(a, b));
+    if (
+      !(
+        edge?.faces.length === 2 &&
+        p.shown[edge.faces[0]] !== p.shown[edge.faces[1]]
+      )
+    )
+      return [];
+    return [
+      {
+        length: length3(sub(vertices[b], vertices[a])),
+        line: [p.points[a], p.points[b]] as [Vec, Vec],
+      },
+    ];
+  });
+  if (lines.length < 2) return [];
+  const across = (line: [Vec, Vec]) => line[0][0] + line[1][0];
+  const sorted = [...lines].sort((x, y) => across(x.line) - across(y.line));
+  const [left] = sorted;
+  const [right] = sorted.slice(-1);
+  const axis = p.onScreen([0, (shape.side.y0 + shape.side.y1) / 2, 0]);
+  return [
+    { ...left, axis, side: 'left' as const },
+    { ...right, axis, side: 'right' as const },
+  ];
+}
+
+/** A label's place: `by` pixels out from `from` (the solid's middle on the
+ * screen); straight down and right from a point on it. */
+function away(from: Vec, [x, y]: Vec, by: number): Vec {
+  const dx = x - from[0];
+  const dy = y - from[1];
+  const m = Math.hypot(dx, dy);
+  if (m < 1) return [x + by * 0.7, y + by * 0.7];
+  return [x + (dx / m) * by, y + (dy / m) * by];
+}
+/** `by` pixels off a line's middle, on the side away from `from`. */
+function besideLine([a, b]: [Vec, Vec], from: Vec, by: number): Vec {
+  const middle: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (length < 1) return away(from, middle, by);
+  let normal: Vec = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
+  if (normal[0] * (middle[0] - from[0]) + normal[1] * (middle[1] - from[1]) < 0)
+    normal = [-normal[0], -normal[1]];
+  return [middle[0] + normal[0] * by, middle[1] + normal[1] * by];
+}
+const NAME_OUT = 15;
+const LENGTH_OUT = 30;
+const SEGMENT_OUT = 14;
+const SIDE_OUT = 24;
+/** A right angle's square, in pixels a side. */
+const SQUARE = 9;
+/** An angle's arc, as a share of its shorter arm, and its label's distance. */
+const ARC_SHARE = 0.125;
+const ANGLE_LABEL_OUT = 1.9;
+const ARC_STEPS = 16;
+
+/** Where an edge's length label sits, or null for no such edge. */
+export function lengthLabelAt(
+  p: Projection,
+  part: number,
+  edge: [number, number]
+) {
+  const [a, b] = edge.map((corner) => pointOf(p.solid, { corner, part }));
+  if (!(a && b)) return null;
+  return away(p.centre, p.onScreen(mul(add(a, b), 0.5)), LENGTH_OUT);
+}
+
+/** An angle at `v` between the arms to `a` and `b`: its arc and its label's
+ * place, or null for no angle. */
+function angleArc(p: Projection, v: Vec3, a: Vec3, b: Vec3) {
+  const armA = sub(a, v);
+  const armB = sub(b, v);
+  if (length3(armA) < EPS || length3(armB) < EPS) return null;
+  const u = unit(armA);
+  const w = unit(armB);
+  if (length3(add(u, w)) < 1e-6) return null;
+  const rho = ARC_SHARE * Math.min(length3(armA), length3(armB));
+  const arc: Vec[] = [];
+  for (let i = 0; i <= ARC_STEPS; i++) {
+    const t = i / ARC_STEPS;
+    arc.push(p.onScreen(add(v, mul(unit(add(mul(u, 1 - t), mul(w, t))), rho))));
+  }
+  return {
+    arc,
+    at: p.onScreen(add(v, mul(unit(add(u, w)), rho * ANGLE_LABEL_OUT))),
+  };
+}
+
+/** The angle at `v` between the arms to `a` and `b`, in degrees. */
+export function degreesAt(v: Vec3, a: Vec3, b: Vec3) {
+  const [u, w] = [unit(sub(a, v)), unit(sub(b, v))];
+  return Math.acos(Math.max(-1, Math.min(1, dot(u, w)))) / D;
+}
+
+/** A right angle's square at `corner`, along the screen lines to `a` and `b`. */
+function squareAt(corner: Vec, a: Vec, b: Vec): Vec[] | null {
+  const along = (to: Vec): Vec | null => {
+    const m = Math.hypot(to[0] - corner[0], to[1] - corner[1]);
+    return m < 1 ? null : [(to[0] - corner[0]) / m, (to[1] - corner[1]) / m];
+  };
+  const [u, w] = [along(a), along(b)];
+  if (!(u && w)) return null;
+  return [
+    [corner[0] + u[0] * SQUARE, corner[1] + u[1] * SQUARE],
+    [corner[0] + (u[0] + w[0]) * SQUARE, corner[1] + (u[1] + w[1]) * SQUARE],
+    [corner[0] + w[0] * SQUARE, corner[1] + w[1] * SQUARE],
+  ];
+}
+
+/** The line and face an angle stands on, worked out: the end on the face's
+ * plane, the other end, and that end's foot dropped onto the plane; null when
+ * neither or both ends are on it, or the line stands straight up from it. */
+export function lineOnFace(solid: Solid, line: [Vec3, Vec3], flat: Flat) {
+  const { normal, point } = planeOf(solid, flat);
+  const [d0, d1] = line.map((end) => dot(sub(end, point), normal));
+  const onPlane = [Math.abs(d0) < EPS, Math.abs(d1) < EPS];
+  if (onPlane[0] === onPlane[1]) return null;
+  const [near, far] = onPlane[0] ? line : [line[1], line[0]];
+  const foot = sub(far, mul(normal, onPlane[0] ? d1 : d0));
+  if (samePlace(foot, near) || !placeOn(solid, flat, foot)) return null;
+  return { far, foot, near };
+}
+
+/** Two polygon faces' shared edge, by their vertices; null for none. */
+function sharedEdge(a: Flat, b: Flat): [number, number] | null {
+  if (a.radius !== null || b.radius !== null || a === b) return null;
+  for (const [i, x] of a.corners.entries()) {
+    const y = a.corners[(i + 1) % a.corners.length];
+    const j = b.corners.indexOf(x);
+    if (j < 0) continue;
+    const n = b.corners.length;
+    if (b.corners[(j + 1) % n] === y || b.corners[(j + n - 1) % n] === y)
+      return [x, y];
+  }
+  return null;
+}
+
+/** The angle between two faces along their shared edge: from its middle, a line
+ * in each face square to the edge, as far as the face reaches that way; null
+ * for no shared edge, or for two faces in one plane. */
+export function facesBend(solid: Solid, a: Flat, b: Flat) {
+  const edge = sharedEdge(a, b);
+  const [na, nb] = [a, b].map((flat) => solid.faces[flat.face].normal);
+  if (!edge || length3(cross(na, nb)) < EPS) return null;
+  const [p, q] = edge.map((id) => solid.vertices[id]);
+  const middle = mul(add(p, q), 0.5);
+  const along = unit(sub(q, p));
+  const arm = (flat: Flat) => {
+    const normal = solid.faces[flat.face].normal;
+    let into = unit(cross(normal, along));
+    const centre = solid.vertices[flat.centre];
+    if (dot(sub(centre, middle), into) < 0) into = mul(into, -1);
+    // It leaves the face where it first crosses another of its sides.
+    const n = flat.corners.length;
+    const reach = Math.min(
+      ...flat.corners.flatMap((id, k) => {
+        const [x, y] = [id, flat.corners[(k + 1) % n]].map((corner) =>
+          sub(solid.vertices[corner], middle)
+        );
+        const [sx, sy] = [dot(x, along), dot(y, along)];
+        if (sx * sy > 0 || sx === sy) return [];
+        const far = dot(x, into) + (sx / (sx - sy)) * dot(sub(y, x), into);
+        return far > EPS ? [far] : [];
+      })
+    );
+    return add(middle, mul(into, reach));
+  };
+  return { arms: [arm(a), arm(b)] as [Vec3, Vec3], middle };
+}
+
+// ---------------------------------------------------------------- the figure
+
+export type FigureLine = { dashed: boolean; line: [Vec, Vec] };
+
+export type FigureMark = {
+  /** An angle's arc. */
+  arc?: Vec[];
+  /** A placed point's dot. */
+  dot?: Vec;
+  id: string;
+  label?: { at: Vec; text: string };
+  /** A segment, or the lines an angle draws for itself. */
+  lines?: FigureLine[];
+  /** Right angles' squares. */
+  squares?: Vec[][];
+  type: Exclude<MarkType, 'name'>;
+};
+
+/** What is drawn, on the screen: the edges in view (each run one line), those
+ * behind, a sphere's outline, the ready-made centres the marks use, the names
+ * and the marks. A name is a corner's (by its first ref, and the name mark it
+ * shows) or a placed point's (by its mark). */
+export type Figure = {
+  circle: { at: Vec; r: number } | null;
+  dots: Vec[];
+  edges: Vec[][];
+  hidden: Vec[][];
+  marks: FigureMark[];
+  names: { at: Vec; corner?: CornerRef; mark?: string; text: string }[];
+};
+
+const refKey = ({ corner, part }: CornerRef) => `${part}-${corner}`;
+
+/** Each point a mark stands on. */
+function pointsOf(mark: PlacedMark): PointRef[] {
+  switch (mark.type) {
+    case 'point':
+      return [mark.at];
+    case 'segment':
+      return [mark.from, mark.to];
+    case 'angle':
+      return mark.at;
+    case 'lineFace':
+      return mark.line;
+    default:
+      return [];
+  }
+}
+
+/** Whether a point is a flat face's ready-made centre. */
+function isCentre(solid: Solid, ref: PointRef) {
+  if (!('u' in ref)) return false;
+  const flat = flatOf(solid, ref);
+  if (!flat) return false;
+  const { u, v } = centreOf(flat);
+  return Math.abs(ref.u - u) < EPS && Math.abs(ref.v - v) < EPS;
+}
+
+/** The solid and the marks made on its parts as they are. */
+export function figureOf(
+  p: Projection,
+  look: HiddenEdges,
+  stored: readonly SolidMark[]
+): Figure {
+  const { solid } = p;
+  const { edges: meshEdges, parts, smooth, vertices } = solid;
+  const marks = placedMarks(p.form, stored);
+  const edges: Vec[][] = [];
+  const hidden: Vec[][] = [];
+  let circle: Figure['circle'] = null;
+  const dots: Vec[] = [];
+
+  const ahead: [number, number][] = [];
+  const behind: [number, number][] = [];
+  for (const [key, { a, b, faces }] of meshEdges) {
+    if (!faces.length) continue;
+    if (smooth.has(key)) {
+      if (faces.length === 2 && p.shown[faces[0]] !== p.shown[faces[1]])
+        ahead.push([a, b]);
+      continue;
+    }
+    if (faces.some((f) => p.shown[f]) || look === 'shown') ahead.push([a, b]);
+    else if (look === 'dashed') behind.push([a, b]);
+  }
+  const lines = (pairs: [number, number][]) =>
+    chain(pairs).map((run) => run.map((i) => p.points[i]));
+  edges.push(...lines(ahead));
+  hidden.push(...lines(behind));
+
+  for (const { ball, dome } of parts) {
+    if (dome) {
+      const c = vertices[dome.centre];
+      edges.push(outline(c, dome.r, p.turn, true).map(p.onScreen));
+      dots.push(p.onScreen(c));
+    }
+    if (!ball) continue;
+    const c = vertices[ball.centre];
+    circle = { at: p.onScreen(c), r: ball.r * p.scale };
+    // The equator in runs on either side, each one line so its dashes run on.
+    let run: Vec[] = [];
+    let front: boolean | null = null;
+    const close = () => {
+      if (run.length < 2) return;
+      if (front) edges.push(run);
+      else if (look === 'dashed') hidden.push(run);
+    };
+    const at = (i: number): Vec3 => {
+      const t = (i / EQUATOR) * Math.PI * 2;
+      return add(c, [ball.r * Math.cos(t), 0, ball.r * Math.sin(t)]);
+    };
+    for (let i = 0; i < EQUATOR; i++) {
+      const [a, b] = [at(i), at(i + 1)];
+      const facingNow =
+        turned(sub(a, c), p.turn)[2] + turned(sub(b, c), p.turn)[2] >= 0 ||
+        look === 'shown';
+      if (facingNow !== front) {
+        close();
+        run = [p.onScreen(a)];
+        front = facingNow;
+      }
+      run.push(p.onScreen(b));
+    }
+    close();
+  }
+
+  // A corner's latest name mark, of those its parts keep.
+  const renamed = new Map<string, { id: string; text: string }>();
+  for (const mark of marks)
+    if (mark.type === 'name') renamed.set(refKey(mark.at), mark);
+  const names: Figure['names'] = solid.corners.flatMap(
+    ({ letter, ref, vertex }) => {
+      const name = renamed.get(refKey(ref));
+      const text = name?.text ?? letter;
+      if (!text) return [];
+      const at: Vec =
+        parts[ref.part].kind === 'sphere'
+          ? [p.points[vertex][0] + 12, p.points[vertex][1] - 10]
+          : away(p.centre, p.points[vertex], NAME_OUT);
+      return [{ at, corner: ref, mark: name?.id, text }];
+    }
+  );
+
+  // Ready-made centres the marks stand on, as dots (a placed point has its own).
+  const placed = marks.flatMap((mark) =>
+    mark.type === 'point' ? [pointOf(solid, mark.at)] : []
+  );
+  for (const mark of marks)
+    for (const ref of pointsOf(mark)) {
+      if (mark.type === 'point' || !isCentre(solid, ref)) continue;
+      const at = pointOf(solid, ref);
+      if (at && !placed.some((one) => one && samePlace(one, at))) {
+        placed.push(at);
+        dots.push(p.onScreen(at));
+      }
+    }
+
+  const drawnSegments = new Map<string, [Vec3, Vec3]>();
+  for (const mark of marks)
+    if (mark.type === 'segment') {
+      const from = pointOf(solid, mark.from);
+      const to = pointOf(solid, mark.to);
+      if (from && to && !samePlace(from, to))
+        drawnSegments.set(mark.id, [from, to]);
+    }
+
+  /** A segment's right angles: at an end where it stands square on a face it
+   * does not lie in, against another segment from there lying in that face, or
+   * (a height through the inside, at its last end) against the face's line best
+   * seen. */
+  const rightAngles = (id: string, [from, to]: [Vec3, Vec3]) => {
+    const squares: Vec[][] = [];
+    const inside = !sharedSurface(solid, from, to);
+    for (const [end, other] of [
+      [from, to],
+      [to, from],
+    ] as const) {
+      const along = unit(sub(other, end));
+      for (const flat of solid.flats) {
+        if (solid.faces[flat.face].internal || !placeOn(solid, flat, end))
+          continue;
+        const { normal } = planeOf(solid, flat);
+        if (Math.abs(dot(along, normal)) < 1 - 1e-6) continue;
+        let arm: Vec3 | null = null;
+        for (const [otherId, line] of drawnSegments) {
+          if (otherId === id) continue;
+          const [a, b] = line;
+          const far = samePlace(a, end) ? b : samePlace(b, end) ? a : null;
+          if (far && placeOn(solid, flat, far)) arm = far;
+        }
+        if (!arm && inside && end === to) arm = bestSeen(p, flat, end, other);
+        const square =
+          arm && squareAt(p.onScreen(end), p.onScreen(other), p.onScreen(arm));
+        if (square) squares.push(square);
+      }
+    }
+    return squares;
+  };
+
+  const drawn = marks.flatMap((mark): FigureMark[] => {
+    switch (mark.type) {
+      case 'point': {
+        const at = pointOf(solid, mark.at);
+        if (!at) return [];
+        const screen = p.onScreen(at);
+        if (mark.text)
+          names.push({
+            at: away(p.centre, screen, NAME_OUT),
+            mark: mark.id,
+            text: mark.text,
+          });
+        return [{ dot: screen, id: mark.id, type: 'point' }];
+      }
+      case 'segment': {
+        const line = drawnSegments.get(mark.id);
+        if (!line) return [];
+        const how = lineLook(p, look, ...line);
+        const squares = rightAngles(mark.id, line);
+        return [
+          {
+            id: mark.id,
+            lines:
+              how === 'none'
+                ? []
+                : [
+                    {
+                      dashed: how === 'dashed',
+                      line: [p.onScreen(line[0]), p.onScreen(line[1])],
+                    },
+                  ],
+            squares,
+            type: 'segment',
+          },
+        ];
+      }
+      case 'angle': {
+        const [a, v, b] = mark.at.map((ref) => pointOf(solid, ref));
+        if (!(a && v && b)) return [];
+        const arc = angleArc(p, v, a, b);
+        if (!arc) return [];
+        return [
+          {
+            arc: arc.arc,
+            id: mark.id,
+            label: mark.text ? { at: arc.at, text: mark.text } : undefined,
+            type: 'angle',
+          },
+        ];
+      }
+      case 'lineFace': {
+        const ends = mark.line.map((ref) => pointOf(solid, ref));
+        const flat = flatOf(solid, mark.face);
+        if (!(ends[0] && ends[1] && flat)) return [];
+        const found = lineOnFace(solid, [ends[0], ends[1]], flat);
+        if (!found) return [];
+        const { far, foot, near } = found;
+        const arc = angleArc(p, near, far, foot);
+        const drawnLines: FigureLine[] = [];
+        for (const [a, b] of [
+          [near, foot],
+          [far, foot],
+        ] as const) {
+          const how = lineLook(p, look, a, b);
+          if (how !== 'none')
+            drawnLines.push({
+              dashed: how === 'dashed',
+              line: [p.onScreen(a), p.onScreen(b)],
+            });
+        }
+        const square = squareAt(
+          p.onScreen(foot),
+          p.onScreen(near),
+          p.onScreen(far)
+        );
+        return [
+          {
+            arc: arc?.arc,
+            id: mark.id,
+            label:
+              arc && mark.text ? { at: arc.at, text: mark.text } : undefined,
+            lines: drawnLines,
+            squares: square ? [square] : [],
+            type: 'lineFace',
+          },
+        ];
+      }
+      case 'faceAngle': {
+        const [a, b] = mark.faces.map((ref) => flatOf(solid, ref));
+        const bend = a && b ? facesBend(solid, a, b) : null;
+        if (!(a && b && bend)) return [];
+        const arc = angleArc(p, bend.middle, ...bend.arms);
+        const drawnLines: FigureLine[] = [];
+        for (const arm of bend.arms) {
+          const how = lineLook(p, look, bend.middle, arm);
+          if (how !== 'none')
+            drawnLines.push({
+              dashed: how === 'dashed',
+              line: [p.onScreen(bend.middle), p.onScreen(arm)],
+            });
+        }
+        return [
+          {
+            arc: arc?.arc,
+            id: mark.id,
+            label:
+              arc && mark.text ? { at: arc.at, text: mark.text } : undefined,
+            lines: drawnLines,
+            type: 'faceAngle',
+          },
+        ];
+      }
+      case 'length': {
+        if (!mark.text) return [];
+        const at = lengthAt(p, mark.at, drawnSegments);
+        return at
+          ? [{ id: mark.id, label: { at, text: mark.text }, type: 'length' }]
+          : [];
+      }
+      default:
+        return [];
+    }
+  });
+  return { circle, dots, edges, hidden, marks: drawn, names };
+}
+
+/** Where a length label sits: past an edge's middle, beside a segment, or beside
+ * a round side's outline on its side of the screen. */
+function lengthAt(
+  p: Projection,
+  at: Extract<PlacedMark, { type: 'length' }>['at'],
+  segments: ReadonlyMap<string, [Vec3, Vec3]>
+): Vec | null {
+  if ('edge' in at) return lengthLabelAt(p, at.part, at.edge);
+  if ('segment' in at) {
+    const line = segments.get(at.segment);
+    return line
+      ? besideLine(
+          [p.onScreen(line[0]), p.onScreen(line[1])],
+          p.centre,
+          SEGMENT_OUT
+        )
+      : null;
+  }
+  const found = sideOutlines(p, at.part).find(({ side }) => side === at.side);
+  return found ? besideLine(found.line, found.axis, SIDE_OUT) : null;
+}
+
+/** The line in a face from `at` best seen beside the line to `other`: of every
+ * direction round it, the one standing most square to it on the screen. */
+function bestSeen(p: Projection, flat: Flat, at: Vec3, other: Vec3): Vec3 {
+  const { solid } = p;
+  const { normal } = planeOf(solid, flat);
+  const first =
+    flat.radius === null
+      ? unit(
+          sub(solid.vertices[flat.corners[1]], solid.vertices[flat.corners[0]])
+        )
+      : ([1, 0, 0] as Vec3);
+  const second = cross(normal, first);
+  const corner = p.onScreen(at);
+  const toOther = sub2(p.onScreen(other), corner);
+  let best = add(at, first);
+  let most = -1;
+  for (let step = 0; step < 24; step++) {
+    const t = (step / 24) * Math.PI * 2;
+    const to = add(at, add(mul(first, Math.cos(t)), mul(second, Math.sin(t))));
+    const [dx, dy] = sub2(p.onScreen(to), corner);
+    const turn = Math.abs(toOther[0] * dy - toOther[1] * dx);
+    if (turn > most) {
+      most = turn;
+      best = to;
+    }
+  }
+  return best;
+}
+const sub2 = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1]];
+
+/** Room a card leaves round its solid for names and lengths: the mock's 36 px,
+ * less on a small card. */
+const cardPad = (w: number, h: number) => Math.min(36, 0.18 * Math.min(w, h));
+
+/** A solid drawn to fill a card of `w` by `h`. */
+export const cardFigure = (
+  form: SolidForm,
+  turn: Turn,
+  look: HiddenEdges,
+  marks: readonly SolidMark[],
+  w: number,
+  h: number
+) =>
+  figureOf(
+    project(form, turn, { h, w, x: 0, y: 0 }, 'box', cardPad(w, h)),
+    look,
+    marks
+  );

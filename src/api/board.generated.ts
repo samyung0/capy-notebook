@@ -223,6 +223,12 @@ export const BOARD_CATALOG = {
           "value": "colour"
         },
         {
+          "name": "corners",
+          "required": false,
+          "unset": true,
+          "value": "polygonCorners"
+        },
+        {
           "name": "fillColor",
           "required": false,
           "unset": true,
@@ -257,6 +263,24 @@ export const BOARD_CATALOG = {
           "required": false,
           "unset": true,
           "value": "enum:fontWeight"
+        },
+        {
+          "name": "from",
+          "required": false,
+          "unset": true,
+          "value": "enum:boardPolygon"
+        },
+        {
+          "name": "marks",
+          "required": false,
+          "unset": true,
+          "value": "keyed:SHAPE_MARKS_MAX:shapeMark"
+        },
+        {
+          "name": "marksFrame",
+          "required": false,
+          "unset": true,
+          "value": "marksFrame"
         },
         {
           "name": "maxWidth",
@@ -947,6 +971,99 @@ export const BOARD_CATALOG = {
           "required": true,
           "unset": false,
           "value": "place"
+        }
+      ]
+    },
+    {
+      "type": "solid",
+      "boards": [
+        "question",
+        "workspace"
+      ],
+      "keys": [
+        {
+          "name": "comments",
+          "required": false,
+          "unset": true,
+          "value": "booleans"
+        },
+        {
+          "name": "hidden",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "id",
+          "required": true,
+          "unset": false,
+          "value": "id"
+        },
+        {
+          "name": "index",
+          "required": false,
+          "unset": true,
+          "value": "string"
+        },
+        {
+          "name": "lockedBySelf",
+          "required": false,
+          "unset": true,
+          "value": "boolean"
+        },
+        {
+          "name": "seed",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "type",
+          "required": true,
+          "unset": false,
+          "value": "string"
+        },
+        {
+          "name": "form",
+          "required": true,
+          "unset": false,
+          "value": "solidForm"
+        },
+        {
+          "name": "hiddenEdges",
+          "required": true,
+          "unset": false,
+          "value": "enum:hiddenEdges"
+        },
+        {
+          "name": "marks",
+          "required": true,
+          "unset": false,
+          "value": "keyed:SOLID_MARKS_KEPT_MAX:solidMark"
+        },
+        {
+          "name": "pitch",
+          "required": true,
+          "unset": false,
+          "value": "pitch"
+        },
+        {
+          "name": "rotate",
+          "required": false,
+          "unset": true,
+          "value": "number"
+        },
+        {
+          "name": "xywh",
+          "required": true,
+          "unset": false,
+          "value": "place"
+        },
+        {
+          "name": "yaw",
+          "required": true,
+          "unset": false,
+          "value": "number"
         }
       ]
     },
@@ -1811,6 +1928,16 @@ export const BOARD_CATALOG = {
     }
   },
   "enums": {
+    "boardPolygon": [
+      "rect",
+      "diamond",
+      "triangle",
+      "rightTriangle",
+      "parallelogram",
+      "trapezium",
+      "pentagon",
+      "hexagon"
+    ],
     "chartKind": [
       "bar",
       "pie"
@@ -1830,6 +1957,11 @@ export const BOARD_CATALOG = {
       "500",
       "400",
       "600"
+    ],
+    "hiddenEdges": [
+      "dashed",
+      "hidden",
+      "shown"
     ],
     "labelAnchor": [
       "bottom",
@@ -1896,7 +2028,8 @@ export const BOARD_CATALOG = {
       "parallelogram",
       "trapezium",
       "pentagon",
-      "hexagon"
+      "hexagon",
+      "polygon"
     ],
     "strokeStyle": [
       "dash",
@@ -1933,6 +2066,15 @@ export const BOARD_CATALOG = {
     "MATERIAL_ID_MAX": 64,
     "PICTURE_LABEL_MAX": 120,
     "PICTURE_REF_MAX": 2048,
+    "SHAPE_CORNERS_MAX": 12,
+    "SHAPE_CORNERS_MIN": 3,
+    "SHAPE_MARKS_MAX": 100,
+    "SOLID_MARKS_KEPT_MAX": 128,
+    "SOLID_MARKS_MAX": 32,
+    "SOLID_PARTS_MAX": 4,
+    "SOLID_SIZE_MAX": 20,
+    "SOLID_SIZE_MIN": 1,
+    "SOLID_TEXT_MAX": 16,
     "SPOKES_MAX": 60,
     "TEXT_SIZE_MAX": 96,
     "TEXT_SIZE_MIN": 8

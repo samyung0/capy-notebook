@@ -164,8 +164,43 @@ const textSize = z
   .int()
   .min(limits.QUESTION_GRAPH_TEXT_SIZE_MIN)
   .max(limits.QUESTION_GRAPH_TEXT_SIZE_MAX);
+// A segment's hatch marks or an angle's arcs: 1 to 3, equal counts marking
+// equal sides or angles.
+const marks = z.number().int().min(1).max(3);
 // A stroke's or curve's points: one while a stroke is drawn on the plane.
 const pathPoints = z.array(coords).min(1).max(limits.QUESTION_GRAPH_PATH_MAX);
+
+/** What keeps a point where it was caught (`PointRule`, Epo 2026-12-06):
+ * its shape only. A rule naming an element that is gone is dropped where it
+ * is read (`settle`), the point kept where it stands, so a merge that removes
+ * the element is never refused for it. */
+const pointRule = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('on'), of: identifier, t: finite }),
+  z.strictObject({
+    kind: z.literal('cross'),
+    of: z.tuple([identifier, identifier]),
+  }),
+  z.strictObject({
+    from: identifier,
+    kind: z.literal('touch'),
+    of: identifier,
+    pick: z.number().int().min(0).max(1),
+  }),
+  z.strictObject({
+    from: identifier,
+    kind: z.literal('equal'),
+    of: z.tuple([identifier, identifier]),
+    turn: finite,
+  }),
+  z.strictObject({
+    at: identifier,
+    clockwise: z.boolean().optional(),
+    far: finite.positive(),
+    from: identifier,
+    kind: z.literal('angle'),
+    of: identifier,
+  }),
+]);
 
 /** One graph element, the one check every surface runs on each element: quiz,
  * note and bank graphs and the canvas plane's load check (boardLoad.ts). Go
@@ -182,9 +217,11 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     coords,
+    dotless: z.boolean().optional(),
     hidden: z.boolean().optional(),
     id: identifier,
     name: graphName.optional(),
+    rule: pointRule.optional(),
     type: z.literal('point'),
   }),
   z.strictObject({
@@ -196,8 +233,10 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   z.strictObject({
     arrow: z.boolean().optional(),
     id: identifier,
+    label: graphName.optional(),
+    measure: z.boolean().optional(),
     points: z.tuple([identifier, identifier]),
-    ticks: z.number().int().min(1).max(3).optional(),
+    ticks: marks.optional(),
     type: z.literal('segment'),
     ...style,
   }),
@@ -217,14 +256,18 @@ export const graphElementSchema = z.discriminatedUnion('type', [
     type: z.literal('text'),
   }),
   z.strictObject({
+    arcs: marks.optional(),
     hidden: z.boolean().optional(),
     id: identifier,
     label: graphName.optional(),
+    measure: z.boolean().optional(),
     points: z.tuple([identifier, identifier, identifier]),
+    reflex: z.boolean().optional(),
     type: z.literal('angle'),
   }),
   z.strictObject({
     center: identifier,
+    clockwise: z.boolean().optional(),
     id: identifier,
     points: z.tuple([identifier, identifier]),
     type: z.literal('arc'),
@@ -232,6 +275,7 @@ export const graphElementSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     center: identifier,
+    clockwise: z.boolean().optional(),
     id: identifier,
     points: z.tuple([identifier, identifier]),
     shade: z.boolean().optional(),

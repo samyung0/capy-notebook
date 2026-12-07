@@ -3,8 +3,12 @@ import { BOARD_CATALOG } from '@/api/board.generated';
 import { mergedCap } from '@/api/mergedCap';
 import { YOUTUBE_ID } from '@/features/materials/youtubeUrl';
 import { graphElementSchema } from '@/features/questions/validation';
+import { PITCH_MAX } from '@/features/solid/figure';
+import { isSolidForm, isSolidMark } from '@/features/solid/form';
 import { AXIS_MAX, isColour, isTextSize, LABEL_LENGTH_MAX } from './boardData';
 import { isKlipyMedia, isListedEmoji, isWebAddress } from './boardPictureData';
+import { isPolygonCorners } from './polygonShape';
+import { isMarksFrame, isShapeMark } from './shapeMarks';
 import { isStrokePoints } from './strokePoints';
 
 /* The board's rules (Epo 2026-11-22, "sure A then"): what each stored canvas
@@ -60,7 +64,7 @@ export const ENUMS = BOARD_CATALOG.enums;
 
 /** An element's or block's id, and a key of the lists keyed by id. */
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
-const isId = (value: unknown) =>
+export const isId = (value: unknown) =>
   typeof value === 'string' && ID.test(value) && value !== '__proto__';
 
 /** A Yjs plain value (Any), as stored: no `__proto__` key anywhere (Yjs's Any
@@ -273,23 +277,33 @@ const nested = (fields: Record<string, Field>): Rule => {
 };
 
 /** A keyed list: a map of item id to the item and its order key (Epo 2026-11-16,
- * D10: a plane's elements; 2026-11-22: a chart's bars, labels and lines), up to
- * twice its `cap`, each item as `fits` takes it. */
-const keyed = (cap: number, fits: (item: Fields) => boolean): Rule => {
+ * D10: a plane's elements; 2026-11-22: a chart's bars, labels and lines;
+ * 2026-12-06: a shape's and a solid's marks), up to twice its `cap` in each
+ * `group`, each item as `fits` takes it. */
+const keyed = (
+  cap: number,
+  fits: (item: Fields) => boolean,
+  group: (item: Fields) => unknown = () => null
+): Rule => {
   const entry = (value: Stored, id: string) =>
     value.kind === 'plain' &&
     isObject(value.value) &&
     isString(value.value.order) &&
     isObject(value.value.element) &&
     value.value.element.id === id &&
-    fits(value.value.element);
+    fits(value.value.element)
+      ? value.value.element
+      : null;
   return (value) => {
     if (value.kind !== 'map') return false;
-    let count = 0;
+    const counts = new Map<unknown, number>();
     for (const [key, item] of entries(value.value)) {
-      count += 1;
-      if (count > mergedCap(cap) || !isId(key) || !entry(item, key))
-        return false;
+      const element = isId(key) && entry(item, key);
+      if (!element) return false;
+      const at = group(element);
+      const count = (counts.get(at) ?? 0) + 1;
+      if (count > mergedCap(cap)) return false;
+      counts.set(at, count);
     }
     return true;
   };
@@ -421,6 +435,8 @@ const NAMED: Record<Named, Rule> = {
   labelOffset: plain(isLabelOffset),
   labelStyle: plain(isLabelStyle),
   listOrder: plain((value) => value === null || finite(value)),
+  // The box a dragged `polygon`'s marks are shared on (vendored local change 87).
+  marksFrame: plain(isMarksFrame),
   maxWidth: plain((value) => value === false || finite(value)),
   mindmapChildren: mapOf(
     plain(
@@ -433,9 +449,16 @@ const NAMED: Record<Named, Rule> = {
   ),
   number,
   pair: plain(isPair),
+  // A solid's tilt (Epo 2026-12-05, R1).
+  pitch: plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX),
   place: plain(isPlace),
+  // A `polygon` shape's own corners (vendored local change 87).
+  polygonCorners: plain(isPolygonCorners),
   positive: plain((value) => finite(value) && value > 0),
   shadow: plain(isShadow),
+  // A solid's parts stacked face to face, each with its id and sizes (Epo
+  // 2026-12-06, C1 and parts by id).
+  solidForm: plain((value) => isSolidForm(value, isId)),
   string,
   strokePoints,
   // The canvas's holder: BlockSuite's boxed map of element id to element.
@@ -460,7 +483,17 @@ const ITEMS: Record<ItemOf<Value>, (item: Fields) => boolean> = {
   bar: barFits,
   graphElement: planeElementFits,
   pieLabel: pieLabelFits,
+  // A circle's or flat polygon's marks (Epo 2026-12-06, N1).
+  shapeMark: isShapeMark,
+  // A solid's marks, naming parts and segments by id.
+  solidMark: (mark) => isSolidMark(mark, isId),
   spoke: spokeFits,
+};
+
+/** What a keyed list's items are counted in: a shape's marks on each shape type
+ * they were made on, every other list's as one. */
+const GROUPS: Partial<Record<keyof typeof ITEMS, (item: Fields) => unknown>> = {
+  shapeMark: ({ shape }) => shape,
 };
 
 /** Each capy card's check over its own props (no `prop:` prefix), which its
@@ -491,7 +524,8 @@ function ruleOf(value: Known): Rule {
     case 'keyed':
       return keyed(
         BOARD_CATALOG.limits[name as Limit],
-        ITEMS[item as keyof typeof ITEMS]
+        ITEMS[item as keyof typeof ITEMS],
+        GROUPS[item as keyof typeof ITEMS]
       );
     case 'upTo':
       return plain(upTo(BOARD_CATALOG.limits[name as Limit]));
@@ -528,9 +562,20 @@ function tableOf(keys: readonly CatalogKey[]): Table {
   );
 }
 
+/** What an element type checks across its keys: a `polygon` shape draws from
+ * its corners, so it has them (vendored local change 87). */
+const WHOLE: Partial<Record<string, (map: Y.Map<unknown>) => boolean>> = {
+  shape: (shape) =>
+    plainAt(shape, 'shapeType') !== 'polygon' ||
+    isPolygonCorners(plainAt(shape, 'corners')),
+};
+
 /** Each canvas element type's stored keys. */
 const ELEMENTS: Record<string, Table> = Object.fromEntries(
-  BOARD_CATALOG.elements.map(({ keys, type }) => [type, tableOf(keys)])
+  BOARD_CATALOG.elements.map(({ keys, type }) => [
+    type,
+    table(tableOf(keys).fields, WHOLE[type]),
+  ])
 );
 
 /** A stored canvas element under its key `id`, as the board's rules take it: a
@@ -546,7 +591,8 @@ export function elementFits(
     holds(board).elements.has(type) &&
     Object.hasOwn(ELEMENTS, type) &&
     isId(id) &&
-    tableFits(element, ELEMENTS[type], id)
+    tableFits(element, ELEMENTS[type], id) &&
+    (ELEMENTS[type].whole?.(element) ?? true)
   );
 }
 

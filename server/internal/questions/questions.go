@@ -164,6 +164,48 @@ func enum(v any, choices string) bool {
 	}
 	return false
 }
+
+// pointRule is what keeps a point where it was caught (Epo 2026-12-06): its
+// shape only. A rule naming an element that is gone is dropped where it is
+// read, the point kept where it stands, so a merge that removes the element
+// is never refused for it.
+func pointRule(v any) error {
+	r, err := obj(v)
+	if err != nil {
+		return fail("invalid point rule")
+	}
+	id := func(key string) bool { return str(r[key], fieldlimits.QuestionID, true) }
+	pair := func(key string) bool {
+		a, ok := array(r[key], 2, 2)
+		return ok && str(a[0], fieldlimits.QuestionID, true) && str(a[1], fieldlimits.QuestionID, true)
+	}
+	finite := func(key string) bool { _, ok := num(r[key]); return ok }
+	// A tangent's touching point: which of the two.
+	pick := func() bool {
+		n, ok := num(r["pick"])
+		return ok && (n == 0 || n == 1)
+	}
+	valid := false
+	switch r["kind"] {
+	case "on":
+		err, valid = keys(r, "kind of t", ""), id("of") && finite("t")
+	case "cross":
+		err, valid = keys(r, "kind of", ""), pair("of")
+	case "touch":
+		err, valid = keys(r, "kind of from pick", ""), id("of") && id("from") && pick()
+	case "equal":
+		err, valid = keys(r, "kind of from turn", ""), pair("of") && id("from") && finite("turn")
+	case "angle":
+		far, ok := num(r["far"])
+		err = keys(r, "kind of at from far", "clockwise")
+		valid = id("of") && id("at") && id("from") && ok && far > 0 && optionalBool(r, "clockwise")
+	}
+	if err != nil || !valid {
+		return fail("invalid point rule")
+	}
+	return nil
+}
+
 func optionalString(m map[string]any, key string, max int) bool {
 	v, ok := m[key]
 	return !ok || str(v, max, false)
@@ -971,16 +1013,19 @@ func graph(b map[string]any, policy Policy) error {
 			required += " latex"
 			optional += " dash"
 		case "point":
+			// dotless: the name without the dot, as exam figures print vertices;
+			// rule: what keeps it where it was caught.
 			required += " coords"
-			optional += " name"
+			optional += " name dotless rule"
 		case "line":
 			required += " points"
 			optional += " dash"
 		case "segment":
 			// ticks: 1 to 3 hatch marks showing equal lengths; arrow: an
-			// arrowhead at the second point.
+			// arrowhead at the second point; label: typed text by its middle,
+			// or with measure its length.
 			required += " points"
-			optional += " dash ticks arrow"
+			optional += " dash ticks arrow label measure"
 		case "circle":
 			required += " center radius"
 			optional += " dash"
@@ -1003,14 +1048,17 @@ func graph(b map[string]any, policy Policy) error {
 			required += " coords latex"
 			optional += " size"
 		case "angle":
+			// label: typed text, or with measure its size; arcs: 1 to 3 marking
+			// equal angles; reflex: the angle round the other way.
 			required += " points"
-			optional += " label"
+			optional += " label measure arcs reflex"
 		case "arc":
+			// clockwise: the arc the other way round (Swap ends).
 			required += " center points"
-			optional += " dash"
+			optional += " dash clockwise"
 		case "sector":
 			required += " center points"
-			optional += " dash shade"
+			optional += " dash shade clockwise"
 		case "polygon":
 			required += " points"
 			optional += " dash shade"
@@ -1020,7 +1068,9 @@ func graph(b map[string]any, policy Policy) error {
 		if err := keys(e, required, optional); err != nil {
 			return err
 		}
-		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") {
+		if !optionalBool(e, "hidden") || !optionalBool(e, "dash") || !optionalBool(e, "shade") || !optionalBool(e, "arrow") ||
+			!optionalBool(e, "dotless") || !optionalBool(e, "measure") || !optionalBool(e, "reflex") ||
+			!optionalBool(e, "clockwise") {
 			return fail("invalid graph flag")
 		}
 		if size, exists := e["size"]; exists {
@@ -1031,6 +1081,11 @@ func graph(b map[string]any, policy Policy) error {
 		if t, exists := e["ticks"]; exists {
 			if n, ok := num(t); !ok || n < 1 || n > 3 || n != math.Trunc(n) {
 				return fail("invalid equal-length ticks")
+			}
+		}
+		if a, exists := e["arcs"]; exists {
+			if n, ok := num(a); !ok || n < 1 || n > 3 || n != math.Trunc(n) {
+				return fail("invalid equal-angle arcs")
 			}
 		}
 		switch e["type"] {
@@ -1044,6 +1099,11 @@ func graph(b map[string]any, policy Policy) error {
 			}
 			if !optionalString(e, "name", fieldlimits.QuestionGraphName) {
 				return fail("invalid point name")
+			}
+			if rule, exists := e["rule"]; exists {
+				if err := pointRule(rule); err != nil {
+					return err
+				}
 			}
 			if e["type"] == "text" && !str(e["text"], fieldlimits.QuestionGraphLabel, true) {
 				return fail("invalid graph text")
@@ -1080,7 +1140,7 @@ func graph(b map[string]any, policy Policy) error {
 				}
 			}
 			if !optionalString(e, "label", fieldlimits.QuestionGraphName) {
-				return fail("invalid angle label")
+				return fail("invalid graph label")
 			}
 		case "circle":
 			center, ok := e["center"].(string)

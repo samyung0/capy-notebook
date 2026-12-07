@@ -53,6 +53,7 @@ export function usePlaneEditor() {
         onCamera: (next) => {
           camera.current = next;
         },
+        shape: editing.shape,
       },
     [editing]
   );
@@ -70,6 +71,7 @@ export function usePlaneEditor() {
       >
         <GraphEditor
           binding={editing.binding}
+          measures={editing.measures}
           onDone={() => close.current()}
           plane={plane}
         />

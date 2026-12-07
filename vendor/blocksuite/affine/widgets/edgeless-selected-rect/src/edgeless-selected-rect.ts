@@ -18,6 +18,7 @@ import { deserializeXYWH } from '@blocksuite/global/gfx';
 import { WidgetComponent } from '@blocksuite/std';
 import {
   type CursorType,
+  figureOf,
   GfxControllerIdentifier,
   type GfxModel,
   InteractivityIdentifier,
@@ -464,7 +465,8 @@ export class EdgelessSelectedRectWidget extends WidgetComponent<RootBlockModel> 
     const { zoom, selection, gfx } = this;
 
     const elements = selection.selectedElements;
-    const rect = getSelectedRect(elements);
+    // Capy (local change 88): round each element's figure.
+    const rect = getSelectedRect(elements, true);
 
     // Compensate for outer CSS scale (e.g. embed-edgeless-synced-doc),
     // matching GfxBlockComponent.getCSSTransform.
@@ -710,7 +712,12 @@ export class EdgelessSelectedRectWidget extends WidgetComponent<RootBlockModel> 
           elements,
           element => element.id,
           element => {
-            const [modelX, modelY, w, h] = deserializeXYWH(element.xywh);
+            // Capy (local change 88): round its figure.
+            const figure = figureOf(element);
+            const [modelX, modelY, w, h] =
+              figure === element
+                ? deserializeXYWH(element.xywh)
+                : [figure.x, figure.y, figure.w, figure.h];
             const { viewportX, viewportY, zoom, viewScale } = gfx.viewport;
             const x = ((modelX - viewportX) * zoom) / viewScale;
             const y = ((modelY - viewportY) * zoom) / viewScale;

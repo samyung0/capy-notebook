@@ -164,6 +164,20 @@ describe('each element kind draws its path', () => {
       'M100 100L100 60A40 40 0 1 0 140 100Z',
     ]);
     expect(svg).toContain('fill-opacity="0.15"');
+    // Swapped ends (Epo 2026-12-05): the other way round the same circle,
+    // the first point's, though the second lies off it.
+    const far = point('f', [0, 2]);
+    expect(
+      ink(
+        drawn(o, p, far, {
+          center: 'o',
+          clockwise: true,
+          id: 'a',
+          points: ['p', 'f'],
+          type: 'arc',
+        })
+      )
+    ).toEqual(['M100 60A40 40 0 1 0 140 100']);
   });
 
   it('an angle draws its arc, or its square at 90°, with its label inside', () => {
@@ -183,6 +197,50 @@ describe('each element kind draws its path', () => {
       { id: 't', points: ['a', 'o', 'b'], type: 'angle' }
     );
     expect(ink(acute)).toEqual(['M124 100A24 24 0 0 0 117 83']);
+  });
+
+  it('a measured angle shows its size, its arcs and the reflex way round (Epo 2026-12-05)', () => {
+    const corner = [point('a', [1, 0]), point('o', [0, 0]), point('b', [1, 1])];
+    const angle = {
+      id: 't',
+      measure: true,
+      points: ['a', 'o', 'b'] as [string, string, string],
+      type: 'angle' as const,
+    };
+    const twice = drawn(...corner, { ...angle, arcs: 2 });
+    expect(ink(twice)).toEqual([
+      'M124 100A24 24 0 0 0 117 83M128 100A28 28 0 0 0 119.8 80.2',
+    ]);
+    expect(twice).toContain('>45°</text>');
+    const reflex = drawn(...corner, { ...angle, reflex: true });
+    expect(ink(reflex)).toEqual(['M124 100A24 24 0 1 1 117 83']);
+    // Its size sits outside, on the long way round.
+    expect(reflex).toContain('x="64.5" y="114.7"');
+    expect(reflex).toContain('>315°</text>');
+  });
+
+  it('a segment shows its length or its text, and a dotless point only its name', () => {
+    const ends = [point('a', [0, 0]), point('b', [2, 0])];
+    const segment = {
+      id: 's',
+      points: ['a', 'b'] as [string, string],
+      type: 'segment' as const,
+    };
+    expect(drawn(...ends, { ...segment, measure: true })).toContain(
+      '>2</text>'
+    );
+    expect(drawn(...ends, { ...segment, label: '14 cm' })).toContain(
+      '>14 cm</text>'
+    );
+    const vertex = drawn({
+      coords: [0, 0],
+      dotless: true,
+      id: 'a',
+      name: 'A',
+      type: 'point',
+    });
+    expect(ink(vertex)).toEqual([]);
+    expect(vertex).toContain('>A</text>');
   });
 
   it('a polygon closes, shaded when asked', () => {

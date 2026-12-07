@@ -258,6 +258,16 @@ fn index(value: &Value, what: &str) -> Result<f64, String> {
     Ok(n)
 }
 
+/// A segment's hatch marks or an angle's arcs: 1 to 3, equal counts marking
+/// equal sides or angles.
+fn one_to_three(value: &Value, what: &str, key: &str) -> Check {
+    if (1.0..=3.0).contains(&integer(value, what)?) {
+        Ok(())
+    } else {
+        fail(format!("{what}: {key} out of range"))
+    }
+}
+
 fn boolean(value: &Value, what: &str) -> Check {
     if value.is_boolean() {
         Ok(())
@@ -452,16 +462,27 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             "expression"
         }
         "point" => {
-            strict(map, what, &["coords", "id", "type"], &["hidden", "name"])?;
+            // dotless: the name without the dot, as exam figures print vertices.
+            // rule: what keeps it where it was caught.
+            strict(
+                map,
+                what,
+                &["coords", "id", "type"],
+                &["dotless", "hidden", "name", "rule"],
+            )?;
             coords(&map["coords"], what)?;
+            optional(map, "dotless", |v| boolean(v, what))?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "name", |v| graph_name(v, what))?;
+            optional(map, "rule", point_rule)?;
             "point"
         }
         "line" | "segment" => {
             let segment = kind == "segment";
+            // A segment's label is typed text by its middle, or with measure
+            // its length.
             let extra: &[&str] = if segment {
-                &["ticks", "arrow", "dash", "hidden"]
+                &["ticks", "arrow", "label", "measure", "dash", "hidden"]
             } else {
                 &["dash", "hidden"]
             };
@@ -470,15 +491,10 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
                 points.push(identifier(p, what)?);
             }
             if segment {
-                optional(map, "ticks", |v| {
-                    let n = integer(v, what)?;
-                    if (1.0..=3.0).contains(&n) {
-                        Ok(())
-                    } else {
-                        fail(format!("{what}: ticks out of range"))
-                    }
-                })?;
+                optional(map, "ticks", |v| one_to_three(v, what, "ticks"))?;
                 optional(map, "arrow", |v| boolean(v, what))?;
+                optional(map, "label", |v| graph_name(v, what))?;
+                optional(map, "measure", |v| boolean(v, what))?;
             }
             style(map, what)?;
             if segment { "segment" } else { "line" }
@@ -517,9 +533,19 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             "text"
         }
         "angle" => {
-            strict(map, what, &["id", "points", "type"], &["hidden", "label"])?;
+            // label: typed text, or with measure its size; arcs: 1 to 3 marking
+            // equal angles; reflex: the angle round the other way.
+            strict(
+                map,
+                what,
+                &["id", "points", "type"],
+                &["arcs", "hidden", "label", "measure", "reflex"],
+            )?;
+            optional(map, "arcs", |v| one_to_three(v, what, "arcs"))?;
             optional(map, "hidden", |v| boolean(v, what))?;
             optional(map, "label", |v| graph_name(v, what))?;
+            optional(map, "measure", |v| boolean(v, what))?;
+            optional(map, "reflex", |v| boolean(v, what))?;
             for p in array(&map["points"], what, 3, 3)? {
                 points.push(identifier(p, what)?);
             }
@@ -527,10 +553,11 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
         }
         "arc" | "sector" => {
             let sector = kind == "sector";
+            // clockwise: the arc the other way round (Swap ends).
             let extra: &[&str] = if sector {
-                &["shade", "dash", "hidden"]
+                &["shade", "dash", "hidden", "clockwise"]
             } else {
-                &["dash", "hidden"]
+                &["dash", "hidden", "clockwise"]
             };
             strict(map, what, &["center", "id", "points", "type"], extra)?;
             center = Some(identifier(&map["center"], what)?);
@@ -540,6 +567,7 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
             if sector {
                 optional(map, "shade", |v| boolean(v, what))?;
             }
+            optional(map, "clockwise", |v| boolean(v, what))?;
             style(map, what)?;
             if sector { "sector" } else { "arc" }
         }
@@ -625,6 +653,63 @@ fn graph_element(value: &Value) -> Result<GraphElement, String> {
         points,
         center,
     })
+}
+
+/// What keeps a point where it was caught (Epo 2026-12-06): its shape only.
+/// A rule naming an element that is gone is dropped where it is read, the
+/// point kept where it stands, so a merge that removes the element is never
+/// refused for it.
+fn point_rule(value: &Value) -> Check {
+    let what = "point rule";
+    let map = object(value, what)?;
+    let pair = |key: &str| -> Check {
+        for id in array(&map[key], what, 2, 2)? {
+            identifier(id, what)?;
+        }
+        Ok(())
+    };
+    match map.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "on" => {
+            strict(map, what, &["kind", "of", "t"], &[])?;
+            identifier(&map["of"], what)?;
+            number(&map["t"], what)?;
+        }
+        "cross" => {
+            strict(map, what, &["kind", "of"], &[])?;
+            pair("of")?;
+        }
+        "touch" => {
+            strict(map, what, &["from", "kind", "of", "pick"], &[])?;
+            identifier(&map["of"], what)?;
+            identifier(&map["from"], what)?;
+            if index(&map["pick"], what)? > 1.0 {
+                return fail(format!("{what}: pick out of range"));
+            }
+        }
+        "equal" => {
+            strict(map, what, &["from", "kind", "of", "turn"], &[])?;
+            pair("of")?;
+            identifier(&map["from"], what)?;
+            number(&map["turn"], what)?;
+        }
+        "angle" => {
+            strict(
+                map,
+                what,
+                &["at", "far", "from", "kind", "of"],
+                &["clockwise"],
+            )?;
+            for key in ["of", "at", "from"] {
+                identifier(&map[key], what)?;
+            }
+            if number(&map["far"], what)? <= 0.0 {
+                return fail(format!("{what}: far must be positive"));
+            }
+            optional(map, "clockwise", |v| boolean(v, what))?;
+        }
+        _ => return fail(format!("{what}: invalid kind")),
+    }
+    Ok(())
 }
 
 /// A formula row's or a formula's LaTeX: not blank, within the cap.

@@ -1,4 +1,4 @@
-import { drawGraph } from '@/features/graph/draw';
+import { drawGraph, drawMarks } from '@/features/graph/draw';
 import { formulaAt, replay } from '@/features/graph/formula';
 import {
   type ElementEntry,
@@ -7,8 +7,12 @@ import {
 } from '@/features/graph/keyed';
 import type { GraphElement } from '@/features/graph/model';
 import { EXPORT_PAPER } from '@/features/graph/paper';
+import { POLYGON_CORNERS } from '@/features/graph/shapeKinds';
 import { canvasMeasure, SvgRecorder } from '@/features/graph/svg';
 import { bboxOf, type View } from '@/features/graph/view';
+import { cardFigure, type HiddenEdges } from '@/features/solid/figure';
+import type { SolidForm, SolidMark } from '@/features/solid/form';
+import { figureSvg } from '@/features/solid/paint';
 import { m } from '@/i18n';
 import { fromBase64 } from './base64';
 import {
@@ -18,6 +22,7 @@ import {
   type ChartBar,
   filledSlices,
   INK,
+  NUMBER,
   onScreen,
   type PieSpoke,
   pieCircle,
@@ -25,6 +30,18 @@ import {
 import { AREA_PROP, areaBox, type Box, unite, type Vec } from './boardGeometry';
 import { BoardLoadError, checkSavedBoard } from './boardLoad';
 import { type BoardKind, type Fields, isPlace } from './boardRules';
+import { isPolygonCorners } from './polygonShape';
+import {
+  isMarkedShape,
+  isMarksFrame,
+  marksBox,
+  marksToGraph,
+  markTypeOf,
+  type Outline,
+  outlineOf,
+  type ShapeMark,
+  takesMarks,
+} from './shapeMarks';
 import { decodeStrokePoints, type StrokePoint } from './strokePoints';
 
 /** A saved board drawn from its data as an SVG string, for lists, results and marking
@@ -34,9 +51,9 @@ import { decodeStrokePoints, type StrokePoint } from './strokePoints';
  * Strokes are plain lines, connectors straight, formulas their LaTeX, notes a line per
  * paragraph, a placed quiz or set its title and kind, pasted images a grey box, plane
  * cards as the graph engine draws them (numbers included) without their labels and
- * formulas, and no labels on charts; `detail` adds what the MCP viewer shows (link
- * cards, emoji and mind maps' lines too). Throws a BoardLoadError for a board that
- * doesn't check out. */
+ * formulas, no labels on charts, and solids as their cards draw them; `detail` adds
+ * what the MCP viewer shows (link cards, emoji and mind maps' lines too). Throws a
+ * BoardLoadError for a board that doesn't check out. */
 export function drawBoardPreview(
   saved: string,
   size: { height: number; width: number },
@@ -79,12 +96,17 @@ export function drawBoardPreview(
       boxOf(fields.xywh ?? fields['prop:xywh']),
     ])
   );
-  const items: Item[] = placed.map(([id, fields]) => ({
-    box: boxById.get(id) as Box,
-    fields,
-    index: String(fields.index ?? fields['prop:index'] ?? ''),
-    kind: String(fields.type ?? fields['sys:flavour']),
-  }));
+  const items: Item[] = placed.map(([id, fields]) => {
+    const box = boxById.get(id) as Box;
+    const kind = String(fields.type ?? fields['sys:flavour']);
+    return {
+      box,
+      fields,
+      index: String(fields.index ?? fields['prop:index'] ?? ''),
+      kind,
+      marks: kind === 'shape' ? shapeMarksOf(box, fields) : null,
+    };
+  });
   // A connector sits where its ends are: BlockSuite never stores its place.
   for (const fields of Object.values(elements)) {
     if (fields.type !== 'connector') continue;
@@ -137,10 +159,12 @@ export function drawBoardPreview(
     (block) => block['sys:flavour'] === 'affine:page'
   );
   const area = board === 'question' ? areaBox(page?.[AREA_PROP]) : null;
-  const shown = area ? items.filter(({ box }) => overlaps(box, area)) : items;
+  const shown = area
+    ? items.filter((item) => overlaps(figureOf(item), area))
+    : items;
   if (!shown.length) return `${head(size.width, size.height)}</svg>`;
 
-  const all = unite(shown.map((item) => item.box));
+  const all = unite(shown.map(figureOf));
   const frame = area ?? {
     h: all.h + 16,
     w: all.w + 16,
@@ -157,9 +181,7 @@ export function drawBoardPreview(
   for (const [i, item] of shown.entries()) {
     const drawn = drawItem(item, pen, blocks, i, detail);
     if (!drawn) continue;
-    // A block keeps its turn as `prop:rotate` (a note, local change 56; an image).
-    const rotate =
-      Number(item.fields.rotate ?? item.fields['prop:rotate']) || 0;
+    const rotate = turnOf(item);
     const { h, w, x, y } = item.box;
     body += rotate
       ? `<g transform="rotate(${num(rotate)} ${num(x + w / 2)} ${num(y + h / 2)})">${drawn}</g>`
@@ -183,7 +205,34 @@ type Item = {
   fields: Fields;
   index: string;
   kind: string;
+  /** A shape's marks, drawn over it. */
+  marks?: ShapeMarks | null;
 };
+/** An item's turn in degrees about its box's middle: a block keeps it as
+ * `prop:rotate` (a note, local change 56; an image). */
+const turnOf = (item: Item) =>
+  Number(item.fields.rotate ?? item.fields['prop:rotate']) || 0;
+/** Where an item draws, as turned: a shape with its marks' reach (its
+ * figure), turned about its box's middle. */
+function figureOf(item: Item): Box {
+  const figure = item.marks?.figure ?? item.box;
+  const turn = (turnOf(item) * Math.PI) / 180;
+  if (!turn) return figure;
+  const [cx, cy] = [item.box.x + item.box.w / 2, item.box.y + item.box.h / 2];
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const corners = [
+    [figure.x, figure.y],
+    [figure.x + figure.w, figure.y],
+    [figure.x, figure.y + figure.h],
+    [figure.x + figure.w, figure.y + figure.h],
+  ].map(
+    ([x, y]): Vec => [
+      cx + (x - cx) * cos - (y - cy) * sin,
+      cy + (x - cx) * sin + (y - cy) * cos,
+    ]
+  );
+  return unite(corners.map(([x, y]) => ({ h: 0, w: 0, x, y })));
+}
 /** A placed quiz or flashcard set, named as the board catalog names it: this module
  * draws without the board's own code, which the app imports it without. */
 const MATERIAL_CARD = 'affine:embed-capy-material';
@@ -202,7 +251,7 @@ const FONT_SIZE_NOTE = 15;
 const LINE_HEIGHT = 1.3;
 
 function drawItem(
-  { box, ends, fields, kind }: Item,
+  { box, ends, fields, kind, marks }: Item,
   pen: Pen,
   blocks: Record<string, Fields>,
   /** The item's place in the preview, so its own ids stay its own. */
@@ -215,7 +264,10 @@ function drawItem(
     case 'highlighter':
       return drawBrush(box, fields, pen, HIGHLIGHTER);
     case 'shape':
-      return drawShape(box, fields, pen);
+      return (
+        drawShape(box, fields, pen) +
+        (marks ? drawShapeMarks(marks, box, fields, pen, n) : '')
+      );
     case 'text':
       return lines(
         box,
@@ -236,6 +288,8 @@ function drawItem(
       return detail
         ? drawFormulaMath(box, String(fields.latex ?? ''), n, detail)
         : drawFormula(box, String(fields.latex ?? ''));
+    case 'solid':
+      return drawSolid(box, fields, pen);
     case 'affine:note':
       return drawNote(box, fields, blocks);
     case MATERIAL_CARD:
@@ -279,43 +333,9 @@ function drawBrush({ x, y }: Box, fields: Fields, pen: Pen, ink: string) {
   return `<path d="${d}" stroke="${stroke}" stroke-width="${num(width)}"/>`;
 }
 
-/** The polygon shape types' corners as fractions of their box: BlockSuite's
- * `POLYGON_SHAPES` (vendored local change 46), copied so a preview loads no editor;
- * boardPreview.test.ts checks they match. */
-export const POLYGON_CORNERS: Record<string, Vec[]> = {
-  hexagon: [
-    [0.25, 0],
-    [0.75, 0],
-    [1, 0.5],
-    [0.75, 1],
-    [0.25, 1],
-    [0, 0.5],
-  ],
-  parallelogram: [
-    [0.25, 0],
-    [1, 0],
-    [0.75, 1],
-    [0, 1],
-  ],
-  pentagon: [
-    [0.5, 0],
-    [1, 0.38],
-    [0.81, 1],
-    [0.19, 1],
-    [0, 0.38],
-  ],
-  rightTriangle: [
-    [0, 0],
-    [1, 1],
-    [0, 1],
-  ],
-  trapezium: [
-    [0.25, 0],
-    [0.75, 0],
-    [1, 1],
-    [0, 1],
-  ],
-};
+/** A shape's line width: BlockSuite's own `strokeWidth` default (4) where it
+ * stores none. */
+const strokeWidthOf = (fields: Fields) => Number(fields.strokeWidth ?? 4);
 
 function drawShape(box: Box, fields: Fields, pen: Pen) {
   const { h, w, x, y } = box;
@@ -323,7 +343,7 @@ function drawShape(box: Box, fields: Fields, pen: Pen) {
   const strokeStyle = fields.strokeStyle;
   const stroke =
     strokeStyle === 'none' ? 'none' : colour(fields.strokeColor, INK);
-  const strokeWidth = Math.max(Number(fields.strokeWidth) || 2, pen.pixel);
+  const strokeWidth = Math.max(strokeWidthOf(fields), pen.pixel);
   const dash =
     strokeStyle === 'dash'
       ? ` stroke-dasharray="${num(strokeWidth * 3)} ${num(strokeWidth * 3)}"`
@@ -341,7 +361,14 @@ function drawShape(box: Box, fields: Fields, pen: Pen) {
       outline = `<path d="M${num(x + w / 2)} ${num(y)}L${num(x + w)} ${num(y + h)}L${num(x)} ${num(y + h)}Z" ${paint}/>`;
       break;
     default: {
-      const corners = POLYGON_CORNERS[String(fields.shapeType)];
+      // A `polygon` from its own corners (vendored local change 87), which
+      // the board's rules have checked.
+      const corners: Vec[] | undefined =
+        fields.shapeType === 'polygon' && isPolygonCorners(fields.corners)
+          ? fields.corners
+          : POLYGON_CORNERS[
+              String(fields.shapeType) as keyof typeof POLYGON_CORNERS
+            ];
       if (corners) {
         outline = `<path d="${corners
           .map(
@@ -371,6 +398,92 @@ function drawShape(box: Box, fields: Fields, pen: Pen) {
       String(fields.textAlign ?? 'center')
     )
   );
+}
+
+/** Room round a shape's marks for the names beside its points. */
+const MARK_ROOM = 40;
+
+/** A shape's marks as the graph engine draws them, on its outline, and its
+ * figure: its box with the box they reach. */
+type ShapeMarks = { elements: GraphElement[]; figure: Box; outline: Outline };
+
+/** A circle's or flat polygon's marks (Epo 2026-12-06, N1) and how far they
+ * reach, as the board draws them over it, without their labels as a plane
+ * card's (`drawPlane`); null with none to draw. */
+function shapeMarksOf(box: Box, fields: Fields): ShapeMarks | null {
+  const shapeType = fields.shapeType;
+  if (
+    !fields.marks ||
+    !isMarkedShape(shapeType) ||
+    !takesMarks({ radius: Number(fields.radius) || 0, shapeType })
+  )
+    return null;
+  const corners =
+    shapeType === 'polygon' && isPolygonCorners(fields.corners)
+      ? fields.corners
+      : undefined;
+  // On the box's edge, as the preview draws the outline.
+  const outline = outlineOf({
+    corners,
+    h: box.h,
+    marksFrame: isMarksFrame(fields.marksFrame) ? fields.marksFrame : undefined,
+    shapeType,
+    strokeWidth: 0,
+    w: box.w,
+  });
+  const elements = marksToGraph(
+    listOf<ShapeMark>(fields.marks),
+    markTypeOf({ corners, from: fields.from, shapeType }),
+    outline
+  ).filter(({ type }) => type !== 'text');
+  if (!elements.length) return null;
+  const reach = marksBox(elements);
+  const [[sizeX, sizeY], [spanX, spanY]] = [outline.size, outline.span];
+  const [kx, ky] = [sizeX / spanX, sizeY / spanY];
+  const figure = reach
+    ? unite([
+        box,
+        {
+          h: (reach[3] - reach[1]) * ky,
+          w: (reach[2] - reach[0]) * kx,
+          x: box.x + box.w / 2 + reach[0] * kx,
+          y: box.y + box.h / 2 - reach[3] * ky,
+        },
+      ])
+    : box;
+  return { elements, figure, outline };
+}
+
+/** A shape's marks over its figure, with room for their names. */
+function drawShapeMarks(
+  { elements, figure, outline }: ShapeMarks,
+  box: Box,
+  fields: Fields,
+  pen: Pen,
+  n: number
+) {
+  const k = Math.max(1 / pen.pixel, 0.5);
+  const [[sizeX, sizeY], [spanX, spanY]] = [outline.size, outline.span];
+  const [x, y] = [figure.x - MARK_ROOM, figure.y - MARK_ROOM];
+  const [w, h] = [figure.w + MARK_ROOM * 2, figure.h + MARK_ROOM * 2];
+  const [ppuX, ppuY] = [(k * sizeX) / spanX, (k * sizeY) / spanY];
+  // The frame's middle, (0, 0), is the box's.
+  const [mx, my] = [box.x + box.w / 2 - x, box.y + box.h / 2 - y];
+  const recorder = new SvgRecorder(w * k, h * k, canvasMeasure, `m${n}`);
+  drawMarks(
+    recorder,
+    { h: h * k, w: w * k, x: 0, y: 0 },
+    { left: -(mx * k) / ppuX, ppuX, ppuY, top: (my * k) / ppuY },
+    elements,
+    EXPORT_PAPER,
+    undefined,
+    // Added shapes in the shape's own line (F1).
+    {
+      ink: colour(fields.strokeColor, INK),
+      width: Math.max(strokeWidthOf(fields), pen.pixel) * k,
+    }
+  );
+  return recorder.nested(x, y, w, h);
 }
 
 /** Straight from end to end, with an arrowhead where the board draws one. */
@@ -511,6 +624,20 @@ function drawChart(box: Box, fields: Fields, pen: Pen) {
       out += `<path d="${lines}" stroke="${INK}" stroke-width="${num(ink)}"/>`;
   }
   return out;
+}
+
+/** A solid at its stored turn, as its card draws it (Epo 2026-12-05): the
+ * board's rules took its form, turn, hidden edges and marks. */
+function drawSolid({ h, w, x, y }: Box, fields: Fields, pen: Pen) {
+  const figure = cardFigure(
+    fields.form as SolidForm,
+    { pitch: Number(fields.pitch), yaw: Number(fields.yaw) },
+    fields.hiddenEdges as HiddenEdges,
+    listOf<SolidMark>(fields.marks),
+    w,
+    h
+  );
+  return figureSvg(figure, { ink: INK, quiet: NUMBER }, [x, y], pen.pixel);
 }
 
 /** The LaTeX as typed, sized to the formula's box. */

@@ -2,6 +2,7 @@ import { POLYGON_SHAPES } from '@blocksuite/affine/model';
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { type Keyed, keyedElements } from '@/features/graph/keyed';
+import { POLYGON_CORNERS } from '@/features/graph/shapeKinds';
 import { m } from '@/i18n';
 import { fromBase64, toBase64 } from './base64';
 import {
@@ -12,13 +13,15 @@ import {
   withPageProps,
 } from './boardFixture';
 import { BoardLoadError } from './boardLoad';
-import { drawBoardPreview, POLYGON_CORNERS } from './boardPreview';
+import { drawBoardPreview } from './boardPreview';
 import { encodeStrokePoints } from './strokePoints';
 
 const SIZE = { height: 120, width: 180 };
 const SVG_HEAD = /^<svg [^>]*width="180" height="120"/;
 const BLUE_POLYGON =
   /<path d="M[^"]*L[^"]*L[^"]*L[^"]*L[^"]*Z" fill="none" stroke="#1971c2"/;
+const OWN_TRIANGLE =
+  /<path d="M0 700L100 700L25 600Z" fill="none" stroke="#1971c2"/;
 const RED_STROKE = /<path d="([^"]*)" stroke="#e03131"/;
 const INLINE_NOTE_TEXT = /<tspan x="0" [^>]*>Osmosis/;
 const TURNED_NOTE = /transform="rotate\(30 100 20\)"/;
@@ -31,6 +34,12 @@ const AREA_HEAD = /^<svg [^>]*width="180" height="113"/;
 const CARD_NOTE_BOX =
   /<rect [^>]*rx="16" fill="#fff" fill-opacity="0.5" stroke="#e6e6e6"/;
 const RED_SLICE = /<path d="M[^"]*A[^"]*Z" fill="#e03131"\/>/;
+const FIGURE_HEAD = /^<svg [^>]*width="180" height="43"/;
+/** The marks over the square's figure, 40 of room round it. */
+const FAR_MARKS = /<svg x="1960" y="-40" width="330" height="180"/;
+const TURNED_FIGURE_HEAD = /^<svg [^>]*width="180" height="57"/;
+/** The marks over a polygon's figure reaching 200 right, 40 of room round it. */
+const FRAMED_MARKS = /<svg x="1960" y="-40" width="280" height="180"/;
 
 /** A keyed list stored in the reverse of its order keys, so only the keys put it
  * right. */
@@ -219,6 +228,105 @@ it('draws a polygon shape from the corners the board draws it with', () => {
     'question'
   );
   expect(svg).toMatch(BLUE_POLYGON);
+});
+
+it('draws a `polygon` shape from its own corners (Epo 2026-12-06, N1)', () => {
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        corners: [
+          [0, 1],
+          [1, 1],
+          [0.25, 0],
+        ],
+        shapeType: 'polygon',
+        strokeColor: '#1971c2',
+        type: 'shape',
+        xywh: '[0,600,100,100]',
+      })
+    ),
+    SIZE,
+    'question'
+  );
+  expect(svg).toMatch(OWN_TRIANGLE);
+});
+
+it('frames a shape by its figure, a mark far past its box drawn', () => {
+  // The plane card fills 0 to 820; the square's mark is two boxes right of
+  // its middle, at 2,250.
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        marks: keyedMap([
+          { at: [2, 0], id: 'f', shape: 'rect', type: 'point' },
+        ]),
+        shapeType: 'rect',
+        strokeWidth: 2,
+        type: 'shape',
+        xywh: '[2000,0,100,100]',
+      })
+    ),
+    SIZE,
+    'workspace',
+    true
+  );
+  // 2,266 by 536 with its margin, 180 wide.
+  expect(svg).toMatch(FIGURE_HEAD);
+  expect(svg).toMatch(FAR_MARKS);
+});
+
+it("draws a square's marks on the polygon a dragged corner made it, on the square's box (F1)", () => {
+  // The square was the polygon's right half: two of its boxes right of its
+  // middle is 150 right of the polygon's, at 2,200.
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        corners: [
+          [0, 1],
+          [1, 1],
+          [1, 0],
+          [0, 0],
+        ],
+        from: 'rect',
+        marks: keyedMap([
+          { at: [2, 0], id: 'f', shape: 'rect', type: 'point' },
+        ]),
+        marksFrame: [0.5, 0, 0.5, 1],
+        shapeType: 'polygon',
+        strokeWidth: 2,
+        type: 'shape',
+        xywh: '[2000,0,100,100]',
+      })
+    ),
+    SIZE,
+    'workspace',
+    true
+  );
+  expect(svg).toMatch(FRAMED_MARKS);
+});
+
+it('frames a turned shape by its figure as turned', () => {
+  // Turned a quarter round its middle (2,050, 450), the mark two boxes right
+  // of it draws two boxes below, at 650, past the plane card's 520.
+  const svg = drawBoardPreview(
+    toBase64(
+      withElements({
+        marks: keyedMap([
+          { at: [2, 0], id: 'f', shape: 'rect', type: 'point' },
+        ]),
+        rotate: 90,
+        shapeType: 'rect',
+        strokeWidth: 2,
+        type: 'shape',
+        xywh: '[2000,400,100,100]',
+      })
+    ),
+    SIZE,
+    'workspace',
+    true
+  );
+  // 2,116 by 666 with its margin, 180 wide.
+  expect(svg).toMatch(TURNED_FIGURE_HEAD);
 });
 
 /** The saved board with a note on the page: `background`, its style and any other

@@ -39,7 +39,8 @@ type Key struct {
 //   - plain values: string, number, positive (above 0), boolean, colour (BlockSuite's
 //     Color), place (the "[x,y,w,h]" string), box (4 numbers), pair (2 numbers),
 //     booleans (an object of booleans), maxWidth (false or a number), listOrder (null
-//     or a number) and axisMax (above 0, up to AXIS_MAX);
+//     or a number), axisMax (above 0, up to AXIS_MAX) and pitch (a solid's tilt, up
+//     to PITCH_MAX either way);
 //   - ids and Yjs values: id (equals its entity's key), text (a Yjs text of plain
 //     runs and formats), strokePoints (one binary value, strokePoints.ts), children
 //     (a block's child ids, a Yjs array) and surfaceElements (the surface's boxed map
@@ -50,6 +51,9 @@ type Key struct {
 //     parent?, collapsed?) and booleanMap (to a boolean);
 //   - a note's parts: background (a colour, or a map of its colours' strings) and
 //     edgeless (its nested style);
+//   - geometry: polygonCorners (a `polygon` shape's 3 to SHAPE_CORNERS_MAX corners,
+//     shares of its box), marksFrame (the box a dragged polygon's marks are shared
+//     on) and solidForm (a solid's stacked parts, each with its id and sizes);
 //   - card checks: card:link, card:material and card:picture. Each is a string, and
 //     every key of a card with the same card value is checked together by that
 //     card's rule (a link's address and video id, a material's kind, id and title, a
@@ -66,13 +70,16 @@ var Values = []string{
 	"connection", "shadow", "labelStyle", "labelOffset", "labelConstraints",
 	"groupChildren", "mindmapChildren", "booleanMap",
 	"background", "edgeless",
+	"polygonCorners", "marksFrame", "solidForm", "pitch",
 	"card:link", "card:material", "card:picture",
 }
 
 // KeyedItems are a keyed list's items: a plane's graph elements, each checked as
 // every graph's (the graph model's one element check, Epo 2026-11-16, D10), a bar
-// chart's bars and a pie's labels and lines (Epo 2026-11-22).
-var KeyedItems = []string{"graphElement", "bar", "pieLabel", "spoke"}
+// chart's bars and a pie's labels and lines (Epo 2026-11-22), a shape's marks
+// (graph elements stored by place, capped per shape type they were made on, Epo
+// 2026-12-06) and a solid's marks (by part id).
+var KeyedItems = []string{"graphElement", "bar", "pieLabel", "spoke", "shapeMark", "solidMark"}
 
 // Element is a kind on the canvas layer (the surface's elements).
 type Element struct {
@@ -215,12 +222,25 @@ func Get() Catalog {
 			{Type: "highlighter", Boards: both, Keys: stroke},
 			{Type: "shape", Boards: both, Keys: element(
 				opt("color", "colour"),
+				// A `polygon`'s own corners (vendored local change 87); other types
+				// ignore them. A `polygon` holds them (boardRules' and collab's
+				// whole-shape check).
+				opt("corners", "polygonCorners"),
 				opt("fillColor", "colour"),
 				opt("filled", "boolean"),
 				opt("fontFamily", "string"),
 				opt("fontSize", "number"),
 				opt("fontStyle", "enum:fontStyle"),
 				opt("fontWeight", "enum:fontWeight"),
+				// The board polygon a `polygon` was made from by a dragged corner,
+				// whose marks it draws (vendored local change 87).
+				opt("from", "enum:boardPolygon"),
+				// A circle's or flat polygon's marks (Epo 2026-12-06, N1), capped on
+				// each shape type they were made on.
+				opt("marks", "keyed:SHAPE_MARKS_MAX:shapeMark"),
+				// The box a dragged `polygon`'s marks are shared on (vendored local
+				// change 87), bounded so they reach at most 66 boxes.
+				opt("marksFrame", "marksFrame"),
 				opt("maxWidth", "maxWidth"),
 				opt("padding", "pair"),
 				opt("radius", "number"),
@@ -299,6 +319,19 @@ func Get() Catalog {
 				req("latex", "upTo:LATEX_MAX"),
 				opt("rotate", "number"),
 				req("xywh", "place"),
+			)},
+			// A 3D solid card (Epo 2026-12-05, B1; 2026-12-06, C1 and parts by id): its
+			// parts stacked face to face, each with its id and exactly its sizes, its
+			// turn, its hidden edges and its keyed marks, naming parts and segments by
+			// id, twice the marks a card keeps in all.
+			{Type: "solid", Boards: both, Keys: element(
+				req("form", "solidForm"),
+				req("hiddenEdges", "enum:hiddenEdges"),
+				req("marks", "keyed:SOLID_MARKS_KEPT_MAX:solidMark"),
+				req("pitch", "pitch"),
+				opt("rotate", "number"),
+				req("xywh", "place"),
+				req("yaw", "number"),
 			)},
 			// AFFiNE's mind map: its topics and ideas are shapes it lays out.
 			{Type: "mindmap", Boards: []string{Workspace}, Keys: element(
@@ -393,6 +426,13 @@ func Get() Catalog {
 			},
 		},
 		Enums: map[string][]any{
+			// Ours: the board polygons a shape's marks are made on and a dragged
+			// `polygon` comes from (shapeKinds.ts), and a solid's hidden edges.
+			"boardPolygon": {
+				"rect", "diamond", "triangle", "rightTriangle", "parallelogram",
+				"trapezium", "pentagon", "hexagon",
+			},
+			"hiddenEdges":     {"dashed", "hidden", "shown"},
 			"chartKind":       {"bar", "pie"},
 			"connectorMode":   {0, 1, 2},
 			"fontStyle":       {"italic", "normal"},
@@ -415,7 +455,7 @@ func Get() Catalog {
 			"shapeStyle":    {"General", "Scribbled"},
 			"shapeType": {
 				"rect", "ellipse", "diamond", "triangle", "rightTriangle",
-				"parallelogram", "trapezium", "pentagon", "hexagon",
+				"parallelogram", "trapezium", "pentagon", "hexagon", "polygon",
 			},
 			"strokeStyle":       {"dash", "none", "solid"},
 			"textAlign":         {"center", "left", "right"},
@@ -439,6 +479,27 @@ func Get() Catalog {
 			// graph label's.
 			"TEXT_SIZE_MIN": fieldlimits.QuestionGraphTextSizeMin,
 			"TEXT_SIZE_MAX": fieldlimits.QuestionGraphTextSizeMax,
+			// A solid card's sizes (its editor steps them by 0.5), its parts stacked
+			// face to face, each with its id, its added names, points, segments,
+			// angles and lengths, and their text. The editor stops at SOLID_MARKS_MAX
+			// marks in view and SOLID_PARTS_MAX times that kept in all (those hidden
+			// with other kinds among them); the board takes twice that kept: up to
+			// 256 marks of about 0.2 KB, 0.45 KB at most as the editor makes them, so
+			// about 110 KB a card; with 128-character ids the rules allow 0.9 KB a
+			// mark, about 240 KB a card.
+			"SOLID_SIZE_MIN":  1,
+			"SOLID_SIZE_MAX":  20,
+			"SOLID_PARTS_MAX": 4,
+			"SOLID_MARKS_MAX": 32,
+			"SOLID_TEXT_MAX":  16,
+			// SOLID_PARTS_MAX × SOLID_MARKS_MAX (form.ts SOLID_MARKS_KEPT_MAX).
+			"SOLID_MARKS_KEPT_MAX": 4 * 32,
+			// A Shapes polygon with its own corners (a regular polygon, a shape whose
+			// corner was dragged): how many it has, each a share of its box.
+			"SHAPE_CORNERS_MIN": 3,
+			"SHAPE_CORNERS_MAX": 12,
+			// A shape's marks of one shape type, as a plane's graph elements.
+			"SHAPE_MARKS_MAX": fieldlimits.QuestionGraphElements,
 			// A picture's label (an emoji, a GIF's title) and its link.
 			"PICTURE_LABEL_MAX": 120,
 			"PICTURE_REF_MAX":   2048,

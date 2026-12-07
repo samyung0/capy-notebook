@@ -248,6 +248,12 @@ pub const ELEMENTS: &[Element] = &[
                 value: "colour",
             },
             Key {
+                name: "corners",
+                required: false,
+                unset: true,
+                value: "polygonCorners",
+            },
+            Key {
                 name: "fillColor",
                 required: false,
                 unset: true,
@@ -282,6 +288,24 @@ pub const ELEMENTS: &[Element] = &[
                 required: false,
                 unset: true,
                 value: "enum:fontWeight",
+            },
+            Key {
+                name: "from",
+                required: false,
+                unset: true,
+                value: "enum:boardPolygon",
+            },
+            Key {
+                name: "marks",
+                required: false,
+                unset: true,
+                value: "keyed:SHAPE_MARKS_MAX:shapeMark",
+            },
+            Key {
+                name: "marksFrame",
+                required: false,
+                unset: true,
+                value: "marksFrame",
             },
             Key {
                 name: "maxWidth",
@@ -954,6 +978,96 @@ pub const ELEMENTS: &[Element] = &[
                 required: true,
                 unset: false,
                 value: "place",
+            },
+        ],
+    },
+    Element {
+        kind: "solid",
+        boards: &["question", "workspace"],
+        keys: &[
+            Key {
+                name: "comments",
+                required: false,
+                unset: true,
+                value: "booleans",
+            },
+            Key {
+                name: "hidden",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "id",
+                required: true,
+                unset: false,
+                value: "id",
+            },
+            Key {
+                name: "index",
+                required: false,
+                unset: true,
+                value: "string",
+            },
+            Key {
+                name: "lockedBySelf",
+                required: false,
+                unset: true,
+                value: "boolean",
+            },
+            Key {
+                name: "seed",
+                required: false,
+                unset: true,
+                value: "number",
+            },
+            Key {
+                name: "type",
+                required: true,
+                unset: false,
+                value: "string",
+            },
+            Key {
+                name: "form",
+                required: true,
+                unset: false,
+                value: "solidForm",
+            },
+            Key {
+                name: "hiddenEdges",
+                required: true,
+                unset: false,
+                value: "enum:hiddenEdges",
+            },
+            Key {
+                name: "marks",
+                required: true,
+                unset: false,
+                value: "keyed:SOLID_MARKS_KEPT_MAX:solidMark",
+            },
+            Key {
+                name: "pitch",
+                required: true,
+                unset: false,
+                value: "pitch",
+            },
+            Key {
+                name: "rotate",
+                required: false,
+                unset: true,
+                value: "number",
+            },
+            Key {
+                name: "xywh",
+                required: true,
+                unset: false,
+                value: "place",
+            },
+            Key {
+                name: "yaw",
+                required: true,
+                unset: false,
+                value: "number",
             },
         ],
     },
@@ -1766,6 +1880,19 @@ pub const DEFAULTS: &[(&str, &[(&str, &str)])] = &[
 ];
 
 pub const ENUMS: &[(&str, &[EnumValue])] = &[
+    (
+        "boardPolygon",
+        &[
+            EnumValue::Str("rect"),
+            EnumValue::Str("diamond"),
+            EnumValue::Str("triangle"),
+            EnumValue::Str("rightTriangle"),
+            EnumValue::Str("parallelogram"),
+            EnumValue::Str("trapezium"),
+            EnumValue::Str("pentagon"),
+            EnumValue::Str("hexagon"),
+        ],
+    ),
     ("chartKind", &[EnumValue::Str("bar"), EnumValue::Str("pie")]),
     (
         "connectorMode",
@@ -1783,6 +1910,14 @@ pub const ENUMS: &[(&str, &[EnumValue])] = &[
             EnumValue::Str("500"),
             EnumValue::Str("400"),
             EnumValue::Str("600"),
+        ],
+    ),
+    (
+        "hiddenEdges",
+        &[
+            EnumValue::Str("dashed"),
+            EnumValue::Str("hidden"),
+            EnumValue::Str("shown"),
         ],
     ),
     (
@@ -1873,6 +2008,7 @@ pub const ENUMS: &[(&str, &[EnumValue])] = &[
             EnumValue::Str("trapezium"),
             EnumValue::Str("pentagon"),
             EnumValue::Str("hexagon"),
+            EnumValue::Str("polygon"),
         ],
     ),
     (
@@ -1969,6 +2105,15 @@ pub mod limits {
     pub const MATERIAL_ID_MAX: i64 = 64;
     pub const PICTURE_LABEL_MAX: i64 = 120;
     pub const PICTURE_REF_MAX: i64 = 2048;
+    pub const SHAPE_CORNERS_MAX: i64 = 12;
+    pub const SHAPE_CORNERS_MIN: i64 = 3;
+    pub const SHAPE_MARKS_MAX: i64 = 100;
+    pub const SOLID_MARKS_KEPT_MAX: i64 = 128;
+    pub const SOLID_MARKS_MAX: i64 = 32;
+    pub const SOLID_PARTS_MAX: i64 = 4;
+    pub const SOLID_SIZE_MAX: i64 = 20;
+    pub const SOLID_SIZE_MIN: i64 = 1;
+    pub const SOLID_TEXT_MAX: i64 = 16;
     pub const SPOKES_MAX: i64 = 60;
     pub const TEXT_SIZE_MAX: i64 = 96;
     pub const TEXT_SIZE_MIN: i64 = 8;

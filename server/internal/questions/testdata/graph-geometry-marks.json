@@ -1,0 +1,111 @@
+{
+  "name": "graph-geometry-marks",
+  "valid": true,
+  "policy": {},
+  "question": {
+    "id": "q1",
+    "stem": [
+      {
+        "type": "graph",
+        "board": {
+          "bbox": [-5, 5, 5, -5],
+          "axis": true,
+          "grid": false
+        },
+        "elements": [
+          {
+            "type": "point",
+            "id": "o",
+            "name": "O",
+            "coords": [0, 0],
+            "dotless": true
+          },
+          {
+            "type": "point",
+            "id": "a",
+            "name": "A",
+            "coords": [3, 0]
+          },
+          {
+            "type": "point",
+            "id": "b",
+            "name": "B",
+            "coords": [0, 3],
+            "dotless": false
+          },
+          {
+            "type": "point",
+            "id": "c",
+            "name": "C",
+            "coords": [-2, -2]
+          },
+          {
+            "type": "angle",
+            "id": "size",
+            "points": ["a", "o", "b"],
+            "measure": true,
+            "arcs": 2
+          },
+          {
+            "type": "angle",
+            "id": "outside",
+            "points": ["b", "c", "a"],
+            "label": "x",
+            "arcs": 3,
+            "reflex": true
+          },
+          {
+            "type": "segment",
+            "id": "oa",
+            "points": ["o", "a"],
+            "measure": true,
+            "ticks": 1
+          },
+          {
+            "type": "arc",
+            "id": "turned",
+            "center": "o",
+            "points": ["a", "b"],
+            "clockwise": true
+          },
+          {
+            "type": "sector",
+            "id": "slice",
+            "center": "o",
+            "points": ["a", "b"],
+            "shade": true,
+            "clockwise": false
+          },
+          {
+            "type": "segment",
+            "id": "ob",
+            "points": ["o", "b"],
+            "label": "14 cm"
+          }
+        ],
+        "width": 320,
+        "height": 190,
+        "description": "Exam-style marks: a bare vertex, measured and typed labels, equal-angle arcs, an arc and a sector each way round"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part-1",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Answer?"
+          }
+        ],
+        "answer": {
+          "type": "short",
+          "accepted": ["alpha"]
+        },
+        "marks": 1,
+        "solution": []
+      }
+    ],
+    "layout": "paper",
+    "labels": "letters"
+  }
+}

@@ -14,6 +14,7 @@ import {
   ShapeElementModel,
   type ShapeName,
   type ShapeStyle,
+  ShapeType,
 } from '@blocksuite/affine-model';
 import { BlockSuiteError, ErrorCode } from '@blocksuite/global/exceptions';
 import { Bound, normalizeDegAngle, type XYWH } from '@blocksuite/global/gfx';
@@ -163,10 +164,18 @@ export class AutoCompleteShapeOverlay extends Overlay {
     xywh: XYWH,
     type: TARGET_SHAPE_TYPE,
     options: Options,
-    shapeStyle: ShapeStyle
+    shapeStyle: ShapeStyle,
+    // Capy (local change 87): a `polygon`'s own corners.
+    corners?: [number, number][]
   ) {
     super(gfx);
-    this._shape = ShapeFactory.createShape(xywh, type, options, shapeStyle);
+    this._shape = ShapeFactory.createShape(
+      xywh,
+      type,
+      options,
+      shapeStyle,
+      corners
+    );
   }
 
   override render(ctx: CanvasRenderingContext2D, rc: RoughCanvas) {
@@ -339,10 +348,14 @@ export function createShapeElement(
   targetType: TARGET_SHAPE_TYPE
 ) {
   const crud = edgeless.std.get(EdgelessCRUDIdentifier);
+  const shapeType = getShapeType(targetType);
   const id = crud.addElement('shape', {
-    shapeType: getShapeType(targetType),
+    shapeType,
     radius: getShapeRadius(targetType),
     text: new Y.Text(),
+    // Capy (local change 87): a `polygon` takes the one it follows' corners.
+    ...(shapeType === ShapeType.Polygon &&
+      current instanceof ShapeElementModel && { corners: current.corners }),
   });
   if (!id) return null;
   const element = crud.getElementById(id);

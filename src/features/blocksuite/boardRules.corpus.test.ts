@@ -30,6 +30,7 @@ import {
   NoteDisplayMode,
   NoteShadow,
   PointStyle,
+  type ShapeElementModel,
   ShapeStyle,
   ShapeType,
   StrokeStyle,
@@ -48,7 +49,11 @@ import { expect, it } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { BOARD_CATALOG } from '@/api/board.generated';
-import { keyedElements, writeElements } from '@/features/graph/keyed';
+import {
+  type ElementEntry,
+  keyedElements,
+  writeElements,
+} from '@/features/graph/keyed';
 import type { GraphElement } from '@/features/graph/model';
 // BlockSuite's canvas paste, which its package doesn't export.
 import { createCanvasElement } from '../../../vendor/blocksuite/affine/blocks/root/src/edgeless/clipboard/canvas';
@@ -79,8 +84,10 @@ import {
 import type { PlaneElementModel } from './boardPlane';
 import { type BoardKind, ENUMS } from './boardRules';
 import { unknownStore } from './boardUnknown';
+import { POLYGON_CORNERS_MAX, regularPolygon } from './polygonShape';
 import { lockQuestion } from './questionLock';
 import { openRoomStore } from './roomStore';
+import type { ShapeMark } from './shapeMarks';
 import { encodeStrokePoints } from './strokePoints';
 
 /* The board's rules (boardRules.ts) on one corpus, read as a board reads them
@@ -529,9 +536,38 @@ const CASES: Case[] = [
       for (const [i, shapeType] of Object.values(ShapeType).entries())
         surface.addElement({
           ...SHAPE,
+          ...(shapeType === ShapeType.Polygon && {
+            corners: regularPolygon(8).corners,
+          }),
           shapeType,
           xywh: `[${i * 120},0,100,100]`,
         });
+    });
+  }),
+  // Epo 2026-12-06 (N1): a regular polygon, its sides then changed.
+  writes('a regular polygon given other corners and a box', async (s) => {
+    await s.editor(({ surface }) => {
+      const id = surface.addElement({
+        ...SHAPE,
+        ...regularPolygon(8),
+        shapeType: ShapeType.Polygon,
+      });
+      surface.updateElement(id, {
+        corners: regularPolygon(5).corners,
+        xywh: '[0,0,105,100]',
+      });
+    });
+  }),
+  // F1: a square whose dragged corner made it a polygon, drawing its marks.
+  writes('a square made a polygon by a dragged corner', async (s) => {
+    await s.editor(({ surface }) => {
+      const id = addShape(surface);
+      surface.updateElement(id, {
+        corners: regularPolygon(4).corners,
+        from: ShapeType.Rect,
+        marksFrame: [-0.25, 0, 0.5, 1],
+        shapeType: ShapeType.Polygon,
+      });
     });
   }),
   writes(
@@ -689,6 +725,180 @@ const CASES: Case[] = [
           { id: 'l', points: ['a', 'b'], type: 'segment' },
         ] as GraphElement[])
       );
+    });
+  }),
+  // Epo 2026-12-05 (L1): measured and marked geometry on a plane.
+  writes('a plane with measured and marked geometry', async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        elements: keyedElements([]),
+        fit: false,
+        polar: false,
+        ppu: 30,
+        type: 'plane',
+        x0: -1,
+        xywh: '[0,0,300,200]',
+        y0: 4.6,
+      }) as string;
+      const plane = tab.surface.getElementById(id) as PlaneElementModel;
+      tab.store.transact(() =>
+        writeElements(plane.elements, [
+          { ...point('a', 0), dotless: true, name: 'A' },
+          point('b', 2),
+          point('c', 1),
+          { id: 's', label: '14 cm', points: ['a', 'b'], type: 'segment' },
+          {
+            id: 't',
+            measure: true,
+            points: ['b', 'c'],
+            ticks: 2,
+            type: 'segment',
+          },
+          {
+            arcs: 3,
+            id: 'n',
+            measure: true,
+            points: ['a', 'c', 'b'],
+            reflex: true,
+            type: 'angle',
+          },
+        ] as GraphElement[])
+      );
+    });
+  }),
+  // Epo 2026-12-06 (N1): a circle's and a triangle's marks, and their copy.
+  writes('marks on a circle and a triangle, the circle pasted', async (s) => {
+    await s.editor((tab) => {
+      const mark = (id: string, made: string) => {
+        const shape = tab.surface.getElementById(id) as ShapeElementModel;
+        return (list: Record<string, unknown>[]) =>
+          tab.store.transact(() => {
+            writeElements(
+              shape.marks as Y.Map<ElementEntry<ShapeMark>>,
+              list.map((each) => ({ ...each, shape: made })) as ShapeMark[]
+            );
+          });
+      };
+      const circle = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Ellipse,
+      }) as string;
+      mark(
+        circle,
+        'ellipse'
+      )([
+        { at: 'centre', id: 'ellipse-o', name: 'O', type: 'point' },
+        { at: 210, id: 'a', name: 'A', type: 'point' },
+        { at: 330.5, id: 'b', name: 'B', type: 'point' },
+        {
+          center: 'ellipse-o',
+          id: 's',
+          points: ['a', 'b'],
+          shade: true,
+          type: 'sector',
+        },
+        {
+          id: 'n',
+          measure: true,
+          points: ['a', 'ellipse-o', 'b'],
+          type: 'angle',
+        },
+        { coords: [0.6, -0.4], id: 't', text: 'r', type: 'text' },
+      ]);
+      paste(tab.surface, circle);
+      const triangle = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+        xywh: '[200,0,100,100]',
+      }) as string;
+      mark(
+        triangle,
+        'triangle'
+      )([
+        { at: 0, id: 'triangle-0', name: 'A', type: 'point' },
+        { at: 2, id: 'triangle-2', name: 'C', type: 'point' },
+        { at: 0.5, id: 'd', name: 'D', type: 'point' },
+        {
+          id: 'cd',
+          label: '8 cm',
+          points: ['triangle-2', 'd'],
+          type: 'segment',
+        },
+      ]);
+    });
+  }),
+  // Epo 2026-12-06 (F1): a triangle's figure with a point off it, kept on a
+  // side, an added square and circle, and an arc on that circle.
+  writes("a triangle's figure with shapes added", async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+      }) as string;
+      const shape = tab.surface.getElementById(id) as ShapeElementModel;
+      const marks: Record<string, unknown>[] = [
+        { at: 0, id: 'triangle-0', name: 'A', type: 'point' },
+        { at: 1, id: 'triangle-1', name: 'B', type: 'point' },
+        { at: [1.2, -0.5], id: 'e', name: 'E', type: 'point' },
+        {
+          at: [0.9, 0.4],
+          id: 'f',
+          name: 'F',
+          rule: {
+            from: 'e',
+            kind: 'equal',
+            of: ['triangle-0', 'triangle-1'],
+            turn: 90,
+          },
+          type: 'point',
+        },
+        {
+          id: 'sq',
+          points: ['triangle-0', 'triangle-1', 'e', 'f'],
+          type: 'polygon',
+        },
+        { center: 'e', id: 'c', radius: 0.3, type: 'circle' },
+        {
+          center: 'e',
+          id: 'arc',
+          points: ['triangle-1', 'f'],
+          type: 'arc',
+        },
+      ];
+      tab.store.transact(() => {
+        writeElements(
+          shape.marks as Y.Map<ElementEntry<ShapeMark>>,
+          marks.map((each) => ({ ...each, shape: 'triangle' })) as ShapeMark[]
+        );
+      });
+    });
+  }),
+  misfits("a point more than 16 boxes off its marks' box", async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+      }) as string;
+      const shape = tab.surface.getElementById(id) as ShapeElementModel;
+      tab.store.transact(() => {
+        writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
+          { at: [16.5, 0], id: 'far', shape: 'triangle', type: 'point' },
+        ]);
+      });
+    });
+  }),
+  misfits("a point past a triangle's sides", async (s) => {
+    await s.editor((tab) => {
+      const id = tab.surface.addElement({
+        ...SHAPE,
+        shapeType: ShapeType.Triangle,
+      }) as string;
+      const shape = tab.surface.getElementById(id) as ShapeElementModel;
+      tab.store.transact(() => {
+        writeElements(shape.marks as Y.Map<ElementEntry<ShapeMark>>, [
+          { at: 3, id: 'p', shape: 'triangle', type: 'point' },
+        ]);
+      });
     });
   }),
   writes('a bar chart and its bars', async (s) => {
@@ -1385,6 +1595,47 @@ const CASES: Case[] = [
       putElement(doc, 'a', {
         ...SHAPE,
         shadow: { blur: 'soft', color: '#000', offsetX: 0, offsetY: 0 },
+      })
+    );
+  }),
+  misfits('a polygon with no corners', async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', { ...SHAPE, shapeType: ShapeType.Polygon })
+    );
+  }),
+  misfits('a polygon with a corner outside its box', async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', {
+        ...SHAPE,
+        corners: [
+          [0, 1],
+          [1, 1],
+          [0.5, -0.1],
+        ],
+        shapeType: ShapeType.Polygon,
+      })
+    );
+  }),
+  // A marks frame far past its box would draw marks a long way off.
+  misfits("a polygon's marks frame past its bounds", async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', {
+        ...SHAPE,
+        corners: regularPolygon(4).corners,
+        marksFrame: [0, 0, 1e9, 1],
+        shapeType: ShapeType.Polygon,
+      })
+    );
+  }),
+  misfits('a polygon of more corners than the cap', async (s) => {
+    s.raw((doc) =>
+      putElement(doc, 'a', {
+        ...SHAPE,
+        corners: Array.from({ length: POLYGON_CORNERS_MAX + 1 }, (_, i) => [
+          i / POLYGON_CORNERS_MAX,
+          i % 2,
+        ]),
+        shapeType: ShapeType.Polygon,
       })
     );
   }),
