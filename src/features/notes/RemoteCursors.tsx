@@ -19,6 +19,7 @@ import {
 } from 'platejs/react';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import type { Awareness } from 'y-protocols/awareness';
+import { decodePosition } from '@/features/collaboration/awarenessWire';
 import {
   FLIP_WITHIN,
   PEER_COLORS,
@@ -35,7 +36,6 @@ import { useNoteEditorPrefs } from './noteEditorPrefs';
 import {
   type BlockRun,
   blockIndex,
-  decodePosition,
   type NotePointer,
   readNotePresence,
 } from './notePresence';

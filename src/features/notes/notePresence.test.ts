@@ -7,10 +7,10 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { MAX_PRESENCE_BYTES } from '@/features/collaboration/awarenessWire';
 import {
   type BlockRun,
   blockRuns,
-  MAX_PRESENCE_BYTES,
   readNotePresence,
   sendPointer,
   setNotePresence,

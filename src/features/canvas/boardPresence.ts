@@ -5,15 +5,15 @@ import type {
   BoardPresenceView,
   BoardTextPoint,
 } from '@/features/blocksuite/drawingBoard';
-import { PEER_COLORS } from '@/features/collaboration/PresenceMarks';
-import type { PresenceConnection } from '@/features/collaboration/presence';
-import { onRenamed } from '@/features/collaboration/renameClient';
-import { CURSOR_SEND_MS } from '@/features/notes/cursorThrottle';
 import {
   decodePosition,
   MAX_PRESENCE_BYTES,
   throttled,
-} from '@/features/notes/notePresence';
+} from '@/features/collaboration/awarenessWire';
+import { PEER_COLORS } from '@/features/collaboration/PresenceMarks';
+import type { PresenceConnection } from '@/features/collaboration/presence';
+import { onRenamed } from '@/features/collaboration/renameClient';
+import { CURSOR_SEND_MS } from '@/features/notes/cursorThrottle';
 import { m } from '@/i18n';
 import { bytesToBase64 } from '@/lib/base64';
 
