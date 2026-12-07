@@ -381,6 +381,14 @@ async function openOnce(browser, state, page, setupPage, trace) {
     if (offset) await setup.addInitScript(SKEW_FIX);
     const sp = await setup.newPage();
     await signIn(sp, env.UAT_OWNER_EMAIL);
+    // A killed run leaves its canvas: trash any left before measuring.
+    if (args.pages.includes('canvas')) {
+      const list = await call(sp, 'GET', `${APP}/api/canvases?limit=100`);
+      for (const { id } of JSON.parse(list.text).items.filter((c) => c.title === 'app-load probe')) {
+        const d = await call(sp, 'DELETE', `${APP}/api/materials/${id}`);
+        console.log('trashed a leftover probe canvas', id, d.status);
+      }
+    }
     const state = await setup.storageState();
     for (let n = 0; n < Number(args.runs); n++)
       for (const page of args.pages.split(',')) {

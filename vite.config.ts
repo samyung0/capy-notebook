@@ -289,15 +289,26 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
               ? '\0no-mocks'
               : undefined,
         },
+      // The build's release (RELEASE_SHA, the deployed commit) in the pages'
+      // `capy-release` meta, where the app reads it (src/lib/release.ts).
+      // Not a VITE_ variable: Vite writes the whole `import.meta.env` into
+      // every chunk that reads it as an object (zustand's devtools does), and
+      // a release there renamed those chunks and their importers on each
+      // deploy (bench/app-load, 2026-12-06). Empty without one (dev, MSW).
+      {
+        name: 'release-meta',
+        transformIndexHtml: (html: string) =>
+          html.replaceAll('%RELEASE_SHA%', env.RELEASE_SHA ?? ''),
+      },
       // The release an open tab compares with its own when it regains focus
       // (src/lib/appRelease.ts); public/_headers serves it uncached.
       !isSsrBuild && {
         apply: 'build' as const,
         generateBundle() {
-          if (env.VITE_RELEASE_SHA)
+          if (env.RELEASE_SHA)
             this.emitFile({
               fileName: 'release.txt',
-              source: env.VITE_RELEASE_SHA,
+              source: env.RELEASE_SHA,
               type: 'asset',
             });
         },
@@ -359,7 +370,7 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
           project: env.SENTRY_PROJECT,
           // Not written into every chunk (the default): it renamed every file
           // on each deploy. Sentry.init names the release (src/lib/release.ts).
-          release: { inject: false, name: env.VITE_RELEASE_SHA },
+          release: { inject: false, name: env.RELEASE_SHA },
           sourcemaps: { filesToDeleteAfterUpload: ['./dist/**/*.map'] },
           // The EU region has its own API host; the US default silently
           // uploads nothing an EU organization can resolve.

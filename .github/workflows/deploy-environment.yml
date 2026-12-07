@@ -386,7 +386,7 @@ jobs:
       # the SPA Worker, so the new index.html never names a chunk the edge
       # cannot serve; a name it has no file for gets 404 no-store.
       - name: Stage the SPA's hashed assets
-        run: node workers/site/stageAssets.mjs dist "$RUNNER_TEMP/capy-app-assets"
+        run: mkdir "$RUNNER_TEMP/capy-app-assets" && cp -R dist/assets dist/_headers "$RUNNER_TEMP/capy-app-assets/"
       - name: Deploy the matching SPA assets Worker
         id: assets_worker
         env:

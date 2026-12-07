@@ -1,12 +1,11 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   // The app hosts' /assets/* route: the SPA build's content-hashed files as
-  // static assets (immutable, public/_headers), its scripts and stylesheets
-  // stored as brotli 11 and sent by workers/site/assets.ts, which also answers
-  // a name no file matches (404, no-store). Its routes are more specific than
-  // the app Worker's, so the app Worker never answers /assets/*. The deploy
-  // stages dist/assets and dist/_headers (workers/site/stageAssets.mjs),
-  // passes them with --assets, and publishes before the app Worker.
+  // static assets (immutable, public/_headers) and, for a name no file
+  // matches, workers/site/assets.ts (404, no-store). Its routes are more
+  // specific than the app Worker's, so the app Worker never answers
+  // /assets/*. The deploy stages dist/assets and dist/_headers, passes them
+  // with --assets, and publishes before the app Worker.
   "name": "capy-notebook-assets",
   "main": "workers/site/assets.ts",
   "compatibility_date": "2026-08-27",
@@ -14,10 +13,8 @@
   "preview_urls": false,
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS",
     "html_handling": "none",
-    "not_found_handling": "none",
-    "run_worker_first": ["/assets/*.js", "/assets/*.css"]
+    "not_found_handling": "none"
   },
   "env": {
     "uat": {
@@ -26,10 +23,8 @@
       "preview_urls": false,
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS",
         "html_handling": "none",
-        "not_found_handling": "none",
-        "run_worker_first": ["/assets/*.js", "/assets/*.css"]
+        "not_found_handling": "none"
       },
       "routes": [
         {
@@ -44,10 +39,8 @@
       "preview_urls": false,
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS",
         "html_handling": "none",
-        "not_found_handling": "none",
-        "run_worker_first": ["/assets/*.js", "/assets/*.css"]
+        "not_found_handling": "none"
       },
       "routes": [
         {

@@ -10,8 +10,9 @@ CI.
 
 | Script | Does |
 | ------ | ---- |
-| `scripts/probe.cjs` | Signs in once with a Clerk sign-in token, then loads each page in a fresh browser context: request timings, the first page's paint, when the page is usable, long tasks; `--warm` reloads it cached, `--trace` adds a Chrome trace (script compile and run per file). The canvas page creates an empty canvas per run and trashes it. |
+| `scripts/probe.cjs` | Signs in once with a Clerk sign-in token, then loads each page in a fresh browser context: request timings, the first page's paint, when the page is usable, long tasks; `--warm` reloads it cached, `--trace` adds a Chrome trace (script compile and run per file). The canvas page creates an empty canvas per run and trashes it, and first trashes any probe canvas a killed run left. |
 | `scripts/summarize.mjs` | Medians of each stage (HTML, entry files, Clerk's script and API, the page's chunks, `/api/me`, the page's own reads, first paint, usable) from one or more probe results. |
+| `scripts/compare.mjs` | Probe results side by side, one row per configuration and page: medians of Clerk loaded, `/api/me` answered, first page drawn and usable; `--max-dcl` leaves out runs whose entry downloaded in a bad minute of the link. |
 | `scripts/vite.stats.config.ts` | The app's production build (the editor benches' build, with any uncompiled BetterOffice engine as an empty module) plus a record of every chunk's modules and importers. |
 | `scripts/bundle-report.mjs` | From that record: the entry's files, sizes (raw, brotli 5 and 11) and contents by package, and what a lazy route adds past the entry. |
 | `scripts/serve-local.mjs` | Serves a local build on HTTPS/HTTP/2 with brotli and the app's cache headers, forwarding `/api/*` to UAT, for `probe.cjs --resolve`. |

@@ -2138,8 +2138,8 @@ re-embedding stays on the parse path and is handled later by ingest.
    variables `SENTRY_ORG`, `SENTRY_PROJECT=capy-web`, and
    `SENTRY_URL=https://de.sentry.io/`. The EU region needs that host; the US
    default uploads nothing the organization can resolve. Without maps every
-   browser stack trace is minified and useless. `RELEASE_SHA` /
-   `VITE_RELEASE_SHA` must be set for the upload to attach to a release.
+   browser stack trace is minified and useless. `RELEASE_SHA` must be set
+   for the upload to attach to a release.
 5. Turn on **"Prevent Storing of IP Addresses"** in Security & Privacy. The
    SDK's `send_default_pii: false` stops the client sending one; confirm the
    server is not inferring it from the request.

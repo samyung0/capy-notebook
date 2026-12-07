@@ -101,6 +101,7 @@ export default defineConfig({
     command: `pnpm exec vite --host 127.0.0.1 --port ${process.env.E2E_VITE_PORT} --strictPort`,
     env: {
       ...process.env,
+      RELEASE_SHA: 'e2e',
       VITE_API_URL: apiUrl,
       // E2E failures belong in Playwright reports, not production telemetry.
       VITE_APP_ENV: 'e2e',
@@ -110,7 +111,6 @@ export default defineConfig({
       VITE_FEATURE_EXPLORE: 'true',
       VITE_PORT: process.env.E2E_VITE_PORT!,
       VITE_POSTHOG_KEY: '',
-      VITE_RELEASE_SHA: 'e2e',
       VITE_SENTRY_DSN: '',
       VITE_USE_MSW: 'false',
     },

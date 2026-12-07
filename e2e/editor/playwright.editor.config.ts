@@ -59,10 +59,10 @@ export default defineConfig({
     cwd: root,
     env: {
       ...process.env,
+      RELEASE_SHA: 'e2e',
       VITE_CLERK_PUBLISHABLE_KEY: '',
       VITE_E2E_EDITOR_SEED: 'true',
       VITE_EMBED_ORIGIN: embedOrigin,
-      VITE_RELEASE_SHA: 'e2e',
       VITE_USE_MSW: 'true',
     },
     reuseExistingServer: false,
