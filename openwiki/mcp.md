@@ -534,6 +534,12 @@ A failure (a route's 5xx, a database error, the
 retrieval service unreachable) reads only
 `<tool> failed; Capy's logs hold the detail (trace <id>)`: its detail, which
 can name an internal host or a SQL state, stays in the log line and Sentry.
+A question bank write (`save_bank`, `save_questions` with `bank_id`,
+`copy_bank_questions`) says what landed between the two (Epo 2026-12-07,
+`failedWrite` in `bank.go`): `<tool> failed: nothing was saved. Capy's
+logs…` when it failed before writing; else what was saved or removed
+before it, that whether the failed step landed is not known, whether the
+rest were sent, and where to look.
 A signed URL of OpenAI's file host never reaches either: a failed fetch of
 an attached file names only the host, and the log line and Sentry rewrite
 any `*.oaiusercontent.com` URL to `https://<host>/...` (`obs.ScrubText`,

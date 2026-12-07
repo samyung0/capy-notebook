@@ -372,6 +372,29 @@ type saveBankOut struct {
 // saveBank creates a bank, or renames or describes one, or removes questions
 // from one (§3.2). Deleting a whole bank, sharing, privacy and covers stay in
 // Capy (D7, decision 2).
+// failedWrite is a bank write's failure, not a refusal, with what it says
+// landed (Epo 2026-12-07, "say whether anything is saved or not"): nothing,
+// or what was saved before it, and that the failed step's own outcome is not
+// known. bind puts it in the failure's text.
+type failedWrite struct {
+	said string
+	err  error
+}
+
+func (f *failedWrite) Error() string { return f.err.Error() }
+func (f *failedWrite) Unwrap() error { return f.err }
+
+// failed is err saying said, unless it is a refusal, which says its own.
+func failed(err error, said string) error {
+	if err == nil || refused(err) {
+		return err
+	}
+	return &failedWrite{said: said, err: err}
+}
+
+// bankNow follows a failure whose outcome is not known.
+const bankNow = "browse_bank shows the bank as it is now"
+
 func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankOut, error) {
 	changes := in.Name != nil || in.Description != nil
 	switch {
@@ -398,7 +421,7 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 		}
 		var bank store.ItemBank
 		if err := t.send(ctx, c, http.MethodPost, "/api/item-banks", nil, body, &bank); err != nil {
-			return saveBankOut{}, err
+			return saveBankOut{}, failed(err, "whether the bank was made is not known; browse_bank lists the user's banks")
 		}
 		c.wrote("create_bank", in.WorkspaceID, bankItem(bank.ID))
 		row := t.bankRowOf(bank)
@@ -406,7 +429,7 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 	}
 	bank, err := t.readBank(ctx, c, in.BankID)
 	if err != nil {
-		return saveBankOut{}, err
+		return saveBankOut{}, failed(err, "nothing was changed")
 	}
 	if changes {
 		if bank.Role != store.BankOwner {
@@ -420,7 +443,7 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 			body["description"] = *in.Description
 		}
 		if err := t.send(ctx, c, http.MethodPatch, pathOf("item-banks", in.BankID), nil, body, &bank); err != nil {
-			return saveBankOut{}, err
+			return saveBankOut{}, failed(err, "whether the change was saved is not known; "+bankNow)
 		}
 		c.wrote("update_bank", "", bankItem(in.BankID))
 		row := t.bankRowOf(bank)
@@ -432,7 +455,17 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 	removed := []string{}
 	for _, id := range in.RemoveQuestionIDs {
 		if err := t.send(ctx, c, http.MethodDelete, pathOf("item-banks", in.BankID, "questions", id), nil, nil, nil); err != nil {
-			if len(removed) > 0 && refused(err) {
+			switch {
+			case !refused(err):
+				said := "whether " + id + " was removed is not known"
+				if len(removed) > 0 {
+					said = "removed " + strings.Join(removed, ", ") + " for good; " + said
+				}
+				if len(removed)+1 < len(in.RemoveQuestionIDs) {
+					said += ", and the rest stay"
+				}
+				return saveBankOut{}, failed(err, said+"; "+bankNow)
+			case len(removed) > 0:
 				return saveBankOut{}, refusal(fmt.Sprintf("removed %s for good; %s was refused, so it and the rest stay: %v",
 					strings.Join(removed, ", "), id, err))
 			}
@@ -479,6 +512,24 @@ type saveBankQuestionsOut struct {
 	ImagesDropped []imageDropped      `json:"images_dropped,omitempty" jsonschema:"Images left out: the user cannot open them, they are unfinished, a cover, over their plan's image size, or no image"`
 }
 
+// saved names the questions saved so far, and the images they left out, for
+// a write that stops partway.
+func (o saveBankQuestionsOut) saved() string {
+	ids := make([]string, len(o.Questions))
+	for i, q := range o.Questions {
+		ids[i] = q.ID
+	}
+	said := strings.Join(ids, ", ")
+	if len(o.ImagesDropped) > 0 {
+		left := make([]string, len(o.ImagesDropped))
+		for i, d := range o.ImagesDropped {
+			left[i] = d.AssetID + " from " + d.QuestionID
+		}
+		said += " (images left out: " + strings.Join(left, ", ") + ")"
+	}
+	return said
+}
+
 // bankQuestion is one question of a bank write, as checked before the first
 // write.
 type bankQuestion struct {
@@ -506,7 +557,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 	}
 	bank, err := t.readBank(ctx, c, bankID)
 	if err != nil {
-		return nil, err
+		return nil, failed(err, "nothing was saved")
 	}
 	if !canEditBank(bank.Role) {
 		return nil, refusal("The user can read bank " + bankID + " but not change its questions: " + bankRoleNote + ".")
@@ -525,7 +576,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 		assets = append(assets, questions.AssetIDs(q.question)...)
 	}
 	if err := t.heldBackAssets(ctx, c, assets); err != nil {
-		return nil, err
+		return nil, failed(err, "nothing was saved")
 	}
 	// Which of the named ids are the bank's, and their tags, for a replace
 	// that leaves its tags out (decision 7: they are kept).
@@ -534,7 +585,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 		var page store.ItemBankPage
 		if err := t.get(ctx, c, pathOf("item-banks", bankID, "questions"),
 			url.Values{"ids": {strings.Join(slices.Compact(slices.Sorted(slices.Values(named))), ",")}}, &page); err != nil {
-			return nil, err
+			return nil, failed(err, "nothing was saved")
 		}
 		for _, item := range page.Items {
 			held[item.ID] = item.Tags
@@ -556,21 +607,19 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 			DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 		}
 		if err := t.send(ctx, c, method, path, nil, map[string]any{"question": q.question, "tags": tags}, &saved); err != nil {
-			if len(out.Questions) > 0 && refused(err) {
-				ids := make([]string, len(out.Questions))
-				for j, s := range out.Questions {
-					ids[j] = s.ID
+			switch {
+			case !refused(err):
+				said := fmt.Sprintf("whether question %d was saved is not known", i+1)
+				if len(out.Questions) > 0 {
+					said = "saved " + out.saved() + "; " + said
 				}
-				saved := strings.Join(ids, ", ")
-				if len(out.ImagesDropped) > 0 {
-					left := make([]string, len(out.ImagesDropped))
-					for j, d := range out.ImagesDropped {
-						left[j] = d.AssetID + " from " + d.QuestionID
-					}
-					saved += " (images left out: " + strings.Join(left, ", ") + ")"
+				if i+1 < len(picked) {
+					said += ", and the rest were not saved"
 				}
+				return nil, failed(err, said+"; "+bankNow)
+			case len(out.Questions) > 0:
 				return nil, refusal(fmt.Sprintf("saved %s; question %d was refused, so it and the rest were not saved: %v",
-					saved, i+1, err))
+					out.saved(), i+1, err))
 			}
 			return nil, err
 		}
@@ -741,7 +790,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 			body["name"] = in.Name
 		}
 		if err := t.send(ctx, c, http.MethodPost, pathOf("item-banks", in.BankID, "duplicate"), nil, body, &made); err != nil {
-			return copyBankOut{}, err
+			return copyBankOut{}, failed(err, "whether the bank was duplicated is not known; browse_bank lists the user's banks")
 		}
 		c.wrote("duplicate_bank", "", bankItem(made.ID))
 		row := t.bankRowOf(made.ItemBank)
@@ -756,7 +805,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 		DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 	}
 	if err := t.send(ctx, c, http.MethodPost, pathOf("item-banks", in.BankID, "quizzes"), nil, body, &made); err != nil {
-		return copyBankOut{}, err
+		return copyBankOut{}, failed(err, "whether the quiz was made is not known")
 	}
 	c.wrote("copy_bank_questions", made.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: made.ID})
 	return copyBankOut{
@@ -771,11 +820,11 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 func (t *tools) copyToBank(ctx context.Context, c *call, in copyBankIn) (copyBankOut, error) {
 	source, err := t.readBank(ctx, c, in.BankID)
 	if err != nil {
-		return copyBankOut{}, err
+		return copyBankOut{}, failed(err, "nothing was copied")
 	}
 	target, err := t.readBank(ctx, c, in.TargetBankID)
 	if err != nil {
-		return copyBankOut{}, err
+		return copyBankOut{}, failed(err, "nothing was copied")
 	}
 	if !canEditBank(target.Role) {
 		return copyBankOut{}, refusal("The user can read bank " + in.TargetBankID + " but not add to it.")
@@ -789,7 +838,7 @@ func (t *tools) copyToBank(ctx context.Context, c *call, in copyBankIn) (copyBan
 	}
 	body := map[string]any{"targetBankId": in.TargetBankID, "questionIds": in.QuestionIDs, "move": in.Move}
 	if err := t.send(ctx, c, http.MethodPost, pathOf("item-banks", in.BankID, "questions", "copy"), nil, body, &copied); err != nil {
-		return copyBankOut{}, err
+		return copyBankOut{}, failed(err, "whether the questions were copied is not known; browse_bank shows both banks as they are now")
 	}
 	c.wrote("copy_to_bank", "", bankItem(in.TargetBankID))
 	return copyBankOut{Copied: copied.Count, TargetBankID: in.TargetBankID, Moved: in.Move,
@@ -805,7 +854,7 @@ func (t *tools) copyIntoQuiz(ctx context.Context, c *call, in copyBankIn) (copyB
 	}
 	body := map[string]any{"bankId": in.BankID, "questionIds": in.QuestionIDs, "insert": true}
 	if err := t.send(ctx, c, http.MethodPost, pathOf("quizzes", in.QuizID, "bank-questions"), nil, body, &copied); err != nil {
-		return copyBankOut{}, err
+		return copyBankOut{}, failed(err, "whether the questions were added to the quiz is not known; fetch shows the quiz as it is now")
 	}
 	place := t.wroteItem(ctx, c, "copy_bank_questions", store.MCPItem{Kind: store.MCPItemMaterial, ID: in.QuizID})
 	ids := make([]string, len(copied.Questions))

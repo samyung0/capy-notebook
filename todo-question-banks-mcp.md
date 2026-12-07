@@ -1013,7 +1013,9 @@ ones kept, as decisions 2 and 3 settled.
 - The opening "Write quiz questions: create a quiz, or add and replace
   questions of one" becomes "Write quiz or question bank questions: create a
   quiz, add and replace questions of one, or add and replace questions of a
-  bank".
+  bank". As built (§9.2 item 2), the bank clause follows today's graded-quiz
+  parenthetical: "…add and replace questions of one (a graded quiz's own quiz
+  too, …), or add and replace questions of a bank."
 - Append:
 
 > With bank_id instead (a bank the user edits, from browse_bank; no quiz_id,
@@ -1491,6 +1493,28 @@ recommendation became decision 14, which he decided on its own below.
     - Other apps: the sources in `todo-question-banks.md` say nothing about
       what Canvas Commons or Quizlet show a sharer about who viewed their
       public items. Capy's own rule is that the app keeps no visitor log.
+
+### 9.2 After the build (Epo 2026-12-07)
+
+The build report's open points, answered "1-3 sure, 4 maybe say whether
+anything is saved or not, 5 fine":
+
+1. `save_bank` creating a bank without `description` sends the route an
+   empty one, as the app's New bank does. Kept.
+2. §7.4's opening reads "create a quiz, add and replace questions of one (a
+   graded quiz's own quiz too, …), or add and replace questions of a bank":
+   the bank clause moved after the graded-quiz parenthetical it split.
+3. The argument checks' refusals and the partial-write refusals ("removed …
+   for good; … was refused, so it and the rest stay", "saved …; question N
+   was refused, so it and the rest were not saved") stay in Claude's wording.
+4. A bank write's failure that is not a refusal (a 5xx, a timeout) now says
+   what landed, after "<tool> failed:" and before the trace id: "nothing was
+   saved" (or changed, copied) when it failed before writing; else what was
+   saved or removed before it, that whether the failed step landed is not
+   known, whether the rest were sent, and where to look (browse_bank, or
+   fetch for a quiz). Claude's wording. Activity still records such a call
+   as unknown.
+5. The two untested paths are tested (bc96ff56e).
 
 ## 10. Check with the MCP session
 

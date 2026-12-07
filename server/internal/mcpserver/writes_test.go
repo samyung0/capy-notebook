@@ -107,16 +107,29 @@ func TestDeleteAssignmentRunsTheAppsDelete(t *testing.T) {
 	}
 }
 
-// A bank write whose outcome is unknown names its bank (todo-question-banks-
-// mcp.md §3.2, §3.3): save_bank's aim, and save_questions' c.aim set before
-// its first route.
-func TestUnknownBankWritesNameTheBank(t *testing.T) {
+// A bank write that fails says what landed (Epo 2026-12-07): nothing, or
+// what it saved or removed before the failed step, whose outcome is not
+// known. One that changed nothing for sure is logged unknown naming its bank
+// (todo-question-banks-mcp.md §3.2, §3.3): save_bank's aim, and
+// save_questions' c.aim set before its first route.
+func TestBankWriteFailuresSayWhatLanded(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/item-banks/ib_1", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusOK, store.ItemBank{ID: "ib_1", Name: "Cells", Role: store.BankOwner})
 	})
+	mux.HandleFunc("DELETE /api/item-banks/ib_1/questions/bq_0", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("DELETE /api/item-banks/ib_1/questions/bq_1", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusInternalServerError, map[string]any{"message": "boom"})
+	})
+	posted := 0
+	mux.HandleFunc("POST /api/item-banks/ib_1/questions", func(w http.ResponseWriter, r *http.Request) {
+		if posted++; posted > 1 {
+			answer(w, http.StatusInternalServerError, map[string]any{"message": "boom"})
+			return
+		}
+		answer(w, http.StatusCreated, map[string]any{"id": "bq_new"})
 	})
 	mux.HandleFunc("GET /api/item-banks/ib_2", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusInternalServerError, map[string]any{"message": "boom"})
@@ -126,18 +139,36 @@ func TestUnknownBankWritesNameTheBank(t *testing.T) {
 	question := map[string]any{"id": "q1", "stem": []any{}, "layout": "paper", "labels": "letters",
 		"parts": []any{map[string]any{"id": "p1", "blocks": []any{map[string]any{"type": "text", "text": "Name it"}},
 			"answer": map[string]any{"type": "short", "accepted": []any{"osmosis"}}, "marks": 1, "solution": []any{}}}}
-	for i, call := range []struct {
-		tool string
-		args map[string]any
-		bank string
+	for _, call := range []struct {
+		tool    string
+		args    map[string]any
+		said    string
+		unknown string // the bank an unknown row names; "" when a write landed
 	}{
-		{"save_bank", map[string]any{"bank_id": "ib_1", "remove_question_ids": []string{"bq_1"}}, "ib_1"},
-		{"save_questions", map[string]any{"bank_id": "ib_2", "questions": []any{question}}, "ib_2"},
+		{"save_bank", map[string]any{"bank_id": "ib_1", "remove_question_ids": []string{"bq_1"}},
+			"save_bank failed: whether bq_1 was removed is not known; browse_bank shows the bank as it is now.", "ib_1"},
+		{"save_questions", map[string]any{"bank_id": "ib_2", "questions": []any{question}},
+			"save_questions failed: nothing was saved.", "ib_2"},
+		{"save_bank", map[string]any{"bank_id": "ib_1", "remove_question_ids": []string{"bq_0", "bq_1", "bq_2"}},
+			"save_bank failed: removed bq_0 for good; whether bq_1 was removed is not known, and the rest stay; " +
+				"browse_bank shows the bank as it is now.", ""},
+		{"save_questions", map[string]any{"bank_id": "ib_1", "questions": []any{question, question, question}},
+			"save_questions failed: saved bq_new; whether question 2 was saved is not known, and the rest were not " +
+				"saved; browse_bank shows the bank as it is now.", ""},
 	} {
+		st.writes = nil
 		res := callTool(t, session, call.tool, call.args)
-		want := store.MCPWrite{Item: store.MCPItem{Kind: store.MCPItemBank, ID: call.bank}}
-		if !res.IsError || len(st.writes) != i+1 || st.writes[i].write != want || st.writes[i].outcome != store.MCPWriteUnknown {
-			t.Fatalf("%s = %s, activity %+v", call.tool, resultText(res), st.writes)
+		text := resultText(res)
+		if !res.IsError || !strings.HasPrefix(text, call.said+" Capy's logs hold the detail (trace ") || len(st.writes) != 1 {
+			t.Fatalf("%s = %s, activity %+v", call.tool, text, st.writes)
+		}
+		if call.unknown != "" {
+			want := store.MCPWrite{Item: store.MCPItem{Kind: store.MCPItemBank, ID: call.unknown}}
+			if st.writes[0].write != want || st.writes[0].outcome != store.MCPWriteUnknown {
+				t.Fatalf("%s activity = %+v", call.tool, st.writes)
+			}
+		} else if st.writes[0].outcome != store.MCPWriteSucceeded {
+			t.Fatalf("%s activity = %+v, want what landed", call.tool, st.writes)
 		}
 	}
 }

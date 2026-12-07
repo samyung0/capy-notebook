@@ -195,9 +195,9 @@ func mcpPipelineWriteDefinitions() []Definition {
 	return []Definition{
 		mcpOnly(Definition{
 			Name: "save_questions",
-			Description: "Write quiz or question bank questions: create a quiz, add and replace questions of one, " +
-				"or add and replace questions of a bank (a graded quiz's " +
-				"own quiz too, whose changes reach members when it is published or republished). Without " +
+			Description: "Write quiz or question bank questions: create a quiz, add and replace questions of one " +
+				"(a graded quiz's own quiz too, whose changes reach members when it is published or " +
+				"republished), or add and replace questions of a bank. Without " +
 				"quiz_id it creates a quiz titled title in a workspace the user edits (filed in topic_id when " +
 				"given) or outside workspaces with workspace_id \"none\"; a new quiz starts hidden from the " +
 				"workspace's members until update_item shows it. With quiz_id, a question whose id is one of " +

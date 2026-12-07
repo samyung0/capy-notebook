@@ -290,9 +290,14 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 				return nil, zero, err
 			}
 			// The detail (a database error, an internal host) stays in the
-			// log line and Sentry; the client gets the trace id to quote.
+			// log line and Sentry; the client gets the trace id to quote, and
+			// what a bank write says landed before it failed (failedWrite).
 			report(ctx, c, start, outcomeFailed, err)
-			return nil, zero, fmt.Errorf("%s failed; Capy's logs hold the detail (trace %s)", c.tool, obs.TraceID(ctx))
+			text := c.tool + " failed;"
+			if failure := (*failedWrite)(nil); errors.As(err, &failure) {
+				text = c.tool + " failed: " + failure.said + "."
+			}
+			return nil, zero, fmt.Errorf("%s Capy's logs hold the detail (trace %s)", text, obs.TraceID(ctx))
 		}
 		return func(s *mcp.Server) { mcp.AddTool(s, tool, run) }
 	}
