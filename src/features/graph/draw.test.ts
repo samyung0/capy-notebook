@@ -199,6 +199,19 @@ describe('each element kind draws its path', () => {
     expect(ink(acute)).toEqual(['M124 100A24 24 0 0 0 117 83']);
   });
 
+  it('squares an angle a ruled point leaves a ten-thousandth off 90°, not 89°', () => {
+    const angle = (b: [number, number]) =>
+      ink(
+        drawn(point('a', [1, 0]), point('o', [0, 0]), point('b', b), {
+          id: 'r',
+          points: ['a', 'o', 'b'],
+          type: 'angle',
+        })
+      );
+    expect(angle([0.0001, 1])).toEqual(['M116.8 100L116.8 83.2 100 83.2']);
+    expect(angle([Math.tan(Math.PI / 180), 1])[0]).toContain('A24 24');
+  });
+
   it('a measured angle shows its size, its arcs and the reflex way round (Epo 2026-12-05)', () => {
     const corner = [point('a', [1, 0]), point('o', [0, 0]), point('b', [1, 1])];
     const angle = {

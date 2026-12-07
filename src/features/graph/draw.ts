@@ -56,6 +56,10 @@ export const DOT_RADIUS = 4.5;
 /** An arrowhead, in screen pixels: a mark keeps its size as the graph zooms. */
 const ARROW_LENGTH = 12;
 const ARROW_SPREAD = Math.PI / 7;
+/** How far from 90° an angle still draws its square, in radians (0.06°): a
+ * ruled point is stored to a ten-thousandth (graph/rules.ts), so a tangent's
+ * or a perpendicular's right angle is never 90° to the last bit. */
+const RIGHT_SLACK = 1e-3;
 /** An angle's arc and right-angle square, in screen pixels, and the gap
  * between the arcs marking equal angles. */
 export const ANGLE_RADIUS = 24;
@@ -758,7 +762,8 @@ function drawElement(
       const square =
         !element.reflex &&
         arcs === 1 &&
-        Math.abs(Math.min(turn, Math.PI * 2 - turn) - Math.PI / 2) < 1e-9;
+        Math.abs(Math.min(turn, Math.PI * 2 - turn) - Math.PI / 2) <
+          RIGHT_SLACK;
       ctx.setLineDash([]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();

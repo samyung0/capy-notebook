@@ -352,4 +352,4 @@ Findings and the blind-test plan: the session notes `canvas-mcp-geometry-plan.md
 
 Built on this branch (2026-12-07). Collab also refuses what settling would drop from the agent's own write: a rule naming a missing element, removing what a rule stands on, a rule on a ready-made point or beside a number `at`, a ready-made point away from its place, a new mark on another shape type. People's merged leftovers are settled as the editor settles them. Blind tests (10 runs, no refusals, every board opens with no misfit): `canvas-mcp-geometry-blind-tests.md` in the session notes.
 
-Open, for Epo: a right angle at a ruled point draws as an arc (`graph/draw.ts` wants 90° within 1e-9 rad, ruled points are stored to 1e-4), and a `lineFace` drop inside a solid draws solid.
+A right angle at a ruled point now draws its square (`graph/draw.ts` takes 90° within 1e-3 rad, Epo 2026-12-07 "Yes, fix it"; ruled points are stored to 1e-4). Open: a `lineFace` drop inside a solid draws solid.
