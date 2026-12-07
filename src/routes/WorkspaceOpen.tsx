@@ -61,6 +61,7 @@ import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { prefetchBoard } from '@/features/canvas/canvasPrefetch';
 import { followMoves } from '@/features/files/fileMoved';
 import { officeFormatOf } from '@/features/files/fileUtils';
+import { prefetchOfficeRuntime } from '@/features/files/officeRuntimePrefetch';
 import {
   registerTourPanels,
   type TourPanels,
@@ -397,6 +398,14 @@ function WorkspaceOpen() {
   }, [loaded]);
   const { data: topics } = useTopics(workspaceId);
   const { data: files } = useFiles(workspaceId);
+  // The Office frame's files once the page is idle, a deck viewer's too when
+  // the workspace holds a deck, so opening one waits on neither (2026-12-07).
+  const officeFiles = files?.some((file) => officeFormatOf(file)) ?? false;
+  const decks = files?.some((file) => officeFormatOf(file) === 'pptx') ?? false;
+  useEffect(() => {
+    if (!officeFiles) return;
+    return preloadWhenIdle(() => prefetchOfficeRuntime(decks, 'low'));
+  }, [decks, officeFiles]);
   const { data: materials } = useMaterials(workspaceId, {
     errorBoundary: false,
   });

@@ -37,7 +37,7 @@ vi.mock('./NoteBody', async (original) => ({
 
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
-const { MaterialContent } = await import('./CenterContent');
+const { MaterialContent } = await import('./MaterialBody');
 const TOKEN_KEY = ['material', 'm_1', 'collaboration-token'];
 
 async function open(

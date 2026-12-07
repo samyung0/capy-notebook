@@ -3,6 +3,27 @@ import { useEffect, useState } from 'react';
 /** A code chunk loaded once; `loaded` is its module once it is in. */
 export type Chunk<M> = (() => Promise<M>) & { loaded: () => M | undefined };
 
+/** `load` once; `loaded` is the module once it is in. A failed load is
+ * forgotten, so the next caller loads again. */
+export function chunk<M>(load: () => Promise<M>) {
+  let loading: Promise<M> | undefined;
+  let module: M | undefined;
+  const start = () => {
+    loading ??= load().then(
+      (value) => {
+        module = value;
+        return value;
+      },
+      (error: unknown) => {
+        loading = undefined;
+        throw error;
+      }
+    );
+    return loading;
+  };
+  return Object.assign(start, { loaded: () => module });
+}
+
 /**
  * The chunk's module, read without React Suspense: a lazy component suspends
  * on its first render even when its chunk is in, and React then holds the

@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { fileQuery, meQuery, workspaceQuery } from '@/api/hooks';
 import { AccountState } from '@/api/types';
 import { officeFormatOf } from './fileUtils';
+import { prefetchOfficeRuntime } from './officeRuntimePrefetch';
 import { officeViewChunks } from './officeViewChunks';
 import { prefetchSourceOpen, prefetchSourceView } from './sourceOpen';
 
@@ -50,6 +51,7 @@ export function prefetchOfficeFile(
     const format = file.hasBytes ? officeFormatOf(file) : null;
     if (!format) return;
     void officeViewChunks[format]();
+    prefetchOfficeRuntime(format === 'pptx');
     // The view mounts once the capability that decides Edit is known. A
     // standalone file (no workspace) is its owner's, who edits it unless
     // their account is frozen (Epo 2026-10-27); one opened from the Trash

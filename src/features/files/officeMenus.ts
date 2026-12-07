@@ -1,4 +1,4 @@
-import { type IconName, isIconName } from '@/components/ui/Icon';
+import type { IconName } from '@/components/ui/Icon';
 
 /**
  * The Office runtime's menu bar and header actions, drawn by Capy's file
@@ -170,126 +170,21 @@ export function ariaKeyShortcut(shortcut: string) {
     .join('+');
 }
 
-const MAX_MENUS = 12;
 /** A longer submenu is left out (its menu stays); a longer menu is refused. */
-const MAX_ENTRIES = 80;
-/** Beyond this a submenu is not a menu at all, and the message is refused. */
-const MAX_SUBMENU_ENTRIES = 2000;
-const MAX_DEPTH = 3;
+export const MAX_ENTRIES = 80;
 const MAX_TEXT = 120;
 
-function isText(value: unknown): value is string {
+export function isText(value: unknown): value is string {
   return (
     typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT
   );
 }
 
-function isOptionalIcon(value: unknown): boolean {
-  return (
-    value === undefined || (typeof value === 'string' && isIconName(value))
-  );
-}
-
-function isOptional(value: unknown, type: 'boolean' | 'string'): boolean {
-  return value === undefined || typeof value === type;
-}
-
-function isEntries(
+export function isOptional(
   value: unknown,
-  depth: number,
-  limit = MAX_ENTRIES
-): value is OfficeMenuEntry[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= limit &&
-    value.every((entry) => isEntry(entry, depth))
-  );
-}
-
-function isEntry(value: unknown, depth: number): value is OfficeMenuEntry {
-  if (!value || typeof value !== 'object') return false;
-  const entry = value as Record<string, unknown>;
-  if (entry.kind === 'separator') return true;
-  if (!isText(entry.id)) return false;
-  if (entry.kind === 'item')
-    return (
-      isText(entry.label) &&
-      isOptional(entry.shortcut, 'string') &&
-      isOptional(entry.checked, 'boolean') &&
-      isOptional(entry.radio, 'boolean') &&
-      isOptional(entry.disabled, 'boolean') &&
-      isOptionalIcon(entry.icon) &&
-      (entry.pick === undefined || entry.pick === 'image') &&
-      isOptional(entry.fullscreen, 'boolean') &&
-      (entry.popup === undefined || entry.popup === 'presenter')
-    );
-  if (entry.kind === 'submenu')
-    return (
-      depth < MAX_DEPTH &&
-      isText(entry.label) &&
-      isOptionalIcon(entry.icon) &&
-      isOptional(entry.disabled, 'boolean') &&
-      isEntries(entry.items, depth + 1, MAX_SUBMENU_ENTRIES)
-    );
-  if (entry.kind === 'grid') return true;
-  return false;
-}
-
-export function isOfficeMenus(value: unknown): value is OfficeMenu[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= MAX_MENUS &&
-    value.every((menu) => {
-      if (!menu || typeof menu !== 'object') return false;
-      const candidate = menu as Record<string, unknown>;
-      return (
-        isText(candidate.id) &&
-        isText(candidate.label) &&
-        isEntries(candidate.items, 1)
-      );
-    })
-  );
-}
-
-/** What the frame may put on the tab line, which is Capy's page. */
-const MAX_TAB_LABEL = 40;
-const TAB_ID = /^[a-z]{1,16}$/;
-
-function isTabLabel(value: unknown) {
-  return isText(value) && value.length <= MAX_TAB_LABEL;
-}
-
-/** Only the editors' own history commands: never one of Capy's (`capy.download`). */
-function isTabLineItem(value: unknown, ids: readonly string[]) {
-  if (!(isEntry(value, 1) && (value as { kind: string }).kind === 'item'))
-    return false;
-  const item = value as { id: string; label: string };
-  return ids.includes(item.id) && isTabLabel(item.label);
-}
-
-export function isOfficeRibbon(value: unknown): value is OfficeRibbon {
-  if (!value || typeof value !== 'object') return false;
-  const ribbon = value as Record<string, unknown>;
-  if (
-    !(
-      typeof ribbon.collapsed === 'boolean' &&
-      isTabLineItem(ribbon.undo, ['undo', 'edit.undo']) &&
-      isTabLineItem(ribbon.redo, ['redo', 'edit.redo']) &&
-      Array.isArray(ribbon.tabs) &&
-      ribbon.tabs.length <= MAX_MENUS &&
-      ribbon.tabs.every(
-        (tab) =>
-          typeof tab?.id === 'string' &&
-          TAB_ID.test(tab.id) &&
-          isTabLabel(tab?.label)
-      )
-    )
-  )
-    return false;
-  return (
-    ribbon.tab === null ||
-    (ribbon.tabs as { id: string }[]).some((tab) => tab.id === ribbon.tab)
-  );
+  type: 'boolean' | 'string'
+): boolean {
+  return value === undefined || typeof value === type;
 }
 
 export function isOfficeBanner(value: unknown): value is OfficeBanner {
@@ -326,27 +221,6 @@ export function fitOfficeMenus(menus: OfficeMenu[]): OfficeMenu[] {
       return [{ ...entry, items: trim(entry.items) }];
     });
   return menus.map((menu) => ({ ...menu, items: trim(menu.items) }));
-}
-
-export function isOfficeHeaderActions(
-  value: unknown
-): value is OfficeHeaderAction[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= 4 &&
-    value.every((action) => {
-      if (!action || typeof action !== 'object') return false;
-      const candidate = action as Record<string, unknown>;
-      return (
-        isText(candidate.id) &&
-        isText(candidate.label) &&
-        typeof candidate.icon === 'string' &&
-        isIconName(candidate.icon) &&
-        isOptional(candidate.fullscreen, 'boolean') &&
-        (candidate.items === undefined || isEntries(candidate.items, 2))
-      );
-    })
-  );
 }
 
 /**

@@ -211,7 +211,12 @@ the `outdated` save strip, and its drafts stay for the reloaded page
   when its chunk is in (the route starts the host's import with the row, the
   runtime's boot its own), and while it loads the host shows `FileLoading`
   and the runtime its `PaneLoading` screen, drawing as soon as the code
-  arrives (Q875 A, Q883 A: about 0.3 s each). A failed import throws to the
+  arrives (Q875 A, Q883 A: about 0.3 s each). In View the host's loader
+  then stays over the frame (`OfficeStageLoading`, the same "Loading
+  preview") until the frame reports its first paint, so an open shows one
+  loader from the click to the first page or slide, never the frame's own
+  loader or its viewer drawn empty while its engine downloads (Epo
+  2026-12-07). A failed import throws to the
   same error boundary as before; the chunk forgets the failure, so the
   boundary's Retry loads it again.
 - **Frame.** The runtime frame's URL names the format and the mode it opened
@@ -237,6 +242,21 @@ the `outdated` save strip, and its drafts stay for the reloaded page
   for the runtime origin (with credentials, as the frame loads) and the
   environment bucket (`crossorigin`, as the source bytes are fetched),
   from the build's `VITE_OFFICE_RUNTIME_ORIGIN` and `B2_*` values.
+- **Prefetch.** The build lists the frame's files in the app page
+  (`#office-prefetch`, `vite-office-prefetch.ts`): its boot (the entry, its
+  static imports and stylesheets) and a deck viewer's code, engine and the
+  two faces every deck loads. The app fetches them into the HTTP cache
+  (`prefetchOfficeRuntime`): the boot once a workspace holding Office files
+  is idle, the deck's files too when it holds a deck, and both when a file's
+  route learns the file is Office. The runtime origin is the app's site,
+  which Chrome keys its cache by, so the frame's own requests are answered
+  from it; only credentialed no-cors fetches are, since the frame's
+  same-origin requests are credentialed (an anonymous CORS fetch is cached
+  apart; bench/app-load 2026-12-07). Each file is fetched once per page.
+- **Frame boot.** The host's checks of the frame's messages
+  (`officeRuntimeChecks.ts`: `isOfficeRuntimeMessage` and the menu checks,
+  which check icons against the app's icon set) are a module the frame never
+  imports, so the frame's boot carries no icon set.
 
 **Source bytes on the device** (`src/lib/sourceCache.ts`, Epo 2026-10-17).
 The bytes of an opened Office source (View and Edit alike), a text source's
@@ -358,7 +378,7 @@ grows (the host marks the first and shows the count so far), and `ready`
 once every page is in; print and a citation's highlight wait for every
 page, and the host's minute for a Print clicked before then counts from
 `ready` (Q804 A). A file
-opened from a citation posts no `painted`: the host keeps its skeleton until
+opened from a citation posts no `painted`: the host keeps its loader until
 `ready` and the file opens at the quote (Q802 B). The worker frees its WASM
 after the last batch and goes. Since a view lays out once and never saves,
 its engine skips what only an editor reads (Q880 A): the passes fingerprint
@@ -411,7 +431,7 @@ Viewer analysis reuses the already-open handle, so sheet/slide metadata does not
 trigger a second parse. Every viewer and editor sends `ready` once its first
 pages, grid or slide (pictures included) are painted, with the runtime's own
 `timings` (frame start to `load`, `load` to first paint) for
-`pnpm bench:office`; the host's loading skeleton stays until then (DOCX View
+`pnpm bench:office`; the host's loader stays over the frame until then (DOCX View
 sends `painted` at its first paint and `ready` once every page is in, see
 above). The DOCX
 editor's signal is `docx-pages-presented`, the XLSX and PPTX editors'
@@ -2374,7 +2394,14 @@ them off the main thread (Q880 A). Kept View pages (above) name their whole
 faces instead, which the frame loads again from the HTTP cache (Q886 A). The runtime's own
 interface names only Fustat and generic families
 (`office-runtime.css`), so a document's family never repaints it. PPTX loads
-the Liberation Sans faces as `Arial` and Caladea as `Cambria`. A PPTX viewer
+the Liberation Sans faces as `Arial` and Caladea as `Cambria`. A viewer's
+Arial is Liberation Sans cut to Latin, Greek and common symbols
+(`src/office-runtime/fonts/CapySansLatin-*.ttf`, about half the bytes,
+hinting kept; `scripts/office-fonts/subset_pptx_faces.py`), renamed Capy
+Sans Latin as Liberation's Reserved Font Name requires; a deck whose text
+(text runs and bullet characters) has a character only the full faces cover
+(`latinExtras.json`: Cyrillic, Hebrew, IPA, polytonic Greek and the like)
+loads the full faces instead (Epo 2026-12-07). A PPTX viewer
 loads only what the deck can ask for, read from its XML parts
 (`pptxDeckFaces`): Arial regular, the fallback for every family without a
 face, and Arial bold (tables and chart titles are bold without saying so)

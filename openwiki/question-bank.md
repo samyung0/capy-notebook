@@ -987,7 +987,7 @@ nodes and old question JSON are rejected, without a compatibility converter.
 ## Editing and assets
 
 A quiz is edited where it is open, like a flashcard set: for someone who may
-edit, the material page (`CenterContent.tsx`) renders `QuizEditor`, which joins
+edit, the material page (`MaterialBody.tsx`) renders `QuizEditor`, which joins
 the quiz's content and keys rooms and edits live (live-items, Epo 2026-10-10; see
 [plate-editor.md](frontend/plate-editor.md)): there is no Save or Reset, and no
 switch. Files' Edit and New quiz open
@@ -2092,7 +2092,7 @@ Attempts stored before 2026-10-06 keep index-shaped matching and ordering
 answers and lack `itemResults`.
 
 In the browser, viewing and studying use the answer-free reads: quiz view mode
-(`QuizPreview` in `CenterContent.tsx` renders the material document's learner
+(`QuizPreview` in `MaterialBody.tsx` renders the material document's learner
 questions as they come), taking a quiz, the note embed card, review sessions,
 signed-out pages and the bank's View mode. The quiz editor and note export
 read `quizEditQuery` (`GET /api/quizzes/{id}/edit`). The bank's Edit mode reads

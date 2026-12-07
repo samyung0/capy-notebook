@@ -24,7 +24,7 @@ import type { Material, Quiz } from '@/api/types';
 import { AppErrorBoundary } from '@/components/app/AppErrorBoundary';
 import { SaveBanner } from '@/components/banners/SaveBanner';
 import { PageButton } from '@/components/ui/Button';
-import { PaneLoading, Skeleton, Spinner } from '@/components/ui/feedback';
+import { PaneLoading, Spinner } from '@/components/ui/feedback';
 import { FloatingBarContext } from '@/components/ui/floatingBarContext';
 import {
   type CopyLabel,
@@ -78,6 +78,7 @@ import {
 } from './document';
 import { EmbedLoading, EmbedViewContext } from './embeds/EmbedView';
 import { MaterialAttributionFooter } from './MaterialAttributionFooter';
+import { NoteSkeleton } from './MaterialLoading';
 import { showNoteCitation } from './noteCitation';
 import { paintedPosition } from './notePaintPlace';
 import type { NoteCitationTarget } from './openItem';
@@ -108,25 +109,6 @@ export const loadPreview = () =>
 const LazyMaterialPreview = lazy(() =>
   loadPreview().then((module) => ({ default: module.MaterialPreview }))
 );
-
-/** The skeleton where nothing is stored yet: no words (Epo 2026-11-04). */
-export function NoteSkeleton() {
-  const displayWidth = useNoteEditorPrefs((state) => state.displayWidth);
-  return (
-    <div
-      aria-label={m.a11y_loading()}
-      className={cn(
-        'note-column flex flex-col gap-2.5 pt-6',
-        displayWidth === 'half' && 'max-w-[912px]'
-      )}
-      role="status"
-    >
-      {[45, 100, 85, 92, 65].map((width) => (
-        <Skeleton className="h-4" key={width} style={{ width: `${width}%` }} />
-      ))}
-    </div>
-  );
-}
 
 const parsedDocuments = new WeakMap<MaterialDocument, MaterialValue>();
 
