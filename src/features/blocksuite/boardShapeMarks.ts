@@ -325,7 +325,9 @@ function outlineElements(outline: Outline): GraphElement[] {
 /** The marks made on the shape's type, with the centre and corners not
  * stored yet as points ready to use: the centre O and each corner its own
  * letter from A while no other point has it (Epo 2026-12-07: one corner's
- * name taken off or changed moves no other), else the next free name. */
+ * name taken off or changed moves no other), else the next free name. A
+ * corner comes without its dot, as exam figures print vertices; Show dot
+ * gives it one (Epo 2026-12-07). */
 function editedElements(model: ShapeElementModel, outline: Outline) {
   const shape = markTypeOfModel(model);
   const stored = new Set(markListOf(model).map(({ id }) => id));
@@ -352,6 +354,7 @@ function editedElements(model: ShapeElementModel, outline: Outline) {
       );
     ready.push({
       coords,
+      ...(typeof at === 'number' && { dotless: true }),
       id,
       name: free ? own : freePointName(taken),
       type: 'point',

@@ -6409,6 +6409,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   - The centre O and the corners, lettered anticlockwise from the bottom left, are
     ready-made points. One not stored is named by its own letter while no other point
     has it, so taking one corner's name off moves no other (Epo 2026-12-07). Point on one stores it (`ShapeHold.keep`) so the board draws it.
+    A corner comes `dotless`, its name alone as exam figures print vertices, and so do
+    the new corners of a polygon the Shapes or Polygon tool draws on a shape's figure
+    (`build` in `tools.ts`, drawn so while placed); the bar's Show dot gives one a dot
+    (Epo 2026-12-07). The centre and other points keep their dots. A dotless corner whose
+    name Delete takes shows nothing, a plain vertex, and a press on the corner selects it
+    again.
     The eraser leaves one that is not stored (`ShapeHold.fixed`), and Delete leaves any
     (`ShapeHold.own`): a stored one loses its name, while one not stored, whose letter
     only the editor shows, has no Delete.

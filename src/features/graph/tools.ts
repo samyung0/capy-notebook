@@ -937,6 +937,10 @@ export function graphTools(host: ToolHost) {
         : 0;
     return radius > 0 ? { center: ids[0], id, radius, type: 'circle' } : null;
   };
+  /** Whether the polygon being built gives its new corners no dots: on a
+   * shape's figure, as the shape's own corners come (Epo 2026-12-07). */
+  const dotlessCorners = () =>
+    Boolean(shape()) && (tool === 'polygon' || tool === 'shape');
   /** Writes the geometry tool's construction with the new points it is built
    * on, as one step. A circle's second click only sizes it, so a new point
    * there is not kept. */
@@ -960,7 +964,10 @@ export function graphTools(host: ToolHost) {
         : constructionOn(now.ids, at);
     if (!mark) return;
     const used = new Set(namedPoints(mark));
-    const fresh = [...now.fresh.filter(({ id }) => used.has(id)), ...corners];
+    const fresh = [
+      ...now.fresh.filter(({ id }) => used.has(id)),
+      ...corners,
+    ].map((point) => (dotlessCorners() ? { ...point, dotless: true } : point));
     const next = matched([...elements(), ...fresh, mark], fresh);
     if (next.length > limits.QUESTION_GRAPH_ELEMENTS_MAX) {
       host.refused();
@@ -1527,7 +1534,7 @@ export function graphTools(host: ToolHost) {
     ctx.fillStyle = paperInk;
     for (const point of now.fresh) {
       const [x, y] = screen(point.coords);
-      dot([x, y], DOT_RADIUS);
+      if (!dotlessCorners()) dot([x, y], DOT_RADIUS);
       ctx.font = `${LABEL_SIZE}px Arial, sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';

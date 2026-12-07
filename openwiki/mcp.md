@@ -1048,7 +1048,9 @@ none (`board_agent/write.rs`).
   - `shape_marks.rs` (shapeMarks.ts, shapeKinds.ts, polygonShape.ts): a
     polygon's `corners`, `marksFrame`, a shape mark, and a shape's outline
     and marks as graph elements. A shape mark gets the plane element's check
-    (`notes::figure_map::check_element`).
+    (`notes::figure_map::check_element`), and its refusal names the mark and
+    why (`shape_mark_issue`: a place the shape hasn't, a label past its box,
+    or the element check's reason), as a plane element's does.
   - `solid.rs` (form.ts): a solid's `form` and marks as stored refs, and the
     marks in view. A write that leaves more than 32 in view, and more than
     the solid showed before, is refused (checked on a write of its marks, not

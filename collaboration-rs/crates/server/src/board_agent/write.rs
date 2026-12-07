@@ -22,7 +22,7 @@ use yrs::{
 };
 
 use super::records::{self, FIRST_INDEX, Found, Held, Place, Texts};
-use super::{rules, settle, solid};
+use super::{rules, settle, shape_marks, solid};
 use crate::board_catalog::{self, Block, Element, Key};
 
 /// The most ops one call takes (Epo D9).
@@ -1305,6 +1305,12 @@ fn keyed_list(value: &Value, held: Option<&Held>, cap: usize, item: &str) -> Res
             notes::figure_map::check_entry("elements", id, &entry)
                 .map_err(|why| format!("{id}: {why}"))?;
         } else if !rules::item_fits(item, id, &entry) {
+            // A shape's mark says why, as a plane's element does.
+            if let (Any::Map(entry), "shapeMark") = (&entry, item)
+                && let Some(element) = entry.get("element")
+            {
+                shape_marks::shape_mark_issue(element).map_err(|why| format!("{id}: {why}"))?;
+            }
             return Err(format!("{id} does not fit"));
         }
         entries.insert((*id).to_owned(), Held::Plain(entry));

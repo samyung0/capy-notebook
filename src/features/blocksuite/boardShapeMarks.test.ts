@@ -270,6 +270,61 @@ it("names each ready-made corner by its own letter while it is free, whatever an
   dispose();
 });
 
+it('shows a corner without its dot and keeps it so, Show dot giving it one, a centre keeping its dot (Epo 2026-12-07)', () => {
+  const { dispose, shape, store, surface } = square([]);
+  const { binding } = editorOn(store, surface, shape);
+  const shown = () => {
+    const block = binding.read()?.block;
+    return block?.type === 'graph' ? block.elements : [];
+  };
+  const corner = shown().find(({ id }) => id === 'rect-0');
+  expect(corner).toMatchObject({ dotless: true, name: 'A' });
+  binding.keep('rect-0');
+  expect(markListOf(shape)).toEqual([
+    {
+      at: 0,
+      dotless: true,
+      id: 'rect-0',
+      name: 'A',
+      shape: 'rect',
+      type: 'point',
+    },
+  ]);
+  if (corner?.type !== 'point') throw new Error('no corner');
+  const { dotless: _, ...dotted } = corner;
+  binding.setElement(dotted);
+  expect(markListOf(shape)).toEqual([
+    { at: 0, id: 'rect-0', name: 'A', shape: 'rect', type: 'point' },
+  ]);
+  // A segment on two corners keeps the one not stored yet dotless too.
+  binding.setElement({
+    id: 's',
+    points: ['rect-0', 'rect-1'],
+    type: 'segment',
+  });
+  expect(markListOf(shape).find(({ id }) => id === 'rect-1')).toEqual({
+    at: 1,
+    dotless: true,
+    id: 'rect-1',
+    name: 'B',
+    shape: 'rect',
+    type: 'point',
+  });
+  dispose();
+
+  const circle = twoTabs();
+  const centre = editorOn(
+    circle.stores[0],
+    circle.surfaces[0],
+    circle.shapes[0]
+  ).binding.read()?.block;
+  expect(
+    centre?.type === 'graph' &&
+      centre.elements.find(({ id }) => id === 'ellipse-o')
+  ).toEqual({ coords: [0, 0], id: 'ellipse-o', name: 'O', type: 'point' });
+  circle.dispose();
+});
+
 it("keeps every mark through a conversion, the square's on the polygon's corners by index", async () => {
   const { dispose, shape, store, surface } = square([
     { at: 0, id: 'rect-0', name: 'P', shape: 'rect', type: 'point' },

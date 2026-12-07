@@ -35,7 +35,7 @@ The shape's `marks` are graph elements, as a plane's elements are (canvas-math),
 - hexagon: `[0.25,1] [0.75,1] [1,0.5] [0.75,0] [0.25,0] [0,0.5]`
 - polygon: its `corners`, in their order.
 
-**Ready-made points.** Corner i is the point `<shape>-<i>`, `<shape>` being the marks' `shape` (`triangle-0`, `rect-2`, `polygon-4`; on a polygon dragged from a triangle, still `triangle-0`), and a circle's centre is `ellipse-o`. Marks may name them without storing them; they then draw with no dot and no name. To show a corner's name (or a dot), store its point under that id with `at` as its number:
+**Ready-made points.** Corner i is the point `<shape>-<i>`, `<shape>` being the marks' `shape` (`triangle-0`, `rect-2`, `polygon-4`; on a polygon dragged from a triangle, still `triangle-0`), and a circle's centre is `ellipse-o`. Marks may name them without storing them; they then draw with no dot and no name. To show a corner's name, store its point under that id with `at` as its number. The editor stores a corner, and each corner of a polygon drawn on a shape, with `"dotless": true` (its name alone); leave `dotless` out only when the figure wants a dot there:
 
 ```
 {"id": "triangle-0", "type": "point", "at": 0, "name": "A", "dotless": true, "shape": "triangle"}

@@ -752,7 +752,12 @@ fn geometry_is_checked_as_the_browser_checks_it() {
     );
     assert!(
         why(shape(json!({ "shapeType": "triangle", "marks": [{ "id": "O", "type": "point", "shape": "triangle", "at": "centre" }] })))
-            .contains("marks: O does not fit")
+            .contains("marks: O: its at is no place on the triangle: a number from 0 to below 3")
+    );
+    // A mark's graph check gives its reason, as a plane's element's does.
+    assert!(
+        why(shape(json!({ "shapeType": "triangle", "marks": [{ "id": "s", "type": "segment", "shape": "triangle", "points": ["triangle-0"] }] })))
+            .contains("marks: s: graph element: too few items")
     );
     let points = |shape: &str, n: usize| -> Vec<Value> {
         (0..n)

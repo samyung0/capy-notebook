@@ -560,23 +560,20 @@ pub fn is_marks_frame(value: &Any) -> bool {
         if x.abs() <= PLACE_REACH && y.abs() <= PLACE_REACH && side(w) && side(h))
 }
 
-fn graph_fits(element: &Any) -> bool {
-    notes::figure_map::check_element(element).is_ok()
-}
-
 /// A stored mark (`isShapeMark`): made on a shape that takes marks, a
 /// point at a place that shape can have, a point or label within
 /// `SHARE_MAX` of its box, the rest as every graph element is checked. A
-/// `polygon` mark may stand on any corner a polygon can have.
-pub fn is_shape_mark(mark: &Any) -> bool {
+/// `polygon` mark may stand on any corner a polygon can have. An agent's
+/// refusal names the reason (`write.rs`), as a plane's element's does.
+pub fn shape_mark_issue(mark: &Any) -> Result<(), String> {
     let Any::Map(map) = mark else {
-        return false;
+        return Err("a mark is an object".into());
     };
     let Some(Any::String(shape)) = map.get("shape") else {
-        return false;
+        return Err("a mark names the shape type it is on (shape)".into());
     };
     if !is_marked_shape(shape) {
-        return false;
+        return Err(format!("the shape type {shape} takes no marks"));
     }
     let mut rest = (**map).clone();
     rest.remove("shape");
@@ -596,18 +593,33 @@ pub fn is_shape_mark(mark: &Any) -> bool {
                 }),
                 None => false,
             };
+            if !placed {
+                let number = match &**shape {
+                    "ellipse" => "\"centre\", degrees from 0 to below 360".to_owned(),
+                    "polygon" => "a number below the polygon's corner count".to_owned(),
+                    _ => format!("a number from 0 to below {sides}"),
+                };
+                return Err(format!(
+                    "its at is no place on the {shape}: {number}, or [x, y] shares of the box"
+                ));
+            }
             rest.insert(
                 "coords".into(),
                 Any::Array(vec![Any::Number(0.0), Any::Number(0.0)].into()),
             );
-            placed && graph_fits(&Any::Map(rest.into()))
+            notes::figure_map::check_element(&Any::Map(rest.into()))
         }
         Some(Any::String(kind)) if &**kind == "text" => {
             let within = rest
                 .get("coords")
                 .and_then(numbers)
                 .is_some_and(|coords| coords.iter().all(|value| value.abs() <= SHARE_MAX));
-            graph_fits(&Any::Map(rest.into())) && within
+            notes::figure_map::check_element(&Any::Map(rest.into()))?;
+            if within {
+                Ok(())
+            } else {
+                Err("its coords reach too far from the box".into())
+            }
         }
         Some(Any::String(kind))
             if matches!(
@@ -615,10 +627,15 @@ pub fn is_shape_mark(mark: &Any) -> bool {
                 "segment" | "line" | "polygon" | "circle" | "angle" | "arc" | "sector"
             ) =>
         {
-            graph_fits(&Any::Map(rest.into()))
+            notes::figure_map::check_element(&Any::Map(rest.into()))
         }
-        _ => false,
+        Some(Any::String(kind)) => Err(format!("a shape holds no {kind}")),
+        _ => Err("a mark needs its type".into()),
     }
+}
+
+pub fn is_shape_mark(mark: &Any) -> bool {
+    shape_mark_issue(mark).is_ok()
 }
 
 #[cfg(test)]

@@ -1011,6 +1011,24 @@ describe('Shapes on a side (Epo 2026-12-06, K1)', () => {
     expect(state.writes).toBe(1);
   });
 
+  it("gives a polygon's new corners on a shape's figure no dots, a point it reuses keeping its own (Epo 2026-12-07)", () => {
+    const { click, state, tools } = setup([at('A', [1, 1])], {
+      shape: anyShape,
+    });
+    tools.pick('polygon');
+    for (const corner of [px(1, 1), px(4, 1), px(4, 3)]) click(corner);
+    tools.escape();
+    expect(
+      state.elements.flatMap((mark) =>
+        mark.type === 'point' ? [[mark.name, Boolean(mark.dotless)]] : []
+      )
+    ).toEqual([
+      ['A', false],
+      ['B', true],
+      ['C', true],
+    ]);
+  });
+
   it('takes a click for each corner too', () => {
     const { click, state, tools } = setup([]);
     tools.pickShape({ kind: 'triangle', sides: 5 });
