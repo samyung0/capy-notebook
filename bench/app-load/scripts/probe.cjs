@@ -11,7 +11,7 @@
 //     --routes-from earlier.json] --out result.json
 //
 // --offset corrects the machine clock in the page (ms; `sntp time.apple.com`
-// prints how far off it is, negate it): a clock off by more than Clerk's token
+// prints the correction, pass it with its sign): a clock off by more than Clerk's token
 // leeway makes Clerk refetch its token before almost every call. --origin
 // replaces https://uat.capynotebook.com, --resolve maps its host to a local
 // server (Chrome's --host-resolver-rules, certificate errors ignored), so a

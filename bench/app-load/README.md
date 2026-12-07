@@ -22,7 +22,7 @@ CI.
 ## Running
 
 ```bash
-# The clock offset: sntp prints how far the machine is off; pass its negative in ms.
+# The clock offset: sntp prints the correction (e.g. -82.5 when the clock is fast); pass it in ms, sign kept.
 sntp time.apple.com
 node bench/app-load/scripts/probe.cjs --offset=-82500 --runs 3 --pages canvas,todo --warm --out result.json
 node bench/app-load/scripts/summarize.mjs result.json
