@@ -536,14 +536,12 @@ function Flag({
   children: React.ReactNode;
   label: string;
   mark: Barred;
-  name: 'dash' | 'dotless' | 'reflex' | 'shade';
+  name: 'dash' | 'reflex' | 'shade';
   onUpdate: (mark: GraphElement) => void;
   words?: boolean;
 }) {
   const record = mark as Record<string, unknown>;
-  // Dot is on while the point is not dotless.
-  const on = name === 'dotless' ? !record.dotless : Boolean(record[name]);
-  const turned = name === 'dotless' ? on : !on;
+  const on = Boolean(record[name]);
   const { [name]: _, ...rest } = record;
   const Button = words ? WordButton : ToolbarButton;
   return (
@@ -551,7 +549,7 @@ function Flag({
       active={on}
       label={label}
       onClick={() =>
-        onUpdate((turned ? { ...rest, [name]: true } : rest) as GraphElement)
+        onUpdate((on ? rest : { ...rest, [name]: true }) as GraphElement)
       }
     >
       {children}
@@ -559,9 +557,30 @@ function Flag({
   );
 }
 
+/** A point's dot hidden or shown, its name kept either way: the button says
+ * what a press does (Epo 2026-12-07). */
+function DotButton({
+  mark,
+  onUpdate,
+}: {
+  mark: Extract<GraphElement, { type: 'point' }>;
+  onUpdate: (mark: GraphElement) => void;
+}) {
+  const { dotless, ...rest } = mark;
+  const label = dotless ? m.graph_mark_show_dot() : m.graph_mark_hide_dot();
+  return (
+    <WordButton
+      label={label}
+      onClick={() => onUpdate(dotless ? rest : { ...rest, dotless: true })}
+    >
+      {label}
+    </WordButton>
+  );
+}
+
 /** The bar over the one selected point or construction (D1), placed by the
  * editor over the mark (`barRef`): an angle's label, arcs and Reflex; a
- * point's name and Dot; a segment's label, marks and Dashed; an arc's or
+ * point's name and Hide dot / Show dot; a segment's label, marks and Dashed; an arc's or
  * sector's Shade, Dashed and Swap ends; Delete on each it changes. */
 export function GraphMarkBar({
   barRef,
@@ -654,15 +673,7 @@ export function GraphMarkBar({
             value={mark.name ?? ''}
           />
           <Divider />
-          <Flag
-            label={m.graph_mark_dot()}
-            mark={mark}
-            name="dotless"
-            onUpdate={onUpdate}
-            words
-          >
-            {m.graph_mark_dot()}
-          </Flag>
+          <DotButton mark={mark} onUpdate={onUpdate} />
         </>
       );
       break;

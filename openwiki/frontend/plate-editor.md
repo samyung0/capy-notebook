@@ -6767,7 +6767,7 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   there's no room, kept inside the plane (`markBox`, placed each paint). An angle's holds
   its label (Size with its value, Text…, None), one, two or three arcs and Reflex; a
   point's its name (a valid untaken row name renames it, anything else becomes its label;
-  a new point whose name a row already holds keeps it as its label) and Dot; a segment's
+  a new point whose name a row already holds keeps it as its label) and Hide dot / Show dot; a segment's
   its label (Length, Text…, None), its ticks and Dashed; an arc's Dashed and Swap ends,
   a sector's Shade too; a polygon's Shade and Dashed; a circle's Dashed; each ends with
   Delete. Swap ends toggles `clockwise` (Epo 2026-12-05): the arc or sector runs the
@@ -6823,8 +6823,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   on it too, while deleting its row in the list leaves those rows with their issue, as
   in the dialog. Delete (the key, or the mark bar's) on a point something not selected
   with it is built on takes only its name (Epo 2026-12-07), so a dot's Delete never
-  takes a shape; with no name left the bar has no Delete (`deletable`). The bar's Dot
-  turns the dot off and keeps the name (`dotless`). At 100 rows (`ELEMENTS_MAX`) or more (`graphFull`
+  takes a shape; with no name left the bar has no Delete (`deletable`). The bar's Hide dot
+  (Show dot once hidden, Epo 2026-12-07) turns the dot off and keeps the name
+  (`dotless`). At 100 rows (`ELEMENTS_MAX`) or more (`graphFull`
   in `questions/graph.ts`) the list shows no new row, "+ Label" is disabled and a
   tool's new mark is turned away, the issue line above the editor then reading
   `question_ui_graph_elements_max` while the plane stays full. Every add is checked
