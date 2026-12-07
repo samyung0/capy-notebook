@@ -769,6 +769,8 @@ Epo took this: `explore` does not wait for the flag (decision 12).
      no 0211. Otherwise it goes in 0212, after re-checking main's last
      migration at build time (main ends at 0210 today, and no other open
      branch adds one).
+   - Built: folded into 0211. UAT cannot have run it: UAT deploys from main,
+     main has no 0211, and `claude/question-banks` has never been pushed.
    - `mcp_activity` already allows a write row with no workspace (0205), so
      bank rows need nothing more.
    - The store gets a new `MCPItem` kind constant and a branch in

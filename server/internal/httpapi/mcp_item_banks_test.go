@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samyung0/capy-notebook/server/internal/auth"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -33,17 +38,22 @@ func withImage(q map[string]any, assetID string) map[string]any {
 	return q
 }
 
-// seedImage is a ready image of materialID, paid for by userID.
+// seedImage is a ready 2×2 PNG of materialID, paid for by userID.
 func (f *mcpFixture) seedImage(t *testing.T, materialID, userID string) string {
 	t.Helper()
 	id := "asset_" + materialID
-	if _, _, err := f.blobs.Put("editor-assets/"+id, strings.NewReader("0123456789")); err != nil {
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	size := picture.Len()
+	if _, _, err := f.blobs.Put("editor-assets/"+id, &picture); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.st.Pool().Exec(context.Background(), `INSERT INTO editor_assets
 		(id, material_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes, status, completed_at)
-		VALUES ($1,$2,$3,$3,'cell.png','image',$4,'image/png',10,'ready',now())`,
-		id, materialID, userID, "editor-assets/"+id); err != nil {
+		VALUES ($1,$2,$3,$3,'cell.png','image',$4,'image/png',$5,'ready',now())`,
+		id, materialID, userID, "editor-assets/"+id, size); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -362,6 +372,30 @@ func TestMCPItemBankSaveQuestions(t *testing.T) {
 		text != "not found or not allowed" {
 		t.Fatalf("a stranger's download of a bank image = %s", text)
 	}
+	// view_pages shows it by its asset id, to the bank's readers only.
+	viewed, err := f.session(t, f.editor).CallTool(ctx, &mcp.CallToolParams{Name: "view_pages",
+		Arguments: map[string]any{"asset_ids": []string{copied}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown struct {
+		Images []struct {
+			AssetID string `json:"asset_id"`
+		} `json:"images"`
+		Unreadable []any `json:"images_unreadable"`
+	}
+	text := viewed.Content[0].(*mcp.TextContent).Text
+	if json.Unmarshal([]byte(text), &shown) != nil || viewed.IsError || len(shown.Images) != 1 ||
+		shown.Images[0].AssetID != copied || shown.Unreadable != nil || len(viewed.Content) != 2 {
+		t.Fatalf("view_pages of a bank question's image = %s (%d contents)", text, len(viewed.Content))
+	}
+	if _, ok := viewed.Content[1].(*mcp.ImageContent); !ok {
+		t.Fatalf("view_pages content = %T, want an image", viewed.Content[1])
+	}
+	if text, isErr := callMCPTool(t, f.session(t, f.stranger), "view_pages", map[string]any{"asset_ids": []string{copied}}, nil); !isErr ||
+		text != "not found or not allowed" {
+		t.Fatalf("a stranger's view of a bank image = %s", text)
+	}
 	page, err := f.st.ListItemBankQuestions(ctx, f.user, bank.ID, store.ItemBankFilter{IDs: []string{first, pictured}})
 	if err != nil || !slices.Equal(page.Items[0].Tags, []string{"cells", "mitosis"}) ||
 		strings.Contains(fmt.Sprint(page.Items[1].Question), image) {
@@ -459,6 +493,33 @@ func TestMCPItemBankHoldsBackLiveQuizImages(t *testing.T) {
 	_ = f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM item_bank_questions WHERE bank_id=$1`, bank.ID).Scan(&n)
 	if !isErr || text != "Image "+image+" is part of a graded quiz the user has not submitted yet, so it cannot be copied into a bank. Nothing was saved." || n != 0 {
 		t.Fatalf("a live quiz's image = %s, %d written", text, n)
+	}
+}
+
+// An insert that fails before its edit is sent deletes the image copies the
+// request made, and their storage with them. The route cannot reach this
+// today (the store holds copies to a stricter check first), so the copies
+// are made up here.
+func TestBankInsertDiscardsCopiesBeforeTheEdit(t *testing.T) {
+	f := newMCPFixture(t, nil)
+	ctx := context.Background()
+	used := func() int64 {
+		var n int64
+		_ = f.st.Pool().QueryRow(ctx, `SELECT used_bytes FROM user_storage WHERE user_id=$1`, f.user).Scan(&n)
+		return n
+	}
+	quiz := f.makeQuiz(t)
+	before := used()
+	copied := f.seedImage(t, quiz.ID, f.user)
+	copies := store.BankQuizCopies{Questions: []map[string]any{{"id": "q1", "layout": "bogus"}}, AssetIDs: []string{copied}}
+	err := (&api{s: f.st}).insertBankCopies(auth.WithUserID(ctx, f.user), quiz.ID, copies)
+	if err == nil || !strings.Contains(err.Error(), "invalid question") {
+		t.Fatalf("insert = %v", err)
+	}
+	var left int
+	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE id=$1`, copied).Scan(&left); err != nil ||
+		left != 0 || used() != before {
+		t.Fatalf("after: %d copies left, %d bytes used (was %d), %v", left, used(), before, err)
 	}
 }
 
