@@ -2683,7 +2683,7 @@ design, option d), and the nudge's release file on 2026-10-17.
   room stops and keeps what it painted (the stored copy or the last live
   value), with no strip. The nudge reloads the page later.
 - **Reload waits for the new app.** It reads the release file below and
-  compares it with the tab's `VITE_RELEASE_SHA` (`reloadIntoNewRelease`,
+  compares it with the tab's release (`reloadIntoNewRelease`,
   `src/lib/appRelease.ts`):
   - another release reloads the page;
   - the same release, or a failed check, changes the strip to "The update is
@@ -2691,8 +2691,10 @@ design, option d), and the nudge's release file on 2026-10-17.
     about 2 to 3 minutes after the new collaboration server starts refusing.
 - **The draft sweep** sends `X-Capy-Protocol`. An `outdated` answer stops
   sweeps for the page load, marks no row and marks the update available.
-- **The release nudge.** The client build writes its `VITE_RELEASE_SHA` (the
-  same value as the HTML's `capy-release` meta) to `/release.txt`
+- **The release nudge.** The client build writes its `RELEASE_SHA` (the
+  same value as the HTML's `capy-release` meta, which is how the tab knows
+  its own release: `src/lib/release.ts`, not compiled in, so a deploy renames
+  only changed chunks) to `/release.txt`
   (`vite.config.ts`); `public/_headers` serves it `no-store`, and it is a
   static asset, so the SPA fallback never answers it on a deploy. Local dev
   and MSW have no release file and read nothing.
@@ -2700,7 +2702,7 @@ design, option d), and the nudge's release file on 2026-10-17.
     fetches `/release.txt` with `cache: 'no-store'` (`checkReleaseOnFocus`).
     Only a full revision counts: a 404, the SPA fallback's HTML or a failed
     fetch change nothing.
-  - When it differs from `VITE_RELEASE_SHA`, the next path change becomes a
+  - When it differs from the tab's release, the next path change becomes a
     full page load, with nothing shown. A `?file=` or other search change
     stays in the page, as does a move between one workspace's pages
     (`/workspaces/<id>/study/practice` and the like, `workspaceOfPath`), so

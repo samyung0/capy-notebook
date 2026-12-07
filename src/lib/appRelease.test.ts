@@ -8,7 +8,7 @@ const R3 = '3'.repeat(40);
  * one). */
 async function page(release: string | null = R1) {
   vi.resetModules();
-  vi.stubEnv('VITE_RELEASE_SHA', release ?? undefined);
+  vi.doMock('./release', () => ({ RELEASE: release ?? undefined }));
   return import('./appRelease');
 }
 
@@ -49,7 +49,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 describe('the release nudge', () => {

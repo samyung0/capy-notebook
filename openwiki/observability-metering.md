@@ -442,6 +442,17 @@ region host (`https://de.sentry.io/`); the US default uploads nothing an EU
 organization can resolve. Without maps, every browser stack trace is minified.
 The ops bundle is built inside its Docker image and uploads nothing.
 
+The SPA names its release in `Sentry.init` from the page's `capy-release`
+meta (`src/lib/release.ts`, which the build fills from `RELEASE_SHA`, not a
+`VITE_` variable so that it stays out of `import.meta.env`),
+and the plugin's release injection is off (`release.inject: false`): both a
+compiled release and the plugin's per-chunk `SENTRY_RELEASE` changed every
+chunk's bytes, and so its name, on each deploy, and returning visitors
+downloaded the whole app again (bench/app-load, 2026-12-06). Error-only
+Replay is not in the entry: `startReplay` adds it once the router has
+resolved the first page and the browser is idle (40 KB brotli, 131 KB to
+parse), so a replay on error holds only what happened after it loaded.
+
 ---
 
 ## 4. Product analytics (PostHog)
@@ -2304,7 +2315,7 @@ the likelihood grew every time the registry was reconfigured.
 | `SENTRY_DSN` | gateway, retrieval, worker, collaboration | empty disables |
 | `VITE_SENTRY_DSN` | SPA | separate DSN, it is public |
 | `SENTRY_TRACES_SAMPLE_RATE` | gateway, retrieval | default `0.1` |
-| `RELEASE_SHA` / `VITE_RELEASE_SHA` | all | ties errors to a deploy |
+| `RELEASE_SHA` / `VITE_RELEASE_SHA` (Ops) | all | ties errors to a deploy |
 | `VITE_POSTHOG_KEY` / `VITE_POSTHOG_HOST` | SPA | empty disables |
 | `LOG_FORMAT` | all | `json` \| `text` |
 | `LOG_LEVEL` | all | default `info` |

@@ -334,7 +334,7 @@ not offline use: without a service worker the app itself does not load offline.
   policy, billing, usage, account deletion preflight, searches, members and
   discussions.
 - One IndexedDB entry (`keyval-store`, key `capy-query-cache`), written at most
-  once a second and at `pagehide`. Its buster is `VITE_RELEASE_SHA` plus the
+  once a second and at `pagehide`. Its buster is the release (`RELEASE_SHA`) plus the
   user ID: a new release, another account, or an entry older than 7 days is
   discarded. Signing out deletes it. Edit drafts live in their own database and
   are not touched.

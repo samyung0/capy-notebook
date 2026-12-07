@@ -222,7 +222,7 @@ read keeps its API delay. Since Q889 A a bench build's mock link names each
 Office file's bytes SHA-256, as the gateway's does for every Office upload
 (hashed once at build time by `?sha256` imports, [`vite-bench-sha.ts`](../vite-bench-sha.ts),
 Q895 A, so a cold open pays nothing for it; dev and e2e links name none), and
-the build names its release (`VITE_RELEASE_SHA=bench`, as
+the build names its release (`RELEASE_SHA=bench`, as
 kept pages hold for one), so a warm reopen reads the device's byte copy and,
 for a DOCX, the View pages kept for those bytes (Q792 A) as production does; the warm
 budgets are refreshed from Performance runs after that landing. It covers one

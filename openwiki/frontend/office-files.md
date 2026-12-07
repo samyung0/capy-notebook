@@ -286,7 +286,7 @@ Q893 A); after Edit's export or for a caller's own loader nothing is kept. Only
 then does the frame build a record after a layout of its own and send it back
 (`keep`), which the host stores under that SHA-256 (never one the frame names);
 one record per SHA-256, the next layout overwriting it. A record names the
-release that drew it (`VITE_RELEASE_SHA`; another release's is a miss, and a
+release that drew it (`RELEASE_SHA`; another release's is a miss, and a
 build without one keeps nothing) and holds every page of a finished layout,
 packed as Q864 packs them, the whole faces it painted with by name (they load
 again from the HTTP cache and decode with the fonts package's decoder, Q886 A)
