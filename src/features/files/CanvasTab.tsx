@@ -1,9 +1,15 @@
-import { memo, type ReactNode, Suspense, useMemo, useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { linkOptions } from '@tanstack/react-router';
+import { memo, Suspense, useMemo, useState } from 'react';
+import { type CanvasListItem, canvasesQuery } from '@/api/canvas';
+import { qk } from '@/api/client';
 import {
   useDeleteAllDrawings,
   useDeleteDrawing,
+  useDeleteMaterial,
   useMarkedDrawings,
 } from '@/api/hooks';
+import { pagedRows } from '@/api/paged';
 import type { MarkedDrawing } from '@/api/types';
 import { ErrorState } from '@/components/app/ErrorState';
 import {
@@ -16,13 +22,12 @@ import { ListEnd } from '@/components/app/ListEnd';
 import { ListToolbar, type ListView } from '@/components/app/ListToolbar';
 import { PageBody } from '@/components/app/layout';
 import { QueryPausedState } from '@/components/app/QueryPausedState';
+import { TrashConfirmDialog } from '@/components/app/TrashConfirmDialog';
 import { WorkspaceCell } from '@/components/app/WorkspaceCell';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { SkeletonCardGrid } from '@/components/ui/feedback';
 import { Menu } from '@/components/ui/Menu';
-import { TwoWaySwitch } from '@/components/ui/TwoWaySwitch';
-import { CanvasesList } from '@/features/files/CanvasesList';
 import { formatFileSize } from '@/features/files/fileUtils';
 import { useHeaderAction } from '@/features/files/headerAction';
 import { useTabFilters } from '@/features/files/tabFilters';
@@ -40,115 +45,129 @@ import {
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { describeError } from '@/lib/errors';
+import { materialIconName } from '@/lib/fileIcons';
 import { waitsForConnection } from '@/lib/online';
 
-type CanvasShows = 'canvases' | 'drawings';
+/** A canvas's own page: its workspace's Canvas, or the account's. */
+const canvasLink = (canvas: CanvasListItem) =>
+  canvas.workspaceId
+    ? linkOptions({
+        params: { workspaceId: canvas.workspaceId },
+        search: { c: canvas.id, view: 'canvas' },
+        to: '/workspaces/$workspaceId',
+      })
+    : linkOptions({ search: { c: canvas.id }, to: '/canvas' });
 
-/** Files › Canvas (Epo 2026-12-07, B): the caller's canvases, and behind the
- * switch beside the toolbar their marked practice drawings. */
+/**
+ * Files › Canvas: one list of the caller's canvases, then the drawn answers
+ * they pay for (Epo 2026-12-07); the Filter's Kind picks either.
+ *
+ * Canvases are their own and the ones they made in workspaces, latest saved
+ * first; each opens on its own canvas page and its ⋮ moves it to the Trash.
+ * The list has no server filter, so Location and Workspace sort the pages
+ * loaded, and the list's end loads on while it shows.
+ *
+ * Drawings (Epo 2026-11-06, mocks S2 list and S3 grid) are the ones whose
+ * parts are marked, newest first, so they can be deleted; marks stay. Only
+ * practice drawings: an assignment's is free and kept as handed in, on its
+ * results (Epo 2026-11-25). Each is named by its quiz and question, with no
+ * score, and drawn from its board, as material previews draw from their data.
+ * Delete all deletes every one; a drawing opens its own board, read only (Epo
+ * 2026-11-26).
+ */
 export function CanvasTab({
   headerSlot,
   view,
   onViewChange,
 }: {
-  /** Where Drawings' Delete all goes on phones. */
-  headerSlot: HTMLElement | null;
-  view: ListView;
-  onViewChange: (view: ListView) => void;
-}) {
-  const [shows, setShows] = useState<CanvasShows>('canvases');
-  const toggle = (
-    <TwoWaySwitch
-      className="w-auto"
-      label={m.files_canvas_shows()}
-      onChange={setShows}
-      options={[
-        { label: m.files_canvas_canvases(), value: 'canvases' },
-        { label: m.files_canvas_drawings(), value: 'drawings' },
-      ]}
-      value={shows}
-    />
-  );
-  return shows === 'canvases' ? (
-    <CanvasesList before={toggle} onViewChange={onViewChange} view={view} />
-  ) : (
-    <DrawingsList
-      before={toggle}
-      headerSlot={headerSlot}
-      onViewChange={onViewChange}
-      view={view}
-    />
-  );
-}
-
-/**
- * Files › Canvas › Drawings (Epo 2026-11-06, mocks S2 list and S3 grid): the drawn answers
- * the caller pays for whose parts are marked, newest first, so they can delete
- * them; marks stay. Only practice drawings: an assignment's is free and kept as
- * handed in, on its results (Epo 2026-11-25). Each is named by its quiz, with
- * no score, and drawn from its board, as material previews draw from their
- * data. The Files toolbar with Location and Workspace filters and Delete all;
- * a drawing opens its own board, read only (Epo 2026-11-26).
- */
-function DrawingsList({
-  before,
-  headerSlot,
-  view,
-  onViewChange,
-}: {
-  before: ReactNode;
   /** Where Delete all goes on phones. */
   headerSlot: HTMLElement | null;
   view: ListView;
   onViewChange: (view: ListView) => void;
 }) {
-  const tab = useTabFilters();
-  const {
-    data,
-    error,
-    fetchNextPage,
-    fetchStatus,
-    hasNextPage,
-    isError,
-    isFetchNextPageError,
-    isFetchingNextPage,
-    isLoading,
-    refetch,
-  } = useMarkedDrawings(true, tab.params);
+  const tab = useTabFilters('canvas');
+  const qc = useQueryClient();
+  const listsCanvases = tab.shows.includes('canvas');
+  const listsDrawings = tab.shows.includes('drawing');
+  const canvases = useInfiniteQuery({
+    ...canvasesQuery(),
+    enabled: listsCanvases,
+    select: pagedRows,
+  });
+  const drawings = useMarkedDrawings(listsDrawings, tab.params);
   const { mutate: deleteOne, isPending: deletingOne } = useDeleteDrawing();
   const { mutate: deleteAll, isPending: deletingAll } = useDeleteAllDrawings();
+  const {
+    error: trashError,
+    isPending: trashingCanvas,
+    mutateAsync: trashCanvas,
+    reset: resetTrash,
+  } = useDeleteMaterial('');
   const [confirm, setConfirm] = useState<MarkedDrawing | 'all' | null>(null);
+  const [trashing, setTrashing] = useState<CanvasListItem | null>(null);
   const [opened, setOpened] = useState<MarkedDrawing | null>(null);
-  const items = data?.pages.flatMap((page) => page.items) ?? [];
+  const { locations, workspaceIds } = tab.params;
+  const canvasItems = listsCanvases
+    ? (canvases.data ?? []).filter(
+        ({ workspaceId }) =>
+          (!locations || !!workspaceId) &&
+          (!workspaceIds ||
+            (!!workspaceId && workspaceIds.includes(workspaceId)))
+      )
+    : [];
+  const drawingItems = listsDrawings
+    ? (drawings.data?.pages.flatMap((page) => page.items) ?? [])
+    : [];
   // Every drawing's, whatever the filters keep: Delete all deletes them all.
-  const count = data?.pages[0]?.count ?? 0;
+  const count = drawings.data?.pages[0]?.count ?? 0;
   const busy = deletingOne || deletingAll;
   const iconOf = (workspaceId?: string) =>
     tab.workspaces.find((ws) => ws.id === workspaceId)?.iconId;
+  // The canvases' pages first, then the drawings'.
+  const next =
+    listsCanvases && (canvases.hasNextPage || canvases.isLoading)
+      ? canvases
+      : drawings;
+  const lists = [
+    ...(listsCanvases ? [canvases] : []),
+    ...(listsDrawings ? [drawings] : []),
+  ];
+  const failed = lists.find((list) => list.isError && !list.data);
+  const closeTrash = () => {
+    setTrashing(null);
+    resetTrash();
+  };
 
   const header = useHeaderAction(
     headerSlot,
-    <Button
-      className="px-2.5"
-      disabled={busy || count === 0}
-      iconLeft="trash"
-      onClick={() => setConfirm('all')}
-      variant="danger-light"
-    >
-      {m.canvas_delete_all()}
-    </Button>
+    listsDrawings && (
+      <Button
+        className="px-2.5"
+        disabled={busy || count === 0}
+        iconLeft="trash"
+        onClick={() => setConfirm('all')}
+        variant="danger-light"
+      >
+        {m.canvas_delete_all()}
+      </Button>
+    )
   );
 
-  if (waitsForConnection(fetchStatus, data)) return <QueryPausedState />;
-  if (isError && !data) {
+  if (lists.some((list) => waitsForConnection(list.fetchStatus, list.data)))
+    return <QueryPausedState />;
+  if (failed) {
     return (
       <ErrorState
         className="py-16"
         // Its own title and Retry: the description's action is a toast's.
-        description={describeError(error).description}
-        icon={describeError(error).icon}
-        onRetry={() => refetch()}
-        title={m.canvas_load_failed()}
+        description={describeError(failed.error).description}
+        icon={describeError(failed.error).icon}
+        onRetry={() => failed.refetch()}
+        title={
+          failed === canvases
+            ? m.files_canvases_load_failed()
+            : m.canvas_load_failed()
+        }
         variant="panel"
       />
     );
@@ -158,7 +177,6 @@ function DrawingsList({
       {header.portal}
       <ListToolbar
         action={header.toolbarAction}
-        before={before}
         filters={tab.filters}
         onResetFilters={tab.reset}
         onViewChange={onViewChange}
@@ -166,13 +184,14 @@ function DrawingsList({
       />
       <PageBody belowToolbar>
         <div className="flex flex-col gap-3">
-          {isLoading ? (
+          {lists.some((list) => list.isLoading) ? (
             view === 'grid' ? (
               <ItemSkeletonGrid count={8} />
             ) : (
               <SkeletonCardGrid cardHeight={76} count={3} />
             )
-          ) : items.length === 0 ? (
+          ) : canvasItems.length + drawingItems.length === 0 &&
+            !next.hasNextPage ? (
             <p className="text-fg-muted">
               {tab.filtered ? m.common_no_matches() : m.canvas_empty()}
             </p>
@@ -182,11 +201,35 @@ function DrawingsList({
                 m.list_col_name(),
                 m.create_filter_workspace(),
                 m.common_size(),
-                m.files_sort_added(),
+                m.note_info_updated(),
               ]}
               view={view}
             >
-              {items.map((item) =>
+              {canvasItems.map((canvas) => (
+                <ItemCard
+                  actions={
+                    <Menu
+                      items={[
+                        {
+                          danger: true,
+                          icon: 'trash',
+                          label: m.action_delete(),
+                          onClick: () => setTrashing(canvas),
+                        },
+                      ]}
+                    />
+                  }
+                  icon={materialIconName('canvas')}
+                  key={canvas.id}
+                  link={canvasLink(canvas)}
+                  meta={relativeTime(canvas.updatedAt)}
+                  title={canvas.title}
+                  view={view}
+                  workspace={canvas.workspaceName}
+                  workspaceIconId={canvas.workspaceIconId}
+                />
+              ))}
+              {drawingItems.map((item) =>
                 view === 'grid' ? (
                   <CanvasCard
                     item={item}
@@ -208,10 +251,10 @@ function DrawingsList({
             </ItemList>
           )}
           <ListEnd
-            fetchNextPage={fetchNextPage}
-            hasNextPage={hasNextPage}
-            isFetchingNextPage={isFetchingNextPage}
-            isFetchNextPageError={isFetchNextPageError}
+            fetchNextPage={next.fetchNextPage}
+            hasNextPage={next.hasNextPage}
+            isFetchingNextPage={next.isFetchingNextPage}
+            isFetchNextPageError={next.isFetchNextPageError}
           />
           <ConfirmDialog
             body={
@@ -234,6 +277,23 @@ function DrawingsList({
                 : m.canvas_delete_title()
             }
           />
+          <TrashConfirmDialog
+            error={trashError ? describeError(trashError).title : null}
+            isSubmitting={trashingCanvas}
+            name={trashing?.title ?? ''}
+            onClose={closeTrash}
+            onConfirm={() => {
+              if (!trashing) return;
+              trashCanvas(trashing.id)
+                .then(() => {
+                  closeTrash();
+                  return qc.invalidateQueries({ queryKey: qk.canvases });
+                })
+                // Refused: shown in the dialog, the canvas still listed.
+                .catch(() => undefined);
+            }}
+            open={!!trashing}
+          />
         </div>
       </PageBody>
       {opened && (
@@ -251,6 +311,17 @@ function questionLabel(item: MarkedDrawing) {
         part: String.fromCharCode(96 + item.part),
       })
     : m.canvas_question({ number: item.question });
+}
+
+/** "Q1 (a)": the question as the list names it beside its quiz (Epo
+ * 2026-12-07). */
+function shortQuestion(item: MarkedDrawing) {
+  return item.part
+    ? m.canvas_question_part_short({
+        number: item.question,
+        part: String.fromCharCode(96 + item.part),
+      })
+    : m.canvas_question_short({ number: item.question });
 }
 
 /** A drawing's ⋮: Delete. The row or card itself opens the drawing (Epo
@@ -338,7 +409,7 @@ const CanvasCard = memo(function CanvasCard({
     <ItemCard
       actions={<CanvasMenu item={item} onDelete={onDelete} />}
       icon="drawing"
-      meta={relativeTime(item.createdAt)}
+      meta={`${shortQuestion(item)} · ${relativeTime(item.createdAt)}`}
       onOpen={() => onOpen(item)}
       thumbnail={{ thumbnailUrl }}
       title={item.quizName}
@@ -389,7 +460,7 @@ const CanvasRow = memo(function CanvasRow({
             {item.quizName}
           </button>
           <span className="t-meta truncate text-fg-muted">
-            {questionLabel(item)}
+            {shortQuestion(item)}
             <span className="md:hidden">
               {[item.workspaceName, size]
                 .filter(Boolean)

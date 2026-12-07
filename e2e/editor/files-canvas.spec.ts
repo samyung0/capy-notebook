@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { m } from '../i18n';
 
-// Files › Canvas (Epo 2026-12-07, B): the caller's canvases, and the marked
-// practice drawings behind the tab's switch.
-test('Files › Canvas lists canvases, and its switch shows the drawings', async ({
+// Files › Canvas (Epo 2026-12-07): the caller's canvases and their marked
+// practice drawings in one list, the Filter's Kind picking either.
+test('Files › Canvas lists canvases with the drawings, and Kind picks one', async ({
   page,
 }) => {
   // The account Canvas page makes a first canvas for a person with none; the
@@ -16,18 +16,18 @@ test('Files › Canvas lists canvases, and its switch shows the drawings', async
     .click();
   await page.getByRole('tab', { name: m.files_tab_canvas() }).click();
 
-  const shows = page.getByRole('group', { name: m.files_canvas_shows() });
-  await expect(
-    shows.getByRole('button', { name: m.files_canvas_canvases() })
-  ).toHaveAttribute('aria-pressed', 'true');
   const canvas = page.getByRole('link', { name: m.canvas_first_title() });
+  const drawing = page.getByText('Genetics check-in');
   await expect(canvas).toBeVisible();
+  await expect(drawing).toBeVisible();
+  // A drawing names its question beside its quiz.
+  await expect(page.getByText(/Q11 · /)).toBeVisible();
 
-  await shows.getByRole('button', { name: m.files_canvas_drawings() }).click();
-  await expect(page.getByText('Genetics check-in')).toBeVisible();
-  await expect(canvas).toHaveCount(0);
-
-  await shows.getByRole('button', { name: m.files_canvas_canvases() }).click();
+  await page.getByRole('button', { name: m.workspaces_filter() }).click();
+  await page.getByRole('button', { name: m.files_canvas_canvases() }).click();
+  await expect(page).toHaveURL(/kind=canvas/);
+  await expect(drawing).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await canvas.click();
   await expect(page).toHaveURL(/\/canvas\?c=/);
 });

@@ -142,10 +142,14 @@ export const TRASH_KINDS = [
   'canvas',
 ] as const;
 export type TrashKind = (typeof TRASH_KINDS)[number];
+/** Canvas's Kind filter (Epo 2026-12-07): the caller's canvases and their
+ * marked practice drawings, both listed when neither is picked. */
+export const CANVAS_KINDS = ['canvas', 'drawing'] as const;
+export type CanvasKind = (typeof CANVAS_KINDS)[number];
 
-/** The Files page: the tab, then the list's sort and filters. Trash filters
- * by kind, location and workspace, Canvas by location and workspace; neither
- * sorts (Epo 2026-11-26). */
+/** The Files page: the tab, then the list's sort and filters. Trash and
+ * Canvas filter by kind, location and workspace; neither sorts (Epo
+ * 2026-11-26, 2026-12-07). */
 export type FilesSearch = {
   tab?: FilesTab;
   /** All files adds every file and block of the caller's own and member
@@ -166,7 +170,12 @@ export function parseFilesSearch(search: Record<string, unknown>): FilesSearch {
   } as const;
   // Canvas and Trash have no sort or owner; `files`, the default, drops out
   // of the URL.
-  if (tab === 'canvas') return { tab, ...where };
+  if (tab === 'canvas')
+    return {
+      kind: csv(listOf<string>(CANVAS_KINDS, search.kind)),
+      tab,
+      ...where,
+    };
   if (tab === 'trash')
     return {
       kind: csv(listOf<string>(TRASH_KINDS, search.kind)),
@@ -182,9 +191,11 @@ export function parseFilesSearch(search: Record<string, unknown>): FilesSearch {
     workspace: anyList(search.workspace),
   };
 }
-/** Trash's and Canvas's filters as their lists take them. */
+/** Trash's and Canvas's filters as their lists take them: Canvas's kinds pick
+ * its lists, so no list is sent them. */
 export function tabFilterParams(search: FilesSearch) {
-  const kinds = listOf<string>(TRASH_KINDS, search.kind);
+  const kinds =
+    search.tab === 'canvas' ? [] : listOf<string>(TRASH_KINDS, search.kind);
   const workspaceIds = commaList(search.workspace);
   return {
     ...(kinds.length ? { kinds } : {}),
