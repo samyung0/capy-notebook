@@ -163,7 +163,10 @@ async function changeMember(
   const page = run.owner.page;
   await page.goto(`${run.env.appUrl}/workspaces/${workspaceId}`);
   await openWorkspaceSharing(page);
-  const people = page.getByRole('region', { name: m.members_people() });
+  const people = page.getByRole('region', {
+    exact: true,
+    name: m.study_panel_members(),
+  });
   await people.getByText(name, { exact: true }).waitFor();
   const path = `/api/workspaces/${workspaceId}/members/${member.id}`;
   const method = change === 'remove' ? 'DELETE' : 'PATCH';

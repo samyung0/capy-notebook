@@ -1243,7 +1243,7 @@ function WorkspaceOpen() {
   // overflow-visible WITH important is so that shadow doesnt get clipped
   return (
     <>
-      <div className="flex h-full min-h-0 gap-2">
+      <div className="flex h-full min-h-0 gap-1">
         {railShown && (
           <WorkspaceRail
             accountItems={accountItems}

@@ -181,20 +181,23 @@ export function MembersRoster({
           onRetry={() => void refetchMembers()}
         />
       )}
-      <section aria-label={m.members_people()}>
-        <ul
-          className={cn(
-            'border-divider border-t',
-            shares && !canManage ? 'mt-6' : 'mt-3.5'
-          )}
-        >
+      {/* Titled as Pending invitations is, rows unruled and as tall as To do's
+          (Epo 2026-12-07). */}
+      <section
+        aria-labelledby="members-people-title"
+        className={shares || canManage ? 'mt-6' : 'tab-body-mt'}
+      >
+        <h2 className="t-subtitle" id="members-people-title">
+          {m.study_panel_members()}
+        </h2>
+        <ul className="mt-1.5">
           {/* Loading: rows shaped as members, avatar and name. */}
           {!membersData &&
             !membersError &&
             Array.from({ length: 4 }, (_, i) => (
               <li
                 aria-label={i === 0 ? m.a11y_loading() : undefined}
-                className="flex min-h-13 items-center gap-2 border-divider border-b py-1.5"
+                className="flex min-h-10 items-center gap-2"
                 key={i}
                 role={i === 0 ? 'status' : undefined}
               >
@@ -204,7 +207,7 @@ export function MembersRoster({
             ))}
           {membersData?.map((member) => (
             <li
-              className="flex min-h-13 items-center gap-2 border-divider border-b py-1.5"
+              className="flex min-h-10 items-center gap-2"
               key={member.userId}
             >
               <Avatar
@@ -310,7 +313,7 @@ export function MembersRoster({
             <ul className="mt-1.5 border-divider border-t">
               {invitesData?.map((pending) => (
                 <li
-                  className="flex min-h-13 items-center gap-2 border-divider border-b py-1.5"
+                  className="flex min-h-11 items-center gap-2 border-divider border-b py-0.5"
                   key={pending.id}
                 >
                   <div className="min-w-0 flex-1">
