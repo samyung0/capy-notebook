@@ -47,7 +47,8 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   below the rail's width), without a file
   header wherever the rail shows, as every page but Files, whose header holds
   Add file and Add topic below lg; a phone keeps it for Back and ⋮, Epo
-  2026-11-17). The workspace's name with "owner · N
+  2026-11-17). A phone lands on the workspace home instead and opens the
+  Dashboard from it (`view=dashboard`). The workspace's name with "owner · N
   members", Upload and a disabled "Make a quiz from a file" ("Coming soon")
   for those who may add; **What to practise next**, Practice's suggestions for
   whoever practises here (`studyView`, board U3), each with Practise, which
@@ -124,16 +125,26 @@ a file the chat made opens under the window, the chat kept. Pressing the
 shown Files or Chat folds or unfolds its side panel; the others open their
 page. `view=canvas` is the drawing board in the centre at every width: it has
 no side panel, and below md, with no rail, a back button leads to the
-Dashboard.
+workspace home.
 
 Below lg there is one column, with the rail from md. Files is the tree as a
 page (`view=files`) under the workspace header, and a file leads back to it
 with "← Files" on phones in place of the workspace's back; Chat is the list as
 a page (`view=chats`), and a conversation over it leads back with "← Chats".
-The header's ⋮ carries Workspace settings; on phones, which have no rail, it
-also carries Dashboard and the pages this person has (To do or Assignments,
-Practice, Members, Study). Beside the rail those links are left to the rail
-(Epo 2026-12-08).
+The header's ⋮ carries Workspace settings and the add actions, no page links
+(Epo 2026-12-08): the rail and a phone's home lead to the pages.
+
+A phone (below md, no rail) lands on the **workspace home** (Epo 2026-12-08,
+canvas RGtN4HoTfr9U3CBFSFPKpZ board A1, `WorkspaceHome.tsx`) in place of the
+Dashboard: the workspace's name and "owner · N members", the rail's pages as
+48px rows (the Assignments count beside its row), the three newest recent
+files with their times, and Workspace settings; Search sits in its header
+before ⋮. A row opens its page, the Dashboard at `view=dashboard`. Each page's
+back arrow (named after the workspace) returns to the home, a file's to Files,
+and the home's to Workspaces.
+
+A chat left for a file (a citation, a file it made) leaves no chip to return
+by (Epo 2026-12-08): the dock's history and the Chat page reach it.
 
 The one chat stays mounted at every width whichever page shows, so it keeps its
 thread, draft and stream (hidden while Make a quiz's dialog or the canvas
@@ -213,13 +224,13 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   and the accent in dark. The status's label (Saved) shows from a 42rem
   header (`@2xl/header`, `data-wide` on WebKit), 36rem until then.
 
-| | Capy | Fisheye |
-| --- | --- | --- |
-| card-xl / card-lg / card | 14 / 12 / 10px | 28 / 24 / 18px |
-| input / button / button-lg / button-xl | 8 / 8 / 10 / 10px | 18 / 12 / 18px / pill |
-| tile / flashcard | 10 / 24px | 14 / 24px |
-| button sm / lg (phone, then `sm`) | 28 / 40→44px | 30 / 48→52px |
-| control: button, input, select md (phone, then `sm`) | 36→40px | 40→44px |
+|                                                      | Capy              | Fisheye               |
+| ---------------------------------------------------- | ----------------- | --------------------- |
+| card-xl / card-lg / card                             | 14 / 12 / 10px    | 28 / 24 / 18px        |
+| input / button / button-lg / button-xl               | 8 / 8 / 10 / 10px | 18 / 12 / 18px / pill |
+| tile / flashcard                                     | 10 / 24px         | 14 / 24px             |
+| button sm / lg (phone, then `sm`)                    | 28 / 40→44px      | 30 / 48→52px          |
+| control: button, input, select md (phone, then `sm`) | 36→40px           | 40→44px               |
 
 A stored or synced style the app no longer knows (an old `classroom`) is
 ignored, and the default applies.

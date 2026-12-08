@@ -107,12 +107,15 @@ import type { SettingsView } from '@/features/workspace/settingsTabs';
 import { WorkspaceDashboard } from '@/features/workspace/WorkspaceDashboard';
 import { WorkspaceHealth } from '@/features/workspace/WorkspaceHealth';
 import {
+  HomeSearchButton,
+  WorkspaceHome,
+} from '@/features/workspace/WorkspaceHome';
+import {
   PAGE_SECTION,
   SECTION_PAGE,
   SectionTitle,
   WorkspaceRail,
   type WorkspaceSection,
-  workspaceSections,
 } from '@/features/workspace/WorkspaceRail';
 import {
   loadChatPanel,
@@ -478,6 +481,8 @@ function WorkspaceOpen() {
           : view === 'chat' || view === 'chats'
             ? 'agent'
             : 'dashboard';
+  // A phone's landing: the workspace home in place of the Dashboard.
+  const phoneHome = !railShown && page === 'dashboard' && view !== 'dashboard';
   // Pressing the shown Files or Agent again folds its side panel away.
   const [sideOpen, setSideOpen] = useState(true);
   const [seenWorkspace, setSeenWorkspace] = useState(workspaceId);
@@ -641,10 +646,16 @@ function WorkspaceOpen() {
     else navigate(studyLink(workspaceId, page));
   }
 
-  /** The landing: the workspace's Dashboard. */
-  function openDashboard() {
+  /** The landing: the workspace's Dashboard, a phone's workspace home. */
+  function openHome() {
     setCitationTarget(null);
     navigate({ ...home, search: {} });
+  }
+
+  /** The Dashboard: the landing beside the rail, a page of its own on phones. */
+  function openDashboard() {
+    setCitationTarget(null);
+    navigate({ ...home, search: railShown ? {} : { view: 'dashboard' } });
   }
 
   /** Pressing the shown Files or Agent again folds its side panel. */
@@ -658,7 +669,8 @@ function WorkspaceOpen() {
   ): { studyPage: StudyPage } | { search: WorkspaceOpenSearch } {
     if (next in SECTION_PAGE)
       return { studyPage: SECTION_PAGE[next as keyof typeof SECTION_PAGE] };
-    if (next === 'dashboard') return { search: {} };
+    if (next === 'dashboard')
+      return { search: railShown ? {} : { view: 'dashboard' } };
     // From another page Files opens on what was last open there, while it is
     // still listed (or before the lists load); on Files itself (a tablet's
     // open item) it is the list.
@@ -900,34 +912,9 @@ function WorkspaceOpen() {
         },
       ]
     : [];
-  // Beside the rail the menu keeps only Workspace settings: the rail is the
-  // way to the pages (Epo 2026-12-08).
-  const pageItems: MenuItem[] = railShown
-    ? []
-    : [
-        {
-          icon: 'dashboard',
-          label: m.workspace_section_dashboard(),
-          onClick: openDashboard,
-        },
-        ...(ws
-          ? workspaceSections(ws).flatMap((entry) =>
-              entry.value in SECTION_PAGE
-                ? [
-                    {
-                      icon: entry.icon,
-                      label: entry.label,
-                      onClick: () =>
-                        openStudy(
-                          SECTION_PAGE[entry.value as keyof typeof SECTION_PAGE]
-                        ),
-                    },
-                  ]
-                : []
-            )
-          : []),
-      ];
-  const settingsItems = [...pageItems, ...settingsEntry];
+  // The menu keeps only Workspace settings: the rail, and a phone's workspace
+  // home, lead to the pages (Epo 2026-12-08).
+  const settingsItems = settingsEntry;
   /** Where the workspace is shared and people are invited: Members. */
   function openInvite() {
     setCitationTarget(null);
@@ -1108,11 +1095,20 @@ function WorkspaceOpen() {
     workspaceId,
     workspaceName: ws.name,
   });
-  // The landing is the workspace's Dashboard (boards H1, H2). The Files page
+  // The landing is the workspace's Dashboard (boards H1, H2), on phones the
+  // workspace home listing the pages (board A1, Epo 2026-12-08). The Files page
   // with nothing open shows the recent files from lg, its tree below; a
   // phone's Chat page is its list (the chat covers the centre from lg).
   const pageContent =
     studyContent ||
+    (phoneHome && (
+      <WorkspaceHome
+        onPreload={preloadSection}
+        onSelect={selectSection}
+        onSettings={hasWorkspaceSettings(ws) ? openSettings : undefined}
+        workspace={ws}
+      />
+    )) ||
     (page === 'dashboard' && (
       <WorkspaceDashboard
         onMakeQuiz={() => void navigate({ search: { make: 'files' }, to: '.' })}
@@ -1142,8 +1138,8 @@ function WorkspaceOpen() {
     page === 'dashboard' ||
     openMaterialKind === 'quiz' ||
     openMaterialKind === 'flashcards';
-  // From 768px the rail carries Home and Files. A phone's file leads back to
-  // the tree; its list pages leave the workspace.
+  // From 768px the rail carries the pages. On a phone a file leads back to
+  // the tree, a page to the workspace home, and the home out of the workspace.
   const centerLeading = railShown ? null : openItem ? (
     // The arrow alone (Epo 2026-11-16), named for screen readers.
     <ToolbarButton
@@ -1152,11 +1148,15 @@ function WorkspaceOpen() {
     >
       <Icon name="navigationBack" />
     </ToolbarButton>
-  ) : (
+  ) : phoneHome ? (
     <ToolbarButton
       label={m.workspace_back_to()}
       onClick={() => navigate({ to: '/' })}
     >
+      <Icon name="navigationBack" />
+    </ToolbarButton>
+  ) : (
+    <ToolbarButton label={ws.name} onClick={openHome}>
       <Icon name="navigationBack" />
     </ToolbarButton>
   );
@@ -1186,8 +1186,8 @@ function WorkspaceOpen() {
             {!railShown && (
               <ToolbarButton
                 className="absolute top-2 left-2 z-10 size-8 rounded-(--radius-toolbar) border border-(--affine-border-color) bg-(--affine-background-overlay-panel-color) text-(--affine-icon-color) hover:bg-[linear-gradient(var(--affine-hover-color),var(--affine-hover-color))] hover:text-(--affine-icon-color) [[data-workspace-canvas]:has(.capy-board[data-editor-open])_&]:hidden"
-                label={m.workspace_section_dashboard()}
-                onClick={openDashboard}
+                label={ws.name}
+                onClick={openHome}
               >
                 <Icon name="navigationBack" />
               </ToolbarButton>
@@ -1226,6 +1226,7 @@ function WorkspaceOpen() {
           </Suspense>
         ) : (
           <EmptyCenter
+            actions={phoneHome ? <HomeSearchButton /> : undefined}
             leading={centerLeading}
             oneColumn={oneColumn}
             page={pageContent || undefined}
