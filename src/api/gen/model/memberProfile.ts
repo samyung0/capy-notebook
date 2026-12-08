@@ -23,7 +23,6 @@ export interface MemberProfile {
   missing: number;
   name: string;
   overall?: number;
-  storageFull: boolean;
   topics: SummaryTopic[];
   userId: string;
 }

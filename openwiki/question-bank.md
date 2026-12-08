@@ -305,7 +305,9 @@ stem's. Every other canvas is only looked at, a shared part's own too (a
 merge can leave one). A canvas part needs that canvas: its own ("A canvas
 part needs its canvas."), or one above for a shared part ("A canvas part
 answered in the canvas above needs one in the opening text or its group.",
-`question_validation_canvas_shared`); a part turned into a canvas part keeps
+`question_validation_canvas_shared`; Go's own refusals, which an agent's write
+reads, also name the block to add, `{"type": "canvas"}`, MCP testing
+2026-12-08); a part turned into a canvas part keeps
 its canvas, else gets an empty one (`withAnswer`). The TS, Go and Rust
 validators and the live quiz room refuse a canvas in a solution, a board
 without its picture, a `shared` other than `true`, a list's third, and in the
@@ -632,8 +634,8 @@ it from the board (`drawBoardPreview`, `DrawingPreview`), fetched through `GET
 when its quiz is deleted for good, an assignment's with the assignment; a leaving
 member keeps their unmarked boards and loses the marked ones.
 
-Files › Canvas (`CanvasTab`, mocks S2 and S3) lists the payer's drawings whose
-parts are marked (`GET /api/drawings`), named by the quiz with no score; the row or card opens the drawing's own board read only (the full-screen board, its question named in the corner), its ⋮ holds only Delete, and the Files toolbar filters it by Location and Workspace (`location`, `workspaces`; the response's `count` stays every drawing's, as Delete all deletes them all; Epo 2026-11-26); the
+Files › Canvas (`CanvasTab`) is one list of the caller's canvases, then their drawings (Epo 2026-12-07); the Filter's Kind (`kind=canvas|drawing`, neither sent to a list) picks one. Canvases come from `GET /api/canvases` (their own and the ones they made in workspaces), each opening on its own canvas page, its ⋮ moving it to the Trash; Location and Workspace sort the canvas pages loaded, as that list has no server filter. The drawings (mocks S2 and S3) are the payer's whose
+parts are marked (`GET /api/drawings`), named by the quiz and its question (Q5, Q5 (a)) with no score; the row or card opens the drawing's own board read only (the full-screen board, its question named in the corner), its ⋮ holds only Delete, and the Files toolbar filters it by Location and Workspace (`location`, `workspaces`; the response's `count` stays every drawing's, as Delete all deletes them all; Epo 2026-11-26); the
 payer deletes a practice one (`DELETE /api/drawings/{id}`) or every practice one
 (`DELETE /api/drawings`, the response's `deletable` counting them), the marks
 staying, and the result then says "Drawing deleted". An assignment's drawing has
@@ -987,7 +989,7 @@ nodes and old question JSON are rejected, without a compatibility converter.
 ## Editing and assets
 
 A quiz is edited where it is open, like a flashcard set: for someone who may
-edit, the material page (`CenterContent.tsx`) renders `QuizEditor`, which joins
+edit, the material page (`MaterialBody.tsx`) renders `QuizEditor`, which joins
 the quiz's content and keys rooms and edits live (live-items, Epo 2026-10-10; see
 [plate-editor.md](frontend/plate-editor.md)): there is no Save or Reset, and no
 switch. Files' Edit and New quiz open
@@ -1521,7 +1523,11 @@ who pays for copies is in
   the caller reads, questions and images, into a new bank of theirs named
   "<name> copy"; `POST …/questions/copy` (`targetBankId`, `questionIds`,
   `move`) copies picks into a bank the caller edits, and `move` deletes them
-  from the source, which the caller must edit too.
+  from the source, which the caller must edit too. A copy and a move get new
+  ids, so `…/questions/copy` answers the copies' `questionIds` in the order of
+  `questionIds`, `…/duplicate` the new bank's newest first, and `…/quizzes` the
+  new quiz's in the order picked (Epo 2026-12-08, for MCP's
+  `copy_bank_questions`).
 - **A bank's questions** (`GET …/questions?q=&tags=&ascending=&cursor=`) page
   newest first, or oldest with `ascending`, and return `total`, the filtered
   count. `ids` (comma-separated, at most 150, else 422) instead reads those of
@@ -1661,8 +1667,10 @@ quiz page's Questions tab has it too (it is `QuizEditor`).
 
 With `insert: true` (an MCP agent's copy, `copy_bank_questions` `quiz_id`)
 the route also appends the copies to the quiz's end itself, through the
-document authority (`EditDocument` with `add_question` commands and no
-`after_question_id`, `insertBankCopies`). It checks the quiz owner's account
+document authority (`EditDocument` with `add_question` commands, the first
+after the quiz's last stored question and each next after the one before, as
+the exam bank's `/api/bank/copy` writes them: `bankAppendCommands`,
+`insertBankCopies`; a room puts an insert with no anchor first). It checks the quiz owner's account
 (`editErr`, with `HideOtherAccountLock`) and `StorageFullErr` before copying
 any image, and when the authority refuses the edit (the whole quiz past its
 bounds, a 409) it deletes the image copies it just made
@@ -2092,7 +2100,7 @@ Attempts stored before 2026-10-06 keep index-shaped matching and ordering
 answers and lack `itemResults`.
 
 In the browser, viewing and studying use the answer-free reads: quiz view mode
-(`QuizPreview` in `CenterContent.tsx` renders the material document's learner
+(`QuizPreview` in `MaterialBody.tsx` renders the material document's learner
 questions as they come), taking a quiz, the note embed card, review sessions,
 signed-out pages and the bank's View mode. The quiz editor and note export
 read `quizEditQuery` (`GET /api/quizzes/{id}/edit`). The bank's Edit mode reads

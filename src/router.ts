@@ -53,7 +53,10 @@ import {
   prefetchOffice,
   stayOnOfficeFile,
 } from '@/features/files/prefetchOffice';
-import { loadCenterContent } from '@/features/materials/loadCenterContent';
+import {
+  loadCenterContent,
+  materialBodyChunk,
+} from '@/features/materials/loadCenterContent';
 import {
   openItemFromSearch,
   parseDocumentModeSearch,
@@ -279,8 +282,11 @@ const workspaceRoute = createRoute({
     const search = parseWorkspaceOpenSearch(location.search);
     if (opensDashboard(location.pathname, search)) prefetchDashboard(qc, id);
     // A link naming a file or material starts the file pane's code with the
-    // page's, which otherwise loads when a file opens (2026-12-03).
-    if (openItemFromSearch(search)) loadCenterContent().catch(() => undefined);
+    // page's, which otherwise loads when a file opens (2026-12-03), and a
+    // material's its body's editors, which a file never loads (2026-12-07).
+    const open = openItemFromSearch(search);
+    if (open) loadCenterContent().catch(() => undefined);
+    if (open?.kind === 'material') materialBodyChunk().catch(() => undefined);
     preloadShownPanels(location.pathname, search);
     // The open file rides the first wave instead of waiting for the page to
     // render. An open material is left out on purpose: its body is the
@@ -492,6 +498,7 @@ const appRoutes = [
     getParentRoute: () => authShellRoute,
     loader: ({ context: { queryClient }, params }) => {
       void queryClient.prefetchQuery(materialQuery(params.materialId));
+      materialBodyChunk().catch(() => undefined);
     },
     path: '/materials/$materialId',
     validateSearch: parseMaterialPageSearch,

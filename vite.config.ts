@@ -14,6 +14,7 @@ import { clerkScript } from './vite-clerk-script';
 import { embedFrame } from './vite-embed';
 import { bucketOrigin, policyHeaders } from './vite-image-policy';
 import { mathliveFonts } from './vite-mathlive';
+import { officePrefetch } from './vite-office-prefetch';
 
 const BETTEROFFICE_DOCX_SUBPATH = /^@betteroffice\/docx\/(.+)$/;
 /** Modules the share renderer imports but never runs: components load them
@@ -352,6 +353,8 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
               }))
             : [],
       },
+      // The Office frame's files, which the app fetches before a file opens.
+      !isSsrBuild && officePrefetch(),
       react(),
       benchSourceSha(benchMsw),
       !isSsrBuild && canvasFiles(),

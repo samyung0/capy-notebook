@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { Controller } from 'react-hook-form';
 import { useMe, useUpdateWorkspaceSharing } from '@/api/hooks';
 import type { AssignableRole, Workspace, WorkspaceMember } from '@/api/types';
@@ -9,7 +9,6 @@ import { SimpleDialog } from '@/components/ui/Dialog';
 import { FormAlert } from '@/components/ui/FormAlert';
 import { Skeleton, Spinner } from '@/components/ui/feedback';
 import { Input, InputError } from '@/components/ui/Input';
-import { Separator } from '@/components/ui/Separator';
 import { canManageWorkspaceSettings } from '@/features/workspace/access';
 import { ShareDialog } from '@/features/workspace/ShareDialog';
 import {
@@ -22,7 +21,6 @@ import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { describeError, unexpectedErrorId } from '@/lib/errors';
 import { PracticeFrame } from '../practice/studyPage';
-import { StorageFullChip } from './StorageFullChip';
 
 /** Members without marks (Epo 2026-11-11, mock C "Manage in place"): everyone in
  * a personal workspace, a class's viewers, who see no one's marks, and the
@@ -32,18 +30,7 @@ import { StorageFullChip } from './StorageFullChip';
  * confirmation. Roles and buttons each keep one width, so every row ends on
  * the same line. Whoever shares the workspace (owner and editors) sets its
  * link sharing above the people, in the settings page's order. */
-export function MembersRoster({
-  header,
-  storageFull,
-  workspace,
-}: {
-  /** A class's staff: the Members heading with its tabs, in place of this
-   * page's own. */
-  header?: ReactNode;
-  /** A class's staff: the members whose storage is full, marked on their row. */
-  storageFull?: ReadonlySet<string>;
-  workspace: Workspace;
-}) {
+export function MembersRoster({ workspace }: { workspace: Workspace }) {
   const canManage = workspace.capabilities.canManageMembers;
   const shares = canManageWorkspaceSettings(workspace);
   const { data: me } = useMe({ errorBoundary: false });
@@ -88,9 +75,8 @@ export function MembersRoster({
       : roles.find((option) => option.value === role)?.label;
   return (
     <PracticeFrame>
-      {header ?? <h1 className="t-page-title">{m.study_panel_members()}</h1>}
-      {/* First, as the settings page has it; a line then parts it from the
-          invitation. An editor's list starts with its own top line. */}
+      <h1 className="t-page-title">{m.study_panel_members()}</h1>
+      {/* First, as the settings page has it. */}
       {shares && (
         <section aria-label={m.workspace_sharing()} className="tab-body-mt">
           <ShareDialog
@@ -110,91 +96,85 @@ export function MembersRoster({
             shareRole={workspace.shareRole}
             workspaceId={workspace.id}
           />
-          {canManage && <Separator className="mt-6" />}
         </section>
       )}
-      {canManage && (
-        <>
-          {/* Between the sharing line and the list's top line, 14px each way;
-              without sharing it starts the tab body. */}
-          <form
-            className={cn(
-              'flex flex-wrap gap-2',
-              shares ? 'mt-3.5' : 'tab-body-mt'
-            )}
-            onSubmit={onInvite}
-          >
-            <Controller
-              control={control}
-              name="identifier"
-              render={({ field, fieldState }) => (
-                // Phones: the field on its own line, the role and Invite under
-                // it, ending where the rows' buttons do.
-                <div className="w-full sm:w-auto sm:min-w-48 sm:flex-1">
-                  <Input
-                    {...field}
-                    aria-invalid={fieldState.invalid}
-                    disabled={isSubmitting}
-                    placeholder={m.members_invite_placeholder()}
-                  />
-                  {fieldState.invalid && (
-                    <InputError errors={[fieldState.error]} />
-                  )}
-                </div>
-              )}
-            />
-            <div className="ml-auto flex gap-2">
+      {/* Titled as Pending invitations is, the invitation under its heading,
+          rows unruled and as tall as To do's (Epo 2026-12-07). */}
+      <section
+        aria-labelledby="members-people-title"
+        className={shares || canManage ? 'mt-6' : 'tab-body-mt'}
+      >
+        <h2 className="t-subtitle" id="members-people-title">
+          {m.study_panel_members()}
+        </h2>
+        {canManage && (
+          <>
+            <form className="mt-1.5 flex flex-wrap gap-2" onSubmit={onInvite}>
               <Controller
                 control={control}
-                name="role"
-                render={({ field }) => (
-                  <RoleSelect
-                    className={roleWidth}
-                    disabled={isSubmitting}
-                    label={m.members_invite_role()}
-                    onChange={field.onChange}
-                    options={roles}
-                    value={field.value as AssignableRole}
-                  />
+                name="identifier"
+                render={({ field, fieldState }) => (
+                  // Phones: the field on its own line, the role and Invite under
+                  // it, ending where the rows' buttons do.
+                  <div className="w-full sm:w-auto sm:min-w-48 sm:flex-1">
+                    <Input
+                      {...field}
+                      aria-invalid={fieldState.invalid}
+                      disabled={isSubmitting}
+                      placeholder={m.members_invite_placeholder()}
+                    />
+                    {fieldState.invalid && (
+                      <InputError errors={[fieldState.error]} />
+                    )}
+                  </div>
                 )}
               />
-              <Button
-                className="w-20 sm:w-22"
-                disabled={inviteDisabled}
-                type="submit"
-              >
-                {isSubmitting ? <Spinner /> : m.members_invite()}
-              </Button>
-            </div>
-          </form>
-          <FormAlert
-            errorId={inviteError?.errorId}
-            message={inviteError?.message ?? null}
+              <div className="ml-auto flex gap-2">
+                <Controller
+                  control={control}
+                  name="role"
+                  render={({ field }) => (
+                    <RoleSelect
+                      className={roleWidth}
+                      disabled={isSubmitting}
+                      label={m.members_invite_role()}
+                      onChange={field.onChange}
+                      options={roles}
+                      value={field.value as AssignableRole}
+                    />
+                  )}
+                />
+                <Button
+                  className="w-20 sm:w-22"
+                  disabled={inviteDisabled}
+                  type="submit"
+                >
+                  {isSubmitting ? <Spinner /> : m.members_invite()}
+                </Button>
+              </div>
+            </form>
+            <FormAlert
+              errorId={inviteError?.errorId}
+              message={inviteError?.message ?? null}
+            />
+          </>
+        )}
+        {!membersData && membersError && (
+          <InlineErrorState
+            className="py-6"
+            errorId={unexpectedErrorId(membersError)}
+            message={describeError(membersError).title}
+            onRetry={() => void refetchMembers()}
           />
-        </>
-      )}
-      {!membersData && membersError && (
-        <InlineErrorState
-          className="py-6"
-          errorId={unexpectedErrorId(membersError)}
-          message={describeError(membersError).title}
-          onRetry={() => void refetchMembers()}
-        />
-      )}
-      <section aria-label={m.members_people()}>
-        <ul
-          className={cn(
-            'border-divider border-t',
-            shares && !canManage ? 'mt-6' : 'mt-3.5'
-          )}
-        >
+        )}
+        <ul className={canManage ? 'mt-3.5' : 'mt-1.5'}>
           {/* Loading: rows shaped as members, avatar and name. */}
           {!membersData &&
             !membersError &&
             Array.from({ length: 4 }, (_, i) => (
               <li
                 aria-label={i === 0 ? m.a11y_loading() : undefined}
-                className="flex min-h-13 items-center gap-2 border-divider border-b py-1.5"
+                className="flex min-h-10 items-center gap-2"
                 key={i}
                 role={i === 0 ? 'status' : undefined}
               >
@@ -204,7 +184,7 @@ export function MembersRoster({
             ))}
           {membersData?.map((member) => (
             <li
-              className="flex min-h-13 items-center gap-2 border-divider border-b py-1.5"
+              className="flex min-h-10 items-center gap-2"
               key={member.userId}
             >
               <Avatar
@@ -221,7 +201,6 @@ export function MembersRoster({
                     </span>
                   )}
                 </p>
-                {storageFull?.has(member.userId) && <StorageFullChip />}
               </div>
               {canManage && member.role !== 'owner' && stacks && (
                 // Phones: the role and Remove would take a line of their own;
@@ -310,7 +289,7 @@ export function MembersRoster({
             <ul className="mt-1.5 border-divider border-t">
               {invitesData?.map((pending) => (
                 <li
-                  className="flex min-h-13 items-center gap-2 border-divider border-b py-1.5"
+                  className="flex min-h-11 items-center gap-2 border-divider border-b py-0.5"
                   key={pending.id}
                 >
                   <div className="min-w-0 flex-1">

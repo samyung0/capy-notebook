@@ -242,8 +242,8 @@ func TestItemBankPublic(t *testing.T) {
 	if page, err := f.s.ListItemBankQuestions(ctx, stranger, bank.ID, ItemBankFilter{}); err != nil || page.Total != 1 {
 		t.Fatalf("the stranger's questions = %+v, err %v", page, err)
 	}
-	if n, _, err := f.s.CopyItemBankQuestions(ctx, stranger, bank.ID, defaultBank(t, f.s, stranger), []string{q.ID}, false); err != nil || n != 1 {
-		t.Fatalf("copied into the stranger's bank = %d, err %v", n, err)
+	if ids, _, err := f.s.CopyItemBankQuestions(ctx, stranger, bank.ID, defaultBank(t, f.s, stranger), []string{q.ID}, false); err != nil || len(ids) != 1 {
+		t.Fatalf("copied into the stranger's bank = %v, err %v", ids, err)
 	}
 	if copied, err := f.s.DuplicateItemBank(ctx, stranger, bank.ID, ""); err != nil || copied.Role != BankOwner || copied.Count != 1 {
 		t.Fatalf("duplicated = %+v, err %v", copied, err)
@@ -342,8 +342,8 @@ func TestItemBankDuplicateCopyAndMove(t *testing.T) {
 		}
 	}
 
-	if n, _, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, false); err != nil || n != 1 {
-		t.Fatalf("copy picks = %d, err %v", n, err)
+	if ids, _, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, false); err != nil || len(ids) != 1 {
+		t.Fatalf("copy picks = %v, err %v", ids, err)
 	}
 	if _, _, err := f.s.CopyItemBankQuestions(ctx, reader, bank.ID, theirs, []string{plain.ID}, true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("a viewer moves out: err %v", err)
@@ -351,8 +351,8 @@ func TestItemBankDuplicateCopyAndMove(t *testing.T) {
 	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, bank.ID, []string{plain.ID}, false); !errors.Is(err, ErrSameItemBank) {
 		t.Fatalf("copy into the same bank: err %v", err)
 	}
-	if n, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID, plain.ID}, true); err != nil || n != 2 {
-		t.Fatalf("move = %d, err %v", n, err)
+	if ids, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID, plain.ID}, true); err != nil || len(ids) != 2 {
+		t.Fatalf("move = %v, err %v", ids, err)
 	}
 	if left, err := f.s.GetItemBank(ctx, f.user, bank.ID); err != nil || left.Count != 0 {
 		t.Fatalf("after the move = %+v, err %v", left, err)
@@ -426,8 +426,8 @@ func TestItemBankQuestionCapIsTheOwnersPlan(t *testing.T) {
 	if _, err := f.s.CreateItemBankQuestion(ctx, f.user, theirs.ID, bankQuestion(t, "q3", "The last a Free bank holds"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if n, _, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, theirs.ID, []string{q.ID}, false); err != nil || n != 1 {
-		t.Fatalf("a Free editor's copy into a Pro owner's bank past the Free cap = %d, err %v", n, err)
+	if ids, _, err := f.s.CopyItemBankQuestions(ctx, f.user, other.ID, theirs.ID, []string{q.ID}, false); err != nil || len(ids) != 1 {
+		t.Fatalf("a Free editor's copy into a Pro owner's bank past the Free cap = %v, err %v", ids, err)
 	}
 	if _, err := f.s.DuplicateItemBank(ctx, f.user, theirs.ID, ""); !errors.Is(err, ErrTooManyBankQuestions) {
 		t.Fatalf("a Free caller duplicates %d questions: err %v", free+1, err)
@@ -612,8 +612,8 @@ func TestItemBankMoveKeepsImages(t *testing.T) {
 	if _, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, true); !errors.Is(err, ErrBankQuestionAssets) {
 		t.Fatalf("move with an image it cannot copy: err %v", err)
 	}
-	if n, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, false); err != nil || n != 1 {
-		t.Fatalf("copy = %d, err %v", n, err)
+	if ids, _, err := f.s.CopyItemBankQuestions(ctx, f.user, bank.ID, mine, []string{pictured.ID}, false); err != nil || len(ids) != 1 {
+		t.Fatalf("copy = %v, err %v", ids, err)
 	}
 	copied, err := f.s.ListItemBankQuestions(ctx, f.user, mine, ItemBankFilter{})
 	if err != nil || len(copied.Items) != 1 || len(copied.Items[0].Question["stem"].([]any)) != 0 {

@@ -2491,9 +2491,11 @@ fn check_text(text: &str, cap: usize, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A count's refusal reads "a question's parts: at most 7", which stays
+/// right whatever the count names.
 fn check_count(count: usize, cap: usize, what: &str) -> Result<(), String> {
     if count > cap {
-        return Err(format!("{what} holds at most {cap}"));
+        return Err(format!("{what}: at most {cap}"));
     }
     Ok(())
 }
@@ -2525,6 +2527,15 @@ pub struct Measure<'a> {
 impl Measure<'_> {
     fn key(&self) -> String {
         format!("{}/{}", self.at, self.field)
+    }
+
+    /// As [check_count] and [check_text] word it.
+    fn refusal(&self) -> String {
+        if self.unit.is_empty() {
+            format!("{}: at most {}", self.what, self.cap)
+        } else {
+            format!("{} holds at most {}{}", self.what, self.cap, self.unit)
+        }
     }
 }
 
@@ -2586,7 +2597,7 @@ fn check_blocks<T: ReadTxn>(
         visit,
         at,
         "blocks",
-        "a section",
+        "a section's blocks",
         blocks.len(),
         q::QUESTION_BLOCKS_MAX,
     )?;
@@ -3006,13 +3017,9 @@ fn within(held: &Held, walk: &dyn Fn(Visit) -> Result<(), String>) -> Result<(),
     // Place -> (the refusal, the cap, its values now).
     let mut now: BTreeMap<String, (String, usize, Vec<usize>)> = BTreeMap::new();
     walk(&mut |measure: &Measure| {
-        let place = now.entry(measure.key()).or_insert_with(|| {
-            let refusal = format!(
-                "{} holds at most {}{}",
-                measure.what, measure.cap, measure.unit
-            );
-            (refusal, measure.cap, Vec::new())
-        });
+        let place = now
+            .entry(measure.key())
+            .or_insert_with(|| (measure.refusal(), measure.cap, Vec::new()));
         place.2.push(measure.value);
         Ok(())
     })?;

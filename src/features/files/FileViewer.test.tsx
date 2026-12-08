@@ -153,7 +153,7 @@ it('draws an Office view whose code is in without the Suspense fallback', async 
   expect(views.edits).toEqual([['docx', true]]);
 });
 
-const { chunk } = await import('./officeViewChunks');
+const { chunk } = await import('@/lib/useLoadedChunk');
 const DocxView = await import('./DocxView');
 
 /** Renders `file` in a fresh root; `client` answers no retry on its own. */

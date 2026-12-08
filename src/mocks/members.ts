@@ -348,7 +348,6 @@ type Line = {
   done: number;
   missing: number;
   practiceWeek: number;
-  storageFull?: boolean;
   /** Label, right and asked per TOPICS column; null is not started. */
   cells: Cell[];
 };
@@ -408,7 +407,6 @@ const LINES: Record<string, Line> = {
     missing: 0,
     overall: 0.78,
     practiceWeek: 0,
-    storageFull: true,
   },
   'Gus Ito': {
     cells: [[N, 4, 10], [F, 7, 12], [N, 1, 5], [N, 1, 4], [A, 1, 2], null],
@@ -454,7 +452,6 @@ function progress(workspaceId: string): MembersProgress {
         name: m.name,
         overall: line?.overall,
         practiceWeek: line?.practiceWeek ?? 0,
-        storageFull: line?.storageFull ?? false,
         topics: standings(line),
         userId: m.userId,
       };
@@ -665,7 +662,6 @@ function fullProfile(member: MemberProgress) {
     missing: member.missing,
     name: member.name,
     overall: member.overall,
-    storageFull: member.storageFull,
     topics: member.topics,
     userId: member.userId,
   } satisfies MemberProfile;

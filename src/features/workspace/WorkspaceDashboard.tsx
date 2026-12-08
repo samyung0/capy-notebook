@@ -119,13 +119,15 @@ export function WorkspaceDashboard({
           <TodoSection workspace={workspace} />
         ))}
       {empty && <WorkspaceEmpty onUpload={canAdd ? onUpload : undefined} />}
-      {/* Recent files load as their cards' shapes (Epo 2026-11-12). */}
+      {/* Recent files load as their cards' shapes (Epo 2026-11-12). A card is at
+          most 280px wide, so a wide screen doesn't blow them up (Epo
+          2026-12-07). */}
       {!recent && (
         <section className="flex flex-col gap-3">
           <h2 className="t-subtitle">{m.dashboard_recent_files()}</h2>
           <div
             aria-label={m.a11y_loading()}
-            className="-mx-1 grid grid-cols-2 gap-x-2 gap-y-3 md:grid-cols-4 md:gap-4"
+            className="-mx-1 grid grid-cols-2 gap-x-2 gap-y-3 md:grid-cols-[repeat(4,minmax(0,280px))] md:gap-4"
             role="status"
           >
             {Array.from({ length: 4 }, (_, i) => (
@@ -141,7 +143,7 @@ export function WorkspaceDashboard({
         <section className="flex flex-col gap-3">
           <h2 className="t-subtitle">{m.dashboard_recent_files()}</h2>
           <div
-            className="-mx-1 grid grid-cols-2 gap-x-2 gap-y-3 md:grid-cols-4 md:gap-4"
+            className="-mx-1 grid grid-cols-2 gap-x-2 gap-y-3 md:grid-cols-[repeat(4,minmax(0,280px))] md:gap-4"
             ref={recentRef}
           >
             {items.map((item) => (
@@ -199,7 +201,7 @@ export function RecentCard({
 }
 
 /** "Cara uploaded Week 2 slides.pptx", the actor and the item in bold; the row
- * opens the item. */
+ * opens the item. As tall as a To do row (Epo 2026-12-07). */
 function ActivityRow({
   row,
   workspaceId,
@@ -222,7 +224,7 @@ function ActivityRow({
   return (
     <li className="-mx-1.5 border-divider border-t first:border-t-0">
       <Link
-        className="flex min-h-12 items-center gap-3 px-1.5 py-1.5 hover:bg-surface-hover-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
+        className="flex items-center gap-3 px-1.5 py-1 hover:bg-surface-hover-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action focus-visible:ring-inset"
         preload="intent"
         {...(row.assignmentId
           ? assignmentsLink(workspaceId, { assignment: row.assignmentId })

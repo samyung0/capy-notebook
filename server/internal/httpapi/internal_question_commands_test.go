@@ -23,6 +23,17 @@ func TestKindRefusalNamesTheQuizCommands(t *testing.T) {
 	}
 }
 
+// A question the check refuses is named once, as the check words it.
+func TestInvalidQuestionRefusalSaysItOnce(t *testing.T) {
+	_, err := normalizeMaterialCommands("quiz", []json.RawMessage{json.RawMessage(`{"type":"add_question","question":{"id":"q1","stem":[],` +
+		`"parts":[{"id":"p1","blocks":[{"type":"text","text":"True?"}],"answer":{"type":"boolean","correct":true},"marks":1,"solution":[]}],` +
+		`"layout":"paper","labels":"letters","tags":["cells"]}}`)}, nil)
+	var refused *store.EditRefusal
+	if !errors.As(err, &refused) || refused.Code != agenttools.ErrInvalidInput || refused.Message != "invalid question: unexpected field tags" {
+		t.Fatalf("refusal = %v", err)
+	}
+}
+
 func TestQuizQuestionCommandPreservesTargetIdentity(t *testing.T) {
 	for _, kind := range []string{"replace_question", "remove_question"} {
 		_, err := normalizeMaterialCommands("quiz", []json.RawMessage{json.RawMessage(`{"type":"` + kind + `","question_id":""}`)}, nil)

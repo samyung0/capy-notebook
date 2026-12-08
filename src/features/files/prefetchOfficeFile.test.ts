@@ -1,11 +1,13 @@
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { prefetchSourceOpen, prefetchSourceView, rows } = vi.hoisted(() => ({
-  prefetchSourceOpen: vi.fn(),
-  prefetchSourceView: vi.fn(),
-  rows: new Map<string, () => Promise<unknown>>(),
-}));
+const { prefetchOfficeRuntime, prefetchSourceOpen, prefetchSourceView, rows } =
+  vi.hoisted(() => ({
+    prefetchOfficeRuntime: vi.fn(),
+    prefetchSourceOpen: vi.fn(),
+    prefetchSourceView: vi.fn(),
+    rows: new Map<string, () => Promise<unknown>>(),
+  }));
 // Each row answers when the test says so.
 vi.mock('@/api/hooks', () => ({
   fileQuery: (id: string) => ({
@@ -22,6 +24,7 @@ vi.mock('@/api/hooks', () => ({
   }),
 }));
 vi.mock('./sourceOpen', () => ({ prefetchSourceOpen, prefetchSourceView }));
+vi.mock('./officeRuntimePrefetch', () => ({ prefetchOfficeRuntime }));
 vi.mock('./DocxView', () => ({}));
 vi.mock('./PptxView', () => ({}));
 vi.mock('./SheetView', () => ({}));
@@ -73,6 +76,8 @@ describe("an Office file's open from its route", () => {
     await vi.waitFor(() =>
       expect(prefetchSourceOpen).toHaveBeenCalledWith('f_deck', true)
     );
+    // The deck viewer's frame files too.
+    expect(prefetchOfficeRuntime).toHaveBeenCalledWith(true);
     rows.set('workspace:ws_1', async () => ({
       capabilities: { canEditContent: false },
     }));

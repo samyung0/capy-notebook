@@ -5,6 +5,7 @@ import {
   parseWorkspacesSearch,
   savedSort,
   sortSearch,
+  tabFilterParams,
   workspaceListParams,
 } from './listSearch';
 
@@ -31,14 +32,20 @@ describe('list search', () => {
     expect(parseFilesSearch({ sort: 'name', tab: 'files' })).toEqual({
       sort: 'name',
     });
-    // Trash keeps its kind, location and workspace filters, Canvas the last
-    // two; neither sorts.
+    // Trash and Canvas keep their kind, location and workspace filters, each
+    // its own kinds; neither sorts.
     expect(
       parseFilesSearch({ kind: 'canvas,pdf', sort: 'name', tab: 'trash' })
     ).toEqual({ kind: 'canvas,pdf', tab: 'trash' });
     expect(
-      parseFilesSearch({ kind: 'pdf', tab: 'canvas', workspace: 'ws_a' })
-    ).toEqual({ tab: 'canvas', workspace: 'ws_a' });
+      parseFilesSearch({
+        kind: 'drawing,pdf',
+        tab: 'canvas',
+        workspace: 'ws_a',
+      })
+    ).toEqual({ kind: 'drawing', tab: 'canvas', workspace: 'ws_a' });
+    // Canvas's kinds pick its lists; the drawings list is sent none.
+    expect(tabFilterParams({ kind: 'canvas', tab: 'canvas' })).toEqual({});
     // The router parses number-like values; a tag can be one.
     expect(parseWorkspacesSearch({ tag: 2024 })).toEqual({ tag: '2024' });
   });

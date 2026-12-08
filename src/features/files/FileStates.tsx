@@ -39,6 +39,21 @@ export function FileLoading({
   );
 }
 
+/** Over an Office view's frame until its first page or slide is painted, so
+ * the open shows this one loader from the click on: none of the frame's own
+ * loading, nor its viewer drawn empty while its engine downloads. */
+export function OfficeStageLoading() {
+  return (
+    <div className="absolute inset-0 flex bg-surface">
+      {/* Up by half the file header (h-12, sm:h-14), where `FileLoading`
+          showed before the view mounted, as `FileError` sits. */}
+      <div className="flex flex-1 -translate-y-6 sm:-translate-y-7">
+        <FileLoading />
+      </div>
+    </div>
+  );
+}
+
 export function FileError({
   errorId,
   icon = 'fileError',

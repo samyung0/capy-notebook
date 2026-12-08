@@ -3,10 +3,10 @@ import * as Y from 'yjs';
 import {
   isOfficeHostMessage,
   isOfficePosition,
-  isOfficeRuntimeMessage,
   isOutdatedOfficeRuntime,
   OFFICE_PROTOCOL_VERSION,
 } from './officeProtocol';
+import { isOfficeRuntimeMessage } from './officeRuntimeChecks';
 import {
   isCurrentOfficeRuntimeMessage,
   officeRuntimeKey,

@@ -13,4 +13,6 @@ export interface CopyItemBankQuestionsOutputBody {
   count: number;
   /** Images the copy left out, by the question copied; a move refuses instead */
   droppedAssets: DroppedAsset[];
+  /** The copies' ids in the target, in the order of questionIds */
+  questionIds: string[];
 }

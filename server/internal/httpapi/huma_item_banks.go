@@ -96,6 +96,7 @@ type duplicateItemBankInput struct {
 // ItemBankDuplicate is the new bank and the images the copy left out.
 type ItemBankDuplicate struct {
 	store.ItemBank
+	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The copies' ids, newest first, as the new bank lists them"`
 	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the copy left out, by the question copied: the caller cannot read them, they are not ready or over the caller's plan cap"`
 }
 
@@ -119,6 +120,7 @@ type copyItemBankQuestionsInput struct {
 type copyItemBankQuestionsOutput struct {
 	Body struct {
 		Count         int                  `json:"count" doc:"Questions copied"`
+		QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The copies' ids in the target, in the order of questionIds"`
 		DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the copy left out, by the question copied; a move refuses instead"`
 	}
 }
@@ -194,6 +196,7 @@ type BankQuizReq struct {
 // BankQuizMade is the new quiz and the images the copies left out.
 type BankQuizMade struct {
 	apimodel.Material
+	QuestionIDs   []string             `json:"questionIds" nullable:"false" doc:"The new quiz's question ids, in the order of questionIds"`
 	DroppedAssets []store.DroppedAsset `json:"droppedAssets" nullable:"false" doc:"Images the copies left out, by the bank question copied: not ready, or no longer there"`
 }
 
@@ -384,12 +387,15 @@ func (a *api) duplicateItemBank(ctx context.Context, in *duplicateItemBankInput)
 	if err != nil {
 		return nil, bankError(err)
 	}
-	dropped := bank.Dropped
+	dropped, copies := bank.Dropped, bank.Copies
 	made, err := a.bankOutput(ctx, bank)
 	if err != nil {
 		return nil, err
 	}
-	return &itemBankDuplicateOutput{Body: ItemBankDuplicate{ItemBank: made.Body, DroppedAssets: droppedList(dropped)}}, nil
+	if copies == nil {
+		copies = []string{}
+	}
+	return &itemBankDuplicateOutput{Body: ItemBankDuplicate{ItemBank: made.Body, QuestionIDs: copies, DroppedAssets: droppedList(dropped)}}, nil
 }
 
 // droppedList is a dropped list for a body, never null.
@@ -413,12 +419,13 @@ func (a *api) copyItemBankQuestions(ctx context.Context, in *copyItemBankQuestio
 	if err := a.requireAccountEdit(ctx); err != nil {
 		return nil, err
 	}
-	n, dropped, err := a.s.CopyItemBankQuestions(ctx, userID(ctx), in.BankID, in.Body.TargetBankID, in.Body.QuestionIDs, in.Body.Move)
+	ids, dropped, err := a.s.CopyItemBankQuestions(ctx, userID(ctx), in.BankID, in.Body.TargetBankID, in.Body.QuestionIDs, in.Body.Move)
 	if err != nil {
 		return nil, bankError(err)
 	}
 	out := &copyItemBankQuestionsOutput{}
-	out.Body.Count = n
+	out.Body.Count = len(ids)
+	out.Body.QuestionIDs = ids
 	out.Body.DroppedAssets = droppedList(dropped)
 	return out, nil
 }
@@ -530,11 +537,34 @@ func (a *api) createBankQuiz(ctx context.Context, in *createBankQuizInput) (*ban
 	if err != nil {
 		return nil, hErr(err)
 	}
+	ids, err := quizQuestionIDs(res.Content)
+	if err != nil {
+		return nil, hErr(err)
+	}
 	made, err := a.materialResponse(ctx, res, role, false, false)
 	if err != nil {
 		return nil, err
 	}
-	return &bankQuizOutput{Body: BankQuizMade{Material: made.Body, DroppedAssets: droppedList(dropped)}}, nil
+	return &bankQuizOutput{Body: BankQuizMade{Material: made.Body, QuestionIDs: ids, DroppedAssets: droppedList(dropped)}}, nil
+}
+
+// quizQuestionIDs lists a quiz document's question ids, in order.
+func quizQuestionIDs(content string) ([]string, error) {
+	raw, _, err := materialdoc.ExtractQuiz(content)
+	if err != nil {
+		return nil, err
+	}
+	var held []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &held); err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(held))
+	for i, q := range held {
+		ids[i] = q.ID
+	}
+	return ids, nil
 }
 
 func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestionsInput) (*copyBankQuestionsOutput, error) {
@@ -545,11 +575,12 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 	if err := a.assertMaterialOwner(ctx, in.ID); err != nil {
 		return nil, hErr(err)
 	}
+	var quiz store.Material
 	if in.Body.Insert {
 		// The quiz owner's account, as for any content edit, before any image
 		// is copied and charged.
-		quiz, err := a.s.GetMaterial(ctx, in.ID)
-		if err != nil {
+		var err error
+		if quiz, err = a.s.GetMaterial(ctx, in.ID); err != nil {
 			return nil, hErr(err)
 		}
 		if err := a.editErr(ctx, quiz.OwnerUserID); err != nil {
@@ -567,7 +598,7 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 		return nil, bankError(err)
 	}
 	if in.Body.Insert {
-		if err := a.insertBankCopies(ctx, in.ID, copies); err != nil {
+		if err := a.insertBankCopies(ctx, quiz, copies); err != nil {
 			return nil, err
 		}
 	}
@@ -577,12 +608,12 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 	return out, nil
 }
 
-// insertBankCopies adds the copies to the end of the quiz through the
-// document authority, as the chat's edits are written: commands with no
-// after_question_id append in order. When the authority refuses (the quiz
-// past its bounds), the copies' images are deleted at once, since nothing
-// names them, rather than left charged until the trash sweep.
-func (a *api) insertBankCopies(ctx context.Context, quizID string, copies store.BankQuizCopies) error {
+// insertBankCopies adds the copies, in order, after the quiz's last stored
+// question through the document authority, as the chat's edits are written
+// (a room puts an insert with no anchor first). When the authority refuses
+// (the quiz past its bounds), the copies' images are deleted at once, since
+// nothing names them, rather than left charged until the trash sweep.
+func (a *api) insertBankCopies(ctx context.Context, quiz store.Material, copies store.BankQuizCopies) error {
 	// Nothing names the image copies this request made until the edit lands,
 	// so an edit refused, or one never sent, deletes them at once.
 	discard := func(err error) error {
@@ -593,23 +624,19 @@ func (a *api) insertBankCopies(ctx context.Context, quizID string, copies store.
 		}
 		return err
 	}
-	commands := make([]json.RawMessage, 0, len(copies.Questions))
-	for _, q := range copies.Questions {
-		command, err := json.Marshal(map[string]any{"type": "add_question", "question": q})
-		if err != nil {
-			return discard(hErr(err))
-		}
-		commands = append(commands, command)
+	commands, err := bankAppendCommands(quiz.Content, copies.Questions)
+	if err != nil {
+		return discard(hErr(err))
 	}
 	normalized, err := normalizeMaterialCommands("quiz", commands, nil)
 	if err != nil {
 		return discard(documentHTTPError(err))
 	}
-	hash, err := store.RequestHash(map[string]any{"target": quizID, "commands": normalized})
+	hash, err := store.RequestHash(map[string]any{"target": quiz.ID, "commands": normalized})
 	if err != nil {
 		return discard(hErr(err))
 	}
-	_, err = a.s.EditDocument(ctx, userID(ctx), store.DocumentTarget{Kind: agenttools.KindMaterial, ID: quizID}, normalized, nil,
+	_, err = a.s.EditDocument(ctx, userID(ctx), store.DocumentTarget{Kind: agenttools.KindMaterial, ID: quiz.ID}, normalized, nil,
 		store.DocumentOperation{ID: "bank_insert_" + rand.Text(), RequestHash: hash, ToolVersion: 1})
 	// Any other failure may have landed the edit, so its copies stay for the
 	// quiz's next save to keep or trash.

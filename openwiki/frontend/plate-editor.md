@@ -140,6 +140,14 @@ Materials opened from Create use the same `CenterContent` frame as workspace
 materials. The `/materials/:id` route retains the app sidebar, uses only the
 navigation back icon before the title, and hides workspace actions.
 
+A material's body (`MaterialBody.tsx`: the note, quiz and set bodies with
+their editors) is its own chunk (`materialBodyChunk`), so a file opened in
+the same frame loads no Plate or quiz editor (Epo 2026-12-07,
+bench/app-load). `CenterContent` reads it without suspending
+(`useLoadedChunk`) and shows `MaterialLoading` until it is in; the workspace
+and `/materials/$materialId` routes start its import when the URL names a
+material.
+
 The interactive path is:
 
 ```text
@@ -4836,7 +4844,7 @@ without the toggle) and one that never synced; a value the document format
 refuses is reported to Sentry and leaves the cache alone. `MaterialPreview` is memoized,
 so a projected copy equal to the live one (React Query keeps the same
 content object) re-renders nothing, and Edit loads its module so View does
-not suspend on it (`CenterContent.tsx`). The pane picks the preview's
+not suspend on it (`MaterialBody.tsx`). The pane picks the preview's
 component type once per mount, at its first View: a note opened straight in
 View keeps the lazy wrapper, because swapping it for the loaded component at
 the next re-render would remount the whole document (frames reload, an

@@ -5419,6 +5419,7 @@ export const DuplicateItemBankResponse = zod.object({
 }).describe('Its owner; the id finds their other public banks on Explore'),
   "privacy": zod.enum(['private', 'link', 'public']),
   "publicOnly": zod.boolean().describe('The caller reaches it only because it is public, as from Explore; their bank list leaves it out'),
+  "questionIds": zod.array(zod.string()).describe('The copies\' ids, newest first, as the new bank lists them'),
   "role": zod.enum(['owner', 'editor', 'viewer']),
   "sharePath": zod.string().optional().describe('Its signed link, /open/{token}, while privacy is link or public; its owner only'),
   "shares": zod.array(zod.object({
@@ -5542,7 +5543,8 @@ export const CopyItemBankQuestionsResponse = zod.object({
   "droppedAssets": zod.array(zod.object({
   "assetId": zod.string(),
   "questionId": zod.string()
-})).describe('Images the copy left out, by the question copied; a move refuses instead')
+})).describe('Images the copy left out, by the question copied; a move refuses instead'),
+  "questionIds": zod.array(zod.string()).describe('The copies\' ids in the target, in the order of questionIds')
 })
 
 
@@ -5796,6 +5798,7 @@ export const CreateBankQuizResponse = zod.object({
   "url": zod.string()
 })).nullish()
 }).optional(),
+  "questionIds": zod.array(zod.string()).describe('The new quiz\'s question ids, in the order of questionIds'),
   "removedAssetIds": zod.array(zod.string()).nullish(),
   "revision": zod.int(),
   "role": zod.enum(['owner', 'editor', 'viewer']).optional(),
@@ -12807,7 +12810,6 @@ export const GetWorkspaceMembersProgressResponse = zod.object({
   "name": zod.string(),
   "overall": zod.number().optional(),
   "practiceWeek": zod.int(),
-  "storageFull": zod.boolean(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
   "group": zod.enum(['topic', 'others']),
@@ -12883,7 +12885,6 @@ export const GetWorkspaceMemberProfileResponse = zod.object({
   "missing": zod.int(),
   "name": zod.string(),
   "overall": zod.number().optional(),
-  "storageFull": zod.boolean(),
   "topics": zod.array(zod.object({
   "asked": zod.int(),
   "group": zod.enum(['topic', 'others']),
