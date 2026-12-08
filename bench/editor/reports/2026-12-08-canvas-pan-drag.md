@@ -77,8 +77,9 @@ paths (an init script wrapping `Path2D`) against none, two rounds each:
    editor-host`) and every element in it (`src/lib/observability.ts`): rrweb
    tests a changed attribute's own element only, so blocking the host alone
    would still parse each moved card's style. The menu, save status and card
-   editors are recorded as before. Not measured locally (no Sentry in dev or
-   the bench); the UAT re-run after deploy will show it.
+   editors are recorded as before. Not measured: there is no Sentry in dev or
+   the bench, and on UAT only sampled sessions buffer a replay, so the UAT
+   before and after below does not single it out.
 4. `bench:canvas` adds a shape's drag and a drag-pan on the typical and the
    large board, and a plane card's drag and a drag-pan on the dense board
    (`board.canvas.ts`), reported until three runs calibrate them.
@@ -119,10 +120,43 @@ typing budgets (typical 38 ms, dense note 50 ms against 30); the quiet runs
 above put both at 11-13 ms on main and the branch alike. A `canvas` job on the
 CI runner, which is 2-3x slower than the M1, will show larger differences.
 
+## UAT before and after
+
+The probe from the Mac on the two UAT canvases, before on d069aa9bd (main
+without these fixes) and after on 9c123cd07 (this branch merged), at 4x CPU
+and DPR 2 with no trace, two rounds each, about four hours apart. The Mac was
+quieter than for the first profile (load average 3-5 against about 14), so the
+before numbers sit below the first table's. Each cell is before → after, as
+the range over the two rounds, in ms:
+
+| Board, gesture | Frames p90 | Each move's delay p50 | Delay p90 | Frames over 33 ms | Longest frame |
+| --- | --- | --- | --- | --- | --- |
+| Large, drag-pan with Space | 33 → 18 | 45 → 24-25 | 65-66 → 35-36 | 10-15 → 1-2 | 66-98 → 67-81 |
+| Dense, drag-pan with Space | 34-35 → 18 | 42-50 → 25 | 81-83 → 40-42 | 16-23 → 0 | 35-51 → 19 |
+| Large, shape drag | 19 → 18 | 34-35 → 17-18 | 58-59 → 25 | 4 → 1-2 | 183-202 → 135-148 |
+| Large, note card drag | 18 → 18 | 33-35 → 17 | 55 → 21-24 | 2-4 → 0-1 | 100-132 → 33-35 |
+| Dense, plane card drag | 18-34 → 18-19 | 34-41 → 18 | 36-72 → 33 | 2-16 → 0-1 | 67-85 → 33 |
+| Dense, note card drag | 18-32 → 18 | 34-49 → 31-33 | 50-54 → 35 | 3-12 → 1 | 135-182 → 101-102 |
+| Dense, shape drag | 18 → 18 | 17 → 17 | 19-20 → 19 | 2-3 → 0-2 | 67-117 → 33-51 |
+| Dense, wheel pan | 18-19 → 18 | 34 → 33-34 | 49-51 → 35-36 | 1-7 → 0 | 34-50 → 19 |
+| Dense, Ctrl+wheel zoom | 18-19 → 18 | 33-34 → 33 | 36-52 → 35 | 1-6 → 1 | 35-100 → 35 |
+| Large, wheel pan | 18 → 18 | 33 → 33 | 35 → 35 | 0 → 0 | 19-33 → 19 |
+| Large, Ctrl+wheel zoom | 18 → 18 | 33-34 → 33 | 36-37 → 35 | 0-1 → 0 | 19-34 → 18-19 |
+
+- A drag-pan now holds 60 fps on both boards, and each move reaches the
+  screen in about half the time. The 60 moves took 2.8-3.1 s before and
+  1.7-1.8 s after.
+- Element drags on the large board and the plane card drag on the dense one
+  halved their delay too. A shape drag's longest frame is its start (the
+  toolbar), which this change leaves alone.
+- At this load, wheel pans and zooms already held 60 fps before the fix.
+  Their delay p50 of 33 ms, two frames, is the same before and after; the
+  dense board lost its slow frames.
+
+Raw runs: [`2026-12-08-canvas-pan-drag/uat/`](2026-12-08-canvas-pan-drag/uat/)
+(frames, each move's delay, long animation frames per gesture).
+
 ## Left
 
-- UAT before and after: re-run the probe on the two UAT canvases ("Perf probe
-  large" and "Perf probe dense" in the owner test account) once this is
-  deployed.
 - Calibrate the five new figures from three `canvas` runs on main.
 - The toolbar's hide/show at a drag's start and end is untouched.

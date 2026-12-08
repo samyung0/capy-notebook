@@ -688,7 +688,10 @@ changes ([`cardBitmap.ts`](../src/features/blocksuite/cardBitmap.ts)), and
 Replay leaves the board's BlockSuite part out (`src/lib/observability.ts`). On
 the M1 at 4x against origin/main, the dense board's drag-pan p90 went from 44
 to 10 ms, the large board's wheel pan from 42 to 28 and its zoom from 51 to 38;
-opens and typing were unchanged. Findings, the UAT A/B and the bench runs:
+opens and typing were unchanged. On UAT at 4x from the Mac, before and after
+the deploy, a drag-pan went from frames p90 33-35 ms to 18 ms (60 fps) on both
+boards and each move's delay p50 from 42-50 ms to 24-25 ms; element drags halved
+their delay. Findings, the UAT runs and the bench runs:
 [report](../bench/editor/reports/2026-12-08-canvas-pan-drag.md).
 
 The dense board's figures come from three `canvas`-only Performance runs on
