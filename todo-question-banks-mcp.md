@@ -1516,6 +1516,26 @@ anything is saved or not, 5 fine":
    as unknown.
 5. The two untested paths are tested (bc96ff56e).
 
+### 9.3 UAT test fixes (2026-12-08)
+
+The "MCP tools UAT testing" session tested the tools on UAT at 640b8713c and
+sent four findings, at Epo's ask:
+
+1. **Fixed.** `copy_bank_questions` with `quiz_id` put the copies at the start
+   of the quiz, a batch in reverse order. A room puts an insert with no anchor
+   first. The route now anchors the first copy after the quiz's last stored
+   question and each next one after the one before (`bankAppendCommands`, as
+   the exam bank's `/api/bank/copy` and the retrieval service's `save_questions` do). The app's
+   From the bank dialog never sends `insert`, so it was not affected.
+2. **Fixed.** A quiz command's refused question said "invalid question:"
+   twice. This came from the shared command check, so the chat's edits read it
+   twice too.
+3. **Fixed.** Renaming My bank answered with the route's "status 422:"
+   prefix. `save_bank` now refuses it before the route, in its own words.
+4. **Asked.** Only `quiz_id` returns the copies' ids. A new quiz, a bank copy and
+   a move return none, and a moved question gets a new id. This changes §3.4's
+   approved results, so it waits for Epo.
+
 ## 10. Check with the MCP session
 
 The "MCP feature planning and review" session read the draft against

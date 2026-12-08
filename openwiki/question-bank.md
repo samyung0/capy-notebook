@@ -1661,8 +1661,10 @@ quiz page's Questions tab has it too (it is `QuizEditor`).
 
 With `insert: true` (an MCP agent's copy, `copy_bank_questions` `quiz_id`)
 the route also appends the copies to the quiz's end itself, through the
-document authority (`EditDocument` with `add_question` commands and no
-`after_question_id`, `insertBankCopies`). It checks the quiz owner's account
+document authority (`EditDocument` with `add_question` commands, the first
+after the quiz's last stored question and each next after the one before, as
+the exam bank's `/api/bank/copy` writes them: `bankAppendCommands`,
+`insertBankCopies`; a room puts an insert with no anchor first). It checks the quiz owner's account
 (`editErr`, with `HideOtherAccountLock`) and `StorageFullErr` before copying
 any image, and when the authority refuses the edit (the whole quiz past its
 bounds, a 409) it deletes the image copies it just made

@@ -435,6 +435,9 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 		if bank.Role != store.BankOwner {
 			return saveBankOut{}, refusal("The user can read bank " + in.BankID + " but only its owner can rename or describe it.")
 		}
+		if in.Name != nil && bank.IsDefault {
+			return saveBankOut{}, refusal("Bank " + in.BankID + " is the user's My bank, which keeps its name, so nothing was changed.")
+		}
 		body := map[string]any{}
 		if in.Name != nil {
 			body["name"] = *in.Name

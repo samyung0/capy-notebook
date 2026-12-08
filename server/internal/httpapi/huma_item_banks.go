@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -545,11 +544,12 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 	if err := a.assertMaterialOwner(ctx, in.ID); err != nil {
 		return nil, hErr(err)
 	}
+	var quiz store.Material
 	if in.Body.Insert {
 		// The quiz owner's account, as for any content edit, before any image
 		// is copied and charged.
-		quiz, err := a.s.GetMaterial(ctx, in.ID)
-		if err != nil {
+		var err error
+		if quiz, err = a.s.GetMaterial(ctx, in.ID); err != nil {
 			return nil, hErr(err)
 		}
 		if err := a.editErr(ctx, quiz.OwnerUserID); err != nil {
@@ -567,7 +567,7 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 		return nil, bankError(err)
 	}
 	if in.Body.Insert {
-		if err := a.insertBankCopies(ctx, in.ID, copies); err != nil {
+		if err := a.insertBankCopies(ctx, quiz, copies); err != nil {
 			return nil, err
 		}
 	}
@@ -577,12 +577,12 @@ func (a *api) copyBankQuestionsToQuiz(ctx context.Context, in *copyBankQuestions
 	return out, nil
 }
 
-// insertBankCopies adds the copies to the end of the quiz through the
-// document authority, as the chat's edits are written: commands with no
-// after_question_id append in order. When the authority refuses (the quiz
-// past its bounds), the copies' images are deleted at once, since nothing
-// names them, rather than left charged until the trash sweep.
-func (a *api) insertBankCopies(ctx context.Context, quizID string, copies store.BankQuizCopies) error {
+// insertBankCopies adds the copies, in order, after the quiz's last stored
+// question through the document authority, as the chat's edits are written
+// (a room puts an insert with no anchor first). When the authority refuses
+// (the quiz past its bounds), the copies' images are deleted at once, since
+// nothing names them, rather than left charged until the trash sweep.
+func (a *api) insertBankCopies(ctx context.Context, quiz store.Material, copies store.BankQuizCopies) error {
 	// Nothing names the image copies this request made until the edit lands,
 	// so an edit refused, or one never sent, deletes them at once.
 	discard := func(err error) error {
@@ -593,23 +593,19 @@ func (a *api) insertBankCopies(ctx context.Context, quizID string, copies store.
 		}
 		return err
 	}
-	commands := make([]json.RawMessage, 0, len(copies.Questions))
-	for _, q := range copies.Questions {
-		command, err := json.Marshal(map[string]any{"type": "add_question", "question": q})
-		if err != nil {
-			return discard(hErr(err))
-		}
-		commands = append(commands, command)
+	commands, err := bankAppendCommands(quiz.Content, copies.Questions)
+	if err != nil {
+		return discard(hErr(err))
 	}
 	normalized, err := normalizeMaterialCommands("quiz", commands, nil)
 	if err != nil {
 		return discard(documentHTTPError(err))
 	}
-	hash, err := store.RequestHash(map[string]any{"target": quizID, "commands": normalized})
+	hash, err := store.RequestHash(map[string]any{"target": quiz.ID, "commands": normalized})
 	if err != nil {
 		return discard(hErr(err))
 	}
-	_, err = a.s.EditDocument(ctx, userID(ctx), store.DocumentTarget{Kind: agenttools.KindMaterial, ID: quizID}, normalized, nil,
+	_, err = a.s.EditDocument(ctx, userID(ctx), store.DocumentTarget{Kind: agenttools.KindMaterial, ID: quiz.ID}, normalized, nil,
 		store.DocumentOperation{ID: "bank_insert_" + rand.Text(), RequestHash: hash, ToolVersion: 1})
 	// Any other failure may have landed the edit, so its copies stay for the
 	// quiz's next save to keep or trash.
