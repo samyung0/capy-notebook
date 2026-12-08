@@ -94,10 +94,17 @@ export function useCanvasCardCapture({
           return { bytes: page.bytes, headers };
         },
         timing: CANVAS_TIMING,
-        // The canvas lists show it next (no stream event names a card).
+        // The canvas lists show it next (no stream event names a card): read
+        // again now, lists off screen too (the upload on leaving finds them
+        // so). One only marked stale reads at a later reconnect instead,
+        // which would drop a canvas taken back meanwhile and switch away
+        // from the strokes its board keeps for copying.
         upload: async (drawn, keepalive) => {
           await uploadThumbnail({ canvasId: id }, drawn, keepalive);
-          void queryClient.invalidateQueries({ queryKey: qk.canvases });
+          void queryClient.invalidateQueries({
+            queryKey: qk.canvases,
+            refetchType: 'all',
+          });
         },
       });
       doc.on('update', onUpdate);
