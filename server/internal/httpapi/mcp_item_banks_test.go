@@ -585,13 +585,24 @@ func TestMCPItemBankCopy(t *testing.T) {
 			AssetID    string `json:"asset_id"`
 		} `json:"images_dropped"`
 	}
+	// Each copy's text, by the ids a copy returned.
+	texts := func(bankID string, copies []string) []string {
+		out := make([]string, len(copies))
+		for i, id := range copies {
+			_ = f.st.Pool().QueryRow(ctx, `SELECT question->'parts'->0->'blocks'->0->>'text' FROM item_bank_questions
+				WHERE id=$1 AND bank_id=$2`, id, bankID).Scan(&out[i])
+		}
+		return out
+	}
 	var out copyOut
+	// The copies' ids come in the order asked, though the bank copies newest first.
 	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": ids[:2], "target_bank_id": target.ID}, &out)
-	if out.Copied != 2 || out.TargetBankID != target.ID || out.Moved || out.ImagesDropped != nil {
+	if out.Copied != 2 || out.TargetBankID != target.ID || out.Moved || out.ImagesDropped != nil ||
+		!slices.Equal(texts(target.ID, out.QuestionIDs), []string{"Question 0", "Question 1"}) {
 		t.Fatalf("copy to a bank = %+v", out)
 	}
 	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": ids[2:], "target_bank_id": target.ID, "move": true}, &out)
-	if out.Copied != 1 || !out.Moved {
+	if out.Copied != 1 || !out.Moved || !slices.Equal(texts(target.ID, out.QuestionIDs), []string{"Question 2"}) {
 		t.Fatalf("move = %+v", out)
 	}
 
@@ -655,10 +666,14 @@ func TestMCPItemBankCopy(t *testing.T) {
 	if err != nil || !out.Created || made.TopicID == nil || *made.TopicID != f.topic.ID || !made.Hidden {
 		t.Fatalf("a new quiz = %+v, %+v, %v", out, made, err)
 	}
+	if held, err := quizQuestionIDs(made.Content); err != nil || len(out.QuestionIDs) != 1 || !slices.Equal(out.QuestionIDs, held) {
+		t.Fatalf("a new quiz's ids = %v, it holds %v (%v)", out.QuestionIDs, held, err)
+	}
 
-	// A duplicate copies every question.
+	// A duplicate copies every question, its ids newest first.
 	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "duplicate": true}, &out)
-	if out.Bank == nil || out.Bank.Name != "Source copy" || out.Copied != 2 {
+	if out.Bank == nil || out.Bank.Name != "Source copy" || out.Copied != 2 ||
+		!slices.Equal(texts(out.Bank.ID, out.QuestionIDs), []string{"Question 1", "Question 0"}) {
 		t.Fatalf("duplicate = %+v", out)
 	}
 

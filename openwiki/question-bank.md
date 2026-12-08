@@ -1521,7 +1521,11 @@ who pays for copies is in
   the caller reads, questions and images, into a new bank of theirs named
   "<name> copy"; `POST …/questions/copy` (`targetBankId`, `questionIds`,
   `move`) copies picks into a bank the caller edits, and `move` deletes them
-  from the source, which the caller must edit too.
+  from the source, which the caller must edit too. A copy and a move get new
+  ids, so `…/questions/copy` answers the copies' `questionIds` in the order of
+  `questionIds`, `…/duplicate` the new bank's newest first, and `…/quizzes` the
+  new quiz's in the order picked (Epo 2026-12-08, for MCP's
+  `copy_bank_questions`).
 - **A bank's questions** (`GET …/questions?q=&tags=&ascending=&cursor=`) page
   newest first, or oldest with `ascending`, and return `total`, the filtered
   count. `ids` (comma-separated, at most 150, else 422) instead reads those of

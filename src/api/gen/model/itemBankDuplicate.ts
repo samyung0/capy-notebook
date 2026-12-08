@@ -31,6 +31,8 @@ export interface ItemBankDuplicate {
   privacy: ItemBankPrivacy;
   /** The caller reaches it only because it is public, as from Explore; their bank list leaves it out */
   publicOnly: boolean;
+  /** The copies' ids, newest first, as the new bank lists them */
+  questionIds: string[];
   role: ItemBankRole;
   /** Its signed link, /open/{token}, while privacy is link or public; its owner only */
   sharePath?: string;

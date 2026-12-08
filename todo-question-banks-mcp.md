@@ -1532,9 +1532,13 @@ sent four findings, at Epo's ask:
    twice too.
 3. **Fixed.** Renaming My bank answered with the route's "status 422:"
    prefix. `save_bank` now refuses it before the route, in its own words.
-4. **Asked.** Only `quiz_id` returns the copies' ids. A new quiz, a bank copy and
-   a move return none, and a moved question gets a new id. This changes §3.4's
-   approved results, so it waits for Epo.
+4. **Built (Epo 2026-12-08, "Yes, all targets").** Only `quiz_id` returned the
+   copies' ids. A new quiz, a bank copy and a move returned none, and a moved
+   question gets a new id. Now every target returns `question_ids`, in the
+   order of `question_ids`; a duplicate's are newest first, as browse_bank
+   lists the new bank. The routes answer `questionIds`. A move still makes new
+   ids. The output field's description changed to say this; the tool's
+   description is unchanged.
 
 ## 10. Check with the MCP session
 
