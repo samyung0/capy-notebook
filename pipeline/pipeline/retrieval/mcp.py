@@ -1117,7 +1117,8 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
             )
             parts.append({**part, "id": fresh})
         fresh = new_id()
-        as_sent[fresh] = f"questions[{i}]"
+        # "question q_…: …" reads "questions[1]: …"; first, as it holds the id.
+        as_sent[f"question {fresh}"] = as_sent[fresh] = f"questions[{i}]"
         return {**question, "id": fresh, "parts": parts}
 
     async def write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
