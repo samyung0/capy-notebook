@@ -7,7 +7,7 @@
 
 export type ListTagsParams = {
 /**
- * Tag kind: workspace | quiz | card
+ * Tag kind: workspace | material | quiz | card
  */
 kind?: string;
 };

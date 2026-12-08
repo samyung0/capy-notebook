@@ -73,14 +73,16 @@ export const TO_GRADE: AssignmentListParams = {
   topics: [],
 };
 
-/** Whether a workspace URL opens its Dashboard: no workspace page under it
- * (`/workspaces/<id>` alone), no open item and no other view. */
+/** Whether a workspace URL opens its Dashboard, or a phone's home over the
+ * same reads: no workspace page under it (`/workspaces/<id>` alone), no open
+ * item and no view but a phone's `dashboard`. */
 export const opensDashboard = (
   pathname: string,
   search: Pick<WorkspaceOpenSearch, 'file' | 'material' | 'view'>
 ) =>
   pathname.split('/').filter(Boolean).length === 2 &&
-  !(search.file || search.material || search.view);
+  !(search.file || search.material) &&
+  (!search.view || search.view === 'dashboard');
 
 /** The Files tree and the chat, which a workspace loads once its page is
  * first idle (WorkspaceOpen, 2026-12-03). */

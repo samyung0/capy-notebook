@@ -212,8 +212,9 @@ type File struct {
 	IsPayer bool `json:"isPayer"`
 	// Hidden from members: only the workspace's owners and editors list,
 	// open or search it (Epo 2026-11-03).
-	Hidden       bool    `json:"hidden,omitempty"`
-	ThumbnailURL *string `json:"thumbnailUrl,omitempty" doc:"Hour-stable presigned GET of the page-1 thumbnail; list rows only"`
+	Hidden          bool    `json:"hidden,omitempty"`
+	ThumbnailURL    *string `json:"thumbnailUrl,omitempty" doc:"Hour-stable presigned GET of the page-1 thumbnail; list rows only"`
+	ThumbnailNeeded bool    `json:"thumbnailNeeded,omitempty" doc:"Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail"`
 	// Preview is a text source's opening characters.
 	Preview FilePreview `json:"preview,omitempty"`
 	// ErrorID is a failed file's error id for the Indexing tab's Failed files:

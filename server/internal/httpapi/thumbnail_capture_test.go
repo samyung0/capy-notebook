@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -24,12 +25,13 @@ import (
 )
 
 // WebP fixtures made with Pillow: a 200x113 lossy slide-shaped capture, a
-// 20x12 lossless one, and lossy images one pixel too wide and too tall.
+// 20x12 lossless one, and lossy images one pixel too wide and too tall
+// (481x10 and 10x961).
 var (
 	webpCapture  = mustBase64("UklGRg4BAABXRUJQVlA4IAIBAACwDACdASrIAHEAPrVap04nJSOiJYgA4BaJZW7hceDl3zURipqgCnHy8RWaQOlTfArvxqxjUj6fNWdw3IjrXueOn6g+j42+TSnOpQEmsLprbSYSE1aBSxl3dWPeNgoI8iQmlXHWMe8bBQR5EhNCAAD++K4v+OSR9v/B3u6vhpGI40ONn7gF4N+S6+PduAS5A3mUDsTTiGZaNs1DqOYEW752Vbf4FJf+JZDJooD3zjv49w/ZWQyGCVOBZ4hADx3t5I6AsaXUkpstX03hiaDU/uVH5z+X1dHDtn/OOjowmulQaE7YZVWEY+5eKKFFIrVgM7qxbPVhjoAfJKtkAIaIR86QAAA=")
 	webpLossless = mustBase64("UklGRi4AAABXRUJQVlA4TCIAAAAvE8ACAA/wrf9//D/5f/7jAYTZRv3N3/QkziGi/wEA6wAA")
-	webpTooWide  = mustBase64("UklGRnoAAABXRUJQVlA4IG4AAADwBACdASrJAAoAPrFInUmnJCKhMSgA4BYJYwDRkf/2RuBp1YjrVSlIcqlQr2nZ4AAA/viuL9yH+rXDwBviwkPU/qbRLw9foM7NMvDd6IWKA4gwAwkPjB71pS2t8kZaaHjhcZNuBTiUOshZ++AAAA==")
-	webpTooTall  = mustBase64("UklGRnwAAABXRUJQVlA4IHAAAAAQBgCdASoKAJEBPrVKnkmnJCKhMAgA4BaJYwAjwD9QAKUfLsuFBvk+1UikWMVercXSVr4k0618RAAA/viuL93/gPf/gA7IMGtAmYuHt4z39CY4qOyrfO83e9AN4KjrOwIF7J/aee78ncr4Ve2IgAAA")
+	webpTooWide  = mustBase64("UklGRlIAAABXRUJQVlA4IEYAAACQBACdASrhAQoAPrVaqVAnJSOioQgA4BaJaQB2AAARaiVea2vp06dOnTp06OAA/upl//rvFpRr//5Kf13eUXYPiEAAAAAA")
+	webpTooTall  = mustBase64("UklGRmIAAABXRUJQVlA4IFYAAACQBgCdASoKAMEDPrVaqlCnJSOioIgA4BaJaW7hdJlwAAE9tiLxBUc9sReIKjntiLxBUc9sReIKjntiLuwAAP79/F//XeLSjX//yU/ru8ouwkgIAAAAAA==")
 )
 
 func mustBase64(s string) []byte {
@@ -148,7 +150,6 @@ func expectStatus(t *testing.T, rec *httptest.ResponseRecorder, want int, what s
 }
 
 func TestThumbnailCaptureStoresAnEditorsWebP(t *testing.T) {
-	testdb.SkipWhileFilesViewOnly(t)
 	th := openThumbnailHarness(t)
 	th.file(t, "f_capture_deck", "ws_e2e_private", "deck.pptx", "slides")
 
@@ -163,10 +164,13 @@ func TestThumbnailCaptureStoresAnEditorsWebP(t *testing.T) {
 	// The same bytes again write nothing, so the interval does not refuse them.
 	expectStatus(t, th.post(t, "u_owner", "f_capture_deck", webpCapture), http.StatusNoContent, "unchanged capture")
 
-	// Only Office files that open in an editor take captures.
+	// Office files that open in an editor, PDFs, images and films take
+	// captures; a text file or a legacy deck does not.
 	th.file(t, "f_capture_pdf", "ws_e2e_private", "notes.pdf", "pdf")
+	expectStatus(t, th.post(t, "u_owner", "f_capture_pdf", webpCapture), http.StatusNoContent, "pdf capture")
+	th.file(t, "f_capture_text", "ws_e2e_private", "notes.txt", "txt")
 	th.file(t, "f_capture_legacy", "ws_e2e_private", "old.ppt", "slides")
-	for _, id := range []string{"f_capture_pdf", "f_capture_legacy"} {
+	for _, id := range []string{"f_capture_text", "f_capture_legacy"} {
 		expectStatus(t, th.post(t, "u_owner", id, webpCapture), http.StatusUnprocessableEntity, id)
 		if got := th.key(t, id); got != "" {
 			t.Errorf("%s took thumbnail_key %q", id, got)
@@ -212,19 +216,18 @@ func TestThumbnailCaptureRefusesAnotherWorkspace(t *testing.T) {
 }
 
 // TestThumbnailCaptureRefusesBadBodies (security regression: browser captures
-// are WebP only, at most 64 KB and 200x400). Each body is refused and writes
+// are WebP only, at most 128 KB and 480x960). Each body is refused and writes
 // nothing: not WebP, bytes after the RIFF size, a RIFF size past the end, a
-// body over 64 KB (413 from the cap, 422 without it), and images one pixel
+// body over 128 KB (413 from the cap, 422 without it), and images one pixel
 // too wide or too tall. Chunks inside the RIFF size are checkThumbnailWebP's
 // unit tests (thumbnail_webp_test.go).
 func TestThumbnailCaptureRefusesBadBodies(t *testing.T) {
-	testdb.SkipWhileFilesViewOnly(t)
 	th := openThumbnailHarness(t)
 	th.file(t, "f_capture_bodies", "ws_e2e_private", "deck.pptx", "slides")
 	png := append([]byte("\x89PNG\r\n\x1a\n"), webpCapture[8:]...)
 	trailing := append(append([]byte(nil), webpCapture...), 0, 0)
 	short := webpCapture[:len(webpCapture)-2]
-	oversized := append(append([]byte(nil), webpCapture...), make([]byte, 64<<10)...)
+	oversized := append(append([]byte(nil), webpCapture...), make([]byte, 128<<10)...)
 	cases := []struct {
 		name   string
 		body   []byte
@@ -233,9 +236,9 @@ func TestThumbnailCaptureRefusesBadBodies(t *testing.T) {
 		{"png", png, http.StatusUnprocessableEntity},
 		{"trailing bytes", trailing, http.StatusUnprocessableEntity},
 		{"truncated", short, http.StatusUnprocessableEntity},
-		{"over 64 KB", oversized, http.StatusRequestEntityTooLarge},
-		{"201 wide", webpTooWide, http.StatusUnprocessableEntity},
-		{"401 tall", webpTooTall, http.StatusUnprocessableEntity},
+		{"over 128 KB", oversized, http.StatusRequestEntityTooLarge},
+		{"481 wide", webpTooWide, http.StatusUnprocessableEntity},
+		{"961 tall", webpTooTall, http.StatusUnprocessableEntity},
 	}
 	for _, c := range cases {
 		expectStatus(t, th.post(t, "u_editor", "f_capture_bodies", c.body), c.status, c.name)
@@ -252,7 +255,6 @@ func TestThumbnailCaptureRefusesBadBodies(t *testing.T) {
 // minimum interval per item). A second capture of a file within 60 s is
 // refused before the bucket; once the interval passed it lands.
 func TestThumbnailCaptureEnforcesTheInterval(t *testing.T) {
-	testdb.SkipWhileFilesViewOnly(t)
 	th := openThumbnailHarness(t)
 	th.file(t, "f_capture_interval", "ws_e2e_private", "sheet.xlsx", "sheet")
 
@@ -278,7 +280,6 @@ func TestThumbnailCaptureEnforcesTheInterval(t *testing.T) {
 // A put that fails may still have written the object: its key goes to the
 // deletion outbox, and the file keeps no key (review T3 S6).
 func TestThumbnailCaptureQueuesAFailedPut(t *testing.T) {
-	testdb.SkipWhileFilesViewOnly(t)
 	th := openThumbnailHarnessWith(t, failingPuts{blob.NewMemory()})
 	th.file(t, "f_capture_failed_put", "ws_e2e_private", "deck.pptx", "slides")
 
@@ -325,7 +326,6 @@ func (t *thumbnailSentryTransport) Close()                                {}
 // event, though its key is still queued for deletion. A put that fails while
 // the browser waits stays a reported 503.
 func TestThumbnailCaptureReportsOnlyLiveFailedPuts(t *testing.T) {
-	testdb.SkipWhileFilesViewOnly(t)
 	previous := sentry.CurrentHub().Client()
 	defer sentry.CurrentHub().BindClient(previous)
 	transport := &thumbnailSentryTransport{}
@@ -374,7 +374,6 @@ func TestThumbnailCaptureReportsOnlyLiveFailedPuts(t *testing.T) {
 // Without a bucket a capture is refused before it claims the interval, so the
 // next capture once storage is back is not refused as too soon.
 func TestThumbnailCaptureWithoutABucketClaimsNothing(t *testing.T) {
-	testdb.SkipWhileFilesViewOnly(t)
 	th := openThumbnailHarnessWith(t, nil)
 	th.file(t, "f_capture_no_bucket", "ws_e2e_private", "deck.pptx", "slides")
 
@@ -387,4 +386,25 @@ func TestThumbnailCaptureWithoutABucketClaimsNothing(t *testing.T) {
 	if claimed {
 		t.Fatal("a capture with nowhere to go claimed the interval")
 	}
+}
+
+// A file whose payer is frozen takes no card, as a canvas would not
+// (canEditMaterial): its read asks no editor to draw one, and a capture is
+// refused.
+func TestThumbnailCaptureRefusesAFrozenPayer(t *testing.T) {
+	f := overQuotaFixture(t, 20)
+	rec := doReq(t, f.member, http.MethodGet, "/api/files/"+f.ballast.ID, "u_editor", nil)
+	var read struct {
+		ThumbnailNeeded bool `json:"thumbnailNeeded"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &read) != nil || read.ThumbnailNeeded {
+		t.Fatalf("an editor's read = %d %s, want no card asked for", rec.Code, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/files/"+f.ballast.ID+"/thumbnail", bytes.NewReader(webpCapture))
+	req.Header.Set("Content-Type", "image/webp")
+	req.Header.Set(auth.HeaderE2EUserID, "u_editor")
+	req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
+	rec = httptest.NewRecorder()
+	f.member.ServeHTTP(rec, req)
+	expectStatus(t, rec, http.StatusForbidden, "a frozen payer's capture")
 }

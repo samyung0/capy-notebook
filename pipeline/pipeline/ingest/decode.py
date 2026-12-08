@@ -56,11 +56,12 @@ _MAX_ANSWER = 32 << 20
 _PICTURE_CPU_S = 10
 _MODE_LIMITS = {"picture": _PICTURE_CPU_S}
 _SYSTEM = ("/usr", "/lib", "/lib64", "/etc/ld.so.cache")
-# The card thumbnail: 200 px wide, cropped from the top at twice that (the
-# parser's page1.png follows the same rule, parser/odl/capture.py).
-THUMBNAIL_WIDTH = 200
+# The card thumbnail: 480 px wide, cropped from the top at twice that (the
+# parser's page1.png follows the same rule, parser/odl/capture.py), sharp on a
+# card of about 240 CSS px at twice the pixels (200 px until Epo 2026-12-08).
+THUMBNAIL_WIDTH = 480
 _THUMBNAIL_MAX_HEIGHT = 2 * THUMBNAIL_WIDTH
-_WEBP_QUALITY = 60
+_WEBP_QUALITY = 70
 
 
 class DecodeFailed(RuntimeError):

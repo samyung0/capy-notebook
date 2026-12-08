@@ -1,7 +1,6 @@
 import {
   type ComponentProps,
   type ReactNode,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -46,7 +45,6 @@ import {
   FileMenuShown,
   FileMenuTarget,
   FileModeContext,
-  PhoneMenuItems,
   PresenceContext,
 } from '@/features/files/fileModeContext';
 import {
@@ -122,16 +120,6 @@ export function CenterContent({
   const [fileHeader, setFileHeader] = useState<HTMLSpanElement | null>(null);
   const [fileMenu, setFileMenu] = useState<HTMLSpanElement | null>(null);
   const [fileActions, setFileActions] = useState<HTMLSpanElement | null>(null);
-  // What the open file puts in ⋮ on phones (usePhoneMenuItem).
-  const [phoneItems, setPhoneItems] = useState<Record<string, MenuItem>>({});
-  const setPhoneItem = useCallback(
-    (key: string, menuItem: MenuItem | null) =>
-      setPhoneItems((current) => {
-        const { [key]: _gone, ...rest } = current;
-        return menuItem ? { ...rest, [key]: menuItem } : rest;
-      }),
-    []
-  );
   const [imageZoom, setImageZoom] = useState(IMAGE_MIN_ZOOM);
   // An Office or text file's: a material opens at the highest mode its reader
   // may have (Epo 2026-11-04).
@@ -213,114 +201,111 @@ export function CenterContent({
               <EditorStatusStoreContext.Provider value={editorStatus}>
                 <PresenceContext.Provider value={setPresence}>
                   <FileMenuShown.Provider value={setMenuShown}>
-                    <PhoneMenuItems.Provider value={setPhoneItem}>
-                      <div
-                        className={cn(
-                          // Only fullscreen needs its own fill; in the panel the
-                          // panel's shows through, frosted or not. Fixed, it
-                          // covers both side panels without closing them.
-                          'flex min-h-0 flex-1 flex-col',
-                          isFullscreen && 'fixed inset-0 z-40 bg-surface'
-                        )}
-                      >
-                        {/* Hidden, not unmounted: the file's controls portal
-                         * into the header's slots. */}
-                        <div className={isFullscreen ? 'hidden' : 'contents'}>
-                          <Header
-                            color={color}
-                            deletedDownloads={deletedDownloads}
-                            editorStatus={editorStatus}
-                            fileActions={
-                              <span
-                                className="flex items-center"
-                                ref={setFileActions}
+                    <div
+                      className={cn(
+                        // Only fullscreen needs its own fill; in the panel the
+                        // panel's shows through, frosted or not. Fixed, it
+                        // covers both side panels without closing them.
+                        'flex min-h-0 flex-1 flex-col',
+                        isFullscreen && 'fixed inset-0 z-40 bg-surface'
+                      )}
+                    >
+                      {/* Hidden, not unmounted: the file's controls portal
+                       * into the header's slots. */}
+                      <div className={isFullscreen ? 'hidden' : 'contents'}>
+                        <Header
+                          color={color}
+                          deletedDownloads={deletedDownloads}
+                          editorStatus={editorStatus}
+                          fileActions={
+                            <span
+                              className="flex items-center"
+                              ref={setFileActions}
+                            />
+                          }
+                          fileControls={
+                            <span
+                              className="flex items-center"
+                              ref={setFileHeader}
+                            />
+                          }
+                          imageZoom={imageZoom}
+                          isFullscreen={isFullscreen}
+                          item={item}
+                          leading={leading}
+                          menuBar={
+                            <span
+                              className="flex min-w-0 items-center"
+                              ref={setFileMenu}
+                            />
+                          }
+                          menuShown={menuShown}
+                          onDeleted={onDeleted}
+                          oneColumn={oneColumn}
+                          onImageZoomChange={setImageZoom}
+                          onToggleFullscreen={() =>
+                            setFullscreen(!isFullscreen)
+                          }
+                          presence={presence}
+                          readOnly={readOnly}
+                          standalone={standalone}
+                          topics={topics}
+                          trashed={trashed}
+                          workspaceId={workspaceId}
+                        />
+                      </div>
+                      {/* One strip at a time under the header: the newest shows. */}
+                      <ShownDeletedContext.Provider value={setShownDeleted}>
+                        <DeletedDownload.Provider value={stripDownload}>
+                          <BannerStack key={item.id}>
+                            {trash && (
+                              <TrashBanner
+                                item={item}
+                                trash={trash}
+                                workspaceId={workspaceId}
                               />
-                            }
-                            fileControls={
-                              <span
-                                className="flex items-center"
-                                ref={setFileHeader}
-                              />
-                            }
-                            imageZoom={imageZoom}
-                            isFullscreen={isFullscreen}
-                            item={item}
-                            leading={leading}
-                            menuBar={
-                              <span
-                                className="flex min-w-0 items-center"
-                                ref={setFileMenu}
-                              />
-                            }
-                            menuShown={menuShown}
-                            onDeleted={onDeleted}
-                            oneColumn={oneColumn}
-                            onImageZoomChange={setImageZoom}
-                            onToggleFullscreen={() =>
-                              setFullscreen(!isFullscreen)
-                            }
-                            phoneItems={Object.values(phoneItems)}
-                            presence={presence}
-                            readOnly={readOnly}
-                            standalone={standalone}
-                            topics={topics}
-                            trashed={trashed}
-                            workspaceId={workspaceId}
-                          />
-                        </div>
-                        {/* One strip at a time under the header: the newest shows. */}
-                        <ShownDeletedContext.Provider value={setShownDeleted}>
-                          <DeletedDownload.Provider value={stripDownload}>
-                            <BannerStack key={item.id}>
-                              {trash && (
-                                <TrashBanner
-                                  item={item}
-                                  trash={trash}
+                            )}
+                            <div
+                              className={cn(
+                                'relative min-h-0 flex-1',
+                                item.kind === 'file'
+                                  ? 'flex flex-col overflow-hidden'
+                                  : 'overflow-auto'
+                              )}
+                            >
+                              {item.kind === 'material' && (
+                                <LoadedMaterialBody
+                                  allowExternalAssets={!readOnly}
+                                  centerQuiz={!standalone}
+                                  citation={item.citation}
+                                  key={item.id}
+                                  materialId={item.id}
+                                  onEditorStatusChange={setEditorStatus}
+                                  onPresenceChange={setPresence}
+                                  readOnly={readOnly}
+                                  target={item.target}
+                                  trashed={trashed}
                                   workspaceId={workspaceId}
                                 />
                               )}
-                              <div
-                                className={cn(
-                                  'relative min-h-0 flex-1',
-                                  item.kind === 'file'
-                                    ? 'flex flex-col overflow-hidden'
-                                    : 'overflow-auto'
-                                )}
-                              >
-                                {item.kind === 'material' && (
-                                  <LoadedMaterialBody
-                                    allowExternalAssets={!readOnly}
-                                    centerQuiz={!standalone}
-                                    citation={item.citation}
-                                    key={item.id}
-                                    materialId={item.id}
-                                    onEditorStatusChange={setEditorStatus}
-                                    onPresenceChange={setPresence}
-                                    readOnly={readOnly}
-                                    target={item.target}
-                                    trashed={trashed}
-                                    workspaceId={workspaceId}
-                                  />
-                                )}
-                                {item.kind === 'file' && (
-                                  <FileBody
-                                    citation={item.citation}
-                                    color={color}
-                                    fileId={item.id}
-                                    imageZoom={imageZoom}
-                                    key={item.id}
-                                    onImageZoomChange={setImageZoom}
-                                    page={item.page}
-                                    regions={item.regions}
-                                    trashed={trashed}
-                                  />
-                                )}
-                              </div>
-                            </BannerStack>
-                          </DeletedDownload.Provider>
-                        </ShownDeletedContext.Provider>
-                      </div>
-                    </PhoneMenuItems.Provider>
+                              {item.kind === 'file' && (
+                                <FileBody
+                                  citation={item.citation}
+                                  color={color}
+                                  fileId={item.id}
+                                  imageZoom={imageZoom}
+                                  key={item.id}
+                                  onImageZoomChange={setImageZoom}
+                                  page={item.page}
+                                  regions={item.regions}
+                                  trashed={trashed}
+                                />
+                              )}
+                            </div>
+                          </BannerStack>
+                        </DeletedDownload.Provider>
+                      </ShownDeletedContext.Provider>
+                    </div>
                   </FileMenuShown.Provider>
                 </PresenceContext.Provider>
               </EditorStatusStoreContext.Provider>

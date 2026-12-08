@@ -178,7 +178,7 @@ func (a *api) copyCloneThumbnails(ctx context.Context, copies []store.ThumbnailC
 			obs.Log(ctx).Warn("clone thumbnail copy failed", "file_id", c.FileID, "error", err)
 			continue
 		}
-		if err := a.s.SetCloneThumbnail(ctx, c.FileID, c.To); err != nil {
+		if err := a.s.SetCloneThumbnail(ctx, c); err != nil {
 			obs.Log(ctx).Warn("clone thumbnail not recorded", "file_id", c.FileID, "key", c.To, "error", err)
 		}
 	}

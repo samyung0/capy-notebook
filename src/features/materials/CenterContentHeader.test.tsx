@@ -95,9 +95,10 @@ function render(menuShown: boolean, standalone = false) {
   );
 }
 
-/** An Office file's header is one row until its menus arrive, then two
- * (Epo 2026-10-20); its save status sits on the top row beside the name at
- * every width, a phone's one-column header included. */
+/** An Office file's header is one row until its menus arrive, then its menu
+ * row shows under it (Epo 2026-10-20, 2026-12-08); its save status sits on the
+ * top row beside the name at every width, a phone's one-column header
+ * included. */
 it('keeps one row until the file loads and the status beside the name', () => {
   for (const loaded of [false, true]) {
     const html = render(loaded);

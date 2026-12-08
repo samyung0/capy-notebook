@@ -4,10 +4,11 @@ import { uploadDirect } from './directUpload';
 
 /** What may carry an uploaded cover image (Epo 2026-12-05), each through
  * its own cover-uploads route: a workspace's owners and editors, a bank's
- * owner, a quiz's or flashcard set's editors. */
+ * owner, a note's, quiz's or flashcard set's editors (a note's is its
+ * banner, Epo 2026-12-08). */
 export interface CoverTarget {
   id: string;
-  kind: 'workspace' | 'bank' | 'quiz' | 'flashcards';
+  kind: 'workspace' | 'bank' | 'note' | 'quiz' | 'flashcards';
 }
 
 /** A cover image's long side: a 267px card and the picker's 400px frame at

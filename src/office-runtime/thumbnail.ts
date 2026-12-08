@@ -2,13 +2,16 @@ import type { DisplayList } from '@betteroffice/xlsx/viewer';
 import type { OfficeRenderedPage } from '@/features/files/officeProtocol';
 
 /**
- * List-card captures of an edited file (openwiki/thumbnails.md, phase 2a), as
- * the ingest render makes them: 200 px wide WebP at quality 60, cut at 400 px
- * tall from the top. Shared by the runtime and the thumbnail worker.
+ * List-card captures of a file (openwiki/thumbnails.md, phase 2a), as the
+ * ingest render makes them: 480 px wide WebP at quality 70, cut at 960 px
+ * tall from the top (200 px until Epo 2026-12-08: a 240 px card on a 2x
+ * screen showed it blurred). Shared by the runtime, the thumbnail worker and
+ * the viewers' and canvases' captures.
  */
-const WIDTH = 200;
-const MAX_HEIGHT = 400;
-const QUALITY = 0.6;
+export const THUMBNAIL_WIDTH = 480;
+const WIDTH = THUMBNAIL_WIDTH;
+const MAX_HEIGHT = 2 * THUMBNAIL_WIDTH;
+const QUALITY = 0.7;
 
 /**
  * A capture canvas for content `width` x `height` CSS px, and the scale to
@@ -52,6 +55,27 @@ export async function encodeThumbnail(
   return { bytes: imageOnlyWebP(await blob.arrayBuffer()), height, width };
 }
 
+/**
+ * A raster of a page (`width` x `height` CSS px) drawn down to a list-card
+ * capture, with high-quality smoothing: the default leaves text unreadable.
+ */
+export function rasterThumbnail(
+  raster: CanvasImageSource,
+  width: number,
+  height: number
+): Promise<OfficeRenderedPage> {
+  const capture = thumbnailCanvas(width, height);
+  capture.context.imageSmoothingQuality = 'high';
+  capture.context.drawImage(
+    raster,
+    0,
+    0,
+    capture.canvas.width,
+    height * capture.scale
+  );
+  return encodeThumbnail(capture.canvas, capture.context);
+}
+
 /** A DOCX editor's print pages, drawn one at a time (`renderPages`). */
 type RenderPages = (
   each: (page: {
@@ -73,7 +97,7 @@ class FirstPage extends Error {
 /**
  * DOCX page 1 as a list-card capture, as ingest renders it: Print's raster of
  * the page (twice its CSS size, on the main thread, where the document's
- * fonts are) drawn down to 200 px wide. `renderPages` waits for an edit's
+ * fonts are) drawn down to 480 px wide. `renderPages` waits for an edit's
  * layout to land, so null (no page) is never a finished capture: the host
  * keeps the capture cycle open for it.
  */
@@ -82,19 +106,7 @@ export async function pageThumbnail(
 ): Promise<OfficeRenderedPage | null> {
   try {
     await renderPages(async ({ canvas, height, width }) => {
-      const capture = thumbnailCanvas(width, height);
-      // An 8x reduction: the default smoothing leaves text unreadable.
-      capture.context.imageSmoothingQuality = 'high';
-      capture.context.drawImage(
-        canvas,
-        0,
-        0,
-        capture.canvas.width,
-        height * capture.scale
-      );
-      throw new FirstPage(
-        await encodeThumbnail(capture.canvas, capture.context)
-      );
+      throw new FirstPage(await rasterThumbnail(canvas, width, height));
     });
     return null;
   } catch (error) {

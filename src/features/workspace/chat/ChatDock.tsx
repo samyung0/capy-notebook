@@ -7,10 +7,8 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { Textarea } from '@/components/ui/TextArea';
-import { ToolbarButton } from '@/components/ui/ToolbarButton';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { useFrosted } from '@/theme/theme';
@@ -55,7 +53,6 @@ export function ChatDock({
   sendDisabled,
   overLimit,
   office,
-  back,
   onOpenHistory,
   fieldRef,
   voice,
@@ -68,8 +65,6 @@ export function ChatDock({
   overLimit: boolean;
   /** Office files keep their bottom chrome clear: the button floats above it. */
   office: boolean;
-  /** After leaving a conversation: returns to it, or closes. */
-  back?: { title: string; onOpen: () => void; onClose: () => void };
   /** Opens the chat page with its history. */
   onOpenHistory: () => void;
   /** The dock's field, which a transcript is inserted into at its caret. */
@@ -196,28 +191,6 @@ export function ChatDock({
           } as CSSProperties
         }
       >
-        {back && (
-          <div
-            className={cn(
-              'pointer-events-auto absolute left-0 flex h-9 min-w-40 items-center rounded-button bg-overlay pl-1 shadow-pop ring-1 ring-overlay-line',
-              open
-                ? 'bottom-[calc(100%+8px)] max-w-[min(18rem,100%)]'
-                : 'bottom-2 max-w-[min(18rem,calc(100%-60px))]'
-            )}
-          >
-            <button
-              className="flex min-w-0 flex-1 items-center gap-2 px-2 font-semibold text-sm text-tint-accent-1-fg"
-              onClick={back.onOpen}
-              type="button"
-            >
-              <Icon className="shrink-0" name="navigationBack" size={16} />
-              <span className="truncate">{back.title}</span>
-            </button>
-            <ToolbarButton label={m.action_close()} onClick={back.onClose}>
-              <Icon name="x" />
-            </ToolbarButton>
-          </div>
-        )}
         <div
           className={cn(
             'motion-chat-dock pointer-events-auto absolute right-0 bottom-0 h-full overflow-hidden shadow-pop ring-1 ring-overlay-line focus-within:ring-action-accent',

@@ -190,8 +190,9 @@ func TestCoverImageIsTheItemsOwn(t *testing.T) {
 	}
 }
 
-// Only a quiz or a flashcard set takes a cover among materials.
-func TestCoverRefusedOnNote(t *testing.T) {
+// A note takes a cover as a quiz or set does (Epo 2026-12-08), and a read
+// carries it.
+func TestNoteTakesCover(t *testing.T) {
 	s := openAccessTestStore(t)
 	ctx := context.Background()
 	userID := newBlobTestUser(t, s, "cover_note")
@@ -200,8 +201,12 @@ func TestCoverRefusedOnNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateMaterial(ctx, note.ID, MaterialPatch{Cover: geoCover, UpdatedBy: userID}); !errors.Is(err, ErrCoverKind) {
-		t.Fatalf("a note's cover = %v, want ErrCoverKind", err)
+	if _, err := s.UpdateMaterial(ctx, note.ID, MaterialPatch{Cover: geoCover, UpdatedBy: userID}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetMaterial(ctx, note.ID)
+	if err != nil || got.Cover == nil || got.Cover.Pattern != geoCover.Pattern {
+		t.Fatalf("the note's cover = %+v, %v", got.Cover, err)
 	}
 }
 

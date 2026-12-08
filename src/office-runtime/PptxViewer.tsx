@@ -31,12 +31,13 @@ import { loadPptxDeckFonts } from './pptxFonts';
 import { pptxIcons } from './pptxIcons';
 import { PptxImageCache } from './pptxImageCache';
 import { pptxStrings, pptxT, presentAction, viewerMenus } from './pptxMenus';
-import { renderSlides } from './pptxRender';
+import { renderSlides, slideThumbnail } from './pptxRender';
 import { runtimeEngines } from './prewarm';
 import type {
   OfficeMenuReporter,
   OfficePositioner,
   OfficeRenderer,
+  OfficeThumbnailer,
 } from './runtimeMenus';
 import {
   filmPictureAt,
@@ -67,6 +68,7 @@ export function PptxViewer({
   onPositioner,
   onPresentingChange,
   onRenderer,
+  onThumbnailer,
   onZoomChange,
   presentationFullscreen,
 }: {
@@ -87,6 +89,8 @@ export function PptxViewer({
   onPositioner: (positioner: OfficePositioner | null) => void;
   onPresentingChange: (presenting: boolean) => void;
   onRenderer: (renderer: OfficeRenderer | null) => void;
+  /** Slide 1 for the list cards, when an open finds the card needed. */
+  onThumbnailer: (thumbnailer: OfficeThumbnailer | null) => void;
   onZoomChange: (zoom: OfficeZoom) => void;
   /** The show's full screen, Capy's. */
   presentationFullscreen: { active: boolean; request: () => void };
@@ -182,6 +186,15 @@ export function PptxViewer({
     });
     return () => onRenderer(null);
   }, [onRenderer, slides]);
+  useEffect(() => {
+    if (!slides) return;
+    onThumbnailer(async () => {
+      const handle = handleRef.current;
+      if (!handle) throw new Error('The presentation is not open');
+      return slideThumbnail(handle);
+    });
+    return () => onThumbnailer(null);
+  }, [onThumbnailer, slides]);
   // Where the reader is, for the editor after View (Q608 A): the slide.
   useEffect(() => {
     onPositioner({

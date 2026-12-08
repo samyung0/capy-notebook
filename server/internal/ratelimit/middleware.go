@@ -107,7 +107,8 @@ func classify(method, path string) class {
 	if path == "/api/edit-incidents" {
 		return classIncident
 	}
-	if strings.HasPrefix(path, "/api/files/") && strings.HasSuffix(path, "/thumbnail") {
+	if (strings.HasPrefix(path, "/api/files/") || strings.HasPrefix(path, "/api/canvases/")) &&
+		strings.HasSuffix(path, "/thumbnail") {
 		return classThumbnail
 	}
 	// A drawing answer's board, image and pictures, up to about 11 MiB a

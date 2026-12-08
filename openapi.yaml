@@ -1648,6 +1648,8 @@ components:
           description: UTF-8 byte length of persisted content JSON
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
         createdAt:
           format: date-time
           type: string
@@ -1671,6 +1673,8 @@ components:
           type: boolean
         kind:
           $ref: "#/components/schemas/MaterialKind"
+        lastEditedBy:
+          type: string
         maxDepth:
           format: int64
           type: integer
@@ -1713,6 +1717,11 @@ components:
           type: string
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
+        tags:
+          items:
+            $ref: "#/components/schemas/Tag"
+          nullable: true
+          type: array
         title:
           type: string
         topicId:
@@ -2134,6 +2143,9 @@ components:
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
           description: The canvas is view-only because its payer (its creator) is at its storage limit; self when that is the caller. Editors only
+        thumbnailNeeded:
+          description: "The caller may edit the canvas and its card is missing or older than its saved board: the open board draws it and posts it to /api/canvases/{id}/thumbnail"
+          type: boolean
         title:
           type: string
         trash:
@@ -2175,6 +2187,9 @@ components:
         shared:
           description: "Shared with its workspace: the members hold it by their workspace role"
           type: boolean
+        thumbnailUrl:
+          description: Hour-stable presigned GET of the board as an editor last drew it
+          type: string
         title:
           type: string
         updatedAt:
@@ -4070,6 +4085,9 @@ components:
           type: integer
         status:
           $ref: "#/components/schemas/FileStatus"
+        thumbnailNeeded:
+          description: "Single-file read for an editor: the card is missing, from before 480 px thumbnails, or older than the saved document, so opening the file draws it and posts it to /api/files/{id}/thumbnail"
+          type: boolean
         thumbnailUrl:
           description: Hour-stable presigned GET of the page-1 thumbnail; list rows only
           type: string
@@ -5810,6 +5828,8 @@ components:
           description: UTF-8 byte length of persisted content JSON
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
         createdAt:
           format: date-time
           type: string
@@ -5828,6 +5848,8 @@ components:
           type: boolean
         kind:
           $ref: "#/components/schemas/MaterialKind"
+        lastEditedBy:
+          type: string
         maxDepth:
           format: int64
           type: integer
@@ -5865,6 +5887,11 @@ components:
           type: string
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
+        tags:
+          items:
+            $ref: "#/components/schemas/Tag"
+          nullable: true
+          type: array
         title:
           type: string
         topicId:
@@ -7202,6 +7229,8 @@ components:
           type: array
         content:
           $ref: "#/components/schemas/Envelope"
+        editedBy:
+          type: string
         yjsVersion:
           format: int64
           minimum: 1
@@ -10198,6 +10227,12 @@ components:
           format: uri
           readOnly: true
           type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
         scopeFileNames:
           items:
             type: string
@@ -10205,6 +10240,12 @@ components:
         scopeTopics:
           items:
             type: string
+          type: array
+        tags:
+          description: Tags; at most 5; reuse existing by id or create new by value
+          items:
+            $ref: "#/components/schemas/TagInput"
+          maxItems: 5
           type: array
         title:
           maxLength: 120
@@ -12537,6 +12578,35 @@ paths:
       summary: The stored board of a canvas in the caller's Trash, to show it read-only; a live canvas's board is its room's
       tags:
         - materials
+  /api/canvases/{id}/thumbnail:
+    post:
+      operationId: captureCanvasThumbnail
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          image/webp:
+            schema:
+              format: binary
+              type: string
+              x-contentMediaType: application/octet-stream
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Store a browser drawing of a canvas's board as its thumbnail
+      tags:
+        - materials
   /api/chat/edit-operations/{operationId}/undo:
     post:
       operationId: undoEditOperation
@@ -13947,7 +14017,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Store a browser capture of an edited Office file as its thumbnail
+      summary: Store a browser capture of a file's page 1 or first frame as its thumbnail
       tags:
         - Content
   /api/flashcards:
@@ -16857,12 +16927,12 @@ paths:
     get:
       operationId: listTags
       parameters:
-        - description: "Tag kind: workspace | quiz | card"
+        - description: "Tag kind: workspace | material | quiz | card"
           explode: false
           in: query
           name: kind
           schema:
-            description: "Tag kind: workspace | quiz | card"
+            description: "Tag kind: workspace | material | quiz | card"
             type: string
       responses:
         "200":

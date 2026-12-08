@@ -720,6 +720,9 @@ struct Note {
     /// A board took an update naming an asset (`model::names_asset`): it
     /// projects after its next store, whatever the cadence.
     project_soon: bool,
+    /// The member whose update the room took last, sent with the next
+    /// projection for the page's "Last edited by" (Epo 2026-12-08).
+    last_editor: Option<String>,
     /// A board's editor assets as its last projection read them
     /// (`projection::Checked`), which `model::names_asset` checks updates
     /// against; none until one has.
@@ -1402,6 +1405,7 @@ async fn load(app: &Shared, name: &RoomName, actor: &str) -> Result<Loaded, Load
                 projecting: false,
                 projected_at: Instant::now(),
                 project_soon: false,
+                last_editor: None,
                 board_assets: None,
                 recheck: false,
                 catch_up_asked: false,
@@ -4906,6 +4910,7 @@ impl Room {
         if let Kindly::Note(note) = &mut self.kind {
             note.growth.grew(growth);
             note.project_soon |= names_asset;
+            note.last_editor = Some(context.user_id.clone());
         }
         if context.token_id != AGENT_TOKEN
             && let Some(rows) =
@@ -5316,6 +5321,9 @@ impl Room {
         }
         self.ack(writer);
         if !content.is_empty() {
+            if let Kindly::Note(note) = &mut self.kind {
+                note.last_editor = Some(context.user_id.clone());
+            }
             self.content_changed();
             // What the room's collection took out still reaches an editor
             // whose Undo can bring it back (Q549); stored state and joiners
@@ -7025,8 +7033,11 @@ impl Room {
         note.recheck = false;
         note.catch_up_asked = false;
         let (app, material_id) = (self.app.clone(), note.material_id.clone());
+        let edited_by = note.last_editor.clone();
         tokio::spawn(async move {
-            let checked = projection::project_durable(&app, &material_id, catch_up).await;
+            let checked =
+                projection::project_durable(&app, &material_id, catch_up, edited_by.as_deref())
+                    .await;
             let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
         });
     }
@@ -7069,6 +7080,7 @@ impl Room {
         let version = note.stored_version;
         let material_id = note.material_id.clone();
         let app = self.app.clone();
+        let edited_by = note.last_editor.clone();
         let doc = match doc {
             Some(doc) if !note.model.quiz() => doc,
             _ => {
@@ -7080,7 +7092,9 @@ impl Room {
                 };
                 // The idle projection and an on-demand one catch Go up.
                 tokio::spawn(async move {
-                    let checked = projection::project_durable(&app, &material_id, true).await;
+                    let checked =
+                        projection::project_durable(&app, &material_id, true, edited_by.as_deref())
+                            .await;
                     let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
                 });
                 return;
@@ -7100,7 +7114,15 @@ impl Room {
         tokio::spawn(async move {
             let result = match content {
                 Ok(content) => {
-                    projection::project(&app, &material_id, version, &content, None).await
+                    projection::project(
+                        &app,
+                        &material_id,
+                        version,
+                        &content,
+                        None,
+                        edited_by.as_deref(),
+                    )
+                    .await
                 }
                 Err(error) => Err(error),
             };
@@ -7222,6 +7244,7 @@ impl Room {
         // None for a board, which projects from its durable rows.
         let doc = self.document();
         let (model, doc_kind) = (note.model, note.doc);
+        let edited_by = note.last_editor.clone();
         let (material_id, schema, stored, projected) = (
             note.material_id.clone(),
             note.schema,
@@ -7281,7 +7304,10 @@ impl Room {
                 // changed or Go's version lags (`projection::project_durable`),
                 // which keeps the canvas's charge to its board at unload.
                 folding.await;
-                if let Err(error) = projection::project_durable(&app, &material_id, true).await {
+                if let Err(error) =
+                    projection::project_durable(&app, &material_id, true, edited_by.as_deref())
+                        .await
+                {
                     failed(error);
                 }
             } else {
@@ -7291,12 +7317,24 @@ impl Room {
                     if stored > projected
                         && let Err(error) = match doc {
                             Some(doc) if !model.quiz() => {
-                                projection::project_doc(&app, &material_id, stored, doc, model)
-                                    .await
-                            }
-                            _ => projection::project_durable(&app, &material_id, true)
+                                projection::project_doc(
+                                    &app,
+                                    &material_id,
+                                    stored,
+                                    doc,
+                                    model,
+                                    edited_by.as_deref(),
+                                )
                                 .await
-                                .map(|_| ()),
+                            }
+                            _ => projection::project_durable(
+                                &app,
+                                &material_id,
+                                true,
+                                edited_by.as_deref(),
+                            )
+                            .await
+                            .map(|_| ()),
                         }
                     {
                         failed(error);

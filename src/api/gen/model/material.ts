@@ -5,12 +5,14 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AccessCapabilities } from './accessCapabilities.ts';
+import type { Cover } from './cover.ts';
 import type { Envelope } from './envelope.ts';
 import type { MaterialEmbedCredits } from './materialEmbedCredits.ts';
 import type { MaterialKind } from './materialKind.ts';
 import type { Privacy } from './privacy.ts';
 import type { Provenance } from './provenance.ts';
 import type { StorageFullBy } from './storageFullBy.ts';
+import type { Tag } from './tag.ts';
 import type { Trashed } from './trashed.ts';
 import type { UserColor } from './userColor.ts';
 import type { WorkspaceRole } from './workspaceRole.ts';
@@ -25,6 +27,7 @@ export interface Material {
   content: Envelope;
   /** UTF-8 byte length of persisted content JSON */
   contentBytes: number;
+  cover?: Cover;
   createdAt: string;
   embedCredits?: MaterialEmbedCredits;
   hidden?: boolean;
@@ -32,6 +35,7 @@ export interface Material {
   imageMaxBytes: number;
   isOwner: boolean;
   kind: MaterialKind;
+  lastEditedBy?: string;
   maxDepth: number;
   nodeCount: number;
   parentMaterialId?: string;
@@ -46,6 +50,8 @@ export interface Material {
   scopeTopics: string[];
   sharePath?: string;
   storageFull?: StorageFullBy;
+  /** @nullable */
+  tags?: Tag[] | null;
   title: string;
   /** @nullable */
   topicId: string | null;

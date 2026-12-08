@@ -44,9 +44,10 @@ test("a note's embed answers in the note's Preview, and edits again", async ({
   });
   await embed.scrollIntoViewIfNeeded();
   await expect(card).toBeVisible({ timeout: 30_000 });
+  // Above the title (Epo 2026-12-08): pressed where the reader is.
   await page
     .getByRole('button', { exact: true, name: m.editor_embed_preview() })
-    .click();
+    .dispatchEvent('click');
   await expect(page.getByTestId('material-preview')).toBeVisible();
   const answer = page.getByRole('button', { name: /Mitochondria/ }).first();
   // Same place in the note.
@@ -55,6 +56,6 @@ test("a note's embed answers in the note's Preview, and edits again", async ({
   await expect(answer).toHaveAttribute('aria-pressed', 'true');
   await page
     .getByRole('button', { exact: true, name: m.action_edit() })
-    .click();
+    .dispatchEvent('click');
   await expect(card).toBeInViewport({ timeout: 30_000 });
 });

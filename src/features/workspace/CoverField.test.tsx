@@ -105,22 +105,20 @@ vi.mock('@/components/ui/Dialog', () => ({
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { CoverField } = await import('./CoverField');
+const { uploadCoverImage } = await import('@/api/covers');
 
 function Harness() {
   const [value, setValue] = useState<CoverConfig | null>(null);
   return (
     <CoverField
-      card={{
-        iconId: 'waves-01',
-        name: 'Biology 101',
-        privacy: 'private',
-        tags: [],
-        topicCount: 0,
-      }}
+      name="Biology 101"
       onChange={setValue}
       ownerId="ws_bio"
+      preview={() => null}
+      upload={(file) =>
+        uploadCoverImage({ id: 'ws_bio', kind: 'workspace' }, file)
+      }
       value={value}
-      workspaceId="ws_bio"
     />
   );
 }

@@ -25,7 +25,7 @@ func TestSetFileThumbnailQueuesAKeyNoFileTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := "thumbs/" + file.ID + "/" + uid("sha") + ".webp"
-	if err := s.SetFileThumbnail(ctx, file.ID, live); err != nil {
+	if err := s.SetFileThumbnail(ctx, file.ID, live, 10); err != nil {
 		t.Fatal(err)
 	}
 	if got := blobRefCount(t, s, live); got != 1 {
@@ -35,7 +35,7 @@ func TestSetFileThumbnailQueuesAKeyNoFileTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	late := "thumbs/" + file.ID + "/" + uid("sha") + ".webp"
-	if err := s.SetFileThumbnail(ctx, file.ID, late); err != nil {
+	if err := s.SetFileThumbnail(ctx, file.ID, late, 10); err != nil {
 		t.Fatal(err)
 	}
 	if !blobQueued(t, s, late) {
@@ -80,7 +80,7 @@ func TestThumbnailCaptureRaisesOneTreeEvent(t *testing.T) {
 	if err := s.ClaimThumbnailCapture(ctx, file.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetFileThumbnail(ctx, file.ID, "thumbs/"+file.ID+"/"+uid("sha")+".webp"); err != nil {
+	if err := s.SetFileThumbnail(ctx, file.ID, "thumbs/"+file.ID+"/"+uid("sha")+".webp", 10); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -147,4 +147,111 @@ func TestThumbnailStaleFollowsTheLastSavedChange(t *testing.T) {
 	stale(false, "captured past the slack after the last change")
 	save()
 	stale(true, "a change saved after the capture")
+}
+
+// Thumbnails are charged to their item's payer (Epo 2026-12-08, migration
+// 0212): a file's capture and a canvas's drawing add their bytes, a new one
+// replaces the old one's, a trashed file keeps its charge and the purge gives
+// it back; reconciliation recounts what the triggers booked.
+func TestThumbnailsAreChargedToTheirPayer(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	ownerID := newBlobTestUser(t, s, "u_thumb_bill")
+	ws, err := s.CreateWorkspace(ctx, ownerID, WorkspaceCreate{Name: "Billed thumbnails", Tags: []TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := chargeTestCharged(t, s, ownerID)
+	file, err := s.createReadyFile(ctx, ws.ID, ownerID, "deck.pptx", "slides", nil, "", 100,
+		"sources/"+uid("blob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetFileThumbnail(ctx, file.ID, "thumbs/"+file.ID+"/"+uid("sha")+".webp", 3000); err != nil {
+		t.Fatal(err)
+	}
+	if got := chargeTestCharged(t, s, ownerID) - base; got != 100+3000 {
+		t.Fatalf("file with thumbnail charged %d, want 3100", got)
+	}
+	if err := s.SetFileThumbnail(ctx, file.ID, "thumbs/"+file.ID+"/"+uid("sha")+".webp", 5000); err != nil {
+		t.Fatal(err)
+	}
+	if got := chargeTestCharged(t, s, ownerID) - base; got != 100+5000 {
+		t.Fatalf("after a new capture charged %d, want 5100", got)
+	}
+
+	canvas, err := s.CreateCanvas(ctx, ownerID, "Board", ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withCanvas := chargeTestCharged(t, s, ownerID)
+	if needed, err := s.CanvasThumbnailNeeded(ctx, canvas.ID); err != nil || !needed {
+		t.Fatalf("a new canvas needs a card: %v %v", needed, err)
+	}
+	// Its board last saved a minute ago: past the slack, so this drawing is
+	// newer than it.
+	if _, err := s.pool.Exec(ctx, `UPDATE materials SET updated_at=now() - interval '1 minute' WHERE id=$1`,
+		canvas.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClaimCanvasThumbnailCapture(ctx, canvas.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClaimCanvasThumbnailCapture(ctx, canvas.ID); err != ErrThumbnailTooSoon {
+		t.Fatalf("a second claim within the interval: %v", err)
+	}
+	key := "thumbs/" + canvas.ID + "/" + uid("sha") + ".webp"
+	if err := s.SetCanvasThumbnail(ctx, canvas.ID, key, 4000); err != nil {
+		t.Fatal(err)
+	}
+	if got := chargeTestCharged(t, s, ownerID) - withCanvas; got != 4000 {
+		t.Fatalf("canvas drawing charged %d, want 4000", got)
+	}
+	if got := blobRefCount(t, s, key); got != 1 {
+		t.Fatalf("canvas thumbnail refs = %d, want 1", got)
+	}
+	if needed, err := s.CanvasThumbnailNeeded(ctx, canvas.ID); err != nil || needed {
+		t.Fatalf("a freshly drawn canvas needs no card: %v %v", needed, err)
+	}
+}
+
+// An editor opening a file draws its card when it has none or one from
+// before charged captures (thumbnail_bytes 0), not when it has a current one.
+func TestThumbnailNeededForMissingAndOldCards(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	ownerID := newBlobTestUser(t, s, "u_thumb_needed")
+	ws, err := s.CreateWorkspace(ctx, ownerID, WorkspaceCreate{Name: "Needed thumbnails", Tags: []TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := s.createReadyFile(ctx, ws.ID, ownerID, "notes.pdf", "pdf", nil, "", 100,
+		"sources/"+uid("blob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	needed := func() bool {
+		t.Helper()
+		got, err := s.ThumbnailNeeded(ctx, file.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if !needed() {
+		t.Fatal("a file without a card does not need one")
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE files SET thumbnail_key=$2 WHERE id=$1`,
+		file.ID, "thumbs/"+file.ID+"/"+uid("sha")+".webp"); err != nil {
+		t.Fatal(err)
+	}
+	if !needed() {
+		t.Fatal("a 200 px card from before migration 0212 does not need redrawing")
+	}
+	if err := s.SetFileThumbnail(ctx, file.ID, "thumbs/"+file.ID+"/"+uid("sha")+".webp", 2000); err != nil {
+		t.Fatal(err)
+	}
+	if needed() {
+		t.Fatal("a current card still needs drawing")
+	}
 }
