@@ -7429,11 +7429,39 @@ export const UpdateMaterialParams = zod.object({
   "id": zod.string()
 })
 
+export const updateMaterialBodyCoverAssetMax = 64;
+
+export const updateMaterialBodyCoverColorRegExp = new RegExp('^#[0-9a-f]{6}$');
+export const updateMaterialBodyCoverLineMax = 40;
+
+export const updateMaterialBodyCoverSeedMax = 16;
+
+
+export const updateMaterialBodyCoverSeedRegExp = new RegExp('^[a-z0-9]*$');
+export const updateMaterialBodyCoverXMin = 0;
+export const updateMaterialBodyCoverXMax = 1;
+
+export const updateMaterialBodyCoverYMin = 0;
+export const updateMaterialBodyCoverYMax = 1;
+
 export const updateMaterialBodyTitleMax = 120;
 
 
 
 export const UpdateMaterialBody = zod.object({
+  "clearCover": zod.boolean().optional().describe('true removes the cover; refused together with cover'),
+  "cover": zod.object({
+  "asset": zod.string().max(updateMaterialBodyCoverAssetMax).optional().describe('An image cover\'s image: the editor asset id its cover upload answered'),
+  "color": zod.string().regex(updateMaterialBodyCoverColorRegExp).describe('The art\'s colour; an image cover\'s shows while its image loads'),
+  "imageUrl": zod.string().optional().describe('An image cover\'s image, an hour-stable link, on reads; absent once its image is gone (its uploader deleted it), when cards show the item\'s default look'),
+  "kind": zod.enum(['math', 'latin', 'kana']).optional().describe('The symbols, icons or paper of a symbols, doodles or paper cover'),
+  "line": zod.string().max(updateMaterialBodyCoverLineMax).optional().describe('A paper cover\'s handwritten line'),
+  "pattern": zod.string().optional().describe('The GeoPattern generator of a geo cover, or the Hero Patterns pattern of a hero cover'),
+  "seed": zod.string().max(updateMaterialBodyCoverSeedMax).regex(updateMaterialBodyCoverSeedRegExp).optional().describe('Varies the generated art (Shuffle); empty uses the owner\'s id'),
+  "style": zod.enum(['symbols', 'doodles', 'shelf', 'paper', 'type', 'geo', 'hero', 'image']),
+  "x": zod.number().min(updateMaterialBodyCoverXMin).max(updateMaterialBodyCoverXMax).optional().describe('An image cover\'s focal point across the image, 0 the left edge and 1 the right; the card crops around it (object-position)'),
+  "y": zod.number().min(updateMaterialBodyCoverYMin).max(updateMaterialBodyCoverYMax).optional().describe('An image cover\'s focal point down the image, 0 the top and 1 the bottom')
+}).optional().describe('Replaces the card\'s cover art'),
   "scopeFileNames": zod.array(zod.string()).optional(),
   "scopeTopics": zod.array(zod.string()).optional(),
   "title": zod.string().min(1).max(updateMaterialBodyTitleMax).optional(),

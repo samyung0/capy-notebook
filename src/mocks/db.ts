@@ -3513,15 +3513,6 @@ seedFlashcardSets.forEach((d, i) => {
     })
   );
 });
-// A quiz and a set with a cover, which their pages show as a banner; the
-// rest have none (Epo 2026-12-08, "some materials have no banner some do").
-for (const [id, cover] of [
-  ['qz_1', { color: '#7c6be0', kind: 'math', style: 'doodles' }],
-  ['dk_1', { color: '#1b9e6f', pattern: 'hexagons', style: 'geo' }],
-] as const) {
-  const material = materials.find((entry) => entry.id === id);
-  if (material) material.cover = cover;
-}
 // Standalone link-shared materials for the share pages.
 materials.push(
   makeMaterial({
@@ -3778,6 +3769,10 @@ const demoCovers: [string, CoverConfig][] = [
   ['pub_dk_5', { color: '#7866cf', pattern: 'xEquals', style: 'hero' }],
   ['qz_shared', { color: '#eb6834', pattern: 'hexagons', style: 'geo' }],
   ['dk_shared', demoImageCover('own', '#7c1d3f', 0.5, 0.45)],
+  // A quiz and a set in Biology 101 whose pages show a banner; its other
+  // items have none (Epo 2026-12-08, "some materials have no banner some do").
+  ['qz_1', { color: '#7c6be0', kind: 'math', style: 'doodles' }],
+  ['dk_1', { color: '#1b9e6f', pattern: 'hexagons', style: 'geo' }],
 ];
 for (const [id, cover] of demoCovers) materialCovers.set(id, cover);
 

@@ -11,6 +11,7 @@ import type {
   AssignmentFormReq,
   CloneFileReq,
   CloneMaterialReq,
+  CoverConfig,
   CreateBlankFileReq,
   CreateWorkspaceReq,
   CreditSettings,
@@ -104,6 +105,7 @@ import {
 import {
   coverUploadHandlers,
   coverWrite,
+  materialCover,
   signedCover,
   writeMaterialCover,
 } from './covers';
@@ -3024,7 +3026,11 @@ export const handlers = [
           },
           trash: trashed.trash,
         }
-      : { ...db.learnerMaterial(mt), sharePath: db.mockSharePath(mt) };
+      : {
+          ...db.learnerMaterial(mt),
+          ...materialCover(mt.id),
+          sharePath: db.mockSharePath(mt),
+        };
     return HttpResponse.json(
       new URL(request.url).searchParams.get('noContent') === 'true'
         ? { ...read, content: { ...read.content, value: [] } }
@@ -3086,8 +3092,12 @@ export const handlers = [
       topicId?: string;
       scopeTopics?: string[];
       scopeFileNames?: string[];
+      clearCover?: boolean;
+      cover?: CoverConfig;
     };
     if (body.title != null) mt.title = body.title;
+    // A note's, quiz's or set's banner (Edit details).
+    if (body.cover || body.clearCover) writeMaterialCover(mt.id, body);
     // Empty-string sentinel unfiles; a real id files it; omitted leaves it.
     if (body.topicId != null)
       mt.topicId = body.topicId === '' ? null : body.topicId;

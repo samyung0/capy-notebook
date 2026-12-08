@@ -3136,6 +3136,16 @@ export function useUpdateMaterial(wsId: string) {
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       }
+      // A banner (Edit details): the page reads it signed, and every card,
+      // the quiz's and set's own reads and Explore show it.
+      if (patch.cover !== undefined || patch.clearCover) {
+        qc.invalidateQueries({ queryKey: qk.material(id) });
+        qc.invalidateQueries({ queryKey: qk.quiz(id) });
+        qc.invalidateQueries({ queryKey: qk.flashcardSet(id) });
+        qc.invalidateQueries({ queryKey: qk.itemsRoot });
+        qc.invalidateQueries({ queryKey: qk.exploreAll });
+        invalidateAllMaterials(qc);
+      }
     },
   });
 }

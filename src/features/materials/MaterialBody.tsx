@@ -70,7 +70,10 @@ import {
 import { FlashcardGrid } from '@/features/flashcards/FlashcardGrid';
 import { LiveFlashcards } from '@/features/flashcards/LiveFlashcards';
 import { useLiveSetCards } from '@/features/flashcards/liveReads';
-import { ItemAction } from '@/features/materials/ItemActions';
+import {
+  EditDetailsAction,
+  ItemAction,
+} from '@/features/materials/ItemActions';
 import { MaterialBanner } from '@/features/materials/MaterialBanner';
 import type { ReadOnlyCode } from '@/features/notes/collaborationEvents';
 import type { NoteEditorStatus } from '@/features/notes/editorMode';
@@ -616,7 +619,14 @@ function MaterialContentBody({
     return (
       <QuizEditor
         // Preview: the quiz as members get it (Epo 2026-11-15).
-        action={!keptDeleted && <QuizPreviewButton quizId={materialId} />}
+        action={
+          !keptDeleted && (
+            <>
+              <QuizPreviewButton quizId={materialId} />
+              <EditDetailsAction material={material} />
+            </>
+          )
+        }
         banner={
           <MaterialBanner className="mb-5 rounded-card" material={material} />
         }
@@ -655,7 +665,13 @@ function MaterialContentBody({
               <LiveFlashcards
                 action={
                   !keptDeleted && (
-                    <PracticeButton kind="flashcards" materialId={materialId} />
+                    <>
+                      <PracticeButton
+                        kind="flashcards"
+                        materialId={materialId}
+                      />
+                      <EditDetailsAction material={material} />
+                    </>
                   )
                 }
                 copy={roomCopy}
@@ -671,7 +687,13 @@ function MaterialContentBody({
               <LiveSetGrid
                 action={
                   !trashed && (
-                    <PracticeButton kind="flashcards" materialId={materialId} />
+                    <>
+                      <PracticeButton
+                        kind="flashcards"
+                        materialId={materialId}
+                      />
+                      <EditDetailsAction material={material} />
+                    </>
                   )
                 }
                 live={!trashed}
@@ -751,6 +773,7 @@ function MaterialContentBody({
                   />
                 }
                 content={material.content}
+                details={!trashed && <EditDetailsAction material={material} />}
                 live={!trashed}
                 provenance={material.provenance}
                 quizId={materialId}
@@ -782,6 +805,7 @@ function MaterialContentBody({
 function QuizPreview({
   banner,
   content,
+  details,
   live,
   provenance,
   quizId,
@@ -791,6 +815,8 @@ function QuizPreview({
   /** The quiz's cover, above its title. */
   banner: ReactNode;
   content: MaterialDocument;
+  /** Edit details, after Practice. */
+  details: ReactNode;
   /** Off for a quiz opened from the Trash: its stored questions only, and
    * no Study. */
   live: boolean;
@@ -819,7 +845,12 @@ function QuizPreview({
         head={
           live && (
             <QuizPaneTitle
-              action={<PracticeButton kind="quiz" materialId={quizId} />}
+              action={
+                <>
+                  <PracticeButton kind="quiz" materialId={quizId} />
+                  {details}
+                </>
+              }
               banner={banner}
               title={title}
             />

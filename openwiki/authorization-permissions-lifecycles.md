@@ -1515,16 +1515,17 @@ Sources: [item bank routes](../server/internal/httpapi/huma_item_banks.go) and
 
 ### Covers
 
-Workspaces, item banks, quizzes and flashcard sets take cover art, a style or
-an uploaded image (Epo 2026-12-05; thumbnails.md Cover images; storage in
-backend-storage-quota.md Cover images). No other material takes one (422).
+Workspaces, item banks, notes, quizzes and flashcard sets take cover art, a
+style or an uploaded image (Epo 2026-12-05, notes 2026-12-08; thumbnails.md
+Cover images; storage in backend-storage-quota.md Cover images). No other
+material takes one (422).
 
 - **Who sets it**: whoever edits the item's details, through its details
   patch (`cover` sets it, `clearCover: true` removes it, both at once is 422):
   a workspace's owner and editor members (`PATCH /api/workspaces/{id}`), a
-  bank's owner (`PATCH /api/item-banks/{bankId}`), a quiz's or set's owners
-  and effective editors (`PATCH /api/quizzes/{id}/metadata`,
-  `PATCH /api/flashcards/{id}/metadata`). The item's cover-uploads route
+  bank's owner (`PATCH /api/item-banks/{bankId}`), a note's, quiz's or set's
+  owners and effective editors (`PATCH /api/materials/{id}/metadata`,
+  `PATCH /api/quizzes/{id}/metadata`, `PATCH /api/flashcards/{id}/metadata`). The item's cover-uploads route
   admits the same people, and an image cover must name a finished cover upload
   of the same item (422 otherwise), so no item shows another's image; saving
   the cover it already has passes even once that image is gone. Others get

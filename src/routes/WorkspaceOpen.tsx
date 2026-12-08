@@ -891,7 +891,6 @@ function WorkspaceOpen() {
           onClick: () => setTopicForm({ mode: 'add' }),
         },
       ];
-  // Phones have no rail: their menu carries its pages.
   const settingsEntry: MenuItem[] = hasWorkspaceSettings(ws)
     ? [
         {
@@ -901,30 +900,34 @@ function WorkspaceOpen() {
         },
       ]
     : [];
-  const settingsItems: MenuItem[] = [
-    {
-      icon: 'dashboard',
-      label: m.workspace_section_dashboard(),
-      onClick: openDashboard,
-    },
-    ...(ws
-      ? workspaceSections(ws).flatMap((entry) =>
-          entry.value in SECTION_PAGE
-            ? [
-                {
-                  icon: entry.icon,
-                  label: entry.label,
-                  onClick: () =>
-                    openStudy(
-                      SECTION_PAGE[entry.value as keyof typeof SECTION_PAGE]
-                    ),
-                },
-              ]
-            : []
-        )
-      : []),
-    ...settingsEntry,
-  ];
+  // Beside the rail the menu keeps only Workspace settings: the rail is the
+  // way to the pages (Epo 2026-12-08).
+  const pageItems: MenuItem[] = railShown
+    ? []
+    : [
+        {
+          icon: 'dashboard',
+          label: m.workspace_section_dashboard(),
+          onClick: openDashboard,
+        },
+        ...(ws
+          ? workspaceSections(ws).flatMap((entry) =>
+              entry.value in SECTION_PAGE
+                ? [
+                    {
+                      icon: entry.icon,
+                      label: entry.label,
+                      onClick: () =>
+                        openStudy(
+                          SECTION_PAGE[entry.value as keyof typeof SECTION_PAGE]
+                        ),
+                    },
+                  ]
+                : []
+            )
+          : []),
+      ];
+  const settingsItems = [...pageItems, ...settingsEntry];
   /** Where the workspace is shared and people are invited: Members. */
   function openInvite() {
     setCitationTarget(null);

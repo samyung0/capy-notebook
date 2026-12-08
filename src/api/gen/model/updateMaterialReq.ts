@@ -4,10 +4,15 @@
  * Capy Notebook API
  * OpenAPI spec version: 0.1.0
  */
+import type { Cover } from './cover.ts';
 
 export interface UpdateMaterialReq {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** true removes the cover; refused together with cover */
+  clearCover?: boolean;
+  /** Replaces the card's cover art */
+  cover?: Cover;
   scopeFileNames?: string[];
   scopeTopics?: string[];
   /**

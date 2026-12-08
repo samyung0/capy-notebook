@@ -130,8 +130,10 @@ Below lg there is one column, with the rail from md. Files is the tree as a
 page (`view=files`) under the workspace header, and a file leads back to it
 with "← Files" on phones in place of the workspace's back; Chat is the list as
 a page (`view=chats`), and a conversation over it leads back with "← Chats".
-The header's ⋮ carries Dashboard, the pages this person has (To do or
-Assignments, Practice, Members, Study) and Workspace settings.
+The header's ⋮ carries Workspace settings; on phones, which have no rail, it
+also carries Dashboard and the pages this person has (To do or Assignments,
+Practice, Members, Study). Beside the rail those links are left to the rail
+(Epo 2026-12-08).
 
 The one chat stays mounted at every width whichever page shows, so it keeps its
 thread, draft and stream (hidden while Make a quiz's dialog or the canvas
@@ -188,9 +190,15 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   failed one still says so). Preview and Practice are not in the header: a
   note's, quiz's or set's sit in the quiet row above its title
   (`ItemActionRow`; `NoteHeading`, `QuizPaneTitle`, `PaintedCards`), at every
-  width. A quiz's or set's cover shows as a 160px banner on its page
-  (`MaterialBanner`: across the set's pane, over the quiz's column), its editors
-  changing it there; notes take none yet (covers are kept to quizzes and sets).
+  width. A note's, quiz's or set's cover shows as a 160px banner on its page
+  (`MaterialBanner`: across the note's area and the set's pane, over the
+  quiz's column; under it a note's row sits 22px down in place of the
+  column's top space). Its editors get Edit details at the end of the row
+  (Epo 2026-12-08, boards EditRow and EditDialog): a dialog with the name and
+  the banner (the workspace dialog's `CoverField`, Change banner and Remove,
+  the cover picker for a style or an upload), saved as one metadata patch
+  (`ItemDetailsDialog`). A banner's hover "Change banner" opens the same
+  dialog.
   Neighbours sit about 10px apart by their ink: the save status is pulled 4px
   in after the name or chip, and ⋮ sits in the toolbar's square box like Undo
   and Redo (Epo 2026-11-20: a 24px-wide box read as squished in its focus

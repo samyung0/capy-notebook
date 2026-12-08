@@ -180,6 +180,9 @@ type UpdateMaterialReq struct {
 	TopicID        *string        `json:"topicId,omitempty" doc:"Topic to file under; empty string unfiles; omit to leave unchanged"`
 	ScopeTopics    *[]string      `json:"scopeTopics,omitempty"`
 	ScopeFileNames *[]string      `json:"scopeFileNames,omitempty"`
+	// A note's banner (Epo 2026-12-08); a quiz or set changes its own through
+	// its details patch.
+	CoverPatch
 }
 
 type UpdateStandaloneSharingReq struct {

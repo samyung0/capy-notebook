@@ -2106,7 +2106,7 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	if kind == MaterialCanvas && !canvasAdmin(ownerID, p.UpdatedBy) {
 		return Material{}, ErrForbidden
 	}
-	if coverChange && kind != MaterialQuiz && kind != MaterialFlashcards {
+	if coverChange && !TakesCover(kind) {
 		return Material{}, ErrCoverKind
 	}
 	// Removing the cover alone is a recovery action a frozen account keeps.

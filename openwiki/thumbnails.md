@@ -284,11 +284,13 @@ Sources: [maker](../server/internal/assetthumb/assetthumb.go),
 
 ## Cover images
 
-A workspace, an item bank, a quiz or a flashcard set may carry cover art
-(`cover`, package `cover`, Epo 2026-12-05). A card with a cover shows only the
+A workspace, an item bank, a note, a quiz or a flashcard set may carry cover
+art (`cover`, package `cover`, Epo 2026-12-05; notes from 2026-12-08, migration
+0213, where it is the banner over the note). A card with a cover shows only the
 cover; without one it shows its default look (a quiz's or set's preview, a
 workspace's or bank's generated art). Covers show on Explore cards and in
-place of a quiz's or set's preview on Files cards, not on the item's page.
+place of a quiz's or set's preview on Files cards, and as the banner on a
+note's, quiz's or set's page.
 
 - Style `image` shows an uploaded image: `{style: "image", color, asset, x,
   y}`. `asset` is the editor asset id the item's cover upload answered, `x`

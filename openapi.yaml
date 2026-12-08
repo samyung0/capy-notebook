@@ -10193,6 +10193,12 @@ components:
           format: uri
           readOnly: true
           type: string
+        clearCover:
+          description: true removes the cover; refused together with cover
+          type: boolean
+        cover:
+          $ref: "#/components/schemas/Cover"
+          description: Replaces the card's cover art
         scopeFileNames:
           items:
             type: string

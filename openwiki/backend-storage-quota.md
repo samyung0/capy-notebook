@@ -188,7 +188,7 @@ the item's cover-uploads route (`/api/workspaces/{id}/cover-uploads`,
 charged to its uploader and capped by the uploader's plan image cap
 (`EditorAssetBytes`), checked as an editor image is (imagecheck) and counted
 with images in the storage breakdown. Only the uploader's storage gates it: a
-quiz or set whose payer is at its limit still takes an editor's cover upload,
+note, quiz or set whose payer is at its limit still takes an editor's cover upload,
 as its details patch takes the cover. A finished upload waits in the trash
 until a cover names it, so one never used goes with the trash sweep a day
 later; setting a cover takes it out, and replacing or removing the cover

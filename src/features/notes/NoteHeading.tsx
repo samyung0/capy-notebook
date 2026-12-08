@@ -13,7 +13,12 @@ import { updateMaterialBodyTitleMax } from '@/api/gen/validatorLimits';
 import { useMoveMaterial, useTopics, useUpdateMaterial } from '@/api/hooks';
 import type { Material } from '@/api/types';
 import { Icon, type IconName } from '@/components/ui/Icon';
-import { ItemAction, ItemActionRow } from '@/features/materials/ItemActions';
+import {
+  EditDetailsAction,
+  ItemAction,
+  ItemActionRow,
+} from '@/features/materials/ItemActions';
+import { MaterialBanner } from '@/features/materials/MaterialBanner';
 import { EditorIcon } from '@/features/notes/EditorIcon';
 import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
 import { MoveToTopicDialog } from '@/features/workspace/MoveToTopicDialog';
@@ -122,15 +127,21 @@ export const NoteHeading = memo(function NoteHeading({
       className="note-editor pointer-events-none relative z-10 -mb-4"
       data-note-heading=""
     >
+      {/* The note's banner, across the note's area (board NoteBanner). */}
+      {material && (
+        <MaterialBanner className="pointer-events-auto" material={material} />
+      )}
       <div
         className={cn(
           // No query container here (`note-column-head`): one inside the
           // note's scroller stops WebKit holding a reader's place.
-          'note-column note-column-head',
+          'note-column',
+          // Under a banner the row sits 22px below it (board NoteBanner).
+          material?.cover ? 'pt-[22px]' : 'note-column-head',
           !fullWidth && 'max-w-[912px]'
         )}
       >
-        <NoteActions />
+        <NoteActions material={material} />
         <NoteTitle
           material={material}
           onEnter={onEnter}
@@ -248,8 +259,9 @@ function NoteTitle({
   );
 }
 
-/** The row above the title; Full width only from md, where half narrows. */
-function NoteActions() {
+/** The row above the title; Full width only from md, where half narrows;
+ * Edit details once the file is known, for its editors. */
+function NoteActions({ material }: { material: Material | undefined }) {
   const preview = useContext(NotePreviewActionContext);
   const toolbar = useContext(NoteToolbarToggleContext);
   const displayWidth = useNoteEditorPrefs((state) => state.displayWidth);
@@ -289,6 +301,7 @@ function NoteActions() {
       >
         {m.note_full_width()}
       </ItemAction>
+      {material && <EditDetailsAction material={material} />}
     </ItemActionRow>
   );
 }

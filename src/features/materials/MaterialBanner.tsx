@@ -1,10 +1,16 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { Material } from '@/api/types';
-import { MaterialCoverDialog } from '@/features/explore/ItemCoverDialog';
 import { ItemBanner } from './ItemActions';
 
-/** A quiz's or flashcard set's cover as its page's banner, where it has one;
- * its editors change it from there (the same picker as ⋮'s Change cover). */
+// Loaded on the first press, off the page's paint.
+const ItemDetailsDialog = lazy(() =>
+  import('./ItemDetailsDialog').then((module) => ({
+    default: module.ItemDetailsDialog,
+  }))
+);
+
+/** A note's, quiz's or set's cover as its page's banner, where it has one;
+ * its editors change it from there in Edit details (Epo 2026-12-08). */
 export function MaterialBanner({
   className,
   material,
@@ -12,12 +18,8 @@ export function MaterialBanner({
   className?: string;
   material: Material;
 }) {
-  const [changing, setChanging] = useState(false);
-  const kind =
-    material.kind === 'quiz' || material.kind === 'flashcards'
-      ? material.kind
-      : null;
-  if (!(kind && material.cover)) return null;
+  const [editing, setEditing] = useState(false);
+  if (!material.cover) return null;
   return (
     <>
       <ItemBanner
@@ -25,15 +27,17 @@ export function MaterialBanner({
         cover={material.cover}
         label={material.title}
         onChange={
-          material.capabilities.canEdit ? () => setChanging(true) : undefined
+          material.capabilities.canEdit ? () => setEditing(true) : undefined
         }
         ownerId={material.id}
       />
-      {changing && (
-        <MaterialCoverDialog
-          item={{ id: material.id, kind, title: material.title }}
-          onClose={() => setChanging(false)}
-        />
+      {editing && (
+        <Suspense fallback={null}>
+          <ItemDetailsDialog
+            material={material}
+            onClose={() => setEditing(false)}
+          />
+        </Suspense>
       )}
     </>
   );

@@ -1,8 +1,15 @@
-import type { ComponentProps, ReactNode } from 'react';
-import type { CoverConfig } from '@/api/types';
+import {
+  type ComponentProps,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useState,
+} from 'react';
+import type { CoverConfig, Material } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import { CoverArt, useCoverPaint } from '@/components/ui/CoverArt';
 import { Spinner } from '@/components/ui/feedback';
+import { Icon } from '@/components/ui/Icon';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 
@@ -96,5 +103,37 @@ export function ItemBanner({
         </Button>
       )}
     </div>
+  );
+}
+
+// The dialog and its cover picker load on the first press, off a note's paint.
+const ItemDetailsDialog = lazy(() =>
+  import('./ItemDetailsDialog').then((module) => ({
+    default: module.ItemDetailsDialog,
+  }))
+);
+
+/** Edit details, last in the row for whoever may edit the item: its name and
+ * banner in a dialog (board EditDialog, Epo 2026-12-08). */
+export function EditDetailsAction({ material }: { material: Material }) {
+  const [open, setOpen] = useState(false);
+  if (!material.capabilities.canEdit) return null;
+  return (
+    <>
+      <ItemAction
+        icon={<Icon name="pencil" size={16} />}
+        onClick={() => setOpen(true)}
+      >
+        {m.item_details_edit()}
+      </ItemAction>
+      {open && (
+        <Suspense fallback={null}>
+          <ItemDetailsDialog
+            material={material}
+            onClose={() => setOpen(false)}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

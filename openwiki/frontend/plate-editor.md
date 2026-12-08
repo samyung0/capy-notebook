@@ -5967,7 +5967,8 @@ that branch.
   elsewhere, which shows there. A name is one line: pasted line breaks become
   spaces, and a long name wraps and re-wraps with the column. Above it the
   quiet row (Preview, then Edit or Close while it is open; Toolbar in Edit;
-  Full width), muted until hovered (`ItemActionRow`, shared with quizzes and
+  Full width; Edit details for its editors, a dialog with its name and banner,
+  appearance.md), muted until hovered (`ItemActionRow`, shared with quizzes and
   sets). Under it the file's properties, always shown as Notion shows a
   page's (Epo 2026-12-08, board Note B): Topic (a press moves the note to
   another topic), Created, Updated and Words, each with its icon, Words counted

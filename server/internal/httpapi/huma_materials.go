@@ -392,10 +392,16 @@ func (a *api) updateMaterial(
 	if err := a.s.AssertMaterialEditor(ctx, userID(ctx), in.ID); err != nil {
 		return nil, collaborationError(err)
 	}
+	coverArt, clearCover, err := in.Body.CoverPatch.Check()
+	if err != nil {
+		return nil, err
+	}
 	patch := store.MaterialPatch{
 		Title:          apimodel.Str(in.Body.Title),
 		ScopeTopics:    in.Body.ScopeTopics,
 		ScopeFileNames: in.Body.ScopeFileNames,
+		Cover:          coverArt,
+		ClearCover:     clearCover,
 		UpdatedBy:      userID(ctx),
 	}
 	// topicId: "" unfiles (NULL), a real id files it, omitted leaves it.

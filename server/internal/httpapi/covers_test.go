@@ -35,7 +35,7 @@ func signedCover(t *testing.T, body []byte, assetID string) bool {
 // An image cover goes up through the item's cover-uploads route and is set
 // through its details patch, for a workspace, a bank, a quiz and a flashcard
 // set; every read of the item answers it with a link. Who may not edit the
-// item's details may neither upload nor set one, and a note takes none.
+// item's details may neither upload nor set one; a note takes one as its banner.
 func TestCoverUploadsAndReads(t *testing.T) {
 	h, st, mem := openInternalHTTPWithBlob(t)
 	ctx := context.Background()
@@ -193,8 +193,9 @@ func TestCoverUploadsAndReads(t *testing.T) {
 		t.Fatalf("explore lacks the bank's signed cover: %s", rec.Body.String())
 	}
 
-	// A note takes no cover; each route takes its own purpose alone.
-	if rec, _ := createUpload(t, h, "/api/materials/"+note.ID+"/cover-uploads", "u_owner", meta); rec.Code != http.StatusUnprocessableEntity {
+	// A note takes a cover as its banner (Epo 2026-12-08); each route takes
+	// its own purpose alone.
+	if rec, _ := createUpload(t, h, "/api/materials/"+note.ID+"/cover-uploads", "u_owner", meta); rec.Code != http.StatusCreated {
 		t.Fatalf("a note's cover upload = %d %s", rec.Code, rec.Body.String())
 	}
 	if rec, _ := createUpload(t, h, "/api/materials/"+quiz.ID+"/editor-assets/uploads", "u_owner",
