@@ -40,3 +40,32 @@ func TestMaterialTagsAndLastEditor(t *testing.T) {
 		t.Fatalf("after a projection by the editor: %v, %v", name, err)
 	}
 }
+
+// A workspace clone's storage gate counts the cards its copies bring along
+// (charged beside their bytes, migration 0212).
+func TestWorkspaceCloneSnapshotCountsCardBytes(t *testing.T) {
+	s := openAccessTestStore(t)
+	ctx := context.Background()
+	owner := newBlobTestUser(t, s, "u_clone_cards")
+	ws, err := s.CreateWorkspace(ctx, owner, WorkspaceCreate{Name: "Cards", Tags: []TagRef{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileID := uid("f")
+	if _, err := s.pool.Exec(ctx, `INSERT INTO files (id, workspace_id, user_id, name, kind, size_bytes, status, thumbnail_key, thumbnail_bytes)
+		VALUES ($1,$2,$3,'deck.pptx','slides',100,'ready','thumbs/'||$1||'/a.webp',40)`, fileID, ws.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	snapshot, err := s.snapshotWorkspaceForClone(ctx, tx, ws.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.bytes != 140 {
+		t.Fatalf("the clone's gated bytes = %d, want the file's 100 and its card's 40", snapshot.bytes)
+	}
+}

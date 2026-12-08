@@ -10059,7 +10059,7 @@ export const GetStandaloneSourceImportResponse = zod.object({
  * @summary List the user's tag catalog for a kind
  */
 export const ListTagsQueryParams = zod.object({
-  "kind": zod.string().optional().describe('Tag kind: workspace | quiz | card')
+  "kind": zod.string().optional().describe('Tag kind: workspace | material | quiz | card')
 })
 
 export const listTagsResponseValueMax = 35;

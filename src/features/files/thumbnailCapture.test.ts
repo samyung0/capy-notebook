@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAuthTokenGetter } from '@/api/auth';
 import {
+  CANVAS_TIMING,
+  type CaptureTiming,
   createThumbnailCapture,
   DRAW_AFTER_MS,
   type DrawnThumbnail,
@@ -25,11 +27,20 @@ const sent = (keepalive: boolean) => [
   keepalive,
 ];
 
+const drawStub = vi.fn(
+  async (): Promise<DrawnThumbnail | null | typeof NOT_DRAWN_YET> => drawn
+);
+
 function setup({
   allowed = true,
   draw = vi.fn(
     async (): Promise<DrawnThumbnail | null | typeof NOT_DRAWN_YET> => drawn
   ),
+  timing,
+}: {
+  allowed?: boolean;
+  draw?: typeof drawStub;
+  timing?: CaptureTiming;
 } = {}) {
   const upload = vi.fn(
     async (_drawn: DrawnThumbnail, _keepalive: boolean) => {}
@@ -38,6 +49,7 @@ function setup({
   const capture = createThumbnailCapture({
     allowed: () => state.allowed,
     draw,
+    timing,
     upload,
   });
   return { capture, draw, state, upload };
@@ -65,6 +77,36 @@ describe('thumbnail capture scheduling', () => {
     expect(upload).toHaveBeenCalledExactlyOnceWith(...sent(false));
     await vi.advanceTimersByTimeAsync(UPLOAD_WITHIN_MS);
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws a canvas only when it uploads: 60 s quiet, or 5 minutes into edits', async () => {
+    const { capture, draw, upload } = setup({ timing: CANVAS_TIMING });
+    capture.edited();
+    await vi.advanceTimersByTimeAsync(CANVAS_TIMING.uploadAfterMs - 1);
+    expect(draw).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(...sent(false));
+
+    for (
+      let elapsed = 0;
+      elapsed < CANVAS_TIMING.uploadWithinMs;
+      elapsed += 2000
+    ) {
+      capture.edited();
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(draw).toHaveBeenCalledTimes(2);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
+  it('draws and sends what is not captured when the document is left in the app', async () => {
+    const { capture, draw, upload } = setup({ timing: CANVAS_TIMING });
+    capture.edited();
+    await vi.advanceTimersByTimeAsync(1000);
+    await capture.flush();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(...sent(false));
   });
 
   it('waits while edits keep coming, and draws again after a later edit', async () => {

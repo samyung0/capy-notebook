@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -385,4 +386,25 @@ func TestThumbnailCaptureWithoutABucketClaimsNothing(t *testing.T) {
 	if claimed {
 		t.Fatal("a capture with nowhere to go claimed the interval")
 	}
+}
+
+// A file whose payer is frozen takes no card, as a canvas would not
+// (canEditMaterial): its read asks no editor to draw one, and a capture is
+// refused.
+func TestThumbnailCaptureRefusesAFrozenPayer(t *testing.T) {
+	f := overQuotaFixture(t, 20)
+	rec := doReq(t, f.member, http.MethodGet, "/api/files/"+f.ballast.ID, "u_editor", nil)
+	var read struct {
+		ThumbnailNeeded bool `json:"thumbnailNeeded"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &read) != nil || read.ThumbnailNeeded {
+		t.Fatalf("an editor's read = %d %s, want no card asked for", rec.Code, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/files/"+f.ballast.ID+"/thumbnail", bytes.NewReader(webpCapture))
+	req.Header.Set("Content-Type", "image/webp")
+	req.Header.Set(auth.HeaderE2EUserID, "u_editor")
+	req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
+	rec = httptest.NewRecorder()
+	f.member.ServeHTTP(rec, req)
+	expectStatus(t, rec, http.StatusForbidden, "a frozen payer's capture")
 }

@@ -6,6 +6,7 @@ import { queryClient } from '@/api/queryClient';
 import { toBase64 } from '@/features/blocksuite/base64';
 import { drawBoardPreview } from '@/features/blocksuite/boardPreview';
 import {
+  CANVAS_TIMING,
   canEncodeWebp,
   createThumbnailCapture,
   type ThumbnailCapture,
@@ -38,9 +39,12 @@ export async function boardCard(doc: Y.Doc) {
 
 /**
  * A canvas's card follows its board as an Office file's follows its edits
- * (thumbnailCapture.ts): drawn 5 s after the last local edit and uploaded a
- * minute after it (or leaving), and drawn on open when Go says the card is
- * missing or older than the saved board (`needed`). Only while the person
+ * (thumbnailCapture.ts), less often since its draw is a long task
+ * (`CANVAS_TIMING`): drawn and uploaded a minute after the last local edit,
+ * at least every 5 minutes while edits go on, and when the person leaves the
+ * canvas in the app. A closed tab uploads nothing; its next open draws it,
+ * since Go then says the card is older than the saved board (`needed`), as
+ * for a missing card. Only while the person
  * may edit: the card is charged to the canvas's payer. Remote edits are the
  * editing peer's to capture.
  */
@@ -89,6 +93,7 @@ export function useCanvasCardCapture({
           ]);
           return { bytes: page.bytes, headers };
         },
+        timing: CANVAS_TIMING,
         // The canvas lists show it next (no stream event names a card).
         upload: async (drawn, keepalive) => {
           await uploadThumbnail({ canvasId: id }, drawn, keepalive);
@@ -109,9 +114,10 @@ export function useCanvasCardCapture({
       doc.off('update', onUpdate);
       window.removeEventListener('pagehide', leave);
       document.removeEventListener('visibilitychange', hidden);
-      leave();
-      capture.current?.dispose();
+      // The page stays: draw and send what the person has not captured yet.
+      const leaving = capture.current;
       capture.current = null;
+      if (leaving) void leaving.flush().finally(leaving.dispose);
     };
   }, [doc, id, read, writer]);
 }

@@ -306,7 +306,15 @@ func (a *api) thumbnailNeeded(ctx context.Context, f store.File) (bool, error) {
 	if err != nil || !store.RoleCanEdit(role) {
 		return false, err
 	}
-	return a.s.ThumbnailNeeded(ctx, f.ID)
+	if needed, err := a.s.ThumbnailNeeded(ctx, f.ID); err != nil || !needed {
+		return false, err
+	}
+	// A capture the route would refuse is not asked for on every open.
+	target, err := a.s.ThumbnailTarget(ctx, f.ID)
+	if err != nil {
+		return false, err
+	}
+	return a.fileCaptureAllowed(ctx, target)
 }
 
 type fileLinksOutput struct {

@@ -44,9 +44,8 @@ func (a *api) registerThumbnails(api huma.API) {
 		thumbnailMaxBytes, a.captureCanvasThumbnail)
 }
 
-// captureFileThumbnail stores an editor's capture of a file as its card. A
-// capture is charged to the file's payer, so none is taken while the payer is
-// at its storage limit.
+// captureFileThumbnail stores an editor's capture of a file as its card,
+// charged to the file's payer (fileCaptureAllowed).
 func (a *api) captureFileThumbnail(ctx context.Context, in *captureThumbnailInput) (*Empty, error) {
 	if err := a.assertFileEditor(ctx, in.ID); err != nil {
 		return nil, hErr(err)
@@ -58,10 +57,28 @@ func (a *api) captureFileThumbnail(ctx context.Context, in *captureThumbnailInpu
 	if !takesThumbnailCapture(target) {
 		return nil, huma.Error422UnprocessableEntity("only Office files, PDFs, images and films take captures")
 	}
-	if full, err := a.ownerFull(ctx, target.PayerID); err != nil || full {
+	if ok, err := a.fileCaptureAllowed(ctx, target); err != nil || !ok {
 		return nil, captureRefusal(err)
 	}
 	return a.storeCapture(ctx, in, target.Key, a.s.ClaimThumbnailCapture, a.s.SetFileThumbnail)
+}
+
+// fileCaptureAllowed: as for a canvas (canEditMaterial), no card while the
+// caller's or the payer's account is frozen, nor while the payer is at its
+// storage limit. A submission charged to no one checks the caller only.
+func (a *api) fileCaptureAllowed(ctx context.Context, target store.ThumbnailTarget) (bool, error) {
+	payer := target.PayerID
+	if payer == "" {
+		payer = userID(ctx)
+	}
+	if readOnly, err := a.readOnly(ctx, payer); err != nil || readOnly {
+		return false, err
+	}
+	if target.PayerID == "" {
+		return true, nil
+	}
+	full, err := a.ownerFull(ctx, target.PayerID)
+	return !full, err
 }
 
 // captureCanvasThumbnail stores a drawing of a canvas by a caller who may

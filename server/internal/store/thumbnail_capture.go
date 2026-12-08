@@ -20,13 +20,16 @@ type ThumbnailTarget struct {
 	Kind string
 	// Key is the current thumbnail_key, "" without one.
 	Key string
-	// PayerID pays for the file and so for its thumbnail.
+	// PayerID pays for the file and so for its thumbnail, as the files
+	// trigger charges it: the uploader, or a submission's billed_to ("" while
+	// a submission is charged to no one).
 	PayerID string
 }
 
 func (s *Store) ThumbnailTarget(ctx context.Context, fileID string) (ThumbnailTarget, error) {
 	var t ThumbnailTarget
-	err := s.pool.QueryRow(ctx, `SELECT name, kind, COALESCE(thumbnail_key, ''), user_id
+	err := s.pool.QueryRow(ctx, `SELECT name, kind, COALESCE(thumbnail_key, ''),
+		CASE WHEN submission_position IS NULL THEN user_id ELSE COALESCE(billed_to, '') END
 		FROM files WHERE id=$1 AND trashed_at IS NULL`, fileID).Scan(&t.Name, &t.Kind, &t.Key, &t.PayerID)
 	if isNoRows(err) {
 		return t, ErrNotFound

@@ -266,7 +266,7 @@ func (s *Store) copyEmbeddedTx(
 		over := asset.sizeBytes > limits.EditorAssetBytes(asset.purpose)
 		if over {
 			delete(assetIDs, asset.oldID)
-			assetBytes -= asset.sizeBytes
+			assetBytes -= asset.sizeBytes + asset.thumbnailBytes
 		}
 		return over
 	})

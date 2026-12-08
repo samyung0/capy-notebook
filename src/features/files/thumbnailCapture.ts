@@ -49,11 +49,35 @@ export interface DrawnThumbnail {
  */
 export const NOT_DRAWN_YET = 'not-drawn-yet';
 
+/**
+ * When a cycle draws and uploads. `drawAfterMs` null draws only when it
+ * uploads (a canvas, whose draw is a long task: Epo 2026-12-08, as tldraw
+ * renders a board after 60 s quiet and at least every 5 minutes).
+ */
+export interface CaptureTiming {
+  drawAfterMs: number | null;
+  uploadAfterMs: number;
+  uploadWithinMs: number;
+}
+
+export const OFFICE_TIMING: CaptureTiming = {
+  drawAfterMs: DRAW_AFTER_MS,
+  uploadAfterMs: UPLOAD_AFTER_MS,
+  uploadWithinMs: UPLOAD_WITHIN_MS,
+};
+
+export const CANVAS_TIMING: CaptureTiming = {
+  drawAfterMs: null,
+  uploadAfterMs: 60_000,
+  uploadWithinMs: 5 * 60_000,
+};
+
 export interface ThumbnailCaptureOptions {
   /** The room has every edit and the user may edit now. */
   allowed: () => boolean;
   /** The WebP of the document as the editor holds it now; null for nothing to capture. */
   draw: () => Promise<DrawnThumbnail | null | typeof NOT_DRAWN_YET>;
+  timing?: CaptureTiming;
   upload: (drawn: DrawnThumbnail, keepalive: boolean) => Promise<void>;
 }
 
@@ -61,6 +85,11 @@ export interface ThumbnailCapture {
   dispose: () => void;
   /** A local edit reached the document. */
   edited: () => void;
+  /**
+   * Leaving the document while the page stays (a route change): draw what
+   * is not captured yet and upload it. Resolves once it is sent.
+   */
+  flush: () => Promise<void>;
   /** The page is hiding or going away: upload what was drawn already. */
   leave: () => void;
   /**
@@ -85,6 +114,7 @@ export function createThumbnailCapture({
   allowed,
   draw,
   upload,
+  timing = OFFICE_TIMING,
 }: ThumbnailCaptureOptions): ThumbnailCapture {
   // Local edits seen, and how many the last capture covered (or gave up on).
   let edits = 0;
@@ -166,14 +196,15 @@ export function createThumbnailCapture({
     edits++;
     clearTimeout(drawTimer);
     clearTimeout(idleTimer);
-    drawTimer = setTimeout(() => {
-      if (edits !== captured) drawNow().catch(fail);
-    }, DRAW_AFTER_MS);
-    idleTimer = setTimeout(() => void capture(), UPLOAD_AFTER_MS);
+    if (timing.drawAfterMs !== null)
+      drawTimer = setTimeout(() => {
+        if (edits !== captured) drawNow().catch(fail);
+      }, timing.drawAfterMs);
+    idleTimer = setTimeout(() => void capture(), timing.uploadAfterMs);
     deadline ??= setTimeout(() => {
       deadline = undefined;
       void capture();
-    }, UPLOAD_WITHIN_MS);
+    }, timing.uploadWithinMs);
   };
 
   return {
@@ -186,6 +217,7 @@ export function createThumbnailCapture({
       openedOnly = false;
       change();
     },
+    flush: () => capture(),
     leave: () => {
       if (ready && edits !== captured && allowed())
         send(ready, ready.bytes.byteLength < MAX_KEEPALIVE_BYTES);

@@ -16902,12 +16902,12 @@ paths:
     get:
       operationId: listTags
       parameters:
-        - description: "Tag kind: workspace | quiz | card"
+        - description: "Tag kind: workspace | material | quiz | card"
           explode: false
           in: query
           name: kind
           schema:
-            description: "Tag kind: workspace | quiz | card"
+            description: "Tag kind: workspace | material | quiz | card"
             type: string
       responses:
         "200":
