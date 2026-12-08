@@ -1186,7 +1186,8 @@ function WorkspaceOpen() {
             {!railShown && (
               <ToolbarButton
                 className="absolute top-2 left-2 z-10 size-8 rounded-(--radius-toolbar) border border-(--affine-border-color) bg-(--affine-background-overlay-panel-color) text-(--affine-icon-color) hover:bg-[linear-gradient(var(--affine-hover-color),var(--affine-hover-color))] hover:text-(--affine-icon-color) [[data-workspace-canvas]:has(.capy-board[data-editor-open])_&]:hidden"
-                label={ws.name}
+                // Not the workspace's name: the board's picker shows it.
+                label={m.action_back()}
                 onClick={openHome}
               >
                 <Icon name="navigationBack" />

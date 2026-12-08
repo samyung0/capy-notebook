@@ -238,11 +238,16 @@ test.describe('paste', () => {
     // block points at this note's copy, so two distinct reads, neither the
     // original. A block's editor shows once its quiz read and both room
     // tokens are back, one after another through the mock's 1 s latency.
-    await expect(
-      editor
-        .locator('.slate-material_ref')
-        .getByRole('button', { name: m.quiz_add_question() })
-    ).toHaveCount(2, { timeout: 20_000 });
+    // A block's editor mounts near the view, and the first quiz is long: each
+    // is brought into view.
+    const blocks = editor.locator('.slate-material_ref');
+    await expect(blocks).toHaveCount(2);
+    for (const block of await blocks.all()) {
+      await block.scrollIntoViewIfNeeded();
+      await expect(
+        block.getByRole('button', { name: m.quiz_add_question() })
+      ).toBeVisible({ timeout: 20_000 });
+    }
     expect(
       [...edited].filter((id) => id !== 'mat_embed_bio_note_quiz')
     ).toHaveLength(2);

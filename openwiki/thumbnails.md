@@ -69,7 +69,10 @@ thumbs/{file id}/{sha256 of the WebP}.webp
   storage trigger and by the reconciliation recount. No reservation: a
   capture is refused while its payer is at the storage limit, and ingest
   writes its render after the fact. A key shared by a reuse or copied by a
-  clone charges each file holding it. Old thumbnails carry 0 and stay
+  clone charges each file holding it; a clone's storage gate counts the cards
+  it copies (files' and editor images'). A submission file's card is charged
+  as the file is, to its `billed_to` (no one before the assignment is
+  billed). Old thumbnails carry 0 and stay
   uncharged until redrawn. `size_bytes` stays the source or content alone.
 - The monthly orphan sweep lists `thumbs/` too; live keys are known through the
   `blobs` table (`KnownObjectPaths`).
@@ -347,8 +350,10 @@ success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
 
 - Edit role only (`assertFileEditor`; anyone else gets `404`), and only for
   files that open in an Office editor (`store.SourceEditFormat` is docx, xlsx
-  or pptx), PDFs, images and films (anything else `422`). Refused (`403`)
-  while the file's payer is at its storage limit.
+  or pptx), PDFs, images and films (anything else `422`). Refused (`403`),
+  as a canvas's card is, while the caller's or the payer's account is frozen
+  or the payer is at its storage limit (`fileCaptureAllowed`); the file read
+  then asks for no card (`thumbnailNeeded` false).
 - At most 128 KB (`413` past it). The body must be one RIFF WebP whose RIFF size
   equals its length and whose chunks are one image and nothing else: a lone
   `VP8 ` or `VP8L` chunk, or `VP8X` with only its alpha flag, an optional
@@ -557,9 +562,13 @@ blob reference, migration 0212), charged to the canvas's payer.
 - The canvas read carries `thumbnailNeeded` for an editor when the card is
   missing, from before charged cards, or older than the board's last saved
   projection (`updated_at`, with the files' 5 s slack).
-- The board draws it as an Office edit frame does (`useCanvasCardCapture`,
-  the same scheduler): 5 s after the last local edit, uploaded a minute after
-  it or on leaving, and once on open when needed. Remote updates are the
+- The board draws it with the Office scheduler but less often, since its draw
+  (encoding the board and decoding its SVG) is a long task (`CANVAS_TIMING`,
+  Epo 2026-12-08, as tldraw renders a board after 60 s quiet and at least
+  every 5 minutes): drawn and uploaded a minute after the last local edit, at
+  least every 5 minutes while edits go on, and when the canvas is left in the
+  app (`flush`); a closed tab uploads nothing, so the next open draws it
+  (`thumbnailNeeded`), as it does once on open when needed. Remote updates are the
   editing peer's. The drawing is `drawBoardPreview`'s, the preview lists and
   results use: everything on a workspace canvas, centred in the 16:11 panel
   (480 x 330) on white. A question board (an assignment's canvas) draws

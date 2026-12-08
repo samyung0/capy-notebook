@@ -3266,7 +3266,11 @@ test('the workspace canvas stays in the URL at every width', async ({
   await page.reload();
   // A reload loads the board's chunk again, which is slow on the dev server.
   await expect(board).toBeVisible({ timeout: 90_000 });
-  await page.getByRole('button', { name: 'Dashboard' }).first().click();
+  // It leads to the workspace home, a phone's landing (Epo 2026-12-08).
+  await page
+    .locator('[data-workspace-canvas]')
+    .getByRole('button', { exact: true, name: 'Back' })
+    .click();
   await expect(board).toHaveCount(0);
   await expect(page).not.toHaveURL(/view=canvas/);
 

@@ -20,12 +20,16 @@ const MATRIX = 'mat_note_bio_feature_matrix';
 const editable = (page: Page) =>
   page.locator('[data-slate-editor="true"][contenteditable="true"]');
 const preview = (page: Page) => page.getByTestId('material-preview');
-const pressPreview = (page: Page) =>
-  page
-    .getByRole('button', { exact: true, name: m.editor_embed_preview() })
-    .click();
-const pressEdit = (page: Page) =>
-  page.getByRole('button', { exact: true, name: m.action_edit() }).click();
+// Preview and Edit sit in the row above the title (Epo 2026-12-08): pressed
+// without scrolling the note to them, so the place they keep is the reader's.
+// The press's pointerdown notes whether the note had the caret.
+async function press(page: Page, name: string) {
+  const button = page.getByRole('button', { exact: true, name });
+  await button.dispatchEvent('pointerdown');
+  await button.dispatchEvent('click');
+}
+const pressPreview = (page: Page) => press(page, m.editor_embed_preview());
+const pressEdit = (page: Page) => press(page, m.action_edit());
 
 const saved = (page: Page) =>
   expect(page.getByTestId('editor-save-state')).toHaveAttribute(
