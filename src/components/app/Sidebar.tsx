@@ -1,5 +1,5 @@
 import { Link, useRouterState } from '@tanstack/react-router';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from 'usehooks-ts';
 import { useTodo, useUnreadNotificationCount } from '@/api/hooks';
 import { useBankPublicOnly } from '@/api/itemBanks';
@@ -17,7 +17,6 @@ import { BASE_BUTTON_STYLE } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Drawer, DrawerContent, DrawerTrigger } from '../ui/Drawer';
 import { IconButton } from '../ui/IconButton';
-import { LogoMark } from '../ui/Logo';
 import { ProfileMenu, ProfileRow } from './ProfileMenu';
 import { SearchDialog } from './SearchDialog';
 
@@ -131,41 +130,23 @@ function useNavPath() {
   return publicOnly ? '/explore' : pathname;
 }
 
-// Rows clip their own label so the 62px rail shows only the icon. The phone
-// drawer keeps the taller row for touch. A touch tints a row without the
+// The phone drawer keeps the taller row for touch. A touch tints a row without the
 // buttons' shrink, which reads as a jump across a full-width row.
 const ROW_CLASS =
   'flex h-9 w-full justify-start gap-3 overflow-hidden whitespace-nowrap px-3 leading-(--body-line-height) pointer-fine:active:-rotate-1 data-pressing:scale-100 sm:h-8';
 
-/* The rail fades every `data-label` (row labels, the profile's name) in as it
-   widens and out as it narrows. */
-const RAIL_LABELS =
-  '[&_[data-label]]:opacity-0 [&_[data-label]]:transition-opacity [&_[data-label]]:duration-(--motion-duration-fast) rail-open:[&_[data-label]]:opacity-100 group-hover/rail:[&_[data-label]]:delay-100';
 const ROW_IDLE = 'font-medium text-fg hover:bg-page-hover';
-// The rail spaces its icons out; the full sidebar keeps its rows close.
-const rowGap = (rail: boolean) => (rail ? 'gap-2' : 'gap-1 sm:gap-0.5');
-/** The rail's icons, larger on a narrower card, still centred in its 42px
- * (Epo 2026-11-24). */
-const RAIL_ICON = 22;
-const RAIL_ROW = 'px-2.5';
-
-/** The rail's groups, which have no section labels, part with a line as wide
- * as its rows, as the one above its foot, widening with it (Epo 2026-11-24). */
-function RailDivider() {
-  return <div aria-hidden className="h-px w-full bg-line" />;
-}
+const ROW_GAP = 'gap-1 sm:gap-0.5';
 
 function Row({
   item,
   active,
-  rail,
   onNavigate,
   unreadCount,
   dotLabel,
 }: {
   item: NavItem;
   active: boolean;
-  rail?: boolean;
   onNavigate?: () => void;
   /** Notifications' unread and To do's open count: the dot, and the count for
    * tests and screen readers. */
@@ -178,7 +159,6 @@ function Row({
       className={cn(
         BASE_BUTTON_STYLE,
         ROW_CLASS,
-        rail && RAIL_ROW,
         active
           ? 'bg-action font-bold text-action-fg [--press-tint:0.22]'
           : ROW_IDLE
@@ -189,7 +169,7 @@ function Row({
       to={item.to}
     >
       <span className="relative shrink-0">
-        <Icon name={item.icon} size={rail ? RAIL_ICON : 19} />
+        <Icon name={item.icon} size={19} />
         {!!unreadCount && <PendingDot className="-top-1 -right-1" />}
       </span>
       <span className="translate-y-px font-semibold" data-label>
@@ -200,16 +180,16 @@ function Row({
 }
 
 /** A nav-style row that opens the search dialog. */
-function SearchRow({ rail }: { rail: boolean }) {
+function SearchRow() {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
-        className={cn(BASE_BUTTON_STYLE, ROW_CLASS, rail && RAIL_ROW, ROW_IDLE)}
+        className={cn(BASE_BUTTON_STYLE, ROW_CLASS, ROW_IDLE)}
         onClick={() => setOpen(true)}
         type="button"
       >
-        <Icon className="shrink-0" name="search" size={rail ? RAIL_ICON : 19} />
+        <Icon className="shrink-0" name="search" size={19} />
         <span className="translate-y-px font-semibold" data-label>
           {m.nav_search()}
         </span>
@@ -226,20 +206,14 @@ const NOTIFICATIONS = '/notifications';
  * the app name and, at its foot, your profile row, which opens the profile
  * menu (Settings, Billing, Theme, Log out); in the phone drawer the row links
  * to account settings and has its own Log out button instead.
- *
- * `rail` is the 640–1023px sidebar: the same rows clipped to 62px, where a
- * row's icon already sits at the rail's centre, without section labels. On
- * hover (or keyboard focus, or while one of its menus is open) it widens over
- * the page to the full sidebar, so only its width animates.
+
  */
 export function Sidebar({
   account = false,
-  rail = false,
   className,
   onNavigate,
 }: {
   account?: boolean;
-  rail?: boolean;
   className?: string;
   onNavigate?: () => void;
 }) {
@@ -259,49 +233,32 @@ export function Sidebar({
       : {};
   const nav = items();
   const exploreItem = features.explore ? explore() : undefined;
-  const withAccount = rail || account;
   const frosted = useFrosted('left');
 
   const body = (
     <nav aria-label={m.a11y_main_navigation()}>
-      {rail ? (
-        // The logo smokes out as the rail widens and the app name fades in
-        // in line with the row icons, as on the full sidebar; narrowing drops
-        // the name at once and the logo fades back.
-        <div className="relative flex items-center px-0.75 pb-3">
-          <span className="motion-smoke rail-open:motion-smoked shrink-0 group-hover/rail:delay-100">
-            <LogoMark size={36} />
-          </span>
-          <p className="t-card-title absolute top-1 left-2.5 whitespace-nowrap font-extrabold tracking-tight opacity-0 rail-open:opacity-100 transition-opacity duration-0 rail-open:duration-(--motion-duration-fast) group-hover/rail:delay-(--motion-duration-fast)">
-            {m.app_name()}
-          </p>
-        </div>
-      ) : (
-        <div className="flex items-center justify-between px-3 pt-1 pb-5">
-          <p className="t-card-title font-extrabold tracking-tight">
-            {m.app_name()}
-          </p>
-          {onNavigate && (
-            // The drawer's swipe handle adds 12px past the card's right
-            // edge; pull the X out so its glyph sits as far from the
-            // drawer's edge as the title does from the left.
-            <IconButton
-              className="-mr-4.5"
-              icon="x"
-              label={m.action_close()}
-              onClick={onNavigate}
-              size="sm"
-              variant="ghost-hover"
-            />
-          )}
-        </div>
-      )}
+      <div className="flex items-center justify-between px-3 pt-1 pb-5">
+        <p className="t-card-title font-extrabold tracking-tight">
+          {m.app_name()}
+        </p>
+        {onNavigate && (
+          // The drawer's swipe handle adds 12px past the card's right
+          // edge; pull the X out so its glyph sits as far from the
+          // drawer's edge as the title does from the left.
+          <IconButton
+            className="-mr-4.5"
+            icon="x"
+            label={m.action_close()}
+            onClick={onNavigate}
+            size="sm"
+            variant="ghost-hover"
+          />
+        )}
+      </div>
 
-      {withAccount && (
-        <div
-          className={cn('flex flex-col', rowGap(rail), rail ? 'mb-2' : 'mb-4')}
-        >
-          <SearchRow rail={rail} />
+      {account && (
+        <div className={cn('mb-4 flex flex-col', ROW_GAP)}>
+          <SearchRow />
           <Row
             active={pathname === NOTIFICATIONS}
             dotLabel={(count) => m.notifications_unread_count({ count })}
@@ -311,7 +268,6 @@ export function Sidebar({
               to: NOTIFICATIONS,
             }}
             onNavigate={onNavigate}
-            rail={rail}
             unreadCount={unread?.count ?? 0}
           />
           {exploreItem && (
@@ -319,54 +275,34 @@ export function Sidebar({
               active={isActive(pathname, exploreItem)}
               item={exploreItem}
               onNavigate={onNavigate}
-              rail={rail}
             />
           )}
         </div>
       )}
 
-      {rail ? (
-        <div className={cn('flex flex-col', rowGap(true))}>
-          {nav.sections.map((section) => (
-            <Fragment key={section.label}>
-              <RailDivider />
-              {section.items.map((i) => (
-                <Row
-                  active={isActive(pathname, i)}
-                  item={i}
-                  key={i.to}
-                  rail
-                  {...dot(i)}
-                />
-              ))}
-            </Fragment>
-          ))}
-        </div>
-      ) : (
-        nav.sections.map((section, index) => (
-          <div key={section.label}>
-            <div
-              className={cn(
-                't-label px-3 pt-0 pb-1.5 text-fg-muted',
-                index > 0 && 'mt-4'
-              )}
-            >
-              {section.label}
-            </div>
-            <div className="flex flex-col gap-1 sm:gap-0.5">
-              {section.items.map((i) => (
-                <Row
-                  active={isActive(pathname, i)}
-                  item={i}
-                  key={i.to}
-                  onNavigate={onNavigate}
-                  {...dot(i)}
-                />
-              ))}
-            </div>
+      {nav.sections.map((section, index) => (
+        <div key={section.label}>
+          <div
+            className={cn(
+              't-label px-3 pt-0 pb-1.5 text-fg-muted',
+              index > 0 && 'mt-4'
+            )}
+          >
+            {section.label}
           </div>
-        ))
-      )}
+          <div className={cn('flex flex-col', ROW_GAP)}>
+            {section.items.map((i) => (
+              <Row
+                active={isActive(pathname, i)}
+                item={i}
+                key={i.to}
+                onNavigate={onNavigate}
+                {...dot(i)}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
 
       {/* The voice card (VoiceCard) is hidden for now (Epo 2026-12-04): its
           turning ring re-composited every frame and made the phone menu's
@@ -376,10 +312,10 @@ export function Sidebar({
         className={cn(
           // `line`, a shade over `divider`, shows on the page colour.
           'mt-3 flex flex-col border-line border-t pt-2',
-          rowGap(rail)
+          ROW_GAP
         )}
       >
-        {withAccount && (
+        {account && (
           <GettingStartedRow
             className={cn(BASE_BUTTON_STYLE, ROW_CLASS, ROW_IDLE)}
             onNavigate={onNavigate}
@@ -391,10 +327,9 @@ export function Sidebar({
             item={i}
             key={i.to}
             onNavigate={onNavigate}
-            rail={rail}
           />
         ))}
-        {withAccount &&
+        {account &&
           (onNavigate ? (
             // The phone drawer: a link to account settings and Log out.
             <ProfileRow onNavigate={onNavigate} />
@@ -406,34 +341,6 @@ export function Sidebar({
       </div>
     </nav>
   );
-
-  if (rail)
-    return (
-      // The hover area is the whole strip from the window edge to the page
-      // panel; it reaches over the shell's 10px padding without taking layout
-      // width (-mr). The 62px card sits 4px in from both, its rows centred in
-      // the strip, and widens over the page. Frosted, it blurs the page it
-      // covers.
-      <div className="group/rail relative z-40 -mr-2.5 w-17.5 shrink-0">
-        {/* Once the widening starts, the hover area is the full width at
-            once, so moving right while the card still grows keeps it open.
-            A pass across the rail under the 100ms delay never catches it. */}
-        <div className="invisible absolute inset-y-2.5 left-1 w-52 transition-[visibility] duration-0 group-hover/rail:visible group-hover/rail:delay-100" />
-        <Card
-          asChild
-          className={cn(
-            RAIL_LABELS,
-            'absolute inset-y-2.5 left-1 z-40 flex rail-open:w-52 w-[62px] items-stretch gap-0 overflow-y-auto overflow-x-hidden px-2.5 pt-4 pb-2.5 transition-[width,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-smooth-out) group-hover/rail:shadow-pop group-hover/rail:delay-100',
-            frosted && 'backdrop-blur-[16px]'
-          )}
-          data-frosted={frosted || undefined}
-          radius="card-xl"
-          theme="page"
-        >
-          {body}
-        </Card>
-      </div>
-    );
 
   // Frosted over the page frame's paint in the shell (`.page-frame`) when the
   // Theme drawer picks the left panel; the phone drawer's copy is portalled
@@ -468,10 +375,8 @@ export function MobileNavDrawer({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  // The trigger hides from sm (rail) or lg (sidebar); close with it.
-  const triggerGone = useMediaQuery(
-    account ? '(min-width: 640px)' : '(min-width: 1024px)'
-  );
+  // The trigger hides from lg, where the sidebar shows; close with it.
+  const triggerGone = useMediaQuery('(min-width: 1024px)');
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // The nav is built once the page is idle and kept while closed, so a tap
   // only opens it: built at the tap it held that frame for 90-140 ms on a
@@ -533,7 +438,7 @@ export function MobileNavDrawer({
   );
 }
 
-/** The phone (below sm) top of a page, scrolling with it: the nav drawer's
+/** The top of a page below lg, scrolling with it: the nav drawer's
  * menu button, then the profile menu behind an avatar a little larger than it
  * that carries the unread notifications dot; its Notifications item opens the
  * notifications page. */
@@ -544,7 +449,7 @@ export function PhoneTopRow({ className }: { className?: string }) {
   });
   return (
     <div
-      className={cn('flex items-center justify-between sm:hidden', className)}
+      className={cn('flex items-center justify-between lg:hidden', className)}
     >
       {/* On a frosted panel it shows the frost instead of painting over it. */}
       <MobileNavDrawer

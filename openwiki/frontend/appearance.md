@@ -18,15 +18,15 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   with a progress ring above Settings, which opens its list in a popover
   (`GettingStartedRow`; behaviour in
   `openwiki/authorization-permissions-lifecycles.md`).
-- The 640–1023px rail uses the same rows on a 62px card (10px padding), its
-  icons 22px against the sidebar's 19, and a line as wide as its rows parts
-  its groups where the sidebar has section labels, widening with it on hover,
-  like the line above its foot; both lines use `line`, a shade darker than
-  `divider` (Epo 2026-11-24). The phone nav drawer's foot is a
-  link to Settings → Account (avatar and name) with a danger-light Log out
-  button on its right (`ProfileRow`), no menu. Phones keep the avatar menu in
-  the page's top row (`PhoneTopRow`), which holds only the menu button and the
-  avatar (the recent-files arrow and the mic were removed, Epo 2026-11-11).
+- There is no collapsed rail (Epo 2026-12-08): below `lg` the sidebar is
+  gone and each page opens with a top row (`PhoneTopRow`) holding only the
+  nav drawer's menu button and the avatar menu (the recent-files arrow and
+  the mic were removed, Epo 2026-11-11). `lg` keeps a 1024px window's page
+  at about 800px; at 768px a sidebar would leave about 540px. The nav
+  drawer's foot is a link to Settings → Account (avatar and name) with a
+  danger-light Log out button on its right (`ProfileRow`), no menu. An open
+  file or material (`MaterialOpen`) has no top row at any width: the
+  document's header and its back button take the top (Epo 2026-12-08).
 - Over a page frame the sidebar's rows hover with a translucent tint
   (`--surface-page-hover` and `--surface-card-hover-bg` are redefined under
   `[data-frosted]`), so the frost shows through. A row's hover ⋮
@@ -324,7 +324,6 @@ How it is drawn:
   has one rule for all three. Left is the sidebar and the workspace's left
   panel; centre is the page panel, the workspace viewer and the bank's
   questions; right is the bank's topics.
-  The rail sidebar (640–1023px) overlays the page and never frosts.
 - Inside a frosted panel a few tokens turn translucent, the same for every
   panel: hovers, `--divider` (Tabs' line, rules), `--border-default`, and
   fields (`--surface-field-bg`, so selects and inputs). `--frost-fill` is the

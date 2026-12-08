@@ -20,7 +20,6 @@
 @custom-variant frosted (&:is(html[data-page-frame] .page-frame [data-frosted] *));
 /* The sidebar rail is widened: hovered, holding keyboard focus, or with one
    of its menus open. */
-@custom-variant rail-open (&:is(:where(.group\/rail):is(:hover, :has(:focus-visible, [aria-expanded="true"])) *));
 
 /* ============================================================
    Tailwind bridge — semantic roles → utilities.
