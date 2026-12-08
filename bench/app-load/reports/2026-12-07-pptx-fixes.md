@@ -241,8 +241,58 @@ engine and a face finished together.
 statically. `prewarm.ts`, which the viewer imports, names the XLSX editor's
 engine (`?url`), so the list carried 1.8 MB that no deck fetches. A
 workspace holding a deck cost about 3 MB per deploy per device on UAT, not
-1.2 MB. Fixed on `claude/pptx-open-uat`: the list names the deck's engine
+1.2 MB. Fixed in `6ebb19282`: the list names the deck's engine
 (`pptx_view_wasm_bg`), as it names the faces. The test now puts the XLSX
-engine in the viewer's imports. Taking those 1.8 MB off the deep link should
-bring its slide in about 1 s sooner on this connection, which needs a rerun
-after that deploy.
+engine in the viewer's imports. The next section measures it on UAT.
+
+### After the fix (`6ebb19282`, 2026-12-08)
+
+UAT's deck list has 16 files, with no XLSX engine (it had 17).
+
+**A straight rerun can't be compared.** The same five rounds came out slower
+everywhere, the click and the cold start included. The connection was slower
+than the day before:
+
+- `main.js` (165 KB): 0.59 → 1.0 s;
+- Clerk's script: 1.2 → 2.0 s;
+- the drawing board (617 KB): 0.66 → 2.1 s.
+
+Each run made the same requests (387 and 388 a run). Those runs are in
+`uat/fix-*.json`.
+
+**So the fix was measured against the old list on the same connection.**
+Five interleaved pairs of deep links per deck, alternating which went first:
+
+- "old" adds the XLSX engine to the prefetch (`pptx-open.cjs --extra-fetch`).
+  The page fetches it as the prefetch does (credentialed, no-cors), the
+  moment the prefetch asks for the viewer's engine.
+- "new" is UAT as deployed.
+
+The cold start before the open varied from 2.3 to 9.3 s between runs, and
+the fix doesn't touch it. The table counts from the start of the file's open
+(the app's `open` mark) to the slide (`ready`). The runs are in
+`uat/ab-*.json`.
+
+| Open to slide, ms | Old list | New list |
+| --- | --- | --- |
+| Deep link, lecture | 5947 (4685–10844) | 4347 (3157–7304) |
+| Deep link, lesson | 4602 (4130–7052) | 3243 (2957–6110) |
+
+- **1.4 to 1.6 s sooner** at the median. Paired run by run, the new list was
+  ahead in 8 of the 10 pairs, by a median of 0.9 s for `lecture.pptx` and
+  1.4 s for `lesson.pptx`.
+- **The viewer's engine arrives sooner.** From the open to the end of the
+  viewer's engine: 4.2 → 2.7 s for `lecture.pptx`, 4.0 → 3.1 s for
+  `lesson.pptx`. With 1.8 MB less on the link, its 861 KB finishes earlier.
+
+**What the deep link still waits for.** The frame's script now runs as the
+deck's prefetch finishes. In 15 of the 20 runs after the fix, it ran within
+0.3 s of the viewer's engine (861 KB) finishing, before or after. That
+prefetch shares the link with:
+
+- the file's 313 KB, from the R2 bucket in the EU;
+- the drawing board's 617 KB and the workspace page's 94 KB, from the idle
+  canvas prefetch. It started within 0.25 s of the deck's prefetch in 17 of
+  the 20 runs.
+
+The board and the engine each took a median of about 1.9 s on this link.
