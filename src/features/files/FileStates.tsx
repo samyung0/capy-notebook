@@ -19,6 +19,7 @@ import {
   failedNotIndexedMessage,
   fileIsIngesting,
   notIndexedMessage,
+  officeFormatOf,
 } from './fileUtils';
 
 export function FileLoading({
@@ -162,7 +163,8 @@ export function SourceReplacedBanner({ paused }: { paused?: boolean }) {
   );
 }
 
-/** Shown under the file header when ingest did not write retrieval chunks. */
+/** Shown under the file header when ingest did not write retrieval chunks;
+ * an Office file says so only when it failed (Epo 2026-12-08). */
 export function FileNotIndexedBanner({
   file,
 }: {
@@ -170,6 +172,7 @@ export function FileNotIndexedBanner({
 }) {
   if (fileIsIngesting(file.status) || file.indexed) return null;
   const failed = file.status === 'failed';
+  if (!failed && officeFormatOf(file)) return null;
   return (
     <FileBanner
       message={failed ? failedNotIndexedMessage(file) : notIndexedMessage(file)}

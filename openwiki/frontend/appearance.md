@@ -178,20 +178,23 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   file's Preview, a quiz's or set's Practice) is `PageButton`: 36px (`h-9`) in every
   style and on every screen (Epo 2026-11-16). The center header row
   (`data-center-header`) is `shrink-0`, so a tall page under it, as the
-  Files view is, cannot squeeze it below its 48/60px.
-  An open file's header (`CenterContentHeader`, Epo 2026-11-16): back (a
-  phone's bare arrow, named Files for screen readers), the file's icon, name,
-  Hidden chip and save status on the left; presence, Undo/Redo and Preview (its
-  word, no eye: the eye read as the Hidden chip's) on the right, with ⋮ last
-  at every width. On phones Preview (a quiz's, a note's Preview/Edit/Close) is
-  the first item in ⋮ instead (`usePhoneMenuItem` in `fileModeContext.ts`).
-  A quiz's or set's Practice is not in the header: it sits at the pane's top
-  right beside the title (`QuizPaneTitle`, `PaintedCards`). Neighbours sit about 10px apart by their ink:
-  the save status is pulled 4px in after the name or chip, a quiz's buttons
-  Preview 4px past Redo, and ⋮ 4px past Preview, in the toolbar's square
-  box like Undo and Redo (Epo 2026-11-20: a 24px-wide box read as squished
-  in its focus ring); on phones (no Preview there) its 30px box sits 4px
-  in. The first hidden quiz opened on a browser by someone who may share it
+  Files view is, cannot squeeze it below its 44px.
+  An open file's header (`CenterContentHeader`, Epo 2026-11-16; one 44px row
+  at every width, Epo 2026-12-08): back (a phone's bare arrow, named Files for
+  screen readers), the file's icon, name, Hidden chip and save status on the
+  left; presence and Undo/Redo on the right, with ⋮ last. An Office file's menu
+  bar (File, View) and Present are a 30px row under it once its menus arrive,
+  and a ready Office file without an index shows no "not indexed" strip (a
+  failed one still says so). Preview and Practice are not in the header: a
+  note's, quiz's or set's sit in the quiet row above its title
+  (`ItemActionRow`; `NoteHeading`, `QuizPaneTitle`, `PaintedCards`), at every
+  width. A quiz's or set's cover shows as a 160px banner on its page
+  (`MaterialBanner`: across the set's pane, over the quiz's column), its editors
+  changing it there; notes take none yet (covers are kept to quizzes and sets).
+  Neighbours sit about 10px apart by their ink: the save status is pulled 4px
+  in after the name or chip, and ⋮ sits in the toolbar's square box like Undo
+  and Redo (Epo 2026-11-20: a 24px-wide box read as squished in its focus
+  ring); on phones its 30px box sits 4px in. The first hidden quiz opened on a browser by someone who may share it
   shows an accent callout under its Hidden chip (Epo 2026-11-20, board A of
   the hidden quiz callout mock): "Quiz made is hidden by default", a line on
   clicking the chip to share it, and Got it. It takes no focus, stays through

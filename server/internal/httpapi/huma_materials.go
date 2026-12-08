@@ -129,6 +129,9 @@ func (a *api) materialResponse(
 		return nil, materialContentError(ctx, material.ID, err)
 	}
 	body.SharePath = a.s.MaterialSharePath(material)
+	if err := a.signCovers(ctx, body.Cover); err != nil {
+		return nil, hErr(err)
+	}
 	// A note's footer also credits its live embeds: the app unions them with
 	// the document's current embeds (Epo 2026-10-11), so it gets them by id.
 	if material.Kind == "note" {

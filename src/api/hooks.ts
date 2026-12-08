@@ -3538,7 +3538,7 @@ function invalidateQuiz(qc: ReturnType<typeof useQueryClient>, id: string) {
 }
 
 /** Sets a quiz's or flashcard set's card cover, or removes it (null); its
- * Files card and its Explore card show it. */
+ * Files card, its Explore card and its page's banner show it. */
 export function useSetMaterialCover() {
   const qc = useQueryClient();
   return useMutation({
@@ -3560,6 +3560,8 @@ export function useSetMaterialCover() {
       if (v.kind === 'quiz') invalidateQuiz(qc, v.id);
       else {
         qc.invalidateQueries({ queryKey: qk.flashcardSet(v.id) });
+        // The open set's banner reads its material.
+        qc.invalidateQueries({ queryKey: qk.material(v.id) });
         invalidateAllMaterials(qc);
       }
       if (workspaceId)

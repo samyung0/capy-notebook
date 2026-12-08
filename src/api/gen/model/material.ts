@@ -5,6 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AccessCapabilities } from './accessCapabilities.ts';
+import type { Cover } from './cover.ts';
 import type { Envelope } from './envelope.ts';
 import type { MaterialEmbedCredits } from './materialEmbedCredits.ts';
 import type { MaterialKind } from './materialKind.ts';
@@ -25,6 +26,7 @@ export interface Material {
   content: Envelope;
   /** UTF-8 byte length of persisted content JSON */
   contentBytes: number;
+  cover?: Cover;
   createdAt: string;
   embedCredits?: MaterialEmbedCredits;
   hidden?: boolean;

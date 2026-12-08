@@ -38,8 +38,8 @@ import { AppErrorBoundary } from '@/components/app/AppErrorBoundary';
 import { TabContent } from '@/components/app/tabPanel';
 import { FileBanner } from '@/components/banners/FileBanner';
 import { SaveBanner } from '@/components/banners/SaveBanner';
-import { PageButton } from '@/components/ui/Button';
 import { FloatingBarContext } from '@/components/ui/floatingBarContext';
+import { Icon } from '@/components/ui/Icon';
 import {
   isAccessRefused,
   isRefusedRead,
@@ -70,6 +70,8 @@ import {
 import { FlashcardGrid } from '@/features/flashcards/FlashcardGrid';
 import { LiveFlashcards } from '@/features/flashcards/LiveFlashcards';
 import { useLiveSetCards } from '@/features/flashcards/liveReads';
+import { ItemAction } from '@/features/materials/ItemActions';
+import { MaterialBanner } from '@/features/materials/MaterialBanner';
 import type { ReadOnlyCode } from '@/features/notes/collaborationEvents';
 import type { NoteEditorStatus } from '@/features/notes/editorMode';
 import { useLiveQuizQuestions } from '@/features/quizzes/liveQuizReads';
@@ -615,6 +617,9 @@ function MaterialContentBody({
       <QuizEditor
         // Preview: the quiz as members get it (Epo 2026-11-15).
         action={!keptDeleted && <QuizPreviewButton quizId={materialId} />}
+        banner={
+          <MaterialBanner className="mb-5 rounded-card" material={material} />
+        }
         copy={roomCopy}
         key={materialId}
         onPresenceChange={onPresenceChange}
@@ -644,6 +649,7 @@ function MaterialContentBody({
       <div className="flex h-full min-h-0 flex-col">
         {readOnly && readOnlyStrip}
         <div className="min-h-0 flex-1 overflow-auto">
+          <MaterialBanner material={material} />
           <TabContent centered={centerQuiz}>
             {editorMounted ? (
               <LiveFlashcards
@@ -738,6 +744,12 @@ function MaterialContentBody({
           <div className="relative h-full min-h-0 overflow-auto">
             {material.kind === 'quiz' ? (
               <QuizPreview
+                banner={
+                  <MaterialBanner
+                    className="mb-5 rounded-card"
+                    material={material}
+                  />
+                }
                 content={material.content}
                 live={!trashed}
                 provenance={material.provenance}
@@ -768,6 +780,7 @@ function MaterialContentBody({
  * Material reads carry learner questions with no answer key; only the quiz
  * editor loads the key. */
 function QuizPreview({
+  banner,
   content,
   live,
   provenance,
@@ -775,6 +788,8 @@ function QuizPreview({
   target,
   title,
 }: {
+  /** The quiz's cover, above its title. */
+  banner: ReactNode;
   content: MaterialDocument;
   /** Off for a quiz opened from the Trash: its stored questions only, and
    * no Study. */
@@ -805,6 +820,7 @@ function QuizPreview({
           live && (
             <QuizPaneTitle
               action={<PracticeButton kind="quiz" materialId={quizId} />}
+              banner={banner}
               title={title}
             />
           )
@@ -833,8 +849,8 @@ function PracticeButton({
 }) {
   const navigate = useNavigate();
   return (
-    <PageButton
-      className="shrink-0"
+    <ItemAction
+      icon={<Icon name="play" size={15} />}
       onClick={() =>
         kind === 'quiz'
           ? navigate({
@@ -846,10 +862,9 @@ function PracticeButton({
               to: '/flashcards/$flashcardSetId',
             })
       }
-      variant="dark"
     >
       {m.action_practice()}
-    </PageButton>
+    </ItemAction>
   );
 }
 

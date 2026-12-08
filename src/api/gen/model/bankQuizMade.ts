@@ -6,6 +6,7 @@
  */
 import type { AccessCapabilities } from './accessCapabilities.ts';
 import type { BankQuizMadeEmbedCredits } from './bankQuizMadeEmbedCredits.ts';
+import type { Cover } from './cover.ts';
 import type { DroppedAsset } from './droppedAsset.ts';
 import type { Envelope } from './envelope.ts';
 import type { MaterialKind } from './materialKind.ts';
@@ -26,6 +27,7 @@ export interface BankQuizMade {
   content: Envelope;
   /** UTF-8 byte length of persisted content JSON */
   contentBytes: number;
+  cover?: Cover;
   createdAt: string;
   /** Images the copies left out, by the bank question copied: not ready, or no longer there */
   droppedAssets: DroppedAsset[];

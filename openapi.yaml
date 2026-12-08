@@ -1648,6 +1648,8 @@ components:
           description: UTF-8 byte length of persisted content JSON
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
         createdAt:
           format: date-time
           type: string
@@ -5801,6 +5803,8 @@ components:
           description: UTF-8 byte length of persisted content JSON
           format: int64
           type: integer
+        cover:
+          $ref: "#/components/schemas/Cover"
         createdAt:
           format: date-time
           type: string

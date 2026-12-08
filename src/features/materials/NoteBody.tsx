@@ -23,8 +23,7 @@ import { materialTokenQuery } from '@/api/hooks';
 import type { Material, Quiz } from '@/api/types';
 import { AppErrorBoundary } from '@/components/app/AppErrorBoundary';
 import { SaveBanner } from '@/components/banners/SaveBanner';
-import { PageButton } from '@/components/ui/Button';
-import { PaneLoading, Spinner } from '@/components/ui/feedback';
+import { PaneLoading } from '@/components/ui/feedback';
 import { FloatingBarContext } from '@/components/ui/floatingBarContext';
 import {
   type CopyLabel,
@@ -35,20 +34,18 @@ import {
 import { NoteSeat, NoteSeatContext } from '@/features/collaboration/noteSeat';
 import type { PresenceConnection } from '@/features/collaboration/presence';
 import {
-  FileActionsTarget,
-  usePhoneMenuItem,
-} from '@/features/files/fileModeContext';
-import {
   EmbedStatusProvider,
   useEmbedStatusSink,
 } from '@/features/materials/embeds/embedStatus';
 import type { ReadOnlyCode } from '@/features/notes/collaborationEvents';
 import type { NoteEditorStatus } from '@/features/notes/editorMode';
 import { NoteBlocks } from '@/features/notes/liveNoteBlocks';
-import { NoteDisplayToggles } from '@/features/notes/NoteDisplayToggles';
 import {
   countWords,
   NoteHeading,
+  type NotePreviewAction,
+  NotePreviewActionContext,
+  NoteToolbarToggleContext,
   noteText,
 } from '@/features/notes/NoteHeading';
 import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
@@ -348,7 +345,6 @@ export function NoteBody({
   if (!staticNote && seed !== undefined) handed.current ??= 'reader';
   return (
     <div className="relative h-full min-h-0 overflow-auto">
-      <NoteDisplayToggles />
       {citation && <NoteCitation citation={citation} />}
       <Suspense fallback={<NoteSkeleton />}>
         {!staticNote && seed !== undefined ? (
@@ -564,7 +560,6 @@ function NotePreview({
   }, [box, drawn, place, ready]);
   return (
     <div className="h-full overflow-auto" ref={box}>
-      <NoteDisplayToggles />
       {ready ? (
         <Suspense fallback={<NoteSkeleton />}>
           <GivenUpCode.Provider value={givenUp}>
@@ -692,7 +687,6 @@ function PaintedFrame({
   const [joinFailed, setJoinFailed] = useState<{ retry: () => void } | null>(
     null
   );
-  const headerActions = useContext(FileActionsTarget);
   const previewBox = useRef<HTMLDivElement>(null);
   const previewDrawn = useRef<MaterialValue>([]);
   const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
@@ -766,21 +760,31 @@ function PaintedFrame({
       }
     );
   };
-  // Phones have the header's Preview (or Edit, Close) in ⋮ (Epo 2026-11-16).
-  usePhoneMenuItem(
-    'preview',
-    builds
-      ? {
-          disabled: !plate || opening || closing,
-          icon: previewOpen ? (locked ? 'navigationBack' : 'pencil') : 'view',
-          label: previewOpen
-            ? locked
-              ? m.note_preview_close()
-              : m.action_edit()
-            : m.editor_embed_preview(),
-          onClick: previewOpen ? closePreview : openPreview,
-        }
-      : null
+  // The row above the note's title carries Preview, then Edit or Close while
+  // it is open (board Note B, Epo 2026-12-08). The press reads the latest
+  // open and close.
+  const press = useRef(openPreview);
+  press.current = previewOpen ? closePreview : openPreview;
+  const previewAction = useMemo<NotePreviewAction | null>(
+    () =>
+      builds
+        ? {
+            busy: opening || closing,
+            disabled: !plate,
+            icon: previewOpen ? (locked ? 'navigationBack' : 'pencil') : 'view',
+            label: previewOpen
+              ? locked
+                ? m.note_preview_close()
+                : m.action_edit()
+              : m.editor_embed_preview(),
+            onClick: () => press.current(),
+            // Before the press takes the focus from the note.
+            onPointerDown: () => {
+              focusAtPress.current = !!plate?.api.isFocused();
+            },
+          }
+        : null,
+    [builds, closing, locked, opening, plate, previewOpen]
   );
   // Something that needs the editor now: no waiting for the place.
   const exitPreview = useEffectEvent(() => {
@@ -830,105 +834,86 @@ function PaintedFrame({
   );
   return (
     <AppErrorBoundary resetKeys={[materialId]}>
-      <div className="flex h-full min-h-0 flex-col">
-        {joinFailed && (
-          <SaveBanner onRetry={joinFailed.retry} state="unreachable" />
-        )}
-        <div className="relative min-h-0 flex-1">
-          {!paintGone && (
+      <NotePreviewActionContext.Provider value={previewAction}>
+        <div className="flex h-full min-h-0 flex-col">
+          {joinFailed && (
+            <SaveBanner onRetry={joinFailed.retry} state="unreachable" />
+          )}
+          <div className="relative min-h-0 flex-1">
+            {!paintGone && (
+              <div
+                className="relative h-full min-h-0 overflow-auto"
+                data-note-paint=""
+                hidden={shown}
+                ref={paintBox}
+              >
+                {citation && <NoteCitation citation={citation} />}
+                <NoteToolbarToggleContext.Provider value={HELD_TOOLBAR}>
+                  <EmbedViewContext.Provider value={HeldEmbed}>
+                    <Suspense fallback={<NoteSkeleton />}>
+                      <PaintedNote
+                        label={label}
+                        material={material}
+                        value={firstBlocks}
+                      />
+                      {cut && <div ref={paintEnd} />}
+                      {material && !cut && (
+                        <DocumentAttribution
+                          material={material}
+                          value={painted}
+                        />
+                      )}
+                    </Suspense>
+                  </EmbedViewContext.Provider>
+                </NoteToolbarToggleContext.Provider>
+              </div>
+            )}
             <div
-              className="relative h-full min-h-0 overflow-auto"
-              data-note-paint=""
-              hidden={shown}
-              ref={paintBox}
+              className={cn('h-full', !shown && 'invisible absolute inset-0')}
+              inert={!shown}
             >
-              <NoteDisplayToggles toolbar={HELD_TOOLBAR} />
-              {citation && <NoteCitation citation={citation} />}
-              <EmbedViewContext.Provider value={HeldEmbed}>
-                <Suspense fallback={<NoteSkeleton />}>
-                  <PaintedNote
+              {builds && (
+                <Suspense fallback={null}>
+                  <EditorPreviewing.Provider value={previewing}>
+                    <NotePreviewHost.Provider value={hostApi}>
+                      <EmbedStatusProvider value={embedStatus.sink}>
+                        <NoteEditor
+                          allowExternalAssets={allowExternalAssets}
+                          materialId={materialId}
+                          onEditorStatusChange={embedStatus.onNote}
+                          onJoinFailed={onJoinFailed}
+                          onPresenceChange={onPresenceChange}
+                          onReadOnly={onReadOnly}
+                          onShown={onShown}
+                          seed={seed}
+                        />
+                      </EmbedStatusProvider>
+                    </NotePreviewHost.Provider>
+                  </EditorPreviewing.Provider>
+                </Suspense>
+              )}
+            </div>
+            {previewAt &&
+              plate &&
+              material &&
+              previewHost &&
+              createPortal(
+                <AppErrorBoundary resetKeys={[materialId]}>
+                  <NotePreview
+                    box={previewBox}
+                    drawn={previewDrawn}
+                    editor={plate}
                     label={label}
                     material={material}
-                    value={firstBlocks}
+                    place={previewAt}
+                    seat={previewSeat}
                   />
-                  {cut && <div ref={paintEnd} />}
-                  {material && !cut && (
-                    <DocumentAttribution material={material} value={painted} />
-                  )}
-                </Suspense>
-              </EmbedViewContext.Provider>
-            </div>
-          )}
-          <div
-            className={cn('h-full', !shown && 'invisible absolute inset-0')}
-            inert={!shown}
-          >
-            {builds && (
-              <Suspense fallback={null}>
-                <EditorPreviewing.Provider value={previewing}>
-                  <NotePreviewHost.Provider value={hostApi}>
-                    <EmbedStatusProvider value={embedStatus.sink}>
-                      <NoteEditor
-                        allowExternalAssets={allowExternalAssets}
-                        materialId={materialId}
-                        onEditorStatusChange={embedStatus.onNote}
-                        onJoinFailed={onJoinFailed}
-                        onPresenceChange={onPresenceChange}
-                        onReadOnly={onReadOnly}
-                        onShown={onShown}
-                        seed={seed}
-                      />
-                    </EmbedStatusProvider>
-                  </NotePreviewHost.Provider>
-                </EditorPreviewing.Provider>
-              </Suspense>
-            )}
+                </AppErrorBoundary>,
+                previewHost
+              )}
           </div>
-          {previewAt &&
-            plate &&
-            material &&
-            previewHost &&
-            createPortal(
-              <AppErrorBoundary resetKeys={[materialId]}>
-                <NotePreview
-                  box={previewBox}
-                  drawn={previewDrawn}
-                  editor={plate}
-                  label={label}
-                  material={material}
-                  place={previewAt}
-                  seat={previewSeat}
-                />
-              </AppErrorBoundary>,
-              previewHost
-            )}
         </div>
-        {builds &&
-          headerActions &&
-          createPortal(
-            <PageButton
-              aria-busy={opening || closing || undefined}
-              // Its word alone, as a quiz's Preview (Epo 2026-11-16): the eye
-              // read as the Hidden chip's. Phones have it in ⋮.
-              className="shrink-0 max-sm:hidden sm:mr-1"
-              disabled={!plate}
-              onClick={previewOpen ? closePreview : openPreview}
-              // Before the press takes the focus from the note.
-              onPointerDown={() => {
-                focusAtPress.current = !!plate?.api.isFocused();
-              }}
-              variant="outline"
-            >
-              {(opening || closing) && <Spinner className="size-4.5" />}
-              {previewOpen
-                ? locked
-                  ? m.note_preview_close()
-                  : m.action_edit()
-                : m.editor_embed_preview()}
-            </PageButton>,
-            headerActions
-          )}
-      </div>
+      </NotePreviewActionContext.Provider>
     </AppErrorBoundary>
   );
 }

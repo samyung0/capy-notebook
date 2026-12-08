@@ -34,6 +34,13 @@ vi.mock('@/api/auth', () => ({
   authHeaders: async () => ({}),
   USE_MSW: false,
 }));
+// Words count when the page is idle: here at once.
+vi.mock('@/lib/whenIdle', () => ({
+  whenIdle: (run: () => void) => {
+    run();
+    return () => undefined;
+  },
+}));
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { api } = await import('@/api/client');
@@ -89,12 +96,11 @@ it('renames the file when the title is changed and left', async () => {
   await act(async () => root.unmount());
 });
 
-// Info opens what the file carries (mock I1): no topic reads as Other files.
-it("opens the Info row with the file's own details", async () => {
+// What the file carries shows under the title as a page's properties (board
+// Note B): no topic reads as Other files.
+it("shows the file's own details under the title", async () => {
   vi.spyOn(api, 'get').mockResolvedValue([]);
   const root = await show();
-  const info = document.querySelector('button') as HTMLButtonElement;
-  await act(async () => info.click());
   const text = document.querySelector('dl')?.textContent ?? '';
   expect(text).toContain('Other files');
   expect(text).toContain('412');
