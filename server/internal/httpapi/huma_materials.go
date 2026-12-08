@@ -132,6 +132,11 @@ func (a *api) materialResponse(
 	if err := a.signCovers(ctx, body.Cover); err != nil {
 		return nil, hErr(err)
 	}
+	tags, editor, err := a.s.MaterialMeta(ctx, material.ID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	body.Tags, body.LastEditedBy = apimodel.WrapTags(tags), editor
 	// A note's footer also credits its live embeds: the app unions them with
 	// the document's current embeds (Epo 2026-10-11), so it gets them by id.
 	if material.Kind == "note" {
@@ -403,6 +408,10 @@ func (a *api) updateMaterial(
 		Cover:          coverArt,
 		ClearCover:     clearCover,
 		UpdatedBy:      userID(ctx),
+	}
+	if in.Body.Tags != nil {
+		tags := apimodel.ToTagRefs(*in.Body.Tags)
+		patch.Tags = &tags
 	}
 	// topicId: "" unfiles (NULL), a real id files it, omitted leaves it.
 	if in.Body.TopicID != nil {

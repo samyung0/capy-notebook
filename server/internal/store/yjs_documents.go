@@ -55,6 +55,16 @@ type ProjectedMaterial struct {
 	UpdatedAt time.Time
 }
 
+// SetMaterialEditor records who made a material's last room edit, which a
+// projection names (Epo 2026-12-08). An account deleted since leaves the
+// row as it was.
+func (s *Store) SetMaterialEditor(ctx context.Context, materialID, userID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE materials SET updated_by=$2
+		WHERE id=$1 AND updated_by IS DISTINCT FROM $2
+		  AND EXISTS (SELECT 1 FROM users WHERE id=$2)`, materialID, userID)
+	return err
+}
+
 // ProjectMaterialContent advances the validated JSON read model from a Y.Doc
 // version that the collaboration service has already durably stored. The
 // caller parsed the content once into the projection; everything here reads

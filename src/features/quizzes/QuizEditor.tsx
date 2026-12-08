@@ -239,11 +239,14 @@ function QuizEditorBody({
 export function QuizPaneTitle({
   action,
   banner,
+  meta,
   title,
 }: {
   action: ReactNode;
   /** The quiz's cover, above the row (MaterialBanner). */
   banner?: ReactNode;
+  /** The line and tags under the title (MaterialMeta, Epo 2026-12-08). */
+  meta?: ReactNode;
   title: string;
 }) {
   return (
@@ -251,6 +254,7 @@ export function QuizPaneTitle({
       {banner}
       <ItemActionRow className="mb-2">{action}</ItemActionRow>
       <h1 className="t-large-card-title min-w-0">{title}</h1>
+      {meta}
     </div>
   );
 }
@@ -392,6 +396,7 @@ export function QuizEditor({
   title,
   action,
   banner,
+  meta,
   practice,
   copy,
   onPresenceChange,
@@ -422,6 +427,8 @@ export function QuizEditor({
   /** Preview, after Practice in the row above the title. */
   action?: ReactNode;
   /** The quiz's cover, above that row. */
+  /** The line and tags under the title (MaterialMeta). */
+  meta?: ReactNode;
   banner?: ReactNode;
   /** Practice, first in the row above the title. */
   practice?: ReactNode;
@@ -489,6 +496,7 @@ export function QuizEditor({
         </>
       }
       banner={banner}
+      meta={meta}
       title={title}
     />
   );

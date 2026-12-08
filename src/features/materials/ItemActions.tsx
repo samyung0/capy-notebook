@@ -6,11 +6,12 @@ import {
   useState,
 } from 'react';
 import type { CoverConfig, Material } from '@/api/types';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CoverArt, useCoverPaint } from '@/components/ui/CoverArt';
 import { Spinner } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
-import { m } from '@/i18n';
+import { getLocale, m } from '@/i18n';
 import { cn } from '@/lib/cn';
 
 /**
@@ -113,8 +114,22 @@ const ItemDetailsDialog = lazy(() =>
   }))
 );
 
-/** Edit details, last in the row for whoever may edit the item: its name and
- * banner in a dialog (board EditDialog, Epo 2026-12-08). */
+function DetailsDialog({
+  material,
+  onClose,
+}: {
+  material: Material;
+  onClose: () => void;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <ItemDetailsDialog material={material} onClose={onClose} />
+    </Suspense>
+  );
+}
+
+/** Edit details, last in the row for whoever may edit the item: its name,
+ * banner and tags in a dialog (board EditDialog, Epo 2026-12-08). */
 export function EditDetailsAction({ material }: { material: Material }) {
   const [open, setOpen] = useState(false);
   if (!material.capabilities.canEdit) return null;
@@ -127,13 +142,74 @@ export function EditDetailsAction({ material }: { material: Material }) {
         {m.item_details_edit()}
       </ItemAction>
       {open && (
-        <Suspense fallback={null}>
-          <ItemDetailsDialog
-            material={material}
-            onClose={() => setOpen(false)}
-          />
-        </Suspense>
+        <DetailsDialog material={material} onClose={() => setOpen(false)} />
       )}
     </>
+  );
+}
+
+/**
+ * Under a note's, quiz's or set's title (Epo 2026-12-08, boards NoteTags,
+ * QuizTags, FlashTags): "Last edited by … on Dec 8, 2026", then its tags.
+ * Whoever may edit gets Add tag, which opens Edit details; a reader sees the
+ * tags alone, and no row when there are none.
+ */
+export function MaterialMeta({
+  className,
+  material,
+}: {
+  className?: string;
+  material: Material;
+}) {
+  const [open, setOpen] = useState(false);
+  const tags = material.tags ?? [];
+  const { canEdit } = material.capabilities;
+  const date = new Intl.DateTimeFormat(getLocale(), {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(material.updatedAt));
+  return (
+    <div className={cn('flex flex-col gap-2.5', className)}>
+      <p className="t-meta text-fg-muted">
+        {material.lastEditedBy
+          ? m.item_last_edited_by({ date, name: material.lastEditedBy })
+          : m.item_last_edited({ date })}
+      </p>
+      {(tags.length > 0 || canEdit) && (
+        <ul
+          aria-label={m.common_tags()}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {tags.map((tag) => (
+            <li key={tag.id || tag.value}>
+              {/* Grey on the page's own white, as board NoteTags draws them. */}
+              <Badge className="bg-fg/6 font-medium" size="md">
+                # {tag.value}
+              </Badge>
+            </li>
+          ))}
+          {canEdit && (
+            <li>
+              {/* Alone, it lines up with the edited line above. */}
+              <button
+                className={cn(
+                  't-meta flex h-6.5 items-center gap-1 rounded-full px-2 text-fg-muted outline-none hover:bg-fg/6 hover:text-fg focus-visible:ring-2 focus-visible:ring-action',
+                  tags.length === 0 && '-ml-2'
+                )}
+                onClick={() => setOpen(true)}
+                type="button"
+              >
+                <Icon name="plus" size={14} />
+                {m.item_add_tag()}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+      {open && (
+        <DetailsDialog material={material} onClose={() => setOpen(false)} />
+      )}
+    </div>
   );
 }

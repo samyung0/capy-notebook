@@ -168,21 +168,24 @@ pub async fn project_doc(
     version: i64,
     doc: Doc,
     model: Model,
+    edited_by: Option<&str>,
 ) -> Result<(), String> {
     let content = content_of(doc, model, version).await?;
-    project(app, material_id, version, &content, None).await
+    project(app, material_id, version, &content, None, edited_by).await
 }
 
 /// `POST /internal/collaboration/materials/{id}/projection`. A quiz also
 /// names every editor asset its documents reference (`asset_ids`), complete
 /// questions or not, so an image in an incomplete one stays in use (REVIEW1
-/// S4).
+/// S4). `edited_by` names the member whose update the room took last, for the
+/// page's "Last edited by" (Epo 2026-12-08); none when no room ran it.
 pub async fn project(
     app: &Shared,
     material_id: &str,
     version: i64,
     content: &Value,
     asset_ids: Option<Vec<String>>,
+    edited_by: Option<&str>,
 ) -> Result<(), String> {
     let url = format!(
         "{}/internal/collaboration/materials/{}/projection",
@@ -195,9 +198,15 @@ pub async fn project(
         .post(url)
         .header("x-collaboration-secret", &app.config.secret)
         .timeout(Duration::from_secs(15))
-        .json(&match asset_ids {
-            Some(ids) => json!({ "assetIds": ids, "content": content, "yjsVersion": version }),
-            None => json!({ "content": content, "yjsVersion": version }),
+        .json(&{
+            let mut body = json!({ "content": content, "yjsVersion": version });
+            if let Some(ids) = asset_ids {
+                body["assetIds"] = json!(ids);
+            }
+            if let Some(user) = edited_by {
+                body["editedBy"] = json!(user);
+            }
+            body
         });
     if let Some(event) = &previous {
         request = request.header(RETRY_EVENT_HEADER, event);
@@ -287,6 +296,7 @@ pub async fn project_durable(
     app: &Shared,
     material_id: &str,
     catch_up: bool,
+    edited_by: Option<&str>,
 ) -> Result<Checked, String> {
     let _slot = app.projection_slots.take(material_id).await;
     let board = match note_store::durable(&app.db, material_id)
@@ -296,7 +306,7 @@ pub async fn project_durable(
         Some(note_store::Stored::Board(board)) => board,
         Some(note_store::Stored::Replay(durable)) => match durable.held {
             Some(_) => replay_board(app, material_id, durable).await?,
-            None => return project_replay(app, material_id, durable).await,
+            None => return project_replay(app, material_id, durable, edited_by).await,
         },
         None => return Err("material not found".into()),
     };
@@ -368,7 +378,8 @@ async fn project_board(
     .map_err(|error| error.to_string())??;
     let sent = images != held.images || (catch_up && held.projected_version < version);
     if sent {
-        project(app, material_id, version, &envelope(value), None).await?;
+        // A canvas's page shows no "Last edited by".
+        project(app, material_id, version, &envelope(value), None, None).await?;
     }
     Ok(Checked {
         version: if sent {
@@ -387,6 +398,7 @@ async fn project_replay(
     app: &Shared,
     material_id: &str,
     durable: note_store::Durable,
+    edited_by: Option<&str>,
 ) -> Result<Checked, String> {
     let version = durable.version;
     // The rows and their replay go before the projection is sent.
@@ -420,7 +432,7 @@ async fn project_replay(
         }
         return Err(UNREADABLE_QUIZ.into());
     };
-    project(app, material_id, version, &content, asset_ids).await?;
+    project(app, material_id, version, &content, asset_ids, edited_by).await?;
     Ok(Checked::sent(version))
 }
 
@@ -496,7 +508,7 @@ pub async fn run_pending(app: Shared) {
                 continue;
             }
             // project() records and reports its own failure.
-            let _ = project_durable(&app, &material_id, true).await;
+            let _ = project_durable(&app, &material_id, true, None).await;
         }
     }
 }

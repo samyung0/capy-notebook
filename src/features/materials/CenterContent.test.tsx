@@ -155,6 +155,7 @@ vi.mock('@/api/hooks', async () => {
               provenance,
               revision: 1,
               title: `Title ${id}`,
+              updatedAt: '2026-11-10T09:00:00Z',
               workspaceId: 'ws',
               ...materials[id],
             },
@@ -169,7 +170,7 @@ vi.mock('@/api/hooks', async () => {
             isPending: false,
           },
     useMe: () => ({ data: { id: 'u_1' } }),
-    // A note's title and Info row (NoteHeading) over its body.
+    // A note's title and edited line (NoteHeading) over its body.
     useMoveMaterial: () => ({ mutate: () => undefined }),
     useRestoreTrashed: () => ({ isPending: false, mutate: () => {} }),
     useTopics: () => ({ data: [] }),

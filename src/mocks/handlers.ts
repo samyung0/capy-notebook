@@ -3094,8 +3094,13 @@ export const handlers = [
       scopeFileNames?: string[];
       clearCover?: boolean;
       cover?: CoverConfig;
+      tags?: TagInput[];
     };
     if (body.title != null) mt.title = body.title;
+    // Tags from the editor's own list; a rename or new tags is their edit.
+    if (body.tags !== undefined) mt.tags = resolveTags('material', body.tags);
+    if (body.title != null || body.tags !== undefined)
+      mt.lastEditedBy = 'Kate Malone';
     // A note's, quiz's or set's banner (Edit details).
     if (body.cover || body.clearCover) writeMaterialCover(mt.id, body);
     // Empty-string sentinel unfiles; a real id files it; omitted leaves it.

@@ -164,12 +164,7 @@ import {
   piecesFromDrafts,
 } from './merge/pieces';
 import type { MergePiece } from './merge/types';
-import {
-  countWords,
-  NoteHeading,
-  NoteToolbarToggleContext,
-  noteText,
-} from './NoteHeading';
+import { NoteHeading, NoteToolbarToggleContext } from './NoteHeading';
 import { noteComponents } from './nodeComponents';
 import { useNoteEditorPrefs } from './noteEditorPrefs';
 import { sendCaret, sendPointer } from './notePresence';
@@ -399,19 +394,12 @@ const EditorNoteHeading = memo(function EditorNoteHeading({
       }}
       readonly={locked}
       title={material.title}
-      words={() => countWords(noteText(editor.children))}
     />
   );
 });
 
 /** The same over the own copy shown in the editor's place. */
-function LateCopyHeading({
-  material,
-  value,
-}: {
-  material: Material;
-  value: MaterialValue;
-}) {
+function LateCopyHeading({ material }: { material: Material }) {
   const displayWidth = useNoteEditorPrefs((state) => state.displayWidth);
   return (
     <NoteHeading
@@ -419,7 +407,6 @@ function LateCopyHeading({
       material={material}
       readonly
       title={material.title}
-      words={() => countWords(noteText(value))}
     />
   );
 }
@@ -2697,10 +2684,7 @@ export function NoteEditorCore({
                         (phase === 'live' || lateUnloaded) ? (
                           // The own copy, where no paused note shows it (Q295).
                           <div data-testid="late-copy">
-                            <LateCopyHeading
-                              material={material}
-                              value={lateCopy.value}
-                            />
+                            <LateCopyHeading material={material} />
                             <MaterialPreview
                               content={lateCopy}
                               isStandalone={!material.workspaceId}

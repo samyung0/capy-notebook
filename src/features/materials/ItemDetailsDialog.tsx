@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { uploadCoverImage } from '@/api/covers';
 import {
   UpdateMaterialBody,
+  updateMaterialBodyTagsItemValueMax,
+  updateMaterialBodyTagsMax,
   updateMaterialBodyTitleMax,
 } from '@/api/gen/validators';
 import { useUpdateMaterial } from '@/api/hooks';
@@ -13,7 +15,9 @@ import { Button } from '@/components/ui/Button';
 import { CoverArt } from '@/components/ui/CoverArt';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { Spinner } from '@/components/ui/feedback';
+import { flattenTagErrors } from '@/components/ui/flattenTagErrors';
 import { Input, InputError, InputTitle } from '@/components/ui/Input';
+import { TagSelect } from '@/components/ui/TagSelect';
 import { CoverField } from '@/features/workspace/CoverField';
 import { m } from '@/i18n';
 import {
@@ -26,6 +30,7 @@ import { textLength } from '@/lib/textLength';
 
 const DetailsBody = z.object({
   cover: UpdateMaterialBody.shape.cover.unwrap().nullable(),
+  tags: UpdateMaterialBody.shape.tags.unwrap(),
   title: z.string().trim().min(1).max(updateMaterialBodyTitleMax),
 });
 type DetailsValues = z.infer<typeof DetailsBody>;
@@ -57,9 +62,11 @@ function BannerPreview({
 }
 
 /**
- * Edit details (Epo 2026-12-08, board EditDialog), from the quiet row above a
- * material's title: its name and, for a note, quiz or set, its banner, the
- * workspace dialog's cover field. One metadata patch saves what changed.
+ * Edit details (Epo 2026-12-08, boards EditDialog and EditTags), from the
+ * quiet row above a material's title: its name, for a note, quiz or set its
+ * banner (the workspace dialog's cover field), and its tags, from the editor's
+ * own tag list, shown on Explore and the public page and never in study. One
+ * metadata patch saves what changed.
  */
 export function ItemDetailsDialog({
   material,
@@ -77,7 +84,11 @@ export function ItemDetailsDialog({
     handleSubmit,
     setFocus,
   } = useForm<DetailsValues>({
-    defaultValues: { cover: material.cover ?? null, title: material.title },
+    defaultValues: {
+      cover: material.cover ?? null,
+      tags: material.tags ?? [],
+      title: material.title,
+    },
     mode: 'onChange',
     resolver: zodResolver(DetailsBody),
   });
@@ -88,6 +99,7 @@ export function ItemDetailsDialog({
       patch: {
         ...(dirtyFields.title ? { title: values.title } : {}),
         ...(dirtyFields.cover ? coverPatch(values.cover) : {}),
+        ...(dirtyFields.tags ? { tags: values.tags } : {}),
       },
     });
     revokeLocalImage(values.cover);
@@ -180,6 +192,34 @@ export function ItemDetailsDialog({
             )}
           />
         )}
+        <Controller
+          control={control}
+          name="tags"
+          render={({ field, fieldState }) => (
+            <div className="flex flex-col gap-1.5">
+              <InputTitle
+                count={{
+                  from: updateMaterialBodyTagsMax - 1,
+                  max: updateMaterialBodyTagsMax,
+                  value: field.value.length,
+                }}
+              >
+                {m.common_tags()}
+              </InputTitle>
+              <TagSelect
+                invalid={fieldState.invalid}
+                kind="material"
+                max={updateMaterialBodyTagsMax}
+                maxLength={updateMaterialBodyTagsItemValueMax}
+                onChange={field.onChange}
+                value={field.value}
+              />
+              {fieldState.invalid && (
+                <InputError errors={flattenTagErrors(fieldState.error)} />
+              )}
+            </div>
+          )}
+        />
       </div>
     </SimpleDialog>
   );

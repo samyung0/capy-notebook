@@ -1341,6 +1341,11 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   "(copy)"). `POST /api/workspaces/{id}/clone` takes the create body and the copy
   uses those values; tags travel by value, since their ids are the source
   owner's.
+- A material's own tags (`PATCH /api/materials/{id}/metadata` `tags`, at most
+  5) are set by whoever may change its metadata, from that editor's own
+  `material` tag catalog, and shown under the title, on Explore and public
+  pages only: study and search ignore them. A clone or copy does not carry
+  them.
 - A material whose stored content the current rules refuse (a later rule
   tightening, e.g. a void element holding text), or that is over the
   material size caps, is not copied (Epo 2026-10-20): a single material clone

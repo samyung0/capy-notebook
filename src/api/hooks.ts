@@ -3136,6 +3136,14 @@ export function useUpdateMaterial(wsId: string) {
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       }
+      // New tags and a rename change the page's tags and "Last edited by";
+      // a new tag joins the editor's tag list.
+      if (patch.tags !== undefined || patch.title !== undefined) {
+        qc.invalidateQueries({ queryKey: qk.material(id) });
+      }
+      if (patch.tags !== undefined) {
+        qc.invalidateQueries({ queryKey: qk.tags('material') });
+      }
       // A banner (Edit details): the page reads it signed, and every card,
       // the quiz's and set's own reads and Explore show it.
       if (patch.cover !== undefined || patch.clearCover) {

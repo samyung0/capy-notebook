@@ -5708,6 +5708,8 @@ export const createBankQuizResponseCoverXMax = 1;
 export const createBankQuizResponseCoverYMin = 0;
 export const createBankQuizResponseCoverYMax = 1;
 
+export const createBankQuizResponseTagsItemValueMax = 35;
+
 
 
 export const CreateBankQuizResponse = zod.object({
@@ -5794,6 +5796,7 @@ export const CreateBankQuizResponse = zod.object({
   "imageMaxBytes": zod.int(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']),
+  "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
   "parentMaterialId": zod.string().optional(),
@@ -5852,6 +5855,10 @@ export const CreateBankQuizResponse = zod.object({
   "scopeTopics": zod.array(zod.string()),
   "sharePath": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string().min(1).max(createBankQuizResponseTagsItemValueMax)
+})).nullish(),
   "title": zod.string(),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
@@ -6535,6 +6542,8 @@ export const createStandaloneMaterialResponseCoverXMax = 1;
 export const createStandaloneMaterialResponseCoverYMin = 0;
 export const createStandaloneMaterialResponseCoverYMax = 1;
 
+export const createStandaloneMaterialResponseTagsItemValueMax = 35;
+
 
 
 export const CreateStandaloneMaterialResponse = zod.object({
@@ -6617,6 +6626,7 @@ export const CreateStandaloneMaterialResponse = zod.object({
   "imageMaxBytes": zod.int(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']),
+  "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
   "parentMaterialId": zod.string().optional(),
@@ -6675,6 +6685,10 @@ export const CreateStandaloneMaterialResponse = zod.object({
   "scopeTopics": zod.array(zod.string()),
   "sharePath": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string().min(1).max(createStandaloneMaterialResponseTagsItemValueMax)
+})).nullish(),
   "title": zod.string(),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
@@ -6748,6 +6762,8 @@ export const getMaterialResponseCoverXMax = 1;
 
 export const getMaterialResponseCoverYMin = 0;
 export const getMaterialResponseCoverYMax = 1;
+
+export const getMaterialResponseTagsItemValueMax = 35;
 
 
 
@@ -6831,6 +6847,7 @@ export const GetMaterialResponse = zod.object({
   "imageMaxBytes": zod.int(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']),
+  "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
   "parentMaterialId": zod.string().optional(),
@@ -6889,6 +6906,10 @@ export const GetMaterialResponse = zod.object({
   "scopeTopics": zod.array(zod.string()),
   "sharePath": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string().min(1).max(getMaterialResponseTagsItemValueMax)
+})).nullish(),
   "title": zod.string(),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
@@ -6936,6 +6957,8 @@ export const cloneMaterialResponseCoverXMax = 1;
 
 export const cloneMaterialResponseCoverYMin = 0;
 export const cloneMaterialResponseCoverYMax = 1;
+
+export const cloneMaterialResponseTagsItemValueMax = 35;
 
 
 
@@ -7019,6 +7042,7 @@ export const CloneMaterialResponse = zod.object({
   "imageMaxBytes": zod.int(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']),
+  "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
   "parentMaterialId": zod.string().optional(),
@@ -7077,6 +7101,10 @@ export const CloneMaterialResponse = zod.object({
   "scopeTopics": zod.array(zod.string()),
   "sharePath": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string().min(1).max(cloneMaterialResponseTagsItemValueMax)
+})).nullish(),
   "title": zod.string(),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
@@ -7252,6 +7280,8 @@ export const createEmbeddedMaterialResponseCoverXMax = 1;
 export const createEmbeddedMaterialResponseCoverYMin = 0;
 export const createEmbeddedMaterialResponseCoverYMax = 1;
 
+export const createEmbeddedMaterialResponseTagsItemValueMax = 35;
+
 
 
 export const CreateEmbeddedMaterialResponse = zod.object({
@@ -7334,6 +7364,7 @@ export const CreateEmbeddedMaterialResponse = zod.object({
   "imageMaxBytes": zod.int(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']),
+  "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
   "parentMaterialId": zod.string().optional(),
@@ -7392,6 +7423,10 @@ export const CreateEmbeddedMaterialResponse = zod.object({
   "scopeTopics": zod.array(zod.string()),
   "sharePath": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string().min(1).max(createEmbeddedMaterialResponseTagsItemValueMax)
+})).nullish(),
   "title": zod.string(),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
@@ -7444,6 +7479,10 @@ export const updateMaterialBodyCoverXMax = 1;
 export const updateMaterialBodyCoverYMin = 0;
 export const updateMaterialBodyCoverYMax = 1;
 
+export const updateMaterialBodyTagsItemValueMax = 35;
+
+export const updateMaterialBodyTagsMax = 5;
+
 export const updateMaterialBodyTitleMax = 120;
 
 
@@ -7464,6 +7503,10 @@ export const UpdateMaterialBody = zod.object({
 }).optional().describe('Replaces the card\'s cover art'),
   "scopeFileNames": zod.array(zod.string()).optional(),
   "scopeTopics": zod.array(zod.string()).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string().optional(),
+  "value": zod.string().min(1).max(updateMaterialBodyTagsItemValueMax)
+})).max(updateMaterialBodyTagsMax).optional().describe('Tags; at most 5; reuse existing by id or create new by value'),
   "title": zod.string().min(1).max(updateMaterialBodyTitleMax).optional(),
   "topicId": zod.string().optional().describe('Topic to file under; empty string unfiles; omit to leave unchanged')
 })
@@ -7524,6 +7567,8 @@ export const updateMaterialSharingResponseCoverXMax = 1;
 
 export const updateMaterialSharingResponseCoverYMin = 0;
 export const updateMaterialSharingResponseCoverYMax = 1;
+
+export const updateMaterialSharingResponseTagsItemValueMax = 35;
 
 
 
@@ -7607,6 +7652,7 @@ export const UpdateMaterialSharingResponse = zod.object({
   "imageMaxBytes": zod.int(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']),
+  "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
   "parentMaterialId": zod.string().optional(),
@@ -7665,6 +7711,10 @@ export const UpdateMaterialSharingResponse = zod.object({
   "scopeTopics": zod.array(zod.string()),
   "sharePath": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string().min(1).max(updateMaterialSharingResponseTagsItemValueMax)
+})).nullish(),
   "title": zod.string(),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
@@ -12201,6 +12251,8 @@ export const createMaterialResponseCoverXMax = 1;
 export const createMaterialResponseCoverYMin = 0;
 export const createMaterialResponseCoverYMax = 1;
 
+export const createMaterialResponseTagsItemValueMax = 35;
+
 
 
 export const CreateMaterialResponse = zod.object({
@@ -12283,6 +12335,7 @@ export const CreateMaterialResponse = zod.object({
   "imageMaxBytes": zod.int(),
   "isOwner": zod.boolean(),
   "kind": zod.enum(['mindmap', 'diagram', 'quiz', 'flashcards', 'note', 'canvas']),
+  "lastEditedBy": zod.string().optional(),
   "maxDepth": zod.int(),
   "nodeCount": zod.int(),
   "parentMaterialId": zod.string().optional(),
@@ -12341,6 +12394,10 @@ export const CreateMaterialResponse = zod.object({
   "scopeTopics": zod.array(zod.string()),
   "sharePath": zod.string().optional(),
   "storageFull": zod.enum(['self', 'payer']).optional(),
+  "tags": zod.array(zod.object({
+  "id": zod.string(),
+  "value": zod.string().min(1).max(createMaterialResponseTagsItemValueMax)
+})).nullish(),
   "title": zod.string(),
   "topicId": zod.string().nullable(),
   "trash": zod.object({
@@ -14088,6 +14145,7 @@ export const ProjectMaterialYjsDocumentBody = zod.object({
   "schemaVersion": zod.int(),
   "value": zod.array(zod.record(zod.string(), zod.unknown())).nullable()
 }),
+  "editedBy": zod.string().optional(),
   "yjsVersion": zod.int().min(1)
 })
 

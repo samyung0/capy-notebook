@@ -1553,7 +1553,16 @@ async fn material_stored(
         crate::children::queue(app, room, &actor, row);
     }
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    match projection::project(app, material_id, version, &content, computed.asset_ids).await {
+    match projection::project(
+        app,
+        material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        Some(&actor),
+    )
+    .await
+    {
         Ok(()) => {
             if let Ok(client) = app.db.get().await {
                 let _ = client
@@ -2479,7 +2488,15 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     drop(pooled);
     send_writes(app, &room, &keys_room, computed.writes, &versions).await;
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    projection::project(app, &material_id, version, &content, computed.asset_ids).await?;
+    projection::project(
+        app,
+        &material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        None,
+    )
+    .await?;
     if let Some(handle) = app.rooms.get(&room) {
         let _ = handle
             .tx

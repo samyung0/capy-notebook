@@ -1,20 +1,24 @@
 import { type ReactNode, useCallback, useState } from 'react';
 import type { FlashcardContent } from '@/features/materials/blocks';
+import { ItemActionRow } from '@/features/materials/ItemActions';
 import { m } from '@/i18n';
 import { CardGrid, CardTile } from './CardView';
 
 /** A flashcard set read as a grid of fronts; a click flips a tile in place to
- * its back, as study does, and another back to the front.
- * `action` sits right of the title. */
+ * its back, as study does, and another back to the front. `action` is the
+ * quiet row above the title, `meta` its line and tags under it (Epo
+ * 2026-12-08). */
 export function FlashcardGrid({
   title,
   cards,
   action,
+  meta,
   openCardId,
 }: {
   title: string;
   cards: FlashcardContent[];
   action?: ReactNode;
+  meta?: ReactNode;
   /** A card to show turned and scrolled to at once, e.g. from a review
    * summary. */
   openCardId?: string;
@@ -35,9 +39,10 @@ export function FlashcardGrid({
   }
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-4">
-        <h1 className="t-large-card-title min-w-0 flex-1">{title}</h1>
-        {action}
+      <div className="flex flex-col">
+        {action && <ItemActionRow className="mb-2">{action}</ItemActionRow>}
+        <h1 className="t-large-card-title min-w-0">{title}</h1>
+        {meta}
       </div>
       {cards.length === 0 ? (
         <p className="text-fg-muted">{m.common_nothing_yet()}</p>

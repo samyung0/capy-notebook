@@ -10,21 +10,20 @@ import {
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { updateMaterialBodyTitleMax } from '@/api/gen/validatorLimits';
-import { useMoveMaterial, useTopics, useUpdateMaterial } from '@/api/hooks';
+import { useUpdateMaterial } from '@/api/hooks';
 import type { Material } from '@/api/types';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import {
   EditDetailsAction,
   ItemAction,
   ItemActionRow,
+  MaterialMeta,
 } from '@/features/materials/ItemActions';
 import { MaterialBanner } from '@/features/materials/MaterialBanner';
 import { EditorIcon } from '@/features/notes/EditorIcon';
 import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
-import { MoveToTopicDialog } from '@/features/workspace/MoveToTopicDialog';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
-import { whenIdle } from '@/lib/whenIdle';
 
 const titleSchema = z.object({
   title: z.string().trim().min(1).max(updateMaterialBodyTitleMax),
@@ -67,35 +66,16 @@ export const NoteToolbarToggleContext = createContext<{
   shown: boolean;
 } | null>(null);
 
-/** A note's text, block after block, for its word count. */
-export function noteText(node: unknown): string {
-  if (Array.isArray(node)) return node.map(noteText).join('\n');
-  if (!node || typeof node !== 'object') return '';
-  const { children, text } = node as { children?: unknown; text?: unknown };
-  return typeof text === 'string' ? text : noteText(children);
-}
-
-/** Words as the reader's language counts them (a CJK run is several). */
-export function countWords(text: string) {
-  let count = 0;
-  for (const part of new Intl.Segmenter(undefined, {
-    granularity: 'word',
-  }).segment(text))
-    if (part.isWordLike) count++;
-  return count;
-}
-
 /**
  * The top of a note's body (Epo 2026-11-10, mocks P1 and I1; 2026-12-08,
- * board Note B), in every view of a note: the quiet row of Preview, Toolbar
- * and Full width, the file's name as the title, and what the file carries
- * under it, always shown as Notion shows a page's properties.
+ * board Note B; NoteTags), in every view of a note: the quiet row of Preview,
+ * Toolbar, Full width and Edit details, the file's name as the title, and
+ * under it one line of who last edited it and when, then its tags.
  *
  * The title is the file's name, not text in the note: typing there and leaving
  * the field (or Enter) renames the file, and a rename from the header, the tree
- * or another tab shows here. `words` counts the note's words once the page is
- * idle. A note painted before its read answers has only its `title`: the same
- * box, read-only, with no properties yet.
+ * or another tab shows here. A note painted before its read answers has only
+ * its `title`: the same box, read-only, with no line under it yet.
  *
  * Its column is the body's `note-column`, capped at 912px unless the note is
  * full width.
@@ -106,7 +86,6 @@ export const NoteHeading = memo(function NoteHeading({
   onEnter,
   readonly,
   title,
-  words,
 }: {
   fullWidth: boolean;
   /** Undefined until the file's read answers. */
@@ -115,12 +94,11 @@ export const NoteHeading = memo(function NoteHeading({
   onEnter?: () => void;
   readonly: boolean;
   title: string;
-  words: () => number;
 }) {
   return (
     // `note-editor` gives the title its body's font; the body's top 16px is
-    // taken back, with the properties kept above the editable that now reaches
-    // under it. Only the row, the title and the properties take the pointer:
+    // taken back, with the line under the title kept above the editable that
+    // now reaches under it. Only the row, the title and that line take the pointer:
     // the padding around them lies over the editable's top edge, which keeps
     // its clicks.
     <div
@@ -148,7 +126,15 @@ export const NoteHeading = memo(function NoteHeading({
           readonly={readonly}
           title={title}
         />
-        <NoteInfo material={material} readonly={readonly} words={words} />
+        {/* Its height held before the read answers, so nothing jumps. */}
+        {material ? (
+          <MaterialMeta
+            className="pointer-events-auto mt-3 mb-3"
+            material={material}
+          />
+        ) : (
+          <div className="mt-3 mb-3 h-5" />
+        )}
       </div>
     </div>
   );
@@ -303,84 +289,5 @@ function NoteActions({ material }: { material: Material | undefined }) {
       </ItemAction>
       {material && <EditDetailsAction material={material} />}
     </ItemActionRow>
-  );
-}
-
-/** A property's name, its icon before it. */
-function InfoName({ icon, label }: { icon: IconName; label: string }) {
-  return (
-    <dt className="flex items-center gap-2 text-fg-muted">
-      <Icon name={icon} size={15} />
-      {label}
-    </dt>
-  );
-}
-
-function NoteInfo({
-  material,
-  readonly,
-  words,
-}: {
-  material: Material | undefined;
-  readonly: boolean;
-  words: () => number;
-}) {
-  const [moving, setMoving] = useState(false);
-  const [count, setCount] = useState<number | null>(null);
-  // Counted once the page is idle: a long note's walk stays off its open.
-  const id = material?.id;
-  useEffect(() => {
-    if (id === undefined) return;
-    return whenIdle(() => setCount(words()));
-  }, [id]);
-  const workspaceId = material?.workspaceId ?? '';
-  // A failed topics read leaves Topic blank: it never takes the note down.
-  const { data: topics } = useTopics(workspaceId, { errorBoundary: false });
-  const { mutate: move } = useMoveMaterial(workspaceId);
-  const topic = topics?.find(({ id }) => id === material?.topicId);
-  const topicName = material?.topicId
-    ? (topic?.name ?? '')
-    : m.topic_other_files();
-  // A standalone note has no topics to move between, as its header has no Move.
-  const canMove =
-    !readonly && !!material?.capabilities.canEdit && Boolean(workspaceId);
-  // Its rows hold their height before the read answers, so nothing jumps.
-  return (
-    <>
-      <dl
-        aria-label={m.note_info()}
-        className="pointer-events-auto mt-3 mb-3 grid grid-cols-[120px_1fr] gap-y-1.5 text-sm sm:grid-cols-[140px_1fr]"
-      >
-        <InfoName icon="folder" label={m.source_upload_topic()} />
-        <dd className="min-h-5">
-          {canMove && material ? (
-            <button
-              className="rounded-sm text-left hover:bg-surface-hover-bg"
-              onClick={() => setMoving(true)}
-              type="button"
-            >
-              {topicName}
-            </button>
-          ) : (
-            material && topicName
-          )}
-        </dd>
-        <InfoName icon="schedule" label={m.common_created()} />
-        <dd>{material && new Date(material.createdAt).toLocaleDateString()}</dd>
-        <InfoName icon="clock" label={m.note_info_updated()} />
-        <dd>{material && new Date(material.updatedAt).toLocaleString()}</dd>
-        <InfoName icon="text" label={m.note_info_words()} />
-        <dd>{count === null ? '' : count.toLocaleString()}</dd>
-      </dl>
-      {moving && material && (
-        <MoveToTopicDialog
-          currentTopicId={material.topicId}
-          onClose={() => setMoving(false)}
-          onSelect={(topicId) => move({ id: material.id, topicId })}
-          open
-          topics={topics ?? []}
-        />
-      )}
-    </>
   );
 }

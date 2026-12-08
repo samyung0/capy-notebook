@@ -37,10 +37,13 @@ const scrollToCard = (node: HTMLLIElement | null) =>
 export function PaintedCards({
   action,
   cards,
+  meta,
   openCardId,
   title,
 }: {
   action?: ReactNode;
+  /** The line and tags under the title (MaterialMeta). */
+  meta?: ReactNode;
   cards: FlashcardContent[];
   openCardId?: string;
   title: string;
@@ -50,6 +53,7 @@ export function PaintedCards({
       <div className="flex flex-col">
         {action && <ItemActionRow className="mb-2">{action}</ItemActionRow>}
         <h1 className="t-large-card-title min-w-0">{title}</h1>
+        {meta}
       </div>
       <CardGrid>
         {cards.map((card, index) => (
@@ -72,6 +76,7 @@ export function FlashcardsEditor({
   setId,
   title,
   action,
+  meta,
   onEmpty,
   openCardId,
   showTitle = true,
@@ -82,8 +87,10 @@ export function FlashcardsEditor({
   status: ItemRoomStatus;
   setId: string;
   title: string;
-  /** Sits right of the title. */
+  /** The quiet row above the title. */
   action?: ReactNode;
+  /** The line and tags under the title (MaterialMeta). */
+  meta?: ReactNode;
   /** Inside a note: removing the last card removes the embed block. A set
    * of its own keeps at least one card. */
   onEmpty?: () => void;
@@ -199,6 +206,7 @@ export function FlashcardsEditor({
               )}
             </div>
           )}
+          {showTitle && meta}
         </div>
       )}
       {compact ? (

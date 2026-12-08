@@ -4725,7 +4725,12 @@ unloads, and on demand. View asks for one (`ProjectLiveNote`,
 the projection, and serves the stored projection if that call fails
 (Epo, 2026-10-07); every material kind's `GET /api/materials/{id}` asks,
 diagrams and mindmaps included (Q453), so a person's or an agent's edit
-shows at once. Public pages read the stored projection.
+shows at once. Public pages read the stored projection. A projection after
+edits names the room's last editor (`editedBy`, the user whose update the
+room applied last, or the agent's actor); Go stores it as the material's
+`updated_by`, which `GET /api/materials/{id}` returns as `lastEditedBy`. A
+projection at startup, from the pending scan or of a canvas names no one and
+leaves `updated_by` as it was.
 
 Go validates the complete envelope, locks the material, ignores stale versions,
 updates `materials.content`, increments the material revision, reconciles
@@ -5969,12 +5974,12 @@ that branch.
   quiet row (Preview, then Edit or Close while it is open; Toolbar in Edit;
   Full width; Edit details for its editors, a dialog with its name and banner,
   appearance.md), muted until hovered (`ItemActionRow`, shared with quizzes and
-  sets). Under it the file's properties, always shown as Notion shows a
-  page's (Epo 2026-12-08, board Note B): Topic (a press moves the note to
-  another topic), Created, Updated and Words, each with its icon, Words counted
-  once the page is idle. Before the read answers the rows hold their height,
-  empty. A reader, and a note outside a workspace, see Topic as text; a
-  reader's title cannot be typed in.
+  sets). Under it one muted line, "Last edited by {name} on {date}"
+  (`MaterialMeta`, Epo 2026-12-08, board NoteTags; "Last edited on {date}"
+  when no editor is known), then the material's tags as grey `# tag` pills
+  and, for its editors, Add tag (opens Edit details). Quizzes and sets show
+  the same pair under their titles. Before the read answers the line holds
+  its height, empty. A reader's title cannot be typed in.
 
 **The Plate note takes the same look** (Epo 2026-11-10: both note engines are
 aligned while Plate stays in the app). Built so far:
@@ -6011,8 +6016,8 @@ aligned while Plate stays in the app). Built so far:
   the text. Every view draws it at the same height, so the paint hands over
   to the editor and Preview opens without a jump (positions are restored
   block by block). A note painted before its read answers has its name only:
-  the same box, with nothing under Info yet. Enter puts the caret at the
-  note's start; Words counts the blocks' text (`noteText`). The editor's title is read-only while
+  the same box, with nothing under it yet. Enter puts the caret at the
+  note's start. The editor's title is read-only while
   the note is locked (lost access, outdated, offline limit, full copy), and
   the phone's paused copy makes it read-only too (`copyPausedView`). The
   block lies over the top 16px of the editable, so only the row, the title and

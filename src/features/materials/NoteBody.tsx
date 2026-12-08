@@ -41,12 +41,10 @@ import type { ReadOnlyCode } from '@/features/notes/collaborationEvents';
 import type { NoteEditorStatus } from '@/features/notes/editorMode';
 import { NoteBlocks } from '@/features/notes/liveNoteBlocks';
 import {
-  countWords,
   NoteHeading,
   type NotePreviewAction,
   NotePreviewActionContext,
   NoteToolbarToggleContext,
-  noteText,
 } from '@/features/notes/NoteHeading';
 import { useNoteEditorPrefs } from '@/features/notes/noteEditorPrefs';
 import {
@@ -222,13 +220,9 @@ function PaintedNote({
     [body, value]
   );
   const displayWidth = useNoteEditorPrefs((state) => state.displayWidth);
-  // Stable, so the heading is not drawn again with every change to the note.
-  const shown = useRef(value);
-  shown.current = value;
-  const words = useCallback(() => countWords(noteText(shown.current)), []);
   return (
     <>
-      {/* The title and Info row, as the editor draws them over its own
+      {/* The title and the line under it, as the editor draws them over its own
        * (NoteEditorCore), so a note opens and takes over without a jump. */}
       {label.kind === 'note' && (
         <NoteHeading
@@ -236,7 +230,6 @@ function PaintedNote({
           material={material}
           readonly
           title={label.title}
-          words={words}
         />
       )}
       <Preview

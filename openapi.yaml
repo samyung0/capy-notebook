@@ -1673,6 +1673,8 @@ components:
           type: boolean
         kind:
           $ref: "#/components/schemas/MaterialKind"
+        lastEditedBy:
+          type: string
         maxDepth:
           format: int64
           type: integer
@@ -1710,6 +1712,11 @@ components:
           type: string
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
+        tags:
+          items:
+            $ref: "#/components/schemas/Tag"
+          nullable: true
+          type: array
         title:
           type: string
         topicId:
@@ -5823,6 +5830,8 @@ components:
           type: boolean
         kind:
           $ref: "#/components/schemas/MaterialKind"
+        lastEditedBy:
+          type: string
         maxDepth:
           format: int64
           type: integer
@@ -5860,6 +5869,11 @@ components:
           type: string
         storageFull:
           $ref: "#/components/schemas/StorageFullBy"
+        tags:
+          items:
+            $ref: "#/components/schemas/Tag"
+          nullable: true
+          type: array
         title:
           type: string
         topicId:
@@ -7197,6 +7211,8 @@ components:
           type: array
         content:
           $ref: "#/components/schemas/Envelope"
+        editedBy:
+          type: string
         yjsVersion:
           format: int64
           minimum: 1
@@ -10206,6 +10222,12 @@ components:
         scopeTopics:
           items:
             type: string
+          type: array
+        tags:
+          description: Tags; at most 5; reuse existing by id or create new by value
+          items:
+            $ref: "#/components/schemas/TagInput"
+          maxItems: 5
           type: array
         title:
           maxLength: 120

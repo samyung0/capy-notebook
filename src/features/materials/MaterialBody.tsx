@@ -73,6 +73,7 @@ import { useLiveSetCards } from '@/features/flashcards/liveReads';
 import {
   EditDetailsAction,
   ItemAction,
+  MaterialMeta,
 } from '@/features/materials/ItemActions';
 import { MaterialBanner } from '@/features/materials/MaterialBanner';
 import type { ReadOnlyCode } from '@/features/notes/collaborationEvents';
@@ -203,10 +204,12 @@ function LiveSetGrid({
   material,
   action,
   live,
+  meta,
   openCardId,
 }: {
   material: Material;
   action: ReactNode;
+  meta: ReactNode;
   /** Off for a set opened from the Trash: its stored cards only. */
   live: boolean;
   /** A card to open at once (a link to it). */
@@ -221,6 +224,7 @@ function LiveSetGrid({
     <FlashcardGrid
       action={action}
       cards={cards}
+      meta={meta}
       openCardId={openCardId}
       title={material.title}
     />
@@ -632,6 +636,7 @@ function MaterialContentBody({
         }
         copy={roomCopy}
         key={materialId}
+        meta={<MaterialMeta className="mt-2.5" material={material} />}
         onPresenceChange={onPresenceChange}
         onReadOnly={onReadOnly}
         onStatusChange={onEditorStatusChange}
@@ -675,6 +680,7 @@ function MaterialContentBody({
                   )
                 }
                 copy={roomCopy}
+                meta={<MaterialMeta className="mt-2.5" material={material} />}
                 onPresenceChange={onPresenceChange}
                 onReadOnly={onReadOnly}
                 onStatusChange={onEditorStatusChange}
@@ -698,6 +704,7 @@ function MaterialContentBody({
                 }
                 live={!trashed}
                 material={material}
+                meta={<MaterialMeta className="mt-2.5" material={material} />}
                 openCardId={target}
               />
             )}
@@ -775,6 +782,7 @@ function MaterialContentBody({
                 content={material.content}
                 details={!trashed && <EditDetailsAction material={material} />}
                 live={!trashed}
+                meta={<MaterialMeta className="mt-2.5" material={material} />}
                 provenance={material.provenance}
                 quizId={materialId}
                 target={target}
@@ -807,6 +815,7 @@ function QuizPreview({
   content,
   details,
   live,
+  meta,
   provenance,
   quizId,
   target,
@@ -820,6 +829,8 @@ function QuizPreview({
   /** Off for a quiz opened from the Trash: its stored questions only, and
    * no Study. */
   live: boolean;
+  /** The line and tags under the title (MaterialMeta). */
+  meta: ReactNode;
   provenance: Provenance | undefined;
   quizId: string;
   /** A question to scroll to, e.g. from a review summary. */
@@ -852,6 +863,7 @@ function QuizPreview({
                 </>
               }
               banner={banner}
+              meta={meta}
               title={title}
             />
           )

@@ -13,6 +13,7 @@ import type { MaterialKind } from './materialKind.ts';
 import type { Privacy } from './privacy.ts';
 import type { Provenance } from './provenance.ts';
 import type { StorageFullBy } from './storageFullBy.ts';
+import type { Tag } from './tag.ts';
 import type { Trashed } from './trashed.ts';
 import type { UserColor } from './userColor.ts';
 import type { WorkspaceRole } from './workspaceRole.ts';
@@ -37,6 +38,7 @@ export interface BankQuizMade {
   imageMaxBytes: number;
   isOwner: boolean;
   kind: MaterialKind;
+  lastEditedBy?: string;
   maxDepth: number;
   nodeCount: number;
   parentMaterialId?: string;
@@ -51,6 +53,8 @@ export interface BankQuizMade {
   scopeTopics: string[];
   sharePath?: string;
   storageFull?: StorageFullBy;
+  /** @nullable */
+  tags?: Tag[] | null;
   title: string;
   /** @nullable */
   topicId: string | null;
