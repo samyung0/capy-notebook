@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
   lazy,
   type ReactNode,
@@ -27,6 +28,12 @@ import { Button } from '@/components/ui/Button';
 import { OfficeInsetContext } from '@/components/ui/floatingBarContext';
 import { Icon } from '@/components/ui/Icon';
 import { dismissToast, userToast } from '@/components/ui/userToast';
+import {
+  filmCard,
+  imageCard,
+  pdfCard,
+  useCardCapture,
+} from '@/features/files/cardDrawing';
 import { ImageViewer } from '@/features/files/ImageViewer';
 import { onPhone, tabHidden } from '@/features/notes/roomSwap';
 import { retryStartedToast } from '@/features/workspace/retryProcessing';
@@ -549,6 +556,17 @@ function ResolvedFileView({
   storageFull?: StorageFullBy;
 }) {
   const [previewAttempt, setPreviewAttempt] = useState(0);
+  // The card's drawing when Go says it is needed: page 1, the image, the
+  // film's first frame (cardDrawing.ts).
+  const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null);
+  const filmRoot = useRef<HTMLDivElement>(null);
+  const isPdf = file.kind === 'pdf' || fileExt(file.name) === 'pdf';
+  let drawCard: (() => Promise<ArrayBuffer | null>) | null = null;
+  if (isPdf) drawCard = pdfDocument && (() => pdfCard(pdfDocument));
+  else if (isImageFile(file)) drawCard = () => imageCard(file.url);
+  else if (file.kind === 'film')
+    drawCard = () => filmCard(() => filmRoot.current);
+  useCardCapture(file, drawCard);
   const retryPreview = async () => {
     await onRetryLinks();
     // Restart even when the signer returns the same URL. Keep source editors mounted.
@@ -556,11 +574,12 @@ function ResolvedFileView({
   };
   const ext = fileExt(file.name);
 
-  if (file.kind === 'pdf' || ext === 'pdf') {
+  if (isPdf) {
     const pdf = lazyView(
       <PdfView
         annotationFile={file}
         annotationsReadOnly={annotationsReadOnly}
+        onDocument={setPdfDocument}
         onRetry={onRetryLinks}
         page={page}
         regions={regions}
@@ -591,12 +610,14 @@ function ResolvedFileView({
 
   if (file.kind === 'film')
     return lazyView(
-      <FilmView
-        key={`${file.url}:${previewAttempt}`}
-        name={file.name}
-        onRetry={retryPreview}
-        url={file.url}
-      />
+      <div className="contents" ref={filmRoot}>
+        <FilmView
+          key={`${file.url}:${previewAttempt}`}
+          name={file.name}
+          onRetry={retryPreview}
+          url={file.url}
+        />
+      </div>
     );
 
   if (file.kind === 'audio' || AUDIO_EXTS.has(ext)) {

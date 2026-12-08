@@ -1020,6 +1020,12 @@ export const generateHandler = (own: boolean) =>
     });
   });
 
+/** Go's `takesThumbnailCapture`: Office files that open in an editor, PDFs,
+ * images and films. */
+const mockTakesCapture = (f: { kind: string; name: string }) =>
+  ['pdf', 'image', 'film'].includes(f.kind) ||
+  /\.(docx|xlsx|pptx)$/i.test(f.name);
+
 /** Go's refusal of a file edit while files are view-only: ErrForbidden, which
  * reads as not found. */
 const viewOnlyAnswer = () => new HttpResponse(null, { status: 404 });
@@ -1031,7 +1037,6 @@ export const handlers = [
         http.post('/api/files/:id/collaboration-token', viewOnlyAnswer),
         http.get('/api/files/:id/source-session', viewOnlyAnswer),
         http.post('/api/files/:id/process-changes', viewOnlyAnswer),
-        http.post('/api/files/:id/thumbnail', viewOnlyAnswer),
         http.post('/api/workspaces/:id/files/blank', viewOnlyAnswer),
         http.post('/api/files/blank', viewOnlyAnswer),
       ]),
@@ -2675,7 +2680,14 @@ export const handlers = [
   ),
   http.get('/api/files/:id', async ({ params }) => {
     const f = db.files.find((x) => x.id === params.id);
-    if (f) return HttpResponse.json(f);
+    // As Go: a ready file a browser draws, with no card yet (the mock keeps
+    // no card sizes, so every card it has counts as current).
+    if (f)
+      return HttpResponse.json({
+        ...f,
+        thumbnailNeeded:
+          f.status === 'ready' && !f.thumbnailUrl && mockTakesCapture(f),
+      });
     const trashed = trashedEntry(params.id);
     return trashed?.file
       ? HttpResponse.json({ ...trashed.file, trash: trashed.trash })
@@ -2706,7 +2718,8 @@ export const handlers = [
     }
     return HttpResponse.json(f);
   }),
-  // A browser capture of an edited Office file: the cards show it from here.
+  // A browser capture of a file's page 1 or first frame: the cards show it
+  // from here.
   http.post('/api/files/:id/thumbnail', async ({ params, request }) => {
     const f = db.files.find((x) => x.id === params.id);
     if (!f) return new HttpResponse(null, { status: 404 });

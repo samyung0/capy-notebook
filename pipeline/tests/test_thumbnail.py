@@ -76,9 +76,9 @@ def test_document_pages_come_from_the_parse_bundle(
     source.write_bytes(b"document")
 
     plan = _plan(ingest_plan.DOCUMENT_PARSE, format_name)
-    webp = thumbnail.render(plan, source, _png(200, 283))
+    webp = thumbnail.render(plan, source, _png(480, 679))
 
-    assert _size(webp) == (200, 283)
+    assert _size(webp) == (480, 679)
 
 
 def test_a_parse_without_a_page_image_renders_none(tmp_path, no_document_rendering):
@@ -92,7 +92,7 @@ def test_a_parse_without_a_page_image_renders_none(tmp_path, no_document_renderi
 
 @pytest.mark.parametrize(
     "page",
-    [_png(201, 100), _png(200, 401), _PDF],
+    [_png(481, 100), _png(480, 961), _PDF],
     ids=["too-wide", "too-tall", "not-a-png"],
 )
 def test_a_bundled_page_is_checked_before_it_is_decoded(monkeypatch, page):
@@ -108,7 +108,7 @@ def test_a_bundled_page_is_checked_before_it_is_decoded(monkeypatch, page):
 
 def test_an_image_is_oriented_shrunk_and_flattened(tmp_path, monkeypatch):
     source = tmp_path / "photo"
-    image = Image.new("RGBA", (800, 400), (255, 0, 0, 0))
+    image = Image.new("RGBA", (1920, 960), (255, 0, 0, 0))
     exif = Image.Exif()
     exif[0x0112] = 6  # rotate 90 degrees for display
     image.save(source, "PNG", exif=exif)
@@ -123,15 +123,15 @@ def test_an_image_is_oriented_shrunk_and_flattened(tmp_path, monkeypatch):
 
     webp = base64.b64decode(decode._thumbnail(str(source), "png", 100_000_000)["webp"])
 
-    assert _size(webp) == (200, 400)
+    assert _size(webp) == (480, 960)
     assert (
         thumbnail.render(_plan(ingest_plan.IMAGE_CAPTION, "png"), source, None) == webp
     )
-    # Flattening worked on the thumbnail, not the 400 x 800 original.
-    assert flattened == [(200, 400)]
+    # Flattening worked on the thumbnail, not the 960 x 1920 original.
+    assert flattened == [(480, 960)]
     with Image.open(io.BytesIO(webp)) as rendered:
         # The transparent pixels are flattened onto white, as for captions.
-        assert rendered.convert("RGB").getpixel((100, 200))[1] > 200
+        assert rendered.convert("RGB").getpixel((240, 480))[1] > 200
 
 
 @pytest.mark.parametrize(
@@ -180,7 +180,7 @@ class _Store:
 
             yield Connection()
 
-        def set_thumbnail(_cur, file_id, sha, key):
+        def set_thumbnail(_cur, file_id, sha, key, size):
             if self.fail_update:
                 raise RuntimeError("database unavailable")
             self.keys.append((file_id, sha, key))
@@ -357,7 +357,7 @@ async def test_a_failed_capture_leaves_the_ingest_ready(monkeypatch, tmp_path, c
 def test_a_reuse_without_a_bundle_shares_the_identical_files_key(workspace, tmp_path):
     """A parse that reused identical indexed bytes builds no bundle, so the new
     Office file takes the original's key; the blob outlives the original while
-    the copy still references it."""
+    the copy still references it. The copy is charged the key's bytes too."""
     sha = "ab" * 32
     original = workspace.add_file("deck.pptx")
     copy = workspace.add_file("deck again.pptx")
@@ -367,7 +367,10 @@ def test_a_reuse_without_a_bundle_shares_the_identical_files_key(workspace, tmp_
             "UPDATE files SET kind='slides', source_sha256=%s WHERE id IN (%s, %s)",
             (sha, original, copy),
         )
-        conn.execute("UPDATE files SET thumbnail_key=%s WHERE id=%s", (key, original))
+        conn.execute(
+            "UPDATE files SET thumbnail_key=%s, thumbnail_bytes=2500 WHERE id=%s",
+            (key, original),
+        )
     source = tmp_path / "source-1"
     source.write_bytes(b"office")
 
@@ -384,6 +387,10 @@ def test_a_reuse_without_a_bundle_shares_the_identical_files_key(workspace, tmp_
     queued = "SELECT EXISTS (SELECT 1 FROM pending_blob_deletions WHERE object_path=%s)"
     assert (
         workspace.scalar("SELECT thumbnail_key FROM files WHERE id=%s", (copy,)) == key
+    )
+    assert (
+        workspace.scalar("SELECT thumbnail_bytes FROM files WHERE id=%s", (copy,))
+        == 2500
     )
     assert workspace.scalar(refs, (key,)) == 2
     with workspace._connect() as conn:
@@ -475,7 +482,7 @@ def test_ingest_leaves_a_browser_capture_alone(workspace):
         )
     with workspace._connect() as conn, conn.cursor() as cur:
         assert not thumbnail.db.set_file_thumbnail(
-            cur, captured, sha, f"thumbs/{captured}/{'a' * 64}.webp"
+            cur, captured, sha, f"thumbs/{captured}/{'a' * 64}.webp", 100
         )
         assert not thumbnail.db.share_file_thumbnail(
             cur, captured, thumbnail.db.Scope(workspace.id), sha

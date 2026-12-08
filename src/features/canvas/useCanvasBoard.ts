@@ -46,6 +46,7 @@ import { sendBoardPresence } from './boardPresence';
 import { holdsBoard } from './boardRoom';
 import { editsCanvas, sendsPresence } from './canvasRights';
 import { keepViewOf, keptView } from './canvasViews';
+import { useCanvasCardCapture } from './useCanvasCardCapture';
 
 export type CanvasBoard = ReturnType<typeof mountDrawingBoard>;
 
@@ -418,6 +419,14 @@ export function useCanvasBoard(
   )
     tooled.current = doc;
   const tools = !!doc && tooled.current === doc;
+  // Its list card, drawn by whoever edits it (useCanvasCardCapture).
+  useCanvasCardCapture({
+    canEdit: !readOnly,
+    doc: copyOnly ? null : doc,
+    id,
+    needed: canvas ? !!canvas.thumbnailNeeded : undefined,
+    writer: tools,
+  });
   // The canvas is read or painted from the copy: what the board needs.
   const ready = !!canvas || seeded;
   const locked = useRef(readOnly);

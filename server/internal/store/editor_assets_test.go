@@ -584,7 +584,7 @@ func TestEditorAssetThumbnailFollowsItsAsset(t *testing.T) {
 	}
 	save(asset.ID)
 	key := "thumbs/" + asset.ID + "/" + uid("sha") + ".jpg"
-	if err := s.SetEditorAssetThumbnail(ctx, asset.ID, key); err != nil {
+	if err := s.SetEditorAssetThumbnail(ctx, asset.ID, key, 10); err != nil {
 		t.Fatal(err)
 	}
 	if got := blobRefCount(t, s, key); got != 1 {
@@ -638,7 +638,7 @@ func TestEditorAssetThumbnailFollowsItsAsset(t *testing.T) {
 	}
 
 	late := "thumbs/" + asset.ID + "/" + uid("sha") + ".jpg"
-	if err := s.SetEditorAssetThumbnail(ctx, asset.ID, late); err != nil || !blobQueued(t, s, late) {
+	if err := s.SetEditorAssetThumbnail(ctx, asset.ID, late, 10); err != nil || !blobQueued(t, s, late) {
 		t.Fatalf("a thumbnail for a purged asset: %v, queued=%v, want queued", err, blobQueued(t, s, late))
 	}
 }
@@ -674,7 +674,7 @@ func TestEditorAssetThumbnailCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := "thumbs/" + asset.ID + "/" + uid("sha") + ".jpg"
-	if err := s.SetEditorAssetThumbnail(ctx, asset.ID, key); err != nil {
+	if err := s.SetEditorAssetThumbnail(ctx, asset.ID, key, 10); err != nil {
 		t.Fatal(err)
 	}
 	thumbOf := func(id string) string {

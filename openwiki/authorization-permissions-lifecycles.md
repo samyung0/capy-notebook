@@ -3066,7 +3066,8 @@ room token (`AssertOfficeEditable`), refuses every source-room join and writer
 recheck (`CheckSourceAccess`, so a token issued before the switch is refused
 too), room saves (`SaveSourceCheckpoint`), edit-driven processing
 (`RequestSourceRefresh`, the room service's automatic requests included),
-Blank DOCX/XLSX and edit thumbnail captures, as forbidden (read as not found);
+Blank DOCX/XLSX, as forbidden (read as not found); an editor's viewer still
+posts a missing or old card (thumbnails.md, Viewer captures, Epo 2026-12-08);
 every session it serves reads (`access: read`), and `/api/me` says
 `filesEditable: false`, which the browser follows. Chat's file edits are in
 [agentic-retrieval](agentic-retrieval.md#tools). Uploads, View, Download, PDF

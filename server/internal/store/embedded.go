@@ -305,9 +305,10 @@ func (s *Store) copyEmbeddedTx(
 	for _, asset := range assets {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ready',$11,now(),
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$12))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$12),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$12))`,
 			asset.newID, nullStr(note.WorkspaceID), id, payerID, actorID, asset.name, asset.purpose,
 			asset.objectPath, asset.contentType, asset.sizeBytes, nullStr(asset.etag), asset.oldID); err != nil {
 			return "", err

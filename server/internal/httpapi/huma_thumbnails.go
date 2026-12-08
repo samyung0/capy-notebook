@@ -14,17 +14,18 @@ import (
 	"golang.org/x/image/webp"
 
 	"github.com/samyung0/capy-notebook/server/internal/obs"
-	"github.com/samyung0/capy-notebook/server/internal/sourceupload"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// Browser captures of edited Office files (openwiki/thumbnails.md, phase 2a;
-// human/authorization-permissions-lifecycles.md 2026-10-11): WebP only, small,
-// editors only, written to B2 here with no upload session and no quota.
+// Browser captures (openwiki/thumbnails.md, phase 2a;
+// human/authorization-permissions-lifecycles.md 2026-10-11): an edited Office
+// file, or a card an editor's open finds missing or old (Epo 2026-12-08).
+// WebP only, small, editors only, written to B2 here with no upload session,
+// charged to the file's payer.
 const (
-	thumbnailMaxBytes  = 64 << 10
-	thumbnailMaxWidth  = 200
-	thumbnailMaxHeight = 400
+	thumbnailMaxBytes  = 128 << 10
+	thumbnailMaxWidth  = 480
+	thumbnailMaxHeight = 960
 	// As the ingest render stores its thumbnails: a key names its bytes.
 	thumbnailCacheControl = "public, max-age=31536000, immutable"
 )
@@ -36,19 +37,17 @@ type captureThumbnailInput struct {
 
 func (a *api) registerThumbnails(api huma.API) {
 	regWithMaxBody(api, http.MethodPost, "/api/files/{id}/thumbnail", "captureFileThumbnail", "Content",
-		"Store a browser capture of an edited Office file as its thumbnail", http.StatusNoContent,
+		"Store a browser capture of a file's page 1 or first frame as its thumbnail", http.StatusNoContent,
 		thumbnailMaxBytes, a.captureFileThumbnail)
+	regWithMaxBody(api, http.MethodPost, "/api/canvases/{id}/thumbnail", "captureCanvasThumbnail", "materials",
+		"Store a browser drawing of a canvas's board as its thumbnail", http.StatusNoContent,
+		thumbnailMaxBytes, a.captureCanvasThumbnail)
 }
 
-// captureFileThumbnail stores the capture at thumbs/{id}/{sha256}.webp and
-// points the file at it. The same bytes as the current thumbnail write
-// nothing; a capture within store.ThumbnailCaptureInterval of the file's last
-// one is refused. Nothing here retries: the browser drops a failed capture.
+// captureFileThumbnail stores an editor's capture of a file as its card. A
+// capture is charged to the file's payer, so none is taken while the payer is
+// at its storage limit.
 func (a *api) captureFileThumbnail(ctx context.Context, in *captureThumbnailInput) (*Empty, error) {
-	// Captures follow edits: none while files are view-only.
-	if !sourceupload.FilesEditable {
-		return nil, hErr(store.ErrForbidden)
-	}
 	if err := a.assertFileEditor(ctx, in.ID); err != nil {
 		return nil, hErr(err)
 	}
@@ -56,24 +55,64 @@ func (a *api) captureFileThumbnail(ctx context.Context, in *captureThumbnailInpu
 	if err != nil {
 		return nil, hErr(err)
 	}
-	switch store.SourceEditFormat(target.Name, target.Kind) {
-	case "docx", "xlsx", "pptx":
-	default:
-		return nil, huma.Error422UnprocessableEntity("only Office files that open in an editor take captures")
+	if !takesThumbnailCapture(target) {
+		return nil, huma.Error422UnprocessableEntity("only Office files, PDFs, images and films take captures")
 	}
+	if full, err := a.ownerFull(ctx, target.PayerID); err != nil || full {
+		return nil, captureRefusal(err)
+	}
+	return a.storeCapture(ctx, in, target.Key, a.s.ClaimThumbnailCapture, a.s.SetFileThumbnail)
+}
+
+// captureCanvasThumbnail stores a drawing of a canvas by a caller who may
+// edit its board, charged to the canvas's payer (canEditMaterial: off while
+// that payer is at its storage limit or either account is frozen).
+func (a *api) captureCanvasThumbnail(ctx context.Context, in *captureThumbnailInput) (*Empty, error) {
+	canvas, err := a.s.GetCanvas(ctx, userID(ctx), in.ID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	if _, content, err := a.canEditMaterial(ctx, canvas.ID, canvas.Role); err != nil || !content {
+		return nil, captureRefusal(err)
+	}
+	key, err := a.s.CanvasThumbnailKey(ctx, in.ID)
+	if err != nil {
+		return nil, hErr(err)
+	}
+	return a.storeCapture(ctx, in, key, a.s.ClaimCanvasThumbnailCapture, a.s.SetCanvasThumbnail)
+}
+
+func captureRefusal(err error) error {
+	if err != nil {
+		return hErr(err)
+	}
+	return huma.Error403Forbidden("this card cannot be captured now")
+}
+
+// storeCapture stores the capture at thumbs/{id}/{sha256}.webp and points the
+// item at it. The same bytes as the current thumbnail (key) write nothing; a
+// capture within store.ThumbnailCaptureInterval of the item's last one is
+// refused. Nothing here retries: the browser drops a failed capture.
+func (a *api) storeCapture(
+	ctx context.Context,
+	in *captureThumbnailInput,
+	current string,
+	claim func(context.Context, string) error,
+	set func(context.Context, string, string, int) error,
+) (*Empty, error) {
 	if err := checkThumbnailWebP(in.RawBody); err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
 	sum := sha256.Sum256(in.RawBody)
 	key := "thumbs/" + in.ID + "/" + hex.EncodeToString(sum[:]) + ".webp"
-	if key == target.Key {
+	if key == current {
 		return &Empty{}, nil
 	}
 	// Before the claim: a capture that cannot be stored takes no interval.
 	if a.blob == nil {
 		return nil, huma.Error503ServiceUnavailable("thumbnail storage is not configured")
 	}
-	if err := a.s.ClaimThumbnailCapture(ctx, in.ID); errors.Is(err, store.ErrThumbnailTooSoon) {
+	if err := claim(ctx, in.ID); errors.Is(err, store.ErrThumbnailTooSoon) {
 		return nil, &huma.ErrorModel{
 			Status: http.StatusTooManyRequests,
 			Title:  http.StatusText(http.StatusTooManyRequests),
@@ -84,11 +123,11 @@ func (a *api) captureFileThumbnail(ctx context.Context, in *captureThumbnailInpu
 		return nil, hErr(err)
 	}
 	if _, err := a.blob.PutObjectOnce(ctx, key, bytes.NewReader(in.RawBody), "image/webp", thumbnailCacheControl); err != nil {
-		obs.Log(ctx).Warn("thumbnail capture upload failed", "file_id", in.ID, "error", err)
+		obs.Log(ctx).Warn("thumbnail capture upload failed", "item_id", in.ID, "error", err)
 		// A put that failed may still have written the object, also when the
 		// browser left mid-put and cancelled the request.
 		if err := a.s.EnqueueBlobDeletion(context.WithoutCancel(ctx), key); err != nil {
-			obs.Log(ctx).Warn("thumbnail capture not queued for deletion", "file_id", in.ID, "key", key, "error", err)
+			obs.Log(ctx).Warn("thumbnail capture not queued for deletion", "item_id", in.ID, "key", key, "error", err)
 		}
 		// A browser that left is not a storage failure.
 		if ctx.Err() != nil {
@@ -96,11 +135,25 @@ func (a *api) captureFileThumbnail(ctx context.Context, in *captureThumbnailInpu
 		}
 		return nil, huma.Error503ServiceUnavailable("thumbnail storage is unavailable")
 	}
-	if err := a.s.SetFileThumbnail(ctx, in.ID, key); err != nil {
-		obs.Log(ctx).Warn("thumbnail capture not recorded", "file_id", in.ID, "key", key, "error", err)
+	if err := set(ctx, in.ID, key, len(in.RawBody)); err != nil {
+		obs.Log(ctx).Warn("thumbnail capture not recorded", "item_id", in.ID, "key", key, "error", err)
 		return nil, hErr(err)
 	}
 	return &Empty{}, nil
+}
+
+// takesThumbnailCapture: the files a browser draws: an Office file's page
+// 1, a PDF's, an image, a film's first frame.
+func takesThumbnailCapture(target store.ThumbnailTarget) bool {
+	switch store.SourceEditFormat(target.Name, target.Kind) {
+	case "docx", "xlsx", "pptx":
+		return true
+	}
+	switch store.FileKind(target.Kind) {
+	case store.FilePDF, store.FileImage, store.FileFilm:
+		return true
+	}
+	return false
 }
 
 // checkThumbnailWebP accepts exactly one RIFF WebP image and nothing else:

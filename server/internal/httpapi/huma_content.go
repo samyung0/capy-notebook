@@ -284,7 +284,24 @@ func (a *api) getFile(ctx context.Context, in *fileIDInput) (*fileOutput, error)
 		return &fileOutput{Body: res}, nil
 	}
 	res.IsPayer = res.PayerID == userID(ctx)
+	if res.ThumbnailNeeded, err = a.thumbnailNeeded(ctx, res); err != nil {
+		return nil, hErr(err)
+	}
 	return &fileOutput{Body: res}, nil
+}
+
+// thumbnailNeeded: the caller may draw the file's card and it needs one (Epo
+// 2026-12-08). Only editors set a card, as only they capture edits.
+func (a *api) thumbnailNeeded(ctx context.Context, f store.File) (bool, error) {
+	if f.Status != store.FileReady ||
+		!takesThumbnailCapture(store.ThumbnailTarget{Name: f.Name, Kind: string(f.Kind)}) {
+		return false, nil
+	}
+	role, err := a.s.FileEffectiveRole(ctx, userID(ctx), f.ID)
+	if err != nil || !store.RoleCanEdit(role) {
+		return false, err
+	}
+	return a.s.ThumbnailNeeded(ctx, f.ID)
 }
 
 type fileLinksOutput struct {

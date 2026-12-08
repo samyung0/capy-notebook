@@ -1450,9 +1450,9 @@ func (s *Store) copyFrozenAssetsTx(ctx context.Context, tx pgx.Tx, assignmentID,
 	for oldID, newID := range copies {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, assignment_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes,
-			 status, etag, created_at, completed_at, thumbnail_key)
+			 status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes)
 			SELECT $1::text, $6::text, NULL::text, $5::text, $2::text, $2::text, name, purpose, object_path, content_type, size_bytes,
-				'ready', etag, $3::timestamptz, $3::timestamptz, thumbnail_key
+				'ready', etag, $3::timestamptz, $3::timestamptz, thumbnail_key, thumbnail_bytes
 			FROM editor_assets WHERE id=$4`, newID, actorID, now, oldID, assignmentID, wsID); err != nil {
 			return nil, err
 		}

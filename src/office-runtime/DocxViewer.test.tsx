@@ -154,6 +154,7 @@ function viewer(
       onPainted={noop}
       onPositioner={noop}
       onRenderer={noop}
+      onThumbnailer={noop}
       onZoomChange={noop}
       {...props}
     />

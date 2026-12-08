@@ -20,12 +20,14 @@ type ThumbnailTarget struct {
 	Kind string
 	// Key is the current thumbnail_key, "" without one.
 	Key string
+	// PayerID pays for the file and so for its thumbnail.
+	PayerID string
 }
 
 func (s *Store) ThumbnailTarget(ctx context.Context, fileID string) (ThumbnailTarget, error) {
 	var t ThumbnailTarget
-	err := s.pool.QueryRow(ctx, `SELECT name, kind, COALESCE(thumbnail_key, '')
-		FROM files WHERE id=$1 AND trashed_at IS NULL`, fileID).Scan(&t.Name, &t.Kind, &t.Key)
+	err := s.pool.QueryRow(ctx, `SELECT name, kind, COALESCE(thumbnail_key, ''), user_id
+		FROM files WHERE id=$1 AND trashed_at IS NULL`, fileID).Scan(&t.Name, &t.Kind, &t.Key, &t.PayerID)
 	if isNoRows(err) {
 		return t, ErrNotFound
 	}
@@ -56,6 +58,24 @@ func (s *Store) ThumbnailStale(ctx context.Context, fileID string) (bool, error)
 	return stale, err
 }
 
+// ThumbnailNeeded reports whether an editor opening the file should draw its
+// card (Epo 2026-12-08): it has none, its thumbnail is from before migration
+// 0212 (200 px, thumbnail_bytes 0), or, for an Office file, its card is
+// older than its saved document (ThumbnailStale).
+func (s *Store) ThumbnailNeeded(ctx context.Context, fileID string) (bool, error) {
+	var needed bool
+	err := s.pool.QueryRow(ctx, `SELECT f.thumbnail_key IS NULL OR f.thumbnail_bytes = 0
+		  OR COALESCE((d.state IS NOT NULL OR d.log_rows > 0)
+		    AND (f.thumbnail_captured_at IS NULL
+		         OR d.last_edited_at > f.thumbnail_captured_at - make_interval(secs => $2)), false)
+		FROM files f LEFT JOIN source_documents d ON d.file_id = f.id
+		WHERE f.id=$1 AND f.trashed_at IS NULL`, fileID, ThumbnailStaleSlack.Seconds()).Scan(&needed)
+	if isNoRows(err) {
+		return false, ErrNotFound
+	}
+	return needed, err
+}
+
 // ClaimThumbnailCapture records a capture of the file as accepted now, or
 // refuses it with ErrThumbnailTooSoon. The claim is one conditional update,
 // so two captures racing each other cannot both pass.
@@ -77,12 +97,13 @@ func (s *Store) ClaimThumbnailCapture(ctx context.Context, fileID string) error 
 	return ErrThumbnailTooSoon
 }
 
-// SetFileThumbnail points a live file at a captured key, which releases the
-// old one through the blob reference triggers. A file trashed or deleted
+// SetFileThumbnail points a live file at a captured key of size bytes,
+// charged to the file's payer, which releases the old one through the blob
+// reference triggers. A file trashed or deleted
 // since takes nothing and the new key is queued for deletion at once; so is
 // the key when the update fails.
-func (s *Store) SetFileThumbnail(ctx context.Context, fileID, key string) error {
-	err := s.setFileThumbnail(ctx, fileID, key)
+func (s *Store) SetFileThumbnail(ctx context.Context, fileID, key string, bytes int) error {
+	err := s.setFileThumbnail(ctx, fileID, key, bytes)
 	if err == nil {
 		return nil
 	}
@@ -102,14 +123,14 @@ func (s *Store) EnqueueBlobDeletion(ctx context.Context, path string) error {
 	return err
 }
 
-func (s *Store) setFileThumbnail(ctx context.Context, fileID, key string) error {
+func (s *Store) setFileThumbnail(ctx context.Context, fileID, key string, bytes int) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=$2
-		WHERE id=$1 AND trashed_at IS NULL`, fileID, key)
+	tag, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=$2, thumbnail_bytes=$3
+		WHERE id=$1 AND trashed_at IS NULL`, fileID, key, bytes)
 	if err != nil {
 		return err
 	}

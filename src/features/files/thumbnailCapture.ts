@@ -1,13 +1,14 @@
 /**
- * Browser captures of edited Office files for the list cards
- * (openwiki/thumbnails.md, Browser captures). The runtime draws the WebP in its idle
- * time, never on the keystroke or save path; Capy uploads it to Go. An editor
- * opening a file whose card is older than its saved document captures it too.
- * Failures are logged once and never retried: the card keeps its old image
- * until the next capture.
+ * Browser captures for the list cards (openwiki/thumbnails.md, Browser
+ * captures): edited Office files and canvases, drawn in idle time, never on
+ * the keystroke or save path, and uploaded to Go. An editor opening a file or
+ * canvas whose card is missing, old or older than its saved document
+ * captures it too (`captureOnOpen` for a viewer). Failures are logged once
+ * and never retried: the card keeps its old image until the next capture.
  */
 import { authHeaders } from '@/api/auth';
-import { API_BASE } from '@/api/client';
+import { API_BASE, qk } from '@/api/client';
+import { queryClient } from '@/api/queryClient';
 
 /** Edits idle this long: draw the capture ahead. */
 export const DRAW_AFTER_MS = 5000;
@@ -15,11 +16,14 @@ export const DRAW_AFTER_MS = 5000;
 export const UPLOAD_AFTER_MS = 60_000;
 /** Or this long after the first change since the last capture. */
 export const UPLOAD_WITHIN_MS = 10 * 60_000;
+/** Captures this size or larger are never sent: Go refuses a 128 KiB body. */
+export const MAX_UPLOAD_BYTES = 128 << 10;
 /**
- * Captures this size or larger are never sent: Go refuses a 64 KiB body, and
- * a keepalive upload shares a 64 KiB budget.
+ * A keepalive upload shares a 64 KiB budget: a larger capture leaving goes
+ * as an ordinary request, which a closing page may cut (the next open draws
+ * it again).
  */
-export const MAX_UPLOAD_BYTES = 65_535;
+export const MAX_KEEPALIVE_BYTES = 65_535;
 
 /** Go refused an upload (`status`: 429 when another capture came first). */
 export class ThumbnailUploadRefused extends Error {
@@ -181,7 +185,8 @@ export function createThumbnailCapture({
       change();
     },
     leave: () => {
-      if (ready && edits !== captured && allowed()) send(ready, true);
+      if (ready && edits !== captured && allowed())
+        send(ready, ready.bytes.byteLength < MAX_KEEPALIVE_BYTES);
     },
     opened: (stale) => {
       if (disposed || openedSeen) return;
@@ -228,25 +233,65 @@ export function canEncodeWebp(): Promise<boolean> {
   return webp;
 }
 
+/** Whose card a capture is: a file's or a canvas's. */
+export type CaptureTarget = { fileId: string } | { canvasId: string };
+
 /**
- * POST /api/files/{id}/thumbnail. A `keepalive` upload outlives the page and
- * sends at once with the headers fetched when the capture was drawn; any
- * other fetches fresh ones.
+ * POST /api/files/{id}/thumbnail or /api/canvases/{id}/thumbnail. A
+ * `keepalive` upload outlives the page and sends at once with the headers
+ * fetched when the capture was drawn; any other fetches fresh ones.
  */
 export async function uploadThumbnail(
-  fileId: string,
+  target: CaptureTarget,
   drawn: DrawnThumbnail,
   keepalive: boolean
 ) {
   const headers = keepalive ? drawn.headers : await authHeaders();
-  const response = await fetch(
-    `${API_BASE}/files/${encodeURIComponent(fileId)}/thumbnail`,
-    {
-      body: drawn.bytes,
-      headers: { ...headers, 'Content-Type': 'image/webp' },
-      keepalive,
-      method: 'POST',
-    }
-  );
+  const path =
+    'fileId' in target
+      ? `files/${encodeURIComponent(target.fileId)}`
+      : `canvases/${encodeURIComponent(target.canvasId)}`;
+  const response = await fetch(`${API_BASE}/${path}/thumbnail`, {
+    body: drawn.bytes,
+    headers: { ...headers, 'Content-Type': 'image/webp' },
+    keepalive,
+    method: 'POST',
+  });
   if (!response.ok) throw new ThumbnailUploadRefused(response.status);
+}
+
+/**
+ * A viewer's one capture of a card Go says is needed (`thumbnailNeeded`:
+ * missing, from before 480 px cards, or older than the saved document), drawn
+ * when the page is next idle so opening never waits on it. `draw` answers the
+ * WebP, or null for nothing to draw yet. Once per call; a failure is logged
+ * and dropped, and the next open tries again. Returns a cancel for unmount.
+ */
+export function captureOnOpen(
+  target: CaptureTarget,
+  draw: () => Promise<ArrayBuffer | null>
+): () => void {
+  let cancelled = false;
+  const run = async () => {
+    if (cancelled || !(await canEncodeWebp())) return;
+    const bytes = await draw();
+    if (cancelled || !bytes) return;
+    if (bytes.byteLength >= MAX_UPLOAD_BYTES)
+      throw new Error(`The capture is ${bytes.byteLength} bytes`);
+    await uploadThumbnail(target, { bytes, headers: {} }, false);
+    // Its read says the card is drawn now, so the next open draws nothing.
+    if ('fileId' in target)
+      void queryClient.invalidateQueries({ queryKey: qk.file(target.fileId) });
+  };
+  const handle = requestIdleCallback(
+    () =>
+      void run().catch((error: unknown) =>
+        console.warn('Thumbnail capture failed:', error)
+      ),
+    { timeout: 5000 }
+  );
+  return () => {
+    cancelled = true;
+    cancelIdleCallback(handle);
+  };
 }
