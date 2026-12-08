@@ -276,6 +276,11 @@ export function drawing(latex: string) {
   return pending;
 }
 
+/** Whether `latex` draws once laid out and isn't yet: what shows it draws
+ * again then (`formulaAt`'s `refresh`). */
+export const formulaPending = (latex: string) =>
+  latex.length <= QUESTION_GRAPH_LATEX_MAX && !laidOut(latex);
+
 /** A formula laid out, or nothing yet: it's laid out and `refresh` draws again. One
  * KaTeX can't read stays undrawn, and so does one past the longest a graph or a
  * formula card holds. */
