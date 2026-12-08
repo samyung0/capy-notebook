@@ -1504,7 +1504,11 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   under it (`lockItemBankTx`).
 - **Images** are charged to whoever added or copied them (Who pays, below),
   listed in their Files page, and resolve for the bank's viewers and up
-  (`bankAssetReadable`). Deleting a bank deletes its questions and their image
+  (`bankAssetReadable`). Its editors and owner upload a canvas's board and
+  picture (`POST /api/item-banks/{id}/question-uploads`, `bankQuestionScope`;
+  covers stay the owner's); until a question write by the same person adopts
+  it, the upload waits in the trash and resolves only for its uploader
+  (`SeesTrashedAsset`, migration 0212). Deleting a bank deletes its questions and their image
   rows. `PurgeUser` deletes the account's banks, shares and link grants and
   clears `created_by` on questions it added to other people's banks, whose
   images go with everything else it pays for; a quiz copied from such a
@@ -2626,8 +2630,9 @@ completed more than 60 seconds ago (`editor_assets.trashed_at`, migration
 clone reads, restored by a save that references it again, and deleted by the
 trash sweep a day later (`PurgeTrashedEditorAssets`), which releases the charge
 and sends the object to the blob outbox. A quiz's editors still resolve its
-trashed assets until they are purged (Epo 2026-11-24, `EditsAssetQuiz` in
-`resolveEditorAsset`), so a canvas their tab kept (an "Answer in" switch, a
+trashed assets until they are purged (Epo 2026-11-24, `SeesTrashedAsset` in
+`resolveEditorAsset`, which also lets a bank question's unsaved upload
+resolve for its uploader alone), so a canvas their tab kept (an "Answer in" switch, a
 type switch) comes back after a reload; learners, viewers, share pages and
 everyone else still get 404, and a note's trashed images stay hidden from all. The minute lets a just-uploaded
 image's id reach a shared note before a collaborator's save. The children pass

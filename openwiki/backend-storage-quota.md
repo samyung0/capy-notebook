@@ -168,7 +168,13 @@ charged to whoever added or copied them in and checked by `gateStorageTx` as a
 clone's are. Every copy charges the copier and shares the stored object: a
 question copied or moved into another bank, a whole bank duplicated (refused
 whole when it would pass the copier's quota), and a pick copied into a quiz;
-copying someone else's bank never bills its owner. Deleting the question, its
+copying someone else's bank never bills its owner. A canvas drawn in the bank
+dialog uploads its board and picture through
+`/api/item-banks/{id}/question-uploads` (migration 0212), charged to the
+uploader and capped by `DRAWING_BOARD_MAX` (board) or the plan image cap
+(picture); the finished upload names the bank, waits in the trash until a
+question write adopts it, and goes with the trash sweep a day later if none
+does. Deleting the question, its
 bank or the payer's account releases them, and the payer deletes one from
 their Files page (Epo 2026-11-14, titled Question bank, with nothing to
 open, even after they lose access to it). The question JSON itself is not charged: an account owns

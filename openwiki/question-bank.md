@@ -311,7 +311,7 @@ reads, also name the block to add, `{"type": "canvas"}`, MCP testing
 its canvas, else gets an empty one (`withAnswer`). The TS, Go and Rust
 validators and the live quiz room refuse a canvas in a solution, a board
 without its picture, a `shared` other than `true`, a list's third, and in the
-bank any canvas wherever it sits and any canvas part. One a list is a counted
+shared bank (`/qb`) any canvas wherever it sits and any canvas part. One a list is a counted
 cap (Epo 2026-11-22, "Yes, A everywhere"): the editor stops at one
 (`canvasCapIssue` through `passesCap`, each list by its `canvasLists` key),
 two editors' adds at once may leave two (`mergedCap`), the first then the one
@@ -350,10 +350,12 @@ exports print it as an image.
 Editor (Epo 2026-11-23, mocks `VH8763JihE9XbPfQJCTnsV` and Canvas levels E1
 to E4): a part's type menu offers Canvas, and Insert offers Canvas among the
 blocks of the stem, a group's text and a part's text (never a solution), one a
-list. Every bank editor (the shared bank, My bank and class banks: the
-question dialog, which uploads no boards) shows both disabled, reading "Bank
-questions can't hold a canvas yet." (`canvases` in `QuestionCard`, through
-`AnswerTypeSelect`'s `bank`). Insert's Canvas is disabled with "A question
+list. Item bank dialogs offer both too (Epo 2026-12-08, "Keep, mock
+editors" then "S1, build it", mock `1k2W3ew76yY3GGxHNK8jVF`; see Item banks,
+Canvases); the shared bank's (`/qb`) dialog, which uploads no boards, shows
+both disabled, reading "Bank questions can't hold a canvas yet." (`canvases`
+in `QuestionCard`, set by `uploadSample`, through `AnswerTypeSelect`'s
+`bank`). Insert's Canvas is disabled with "A question
 holds at most 4 canvases, sample answers included." at
 `QUESTION_CANVASES_MAX` (`questionCanvases`), else with "This part has one"
 (a part, a group) or "The question's text has one" (the stem) once its list
@@ -683,7 +685,9 @@ first check's `keepCheckDrawings` and a hand mark).
 A quiz's canvas part may hold a drawn sample answer (Q3): `answer.sample:
 {board, image}`, two of the quiz's editor assets, the board gzipped under the
 `board` purpose (migrations 0158 and 0192, a drawing's 400 KiB cap, kept out of Files ›
-Embeds) and the image an ordinary quiz image. The bank holds no canvas part. The live
+Embeds) and the image an ordinary quiz image. An item bank question holds one
+the same way (Item banks, Canvases); the shared bank (`/qb`) holds no canvas
+part. The live
 quiz keeps it with the keys (`sampleBoard`, `sampleImage`), and it counts,
 copies and freezes with the quiz's other assets; a copy missing either asset
 drops it whole. Authors draw it as the first block of the part's Solution in
@@ -1693,7 +1697,31 @@ caller after the storage gate (uploader pays), drops the rest
 Deleting the question, or its bank, deletes its images; they resolve for the
 bank's viewers and up. In Files they show as a question bank's, with nothing to
 open. The bank dialog has no image upload of its own yet (`uploadAsset` is not
-passed), so new images come from a quiz.
+passed), so new images come from a quiz, a canvas or MCP.
+
+**Canvases** (Epo 2026-12-08, S1). An item bank dialog (`QuestionDialog` with
+`bankId`) draws canvases and drawn samples as a quiz's editor does
+(`bankSampleUpload` in `DrawnSample.tsx`). The board's Done uploads the board
+(`board`, gzip) and its picture (`image`) through
+`POST /api/item-banks/{id}/question-uploads` (then the bucket PUT and
+`…/{uploadId}/complete`), open to the bank's editors and owner, and puts them
+in the draft; the dialog's Save keeps them, Cancel drops them. A finished upload
+names the bank (`item_bank_id`, no question yet; migration 0212) and waits in
+the trash, resolving only for its uploader (`SeesTrashedAsset`), so one never
+saved goes with the trash sweep a day later. The bank write adopts it
+(`adoptBankAssetsTx`): an upload that is ready, of that bank and the writer's
+own takes the question's id and leaves the trash under the same asset id; any
+other is refused or dropped as the write's mode says. The board opens over the
+dialog (`OverDialog`, `src/components/ui/OverDialog.tsx`, mounted only inside a
+dialog, `InDialog`): it joins Radix's focus and dismissable-layer stacks as the
+newest entry, so the dialog's focus trap pauses and the dialog ignores Escape
+and presses outside itself while the board is up, and its scroll lock, the
+newest, lets the board's panels scroll. The board is marked `data-over-dialog`,
+and while it is shown the body takes pointers back from the dialog
+(`tailwind.css`), MathLive's keyboard on the body included.
+Drawing and Done never close the dialog, Escape still reaches the board's own
+controls (the plane editor), and a dialog opened over the board closes as
+usual. A quiz page's board, under no dialog, mounts none of it.
 
 ## Explore
 

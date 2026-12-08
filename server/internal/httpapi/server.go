@@ -314,6 +314,11 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 		r.Post(base+"/{uploadId}/complete", a.completeAssetUpload(scopeFor))
 		r.Delete(base+"/{uploadId}", a.cancelAssetUpload(scopeFor))
 	}
+	// A bank question's images and boards (Epo 2026-12-08): the same flow, then
+	// the question's Save names the finished uploads.
+	r.Post("/api/item-banks/{id}/question-uploads", a.createAssetUpload(a.bankQuestionScope))
+	r.Post("/api/item-banks/{id}/question-uploads/{uploadId}/complete", a.completeAssetUpload(a.bankQuestionScope))
+	r.Delete("/api/item-banks/{id}/question-uploads/{uploadId}", a.cancelAssetUpload(a.bankQuestionScope))
 	r.Post("/api/workspaces/{id}/sources/batches/{batchId}/removed", a.removeUnsentSource)
 	// The same flow with no workspace: a standalone file (Epo 2026-10-27).
 	r.Post("/api/sources/uploads", a.createSourceUpload)

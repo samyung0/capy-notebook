@@ -11,6 +11,7 @@ import { FrostedSurface } from '@/theme/theme';
 import { Button, type ButtonVariantProps } from './Button';
 import { Spinner } from './feedback';
 import { IconButton } from './IconButton';
+import { InDialog } from './OverDialog';
 
 function Dialog({
   ...props
@@ -138,7 +139,9 @@ function DialogContent({
             )}
           >
             <ActionSlotContext value={actionSlot}>
-              <FrostedSurface value={false}>{children}</FrostedSurface>
+              <FrostedSurface value={false}>
+                <InDialog value>{children}</InDialog>
+              </FrostedSurface>
             </ActionSlotContext>
             {showCloseButton && (
               <DialogPrimitive.Close asChild data-slot="dialog-close">

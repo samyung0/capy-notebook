@@ -1,9 +1,17 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/Button';
 import { SimpleDialog } from '@/components/ui/Dialog';
 import { Spinner } from '@/components/ui/feedback';
 import { Icon } from '@/components/ui/Icon';
+import { InDialog, OverDialog } from '@/components/ui/OverDialog';
 import { userToast } from '@/components/ui/userToast';
 import { mountDrawingBoard } from '@/features/blocksuite/drawingBoard';
 import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
@@ -141,6 +149,8 @@ export default function DrawingBoardScreen({
   saved?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const inDialog = useContext(InDialog);
   const { openPlane, planeEditor } = usePlaneEditor();
   /** Names this board's pictures in the page's memory where no draft does. */
   const screen = useId();
@@ -463,9 +473,15 @@ export default function DrawingBoardScreen({
         'answer-board fixed inset-0 z-50 bg-surface',
         hidden && 'opacity-0'
       )}
+      // The dialog under it turns pointers off; the page takes them back
+      // while this is shown (tailwind.css, OverDialog).
+      data-over-dialog={inDialog || undefined}
       inert={hidden}
+      ref={screenRef}
       role="dialog"
     >
+      {/* A bank question's dialog sits under it (Epo 2026-12-08). */}
+      {inDialog && !hidden && <OverDialog area={screenRef} />}
       <div className="absolute inset-0 [&>div]:h-full" ref={host} />
       {planeEditor}
       {!ready && (

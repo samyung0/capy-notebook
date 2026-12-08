@@ -25,7 +25,8 @@ type EditorAsset struct {
 	AssignmentID string `json:"-"`
 	// BankQuestionID names the item bank question an image belongs to.
 	BankQuestionID string `json:"-"`
-	// ItemBankID names the item bank whose cover image it is (covers.go).
+	// ItemBankID names the item bank of a cover image (covers.go) or of a
+	// bank question's upload: unsaved while BankQuestionID is empty.
 	ItemBankID  string     `json:"-"`
 	UserID      string     `json:"-"`
 	CreatedBy   *string    `json:"-"`
@@ -51,7 +52,7 @@ type EditorAssetUpload struct {
 	AssetID     string
 	WorkspaceID string
 	MaterialID  string
-	// ItemBankID is a bank cover's upload's bank.
+	// ItemBankID is the bank of a cover's or a bank question's upload.
 	ItemBankID string
 	// UserID is charged for the reservation: its uploader (M16), who is also
 	// CreatedBy, the only account that completes it.
@@ -168,11 +169,16 @@ type AssetScope struct {
 // (lockEditorAssetScopeTx). A workspace's or bank's cover image takes who
 // edits the item's details: a workspace's owner and editor members
 // (UpdateWorkspace), a bank's owner (UpdateItemBank); both on an editable
-// account, as is the workspace's owner's.
+// account, as is the workspace's owner's. A bank question's image or board
+// takes the bank's editors, who write its questions.
 func (s *Store) lockAssetScopeTx(ctx context.Context, tx pgx.Tx, scope AssetScope, actorID string) (string, error) {
 	switch {
 	case scope.BankID != "":
-		if _, err := s.lockItemBankTx(ctx, tx, actorID, scope.BankID, BankOwner, true); err != nil {
+		least := BankEditor
+		if scope.Cover {
+			least = BankOwner
+		}
+		if _, err := s.lockItemBankTx(ctx, tx, actorID, scope.BankID, least, true); err != nil {
 			return "", err
 		}
 		return actorID, nil
@@ -320,9 +326,12 @@ func (s *Store) FinalizeEditorAssetUpload(ctx context.Context, uploadID, etag st
 		return EditorAsset{}, ErrEditorAssetUploadExpired
 	}
 
-	// A cover image waits in the trash until a cover names it (applyCoverTx).
+	// A cover image waits in the trash until a cover names it (applyCoverTx),
+	// and a bank question's upload until the question's save does
+	// (adoptBankAssetsTx).
 	if _, err := tx.Exec(ctx, `UPDATE editor_assets
-		SET status='ready', etag=$2, completed_at=now(), trashed_at=CASE WHEN purpose='cover' THEN now() END
+		SET status='ready', etag=$2, completed_at=now(),
+			trashed_at=CASE WHEN purpose='cover' OR item_bank_id IS NOT NULL THEN now() END
 		WHERE id=$1 AND status='pending'`,
 		upload.AssetID, etag); err != nil {
 		return EditorAsset{}, err
@@ -567,8 +576,10 @@ func (s *Store) AdoptEditorAssets(
 	var bytes int64
 	for _, asset := range sources {
 		// A frozen copy's image stays its assignment's; a cover image is no
-		// node of any content.
-		if asset.AssignmentID != "" || asset.Purpose == "cover" {
+		// node of any content; a bank question's unsaved upload is its
+		// uploader's draft.
+		if asset.AssignmentID != "" || asset.Purpose == "cover" ||
+			(asset.ItemBankID != "" && asset.BankQuestionID == "") {
 			continue
 		}
 		if asset.MaterialID == materialID {
@@ -630,10 +641,15 @@ func (s *Store) EditorAssetReadable(ctx context.Context, actorID string, asset E
 	return s.editorAssetReadable(ctx, s.pool, actorID, asset)
 }
 
-// EditsAssetQuiz says whether actorID may edit the live quiz the asset belongs
-// to: its editors still resolve its trashed assets until they are purged (Epo
-// 2026-11-24), so a canvas their tab kept comes back after a reload.
-func (s *Store) EditsAssetQuiz(ctx context.Context, actorID string, asset EditorAsset) (bool, error) {
+// SeesTrashedAsset says whether actorID still resolves the trashed asset until
+// it is purged: the editors of the live quiz it belongs to (Epo 2026-11-24),
+// so a canvas their tab kept comes back after a reload, and the uploader of a
+// bank question's image or board that no save has taken yet, which their open
+// question shows (Epo 2026-12-08).
+func (s *Store) SeesTrashedAsset(ctx context.Context, actorID string, asset EditorAsset) (bool, error) {
+	if asset.ItemBankID != "" && asset.Purpose != "cover" {
+		return asset.CreatedBy != nil && *asset.CreatedBy == actorID, nil
+	}
 	if asset.MaterialID == "" {
 		return false, nil
 	}

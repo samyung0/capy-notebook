@@ -57,10 +57,11 @@ type MockAssetUpload = {
   sizeBytes: number;
 };
 
-// Uploads keep their bytes as an object URL so resolve serves them back.
+// Uploads keep their bytes as an object URL so resolve serves them back; a
+// bank question's names no material.
 const uploads = new Map<
   string,
-  { contentType: string; materialId: string; name: string; purpose: string }
+  { contentType: string; materialId?: string; name: string; purpose: string }
 >();
 
 /** Boards (base64 snapshots) served gzipped as board assets, as the bucket
@@ -130,19 +131,27 @@ export const editorAssetHandlers = [
     return new HttpResponse(await (await fetch(asset.url)).blob());
   }),
   // Mirrors the direct upload: the create answers a PUT to the mock bucket,
-  // and the complete makes the asset from its bytes.
-  http.post('/api/materials/:id/editor-assets/uploads', async ({ request }) => {
-    const body = (await request.json()) as MockAssetUpload;
-    return openMockUpload(body);
-  }),
-  http.post(
-    '/api/materials/:id/editor-assets/uploads/:uploadId/complete',
-    ({ params }) => {
+  // and the complete makes the asset from its bytes. A bank question's
+  // uploads (Epo 2026-12-08) go the same way, naming no material.
+  ...[
+    '/api/materials/:id/editor-assets/uploads',
+    '/api/item-banks/:id/question-uploads',
+  ].flatMap((base) => [
+    http.post(base, async ({ request }) => {
+      const body = (await request.json()) as MockAssetUpload;
+      return openMockUpload(body);
+    }),
+    http.post(`${base}/:uploadId/complete`, ({ params }) => {
       const upload = takeMockUpload<MockAssetUpload>(String(params.uploadId));
       if (upload instanceof Response) return upload;
       const { bytes, metadata: body } = upload;
       const id = `asset_mock_${crypto.randomUUID()}`;
-      uploads.set(id, { ...body, materialId: String(params.id) });
+      uploads.set(id, {
+        ...body,
+        materialId: base.startsWith('/api/materials')
+          ? String(params.id)
+          : undefined,
+      });
       assets[id] = { name: body.name, url: URL.createObjectURL(bytes) };
       return HttpResponse.json(
         {
@@ -158,12 +167,11 @@ export const editorAssetHandlers = [
         },
         { status: 201 }
       );
-    }
-  ),
-  http.delete(
-    '/api/materials/:id/editor-assets/uploads/:uploadId',
-    ({ params }) => cancelMockUpload(String(params.uploadId))
-  ),
+    }),
+    http.delete(`${base}/:uploadId`, ({ params }) =>
+      cancelMockUpload(String(params.uploadId))
+    ),
+  ]),
   http.delete('/api/editor-assets/:id', ({ params }) => {
     const i = embeds.findIndex((item) => item.assetId === params.id);
     if (i < 0) return new HttpResponse(null, { status: 404 });

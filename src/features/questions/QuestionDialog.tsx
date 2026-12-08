@@ -10,6 +10,7 @@ import {
   BankTagsField,
   bankTagsSchema,
 } from '@/features/itemBanks/BankTagsField';
+import { bankSampleUpload } from '@/features/quizzes/drawing/DrawnSample';
 import { m } from '@/i18n';
 import { errorCopy } from '@/lib/errors';
 import type { UploadQuestionAsset } from './BlockEditor';
@@ -20,6 +21,10 @@ import { questionSchema, validateQuestion } from './validation';
 
 export interface QuestionDialogProps {
   bankAssetsUrl?: string;
+  /** An item bank question's bank (Epo 2026-12-08): its canvases and drawn
+   * samples upload through it, Done puts them in the draft, and Save keeps
+   * them. */
+  bankId?: string;
   context?: string;
   onClose: () => void;
   onReload?: () => Promise<Question>;
@@ -65,6 +70,7 @@ function QuestionDialogSession({
   bankAssetsUrl,
   tags,
   uploadAsset,
+  bankId,
 }: QuestionDialogProps) {
   const {
     control,
@@ -97,6 +103,9 @@ function QuestionDialogSession({
   const [session, setSession] = useState(0);
   const pending = isSubmitting || reloading;
   const bank = policy === 'bank';
+  const [uploadSample] = useState(() =>
+    bankId ? bankSampleUpload(bankId) : undefined
+  );
 
   const saveQuestion = handleSubmit(
     async ({ draft: value, tags: tagged }) => {
@@ -218,6 +227,7 @@ function QuestionDialogSession({
         policy={policy}
         question={draft}
         uploadAsset={uploadAsset}
+        uploadSample={uploadSample}
         // A draft's write always goes.
         write={(next) => {
           setDraft(next);

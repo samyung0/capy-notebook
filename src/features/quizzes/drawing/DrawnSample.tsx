@@ -19,29 +19,49 @@ import type { PinnedQuestion } from './DrawingBoardScreen';
 import { DrawingPreview } from './DrawingPreview';
 import type { DrawingValue } from './drawingValue';
 
-/** Stores a drawn board, a sample answer's or a canvas's, as the quiz's own
- * assets and returns them. */
+/** Stores a drawn board, a sample answer's or a canvas's, as the quiz's or
+ * bank question's own assets and returns them. */
 export type UploadDrawnSample = (value: DrawingValue) => Promise<DrawnSample>;
 
-/** A quiz's drawn board upload (a sample answer, Q3; a canvas, Epo
- * 2026-11-23): the board gzipped as a `board` asset, beside its image as an
- * ordinary quiz image. */
-export function quizSampleUpload(quizId: string): UploadDrawnSample {
+/** Stores one file of a drawn board as an asset, answering its id. */
+type PutDrawnFile = (
+  file: File,
+  purpose: 'image' | 'board'
+) => Promise<{ assetId: string }>;
+
+/** A drawn board upload (a sample answer, Q3; a canvas, Epo 2026-11-23): the
+ * board gzipped as a `board` asset, beside its image as an ordinary image. */
+function drawnUpload(put: PutDrawnFile): UploadDrawnSample {
   return async ({ board, image }) => {
-    // Its module holds the upload code, which learners never load.
-    const { uploadEditorAsset } = await import('@/api/editorAssets');
     const packed = await gzipBoard(board);
     const picture = await (await fetch(image)).blob();
     const [stored, shown] = await Promise.all([
-      uploadEditorAsset(quizId, boardFile(packed, 'sample.ydoc.gz'), 'board'),
-      uploadEditorAsset(
-        quizId,
+      put(boardFile(packed, 'sample.ydoc.gz'), 'board'),
+      put(
         new File([picture], 'sample-answer', { type: picture.type }),
         'image'
       ),
     ]);
     return { board: stored.assetId, image: shown.assetId };
   };
+}
+
+/** A quiz's drawn boards, the quiz's own assets. */
+export function quizSampleUpload(quizId: string): UploadDrawnSample {
+  return drawnUpload(async (file, purpose) => {
+    // Its module holds the upload code, which learners never load.
+    const { uploadEditorAsset } = await import('@/api/editorAssets');
+    return uploadEditorAsset(quizId, file, purpose);
+  });
+}
+
+/** An item bank question's drawn boards (Epo 2026-12-08), uploaded through
+ * its bank; the question's Save makes them its own. */
+export function bankSampleUpload(bankId: string): UploadDrawnSample {
+  return drawnUpload(async (file, purpose) => {
+    const { uploadBankQuestionAsset } = await import('@/api/editorAssets');
+    return uploadBankQuestionAsset(bankId, file, purpose);
+  });
 }
 
 /**

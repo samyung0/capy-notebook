@@ -1263,10 +1263,13 @@ type bankAssetSource struct {
 }
 
 // adoptBankAssetsTx maps each asset id the question names to the bank
-// question's own: its own keeps its id; another the caller may read (the
-// resolve rule, or from's own), ready and under the caller's plan cap becomes
-// a new ready row sharing the stored object, charged to the caller after the
-// storage gate. Anything else maps to nothing, or refuses a strict write.
+// question's own: its own keeps its id; the caller's finished upload through
+// the question's bank's question-uploads route, still in the trash, becomes
+// its own, keeping its id and its charge (Epo 2026-12-08); another the caller
+// may read (the resolve rule, or from's own), ready and under the caller's
+// plan cap becomes a new ready row sharing the stored object, charged to the
+// caller after the storage gate. Anything else, another's upload no save took
+// included, maps to nothing, or refuses a strict write.
 func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, questionID string, ids []string, from bankAssetSource) (map[string]string, error) {
 	idMap := map[string]string{}
 	if len(ids) == 0 {
@@ -1286,9 +1289,25 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 	var copies []EditorAsset
 	var paths []string
 	var bytes int64
+	var taken []string
+	bankID := ""
 	for _, asset := range sources {
 		if asset.BankQuestionID == questionID {
 			idMap[asset.ID] = asset.ID
+			continue
+		}
+		if asset.ItemBankID != "" && asset.Purpose != "cover" && asset.BankQuestionID == "" {
+			if bankID == "" {
+				if err := tx.QueryRow(ctx, `SELECT bank_id FROM item_bank_questions WHERE id=$1`, questionID).Scan(&bankID); err != nil {
+					return nil, err
+				}
+			}
+			if asset.Status == "ready" && asset.ItemBankID == bankID && asset.CreatedBy != nil && *asset.CreatedBy == actorID {
+				idMap[asset.ID] = asset.ID
+				taken = append(taken, asset.ID)
+			} else if from.strict {
+				return nil, ErrBankQuestionAssets
+			}
 			continue
 		}
 		ok := asset.Status == "ready" && asset.Purpose != "cover" && asset.SizeBytes <= from.limits.EditorAssetBytes(asset.Purpose)
@@ -1309,6 +1328,12 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 		copies = append(copies, asset)
 		paths = append(paths, asset.ObjectPath)
 		bytes += asset.SizeBytes
+	}
+	if len(taken) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE editor_assets SET bank_question_id=$1, trashed_at=NULL
+			WHERE id = ANY($2::text[])`, questionID, taken); err != nil {
+			return nil, err
+		}
 	}
 	if len(copies) == 0 {
 		return idMap, nil

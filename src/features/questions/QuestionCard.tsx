@@ -1321,8 +1321,8 @@ export interface QuestionCardProps {
   /** The footer's Topic; a phone puts it on its own row above the footer. */
   topic?: ReactNode;
   uploadAsset?: UploadQuestionAsset;
-  /** A quiz's drawn boards: its canvases and drawn sample answers (Q3); the
-   * bank has none. */
+  /** A quiz's or item bank question's drawn boards: its canvases and drawn
+   * sample answers (Q3); the shared bank has none. */
   uploadSample?: UploadDrawnSample;
   /** Writes the question: false when it did not go (a live quiz's write past
    * a cap, `editQuestion`). */
@@ -1361,10 +1361,9 @@ export function QuestionCard({
 }: QuestionCardProps) {
   const phone = useIsPhone();
   const bank = policy === 'bank';
-  // A quiz draws canvases; every bank editor (the shared bank, My bank and
-  // class banks, none uploading boards) offers Canvas greyed out, as banks
-  // hold none yet (Epo 2026-11-23).
-  const canvases = !bank && !!uploadSample;
+  // A quiz and an item bank draw canvases (Epo 2026-12-08); the shared bank,
+  // uploading no boards, offers Canvas greyed out, as it holds none.
+  const canvases = !!uploadSample;
   const lone = isLonePart(question);
   // The number row's end, where a lone question's answer type goes.
   const [head, setHead] = useState<HTMLSpanElement | null>(null);

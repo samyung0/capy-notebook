@@ -88,6 +88,7 @@
     "react-lite-youtube-embed": "^3.6.0",
     "react-pdf": "^9.1.1",
     "react-player": "3.3.1",
+    "react-remove-scroll": "^2.7.2",
     "react-resizable-panels": "^4.12.1",
     "react-textarea-autosize": "^8.5.9",
     "react-zoom-pan-pinch": "^4.2.0",
