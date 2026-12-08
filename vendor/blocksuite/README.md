@@ -1254,6 +1254,20 @@ Outside this directory, for BlockSuite:
     no vendored edit): without it the range binding removed the field's caret
     at each key.
 
+90. A pen or highlighter stroke's path is parsed once, not at every draw
+    (`affine/gfx/brush` `renderer/element/stroke-path.ts`, used by `brush.ts` and
+    `highlighter.ts`, marked `Capy (local change 90)`; Epo 2026-12-08, the UAT
+    canvas lag profile). Upstream filled `new Path2D(model.commands)` each time,
+    and a pan, zoom or drag draws every element in view at each frame: on a
+    200-stroke board the parse was about half the frame at 4x CPU, and caching
+    it took frames p90 from about 33 to 18 ms. `strokePath(model)` keeps each
+    model's `Path2D` in a `WeakMap` with the `commands` string it parsed;
+    `commands` is cached on the model and made again when the points, size or
+    width change, and the path is parsed again only when the string differs.
+    Pinned by "keeps a stroke's parsed path until its outline changes" in
+    `src/features/blocksuite/strokePoints.test.ts`. (87 to 89 are on the
+    canvas geometry branch.)
+
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
 replaces about ninety names with the app's Hugeicons, so the swap itself edits no

@@ -55,6 +55,15 @@ export function startReplay(): void {
         replayIntegration({
           // Its page href, navigation and fetch spans hold the same URLs.
           beforeAddRecordingEvent: scrubRecordingEvent,
+          // A drawing board's BlockSuite part (its canvas, cards and toolbars)
+          // shows as a blank box; its menu, save status and card editors are
+          // recorded as before. A pan or drag moves every card at each frame,
+          // and recording those moves took 300–500 ms a gesture on a mid-range
+          // laptop (UAT profile, 2026-12-08); the drawing itself is a canvas,
+          // which replays never held. Each element inside is named too: rrweb
+          // tests a changed attribute's own element only, and would otherwise
+          // parse each moved card's style before dropping it.
+          block: ['.capy-board > editor-host', '.capy-board > editor-host *'],
           blockAllMedia: true,
           maskAllText: true,
         })

@@ -4,6 +4,8 @@ import {
 } from '@blocksuite/affine-block-surface';
 import { type BrushElementModel, DefaultTheme } from '@blocksuite/affine-model';
 
+import { strokePath } from './stroke-path';
+
 export const brush: ElementRenderer<BrushElementModel> = (
   model,
   ctx,
@@ -23,7 +25,8 @@ export const brush: ElementRenderer<BrushElementModel> = (
 
   ctx.fillStyle = color;
 
-  ctx.fill(new Path2D(model.commands));
+  // Capy (local change 90): the path parsed once, not at every draw.
+  ctx.fill(strokePath(model));
 };
 
 export const BrushElementRendererExtension = ElementRendererExtension(
