@@ -65,9 +65,8 @@ export function ItemAction({
 }
 
 /**
- * A quiz's or set's cover as the wide strip at the top of its page (board
- * QuizBanner); `onChange` (its editors') shows Change banner on hover. A note
- * takes none yet: the database keeps covers to quizzes and sets.
+ * A note's, quiz's or set's cover as the wide strip at the top of its page
+ * (board QuizBanner); `onChange` (its editors') shows Change banner on hover.
  */
 export function ItemBanner({
   className,

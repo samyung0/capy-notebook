@@ -6,9 +6,11 @@
  * captures it too (`captureOnOpen` for a viewer). Failures are logged once
  * and never retried: the card keeps its old image until the next capture.
  */
+
 import { authHeaders } from '@/api/auth';
 import { API_BASE, qk } from '@/api/client';
 import { queryClient } from '@/api/queryClient';
+import { whenIdle } from '@/lib/whenIdle';
 
 /** Edits idle this long: draw the capture ahead. */
 export const DRAW_AFTER_MS = 5000;
@@ -283,15 +285,16 @@ export function captureOnOpen(
     if ('fileId' in target)
       void queryClient.invalidateQueries({ queryKey: qk.file(target.fileId) });
   };
-  const handle = requestIdleCallback(
+  // whenIdle: Safari has no requestIdleCallback.
+  const cancel = whenIdle(
     () =>
       void run().catch((error: unknown) =>
         console.warn('Thumbnail capture failed:', error)
       ),
-    { timeout: 5000 }
+    5000
   );
   return () => {
     cancelled = true;
-    cancelIdleCallback(handle);
+    cancel();
   };
 }

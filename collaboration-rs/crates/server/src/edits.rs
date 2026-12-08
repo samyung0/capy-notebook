@@ -2453,6 +2453,7 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
     assigned.extend(live_ids(app, &room).await);
     assigned.extend(live_ids(app, &keys_room).await);
+    let actor = command.actor_user_id.clone();
     let computed = tokio::task::spawn_blocking(move || -> Result<Option<Computed>, String> {
         replace_on(base, rows, live, kind, &command, quiz, &assigned)
     })
@@ -2494,7 +2495,7 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
         version,
         &content,
         computed.asset_ids,
-        None,
+        Some(&actor),
     )
     .await?;
     if let Some(handle) = app.rooms.get(&room) {

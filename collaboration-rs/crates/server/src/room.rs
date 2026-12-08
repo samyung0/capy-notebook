@@ -6995,7 +6995,7 @@ impl Room {
         note.recheck = false;
         note.catch_up_asked = false;
         let (app, material_id) = (self.app.clone(), note.material_id.clone());
-        let edited_by = note.last_editor.take();
+        let edited_by = note.last_editor.clone();
         tokio::spawn(async move {
             let checked =
                 projection::project_durable(&app, &material_id, catch_up, edited_by.as_deref())
@@ -7042,7 +7042,7 @@ impl Room {
         let version = note.stored_version;
         let material_id = note.material_id.clone();
         let app = self.app.clone();
-        let edited_by = note.last_editor.take();
+        let edited_by = note.last_editor.clone();
         let doc = match doc {
             Some(doc) if !note.model.quiz() => doc,
             _ => {

@@ -18,8 +18,6 @@
    page frame" below): for surfaces that should show the frost, not paint over
    it, usually with `frosted:bg-(--frost-fill)`. */
 @custom-variant frosted (&:is(html[data-page-frame] .page-frame [data-frosted] *));
-/* The sidebar rail is widened: hovered, holding keyboard focus, or with one
-   of its menus open. */
 
 /* ============================================================
    Tailwind bridge — semantic roles → utilities.

@@ -297,7 +297,12 @@ func (a *api) thumbnailNeeded(ctx context.Context, f store.File) (bool, error) {
 		!takesThumbnailCapture(store.ThumbnailTarget{Name: f.Name, Kind: string(f.Kind)}) {
 		return false, nil
 	}
+	// A reader FileEffectiveRole does not know (a graded quiz's hidden paper,
+	// let in by FileReadRole) draws nothing; that is no error for the read.
 	role, err := a.s.FileEffectiveRole(ctx, userID(ctx), f.ID)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrForbidden) {
+		return false, nil
+	}
 	if err != nil || !store.RoleCanEdit(role) {
 		return false, err
 	}
