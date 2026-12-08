@@ -422,14 +422,17 @@ func TestMCPItemBankSaveQuestions(t *testing.T) {
 	}
 
 	// Checked before the first write: a format error, a tag with a comma.
+	// The refusal names the question by its id.
 	bad := mcpBankQuestion("Bad")
+	bad["id"] = "bad"
 	delete(bad, "parts")
 	comma := mcpBankQuestion("Comma")
+	comma["id"] = "comma"
 	comma["tags"] = []any{"a, b"}
-	for _, second := range []map[string]any{bad, comma} {
+	for second, named := range map[*map[string]any]string{&bad: "invalid question: question bad: ", &comma: "question comma: "} {
 		before := count()
 		if text, isErr := callMCPTool(t, s, "save_questions", map[string]any{"bank_id": bank.ID,
-			"questions": []any{mcpBankQuestion("Fine"), second}}, nil); !isErr || !strings.HasPrefix(text, "question 2: ") || count() != before {
+			"questions": []any{mcpBankQuestion("Fine"), *second}}, nil); !isErr || !strings.HasPrefix(text, named) || count() != before {
 			t.Fatalf("a bad second question = %s, %d questions (was %d)", text, count(), before)
 		}
 	}
@@ -455,7 +458,7 @@ func TestMCPItemBankSaveQuestions(t *testing.T) {
 	}
 	text, isErr := callMCPTool(t, s, "save_questions", map[string]any{"bank_id": bank.ID,
 		"questions": []any{mcpBankQuestion("Last"), mcpBankQuestion("Over")}}, nil)
-	if !isErr || !strings.HasPrefix(text, "saved bq_") || !strings.Contains(text, "question 2 was refused") ||
+	if !isErr || !strings.HasPrefix(text, "saved bq_") || !strings.Contains(text, "questions[1] was refused") ||
 		!strings.Contains(text, "bank_question_limit") || count() != 100 {
 		t.Fatalf("over the plan = %s, %d questions", text, count())
 	}

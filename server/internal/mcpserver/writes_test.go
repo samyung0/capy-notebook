@@ -153,7 +153,7 @@ func TestBankWriteFailuresSayWhatLanded(t *testing.T) {
 			"save_bank failed: removed bq_0 for good; whether bq_1 was removed is not known, and the rest stay; " +
 				"browse_bank shows the bank as it is now.", ""},
 		{"save_questions", map[string]any{"bank_id": "ib_1", "questions": []any{question, question, question}},
-			"save_questions failed: saved bq_new; whether question 2 was saved is not known, and the rest were not " +
+			"save_questions failed: saved bq_new; whether questions[1] was saved is not known, and the rest were not " +
 				"saved; browse_bank shows the bank as it is now.", ""},
 	} {
 		st.writes = nil
@@ -169,6 +169,31 @@ func TestBankWriteFailuresSayWhatLanded(t *testing.T) {
 			}
 		} else if st.writes[0].outcome != store.MCPWriteSucceeded {
 			t.Fatalf("%s activity = %+v, want what landed", call.tool, st.writes)
+		}
+	}
+}
+
+// A bank write's refusal names the question once: by its id as
+// questions.Validate does, its tags too, or by its place when it has no id
+// (Epo 2026-12-08).
+func TestBankQuestionRefusalNamesItOnce(t *testing.T) {
+	question := func(edit func(map[string]any)) map[string]any {
+		q := map[string]any{"id": "lvl", "stem": []any{}, "layout": "paper", "labels": "letters", "parts": []any{
+			map[string]any{"id": "p1", "blocks": []any{map[string]any{"type": "text", "text": "Name it"}},
+				"answer": map[string]any{"type": "short", "accepted": []any{"osmosis"}}, "marks": 1, "solution": []any{}}}}
+		edit(q)
+		return q
+	}
+	for _, tc := range []struct {
+		edit func(map[string]any)
+		want string
+	}{
+		{func(q map[string]any) { q["level"] = "bogus" }, "invalid question: question lvl: invalid level"},
+		{func(q map[string]any) { q["tags"] = "ecology" }, "question lvl: tags is a list of text"},
+		{func(q map[string]any) { q["id"] = "" }, "questions[2]: invalid question: invalid id"},
+	} {
+		if _, err := checkBankQuestion(question(tc.edit), 2); err == nil || err.Error() != tc.want {
+			t.Errorf("got %v, want %q", err, tc.want)
 		}
 	}
 }

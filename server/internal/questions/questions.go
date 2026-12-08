@@ -266,8 +266,14 @@ func validate(q map[string]any, policy Policy) error {
 	if err := keys(q, "id stem parts layout labels", "level groups topicIds"); err != nil {
 		return err
 	}
-	if !str(q["id"], fieldlimits.QuestionID, true) || !enum(q["layout"], "paper split") || !enum(q["labels"], "letters numbers") {
-		return fail("invalid identity or layout")
+	if !str(q["id"], fieldlimits.QuestionID, true) {
+		return fail("invalid id")
+	}
+	if !enum(q["layout"], "paper split") {
+		return fail("invalid layout")
+	}
+	if !enum(q["labels"], "letters numbers") {
+		return fail("invalid labels")
 	}
 	// A question's own topics (Epo 2026-11-15): absent or empty follows its
 	// quiz's; one its quiz's workspace does not hold is ignored where it counts.

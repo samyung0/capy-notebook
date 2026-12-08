@@ -721,6 +721,8 @@ func TestRefusalNamesItsPartOrQuestion(t *testing.T) {
 			"invalid question: part b: marking items must add up to the part's marks"},
 		{"question-wide", func(q map[string]any) { q["level"] = "hard" },
 			"invalid question: question q1: invalid level"},
+		{"layout", func(q map[string]any) { q["layout"] = "sideways" },
+			"invalid question: question q1: invalid layout"},
 	} {
 		q := question()
 		tc.edit(q)

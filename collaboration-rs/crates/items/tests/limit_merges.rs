@@ -747,11 +747,39 @@ fn a_writer_adds_no_second_canvas_and_keeps_two_a_merge_left() {
     let grown = written(&canvases(1), &canvases(2));
     assert_eq!(
         grown,
-        Err("part part-1: a section's canvases: at most 1".into())
+        Err("part part-1: the part's canvases: at most 1".into())
     );
     let mut edited = canvases(2);
     edited["stem"] = json!([{ "type": "text", "text": "Look closely." }]);
     written(&canvases(2), &edited).unwrap();
+}
+
+/// A canvas refusal says which section after its question: the stem, or a
+/// group by id (Epo 2026-12-08).
+#[test]
+fn a_canvas_refusal_names_the_stem_or_group() {
+    let canvases = |count: usize| {
+        (0..count)
+            .map(|_| json!({ "type": "canvas" }))
+            .collect::<Vec<_>>()
+    };
+    let grouped = |count: usize| {
+        let mut held = question(json!([]), 1);
+        held["groups"] = json!([{ "id": "g1", "blocks": canvases(count) }]);
+        held["parts"][0]["group"] = json!("g1");
+        held
+    };
+    assert_eq!(
+        written(&grouped(1), &grouped(2)),
+        Err("question q1: group g1's canvases: at most 1".into())
+    );
+    assert_eq!(
+        written(
+            &question(json!(canvases(1)), 1),
+            &question(json!(canvases(2)), 1)
+        ),
+        Err("question q1: the stem's canvases: at most 1".into())
+    );
 }
 
 /// A part whose marking items two editors' adds took past twice the cap
