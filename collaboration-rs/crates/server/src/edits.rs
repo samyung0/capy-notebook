@@ -3233,7 +3233,7 @@ mod tests {
         assert!(
             matches!(&refusal, Some(DocumentError::Edit { code, message, .. })
                 if code == "invalid_input"
-                    && message == &format!("an answer list: at most {cap}")),
+                    && message == &format!("part q1-p: an answer list: at most {cap}")),
             "{refusal:?}"
         );
         assert!(replace(cap + 2, cap + 2).is_ok());

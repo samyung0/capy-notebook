@@ -1571,6 +1571,30 @@ through fetch; what fell short was the texts:
      counts, in `items::quiz`) instead of "… holds at most 7". Text caps keep
      "holds at most N characters".
 
+### 9.5 Positions in refusals (Epo 2026-12-08, "Yes, add positions")
+
+The recheck at a0bf5322e passed points 1–5. Point 6 was right as written,
+but "a bank question holds no canvas yet" is false: item banks validate with
+`questions.Policy{}`, and only the old /qb exam bank (`Policy.Bank`) refuses
+canvases. The Canvas MCP branch (594fd2567) drops the line from both texts,
+so it is not changed here.
+
+Some refusals named no part ("missing solution", "marking items must add up
+to the part's marks", the canvas-block refusal, "a question's parts: at most
+7"), so an agent sending several parts had to guess. Now every refusal of a
+question names its part, or else the question:
+
+- Go's `questions.Validate` gives `invalid question: part <id>: …` for a
+  part's checks and `invalid question: question <id>: …` for the rest. The
+  closed-part markscheme refusal drops its own part prefix.
+- The quiz room's caps (`items::quiz` `Measure::refusal`) give
+  `question <id>: …` or `part <id>: …` from where the cap sits. The held
+  places' keys carry the same words.
+- A new quiz's check (`materialdoc.QuizDocument`) drops its `questions[i]:`
+  for a question with an id, since the check names it.
+- The retrieval service reads `question q_…` as `questions[i]`, as it
+  already reads a part's `p_…` as `"a" (questions[i].parts[j])`.
+
 ## 10. Check with the MCP session
 
 The "MCP feature planning and review" session read the draft against
