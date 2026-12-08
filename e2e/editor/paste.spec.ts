@@ -302,7 +302,16 @@ test.describe('paste', () => {
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await pasteRef(own);
-    await expect(quizzes).toHaveCount(2, { timeout: 20_000 });
+    // A block's editor mounts near the view, and each quiz is long: each is
+    // brought into view.
+    const blocks = editor.locator('.slate-material_ref');
+    await expect(blocks).toHaveCount(2);
+    for (const block of await blocks.all()) {
+      await block.scrollIntoViewIfNeeded();
+      await expect(
+        block.getByRole('button', { name: m.quiz_add_question() })
+      ).toBeVisible({ timeout: 20_000 });
+    }
     // The second block edits a second copy, neither the original nor own.
     await expect
       .poll(() =>
