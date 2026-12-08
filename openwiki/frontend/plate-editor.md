@@ -6674,7 +6674,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `write`) and a root over the board; the page that mounted the board renders the
   editor there (`openPlane` in `mountDrawingBoard`'s options, `usePlaneEditor` in
   `PlaneEditorHost.tsx`, on the workspace and account Canvas pages, the answer board
-  and the dev board). `boardEditorSession` (`boardEditorShell.ts`) keeps the board's
+  and the dev board). The editor's code, with the question code and yaml it brings,
+  is its own chunk (`graphEditorCode` in `materials/blockCode.ts`, Epo 2026-12-08):
+  the page loads it once idle, a plane opened before that shows the pane loader,
+  and a load that failed shows "This block cannot be shown". `boardEditorSession` (`boardEditorShell.ts`) keeps the board's
   side: undo reaches only the editor's steps while it is open, the board's menu and
   slot keys step aside, and closing (Done, an Escape nothing else took, the page)
   writes the camera outside the history and, for a fitting card, `fitCard`. It

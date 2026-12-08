@@ -178,6 +178,15 @@ export const htmlSourceCode = blockCode(
 );
 export const HtmlEmbedSourceDialog = lazyBlock(htmlSourceCode);
 
+/** The graph editor a board's plane card opens in (PlaneEditorHost): the
+ * question code and yaml stay off the canvas pages until it is wanted. */
+export const graphEditorCode = blockCode(() =>
+  import('@/features/questions/GraphEditor').then((module) => ({
+    default: module.GraphEditor,
+  }))
+);
+export const GraphEditor = lazyBlock(graphEditorCode);
+
 /** The graph engine, which draws a graph (GraphView). */
 export const graphCode = blockCode(
   () => import('@/features/questions/graphPaint')
