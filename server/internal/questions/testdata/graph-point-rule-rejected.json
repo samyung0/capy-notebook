@@ -1,0 +1,87 @@
+{
+  "name": "graph-point-rule-rejected",
+  "valid": false,
+  "policy": {},
+  "question": {
+    "id": "q1",
+    "stem": [
+      {
+        "type": "graph",
+        "board": {
+          "bbox": [-5, 5, 5, -5],
+          "axis": true,
+          "grid": false
+        },
+        "elements": [
+          {
+            "type": "point",
+            "id": "a",
+            "name": "A",
+            "coords": [0, 0]
+          },
+          {
+            "type": "point",
+            "id": "b",
+            "name": "B",
+            "coords": [4, 0]
+          },
+          {
+            "type": "point",
+            "id": "c",
+            "name": "C",
+            "coords": [0, 3]
+          },
+          {
+            "type": "segment",
+            "id": "ab",
+            "points": ["a", "b"]
+          },
+          {
+            "type": "circle",
+            "id": "round",
+            "center": "a",
+            "radius": 2
+          },
+          {
+            "type": "angle",
+            "id": "right",
+            "points": ["b", "a", "c"]
+          },
+          {
+            "type": "point",
+            "id": "t",
+            "coords": [1, 1.7321],
+            "rule": {
+              "kind": "touch",
+              "of": "round",
+              "from": "b",
+              "pick": 2
+            }
+          }
+        ],
+        "width": 320,
+        "height": 190,
+        "description": "A tangent's touching point picking a third of two"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part-1",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Answer?"
+          }
+        ],
+        "answer": {
+          "type": "short",
+          "accepted": ["alpha"]
+        },
+        "marks": 1,
+        "solution": []
+      }
+    ],
+    "layout": "paper",
+    "labels": "letters"
+  }
+}

@@ -46,6 +46,10 @@ import {
   updateDerivedProps,
   watch,
 } from './decorators/index.js';
+// Capy (local change 87)
+import { startObserve } from './decorators/observer.js';
+// Capy (local change 89)
+import { figureOf } from '../../figure.js';
 import type { SurfaceBlockModel } from './surface-model.js';
 
 export type BaseElementProps = {
@@ -114,15 +118,27 @@ export abstract class GfxPrimitiveElementModel<
   }
 
   /**
+   * Capy (local change 89): what this element draws past its box (a shape's
+   * marks), as a box in its own unrotated frame relative to its top left, in
+   * model units; null when it draws inside its box. Its figure (`figureOf`)
+   * is the box with it.
+   */
+  get drawnXYWH(): XYWH | null {
+    return null;
+  }
+
+  /**
    * The bound of the element after rotation.
    * The bound without rotation should be created by `Bound.deserialize(this.xywh)`.
+   * Capy (local change 89): of its figure, with what it draws past its box.
    */
   get elementBound() {
-    if (this.rotate) {
-      return Bound.from(getBoundWithRotation(this));
+    const figure = figureOf(this);
+    if (figure.rotate) {
+      return Bound.from(getBoundWithRotation(figure));
     }
 
-    return Bound.deserialize(this.xywh);
+    return figure === this ? Bound.deserialize(this.xywh) : Bound.from(figure);
   }
 
   get externalBound(): Bound | null {
@@ -557,6 +573,10 @@ export function syncElementFromY(
         }
 
         model['_preserved'].set(key, value);
+        // Capy (local change 87): a peer's new map or array in an observed
+        // field (a shape's first marks) is observed, as a local set is.
+        if (value instanceof Y.Map || value instanceof Y.Array)
+          startObserve(key, model);
         props[key] = value;
         oldValues[key] = oldValue;
       } else {

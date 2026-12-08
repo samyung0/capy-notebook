@@ -1385,6 +1385,13 @@ impl Board {
         &self.markers
     }
 
+    /// Which board the room holds, cheaply: this life's room client and how
+    /// many updates it appended (each change is an append). Another mark,
+    /// maybe another board; the same mark, the same board.
+    pub fn mark(&self) -> String {
+        format!("live:{}:{}", self.markers.client_id().get(), self.appended)
+    }
+
     /// Everything the room holds, its markers included.
     pub fn state_vector(&self) -> StateVector {
         let mut state = self.sv.clone();

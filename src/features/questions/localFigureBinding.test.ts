@@ -37,11 +37,10 @@ it('hands each graph change to its holder with the block it replaced', () => {
   binding.subscribe(heard);
   binding.setElement({ coords: [2, 2], id: 'B', type: 'point' });
   binding.setElement({ coords: [3, 3], id: 'C', type: 'point' });
-  binding.moveElement('C', 0);
   binding.deleteElement('A');
   binding.setBoard('grid', true);
   binding.setFields({ description: 'Points', width: 500 });
-  expect(writes).toHaveLength(6);
+  expect(writes).toHaveLength(5);
   expect(writes[0][1]).toBe(graph);
   expect(writes[1][1]).toBe(writes[0][0]);
   expect(binding.read()?.block).toEqual({
@@ -49,12 +48,12 @@ it('hands each graph change to its holder with the block it replaced', () => {
     board: { ...graph.board, grid: true },
     description: 'Points',
     elements: [
-      { coords: [3, 3], id: 'C', type: 'point' },
       { coords: [2, 2], id: 'B', type: 'point' },
+      { coords: [3, 3], id: 'C', type: 'point' },
     ],
     width: 500,
   });
-  expect(heard).toHaveBeenCalledTimes(6);
+  expect(heard).toHaveBeenCalledTimes(5);
 });
 
 it('writes nothing for a change that leaves the figure as it is', () => {

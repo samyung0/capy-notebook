@@ -384,7 +384,7 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     """One item's content (§5 row 4): a file's text as indexed, a note's
     blocks as the inspect route has them now, a quiz's or set's items in the
     stored format (keys only for its editors, which the route decides). The
-    gateway reads Plate JSON, comments and annotations itself."""
+    gateway reads Plate JSON, comments, annotations and canvases itself."""
     if args.get("format") == "plate" or args.get("part") not in (None, "content"):
         raise Refused("The gateway reads format plate, comments and annotations.")
     rid = str(args["id"])
@@ -394,15 +394,13 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     row = await _item(c, rid)
     if block_id and (
         row["kind"] == "source_file"
-        or row.get("materialKind") in ("quiz", "flashcards", "canvas")
+        or row.get("materialKind") in ("quiz", "flashcards")
     ):
         raise Refused("block_id reads one block of a note.")
     if block_id:
         out = await _fetch_block(c, row, str(block_id), args.get("cursor"))
     elif row["kind"] == "source_file":
         out = await _fetch_file(c, row, start)
-    elif row.get("materialKind") == "canvas":
-        raise Refused("Canvases cannot be read yet.")
     elif row.get("materialKind") in ("quiz", "flashcards"):
         out = await _fetch_items(c, row, start)
     else:
@@ -1415,7 +1413,7 @@ async def _edit_document(args: dict[str, Any], c: Call) -> dict[str, Any]:
     rid = str(args["id"])
     row = await _item(c, rid, ("material",))
     if row.get("materialKind") == "canvas":
-        raise Refused("Canvases cannot be edited yet.")
+        raise Refused("Canvases are edited with edit_canvas.")
     commands = await _expected(c, row, [dict(x) for x in args["commands"]])
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", rid)
     body = await _write(

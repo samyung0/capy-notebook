@@ -1254,6 +1254,109 @@ Outside this directory, for BlockSuite:
     no vendored edit): without it the range binding removed the field's caret
     at each key.
 
+87. A shape holds marks drawn over it (Epo 2026-12-06, N1; marked `Capy (local
+    change 87)`). `affine/model` `elements/shape/shape.ts` adds an observed
+    `marks` field, a Y.Map of the app's keyed shape marks
+    (`src/features/blocksuite/shapeMarks.ts`) that every new shape is made with,
+    as a group's `children` (so two people's first marks go into one map, and
+    Undo of a first mark takes only the mark); `propsToY` turns a pasted plain
+    object into a Y.Map, and a change inside it bumps `marksSeen` and emits
+    `elementUpdated` with `marks`. `affine/gfx/shape`
+    `element-renderer/shape/index.ts` exports `shapeMarksPainter`, which the app
+    sets (`boardShapeMarks.ts`); for a shape whose map holds anything (its
+    `marksCount`, local change 89) the
+    renderer keeps `matrix` before the shape renderers move it, and after the
+    shape and before its text sets the shape's frame (its box inside half the
+    stroke, turned about its middle) for the painter, as `rect` leaves another
+    frame behind. Two `framework/std` fixes let the field be observed:
+    `decorators/observer.ts` no longer warns for an unset value, and
+    `syncElementFromY` in `element-model.ts` starts observing a Y.Map or Y.Array
+    a peer sets on an element, as a local set does (upstream observed only
+    values set in this tab). Pinned by the three cases of
+    `src/features/blocksuite/boardShapeMarks.test.ts` and the shape-marks cases
+    of `boardRules.corpus.test.ts`.
+
+88. A `polygon` shape with its own corners (Epo 2026-12-06, N1 and F1; marked
+    `Capy (local change 88)`). `affine/model` `consts/shape.ts` adds
+    `ShapeType.Polygon` (`'polygon'`) and `cornersOf(shape)`: a named polygon's
+    `POLYGON_SHAPES` corners, a `polygon`'s own (none when it holds no list), or
+    `undefined` for the other types. `elements/shape/shape.ts` adds the `corners`
+    field, `[number, number][]` as fractions of the box in the board's mark
+    order (from the bottom-left-most corner, anticlockwise as the page shows
+    it), which other types leave unset and ignore, and the `from` field, the
+    board polygon (`ShapeType`) a `polygon` was made from by a dragged corner,
+    which the app's shape marks keep drawing and naming on its corners by index
+    (`markTypeOf`), and the `marksFrame` field, `[number, number, number,
+    number]`, the box a dragged `polygon`'s marks are shared on as shares of its
+    own box (middle from its middle, y up, then size), so a drag rewrites no
+    mark (`MarksFrame`). BlockSuite never reads `from` or `marksFrame`; a polygon
+    made as one or any other type leaves them unset or ignores them. The
+    methods in
+    `elements/shape/api/polygon.ts` read the corners from the element they are
+    given (`getPointsFromBoundWithRotation` hands on a copy of the bound, so they
+    are taken from the shape first); `api/index.ts` builds the five named
+    polygons and `polygon` from it, and `tracePolygon` traces corners on a
+    turned box. Every reader of `POLYGON_SHAPES` takes `cornersOf`:
+    `affine/gfx/shape` `element-renderer/shape/polygon.ts`, `utils.ts` and
+    `shape-dom/index.ts`, the overlay (`overlay/shape.ts`, `factory.ts`,
+    `polygon.ts`, `utils.ts`, `shape-overlay.ts`), and the auto-complete widgets
+    (`widgets/edgeless-selected-rect` `edgeless-auto-complete.ts`,
+    `auto-complete-panel.ts`, `utils.ts`), which carry the source's corners to
+    the next shape. `ShapeTool`'s option takes `corners`, written on the shape it
+    adds, and a click `size` (`shape-tool.ts`), and its overlay previews both;
+    `shared` `utils/zod-schema.ts` keeps the tool's last style under
+    `shape:polygon`. A plain `surface.updateElement(id, { shapeType: 'polygon',
+    corners, xywh })` sets one, and a peer's write and Undo redraw it, as the
+    field emits `elementUpdated` with `corners`. The board's rules require 3 to
+    12 corners within the box on a `polygon` (`boardRules.ts`;
+    `SHAPE_CORNERS_MIN`/`MAX` in the Go board catalog), a board polygon type
+    or nothing in `from`, and a `marksFrame` whose middle is within 2 boxes and
+    whose sides are 1/4 to 4 of the box's (`isMarksFrame`), with its marks'
+    shares within 16. Pinned by
+    `src/features/blocksuite/polygonShape.test.ts`, `boardShapeMarks.test.ts`
+    and the polygon cases of `boardRules.corpus.test.ts` and
+    `boardPreview.test.ts`.
+
+89. A shape's selection box holds its marks (Epo 2026-12-06, round 3; marked
+    `Capy (local change 89)`). An element may draw past its box: `framework/std`
+    `gfx/model/surface/element-model.ts` adds `drawnXYWH` (null upstream), that
+    drawing's box in the element's unrotated frame relative to its top left, and
+    the new `gfx/figure.ts` (exported from `gfx/index.ts`) gives `figureOf`, the
+    element's figure (its box united with that drawing, as a box turned about its
+    own middle; the element itself when it draws inside its box, and a frame
+    kept per element while its inputs stay), and `boxInFigure`, where the box
+    goes as its figure scales. `elementBound` is the figure's bound, so the grid,
+    hit candidates, alignment and groups see it, and `gfx/grid.ts` moves an
+    element on any update while it draws past its box (its marks alone change).
+    `gfx/selection.ts` (`selectedBound`, `isInSelectedRect`), `gfx/controller.ts`
+    (`elementsBound`), `affine/widgets/toolbar` `toolbar.ts` and
+    `affine/blocks/surface` `renderer/canvas-renderer.ts` (culling, layer bounds
+    and local change 76's redraw reach) take figures. `affine/shared`
+    `utils/edgeless.ts` `getSelectedRect(selected, figures)` takes them when
+    asked, as `widgets/edgeless-selected-rect` `edgeless-selected-rect.ts` (the
+    selection box, its handles and each element's outline in a selection of
+    several) and `widgets/remote-selection` do, while the shape text editors keep
+    the box. `gfx/interactivity/resize/manager.ts` puts the handles on the
+    figures: one element's box keeps its place in its scaled figure
+    (`boxInFigure`, so the handlers still write the shape's own box, scaled), and
+    a turn goes about the figure's middle. For shapes, `affine/model`
+    `elements/shape/shape.ts` answers `drawnXYWH` from `shapeMarksReach.extent`
+    while the shape holds marks (`marksCount`, counted once per change of the
+    map, as Y.Map's `size` walks it and bounds, hit tests and culling ask every
+    frame), and `includesPoint` also takes a press on a mark, as
+    `shapeMarksReach.hit` says, and none on the paper between marks;
+    `affine/gfx/shape` `element-renderer/shape/index.ts` exposes the hooks as
+    `shapeMarksPainter.extent?: (model) => XYWH | null` (board units; it may
+    start before 0 or end past the box) and `shapeMarksPainter.hit?: (model,
+    point, zoom) => boolean` (the point in board units in the shape's unrotated
+    frame from its top left, `zoom` the view's), which the board sets
+    (`boardShapeMarks.ts`: within a few screen pixels of a drawn mark or label).
+    Extent is read each frame the shape is in view and on each pointer move over
+    it, so it keeps its answer while its inputs stay, and it must not read
+    `elementBound`, which reads it. Pinned by
+    `src/features/blocksuite/shapeFigure.test.ts` and the hit case of
+    `boardShapeMarks.test.ts`.
+
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
 replaces about ninety names with the app's Hugeicons, so the swap itself edits no

@@ -14,7 +14,7 @@ import (
 // plan). The app's browser shrinks and re-encodes an image to fit
 // (src/lib/fitImage.ts); an MCP upload is not, so the agent does it (Epo
 // 2026-12-05, "yes add").
-var uploadImageRules = fmt.Sprintf("An image of a note, quiz or flashcard set is PNG, JPEG, GIF or WebP (SVG, AVIF, "+
+var uploadImageRules = fmt.Sprintf("An image of a note, quiz, flashcard set or canvas is PNG, JPEG, GIF or WebP (SVG, AVIF, "+
 	"HEIC, BMP and TIFF are refused), at most 2 MiB and %d px on each side. Capy does not shrink or "+
 	"convert it as the app does in the browser: resize or re-encode a larger or other image first, "+
 	"for example with sips or ImageMagick. ", imagecheck.MaxSide)
@@ -207,11 +207,11 @@ func mcpWriteDefinitions() []Definition {
 		}),
 		mcpOnly(Definition{
 			Name: "create_upload_link",
-			Description: "The only way to put a new file into Capy, an image into a note, quiz or flashcard set, or " +
-				"an audio clip into a note. " +
+			Description: "The only way to put a new file into Capy, an image into a note, quiz, flashcard set or " +
+				"canvas, or an audio clip into a note. " +
 				"Give workspace_id (a workspace the user edits, with topic_id to file it in a topic, or " +
 				"\"none\" for the user's files outside workspaces) for a file Capy then processes for search, " +
-				"or material_id for an image or audio clip of one (a quiz or set holds no audio). An audio file uploaded as a " +
+				"or material_id for an image or audio clip of one (a quiz, set or canvas holds no audio). An audio file uploaded as a " +
 				"file needs duration_seconds, measured from the local file, for example with ffprobe -v error " +
 				"-show_entries format=duration -of csv=p=0 <file>, rounded up to whole seconds (at most two " +
 				"hours); a note's audio clip needs none. " + uploadImageRules + "The app's checks run first: where it goes, " +
@@ -224,7 +224,7 @@ func mcpWriteDefinitions() []Definition {
 				"{type (file or asset), id, name, status (a file's processing status)}, or an error as {code, " +
 				"message}; a file's processing then shows in list_files as its status, a note's image is " +
 				"placed with edit_document's markdown ![caption](asset:<id>), a quiz's image is named in " +
-				"save_questions and a card's in save_flashcards. An upload is one of the user's at most 8 open at once, their uploads in the " +
+				"save_questions, a card's in save_flashcards and a canvas's in edit_canvas as an image record's asset. An upload is one of the user's at most 8 open at once, their uploads in the " +
 				"app included: past that the PUT answers 429 naming too_many_open_uploads: send it again once one " +
 				"finishes. When the user's uploads come faster than Capy takes them it answers 503 with " +
 				"Retry-After: send it again to the same link then. A link Capy no longer holds (it forgets " +
@@ -235,7 +235,7 @@ func mcpWriteDefinitions() []Definition {
 			InputSchema: obj(map[string]any{
 				"workspace_id": str(`A workspace id from list_workspaces, or "none": upload a file there.`),
 				"topic_id":     str("With a workspace: a topic of it to file the file in."),
-				"material_id":  str("A note, quiz or flashcard set the user edits: upload an image of it, or an audio clip of a note."),
+				"material_id":  str("A note, quiz, flashcard set or canvas the user edits: upload an image of it, or an audio clip of a note."),
 				"name":         text("The file's name with its extension.", fieldlimits.FileName),
 				"size_bytes":   map[string]any{"type": "integer", "minimum": 1, "description": "The exact size of the bytes the PUT sends; omitted with file."},
 				"content_type": text("The bytes' media type, such as application/pdf; omitted with file.", 255),

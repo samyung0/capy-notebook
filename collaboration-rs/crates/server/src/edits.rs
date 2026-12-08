@@ -664,7 +664,7 @@ pub(crate) async fn live_source(app: &Shared, room: &str) -> Option<Vec<u8>> {
 /// The client ids bound to a loaded room's live channels (r2 N7): a
 /// session's id is unrecorded until its first write, and a scratch id avoids
 /// it too. An unloaded room has none.
-async fn live_ids(app: &Shared, room: &str) -> HashSet<u64> {
+pub(crate) async fn live_ids(app: &Shared, room: &str) -> HashSet<u64> {
     let Some(handle) = app.rooms.get(room) else {
         return HashSet::new();
     };
@@ -870,7 +870,7 @@ impl Scratch {
 
 /// The client ids assigned to users in a material's documents (Q213): a
 /// server edit's scratch id avoids them (Q226).
-async fn assigned_ids<C: deadpool_postgres::GenericClient>(
+pub(crate) async fn assigned_ids<C: deadpool_postgres::GenericClient>(
     client: &C,
     material_id: &str,
 ) -> Result<HashSet<u64>, DocumentError> {
@@ -1749,7 +1749,7 @@ async fn stored_step<C: deadpool_postgres::GenericClient>(
 /// another request's reversing the same step). The caller holds the lock
 /// from here to the room's answer, so a retry waits for the first request's
 /// answer and no store commits the receipt in between.
-async fn known(
+pub(crate) async fn known(
     app: &Shared,
     tx: &deadpool_postgres::Transaction<'_>,
     room: &str,
@@ -1798,7 +1798,7 @@ async fn known_now(
 
 /// A room-path refusal from the compute: a request racing one that landed
 /// meanwhile answers with that one's receipt instead (Q432).
-async fn refused_unless_known(
+pub(crate) async fn refused_unless_known(
     app: &Shared,
     room: &str,
     operation: &Operation,
@@ -1884,7 +1884,7 @@ fn still_loaded(app: &Shared, room: &str) -> Result<Option<Value>, DocumentError
 /// Hands an agent edit to its loaded room and waits for the answer (Q402).
 /// None when the room unloaded before it took the edit (nothing admitted):
 /// the caller writes it directly.
-async fn admit(
+pub(crate) async fn admit(
     app: &Shared,
     room: &str,
     load: Option<&str>,

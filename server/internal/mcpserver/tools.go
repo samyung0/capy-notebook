@@ -109,6 +109,9 @@ func (t *tools) handlers() map[string]func(agenttools.MCPEntry) func(*mcp.Server
 		"set_marks":            bind(t, t.setMarks),
 		"get_study":            bind(t, t.getStudy),
 		"list_attempts":        bind(t, t.listAttempts),
+		"edit_canvas":          bind(t, t.editCanvas),
+		"create_canvas":        bind(t, t.createCanvas),
+		"view_canvas":          bind(t, t.viewCanvas),
 		"fetch": func(entry agenttools.MCPEntry) func(*mcp.Server) {
 			return bind(t, t.fetch(entry))(entry)
 		},
@@ -176,6 +179,9 @@ type call struct {
 	aim   *store.MCPWrite
 	// content is what the result shows after its JSON: images.
 	content []mcp.Content
+	// viewer is an app-only tool's data for its page, sent in the result's
+	// _meta under viewerKey.
+	viewer any
 }
 
 func (c *call) ref() store.MCPCallRef {
@@ -232,8 +238,9 @@ func pipelineAim(ctx context.Context, s Store, args map[string]any) store.MCPWri
 
 // bind registers a handler under its catalog entry: the entry's name,
 // description, input schema and annotations, an output schema inferred from
-// Out, and around the handler the result budget, the read log and the
-// telemetry every call shares (perCall answers rate refusals before it).
+// Out, and around the handler the result budget (an app-only tool's data for
+// its page goes in _meta, outside it), the read log and the telemetry every
+// call shares (perCall answers rate refusals before it).
 func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) func(*mcp.Server) {
 	return func(entry agenttools.MCPEntry) func(*mcp.Server) {
 		tool := &mcp.Tool{
@@ -246,10 +253,7 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 				OpenWorldHint:   boolPtr(false),
 			},
 		}
-		if len(entry.FileParams) > 0 {
-			// ChatGPT hands a file the user attached to these arguments.
-			tool.Meta = mcp.Meta{"openai/fileParams": entry.FileParams}
-		}
+		tool.Meta = toolMeta(entry)
 		run := func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 			var zero Out
 			info := req.Extra.TokenInfo
@@ -257,7 +261,14 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			c.connectionID, _ = info.Extra["connection_id"].(string)
 			c.clientID, _ = info.Extra["client_id"].(string)
 			start := time.Now()
-			out, err := h(ctx, c, in)
+			var out Out
+			var err error
+			if entry.AppOnly && !runsApps(req.ClientCapabilities()) {
+				// Its client would hand the page's data to the model.
+				err = refusal(entry.Name + " serves a viewer page, which this client does not show: fetch reads the item.")
+			} else {
+				out, err = h(ctx, c, in)
+			}
 			if err == nil && entry.ReadOnly {
 				// A write that landed is never refused for its size: its
 				// result is trimmed instead (trimWrite).
@@ -274,6 +285,15 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 			})
 			var limited *routeErr
 			switch {
+			case err == nil && c.viewer != nil:
+				// The page's data (a board of up to 4 MiB as base64) goes in
+				// _meta, which the spec keeps out of the model's context and
+				// the result budget does not count; the content and
+				// structuredContent are the tool's one-line answer.
+				raw, _ := json.Marshal(out)
+				report(ctx, c, start, outcomeSucceeded, nil)
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}},
+					Meta: mcp.Meta{viewerKey: c.viewer}}, out, nil
 			case err == nil && len(c.content) > 0:
 				// The JSON first, as the SDK writes it alone, then the images.
 				raw, _ := json.Marshal(out)
@@ -302,6 +322,36 @@ func bind[In, Out any](t *tools, h handler[In, Out]) func(agenttools.MCPEntry) f
 		return func(s *mcp.Server) { mcp.AddTool(s, tool, run) }
 	}
 }
+
+// toolMeta is a tool's _meta: the arguments ChatGPT hands an attached file
+// to, and for MCP Apps the page that shows its results and whether only that
+// page calls it (todo-canvas-mcp.md §6.6). Hosts must keep a tool whose
+// visibility leaves out "model" from the model.
+func toolMeta(entry agenttools.MCPEntry) mcp.Meta {
+	meta := mcp.Meta{}
+	if len(entry.FileParams) > 0 {
+		meta["openai/fileParams"] = entry.FileParams
+	}
+	ui := map[string]any{}
+	if entry.Viewer != "" {
+		ui["resourceUri"] = entry.Viewer
+	}
+	if entry.AppOnly {
+		ui["visibility"] = []string{"app"}
+	}
+	if len(ui) > 0 {
+		meta["ui"] = ui
+	}
+	if len(meta) == 0 {
+		return nil
+	}
+	return meta
+}
+
+// viewerKey names an app-only tool's data for its page in the result's _meta.
+// MCP Apps names no key there; it says only that _meta is "not intended for
+// model context" (spec 2026-01-26, Data Passing, Best Practices).
+const viewerKey = "capy/viewer"
 
 // activityTimeout bounds a call's activity insert, which runs after the call.
 const activityTimeout = 10 * time.Second
@@ -536,11 +586,14 @@ func (t *tools) serve(ctx context.Context, userID, method, path string, query ur
 // routeErr is a refused route as the tool reports it: 404 and 403 read "not
 // found or not allowed" (§5), except a 403 whose code says why
 // (refusalGuidance); others their status and the route's own message. code
-// is the route's error code, retry its Retry-After. A 5xx keeps the Sentry
-// event the app captured for it.
+// is the route's error code, detail its message and details the value a huma
+// route sends with its code (a stale canvas edit's records now), retry its
+// Retry-After. A 5xx keeps the Sentry event the app captured for it.
 type routeErr struct {
 	status  int
 	code    string
+	detail  string
+	details json.RawMessage
 	retry   time.Duration
 	message string
 	eventID string
@@ -551,16 +604,18 @@ func (e *routeErr) SentryEventID() string { return e.eventID }
 
 // refusalGuidance are the 403 codes the app's routes answer that say why a
 // call was refused, as the chat passes them (the workspace-limit code, the
-// plan's storage, file and credit limits, the account's states): their code
-// and message reach the agent with what to do next. retrieval/mcp.py's
-// REFUSAL_GUIDANCE holds the same for the pipeline writes, with the internal
-// routes' permission_denied. Any other 403, and every 404, reads "not found
-// or not allowed".
+// plan's storage, file and credit limits, the account's states) and a
+// canvas's edit route answers to a viewer (permission_denied): their code and
+// message reach the agent with what to do next. retrieval/mcp.py's
+// REFUSAL_GUIDANCE holds the same for the pipeline writes, where the internal
+// routes answer permission_denied. Any other 403, and every 404, reads "not
+// found or not allowed".
 var refusalGuidance = map[string]string{
 	"workspace_limit_exceeded": "The user already has as many workspaces as their plan allows, so none was made. Tell the user.",
 	"storage_quota_exceeded":   "The user's storage is full. Tell the user: they can free space or upgrade.",
 	"files_limit_exceeded":     "The workspace holds as many files as its plan allows. Tell the user.",
 	"llm_credits_exhausted":    "The user's AI credits are used up. Tell the user: they can add credits in Capy or wait for the next period.",
+	"permission_denied":        "The user can view this but not edit it. Do not retry; tell the user.",
 	"account_over_quota":       "The user's account is over its storage plan, so it is read-only until they free space or upgrade. Tell the user.",
 	"account_suspended":        "The user's account cannot make changes. Tell the user.",
 	"account_deleted":          "The user's account cannot make changes. Tell the user.",
@@ -590,16 +645,17 @@ func newRouteErr(rec *recorder) *routeErr {
 		Message string `json:"message"`
 		Detail  string `json:"detail"`
 		Errors  []struct {
-			Message string `json:"message"`
+			Message string          `json:"message"`
+			Value   json.RawMessage `json:"value"`
 		} `json:"errors"`
 	}
 	_ = json.Unmarshal(rec.body.Bytes(), &body)
 	if body.Code == "" && len(body.Errors) > 0 {
-		body.Code = body.Errors[0].Message
+		body.Code, e.details = body.Errors[0].Message, body.Errors[0].Value
 	}
-	e.code = body.Code
+	e.code, e.detail = body.Code, cmp.Or(body.Message, body.Detail)
 	if guidance, ok := refusalGuidance[body.Code]; ok && rec.status == http.StatusForbidden {
-		e.message = body.Code + ": " + cmp.Or(body.Message, body.Detail) + "\n" + guidance
+		e.message = body.Code + ": " + e.detail + "\n" + guidance
 		return e
 	}
 	if guidance, ok := limitGuidance[body.Code]; ok && rec.status < http.StatusInternalServerError {

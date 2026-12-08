@@ -305,6 +305,9 @@ pub struct App {
     pub projection_refused: crate::projection::Refused,
     /// One durable projection per material at a time (`projection::Slots`).
     pub projection_slots: crate::projection::Slots,
+    /// One agent edit of each canvas at a time, from its snapshot to its
+    /// admission (`board_agent::edit`), by material.
+    pub board_edits: crate::projection::Slots,
     pub pubsub: crate::pubsub::Completed,
     pub next_connection: AtomicU64,
     /// Channel ids the source handoff names (one per room join).

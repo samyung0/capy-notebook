@@ -671,7 +671,8 @@ test('the shapes panel draws an outline, a hexagon shape and a preset that reope
   await openBoard(page);
   const at = await onCard(page);
   await page.locator('capy-shape-button').first().click();
-  await page.getByRole('button', { name: 'Square' }).click();
+  // Exact: the solids' Square pyramid shares the name.
+  await page.getByRole('button', { exact: true, name: 'Square' }).click();
   await page.mouse.move(...at(0.2, 0.2));
   await page.mouse.down();
   await page.mouse.move(...at(0.4, 0.4), { steps: 5 });
@@ -685,10 +686,11 @@ test('the shapes panel draws an outline, a hexagon shape and a preset that reope
   await expect(page.locator('capy-shape-panel')).toHaveCount(0);
   await expect.poll(() => canvas(page)).toEqual(['plane', 'shape', 'shape']);
 
-  // The panel stays open while the cube follows the pointer, over the card's
-  // lower part: the click places it above the panel.
+  // The panel stays open while the axes follow the pointer, over the card's
+  // lower part: the click places them above the panel. (The cube is a solid
+  // card since 2026-12-05; the diagrams are still connectors in a group.)
   await page.locator('capy-shape-button').first().click();
-  await page.getByRole('button', { name: 'Cube' }).click();
+  await page.getByRole('button', { exact: true, name: 'Axes' }).click();
   await page.mouse.click(...at(0.55, 0.45));
   await expect.poll(() => canvas(page)).toContain('connector');
   await expect.poll(() => canvas(page)).toContain('group');
@@ -1181,6 +1183,10 @@ test("a selected line's point still moves alone, and Fit shows ten units of an e
   // A line, selected, then its first point dragged: the other end stays put.
   await page.mouse.dblclick(...(await onCard(page))(0.5, 0.5));
   const at = await onPlane(page);
+  // Line sits behind Segment's button (Epo 2026-12-05, C1).
+  await page
+    .getByRole('button', { name: 'Segment between two points' })
+    .click();
   await page.getByRole('button', { name: 'Line through two points' }).click();
   await page.mouse.click(...at(0.3, 0.6));
   await page.mouse.click(...at(0.6, 0.4));

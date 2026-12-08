@@ -17,8 +17,12 @@ import type {
   ShapeElementModel,
   ShapeType,
 } from '@blocksuite/affine-model';
-import { DefaultTheme, TextAlign } from '@blocksuite/affine-model';
-import type { IBound } from '@blocksuite/global/gfx';
+import {
+  DefaultTheme,
+  shapeMarksReach,
+  TextAlign,
+} from '@blocksuite/affine-model';
+import type { IBound, IVec, XYWH } from '@blocksuite/global/gfx';
 import { Bound } from '@blocksuite/global/gfx';
 import { deltaInsertsToChunks } from '@blocksuite/std/inline';
 
@@ -50,6 +54,47 @@ const shapeRenderers: Record<
   trapezium: polygon,
   pentagon: polygon,
   hexagon: polygon,
+  // Capy (local change 88)
+  polygon,
+};
+
+/** Capy (local change 87): what draws a shape's marks, which the board sets.
+ * It draws in the shape's frame: its box inside half the stroke, turned with
+ * it (set here, as `rect` leaves another frame behind). Local change 89:
+ * `extent` says where they reach, their box `[x, y, w, h]` in the shape's
+ * unrotated frame relative to its top left, in board units (it may start
+ * before 0 or end past the box); the shape's figure is its box with it (the
+ * selection box, resizing, the grid and culling take it). It is read each
+ * frame the shape is in view and on each pointer move over it, so it keeps
+ * its answer while nothing it reads changes, and it must not read
+ * `elementBound`, which reads it. `hit` says whether a point in that frame,
+ * in board units, is on a mark at the view's `zoom`: a press there takes the
+ * shape, and none elsewhere in the figure does. Kept by the model
+ * (`shapeMarksReach`). */
+export const shapeMarksPainter: {
+  paint:
+    | ((
+        model: ShapeElementModel,
+        ctx: CanvasRenderingContext2D,
+        renderer: CanvasRenderer
+      ) => void)
+    | null;
+  extent?: (model: ShapeElementModel) => XYWH | null;
+  hit?: (model: ShapeElementModel, point: IVec, zoom: number) => boolean;
+} = {
+  paint: null,
+  get extent() {
+    return shapeMarksReach.extent ?? undefined;
+  },
+  set extent(extent) {
+    shapeMarksReach.extent = extent ?? null;
+  },
+  get hit() {
+    return shapeMarksReach.hit ?? undefined;
+  },
+  set hit(hit) {
+    shapeMarksReach.hit = hit ?? null;
+  },
 };
 
 export const shape: ElementRenderer<ShapeElementModel> = (
@@ -76,7 +121,28 @@ export const shape: ElementRenderer<ShapeElementModel> = (
   );
   const colors = { color, fillColor, strokeColor };
 
+  // Capy (local change 87): the renderers move `matrix`, so a marked shape's
+  // is kept first.
+  const marked = model.marksCount ? DOMMatrix.fromMatrix(matrix) : null;
+
   shapeRenderers[model.shapeType](model, ctx, matrix, renderer, rc, colors);
+
+  // Capy (local change 87): the board's marks, over the shape and under its
+  // text.
+  if (marked && shapeMarksPainter.paint) {
+    const [, , w, h] = model.deserializedXYWH;
+    const offset = Math.max(model.strokeWidth, 0) / 2;
+    const [cx, cy] = [w / 2 - offset, h / 2 - offset];
+    ctx.save();
+    ctx.setTransform(
+      marked
+        .translateSelf(offset + cx, offset + cy)
+        .rotateSelf(model.rotate)
+        .translateSelf(-cx, -cy)
+    );
+    shapeMarksPainter.paint(model, ctx, renderer);
+    ctx.restore();
+  }
 
   if (model.textDisplay) {
     renderText(model, ctx, colors);

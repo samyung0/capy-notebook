@@ -586,7 +586,13 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func connect(t *testing.T, url, token string) *mcp.ClientSession {
 	t.Helper()
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
+	return connectWith(t, url, token, nil)
+}
+
+// connectWith is connect for a client with options, such as its capabilities.
+func connectWith(t *testing.T, url, token string, opts *mcp.ClientOptions) *mcp.ClientSession {
+	t.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, opts)
 	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint: url, HTTPClient: &http.Client{Transport: bearer{token}}, DisableStandaloneSSE: true,
 	}, nil)
@@ -618,6 +624,10 @@ func TestListWorkspacesOverMCP(t *testing.T) {
 	}
 	var names, writes []string
 	for _, entry := range agenttools.MCPTools() {
+		if entry.AppOnly {
+			// This client shows no MCP Apps (withoutApps).
+			continue
+		}
 		names = append(names, entry.Name)
 		if !entry.ReadOnly {
 			writes = append(writes, entry.Name)
@@ -901,6 +911,9 @@ func TestToolInputsMatchTheirSchemas(t *testing.T) {
 		"set_marks":            reflect.TypeFor[setMarksIn](),
 		"get_study":            reflect.TypeFor[getStudyIn](),
 		"list_attempts":        reflect.TypeFor[listAttemptsIn](),
+		"edit_canvas":          reflect.TypeFor[editCanvasIn](),
+		"create_canvas":        reflect.TypeFor[createCanvasIn](),
+		"view_canvas":          reflect.TypeFor[viewCanvasIn](),
 	}
 	var entries []agenttools.MCPEntry
 	for _, entry := range agenttools.MCPTools() {
