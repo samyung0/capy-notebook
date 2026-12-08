@@ -31,9 +31,10 @@ import { CPU_RATE, percentile, reportMetrics, throttleCpu } from './metrics';
  * card, dragging a plane card's point in the plane's editor (2026-11-23), and
  * a plane card's drag and a drag-pan (2026-12-08). Gated: the blank and typical
  * cold opens, the typical board's inputs, the hidden mount's longest frame,
- * Draw's first frame and the dense board's figures (`MEDIANS`). Reported only:
- * the drags and drag-pans until three runs calibrate them, warm opens and
- * mounts, the large board and the bytes each open downloads.
+ * Draw's first frame, the dense board's figures and the three drag-pans
+ * (`MEDIANS`). Reported only: the shape's and the plane card's drags, warm
+ * opens and mounts, the large board's other figures and the bytes each open
+ * downloads.
  *
  * The boards are made in the page through BlockSuite's own API and saved, so they
  * always match the board's current format: strokes, shapes, formulas and note
@@ -132,16 +133,27 @@ const INPUTS = new Set<keyof Timings>([
  * little between runners. So an open is calibrated on runs of the slower
  * runner (the dense open on one so far: take the median once three are in),
  * an input on all three; each result names its runner (`runner`).
+ *
+ * The drag-pans are the medians of three runs on 5ae020ed3 (2026-12-09):
+ * 48111919656, 48111940992 and 48111959032. Typical 30/26/32, large 17/14/16
+ * and dense 37/32/38 ms. The element drags stay report-only. Most of their
+ * moves take 5-9 ms and a few at the drag's start 60-100 ms (the toolbar), so
+ * the p90 lands on that edge and swung across the three runs on the same
+ * code: the large board's shape drag 59/13/13 ms, the dense board's plane card
+ * 17/11/26 ms. A 30 ms budget would fail one run in three.
  */
 const MEDIANS: Partial<Timings> = {
   blankOpenMs: 807,
+  denseDragPanP90Ms: 37,
   denseFormulaP90Ms: 50,
   denseLabelP90Ms: 23,
   denseNoteP90Ms: 23,
   denseOpenMs: 3610,
   densePlaneDragP90Ms: 12,
+  dragPanP90Ms: 30,
   drawShownMs: 61,
   hiddenMountLongestMs: 728,
+  largeDragPanP90Ms: 16,
   openMs: 2921,
   panP90Ms: 43,
   penP90Ms: 33,

@@ -82,7 +82,8 @@ paths (an init script wrapping `Path2D`) against none, two rounds each:
    before and after below does not single it out.
 4. `bench:canvas` adds a shape's drag and a drag-pan on the typical and the
    large board, and a plane card's drag and a drag-pan on the dense board
-   (`board.canvas.ts`), reported until three runs calibrate them.
+   (`board.canvas.ts`). The drag-pans are gated since three CI runs gave
+   them medians (below); the element drags are reported only.
 
 In a dev build, a 40-move drag-pan over a board of 40 strokes, a plane card and
 two formulas parsed no path after the first frame (40 `Path2D`s, one per
@@ -156,7 +157,30 @@ the range over the two rounds, in ms:
 Raw runs: [`2026-12-08-canvas-pan-drag/uat/`](2026-12-08-canvas-pan-drag/uat/)
 (frames, each move's delay, long animation frames per gesture).
 
+## Calibration on CI
+
+Three `canvas`-only Performance runs on main 5ae020ed3 (2026-12-09), with
+these fixes and the plane editor split: 48111919656, 48111940992 and
+48111959032. Two ran on the slower runner (EPYC 7763), one on the faster
+(EPYC 9V45). Each input's delay p90 in ms:
+
+| Figure | Runs | Median | Budget |
+| --- | --- | --- | --- |
+| Typical board, drag-pan | 30/26/32 | 30 | 40 |
+| Large board, drag-pan | 17/14/16 | 16 | 30 |
+| Dense board, drag-pan | 37/32/38 | 37 | 50 |
+| Large board, shape drag | 59/13/13 | 13 | report-only |
+| Dense board, plane card drag | 17/11/26 | 17 | report-only |
+
+The element drags stay report-only. Most of their moves take 5-9 ms and a
+few at the drag's start 60-100 ms (the toolbar hiding), so the p90 lands on
+that edge and swings on the same code and runner. A 30 ms budget would have
+failed one run in three. Every gated figure passed in all three runs. The
+opens came out under their medians (typical open 1,628-2,249 ms against
+2,921, dense open 2,112-3,297 against 3,610, blank 504-676 against 807),
+likely the plane editor split; they are not recalibrated here.
+
 ## Left
 
-- Calibrate the five new figures from three `canvas` runs on main.
-- The toolbar's hide/show at a drag's start and end is untouched.
+- The toolbar's hide/show at a drag's start and end is untouched. It is also
+  what keeps the element drags' p90 from being gated.

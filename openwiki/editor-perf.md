@@ -668,10 +668,15 @@ What it measures:
 Gated: the blank and typical cold opens, the typical board's four input
 p90s, the cold hidden mount's longest frame, Draw's first frame and the dense
 board's five figures (`denseOpenMs`, `denseLabelP90Ms`, `denseNoteP90Ms`,
-`denseFormulaP90Ms`, `densePlaneDragP90Ms`). The drags and drag-pans
-(`dragPanP90Ms`, `largeDragPanP90Ms`, `largeShapeDragP90Ms`,
-`denseDragPanP90Ms`, `denseCardDragP90Ms`) are reported as `uncalibrated`
-until three `canvas` runs on main give them medians in `MEDIANS`.
+`denseFormulaP90Ms`, `densePlaneDragP90Ms`) and the three drag-pans
+(`dragPanP90Ms`, `largeDragPanP90Ms`, `denseDragPanP90Ms`). The drag-pans are
+the medians of three `canvas` runs on 5ae020ed3 (2026-12-09), 48111919656,
+48111940992 and 48111959032: typical 30/26/32, large 17/14/16 and dense
+37/32/38 ms, so the budgets are 40, 30 and 50 ms. The element drags
+(`largeShapeDragP90Ms`, `denseCardDragP90Ms`) are reported as `uncalibrated`.
+Most of their moves take 5-9 ms and a few at the drag's start 60-100 ms (the
+toolbar), so the p90 lands on that edge and swung on the same code: 59/13/13
+and 17/11/26 ms. A 30 ms budget would fail one run in three.
 
 Why the drags were added (2026-12-08): pans and drags lagged on UAT canvases,
 and the bench timed only wheel pans on the 40-stroke typical board (p90 39 ms
