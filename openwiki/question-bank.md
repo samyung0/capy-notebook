@@ -305,7 +305,9 @@ stem's. Every other canvas is only looked at, a shared part's own too (a
 merge can leave one). A canvas part needs that canvas: its own ("A canvas
 part needs its canvas."), or one above for a shared part ("A canvas part
 answered in the canvas above needs one in the opening text or its group.",
-`question_validation_canvas_shared`); a part turned into a canvas part keeps
+`question_validation_canvas_shared`; Go's own refusals, which an agent's write
+reads, also name the block to add, `{"type": "canvas"}`, MCP testing
+2026-12-08); a part turned into a canvas part keeps
 its canvas, else gets an empty one (`withAnswer`). The TS, Go and Rust
 validators and the live quiz room refuse a canvas in a solution, a board
 without its picture, a `shared` other than `true`, a list's third, and in the

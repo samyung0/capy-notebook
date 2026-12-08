@@ -1103,10 +1103,31 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
     sent = [dict(q) for q in args["questions"]]
     new_id = _new_ids(c, "q_")
     new_part = _new_ids(c, "p_")
+    # Capy's ids for added questions and parts, each named as it was sent, so
+    # a refusal names what the agent wrote rather than ids it never saw.
+    as_sent: dict[str, str] = {}
 
-    def added(question: dict[str, Any]) -> dict[str, Any]:
-        parts = [{**p, "id": new_part()} for p in question.get("parts") or []]
-        return {**question, "id": new_id(), "parts": parts}
+    def added(question: dict[str, Any], i: int) -> dict[str, Any]:
+        parts = []
+        for j, part in enumerate(question.get("parts") or []):
+            fresh = new_part()
+            where, sid = f"questions[{i}].parts[{j}]", part.get("id")
+            as_sent[fresh] = (
+                f'"{sid}" ({where})' if isinstance(sid, str) and sid else where
+            )
+            parts.append({**part, "id": fresh})
+        fresh = new_id()
+        as_sent[fresh] = f"questions[{i}]"
+        return {**question, "id": fresh, "parts": parts}
+
+    async def write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await _write(path, payload)
+        except Refused as refused:
+            message = str(refused)
+            for fresh, name in as_sent.items():
+                message = message.replace(fresh, name)
+            raise Refused(message, status=refused.status, code=refused.code) from None
 
     quiz_id = args.get("quiz_id")
     if not quiz_id:
@@ -1115,9 +1136,9 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         place = _destination(args, "a quiz")
         title = _title(args, "a quiz")
         await _quiz_assets(None, sent)
-        written = [added(q) for q in sent]
+        written = [added(q, i) for i, q in enumerate(sent)]
         c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
-        body = await _write(
+        body = await write(
             "/api/internal/materials",
             {
                 **_actor(c),
@@ -1154,7 +1175,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
             )
             shown.append(_shown(question, replaced=True))
             continue
-        fresh = added(question)
+        fresh = added(question, i)
         commands.append(
             {"type": "add_question", "question": fresh, "after_question_id": anchor}
         )
@@ -1162,7 +1183,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         shown.append(_shown(fresh, replaced=False))
     await _quiz_assets(quiz_id, sent)
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", quiz_id)
-    body = await _write(
+    body = await write(
         "/api/internal/documents/edit",
         {
             **_actor(c),

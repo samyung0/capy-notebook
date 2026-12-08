@@ -1540,6 +1540,37 @@ sent four findings, at Epo's ask:
    ids. The output field's description changed to say this; the tool's
    description is unchanged.
 
+### 9.4 UAT test fixes, quiz questions (2026-12-08)
+
+The same session wrote a quiz of every answer kind and block from the MCP
+texts alone, and sent these at Epo's ask. Every kind and block round-tripped
+through fetch; what fell short was the texts:
+
+1. **Canvas was documented wrong.** save_questions said a canvas answer
+   "needs no more", but a part also needs an empty canvas block to draw in,
+   so a call following the text was refused, the rest of its questions with
+   it. The description and the quizzes guide (new "Drawn answers") now give
+   the block `{type: "canvas"}`:
+   - one in each stem, group or part;
+   - none in a solution;
+   - `shared: true` to answer in the stem's or the group's canvas;
+   - the question's canvas cap;
+   - none in a bank question yet.
+
+   Go's refusals now name the block to add. The app's own copy and the
+   Rust notes crate, which mirrors it, are unchanged. Agents sending drawn
+   canvas content went to the Canvas MCP session.
+2. **Groups** (`groups`, a part's `group`) are now in the description and
+   the guide, since the validator takes them and fetch shows them.
+3. **Refusal wording.**
+   - The doubled "invalid question:" on the quiz path is 3d611299d's fix.
+   - A refusal naming the `q_`/`p_` ids save_questions gave added questions
+     and parts names them as sent, with where they sit, in the retrieval
+     service.
+   - The quiz room's count caps read "a question's parts: at most 7" (all
+     counts, in `items::quiz`) instead of "… holds at most 7". Text caps keep
+     "holds at most N characters".
+
 ## 10. Check with the MCP session
 
 The "MCP feature planning and review" session read the draft against
