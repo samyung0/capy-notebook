@@ -135,8 +135,8 @@ func (t *tools) withoutHeldHits(ctx context.Context, c *call, result map[string]
 }
 
 // callPipeline posts one call to /tools/call. A search first opens the
-// session its query embedding settles on, charged to the user as a chat's
-// is and refused at zero credits (§7, D10), and closes it after.
+// session its query embedding and rerank settle on, at zero credits (MCP
+// spends none, Epo 2026-12-08), and closes it after.
 func (t *tools) callPipeline(ctx context.Context, c *call, entry agenttools.MCPEntry, args map[string]any) (any, error) {
 	if t.pipe == nil {
 		return nil, errors.New("the retrieval service is not configured")
@@ -165,11 +165,6 @@ func (t *tools) callPipeline(ctx context.Context, c *call, entry agenttools.MCPE
 	}
 	if entry.UsesEmbedding {
 		session, err := t.store.BeginMCPSession(ctx, c.userID)
-		var exhausted *store.CreditsExhaustedError
-		if errors.As(err, &exhausted) {
-			return nil, refusal("The user's AI credits are used up, and a search spends them on its query. " +
-				"They can add credits in Capy, or wait for the next period.")
-		}
 		if err != nil {
 			return nil, err
 		}

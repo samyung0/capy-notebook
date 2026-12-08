@@ -476,15 +476,23 @@ itemKind, itemId}` to that answer, which the call's activity row names
 (Activity, below); its internal writes name the MCP actor (Actor binding,
 below).
 
-**Search's credits** (§7, D10). Before posting a search, Go opens a session
-for it (`store.BeginMCPSession`: surface `mcp`, refused when the user's
-credits are used up, which the tool reports without calling the service;
-no embedding pin; it neither takes nor counts as one of the five concurrent
-chat leases) and settles it after. The query embedding settles on it as a
-chat's query embedding does: a `usage_events` row with `surface` `mcp` and
-its tokens, at zero credits, since settlement prices only LLM, voice-input
-and web-search calls (`SettleProviderCall`). So a search is refused at zero
-credits but spends none today.
+**Search's credits.** MCP spends no AI credits (Epo 2026-12-08, replacing
+D10's refusal at zero credits). Before posting a search, Go still opens a
+session for it (`store.BeginMCPSession`: surface `mcp`, opened however many
+credits are left, no embedding pin, neither taking nor counting as one of
+the five concurrent chat leases) and settles it after, so the query
+embedding and rerank are metered and their per-model capacity leases held as
+a chat's are: `usage_events` rows with `surface` `mcp` and their tokens, at
+zero credits, since settlement prices only LLM, voice-input and web-search
+calls (`SettleProviderCall`). The Usage tab gives `mcp` no area: its rows
+count under Other, at zero. No MCP tool spends credits itself, and an agent
+marks with its own model (`set_marks`). What an MCP write sets going is
+charged as it is in the app: processing a file an agent uploads, re-runs
+(`retry_processing`) or copies or moves into a workspace of another
+embedding space (`copy_item`, `update_item`) is File processing (surface
+`ingest`, refused when the user's credits are used up), and an assignment
+an agent sets to AI marking (`save_assignment`) is marked by Capy on the
+class's credits when members submit.
 
 **Results** carry `structuredContent`, checked against an output schema the
 SDK infers from the tool's Go output type, and the same JSON as text. A
@@ -1264,7 +1272,7 @@ member's own work and submission files before and after release, the `/dl`
 re-check and the activity rows), `server/internal/store/mcp_held_test.go`
 (the live and unreleased holds step by step),
 `server/internal/mcpserver/pipeline_test.go` (`/tools/call` bodies, the
-search session, images after the JSON, refusal mapping, zero credits, a
+search session, images after the JSON, refusal mapping, a
 pipeline write's operations, call token and activity, unknown writes with
 their aim, trimmed write results, a failed read log leaving the answer, with
 a fake service),

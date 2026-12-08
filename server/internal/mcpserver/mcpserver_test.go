@@ -96,17 +96,16 @@ func (k *testKeys) mcpToken(t *testing.T, edit map[string]any) string {
 
 // fakeStore is the account and connection state: accounts maps a user to its
 // lock code ("" for a live account); connErr is AdmitMCPConnection's and
-// MCPConnectionUser's answer; reads collects the read log; sessionErr is
-// BeginMCPSession's answer, and sessions the sessions begun and settled.
+// MCPConnectionUser's answer; reads collects the read log; sessions are the
+// sessions begun and settled.
 type fakeStore struct {
 	// placeKind is the kind MCPItemPlace gives a material.
-	placeKind  string
-	accounts   map[string]string
-	connErr    error
-	reads      []loggedRead
-	sessionErr error
-	sessions   []string
-	settled    []string
+	placeKind string
+	accounts  map[string]string
+	connErr   error
+	reads     []loggedRead
+	sessions  []string
+	settled   []string
 	// readsErr is RecordMCPReads' answer.
 	readsErr error
 	// writes are the write rows recorded.
@@ -186,9 +185,6 @@ func (f *fakeStore) AccountScope(context.Context, string) ([]store.ScopeWorkspac
 }
 
 func (f *fakeStore) BeginMCPSession(context.Context, string) (string, error) {
-	if f.sessionErr != nil {
-		return "", f.sessionErr
-	}
 	id := fmt.Sprintf("cr_%d", len(f.sessions)+1)
 	f.sessions = append(f.sessions, id)
 	return id, nil
