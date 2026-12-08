@@ -60,9 +60,16 @@ paths (an init script wrapping `Path2D`) against none, two rounds each:
    size, paper and device scale), so a zoom, a resize or an edit keeps drawing
    straight as before. The paper is part of the key, so the screen and a
    board image (`asImage`'s opaque paper) never share a bitmap. A plane card
-   with a formula still being laid out draws straight. The copy lands on whole
-   device pixels where the card isn't turned, with 4 board units kept round
-   the box. Each board keeps its bitmaps within 12 million pixels (48 MB), one
+   with a formula still being laid out draws straight. The bitmap is drawn at
+   the card's place's fraction of a device pixel (in 64ths) and copied 1:1 onto
+   whole pixels, so a copy is the drawing pixel for pixel; with 4 board units
+   kept round the box. A turned card draws straight: a copy would be
+   resampled. The first version snapped a copy to whole pixels instead, and a
+   region drawn again (local change 76) then differed from a whole redraw by
+   up to 166 pixels in CI (`drawing-board.spec.ts`, "a change draws again only
+   what it reaches"); on the Mac a straight draw and a copy of the dev page's
+   plane card at fractional pans differed in 777-4,442 pixels by more than 96
+   levels, and 0-1 after the fix. Each board keeps its bitmaps within 12 million pixels (48 MB), one
    card's within 2 million; the least recently drawn go first, never one drawn
    in the same frame, and a card that doesn't fit draws straight. A deleted
    card's bitmap goes at the next frame, and the board's go when it unmounts.

@@ -5,12 +5,19 @@
  * and a formula's glyphs (through an invert filter on a dark board) were about
  * half of a card-heavy board's frame (UAT profile, 2026-12-08).
  *
+ * A copy is the card's drawing pixel for pixel: the bitmap is drawn at the
+ * card's scale and its place's fraction of a device pixel, and copied 1:1 onto
+ * whole pixels. A turned card draws straight (a copy would be resampled), as
+ * does a card past the size limits. Drawn straight and copied, a card must
+ * look the same, or a region drawn again (local change 76) leaves a seam.
+ *
  * A card is put in a bitmap only once it draws the same twice running (same
- * `key`, same device scale): a zoom changes the scale at every frame, and a
+ * `key`, scale and fraction): a zoom changes the scale at every frame, and a
  * resize or an edit the key, and those keep drawing straight to the canvas as
- * before. Each board (its renderer) keeps its bitmaps within a pixel budget,
- * the least recently drawn let go first, never one drawn in this frame: a card
- * that doesn't fit then draws straight.
+ * before; a pan by whole pixels keeps the fraction. Each board (its renderer)
+ * keeps its bitmaps within a pixel budget, the least recently drawn let go
+ * first, never one drawn in this frame: a card that doesn't fit then draws
+ * straight.
  */
 
 /** One card's bitmap at most, in device pixels (8 MB); a bigger one draws
@@ -20,6 +27,9 @@ const CARD_PIXELS_MAX = 2_000_000;
 const PAD = 4;
 /** One board's bitmaps together (48 MB). */
 export const BOARD_PIXELS_MAX = 12_000_000;
+/** A place's fraction of a device pixel is kept in 64ths: a copy lands within
+ * 1/128 px of the drawing, and float noise in a pan's place doesn't miss. */
+const FRACTIONS = 64;
 
 /** A card as the cache reads it: whether it is still on its board. */
 export type Card = {
@@ -27,18 +37,18 @@ export type Card = {
   readonly surface: { getElementById(id: string): unknown };
 };
 
-type Kept = {
+/** How a card lands on the device's pixels: its scale, and the fraction of a
+ * pixel its place is past a whole one. */
+type Fit = { fx: number; fy: number; scale: number };
+type Seen = Fit & { fonts: number; key: readonly unknown[] };
+type Kept = Seen & {
   canvas: HTMLCanvasElement;
-  fonts: number;
   /** The frame it was last drawn in. */
   frame: unknown;
-  key: readonly unknown[];
   /** Device pixels kept round the card's box. */
   pad: number;
   pixels: number;
-  scale: number;
 };
-type Seen = { fonts: number; key: readonly unknown[]; scale: number };
 type Board = {
   frame: unknown;
   /** Least recently drawn first. */
@@ -59,8 +69,13 @@ globalThis.document?.fonts?.addEventListener('loadingdone', () => {
 /** The same number for every draw in one frame. */
 const frameNow = (): unknown => globalThis.document?.timeline?.currentTime;
 
-const sameKey = (a: readonly unknown[], b: readonly unknown[]) =>
-  a.length === b.length && a.every((value, i) => value === b[i]);
+const same = (a: Seen, fit: Fit, key: readonly unknown[]) =>
+  a.scale === fit.scale &&
+  a.fx === fit.fx &&
+  a.fy === fit.fy &&
+  a.fonts === fonts &&
+  a.key.length === key.length &&
+  a.key.every((value, i) => value === key[i]);
 
 function release(board: Board, card: Card) {
   const kept = board.kept.get(card);
@@ -104,27 +119,17 @@ function makeRoom(board: Board, pixels: number, frame: unknown) {
   return board.pixels + pixels <= BOARD_PIXELS_MAX;
 }
 
-/** Copies the bitmap onto `ctx`, on whole device pixels where the card isn't
- * turned, so it stays as sharp as drawing it would. */
-function copy(ctx: CanvasRenderingContext2D, kept: Kept) {
-  const { canvas, pad, scale } = kept;
-  const t = ctx.getTransform();
-  if (t.b === 0 && t.c === 0)
-    ctx.setTransform(t.a, 0, 0, t.d, Math.round(t.e), Math.round(t.f));
-  ctx.drawImage(
-    canvas,
-    -pad / scale,
-    -pad / scale,
-    canvas.width / scale,
-    canvas.height / scale
-  );
+/** Copies the bitmap 1:1 onto the whole device pixel the card's place is in. */
+function copy(ctx: CanvasRenderingContext2D, kept: Kept, x: number, y: number) {
+  ctx.setTransform(1, 0, 0, 1, x - kept.pad, y - kept.pad);
+  ctx.drawImage(kept.canvas, 0, 0);
 }
 
 /**
- * Draws a `w` by `h` card at `ctx`'s transform (the card's own frame, turned
- * if it is) with `draw`, or copies its bitmap when `key` and the scale match
- * the last one. `key` holds everything `draw` reads that can change, compared
- * by identity.
+ * Draws a `w` by `h` card at `ctx`'s transform (the card's own frame) with
+ * `draw`, or copies its bitmap when `key`, the scale and the place's fraction
+ * of a pixel match the last one. `key` holds everything `draw` reads that can
+ * change, compared by identity.
  */
 export function drawCard(
   renderer: object,
@@ -136,43 +141,40 @@ export function drawCard(
   draw: (ctx: CanvasRenderingContext2D) => void
 ) {
   const t = ctx.getTransform();
-  const scale = Math.hypot(t.a, t.b);
-  // Room for what is drawn past the box: a plane's edge, stroked one unit
-  // wide on it, and a formula's italic overhang.
+  const scale = t.a;
   const pad = Math.ceil(PAD * scale);
-  const width = Math.ceil(w * scale) + 2 * pad;
-  const height = Math.ceil(h * scale) + 2 * pad;
+  // Room for what is drawn past the box (a plane's edge, stroked one unit
+  // wide on it, and a formula's italic overhang), and the fraction.
+  const width = Math.ceil(w * scale) + 1 + 2 * pad;
+  const height = Math.ceil(h * scale) + 1 + 2 * pad;
   const pixels = width * height;
-  if (!(pixels > 0 && pixels <= CARD_PIXELS_MAX)) {
+  if (
+    t.b !== 0 ||
+    t.c !== 0 ||
+    t.d !== scale ||
+    !(pixels > 0 && pixels <= CARD_PIXELS_MAX)
+  ) {
     draw(ctx);
     return;
   }
+  const ex = Math.round(t.e * FRACTIONS) / FRACTIONS;
+  const ey = Math.round(t.f * FRACTIONS) / FRACTIONS;
+  const [x, y] = [Math.floor(ex), Math.floor(ey)];
+  const fit: Fit = { fx: ex - x, fy: ey - y, scale };
   const frame = frameNow();
   const board = boardAt(renderer, frame);
   const kept = board.kept.get(card);
-  if (
-    kept &&
-    kept.scale === scale &&
-    kept.fonts === fonts &&
-    sameKey(kept.key, key)
-  ) {
+  if (kept && same(kept, fit, key)) {
     // Most recently drawn last.
     board.kept.delete(card);
     board.kept.set(card, kept);
     kept.frame = frame;
-    copy(ctx, kept);
+    copy(ctx, kept, x, y);
     return;
   }
   const seen = board.seen.get(card);
-  if (
-    !(
-      seen &&
-      seen.scale === scale &&
-      seen.fonts === fonts &&
-      sameKey(seen.key, key)
-    )
-  ) {
-    board.seen.set(card, { fonts, key, scale });
+  if (!(seen && same(seen, fit, key))) {
+    board.seen.set(card, { ...fit, fonts, key });
     draw(ctx);
     return;
   }
@@ -186,10 +188,10 @@ export function drawCard(
   }
   canvas.width = width;
   canvas.height = height;
-  bitmap.setTransform(scale, 0, 0, scale, pad, pad);
+  bitmap.setTransform(scale, 0, 0, scale, pad + fit.fx, pad + fit.fy);
   draw(bitmap);
-  const next: Kept = { canvas, fonts, frame, key, pad, pixels, scale };
+  const next: Kept = { ...fit, canvas, fonts, frame, key, pad, pixels };
   board.kept.set(card, next);
   board.pixels += pixels;
-  copy(ctx, next);
+  copy(ctx, next, x, y);
 }

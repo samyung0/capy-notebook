@@ -5,18 +5,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A canvas context at device scale 2, its card at a fractional offset. */
-function screen() {
+/** A canvas context at device scale 2, its card at a fractional offset, or
+ * turned. */
+function screen(turned = false) {
   return {
     drawImage: vi.fn(),
-    getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 10.4, f: 20.6 }),
+    getTransform: () =>
+      turned
+        ? { a: 1.9, b: 0.6, c: -0.6, d: 1.9, e: 10.4, f: 20.6 }
+        : { a: 2, b: 0, c: 0, d: 2, e: 10.4, f: 20.6 },
     setTransform: vi.fn(),
   };
 }
 
 /** The bitmaps made, and the frame every draw is in until `frame.time` moves. */
 function page() {
-  const made: { context: object; width: number }[] = [];
+  const made: {
+    context: { setTransform: ReturnType<typeof vi.fn> };
+    width: number;
+  }[] = [];
   const frame = { time: 0 };
   vi.stubGlobal('document', {
     createElement: () => {
@@ -77,9 +84,19 @@ it('draws a card straight until it draws the same twice, then copies its bitmap'
   expect(draw).toHaveBeenLastCalledWith(ctx);
   at(card, ['a'], draw);
   expect(draw).toHaveBeenLastCalledWith(made[0].context);
-  // Copied on whole device pixels: 200 by 100 and 8 round each side.
-  expect(ctx.setTransform).toHaveBeenLastCalledWith(2, 0, 0, 2, 10, 21);
-  expect(ctx.drawImage).toHaveBeenLastCalledWith(made[0], -4, -4, 108, 58);
+  // Drawn at the place's fraction of a pixel (in 64ths: 10.40625, 20.59375),
+  // 8 pixels in, and copied 1:1 onto the whole pixel the place is in.
+  expect(made[0].width).toBe(217);
+  expect(made[0].context.setTransform).toHaveBeenLastCalledWith(
+    2,
+    0,
+    0,
+    2,
+    8.406_25,
+    8.593_75
+  );
+  expect(ctx.setTransform).toHaveBeenLastCalledWith(1, 0, 0, 1, 2, 12);
+  expect(ctx.drawImage).toHaveBeenLastCalledWith(made[0], 0, 0);
   at(card, ['a'], draw);
   expect(draw).toHaveBeenCalledTimes(2);
   expect(ctx.drawImage).toHaveBeenCalledTimes(2);
@@ -89,11 +106,22 @@ it('draws a card straight until it draws the same twice, then copies its bitmap'
   expect(ctx.drawImage).toHaveBeenCalledTimes(2);
 });
 
+it('draws a turned card straight each time', () => {
+  page();
+  const ctx = screen(true);
+  const draw = vi.fn();
+  const [card] = cards(1).all;
+  const at = drawAt({}, ctx, 100, 50);
+  for (let i = 0; i < 3; i++) at(card, ['a'], draw);
+  expect(draw).toHaveBeenCalledTimes(3);
+  expect(ctx.drawImage).not.toHaveBeenCalled();
+});
+
 it("keeps the bitmaps drawn in this frame, and draws a card past the board's budget straight", () => {
   const { frame } = page();
   const ctx = screen();
-  // 1,396 by 1,396 device pixels each: the seventh is past the budget.
-  const per = 1396 * 1396;
+  // 1,397 by 1,397 device pixels each: the seventh is past the budget.
+  const per = 1397 * 1397;
   const fit = Math.floor(BOARD_PIXELS_MAX / per);
   const { all } = cards(fit + 1);
   const draws = all.map(() => vi.fn());
@@ -119,7 +147,7 @@ it("lets a deleted card's bitmap go at the next frame", () => {
   const at = drawAt({}, ctx, 100, 50);
   at(all[0], ['a'], vi.fn());
   at(all[0], ['a'], vi.fn());
-  expect(made[0].width).toBe(216);
+  expect(made[0].width).toBe(217);
 
   removed(all[0]);
   frame.time = 16;
