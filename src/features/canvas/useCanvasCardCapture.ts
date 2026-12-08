@@ -1,6 +1,8 @@
+import type { InfiniteData } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import * as Y from 'yjs';
 import { authHeaders } from '@/api/auth';
+import type { CanvasPage } from '@/api/canvas';
 import { qk } from '@/api/client';
 import { queryClient } from '@/api/queryClient';
 import { toBase64 } from '@/features/blocksuite/base64';
@@ -35,6 +37,36 @@ export async function boardCard(doc: Y.Doc) {
   image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
   await image.decode();
   return rasterThumbnail(image, CARD.width, CARD.height);
+}
+
+/** The card each canvas uploaded last, as a local URL its lists show. */
+const shownCards = new Map<string, string>();
+
+/**
+ * The canvas lists show the uploaded card at once, from its bytes: no stream
+ * event names a card, and lists read again would race reconnects (one marked
+ * stale reads at the next, dropping a canvas taken back meanwhile and moving
+ * the picker off the strokes its refused board keeps for copying). A list
+ * read later carries the stored card's presigned link instead.
+ */
+export function showCard(id: string, bytes: ArrayBuffer) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));
+  const before = shownCards.get(id);
+  shownCards.set(id, url);
+  queryClient.setQueriesData<InfiniteData<CanvasPage>>(
+    { queryKey: qk.canvases },
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          items: page.items.map((item) =>
+            item.id === id ? { ...item, thumbnailUrl: url } : item
+          ),
+        })),
+      }
+  );
+  if (before) URL.revokeObjectURL(before);
 }
 
 /**
@@ -94,17 +126,9 @@ export function useCanvasCardCapture({
           return { bytes: page.bytes, headers };
         },
         timing: CANVAS_TIMING,
-        // The canvas lists show it next (no stream event names a card): read
-        // again now, lists off screen too (the upload on leaving finds them
-        // so). One only marked stale reads at a later reconnect instead,
-        // which would drop a canvas taken back meanwhile and switch away
-        // from the strokes its board keeps for copying.
         upload: async (drawn, keepalive) => {
           await uploadThumbnail({ canvasId: id }, drawn, keepalive);
-          void queryClient.invalidateQueries({
-            queryKey: qk.canvases,
-            refetchType: 'all',
-          });
+          showCard(id, drawn.bytes);
         },
       });
       doc.on('update', onUpdate);
