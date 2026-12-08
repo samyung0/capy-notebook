@@ -1686,6 +1686,11 @@ components:
           $ref: "#/components/schemas/Privacy"
         provenance:
           $ref: "#/components/schemas/Provenance"
+        questionIds:
+          description: The new quiz's question ids, in the order of questionIds
+          items:
+            type: string
+          type: array
         removedAssetIds:
           items:
             type: string
@@ -1723,6 +1728,7 @@ components:
         workspaceName:
           type: string
       required:
+        - questionIds
         - droppedAssets
         - id
         - workspaceId
@@ -2662,8 +2668,14 @@ components:
           items:
             $ref: "#/components/schemas/DroppedAsset"
           type: array
+        questionIds:
+          description: The copies' ids in the target, in the order of questionIds
+          items:
+            type: string
+          type: array
       required:
         - count
+        - questionIds
         - droppedAssets
       type: object
     CopyItemBankQuestionsReq:
@@ -4953,6 +4965,11 @@ components:
         publicOnly:
           description: The caller reaches it only because it is public, as from Explore; their bank list leaves it out
           type: boolean
+        questionIds:
+          description: The copies' ids, newest first, as the new bank lists them
+          items:
+            type: string
+          type: array
         role:
           $ref: "#/components/schemas/ItemBankRole"
         sharePath:
@@ -4970,6 +4987,7 @@ components:
         workspaceRole:
           $ref: "#/components/schemas/ItemBankShareRole"
       required:
+        - questionIds
         - droppedAssets
         - id
         - name

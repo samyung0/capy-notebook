@@ -315,9 +315,9 @@ func Validate(q map[string]any, policy Policy) error {
 			continue
 		}
 		if a["shared"] == true {
-			return fail("a canvas part answered in the canvas above needs one in the opening text or its group")
+			return fail(`a canvas part answered in the canvas above needs a canvas block ({"type": "canvas"}) in the opening text (stem) or its group`)
 		}
-		return fail("a canvas part needs its canvas")
+		return fail(`a canvas part needs a canvas block ({"type": "canvas"}) in its blocks, or answer shared: true with one in the opening text (stem) or its group`)
 	}
 	images, canvases := questionFigures(q)
 	if images > fieldlimits.QuestionImages {

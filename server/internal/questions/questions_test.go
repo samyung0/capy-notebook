@@ -655,6 +655,31 @@ func TestQuizQuestionsLinkFiguresOnlyUnderTheBank(t *testing.T) {
 	}
 }
 
+// A canvas part with no canvas to draw in is refused saying what to add:
+// a canvas block in its blocks, or shared with one in the stem or its group.
+func TestCanvasPartRefusalSaysWhatToAdd(t *testing.T) {
+	question := func(answer map[string]any, blocks ...any) map[string]any {
+		return map[string]any{"id": "q1", "stem": []any{}, "layout": "paper", "labels": "letters", "parts": []any{
+			map[string]any{"id": "a", "blocks": append([]any{map[string]any{"type": "text", "text": "Draw the cell."}}, blocks...),
+				"answer": answer, "marks": 1,
+				"solution": []any{}, "markscheme": []any{map[string]any{"text": "A cell", "marks": 1}}},
+		}}
+	}
+	own := map[string]any{"type": "canvas"}
+	if err := Validate(question(own), Policy{}); err == nil || err.Error() != `invalid question: a canvas part needs a canvas block `+
+		`({"type": "canvas"}) in its blocks, or answer shared: true with one in the opening text (stem) or its group` {
+		t.Fatalf("no canvas = %v", err)
+	}
+	shared := map[string]any{"type": "canvas", "shared": true}
+	if err := Validate(question(shared), Policy{}); err == nil || err.Error() != `invalid question: a canvas part answered in the `+
+		`canvas above needs a canvas block ({"type": "canvas"}) in the opening text (stem) or its group` {
+		t.Fatalf("shared with none above = %v", err)
+	}
+	if err := Validate(question(own, map[string]any{"type": "canvas"}), Policy{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestClosedPartMarkschemeNamesThePartAndTheRule(t *testing.T) {
 	raw, err := os.ReadFile("testdata/short.json")
 	if err != nil {

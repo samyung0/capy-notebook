@@ -857,7 +857,7 @@ fn a_part_takes_a_second_canvas_and_refuses_a_third() {
         |doc| {
             add_canvas(doc, &["questions", &question, "parts", &part, "blocks"]);
         },
-        "a section's canvases holds at most 2",
+        "a section's canvases: at most 2",
     );
     // canvas-stem-at-twice: a stem already holding two.
     let stem = questions
@@ -877,7 +877,7 @@ fn a_part_takes_a_second_canvas_and_refuses_a_third() {
         |doc| {
             add_canvas(doc, &["questions", stem["id"].as_str().unwrap(), "stem"]);
         },
-        "a section's canvases holds at most 2",
+        "a section's canvases: at most 2",
     );
 }
 

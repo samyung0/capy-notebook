@@ -734,7 +734,7 @@ fn a_writer_adds_no_second_canvas_and_keeps_two_a_merge_left() {
         held
     };
     let grown = written(&canvases(1), &canvases(2));
-    assert_eq!(grown, Err("a section's canvases holds at most 1".into()));
+    assert_eq!(grown, Err("a section's canvases: at most 1".into()));
     let mut edited = canvases(2);
     edited["stem"] = json!([{ "type": "text", "text": "Look closely." }]);
     written(&canvases(2), &edited).unwrap();

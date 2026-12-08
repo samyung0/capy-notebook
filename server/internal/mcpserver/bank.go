@@ -435,6 +435,9 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 		if bank.Role != store.BankOwner {
 			return saveBankOut{}, refusal("The user can read bank " + in.BankID + " but only its owner can rename or describe it.")
 		}
+		if in.Name != nil && bank.IsDefault {
+			return saveBankOut{}, refusal("Bank " + in.BankID + " is the user's My bank, which keeps its name, so nothing was changed.")
+		}
 		body := map[string]any{}
 		if in.Name != nil {
 			body["name"] = *in.Name
@@ -743,7 +746,7 @@ type copyBankOut struct {
 	WorkspaceID   string         `json:"workspace_id,omitempty"`
 	TopicID       string         `json:"topic_id,omitempty"`
 	Created       bool           `json:"created,omitempty" jsonschema:"A new quiz was made, hidden from members until shown"`
-	QuestionIDs   []string       `json:"question_ids,omitempty" jsonschema:"With quiz_id: the copies' ids in the quiz, as added"`
+	QuestionIDs   []string       `json:"question_ids" jsonschema:"The copies' ids, in the order of question_ids; a duplicate's newest first, as browse_bank lists the new bank"`
 	Bank          *bankRow       `json:"bank,omitempty" jsonschema:"With duplicate: the new bank"`
 	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images left out, by the bank question copied"`
 }
@@ -783,6 +786,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 	case in.Duplicate:
 		var made struct {
 			store.ItemBank
+			QuestionIDs   []string             `json:"questionIds"`
 			DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 		}
 		body := map[string]any{}
@@ -794,7 +798,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 		}
 		c.wrote("duplicate_bank", "", bankItem(made.ID))
 		row := t.bankRowOf(made.ItemBank)
-		return copyBankOut{Copied: made.Count, Bank: &row, ImagesDropped: droppedImages(made.DroppedAssets)}, nil
+		return copyBankOut{Copied: made.Count, Bank: &row, QuestionIDs: made.QuestionIDs, ImagesDropped: droppedImages(made.DroppedAssets)}, nil
 	}
 	body := map[string]any{"workspaceId": in.WorkspaceID, "questionIds": in.QuestionIDs, "title": in.QuizName}
 	if in.TopicID != "" {
@@ -802,6 +806,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 	}
 	var made struct {
 		apimodel.Material
+		QuestionIDs   []string             `json:"questionIds"`
 		DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 	}
 	if err := t.send(ctx, c, http.MethodPost, pathOf("item-banks", in.BankID, "quizzes"), nil, body, &made); err != nil {
@@ -809,8 +814,8 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 	}
 	c.wrote("copy_bank_questions", made.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: made.ID})
 	return copyBankOut{
-		Copied: len(in.QuestionIDs), QuizID: made.ID, WorkspaceID: made.WorkspaceID, TopicID: in.TopicID, Created: true,
-		ImagesDropped: droppedImages(made.DroppedAssets),
+		Copied: len(made.QuestionIDs), QuizID: made.ID, WorkspaceID: made.WorkspaceID, TopicID: in.TopicID, Created: true,
+		QuestionIDs: made.QuestionIDs, ImagesDropped: droppedImages(made.DroppedAssets),
 	}, nil
 }
 
@@ -833,7 +838,7 @@ func (t *tools) copyToBank(ctx context.Context, c *call, in copyBankIn) (copyBan
 		return copyBankOut{}, refusal("The user can read bank " + in.BankID + " but not move questions out of it.")
 	}
 	var copied struct {
-		Count         int                  `json:"count"`
+		QuestionIDs   []string             `json:"questionIds"`
 		DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 	}
 	body := map[string]any{"targetBankId": in.TargetBankID, "questionIds": in.QuestionIDs, "move": in.Move}
@@ -841,8 +846,8 @@ func (t *tools) copyToBank(ctx context.Context, c *call, in copyBankIn) (copyBan
 		return copyBankOut{}, failed(err, "whether the questions were copied is not known; browse_bank shows both banks as they are now")
 	}
 	c.wrote("copy_to_bank", "", bankItem(in.TargetBankID))
-	return copyBankOut{Copied: copied.Count, TargetBankID: in.TargetBankID, Moved: in.Move,
-		ImagesDropped: droppedImages(copied.DroppedAssets)}, nil
+	return copyBankOut{Copied: len(copied.QuestionIDs), TargetBankID: in.TargetBankID, Moved: in.Move,
+		QuestionIDs: copied.QuestionIDs, ImagesDropped: droppedImages(copied.DroppedAssets)}, nil
 }
 
 // copyIntoQuiz adds copies of the picks to the end of a quiz through its live

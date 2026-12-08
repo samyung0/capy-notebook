@@ -31,6 +31,7 @@ var guides = func() map[string]string {
 		"QuizParts":     fieldlimits.QuizParts,
 		"QuestionParts": fieldlimits.QuizQuestionParts,
 		"Markscheme":    fieldlimits.QuizMarkscheme,
+		"Canvases":      fieldlimits.QuestionCanvases,
 		"CardFront":     fieldlimits.CardFront,
 		"CardBack":      fieldlimits.CardBack,
 		"TableColumns":  embeds.TableViewColumnsMax,
