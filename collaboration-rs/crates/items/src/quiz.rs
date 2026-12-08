@@ -2590,12 +2590,13 @@ fn measure_text(
 
 /// A section's blocks, each typed text and list up to twice its cap (Epo
 /// 2026-11-22), its canvases too (one, Epo 2026-11-23; a solution holds
-/// none); a figure's plain fields at theirs, as they came. `at` names the
-/// section.
+/// none); a figure's plain fields at theirs, as they came. `at` keys the
+/// section; `whose` names it in a refusal ("the stem", "group g1").
 fn check_blocks<T: ReadTxn>(
     txn: &T,
     map: Option<&MapRef>,
     at: &str,
+    whose: &str,
     visit: Visit,
 ) -> Result<(), String> {
     let blocks = ordered(txn, map);
@@ -2603,7 +2604,7 @@ fn check_blocks<T: ReadTxn>(
         visit,
         at,
         "blocks",
-        "a section's blocks",
+        &format!("{whose}'s blocks"),
         blocks.len(),
         q::QUESTION_BLOCKS_MAX,
     )?;
@@ -2615,7 +2616,7 @@ fn check_blocks<T: ReadTxn>(
         visit,
         at,
         "canvases",
-        "a section's canvases",
+        &format!("{whose}'s canvases"),
         canvases,
         q::PART_CANVASES_MAX,
     )?;
@@ -2751,6 +2752,7 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
             txn,
             map_at(txn, &question.map, "stem").as_ref(),
             &format!("{at}/stem"),
+            "the stem",
             visit,
         )?;
         let groups = ordered(txn, map_at(txn, &question.map, "groups").as_ref());
@@ -2767,6 +2769,7 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
                 txn,
                 map_at(txn, &group.map, "blocks").as_ref(),
                 &format!("{at}/groups/{}", group.id),
+                &format!("group {}", group.id),
                 visit,
             )?;
         }
@@ -2788,7 +2791,13 @@ fn walk_content<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
         for part in &question_parts {
             let at = &format!("part {}", part.id);
             let blocks = map_at(txn, &part.map, "blocks");
-            check_blocks(txn, blocks.as_ref(), &format!("{at}/blocks"), visit)?;
+            check_blocks(
+                txn,
+                blocks.as_ref(),
+                &format!("{at}/blocks"),
+                "the part",
+                visit,
+            )?;
             let marks = num_at(txn, &part.map, "marks");
             check_marks(marks, MAX_PART_MARKS, "a part")?;
             if let Some(marks) = marks {
@@ -2863,6 +2872,7 @@ fn walk_keys<T: ReadTxn>(txn: &T, visit: Visit) -> Result<(), String> {
             txn,
             map_at(txn, &key, "solution").as_ref(),
             &format!("{at}/solution"),
+            "the solution",
             visit,
         )?;
         let open = str_at(txn, &key, "type").as_deref() == Some("open");

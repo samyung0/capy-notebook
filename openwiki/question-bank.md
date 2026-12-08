@@ -310,8 +310,11 @@ reads, also name the block to add, `{"type": "canvas"}`, MCP testing
 2026-12-08). Every one of Go's question refusals names its part (`invalid
 question: part b: missing solution`) or else its question (`question q1: …`),
 as the live quiz room's caps do (`question q1: a question's parts: at most 7`,
-`items::quiz` `Measure::refusal`), so a writer sending several finds it (Epo
-2026-12-08, "Yes, add positions"); a part turned into a canvas part keeps
+`items::quiz` `Measure::refusal`; a section's caps say which section,
+`the part's canvases`, `the stem's canvases`, `group g1's canvases`), so a
+writer sending several finds it (Epo 2026-12-08, "Yes, add positions" and
+"Yes, fix them"; a bank write names the question once, by id or else as
+`questions[i]`); a part turned into a canvas part keeps
 its canvas, else gets an empty one (`withAnswer`). The TS, Go and Rust
 validators and the live quiz room refuse a canvas in a solution, a board
 without its picture, a `shared` other than `true`, a list's third, and in the

@@ -1595,6 +1595,23 @@ question names its part, or else the question:
 - The retrieval service reads `question q_…` as `questions[i]`, as it
   already reads a part's `p_…` as `"a" (questions[i].parts[j])`.
 
+### 9.6 Refusal wording (Epo 2026-12-08, "Yes, fix them")
+
+The recheck at d518b2851 passed all six points and found three wording
+nits:
+
+- The quiz room's section caps said "a section's canvases" (and blocks),
+  a word the guide never uses, and a stem's or group's named only the
+  question. They now say `the part's`, `the solution's`, `the stem's` or
+  `group <id>'s` (`check_blocks` takes the name).
+- A bank write named a question twice (`question 1: invalid question:
+  question lvl: …`). It now names it once: `questions.Validate`'s id, the
+  tag refusals by id too, and a question with no id by place as
+  `questions[i]`, the quiz path's style. The partway lines say
+  `questions[i]` in place of `question N` (counted from 1).
+- `invalid identity or layout` is now `invalid id`, `invalid layout` or
+  `invalid labels`.
+
 ## 10. Check with the MCP session
 
 The "MCP feature planning and review" session read the draft against
