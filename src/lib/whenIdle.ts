@@ -24,19 +24,19 @@ export function preloadWhenIdle(
 ) {
   const go = () => {
     if (navigator.onLine === false)
-      window.addEventListener('online', load, { once: true });
+      addEventListener('online', load, { once: true });
     else load();
   };
   if (typeof requestIdleCallback !== 'function') {
     const timer = setTimeout(go, fallback);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener('online', load);
+      removeEventListener('online', load);
     };
   }
   const idle = requestIdleCallback(go, { timeout: limit });
   return () => {
     cancelIdleCallback(idle);
-    window.removeEventListener('online', load);
+    removeEventListener('online', load);
   };
 }
