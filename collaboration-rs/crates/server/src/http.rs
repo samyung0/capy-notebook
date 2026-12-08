@@ -47,6 +47,7 @@ pub fn router(app: Shared) -> Router {
         .route("/internal/documents/create", post(document))
         .route("/internal/boards/read", post(board))
         .route("/internal/boards/edit", post(board))
+        .route("/internal/boards/question", post(board))
         .route("/internal/materials/live", post(live_note))
         .route("/internal/commands", post(command))
         .route("/internal/markdown/convert", post(markdown))
@@ -433,8 +434,9 @@ async fn document(
     }
 }
 
-/// `/internal/boards/{read,edit}`: an MCP agent's canvas reads and edits
-/// (`board_agent.rs`), answered as the documents routes answer.
+/// `/internal/boards/{read,edit,question}`: an MCP agent's canvas reads and
+/// edits, and a question's canvas worked on as its bytes (`board_agent.rs`),
+/// answered as the documents routes answer.
 async fn board(
     State(app): State<Shared>,
     uri: axum::http::Uri,

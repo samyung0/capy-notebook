@@ -34,6 +34,8 @@ type tools struct {
 	ul    *uploadLinks
 	pipe  Pipeline
 	blob  Blob
+	// render draws the picture of a question canvas an agent drew.
+	render Renderer
 	// appURL is the app's origin, where an item's link opens it.
 	appURL string
 	// attachedHost admits an attached file's download URL, which

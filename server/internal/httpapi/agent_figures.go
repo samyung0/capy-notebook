@@ -248,7 +248,7 @@ func (a *api) putAgentFigures(ctx context.Context, f *agentFigures, imageMaxByte
 			return nil, refusal(agenttools.ErrQuotaRejected, "figure %s is %d bytes, over the plan's image cap of %d", ref, meta.SizeBytes, imageMaxBytes)
 		}
 		asset := store.AgentAsset{
-			ID: meta.ID, Name: meta.Name, ObjectPath: editorAssetObjectKey(meta.ID, ".jpg"),
+			ID: meta.ID, Name: meta.Name, Purpose: "image", ObjectPath: store.EditorAssetObjectKey(meta.ID, ".jpg"),
 			ContentType: meta.ContentType, SizeBytes: meta.SizeBytes,
 		}
 		if _, err := a.blob.PutObjectOnce(ctx, asset.ObjectPath, bytes.NewReader(image), asset.ContentType, ""); err != nil {

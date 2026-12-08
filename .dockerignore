@@ -9,6 +9,7 @@
 **/.venv
 **/__pycache__
 **/dist
+dist-board-render
 **/node_modules
 vendor/betteroffice/target
 collaboration-rs/target

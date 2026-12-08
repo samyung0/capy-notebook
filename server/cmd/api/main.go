@@ -316,6 +316,8 @@ func main() {
 		ResourceURL: env("MCP_RESOURCE_URL", ""),
 		Issuer:      env("MCP_CLERK_ISSUER", ""),
 		LinkSecret:  []byte(os.Getenv("MCP_LINK_SECRET")),
+		// The board render service draws an agent's question canvases.
+		BoardRenderURL: env("BOARD_RENDER_URL", ""),
 	}
 	if err := mcpConfig.Validate(); err != nil {
 		log.Fatal(err)

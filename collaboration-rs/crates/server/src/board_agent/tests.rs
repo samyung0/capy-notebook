@@ -8,7 +8,7 @@ use yrs::updates::decoder::Decode;
 use yrs::{Doc, Map, Out, ReadTxn, StateVector, Transact};
 
 use super::write::{self, Edited, Refusal};
-use super::{records, replayed};
+use super::{question_board, records, replayed, rules};
 use crate::board::{Board, Indexes, Read};
 use crate::model::{BOARD_FIRST_STATE, BOARD_ROOT};
 
@@ -21,7 +21,12 @@ fn first_state() -> Doc {
 
 fn run(doc: &Doc, ops: Value) -> Result<Edited, Refusal> {
     let ops = write::parse_ops(ops.as_array().unwrap())?;
-    write::apply(doc, &ops, &mut StdRng::seed_from_u64(1))
+    write::apply(
+        doc,
+        &ops,
+        rules::Board::Workspace,
+        &mut StdRng::seed_from_u64(1),
+    )
 }
 
 fn read(doc: &Doc) -> Value {
@@ -1586,7 +1591,267 @@ fn fixture_boards() -> Vec<(&'static str, Doc)> {
         ]),
     )
     .unwrap();
-    vec![("every-kind", added), ("edited", edited)]
+    vec![
+        ("every-kind", added),
+        ("edited", edited),
+        ("question", drawn_question()),
+    ]
+}
+
+/// Ops applied on a question's canvas (a quiz or bank question's drawing).
+fn ask(doc: &Doc, ops: Value) -> Result<Edited, Refusal> {
+    let ops = write::parse_ops(ops.as_array().unwrap())?;
+    write::apply(
+        doc,
+        &ops,
+        rules::Board::Question,
+        &mut StdRng::seed_from_u64(1),
+    )
+}
+
+/// Every kind a question's canvas takes from an agent (Epo 2026-12-08):
+/// shapes and text, connectors, a formula, a plane, a chart, a group, a
+/// note, a marked triangle and a solid, all inside the answer area.
+fn question_kinds() -> Value {
+    json!([
+        add(
+            json!({"type": "shape", "id": "s1", "shapeType": "rect", "x": 40, "y": 40, "w": 120, "h": 60, "text": "Base"})
+        ),
+        add(
+            json!({"type": "shape", "id": "s2", "x": 300, "y": 40, "w": 80, "h": 80, "shapeType": "ellipse"})
+        ),
+        add(
+            json!({"type": "connector", "id": "c1", "source": {"id": "s1"}, "target": {"id": "s2"}, "mode": 0})
+        ),
+        add(
+            json!({"type": "connector", "id": "c2", "source": {"position": [10, 300]}, "target": {"position": [200, 300]}})
+        ),
+        add(
+            json!({"type": "text", "id": "t1", "x": 40, "y": 140, "w": 200, "h": 30, "text": "Find x", "fontSize": 24})
+        ),
+        add(
+            json!({"type": "formula", "id": "f1", "x": 200, "y": 160, "w": 160, "h": 40, "latex": "\\frac{1}{2}bh"})
+        ),
+        add(
+            json!({"type": "plane", "id": "pl", "x": 0, "y": 400, "w": 320, "h": 240, "x0": 0, "y0": 0, "ppu": 20, "elements": [
+                {"id": "A", "type": "point", "coords": [0, 0], "name": "A"},
+                {"id": "B", "type": "point", "coords": [4, 0], "name": "B"},
+                {"id": "AB", "type": "segment", "points": ["A", "B"]},
+            ]})
+        ),
+        add(
+            json!({"type": "chart", "id": "bars", "x": 400, "y": 400, "w": 240, "h": 160, "kind": "bar", "axisMax": 10, "axisStep": 2, "bars": [
+                {"id": "b1", "label": "Mon", "value": 3},
+            ]})
+        ),
+        add(json!({"type": "group", "id": "g1", "children": ["t1", "f1"]})),
+        add(
+            json!({"type": "note", "id": "n1", "x": 700, "y": 400, "w": 240, "h": 160, "blocks": [
+                {"type": "paragraph", "text": "Given AB = 4 cm"},
+            ]})
+        ),
+        add(
+            json!({"type": "shape", "id": "tri", "shapeType": "triangle", "x": 1000, "y": 100, "w": 104, "h": 84, "marks": [
+                {"id": "triangle-0", "type": "point", "shape": "triangle", "at": 0, "name": "A"},
+                {"id": "AB", "type": "segment", "shape": "triangle", "points": ["triangle-0", "triangle-1"], "ticks": 1},
+                {"id": "label", "type": "text", "shape": "triangle", "coords": [0.6, 0.6], "text": "isosceles"},
+            ]})
+        ),
+        add(
+            json!({"type": "solid", "id": "so", "x": 1300, "y": 400, "w": 200, "h": 180, "form": [
+                {"id": "base1", "kind": "cuboid", "w": 6, "d": 4, "h": 3},
+            ]})
+        ),
+    ])
+}
+
+fn drawn_question() -> Doc {
+    let doc = first_state();
+    ask(&doc, question_kinds()).unwrap();
+    doc
+}
+
+#[test]
+fn a_question_canvas_takes_its_kinds() {
+    let doc = drawn_question();
+    let types: Vec<Value> = read(&doc)["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["type"].clone())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "shape",
+            "shape",
+            "connector",
+            "connector",
+            "text",
+            "formula",
+            "plane",
+            "chart",
+            "group",
+            "note",
+            "shape",
+            "solid"
+        ]
+    );
+}
+
+#[test]
+fn a_question_canvas_refuses_what_it_holds_none_of() {
+    let doc = first_state();
+    for (record, why) in [
+        (
+            json!({"type": "mindmap", "nodes": [{"id": "m1"}]}),
+            "op 1: a question's canvas holds no mindmap",
+        ),
+        (
+            json!({"type": "link", "x": 0, "y": 0, "w": 240, "h": 140, "url": "https://example.com"}),
+            "op 1: a question's canvas holds no link",
+        ),
+        (
+            json!({"type": "image", "x": 0, "y": 0, "w": 320, "h": 200, "asset": "asset_board"}),
+            "op 1: a question's canvas holds no image: put the image in the question's text",
+        ),
+        (
+            json!({"type": "note", "x": 0, "y": 0, "w": 240, "h": 160, "blocks": [{"type": "image", "asset": "asset_note"}]}),
+            "op 1: a question's canvas holds no image: put the image in the question's text",
+        ),
+        (
+            json!({"type": "unicorn"}),
+            "op 1: unicorn is not a record type",
+        ),
+    ] {
+        assert_eq!(ask(&doc, json!([add(record)])).err().unwrap().message, why);
+    }
+}
+
+#[test]
+fn what_an_agent_writes_on_a_question_canvas_stays_in_its_area() {
+    let shape = |fields: Value| {
+        let mut record = json!({ "type": "shape", "id": "s", "x": 40, "y": 40, "w": 80, "h": 40 });
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        record
+    };
+    // A refused call leaves its board part-written (no rollback), as the
+    // route drops it: each refusal here starts on a board of its own.
+    let on = |ops: Value| {
+        let doc = first_state();
+        ask(&doc, json!([add(shape(json!({})))])).unwrap();
+        let ops = ops.to_string().replace("SEEN", &seen(&doc, "s"));
+        ask(&doc, serde_json::from_str(&ops).unwrap())
+    };
+    let why = |ops: Value| on(ops).err().expect("refused").message;
+    let area = "and the answer area runs from (0, 0) to (1920, 1200); draw inside it, as students answer and the picture shows only what lies there";
+    assert_eq!(
+        why(json!([add(shape(json!({ "id": "b", "x": 1880, "y": 0 })))])),
+        format!(
+            "op 1: b lies outside the answer area: its box (1880, 0, 80 × 40) reaches (1960, 0), {area}"
+        )
+    );
+    // Its box as turned: a long bar inside, turned a quarter, stands past
+    // the top.
+    assert!(
+        why(json!([add(shape(
+            json!({ "id": "b", "x": 0, "y": 20, "w": 400, "h": 20, "rotate": 90 })
+        ))]))
+        .contains("its box (0, 20, 400 × 20, turned 90°) reaches (210, -170)")
+    );
+    // A label of the shape's figure past the edge, its box inside.
+    assert!(
+        why(json!([add(shape(json!({
+            "id": "b", "x": 1800, "y": 600, "w": 100, "h": 100, "shapeType": "triangle",
+            "marks": [{ "id": "L", "type": "text", "shape": "triangle", "coords": [2, 0], "text": "A" }]
+        })))]))
+        .contains("b lies outside the answer area: a mark of its figure sits at")
+    );
+    // A connector's free end.
+    assert!(
+        why(json!([add(
+            json!({ "type": "connector", "id": "c", "source": { "position": [10, 10] }, "target": { "position": [10, 1300] } })
+        )]))
+        .contains("c lies outside the answer area: an end reaches (10, 1300)")
+    );
+    // An edit that moves a record out is refused at its op; inside, it lands.
+    assert!(
+        why(json!([
+            add(json!({ "type": "text", "x": 0, "y": 600, "w": 100, "h": 30, "text": "fine" })),
+            { "op": "edit", "id": "s", "seen": "SEEN", "set": { "y": 1190 } },
+        ]))
+        .starts_with("op 2: s lies outside the answer area")
+    );
+    on(json!([{ "op": "edit", "id": "s", "seen": "SEEN", "set": { "y": 1160 } }])).unwrap();
+}
+
+/// The question route's work: a new board drawn, then read back from the
+/// bytes it answered.
+#[test]
+fn a_question_board_is_drawn_and_read_from_its_bytes() {
+    let ops = write::parse_ops(question_kinds().as_array().unwrap()).unwrap();
+    let drawn = question_board(BOARD_FIRST_STATE.to_vec(), false, Some(&ops)).unwrap();
+    assert_eq!(
+        drawn["area"],
+        json!({ "x": 0, "y": 0, "w": 1920.0, "h": 1200.0 })
+    );
+    assert_eq!(drawn["count"], 12);
+    assert_eq!(drawn["edited"]["records"].as_array().unwrap().len(), 12);
+    let state = base64::engine::general_purpose::STANDARD
+        .decode(drawn["board"].as_str().unwrap())
+        .unwrap();
+    let read = question_board(state, true, None).unwrap();
+    assert_eq!(read.get("board"), None);
+    for key in ["area", "version", "bounds", "count", "records"] {
+        assert_eq!(read[key], drawn[key], "{key}");
+    }
+    // A kept board is tried as a room tries a board update first: one writing
+    // another root does not load.
+    let other = Doc::new();
+    other
+        .get_or_insert_map("other")
+        .insert(&mut other.transact_mut(), "k", 1);
+    let bytes = other
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let refused = question_board(bytes, true, None).unwrap_err();
+    assert!(
+        matches!(&refused, crate::edits::DocumentError::Invalid(message) if message.starts_with("the canvas's board does not load")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn the_answer_area_is_where_the_page_keeps_it() {
+    let doc = first_state();
+    {
+        let mut txn = doc.transact_mut();
+        let layout = records::layout(&txn).unwrap();
+        let Some(Out::YMap(page)) = layout.blocks.get(&txn, &layout.page) else {
+            panic!("no page");
+        };
+        page.insert(
+            &mut txn,
+            "prop:area",
+            yrs::Any::Array(vec![yrs::Any::Number(2000.0), yrs::Any::Number(100.0)].into()),
+        );
+    }
+    let at = |x: i64, y: i64| {
+        json!([add(
+            json!({ "type": "text", "x": x, "y": y, "w": 100, "h": 30, "text": "here" })
+        )])
+    };
+    ask(&doc, at(2100, 200)).unwrap();
+    assert!(
+        ask(&doc, at(0, 200))
+            .err()
+            .unwrap()
+            .message
+            .contains("the answer area runs from (2000, 100) to (3920, 1300)")
+    );
 }
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/agent-boards.json");

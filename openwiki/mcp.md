@@ -706,9 +706,8 @@ fits, ids and strings under 256 bytes kept whole, and it is marked `cut`
   marking like a paper's files, Epo 2026-12-02), read from the bucket
   (`Options.Blob`). A drawing with no stored picture (Done requires one)
   takes no image slot and says `image: false`: drawings are stored as
-  BlockSuite Yjs boards and only the browser renders them, so a server render
-  needs a new renderer (a headless browser, the board preview bundled into
-  collab's V8 with an SVG rasterizer, or a Go port) and is not built;
+  BlockSuite Yjs boards and only the browser draws a student's (the board
+  render service draws question canvases only, Question canvases below);
 - its figures, the assignment's own stored images (stem, groups' and parts'
   image blocks and drawn canvases: an editor asset of that assignment, ready
   and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is
@@ -1155,6 +1154,62 @@ catalog. `canvas-geometry` covers:
   agents write a solid's marks as stored, not by letter).
 
 The viewer draws a shape's labels as it draws a plane's (Epo 2026-12-07). A marked shape is framed with room for its points' names, which the viewer's crop to the drawing would otherwise cut (`boardPreview.ts` `NAME_ROOM`).
+
+## Question canvases
+
+Agents draw a quiz or bank question's canvas over MCP (Epo 2026-12-08, picks
+A, A, A and the reads of `todo-canvas-question-mcp.md`). The in-app chat agent
+gets nothing new.
+
+- **`draw`** on a canvas block in `save_questions` takes the op list
+  `edit_canvas` takes (at most 50 a canvas, 6 drawn canvases a call,
+  `drawn.go` `takeDrawings`): alone it draws on a new board; beside the
+  block's kept `board` and `image` it changes that board, which must be the
+  quiz's own board asset (quiz path) or the replaced bank question's own
+  (bank path). Go takes `draw` out of every block before anything else.
+- **The board:** collab's `POST /internal/boards/question` (the secret's
+  internal route, no room, no access check: Go admitted the caller) applies
+  the ops to the board's bytes under the question board's rules
+  (`rules::Board::Question`: the question catalog's kinds, no image record or
+  note image, `write::apply`'s area check) and answers the whole board, the
+  area, the version and every record. Without ops it reads.
+- **The answer area** (Q2 A) is the page block's `prop:area`, (0, 0) when
+  none is stored, 1920 × 1200 (`area.rs`). Every record a call writes must lie
+  inside it: its box as turned, a shape's marks' reach and a connector's
+  ends. An op that reaches outside is refused naming the record, its box and
+  the area, with `{id, area}` as its details.
+- **The picture** (Q3 A) is drawn by the board render service
+  (`board-render/`, Deployment below): the app's own `toImage()` on a bare
+  page in headless Chromium, so it is the picture Done makes, formulas and
+  notes included. Go calls it synchronously (`boardrender`, 45 s); a board the
+  page refuses or a failed render refuses the write before anything is
+  stored ("nothing was saved").
+- **Caps:** the board's raw bytes at most 400 KiB (`DrawingBoardBytes`, as
+  Done checks), gzipped as the browser stores it; the picture under the
+  caller's image cap. Both are new editor assets charged to the caller
+  (`store.DrawnAsset`): `board` (`canvas.ydoc.gz`, application/gzip) and
+  `image` (the picture's type), named by the block as `{type, board, image}`.
+- **Quiz path:** Go reads the quiz (`GET /api/materials/{id}`, a quiz the user
+  edits), draws, puts both objects in the bucket and inserts the rows as the
+  quiz's ready assets (`EnsureAgentAssets`), then sends the call to the
+  retrieval service, whose own-asset check passes. A write refused after that
+  leaves the assets unnamed, for the quiz's next save to trash. A new quiz
+  takes no drawing: the refusal says to create it with empty canvas blocks
+  and draw with `quiz_id`.
+- **Bank path:** each question's drawings go to its bank route in the
+  request's context (`store.WithDrawnAssets`); `writeBankQuestionTx` inserts
+  them as the bank question's own assets inside the write's transaction,
+  charged after the storage gate, before it maps the rest. A refused write
+  deletes their objects.
+- **Reads** (Q4): `fetch` with a board asset id (`asset_…`, from the question
+  JSON) is admitted by the asset's resolve route (`readAsset`), inflates the
+  board and reads it through the same collab route: its records a page at a
+  time or one with `block_id`, `kind: "question_canvas"`, the `area` in
+  metadata. `view_pages` with the image id shows the picture.
+- **Guide:** `get_guide`'s `question-canvases` page (the area, room for
+  answers, the kinds a question holds from the board catalog), with pointers
+  in `save_questions`', `fetch`'s and `get_guide`'s descriptions and the
+  quizzes page.
 
 ## Download links
 

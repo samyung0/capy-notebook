@@ -129,7 +129,10 @@ class AppHostReleaseTest(unittest.TestCase):
 
     def test_deploy_sends_the_recorded_digests_in_stack_env(self):
         image = f"ghcr.io/samyung0/capy-server@{DIGEST}"
-        result = self.deploy(f"CAPY_SERVER_IMAGE={image}\n")
+        render = f"ghcr.io/samyung0/capy-board-render@{DIGEST}"
+        result = self.deploy(
+            f"CAPY_SERVER_IMAGE={image}\nCAPY_BOARD_RENDER_IMAGE={render}\n"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             (self.dir / "ssh.args").read_text().splitlines()[-2:],
@@ -142,7 +145,9 @@ class AppHostReleaseTest(unittest.TestCase):
             )
             stack_env = archive.extractfile("stack.env").read().decode()
         self.assertEqual(
-            stack_env, f"RELEASE_SHA='{SHA}'\nCAPY_SERVER_IMAGE='{image}'\n"
+            stack_env,
+            f"RELEASE_SHA='{SHA}'\nCAPY_SERVER_IMAGE='{image}'\n"
+            f"CAPY_BOARD_RENDER_IMAGE='{render}'\n",
         )
 
     def test_deploy_refuses_an_image_that_is_not_a_digest(self):

@@ -24,6 +24,7 @@
 //! or passing one seen, never both land. These edits have no Undo (Epo
 //! D14).
 
+pub mod area;
 mod cache;
 pub mod records;
 pub mod rules;
@@ -40,6 +41,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+use yrs::updates::decoder::Decode;
 use yrs::{ReadTxn, StateVector, Transact};
 
 use crate::access;
@@ -110,12 +112,28 @@ pub struct EditRequest {
     pub ops: Vec<Value>,
 }
 
-/// `/internal/boards/{read,edit}` after the secret check.
+/// `/internal/boards/question`: a quiz or bank question's canvas, which lives
+/// in no room (its board is the question's `board` asset, gzipped by Go).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionRequest {
+    /// The board, a base64 Yjs v1 update; none for a new one.
+    #[serde(default)]
+    pub board: Option<String>,
+    /// The ops to apply; none reads the board.
+    #[serde(default)]
+    pub ops: Vec<Value>,
+}
+
+/// `/internal/boards/{read,edit,question}` after the secret check.
 pub async fn board(app: &Shared, path: &str, body: &[u8]) -> Result<Value, DocumentError> {
     let invalid = || DocumentError::Invalid("invalid board request".into());
     if path.ends_with("/read") {
         let request: ReadRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
         read(app, &request).await
+    } else if path.ends_with("/question") {
+        let request: QuestionRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
+        question(app, request).await
     } else {
         let request: EditRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
         edit(app, &request).await
@@ -573,7 +591,12 @@ pub async fn edit(app: &Shared, request: &EditRequest) -> Result<Value, Document
         let _permit = permit;
         let doc = scratch(&state, &taken).map_err(DocumentError::Unknown)?;
         drop(state);
-        Ok(write::apply(&doc, &ops, &mut rand::rng())?)
+        Ok(write::apply(
+            &doc,
+            &ops,
+            rules::Board::Workspace,
+            &mut rand::rng(),
+        )?)
     })
     .await
     .map_err(|error| DocumentError::Unknown(error.to_string()))?
@@ -632,6 +655,94 @@ pub async fn edit(app: &Shared, request: &EditRequest) -> Result<Value, Document
         Some((receipt, _)) => answer_of(&receipt),
         None => Err(DocumentError::Unavailable(ROOM_RESET)),
     }
+}
+
+/// What the board work permits name a question's canvas by: it has no room.
+const QUESTION_WORK: &str = "question-board";
+
+/// `/internal/boards/question` (Epo 2026-12-08): a quiz or bank question's
+/// canvas, worked on as its bytes alone, with no room, receipt or access
+/// check (Go admits the caller to the quiz or bank and stores the result).
+/// With ops they are applied as a canvas edit's are, under the question
+/// board's rules (no mind map, card or image, and everything written inside
+/// the answer area, [area]), and the answer carries the whole board after
+/// them (`board`, base64) and the edit's answer (`edited`); without, the board
+/// is read. Either way it carries the area, the version and every record.
+async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, DocumentError> {
+    let ops = match request.ops.is_empty() {
+        true => None,
+        false => Some(write::parse_ops(&request.ops)?),
+    };
+    let (state, kept) = match &request.board {
+        Some(board) => (
+            BASE64
+                .decode(board)
+                .map_err(|_| DocumentError::Invalid("board is not base64".into()))?,
+            true,
+        ),
+        None => (crate::model::BOARD_FIRST_STATE.to_vec(), false),
+    };
+    let permit = app.board_work.acquire(WorkKind::Agent, QUESTION_WORK).await;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        question_board(state, kept, ops.as_deref())
+    })
+    .await
+    .map_err(|error| DocumentError::Unknown(error.to_string()))?
+}
+
+/// [question]'s work on the board's bytes. A `kept` board is bytes a quiz
+/// editor uploaded, so it is first tried as a room tries a board update: its
+/// work budget and depth (`ydoc::inspect_bounded`), and the blocks root alone.
+fn question_board(
+    state: Vec<u8>,
+    kept: bool,
+    ops: Option<&[write::Op]>,
+) -> Result<Value, DocumentError> {
+    let unreadable = |error: String| {
+        DocumentError::Invalid(format!("the canvas's board does not load: {error}"))
+    };
+    if kept {
+        let update =
+            yrs::Update::decode_v1(&state).map_err(|error| unreadable(error.to_string()))?;
+        let empty = ydoc::scratch_doc();
+        let inspection = ydoc::inspect_bounded(&empty.transact(), &ydoc::Incoming::new(&update))
+            .map_err(|error| unreadable(error.to_string()))?;
+        if inspection.unheld
+            || inspection
+                .containers
+                .iter()
+                .any(|found| &*found.root != crate::model::BOARD_ROOT)
+        {
+            return Err(unreadable("it is not a whole board".into()));
+        }
+    }
+    let doc = scratch(&[state], &HashSet::new()).map_err(unreadable)?;
+    let edited = match ops {
+        Some(ops) => Some(write::apply(
+            &doc,
+            ops,
+            rules::Board::Question,
+            &mut rand::rng(),
+        )?),
+        None => None,
+    };
+    let txn = doc.transact();
+    let layout = records::layout(&txn).map_err(unreadable)?;
+    let read = records::read(&txn).map_err(unreadable)?;
+    let mut out = json!({
+        "area": area::Area::of(&txn, &layout).json(),
+        "version": read.version,
+        "bounds": read.bounds(),
+        "count": read.records.len(),
+        "records": read.records.iter().map(|found| found.record.clone()).collect::<Vec<_>>(),
+    });
+    if let Some(edited) = edited {
+        out["board"] =
+            Value::from(BASE64.encode(txn.encode_state_as_update_v1(&StateVector::default())));
+        out["edited"] = edited.answer;
+    }
+    Ok(out)
 }
 
 /// A working copy of the board's `state` under a client id it names nowhere

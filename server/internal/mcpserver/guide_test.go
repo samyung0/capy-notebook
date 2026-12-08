@@ -29,6 +29,8 @@ func TestGuidesAnswerEachTopic(t *testing.T) {
 		"canvas-mindmaps": {"`nodes` (required, list of nodes)", "`layoutType` (0 | 1 | 2, default `0`)"},
 		"canvas-geometry": {"Up to 100 marks a shape type", "`form` (required, list of parts)", "At most 4 parts",
 			"`hiddenEdges` (\"dashed\" | \"hidden\" | \"shown\", default `\"dashed\"`)"},
+		// What a question's canvas holds comes from the catalog's boards.
+		"question-canvases": {"up to 50 a canvas and 6 canvases a call", "holds chart, connector, formula, group, note, plane, shape, solid and text records. It holds no image, link, material, mindmap or picture:"},
 	} {
 		res := callTool(t, session, "get_guide", map[string]any{"topic": topic})
 		var out getGuideOut

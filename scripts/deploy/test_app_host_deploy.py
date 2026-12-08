@@ -28,8 +28,9 @@ APP_IMAGES = {
     "CAPY_SERVER_IMAGE": "capy-server",
     "CAPY_COLLABORATION_IMAGE": "capy-collaboration",
     "CAPY_PIPELINE_IMAGE": "capy-pipeline",
+    "CAPY_BOARD_RENDER_IMAGE": "capy-board-render",
 }
-APP_SERVICES = ["migrate", "server", "collaboration", "retrieval"]
+APP_SERVICES = ["migrate", "server", "collaboration", "retrieval", "board-render"]
 WIREGUARD = "10.77.0.3"
 DOCKER = r"""#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -541,6 +542,22 @@ class AppHostDeployTest(unittest.TestCase):
         self.assertIn(f"server running unhealthy 0 {SHA}", output)
         self.assertIn("starting the app stack failed", output)
         self.assertFalse((self.root / "app/releases" / SHA).exists())
+
+    def test_a_release_before_board_render_deploys_without_it(self):
+        """A release from before board-render (Epo 2026-12-08) names no image
+        for it, so redeploying one pulls and checks the other app services
+        alone."""
+        older = {
+            variable: name
+            for variable, name in APP_IMAGES.items()
+            if name != "capy-board-render"
+        }
+        self.deploy(upload(stack_files(env=stack_env(images=older))))
+        pull_args = self.calls()[self.compose("pull")]
+        self.assertEqual(
+            pull_args[pull_args.index("pull") + 2 :],
+            [service for service in APP_SERVICES if service != "board-render"],
+        )
 
     def test_prune_keeps_the_newest_three_releases_and_their_images(self):
         older = ["1" * 40, "2" * 40, "3" * 40, "4" * 40]

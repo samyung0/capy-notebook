@@ -215,7 +215,9 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
 				"false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), " +
 				"description}; a chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph " +
-				"fence holds (get_guide's notes topic). An answer is {type, …}: " +
+				"fence holds (get_guide's notes topic); {type: \"canvas\"} is a drawing board (one in the stem, a group or " +
+				"a part's blocks) that a canvas part is answered on, and draw on it takes the ops edit_canvas takes, " +
+				"which Capy draws and stores with the question (get_guide's question-canvases topic). An answer is {type, …}: " +
 				"mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; " +
 				"boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or " +
 				"[one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering " +

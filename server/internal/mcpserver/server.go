@@ -24,7 +24,9 @@ import (
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
+	"github.com/samyung0/capy-notebook/server/internal/boardrender"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
+	"github.com/samyung0/capy-notebook/server/internal/planlimits"
 	"github.com/samyung0/capy-notebook/server/internal/ratelimit"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
@@ -85,6 +87,13 @@ type Store interface {
 	// assignment.
 	MCPSubmissionFile(ctx context.Context, fileID, ownerID string, paper bool) (store.MCPSubmissionFile, error)
 	MCPPaperFiles(ctx context.Context, userID, assignmentID string) ([]store.MCPPaperFile, error)
+	// EditQuestionBoard and ReadQuestionBoard work on a question canvas's
+	// board through collab, and EnsureAgentAssets stores a quiz's drawn
+	// canvases under the user's caps (PayerPlanLimits) (drawn.go).
+	EditQuestionBoard(ctx context.Context, board []byte, ops []map[string]any) (store.QuestionBoard, error)
+	ReadQuestionBoard(ctx context.Context, board []byte) (store.QuestionBoard, error)
+	EnsureAgentAssets(ctx context.Context, actorID, materialID string, assets []store.AgentAsset) ([]string, error)
+	PayerPlanLimits(ctx context.Context, payerID string) (planlimits.Limits, error)
 }
 
 // Options builds the MCP handler.
@@ -96,9 +105,13 @@ type Options struct {
 	// Pipeline runs the pipeline tools; nil fails them, as chat fails
 	// without it.
 	Pipeline Pipeline
-	// Blob reads an attempt's images from the app's bucket; nil fails a read
-	// that shows one.
+	// Blob reads an attempt's images and a question canvas's board from the
+	// app's bucket and stores the canvases an agent draws; nil fails a call
+	// that needs it.
 	Blob Blob
+	// Render draws an agent's question canvases; nil asks the board render
+	// service at Config.BoardRenderURL.
+	Render Renderer
 	// AppURL is the app's origin (APP_URL), where an item's link opens it.
 	AppURL string
 	// Limiter charges each MCP message to the user's general allowance and
@@ -142,13 +155,16 @@ func New(opts Options) http.Handler {
 	tokens.now = now
 	links := &linkSigner{secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
 	ul := &uploadLinks{links: map[string]*uploadLink{}, secret: opts.Config.LinkSecret, origin: opts.Config.origin(), now: now}
-	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, appURL: opts.AppURL,
+	t := &tools{app: opts.App, store: opts.Store, links: links, ul: ul, pipe: opts.Pipeline, blob: opts.Blob, render: opts.Render, appURL: opts.AppURL,
 		attachedHost: openAIFileHost, attachedClient: attachedClient, bucketClient: bucketClient, background: opts.Background}
 	if opts.attachedHost != nil {
 		t.attachedHost, t.attachedClient = opts.attachedHost, opts.attachedClient
 	}
 	if t.background == nil {
 		t.background = background
+	}
+	if t.render == nil {
+		t.render = boardrender.New(opts.Config.BoardRenderURL)
 	}
 	fill := clientFill{store: opts.Store, read: opts.ReadClient, run: t.background}
 	if fill.read == nil {

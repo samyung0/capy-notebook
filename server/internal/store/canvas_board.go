@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 )
 
 // A canvas's board as agents read and write it (todo-canvas-mcp.md §6): the
@@ -90,6 +91,54 @@ func (s *Store) EditCanvasBoard(ctx context.Context, actorID, materialID string,
 	}
 	if out.Removed == nil {
 		out.Removed = []string{}
+	}
+	return out, err
+}
+
+// CanvasArea is a question canvas's answer area: what students answer in and
+// the picture shows, 1920 × 1200 board units from its stored top-left corner.
+type CanvasArea struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+// QuestionBoard is a quiz or bank question's canvas as collab reads it (POST
+// /internal/boards/question): its answer area, version, bounds and every
+// record; after ops also the whole board (Board, a Yjs v1 update) and what
+// they wrote (Edited).
+type QuestionBoard struct {
+	Area    CanvasArea        `json:"area"`
+	Version string            `json:"version"`
+	Bounds  *CanvasBounds     `json:"bounds,omitempty"`
+	Count   int               `json:"count"`
+	Records []json.RawMessage `json:"records"`
+	Board   []byte            `json:"board,omitempty"`
+	Edited  *CanvasBoardEdit  `json:"edited,omitempty"`
+}
+
+// ReadQuestionBoard reads a question canvas's board (a Yjs v1 update). The
+// caller has admitted the reader to the quiz or bank: collab checks nothing.
+func (s *Store) ReadQuestionBoard(ctx context.Context, board []byte) (QuestionBoard, error) {
+	var out QuestionBoard
+	err := s.postDocumentAuthority(ctx, "/internal/boards/question", map[string]any{"board": board}, &out)
+	return out, err
+}
+
+// EditQuestionBoard applies agent ops to a question canvas's board, or a new
+// board when board is nil, under the question board's rules: its kinds, and
+// everything written inside the answer area. A refused op is an EditRefusal.
+// Nothing is stored: the caller stores Board and its picture.
+func (s *Store) EditQuestionBoard(ctx context.Context, board []byte, ops []map[string]any) (QuestionBoard, error) {
+	body := map[string]any{"ops": ops}
+	if board != nil {
+		body["board"] = board
+	}
+	var out QuestionBoard
+	err := s.postDocumentAuthority(ctx, "/internal/boards/question", body, &out)
+	if err == nil && (out.Board == nil || out.Edited == nil) {
+		err = errors.New("question board edit answered no board")
 	}
 	return out, err
 }

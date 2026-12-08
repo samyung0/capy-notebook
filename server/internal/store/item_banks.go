@@ -1178,13 +1178,17 @@ func (s *Store) DeleteItemBankQuestion(ctx context.Context, actorID, bankID, id 
 	})
 }
 
-// writeBankQuestionTx stores an admitted question on row id: it keeps the
-// row's own images, copies the others the caller may read (adoptBankAssetsTx),
+// writeBankQuestionTx stores an admitted question on row id: it inserts the
+// canvases an agent drew for it (WithDrawnAssets), keeps the row's own
+// images, copies the others the caller may read (adoptBankAssetsTx),
 // drops the rest (RewriteAssetIDs), deletes the row's images it no longer
 // names, then saves the content, tags and search text.
 func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id string, question map[string]any, tags []string, from bankAssetSource) (ItemBankQuestion, error) {
 	// Topics are a workspace's, and a bank belongs to no workspace.
 	delete(question, "topicIds")
+	if err := s.insertDrawnBankAssetsTx(ctx, tx, actorID, id); err != nil {
+		return ItemBankQuestion{}, err
+	}
 	named := questions.AssetIDs(question)
 	idMap, err := s.adoptBankAssetsTx(ctx, tx, actorID, id, named, from)
 	if err != nil {

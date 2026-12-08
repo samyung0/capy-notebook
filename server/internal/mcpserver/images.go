@@ -23,9 +23,12 @@ import (
 // The attempt route admitted the read first; these are its own objects only:
 // a figure must be its assignment's stored image, a drawing its attempt's.
 
-// Blob opens a stored object: the app's bucket, for an attempt's images.
+// Blob is the app's bucket: an attempt's images and a question canvas's
+// board are read from it, and the canvases an agent draws stored in it.
 type Blob interface {
 	Open(ctx context.Context, path string) (io.ReadCloser, error)
+	PutObjectOnce(ctx context.Context, key string, body io.ReadSeeker, contentType, cacheControl string) (string, error)
+	Delete(ctx context.Context, path string) error
 }
 
 // figureEdge and figureQuality are a question image as the grader is sent it

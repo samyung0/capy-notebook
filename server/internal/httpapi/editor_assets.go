@@ -264,7 +264,7 @@ func (a *api) startEditorAssetUpload(w http.ResponseWriter, r *http.Request, sco
 	incoming := incomingObjectKey(uploadID, store.ObjectKeyID("blob")+ext)
 	if _, _, err := a.s.CreateEditorAssetReservation(ctx, store.NewEditorAssetReservation{
 		AssetID: assetID, UploadID: uploadID, WorkspaceID: scope.workspaceID, MaterialID: scope.materialID, BankID: scope.bankID, CreatedBy: uid(r),
-		Name: name, Purpose: in.Purpose, ObjectPath: incoming, FinalPath: editorAssetObjectKey(assetID, ext),
+		Name: name, Purpose: in.Purpose, ObjectPath: incoming, FinalPath: store.EditorAssetObjectKey(assetID, ext),
 		ContentType: contentType, DeclaredSize: in.SizeBytes, ExpiresAt: time.Now().UTC().Add(uploadSessionTTL),
 	}); err != nil {
 		return uploadStart{}, err
@@ -465,10 +465,6 @@ func (a *api) releaseEditorAssetUpload(ctx context.Context, uploadID string) {
 	if err := a.s.MarkEditorAssetUploadExpired(context.WithoutCancel(ctx), uploadID); err != nil {
 		log.Printf("release failed editor asset upload %s: %v", uploadID, err)
 	}
-}
-
-func editorAssetObjectKey(assetID, ext string) string {
-	return "editor-assets/" + assetID + "/" + store.ObjectKeyID("blob") + ext
 }
 
 func (a *api) resolveEditorAsset(w http.ResponseWriter, r *http.Request) {

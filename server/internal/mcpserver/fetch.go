@@ -34,8 +34,8 @@ const pageRoom = 36_000
 // through the app's own routes its Plate JSON (format plate, GET
 // /api/materials/{id}), a note's comment threads (part comments, …/discussions,
 // which lists them to the note's owner and editors, D9), the user's own marks
-// on a PDF (part annotations, GET /api/files/{id}/annotations) or a canvas's
-// board as records (fetchCanvas).
+// on a PDF (part annotations, GET /api/files/{id}/annotations), a canvas's
+// board as records (fetchCanvas) or a question canvas's (fetchQuestionBoard).
 func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
 		id, _ := args["id"].(string)
@@ -59,6 +59,13 @@ func (t *tools) fetch(entry agenttools.MCPEntry) handler[map[string]any, any] {
 			return t.fetchAnnotations(ctx, c, id, cursor)
 		case format == "plate":
 			return t.fetchPlate(ctx, c, id, cursor)
+		}
+		// A question canvas's board reads as its records (drawn.go).
+		if strings.HasPrefix(id, "asset_") {
+			if (format != "" && format != "blocks") || (part != "" && part != "content") {
+				return nil, refusal("a question canvas's board reads as records, without format or part")
+			}
+			return t.fetchQuestionBoard(ctx, c, id, block, cursor)
 		}
 		// A canvas reads through its own routes (canvas.go), a page of its
 		// records or with block_id one record.

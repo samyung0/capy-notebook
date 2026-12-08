@@ -37,6 +37,10 @@ type Config struct {
 	// LinkSecret signs download links (/dl/{token}): MCP_LINK_SECRET, a key
 	// only the gateway holds, so no other service's leak can mint them.
 	LinkSecret []byte
+	// BoardRenderURL is the board render service (BOARD_RENDER_URL), which
+	// draws the picture of a question canvas an agent drew; required with
+	// the hosts.
+	BoardRenderURL string
 }
 
 // Enabled reports whether any host serves MCP.
@@ -44,7 +48,8 @@ func (c Config) Enabled() bool { return len(c.Hosts) > 0 }
 
 // Validate checks a deployment's settings: all three or none, an absolute
 // resource URL on one of the hosts, an https issuer origin, and with them a
-// link secret of at least 32 characters.
+// link secret of at least 32 characters and the board render service's
+// origin.
 func (c Config) Validate() error {
 	if !c.Enabled() && c.ResourceURL == "" && c.Issuer == "" {
 		return nil
@@ -54,6 +59,10 @@ func (c Config) Validate() error {
 	}
 	if len(c.LinkSecret) < 32 {
 		return errors.New("MCP_LINK_SECRET must be at least 32 characters when MCP_HOSTS is set (openssl rand -hex 32)")
+	}
+	if render, err := url.Parse(c.BoardRenderURL); err != nil || (render.Scheme != "http" && render.Scheme != "https") ||
+		render.Host == "" || render.Path != "" {
+		return errors.New("BOARD_RENDER_URL must be the board render service's origin, such as http://board-render:8095, when MCP_HOSTS is set")
 	}
 	for _, host := range c.Hosts {
 		if host == "" || host != strings.ToLower(host) || strings.ContainsAny(host, ":/") {

@@ -75,6 +75,13 @@ done
 grep -qvE "^[A-Z][A-Z0-9_]*='([^']*[^'\\])?'$" "$files/stack.env" && fail "stack.env holds a line that is not KEY='value'"
 grep -qE '^(COMPOSE|DOCKER)_' "$files/stack.env" && fail "stack.env may not set COMPOSE_* or DOCKER_* variables"
 grep -qxF "RELEASE_SHA='$sha'" "$files/stack.env" || fail "stack.env is not rendered for $sha"
+# board-render (Epo 2026-12-08) runs from the release that adds it: an older
+# release's stack.env names no image for it and its compose.yml no service, so
+# redeploying one still works. Compose's own view below keeps the two in step.
+if [[ "$stack" == app ]] && grep -q '^CAPY_BOARD_RENDER_IMAGE=' "$files/stack.env"; then
+  services+=(board-render)
+  image_vars+=(CAPY_BOARD_RENDER_IMAGE:capy-board-render)
+fi
 images=()
 for pair in "${image_vars[@]}"; do
   ref="$(sed -n "s/^${pair%%:*}='\(.*\)'$/\1/p" "$files/stack.env")"
@@ -196,7 +203,7 @@ for old in "${releases[@]:3}"; do
   if [[ "$old" =~ ^[0-9a-f]{40}$ ]]; then rm -rf -- "${home:?}/releases/$old"; fi
 done
 kept_shas=" ${releases[*]:0:3} "
-kept_images="$(cat -- "$home"/releases/*/stack.env | sed -n "s/^CAPY_[A-Z]*_IMAGE='\(.*\)'$/\1/p")"
+kept_images="$(cat -- "$home"/releases/*/stack.env | sed -n "s/^CAPY_[A-Z_]*_IMAGE='\(.*\)'$/\1/p")"
 remove() {
   docker rmi -- "$1" >/dev/null 2>&1 || printf 'capy-app-deploy: could not remove %s\n' "$1" >&2
 }

@@ -136,6 +136,7 @@ func canvasGuideData(c boardcatalog.Catalog) map[string]any {
 		}
 	}
 	keys["note"] += ", `blocks` (list of blocks)"
+	held, refused := questionKinds(c)
 	codes := make([]string, len(c.Emoji))
 	for i, code := range c.Emoji {
 		codes[i] = "`" + code + "` " + emojiText(code)
@@ -145,7 +146,45 @@ func canvasGuideData(c boardcatalog.Catalog) map[string]any {
 		"Emoji":    strings.Join(codes, ", "),
 		"BoardMax": fmt.Sprintf("%d MiB", c.Limits["CANVAS_BOARD_MAX"]>>20),
 		"OpsMax":   agenttools.MCPCanvasOpsMax,
+		// The question-canvases page: what a question's canvas holds.
+		"QuestionHeld": held, "QuestionRefused": refused, "DrawingsMax": drawingsMax,
 	}
+}
+
+// questionKinds are the record types a question's canvas holds and the
+// workspace canvas's types it refuses, as the board catalog boards them
+// (the question board's writer refuses an image record too: an image goes in
+// the question's text). Freehand strokes are people's alone on both.
+func questionKinds(c boardcatalog.Catalog) (held, refused string) {
+	var in, out []string
+	sort := func(kind string, boards []string) {
+		switch {
+		case kind == "brush" || kind == "highlighter" || !slices.Contains(boards, boardcatalog.Workspace):
+		case slices.Contains(boards, boardcatalog.Question) && kind != "image":
+			in = append(in, kind)
+		default:
+			out = append(out, kind)
+		}
+	}
+	for _, element := range c.Elements {
+		sort(element.Type, element.Boards)
+	}
+	for _, block := range c.Blocks {
+		if record, ok := canvasBlocks[block.Flavour]; ok {
+			sort(record, block.Boards)
+		}
+	}
+	slices.Sort(in)
+	slices.Sort(out)
+	return listed(in, "and"), listed(out, "or")
+}
+
+// listed joins words as prose: "a, b and c".
+func listed(words []string, last string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " " + last + " " + words[len(words)-1]
 }
 
 // emojiText is an emoji code's character: its code points in hex, joined by

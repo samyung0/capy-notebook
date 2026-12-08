@@ -14,20 +14,27 @@ const FIXTURE = new URL(
 const { boards } = JSON.parse(readFileSync(FIXTURE, 'utf8')) as {
   boards: { name: string; state: string }[];
 };
+/** The board each was written as: `question` a quiz question's canvas (Epo
+ * 2026-12-08), the rest workspace canvases. */
+const kindOf = (name: string) =>
+  name === 'question' ? ('question' as const) : ('workspace' as const);
 
-it.each(boards)('the board rules take the agent board $name', ({ state }) => {
-  const { misfits } = checkSavedBoard(fromBase64(state), 'workspace');
-  expect(misfits).toEqual([]);
-  expect(
-    drawBoardPreview(state, { height: 600, width: 800 }, 'workspace')
-  ).toContain('<svg');
-});
+it.each(boards)(
+  'the board rules take the agent board $name',
+  ({ name, state }) => {
+    const { misfits } = checkSavedBoard(fromBase64(state), kindOf(name));
+    expect(misfits).toEqual([]);
+    expect(
+      drawBoardPreview(state, { height: 600, width: 800 }, kindOf(name))
+    ).toContain('<svg');
+  }
+);
 
 it('the agent boards hold every kind an agent may add', () => {
   const elements = new Set<string>();
   const blocks = new Set<string>();
-  for (const { state } of boards) {
-    const saved = checkSavedBoard(fromBase64(state), 'workspace');
+  for (const { name, state } of boards) {
+    const saved = checkSavedBoard(fromBase64(state), kindOf(name));
     for (const element of Object.values(saved.elements))
       elements.add(element.type as string);
     for (const block of Object.values(saved.blocks))

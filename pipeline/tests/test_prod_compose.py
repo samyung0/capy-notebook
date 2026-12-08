@@ -99,6 +99,7 @@ APP_IMAGES = {
     "reconcile": "CAPY_SERVER_IMAGE",
     "collaboration": "CAPY_COLLABORATION_IMAGE",
     "retrieval": "CAPY_PIPELINE_IMAGE",
+    "board-render": "CAPY_BOARD_RENDER_IMAGE",
 }
 
 
@@ -139,6 +140,7 @@ def test_only_loopback_and_the_wireguard_address_are_published() -> None:
         "server": ["127.0.0.1:8080:8080", f"{wireguard}:8080:8080"],
         "collaboration": ["127.0.0.1:1234:1234"],
         "retrieval": [],
+        "board-render": [],
         "reconcile": [],
         "ops": ["127.0.0.1:8082:8082"],
     }

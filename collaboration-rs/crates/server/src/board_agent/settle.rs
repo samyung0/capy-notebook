@@ -926,7 +926,7 @@ fn numbers_of(stored: &BTreeMap<String, Held>, key: &str) -> Option<Vec<f64>> {
 /// A shape's figure as the editor holds it: its marks' type and its
 /// outline, none for a shape short of what its outline is drawn from (its
 /// type and place) or one that takes no marks.
-fn figure_of(stored: &BTreeMap<String, Held>) -> Option<(String, shape_marks::Outline)> {
+pub(super) fn figure_of(stored: &BTreeMap<String, Held>) -> Option<(String, shape_marks::Outline)> {
     let shape_type = plain_str(stored, "shapeType")?;
     let radius = shape_number(stored, "radius")?;
     let stroke_width = shape_number(stored, "strokeWidth")?;

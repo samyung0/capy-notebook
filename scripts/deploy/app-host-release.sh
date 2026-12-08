@@ -75,9 +75,9 @@ EOF
     cp -- "$compose" "$staging/compose.yml"
     cp -- "$env_file" "$staging/stack.env"
     while IFS= read -r line; do
-      [[ "$line" =~ ^(CAPY_[A-Z]+_IMAGE)=(ghcr\.io/samyung0/capy-[a-z]+@sha256:[0-9a-f]{64})$ ]] ||
+      [[ "$line" =~ ^(CAPY_[A-Z]+(_[A-Z]+)*_IMAGE)=(ghcr\.io/samyung0/capy-[a-z]+(-[a-z]+)*@sha256:[0-9a-f]{64})$ ]] ||
         die "the images file holds a line that is not CAPY_*_IMAGE=<image>@sha256:<digest>"
-      printf "%s='%s'\n" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >>"$staging/stack.env"
+      printf "%s='%s'\n" "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" >>"$staging/stack.env"
     done <"$images"
     printf '%s\n%s\n' "$GITHUB_ACTOR" "$GHCR_TOKEN" >"$staging/ghcr-token"
     tar -C "$staging" -cf - compose.yml stack.env ghcr-token |

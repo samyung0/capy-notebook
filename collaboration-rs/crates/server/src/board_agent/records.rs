@@ -510,7 +510,7 @@ pub fn number_json(value: f64) -> Value {
 /// as arrays; `index`, `seed` and `comments` left out; a stroke's point
 /// count for its points.
 fn element_record(id: &str, kind: &str, stored: &BTreeMap<String, Held>, seen: &str) -> Value {
-    let keys = rules::element(kind).map(|element| element.keys);
+    let keys = rules::element_keys(kind);
     let value_of = |name: &str| {
         keys.and_then(|keys| rules::key(keys, name))
             .map(|key| key.value)

@@ -26,6 +26,8 @@ node_modules/
 .pnpm-store/
 dist/
 dist-ssr/
+# The question canvas picture service's page (CAPY_BUILD=board-render).
+dist-board-render/
 .vite/
 .wrangler/
 *.tsbuildinfo

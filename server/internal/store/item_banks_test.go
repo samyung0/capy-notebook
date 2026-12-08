@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -757,6 +758,32 @@ func TestItemBankCopiesQuestionImages(t *testing.T) {
 	}
 	if _, err := f.s.GetEditorAsset(ctx, copied); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the copy outlived its question: err %v", err)
+	}
+}
+
+// An MCP agent's drawn canvas (Epo 2026-12-08): the board and picture the
+// write's context carries become the bank question's own ready assets,
+// charged to the caller, and its question names them.
+func TestItemBankQuestionTakesDrawnCanvas(t *testing.T) {
+	f := newStudyFixture(t, "item-bank-drawn")
+	ctx := context.Background()
+	board := DrawnAsset("board", "canvas.ydoc.gz", "application/gzip", ".gz", 120)
+	image := DrawnAsset("image", "canvas.webp", "image/webp", ".webp", 300)
+	canvas := map[string]any{"type": "canvas", "board": board.ID, "image": image.ID}
+	drawn := WithDrawnAssets(ctx, []AgentAsset{board, image})
+	item, err := f.s.CreateItemBankQuestion(drawn, f.user, defaultBank(t, f.s, f.user), bankQuestion(t, "q1", "Draw it", canvas), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := item.Question["stem"].([]any)[0]; !reflect.DeepEqual(got, canvas) || len(item.Dropped) > 0 {
+		t.Fatalf("stored %v, dropped %v", got, item.Dropped)
+	}
+	for _, want := range []AgentAsset{board, image} {
+		asset, err := f.s.GetEditorAsset(ctx, want.ID)
+		if err != nil || asset.BankQuestionID != item.ID || asset.UserID != f.user || asset.Purpose != want.Purpose ||
+			asset.Status != "ready" || asset.ObjectPath != want.ObjectPath || asset.SizeBytes != want.SizeBytes {
+			t.Fatalf("asset %s = %+v, err %v", want.ID, asset, err)
+		}
 	}
 }
 

@@ -22,7 +22,7 @@ use yrs::{
 };
 
 use super::records::{self, FIRST_INDEX, Found, Held, Place, Texts};
-use super::{rules, settle, shape_marks, solid};
+use super::{area, rules, settle, shape_marks, solid};
 use crate::board_catalog::{self, Block, Element, Key};
 
 /// The most ops one call takes (Epo D9).
@@ -177,21 +177,24 @@ enum Target {
     Block(&'static Block),
 }
 
-fn target(kind: &str) -> Option<Target> {
+fn target(board: rules::Board, kind: &str) -> Option<Target> {
     let flavour = match kind {
+        // A question's canvas keeps no picture files.
+        "image" if board == rules::Board::Question => return None,
         "note" => "affine:note",
         "image" => "affine:image",
         "material" => "affine:embed-capy-material",
         "link" => "affine:embed-capy-link",
         "picture" => "affine:embed-capy-picture",
-        _ => return rules::element(kind).map(Target::Element),
+        _ => return rules::element(board, kind).map(Target::Element),
     };
-    rules::block(flavour).map(Target::Block)
+    rules::block(board, flavour).map(Target::Block)
 }
 
 /// How ops are applied: which records were read, which ids the call took,
 /// the next z-order key, and the ids it touched and removed.
 struct Apply<'r, R: rand::Rng + ?Sized> {
+    board: rules::Board,
     before: &'r records::Read,
     /// What BlockSuite could not draw of the board's groups and mind maps
     /// before the call ([structure_problems]).
@@ -209,12 +212,18 @@ struct Apply<'r, R: rand::Rng + ?Sized> {
     rng: &'r mut R,
 }
 
-/// Applies `ops` to `doc` (a copy of the board, writing under a client id
+/// Applies `ops` to `doc` (a copy of the `board`, writing under a client id
 /// no one else holds) in one transaction, and answers with the update and
-/// the touched records as they are after it. A Yjs transaction has no
-/// rollback: refused, `doc` may hold part of the ops, and the caller drops
-/// it (nothing reached the room).
-pub fn apply<R: rand::Rng + ?Sized>(doc: &Doc, ops: &[Op], rng: &mut R) -> Result<Edited, Refusal> {
+/// the touched records as they are after it. On a question's canvas every
+/// record written lies inside the answer area ([area]). A Yjs transaction
+/// has no rollback: refused, `doc` may hold part of the ops, and the caller
+/// drops it (nothing reached the room).
+pub fn apply<R: rand::Rng + ?Sized>(
+    doc: &Doc,
+    ops: &[Op],
+    board: rules::Board,
+    rng: &mut R,
+) -> Result<Edited, Refusal> {
     let before = records::read(&doc.transact()).map_err(Refusal::broken)?;
     let (taken, problems) = {
         let txn = doc.transact();
@@ -232,6 +241,7 @@ pub fn apply<R: rand::Rng + ?Sized>(doc: &Doc, ops: &[Op], rng: &mut R) -> Resul
     };
     let top = top_index(&before)?;
     let mut apply = Apply {
+        board,
         before: &before,
         problems,
         taken,
@@ -257,6 +267,9 @@ pub fn apply<R: rand::Rng + ?Sized>(doc: &Doc, ops: &[Op], rng: &mut R) -> Resul
         ydoc::committed_update(txn)
     };
     let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
+    if board == rules::Board::Question {
+        apply.inside_area(doc, &after)?;
+    }
     let touched: Vec<Value> = apply
         .touched
         .iter()
@@ -420,6 +433,40 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
         self.written_by.entry(id.to_owned()).or_insert(self.at);
     }
 
+    /// A record type the board does not hold, said for the board.
+    fn not_held(&self, kind: &str) -> Refusal {
+        match (self.board, kind) {
+            (rules::Board::Question, "image") => Refusal::invalid(
+                "a question's canvas holds no image: put the image in the question's text",
+            ),
+            (rules::Board::Question, _) if target(rules::Board::Workspace, kind).is_some() => {
+                Refusal::invalid(format!("a question's canvas holds no {kind}"))
+            }
+            _ => Refusal::invalid(format!("{kind} is not a record type")),
+        }
+    }
+
+    /// Every record the call wrote lies inside a question canvas's answer
+    /// area ([area]), or the call is refused at the op that first wrote the
+    /// one that does not.
+    fn inside_area(&self, doc: &Doc, after: &records::Read) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        let layout = records::layout(&txn).map_err(Refusal::broken)?;
+        let area = area::Area::of(&txn, &layout);
+        let elements = records::element_maps(&txn, &layout);
+        match area::outside(area, &self.touched, after, &elements) {
+            None => Ok(()),
+            Some((id, why)) => Err(self.by_op(
+                std::slice::from_ref(&id),
+                Refusal::with(
+                    "invalid_input",
+                    why,
+                    json!({ "id": id, "area": area.json() }),
+                ),
+            )),
+        }
+    }
+
     /// `refusal` of the board after the call, naming the first op that
     /// wrote any of `ids`, when one did.
     fn by_op(&self, ids: &[String], refusal: Refusal) -> Refusal {
@@ -458,8 +505,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
         if matches!(kind, "brush" | "highlighter") {
             return Err(Refusal::invalid("freehand strokes are not added by agents"));
         }
-        let target =
-            target(kind).ok_or_else(|| Refusal::invalid(format!("{kind} is not a record type")))?;
+        let target = target(self.board, kind).ok_or_else(|| self.not_held(kind))?;
         // A given id was checked ([Apply::check]); one a nested block took
         // since is refused all the same.
         let id = match text_of(record, "id") {
@@ -479,7 +525,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 let seed = f64::from(self.rng.random_range(0..(1u32 << 31)));
                 stored.insert("seed".into(), Held::Plain(Any::Number(seed)));
                 settle::settle_element(kind, &mut stored, None).map_err(Refusal::invalid)?;
-                rules::element_fits(&id, &stored).map_err(Refusal::invalid)?;
+                rules::element_fits(self.board, &id, &stored).map_err(Refusal::invalid)?;
                 solid_marks_fit(kind, None, &stored)?;
                 let map = layout
                     .elements
@@ -496,6 +542,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 stored.insert("prop:index".into(), Held::Plain(Any::from(index.as_str())));
                 let children = children.unwrap_or_default();
                 check_tree(
+                    self.board,
                     block.flavour,
                     &id,
                     &stored,
@@ -527,7 +574,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 Some(Held::Plain(Any::String(kind))) => kind.to_string(),
                 _ => return Err(Refusal::invalid(format!("{id} has no type"))),
             };
-            let element = rules::element(&kind).ok_or_else(|| {
+            let element = rules::element(self.board, &kind).ok_or_else(|| {
                 Refusal::invalid(format!("the canvas holds no element of type {kind}"))
             })?;
             same_type(&kind, set, replace)?;
@@ -555,7 +602,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
             if matches!(kind.as_str(), "brush" | "highlighter") {
                 stroke_keeps_size(&current, &stored)?;
             }
-            rules::element_fits(id, &stored).map_err(Refusal::invalid)?;
+            rules::element_fits(self.board, id, &stored).map_err(Refusal::invalid)?;
             if replace || set.contains_key("marks") {
                 solid_marks_fit(&kind, Some(&current), &stored)?;
             }
@@ -567,7 +614,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 _ => return Err(Refusal::invalid(format!("{id} has no flavour"))),
             };
             let kind = records::block_kind(&flavour);
-            let Some(Target::Block(block)) = target(kind) else {
+            let Some(Target::Block(block)) = target(self.board, kind) else {
                 return Err(Refusal::invalid(format!(
                     "{id} is a block agents do not write"
                 )));
@@ -593,6 +640,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
             match &children {
                 Some(children) => {
                     check_tree(
+                        self.board,
                         block.flavour,
                         id,
                         &stored,
@@ -607,7 +655,7 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                         insert_block(txn, layout, &child.id, &child.stored, &child.children);
                     }
                 }
-                None => rules::block_fits(id, &stored).map_err(Refusal::invalid)?,
+                None => rules::block_fits(self.board, id, &stored).map_err(Refusal::invalid)?,
             }
             sync(txn, &map, &current, &stored);
         } else {
@@ -705,6 +753,9 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                     .ok_or_else(|| Refusal::invalid("a note's block is an object"))?;
                 let kind = text_of(block, "type")
                     .ok_or_else(|| Refusal::invalid("a note's block needs its type"))?;
+                if kind == "image" && self.board == rules::Board::Question {
+                    return Err(self.not_held(kind));
+                }
                 let (flavour, prop_type, keys): (&str, Option<&str>, &[&str]) = match kind {
                     "paragraph" => (
                         "affine:paragraph",
@@ -1558,15 +1609,16 @@ struct NewBlock {
 /// A canvas block and the blocks below it, each checked against the key
 /// table and under a parent its flavour takes.
 fn check_tree(
+    board: rules::Board,
     flavour: &str,
     id: &str,
     stored: &BTreeMap<String, Held>,
     children: &[NewBlock],
     parent: Option<String>,
 ) -> Result<(), Refusal> {
-    rules::block_fits(id, stored).map_err(Refusal::invalid)?;
+    rules::block_fits(board, id, stored).map_err(Refusal::invalid)?;
     if let Some(parent) = parent
-        && !rules::child_fits(&parent, flavour)
+        && !rules::child_fits(board, &parent, flavour)
     {
         return Err(Refusal::invalid(format!(
             "{flavour} does not sit under {parent}"
@@ -1578,6 +1630,7 @@ fn check_tree(
             _ => String::new(),
         };
         check_tree(
+            board,
             &child_flavour,
             &child.id,
             &child.stored,

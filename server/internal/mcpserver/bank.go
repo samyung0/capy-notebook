@@ -485,12 +485,23 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 
 // saveQuestions is save_questions: with bank_id it writes a bank's questions
 // here (saveBankQuestions); every other call goes to the retrieval service as
-// before, so its quiz path and the chat's tools stay as they are (D17).
+// before, so its quiz path and the chat's tools stay as they are (D17), once
+// the canvases it draws are stored as the quiz's (drawQuiz).
 func (t *tools) saveQuestions(entry agenttools.MCPEntry) handler[map[string]any, any] {
 	pipeline := t.pipelineTool(entry)
 	return func(ctx context.Context, c *call, args map[string]any) (any, error) {
 		bankID, _ := args["bank_id"].(string)
 		if _, named := args["bank_id"]; !named {
+			raw, _ := args["questions"].([]any)
+			drawings, err := takeDrawings(raw)
+			if err != nil {
+				return nil, err
+			}
+			if len(drawings) > 0 {
+				if err := t.drawQuiz(ctx, c, args, drawings); err != nil {
+					return nil, err
+				}
+			}
 			return pipeline(ctx, c, args)
 		}
 		if bankID == "" {
@@ -562,6 +573,10 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 	if !canEditBank(bank.Role) {
 		return nil, refusal("The user can read bank " + bankID + " but not change its questions: " + bankRoleNote + ".")
 	}
+	drawings, err := takeDrawings(raw)
+	if err != nil {
+		return nil, err
+	}
 	picked := make([]bankQuestion, len(raw))
 	var named, assets []string
 	for i, item := range raw {
@@ -591,6 +606,15 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 			held[item.ID] = item.Tags
 		}
 	}
+	// A drawing changes the board of the question it replaces, and only that.
+	err = t.drawCanvases(ctx, c, drawings, func(question int, asset store.EditorAsset) bool {
+		id, _ := picked[question].question["id"].(string)
+		_, replaces := held[id]
+		return replaces && asset.BankQuestionID == id
+	})
+	if err != nil {
+		return nil, err
+	}
 	out := saveBankQuestionsOut{BankID: bankID, URL: t.bankURL(bankID), Questions: []savedBankQuestion{}}
 	for i, q := range picked {
 		id, _ := q.question["id"].(string)
@@ -606,7 +630,19 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 			ID            string               `json:"id"`
 			DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 		}
-		if err := t.send(ctx, c, method, path, nil, map[string]any{"question": q.question, "tags": tags}, &saved); err != nil {
+		drawn := slices.DeleteFunc(slices.Clone(drawings), func(d *drawing) bool { return d.question != i })
+		if err := t.putDrawn(ctx, drawn); err != nil {
+			said := fmt.Sprintf("question %d's canvases could not be stored, so it and the rest were not saved", i+1)
+			if len(out.Questions) > 0 {
+				said = "saved " + out.saved() + "; " + said
+			}
+			return nil, failed(err, said)
+		}
+		write := store.WithDrawnAssets(ctx, drawnAssets(drawn))
+		if err := t.send(write, c, method, path, nil, map[string]any{"question": q.question, "tags": tags}, &saved); err != nil {
+			if refused(err) {
+				t.dropDrawn(ctx, drawn)
+			}
 			switch {
 			case !refused(err):
 				said := fmt.Sprintf("whether question %d was saved is not known", i+1)

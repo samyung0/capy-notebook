@@ -49,7 +49,7 @@ The deployment pins the same source SHA in UAT and production and verifies
 that SHA at the public SPA and gateway. The backend images are built once per
 SHA by the reusable workflow's `images` job and pushed to private GHCR
 packages tagged with the SHA (`capy-server`, `capy-collaboration`,
-`capy-pipeline`); a production promotion finds UAT's tags, builds nothing and
+`capy-pipeline`, `capy-board-render`); a production promotion finds UAT's tags, builds nothing and
 runs the same images. Only the SPA and the Ops image are rebuilt per
 environment, because they carry environment-specific public configuration.
 
@@ -511,7 +511,8 @@ per deploy and starts the API with `MIGRATE=false`.
 
 1. **Deploy UAT** or a promotion calls `deploy-environment.yml`. Its `build`
    job builds the SPA; in parallel, its `images` job builds `capy-server`,
-   `capy-collaboration` and `capy-pipeline` for `linux/amd64`, labelled
+   `capy-collaboration`, `capy-pipeline` and `capy-board-render` for
+   `linux/amd64`, labelled
    `org.opencontainers.image.revision=<sha>` and
    `org.capynotebook.compose.sha256=<SHA-256 of deploy/docker-compose.prod.yml
    at the SHA>`, and pushes them to private GHCR packages tagged with the
@@ -627,7 +628,7 @@ schema changes are new forward-only files.
 | `capy-deploy` | system user, no password, in no group (so not `docker`); home `/var/lib/capy-deploy`, root-owned |
 | `/var/lib/capy-deploy/.ssh/authorized_keys` | root-owned, one line: `restrict,from="127.0.0.1,::1",command="/usr/bin/sudo -n /usr/local/sbin/capy-app-deploy" <key>` |
 | `/etc/sudoers.d/capy-deploy` | `capy-deploy` may run exactly that script, with no arguments, keeping only `SSH_ORIGINAL_COMMAND` (checked with `visudo -cf`) |
-| network `capy`, volumes `capy-pgdata`, `capy-collaboration-sources` | fixed names, independent of the project name; Redis's anonymous `/data` volume is reused across deploys |
+| networks `capy` and `capy-board-render` (internal), volumes `capy-pgdata`, `capy-collaboration-sources` | fixed names, independent of the project name; Redis's anonymous `/data` volume is reused across deploys |
 | containers `capy-<service>-1`, `capy-ops-ops-1` | stable names; logs are `docker logs capy-server-1` as root, never in Actions logs (public) |
 
 `restrict` turns off forwarding, PTYs and the agent; `from=` makes the key
@@ -1039,6 +1040,39 @@ Coolify was removed from UAT, production and the ingest host on 2026-10-29
 pre-cutover volumes `9kx3durs3sxyfotgy20scemv_capy-pgdata` and
 `9kx3durs3sxyfotgy20scemv_capy-collaboration-sources`, which no container
 uses, until Epo decides what happens to them.
+
+#### Board render service
+
+`board-render` (Epo 2026-12-08, `board-render/`) draws the picture of a
+question canvas an MCP agent drew (openwiki/mcp.md, Question canvases): Node
+with Playwright's headless Chromium shell, loading a bare page of the app's
+own build (`board-render.html`, `src/boardRender/main.ts`, built with
+`CAPY_BUILD=board-render` into the image) and answering `POST /render` with
+`toImage()`'s bytes, one render at a time (20 s cap; the page reloads after
+a failure and every 200 renders). It holds no secret and no data, and needs
+no setup outside the repository.
+
+- Only the gateway reaches it, at `BOARD_RENDER_URL=http://board-render:8095`
+  (compose sets it; required with `MCP_HOSTS`). It sits alone with the
+  gateway on `capy-board-render`, an internal network with no route out, and
+  its page server refuses every path but the page's own files, so a board
+  reaches nothing outside the container.
+- It runs read-only with a 256 MiB `/tmp` (Chromium's profile and shared
+  memory), no capabilities, `no-new-privileges`, 768 MiB and one CPU; about
+  260 MiB warm, a render about 0.3–1 s. The gateway does not wait for it: a
+  drawing fails ("nothing was saved") while it is down, nothing else does.
+- Logs: `docker logs capy-board-render-1` as root (`board rendered`, `board
+  refused`, `render failed`, `refused a request`).
+- The image is about 1 GB (the Chromium shell, its libraries and fonts);
+  three kept releases share its layers while Playwright's version holds.
+  Playwright follows the repository's `@playwright/test` pin.
+- First rollout, once per host: re-run the app-host playbook's `deploy` tag
+  before the first deploy of a release that has it. The installed
+  `capy-app-deploy` must know its image: an older copy refuses the release
+  ("Compose resolves other images than the verified ones") before stopping
+  anything. A release from before it still redeploys: the deploy command adds
+  `board-render` only when stack.env names `CAPY_BOARD_RENDER_IMAGE`, and
+  `--remove-orphans` stops the container on such a rollback.
 
 ### 1.2 A/AAAA instead of a tunnel
 
@@ -4006,7 +4040,8 @@ Prefer a version bump or a commented `overrides` entry (the developer's rule,
 the entry says what. Drop an entry when its fix lands.
 
 **Image scan.** The same workflow's daily run (and a manual dispatch) builds
-the six app images (server, ops, collaboration, layout, pipeline, parser) and
+the seven app images (server, ops, collaboration, layout, pipeline, parser,
+board-render) and
 pulls the upstream images `deploy/docker-compose.prod.yml` runs as they are
 (Postgres, Redis), and scans their OS packages with Trivy
 (`scripts/ci/trivy-image.sh`, the `aquasec/trivy` image pinned by digest, not
@@ -4015,7 +4050,8 @@ dependencies are left to the jobs above.
 
 The app images upgrade their OS packages at build (`apk upgrade`,
 `apt-get upgrade`), so the usual fix is a date: bump `ARG OS_PACKAGES` in the
-flagged image's Dockerfile (server, ops, collaboration, layout, pipeline). The
+flagged image's Dockerfile (server, ops, collaboration, layout, pipeline,
+board-render). The
 date keys the deploy registry layer cache, which would otherwise keep the
 first upgrade forever. The parser installs from a dated Debian snapshot
 (`parser/debian.sources`) and upgrades within it, so its fix is a newer
