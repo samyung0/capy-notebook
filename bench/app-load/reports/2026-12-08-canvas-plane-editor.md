@@ -73,3 +73,39 @@ the entry needs into chunks that also hold BetterOffice's font coverage code:
 together. The coverage code is `fonts-intl/src/index.ts` and `cmapCoverage.ts`,
 8.7 KB. Before, those modules had merged elsewhere. The entry's modules
 changed by +18 and −16 KB, mostly messages.
+
+## On UAT (2026-12-09)
+
+Merged as `16c515959`, live on UAT at `5ae020ed3`. `probe.cjs --runs 5
+--pages canvas,todo` (`2026-12-09-uat/canvas-after-split.json`), compared
+with the last canvas run before it, `2026-12-06-mac/uat-1206.json` (six
+runs). Seven deploys sit between the two, and today's link was faster
+(DOMContentLoaded p50 2051 → 1197 ms, first byte 550 → 410 ms), so the times
+below don't say what the split saved. The files say where the code went.
+
+| Canvas page, cold, p50 | 2026-12-06 | 2026-12-09 |
+| --- | --- | --- |
+| Script before first paint | 199 files, 2782 KB | 193 files, 2670 KB |
+| Script from first paint to usable | 78 files, 324 KB | 84 files, 343 KB |
+| `GraphEditor` file starts | 0.7–4.0 s before first paint | 1–2 ms after first paint |
+| First paint | 2975 ms | 2522 ms |
+| Usable | 5902 ms | 4693 ms |
+
+(KB here is what crossed the wire, brotli as served.)
+
+**The editor left the code before first paint, about 112 KB.** The bundle
+report's estimate was 128 KB at brotli 5. Other code landed in between.
+
+**The idle preload fires at first paint, not once the board is in.**
+`requestIdleCallback` finds the main thread idle as soon as the page paints,
+while the board's last files are still coming. So in every run the editor's
+16 files, 95 KB (`GraphEditor`, `QuestionView`, yaml's `document`, `Select`,
+`PlotChart`, `Mermaid` and smaller ones), start 1–2 ms after first paint. They
+share the connection with the 67 files, 201 KB, the page still fetches before
+it is usable. Sentry's replay (46 KB) starts in the same moment, from its own
+idle load. The script fetched before usable is about the same either way:
+1964 → 1982 KB. The files are cached for a year (immutable), so this happens
+on the first canvas open after each deploy, per device.
+
+Epo kept the preload where it is (2026-12-09): the first plane card opens at
+once, and the overlap costs only the first canvas open after a deploy.
