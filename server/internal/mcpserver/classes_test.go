@@ -187,6 +187,7 @@ func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
 			t.Error(err)
 		}
 		answer(w, http.StatusCreated, map[string]any{"id": "as_new", "workspaceId": "ws_1", "kind": "unmarked", "attempts": 1,
+			"uploadOnly": false, "paperFile": false,
 			"manage": map[string]any{"assignAll": true, "marking": "ai_approve", "showAnswers": "closed", "shuffle": false}})
 	})
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
@@ -206,7 +207,7 @@ func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
 	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]any{"assignAll": true}; out.Assignment["attempts"] != nil || !maps.Equal(out.Assignment["manage"].(map[string]any), want) {
+	if want := map[string]any{"assignAll": true}; out.Assignment["attempts"] != nil || out.Assignment["uploadOnly"] != nil || out.Assignment["paperFile"] != nil || !maps.Equal(out.Assignment["manage"].(map[string]any), want) {
 		t.Fatalf("assignment = %v", out.Assignment)
 	}
 }

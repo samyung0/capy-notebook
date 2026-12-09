@@ -216,7 +216,7 @@ func TestGradedAssignmentPendingForStaff(t *testing.T) {
 }
 
 // Releasing grades refuses a draft and one whose grades show automatically;
-// released already, it changes nothing.
+// released already, it changes nothing and tells no one.
 func TestReleaseGradesNeedsGradesWaiting(t *testing.T) {
 	f := newAssignmentFixture(t, "release-refused")
 	ctx := context.Background()
@@ -228,8 +228,13 @@ func TestReleaseGradesNeedsGradesWaiting(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _, err = f.s.ReleaseAssignmentGrades(ctx, f.user, made.ID, now)
-		if err == nil {
-			_, _, err = f.s.ReleaseAssignmentGrades(ctx, f.user, made.ID, now)
+		if err != nil {
+			return err
+		}
+		// Released already: nothing changes, and no one is told again.
+		_, told, err := f.s.ReleaseAssignmentGrades(ctx, f.user, made.ID, now)
+		if len(told) != 0 {
+			t.Fatalf("a second release told %+v", told)
 		}
 		return err
 	}

@@ -1038,10 +1038,11 @@ func checkAssignmentForm(ctx context.Context, tx pgx.Tx, wsID, actorID string, f
 		}
 		if !found && f.MaterialID != "" {
 			// A canvas sits in no workspace (migration 0164) and the app
-			// attaches none; MCP's list_files lists the caller's.
+			// attaches none; MCP's list_files lists the caller's own and those
+			// shared with the class, so only those are named as canvases.
 			var canvas bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM materials WHERE id=$1 AND kind='canvas'
-				AND (owner_user_id=$2 OR canvas_workspace_id=$3))`, f.MaterialID, actorID, wsID).Scan(&canvas); err != nil {
+				AND (owner_user_id=$2 OR (canvas_workspace_id=$3 AND canvas_shared)))`, f.MaterialID, actorID, wsID).Scan(&canvas); err != nil {
 				return err
 			}
 			if canvas {

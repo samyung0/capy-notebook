@@ -28,6 +28,9 @@ use crate::board_catalog::{self, Block, Element, Key};
 /// The most ops one call takes (Epo D9).
 pub const OPS_MAX: usize = 50;
 
+/// How many records a `referenced` refusal names for each removed one.
+const NAMED_BY_SHOWN: usize = 5;
+
 /// One op, as parsed.
 #[derive(Clone, Debug)]
 pub enum Op {
@@ -787,7 +790,8 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
         let elements = records::element_maps(txn, layout);
         let exists = |id: &str| elements.contains_key(id) || layout.blocks.contains_key(txn, id);
         // Everything that still names each removed record, so one refusal
-        // names them all, in order (the elements are a HashMap).
+        // names them, in order (the elements are a HashMap): the first
+        // NAMED_BY_SHOWN of each, then how many more.
         let mut named_by: BTreeMap<String, Vec<&str>> = BTreeMap::new();
         for (id, stored) in &elements {
             for named in names(records::kind_of(stored), stored) {
@@ -802,7 +806,11 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 .map(|(named, by)| {
                     by.sort_unstable();
                     by.dedup();
-                    format!("{named} is still named by {}", by.join(", "))
+                    let shown = by[..by.len().min(NAMED_BY_SHOWN)].join(", ");
+                    match by.len().saturating_sub(NAMED_BY_SHOWN) {
+                        0 => format!("{named} is still named by {shown}"),
+                        more => format!("{named} is still named by {shown} and {more} more"),
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join("; ");

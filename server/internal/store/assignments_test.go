@@ -2711,6 +2711,13 @@ func TestAssignmentSaysItsQuizChanged(t *testing.T) {
 	if got.Manage.QuizUpdatedAt == nil || !got.Manage.QuizUpdatedAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("quizUpdatedAt = %v, want %v", got.Manage.QuizUpdatedAt, now.Add(time.Minute))
 	}
+	republished, err := f.s.RepublishAssignment(ctx, f.user, created.ID, frozenFixture(t), now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if republished.Manage.QuizChanged {
+		t.Fatal("a republished quiz reads as changed")
+	}
 	// A graded quiz made with its quiz in one transaction: the quiz takes the
 	// database's clock, later than the handler's now.
 	copied, err := f.s.CopyQuizToGradedQuiz(ctx, QuizCopy{ActorID: f.user, WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,

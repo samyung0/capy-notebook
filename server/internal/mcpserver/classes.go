@@ -47,14 +47,16 @@ func apiKind(name string) string {
 
 // appKind gives an assignment row or object the app's name for its kind. An
 // assignment leaves out the graded quiz's settings it holds only as the app's
-// dialog fills them (createAssignment): attempts, marking, show answers and
-// shuffle.
+// dialog fills them (createAssignment) or never sets: attempts, upload only,
+// paper file, marking, show answers and shuffle.
 func appKind(a map[string]any) map[string]any {
 	if kind, _ := a["kind"].(string); kindNames[kind] != "" {
 		a["kind"] = kindNames[kind]
 	}
 	if a["kind"] == "assignment" {
-		delete(a, "attempts")
+		for _, key := range []string{"attempts", "uploadOnly", "paperFile"} {
+			delete(a, key)
+		}
 		if manage, ok := a["manage"].(map[string]any); ok {
 			for _, key := range []string{"marking", "showAnswers", "shuffle"} {
 				delete(manage, key)
