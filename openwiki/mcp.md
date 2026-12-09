@@ -574,7 +574,13 @@ is the app's Graded switch: given, graded out of it; null, ungraded. The
 routes' refusals that say marked or unmarked are passed on in the app's
 words (`appWording` in `newRouteErr`); "choose marked or unmarked", "a graded
 quiz is marked" and "a marked assignment is done when it is submitted" are
-not reached through MCP.
+not reached through MCP. An assignment's rows and objects leave out the
+graded quiz's settings it holds only as the dialog fills them (`appKind`):
+`attempts`, and `manage`'s `marking`, `showAnswers` and `shuffle` (UAT test
+2026-12-09). `save_assignment`'s `files` takes no canvas, which `list_files`
+lists but the app never attaches (a canvas sits in no workspace, migration
+0164): the route refuses one as "a canvas can't be attached to an
+assignment".
 
 **A member reads details, not content** (Epo 2026-12-02, "not content e.g.
 the graded quiz questions or the assignment files"). For a row without
@@ -1032,7 +1038,8 @@ none (`board_agent/write.rs`).
   refuses the whole call as `stale` and shows it as it is now.
 - These are refused:
   - a locked element (`locked`);
-  - a removal another element still names (`referenced`);
+  - a removal another element still names (`referenced`): one refusal
+    names every element that still names each removed one, in order;
   - adding a freehand stroke or a KLIPY picture (Epo: strokes and GIFs are
     read-only for agents);
   - changing a stroke's `w`, `h` or `lineWidth`, or replacing a stroke:

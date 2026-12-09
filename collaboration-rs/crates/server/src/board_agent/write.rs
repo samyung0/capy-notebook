@@ -786,16 +786,31 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
     fn references(&self, txn: &TransactionMut, layout: &records::Layout) -> Result<(), Refusal> {
         let elements = records::element_maps(txn, layout);
         let exists = |id: &str| elements.contains_key(id) || layout.blocks.contains_key(txn, id);
+        // Everything that still names each removed record, so one refusal
+        // names them all, in order (the elements are a HashMap).
+        let mut named_by: BTreeMap<String, Vec<&str>> = BTreeMap::new();
         for (id, stored) in &elements {
             for named in names(records::kind_of(stored), stored) {
                 if self.removed.contains(&named) && !exists(&named) {
-                    return Err(Refusal::with(
-                        "referenced",
-                        format!("{named} is still named by {id}"),
-                        json!({ "id": named, "by": id }),
-                    ));
+                    named_by.entry(named).or_default().push(id);
                 }
             }
+        }
+        if !named_by.is_empty() {
+            let message = named_by
+                .iter_mut()
+                .map(|(named, by)| {
+                    by.sort_unstable();
+                    by.dedup();
+                    format!("{named} is still named by {}", by.join(", "))
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(Refusal {
+                code: "referenced",
+                message,
+                details: None,
+            });
         }
         for id in &self.touched {
             let Some(stored) = elements.get(id) else {

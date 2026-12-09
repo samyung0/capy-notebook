@@ -178,7 +178,7 @@ func mcpClassDefinitions() []Definition {
 				"files": map[string]any{
 					"type": "array", "maxItems": 20,
 					"description": "An assignment's files and materials of the class, in order; " +
-						"with assignment_id they replace its list.",
+						"with assignment_id they replace its list. Not a canvas: the app attaches none.",
 					"items": obj(map[string]any{"type": itemType(), "id": str("Its id, from list_files.")}, "type", "id"),
 				},
 				"draft": boolean("Creating only: true keeps it a draft that reaches no one until " +

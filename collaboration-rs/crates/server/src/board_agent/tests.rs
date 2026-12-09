@@ -643,18 +643,32 @@ fn locked_and_missing_records_are_refused() {
 }
 
 /// A record a connector, group or mind map still names is not removed,
-/// unless the same call removes or changes what names it.
+/// unless the same call removes or changes what names it. The refusal names
+/// everything that still names each one.
 #[test]
 fn a_named_record_is_removed_only_with_what_names_it() {
     let doc = every_kind_board();
+    run(
+        &doc,
+        json!([add(
+            json!({ "type": "connector", "id": "c3", "source": { "id": "s1" }, "target": { "id": "t1" } })
+        )]),
+    )
+    .unwrap();
     let refused = run(
         &doc,
-        json!([{ "op": "remove", "id": "s1", "seen": seen(&doc, "s1") }]),
+        json!([
+            { "op": "remove", "id": "s1", "seen": seen(&doc, "s1") },
+            { "op": "remove", "id": "t1", "seen": seen(&doc, "t1") },
+        ]),
     )
     .err()
     .unwrap();
     assert_eq!(refused.code, "referenced");
-    assert_eq!(refused.details.unwrap(), json!({ "id": "s1", "by": "c1" }));
+    assert_eq!(
+        refused.message,
+        "s1 is still named by c1, c3; t1 is still named by c3, g1"
+    );
     // A refused call's copy is dropped, as the route drops it.
     let doc = every_kind_board();
     run(

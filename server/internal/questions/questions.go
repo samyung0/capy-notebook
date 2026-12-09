@@ -651,7 +651,7 @@ func blocks(value any, policy Policy, holdsCanvas bool) error {
 		}
 		switch {
 		case !holdsCanvas:
-			return fail("a canvas goes in the opening text, a group or a part's text, not an explanation")
+			return fail("a canvas goes in the opening text (stem), a group or a part's text (blocks), not an explanation (solution)")
 		case policy.Bank:
 			return fail("bank questions can't hold a canvas yet")
 		}
@@ -661,7 +661,7 @@ func blocks(value any, policy Policy, holdsCanvas bool) error {
 		canvases++
 	}
 	if canvases > policy.held(partCanvases) {
-		return fail("the opening text, a group and a part each hold at most one canvas")
+		return fail("the opening text (stem), a group and a part each hold at most one canvas")
 	}
 	return nil
 }
