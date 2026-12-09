@@ -106,3 +106,6 @@ it is usable. Sentry's replay (46 KB) starts in the same moment, from its own
 idle load. The script fetched before usable is about the same either way:
 1964 → 1982 KB. The files are cached for a year (immutable), so this happens
 on the first canvas open after each deploy, per device.
+
+Epo kept the preload where it is (2026-12-09): the first plane card opens at
+once, and the overlap costs only the first canvas open after a deploy.
