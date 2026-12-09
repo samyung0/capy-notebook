@@ -372,8 +372,7 @@ export function useCanvasBoard(
   const lost = snapshot.status === 'unavailable';
   // The board as the device kept it, until the room's state arrives.
   const seeded = !!seed && room?.doc === seed.doc;
-  // The room refused this person before anything showed: nothing to show
-  // (an early board's own edits aside, kept to copy).
+  // The room refused this person before anything showed: nothing to show.
   const refusedFirst = lost && !snapshot.synced && !recovery;
   // Refused once joined (Epo 2026-11-20, "the page should itself refetch and
   // show the 404 error"): the canvas is read again. Refused there too, the

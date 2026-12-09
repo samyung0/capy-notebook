@@ -44,10 +44,8 @@ const shownCards = new Map<string, string>();
 
 /**
  * The canvas lists show the uploaded card at once, from its bytes: no stream
- * event names a card, and lists read again would race reconnects (one marked
- * stale reads at the next, dropping a canvas taken back meanwhile and moving
- * the picker off the strokes its refused board keeps for copying). A list
- * read later carries the stored card's presigned link instead.
+ * event names a card, so no list is read again for it. A list read later
+ * carries the stored card's presigned link instead.
  */
 export function showCard(id: string, bytes: ArrayBuffer) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' }));

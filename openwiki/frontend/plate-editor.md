@@ -7604,16 +7604,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       once at once; once it loads the same document fills in place, nothing
       remounting (`mergeLater`, review re-check R2). A token that says read
       meanwhile, or while the merge ran, ends the wait: the strip goes, and
-      the read-only join has its 30 s (re-check 2 m5). A refusal (404, 403)
-      before the board painted (the merge's code did not load, the merge
-      failed, a group waits for copying) shows the stored rows for copying:
-      the first group the room cannot take as a join's `restore` would, else
-      the rows over the copy under the refused toast, their sessions held
-      until the tab goes, the canvas then unavailable (`keepStored`,
-      re-check 3 m6); a board that painted keeps what it painted for copying
-      though nothing was drawn on it, and so does any room refused before its
-      first sync, the rows `restore` applied (the refusal drops the device
-      copy, so no later open could show them, re-check 4 m7). Otherwise a merge
+      the read-only join has its 30 s (re-check 2 m5). A refusal the API
+      gives (its 404, or its 403 for the item) ends a waiting merge and
+      drops every stored edit, reported, as a note's (`dropLostDrafts`, Epo
+      2026-12-09): painted or not, and the rows `restore` applied before a
+      first sync; the canvas then says it is unavailable.
+      Otherwise a merge
       that fails once loaded leaves the board to wait for its join, which
       offers the rows for copying. Until the rename nothing else comes in: the
       provider connects only after it (`beforeJoin` waits for it and Retry goes

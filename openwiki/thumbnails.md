@@ -570,11 +570,8 @@ blob reference, migration 0212), charged to the canvas's payer.
   app (`flush`); a closed tab uploads nothing, so the next open draws it
   (`thumbnailNeeded`), as it does once on open when needed. Remote updates are the
   editing peer's. Each upload puts its card into the cached canvas lists at
-  once as a local blob URL (no stream event names a card); lists are not read
-  again for it, since one marked stale reads at the next reconnect, drops a
-  canvas taken back meanwhile and switches the picker away from the strokes
-  its refused board keeps for copying. A later list read carries the stored
-  card's presigned link. The drawing is `drawBoardPreview`'s, the preview lists and
+  once as a local blob URL (no stream event names a card), so no list is read
+  again for it. A later list read carries the stored card's presigned link. The drawing is `drawBoardPreview`'s, the preview lists and
   results use: everything on a workspace canvas, centred in the 16:11 panel
   (480 x 330) on white. A question board (an assignment's canvas) draws
   exactly its answer area there; its cards draw from its stored board
