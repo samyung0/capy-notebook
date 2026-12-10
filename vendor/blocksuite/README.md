@@ -1369,6 +1369,15 @@ Outside this directory, for BlockSuite:
     width change, and the path is parsed again only when the string differs.
     Pinned by "keeps a stroke's parsed path until its outline changes" in
     `src/features/blocksuite/strokePoints.test.ts`.
+91. Text measurements are cached per font size (`affine/gfx/text`
+    `element-renderer/utils.ts`, `measureTextInDOM` and `getFontMetrics`,
+    marked `Capy (local change 91)`; Epo 2026-12-10, for the server's picture
+    renderer). Upstream cached one measurement per family and weight at the
+    first size it met and scaled it for every other size, so a text's line
+    height depended on what the page had drawn before; now each size is
+    measured once and kept, so Done's picture is the same every time and the
+    Rust renderer (`collaboration-rs/crates/picture`), which measures each
+    size, matches it.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

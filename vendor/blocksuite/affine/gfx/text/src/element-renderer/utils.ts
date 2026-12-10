@@ -34,12 +34,14 @@ const getMeasureCtx = (function initMeasureContext() {
   };
 })();
 
+// Capy (local change 91): keyed by the font size too, measured at each size
+// rather than scaled from the first one met, so a line's height never depends
+// on what was drawn before (the server's picture renderer measures each size).
 const textMeasureCache = new Map<
   string,
   {
     lineHeight: number;
     lineGap: number;
-    fontSize: number;
   }
 >();
 
@@ -48,20 +50,9 @@ export function measureTextInDOM(
   fontSize: number,
   fontWeight: string
 ) {
-  const cacheKey = `${wrapFontFamily(fontFamily)}-${fontWeight}`;
-
-  if (textMeasureCache.has(cacheKey)) {
-    const {
-      fontSize: cacheFontSize,
-      lineGap,
-      lineHeight,
-    } = textMeasureCache.get(cacheKey)!;
-
-    return {
-      lineHeight: lineHeight * (fontSize / cacheFontSize),
-      lineGap: lineGap * (fontSize / cacheFontSize),
-    };
-  }
+  const cacheKey = `${wrapFontFamily(fontFamily)}-${fontWeight}-${fontSize}`;
+  const cached = textMeasureCache.get(cacheKey);
+  if (cached) return cached;
 
   const div = document.createElement('div');
   const span = document.createElement('span');
@@ -91,10 +82,7 @@ export function measureTextInDOM(
 
   div.remove();
 
-  textMeasureCache.set(cacheKey, {
-    ...result,
-    fontSize,
-  });
+  textMeasureCache.set(cacheKey, result);
 
   return result;
 }
@@ -125,46 +113,24 @@ export function getLineHeight(
   return lineHeight;
 }
 
-type Writeable<T> = { -readonly [P in keyof T]: T[P] };
-
-type TextMetricsLike = Writeable<TextMetrics>;
-
-const metricsCache = new Map<
-  string,
-  {
-    fontSize: number;
-    metrics: TextMetrics;
-  }
->();
+// Capy (local change 91): keyed by the font size too, as textMeasureCache.
+const metricsCache = new Map<string, TextMetrics>();
 export function getFontMetrics(
   fontFamily: string,
   fontSize: number,
   fontWeight: string
 ) {
   const ctx = getMeasureCtx();
-  const cacheKey = `${wrapFontFamily(fontFamily)}-${fontWeight}`;
-
-  if (metricsCache.has(cacheKey)) {
-    const { fontSize: cacheFontSize, metrics } = metricsCache.get(cacheKey)!;
-
-    return Object.keys(Object.getPrototypeOf(metrics)).reduce((acc, key) => {
-      acc[key as keyof TextMetrics] =
-        metrics[key as keyof TextMetrics] * (fontSize / cacheFontSize);
-      return acc;
-    }, {} as TextMetricsLike);
-  }
+  const cacheKey = `${wrapFontFamily(fontFamily)}-${fontWeight}-${fontSize}`;
+  const cached = metricsCache.get(cacheKey);
+  if (cached) return cached;
 
   const font = `${fontWeight} ${fontSize}px ${wrapFontFamily(fontFamily)}`;
   ctx.font = font;
   const metrics = ctx.measureText('x');
 
   // check if font does not fallback
-  if (ctx.font === font) {
-    metricsCache.set(cacheKey, {
-      fontSize,
-      metrics,
-    });
-  }
+  if (ctx.font === font) metricsCache.set(cacheKey, metrics);
 
   return metrics;
 }
