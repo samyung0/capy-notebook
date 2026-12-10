@@ -170,7 +170,7 @@ question copied or moved into another bank, a whole bank duplicated (refused
 whole when it would pass the copier's quota), and a pick copied into a quiz;
 copying someone else's bank never bills its owner. A canvas drawn in the bank
 dialog uploads its board and picture through
-`/api/item-banks/{id}/question-uploads` (migration 0212), charged to the
+`/api/item-banks/{id}/question-uploads` (migration 0214), charged to the
 uploader and capped by `DRAWING_BOARD_MAX` (board) or the plan image cap
 (picture); the finished upload names the bank, waits in the trash until a
 question write adopts it, and goes with the trash sweep a day later if none

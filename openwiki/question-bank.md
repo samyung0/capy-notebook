@@ -1706,7 +1706,7 @@ passed), so new images come from a quiz, a canvas or MCP.
 `POST /api/item-banks/{id}/question-uploads` (then the bucket PUT and
 `…/{uploadId}/complete`), open to the bank's editors and owner, and puts them
 in the draft; the dialog's Save keeps them, Cancel drops them. A finished upload
-names the bank (`item_bank_id`, no question yet; migration 0212) and waits in
+names the bank (`item_bank_id`, no question yet; migration 0214) and waits in
 the trash, resolving only for its uploader (`SeesTrashedAsset`), so one never
 saved goes with the trash sweep a day later. The bank write adopts it
 (`adoptBankAssetsTx`): an upload that is ready, of that bank and the writer's

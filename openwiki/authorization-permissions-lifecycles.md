@@ -1508,7 +1508,7 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   picture (`POST /api/item-banks/{id}/question-uploads`, `bankQuestionScope`;
   covers stay the owner's); until a question write by the same person adopts
   it, the upload waits in the trash and resolves only for its uploader
-  (`SeesTrashedAsset`, migration 0212). Deleting a bank deletes its questions and their image
+  (`SeesTrashedAsset`, migration 0214). Deleting a bank deletes its questions and their image
   rows. `PurgeUser` deletes the account's banks, shares and link grants and
   clears `created_by` on questions it added to other people's banks, whose
   images go with everything else it pays for; a quiz copied from such a
