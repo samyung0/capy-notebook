@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"regexp"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -14,6 +13,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
+	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -68,9 +68,6 @@ var drawingPictureTypes = map[string]string{
 	"png":  "image/png",
 	"gif":  "image/gif",
 }
-
-// pictureSourceID is BlockSuite's hash of the pasted file, base64url.
-var pictureSourceID = regexp.MustCompile(`^[A-Za-z0-9_=-]{1,128}$`)
 
 // drawingPicture is one picture on the board, by the id its image block names.
 type drawingPicture struct {
@@ -274,7 +271,7 @@ func checkedPictures(in []drawingPicture) ([]string, error) {
 	types := make([]string, len(in))
 	seen := map[string]bool{}
 	for i, picture := range in {
-		if !pictureSourceID.MatchString(picture.SourceID) || seen[picture.SourceID] {
+		if !questions.PictureID.MatchString(picture.SourceID) || seen[picture.SourceID] {
 			return nil, huma.Error400BadRequest("a picture's id is missing, malformed or repeated")
 		}
 		seen[picture.SourceID] = true

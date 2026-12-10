@@ -99,7 +99,8 @@ const outsideCopy = {
  * kept with the draft, and handed back with Done (Epo 2026-11-09 and
  * 2026-11-10); `pictures` are the ones of the board it opens. `canvas` is the
  * teacher drawing a question's canvas (E3, Epo 2026-11-23): its area moves and
- * is the Canvas area, and it takes no pictures.
+ * is the Canvas area, and it takes pictures under the answer board's rule (Epo
+ * 2026-12-10, P8).
  */
 export default function DrawingBoardScreen({
   answering = false,
@@ -178,7 +179,6 @@ export default function DrawingBoardScreen({
   // Done found something outside the area: it asks first.
   const [outside, setOutside] = useState(false);
   const copy = outsideCopy[canvas ? 'canvas' : 'answer'];
-  const pictureless = noPictures || canvas;
 
   useEffect(() => {
     const element = host.current;
@@ -266,7 +266,7 @@ export default function DrawingBoardScreen({
                 const file = await opened.current?.load?.(id);
                 return file ? { file } : null;
               },
-              none: pictureless,
+              none: noPictures,
               onRefused: (error) =>
                 userToast({
                   description: errorCopy(error, m.drawing_picture_refused()),
@@ -276,12 +276,8 @@ export default function DrawingBoardScreen({
               // Compressed as it lands, under the answer board's cap, and
               // refused past the board's count.
               shrink: (file) => {
-                if (pictureless)
-                  throw new CopyError(
-                    canvas
-                      ? m.question_canvas_no_pictures()
-                      : m.drawing_sample_no_pictures()
-                  );
+                if (noPictures)
+                  throw new CopyError(m.drawing_sample_no_pictures());
                 const held = (board.current?.images().length ?? 0) + landing;
                 if (held >= BOARD_IMAGES_MAX)
                   throw new CopyError(
@@ -326,7 +322,7 @@ export default function DrawingBoardScreen({
       board.current?.unmount('save');
       board.current = null;
     };
-  }, [answering, canvas, draft, pictureless, question, readOnly, saved]);
+  }, [answering, canvas, draft, noPictures, question, readOnly, saved]);
   useEffect(() => {
     if (!failed) return;
     userToast({
@@ -399,15 +395,17 @@ export default function DrawingBoardScreen({
       await flushDraft.current();
       let value: DrawingValue | null = null;
       if (saved) {
+        const files = await current.imageFiles();
+        // A question's canvas keeps every picture its board shows: one whose
+        // file could not be read just now is not dropped from it.
+        if (canvas && files.length < current.images().length)
+          throw new Error('drawing board: a picture could not be read');
         value = {
           board: saved.doc,
           image: await readAsDataUrl(await current.toImage()),
           // Kept in the page's memory under the canvas's draft key (or this
           // screen's), for the store or the check that sends them.
-          pictures: holdDrawingPictures(
-            draft ?? screen,
-            await current.imageFiles()
-          ),
+          pictures: holdDrawingPictures(draft ?? screen, files),
         };
         if (store) value.drawing = (await store(value)) ?? undefined;
         if (value.drawing) releaseDrawingPictures(value);

@@ -217,6 +217,11 @@ func (p Projection) EditorAssetIDs() []string {
 	return editorAssetIDs(p.value)
 }
 
+// CanvasPictureIDs is CanvasPictureIDs for the projection's value.
+func (p Projection) CanvasPictureIDs() []string {
+	return canvasPictureIDs(p.value)
+}
+
 // Metrics validates a canonical document and returns the serialized size and
 // shape metrics used by storage accounting and the editor properties view. The
 // caps are not applied here; write paths pair this with metrics.LimitError.
@@ -1627,6 +1632,34 @@ func editorAssetIDs(nodes []map[string]any) []string {
 	ids := make([]string, 0, len(seen))
 	for id := range seen {
 		ids = append(ids, id)
+	}
+	return ids
+}
+
+// CanvasPictureIDs returns the picture assets the drawn canvases of a
+// document's quiz questions name (questions.QuestionPictures, Epo 2026-12-10,
+// P8), which a save checks.
+func CanvasPictureIDs(raw string) ([]string, error) {
+	doc, err := Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	return canvasPictureIDs(doc.Value), nil
+}
+
+func canvasPictureIDs(nodes []map[string]any) []string {
+	var ids []string
+	var collect func(map[string]any)
+	collect = func(node map[string]any) {
+		if q, ok := node["question"].(map[string]any); ok && node["type"] == "quiz_question" {
+			ids = append(ids, questions.QuestionPictures(q)...)
+		}
+		for _, child := range children(node) {
+			collect(child)
+		}
+	}
+	for _, node := range nodes {
+		collect(node)
 	}
 	return ids
 }

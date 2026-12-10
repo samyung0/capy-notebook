@@ -1222,6 +1222,12 @@ func (s *Store) writeBankQuestionTx(ctx context.Context, tx pgx.Tx, actorID, id 
 	if !questions.RewriteAssetIDs(question, idMap) {
 		return ItemBankQuestion{}, ErrBankQuestionAssets
 	}
+	// The pictures on its canvases, its own now, fit a board (P8).
+	if err := checkCanvasPicturesTx(ctx, tx, questions.QuestionPictures(question), func(asset EditorAsset) bool {
+		return asset.BankQuestionID == id
+	}); err != nil {
+		return ItemBankQuestion{}, err
+	}
 	kept := make([]string, 0, len(idMap))
 	for _, assetID := range idMap {
 		kept = append(kept, assetID)

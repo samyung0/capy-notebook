@@ -3514,7 +3514,6 @@
   "question_canvas_start_drawing": "开始绘制",
   "question_canvas_hint_teacher": "把题目放在画布里，学生会在画布里作答。",
   "question_canvas_part_has_one": "这一小题已有画布",
-  "question_canvas_no_pictures": "画布里不能放图片。",
   "question_canvas_area_outside_title": "画布有部分内容在画布区域外",
   "question_canvas_area_outside_body": "图片和批改只包含区域内的内容。",
   "question_canvas_area_outside_keep": "继续编辑",

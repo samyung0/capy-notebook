@@ -1726,20 +1726,51 @@ fn a_question_canvas_refuses_what_it_holds_none_of() {
             "op 1: a question's canvas holds no link",
         ),
         (
-            json!({"type": "image", "x": 0, "y": 0, "w": 320, "h": 200, "asset": "asset_board"}),
-            "op 1: a question's canvas holds no image: put the image in the question's text",
-        ),
-        (
-            json!({"type": "note", "x": 0, "y": 0, "w": 240, "h": 160, "blocks": [{"type": "image", "asset": "asset_note"}]}),
-            "op 1: a question's canvas holds no image: put the image in the question's text",
-        ),
-        (
             json!({"type": "unicorn"}),
             "op 1: unicorn is not a record type",
         ),
     ] {
         assert_eq!(ask(&doc, json!([add(record)])).err().unwrap().message, why);
     }
+}
+
+/// A question's canvas takes pictures under the answer board's rule (Epo
+/// 2026-12-10, P8): an image on the canvas and one in a note are admitted,
+/// keeping their assets; a call leaving an eleventh is refused at the op that
+/// added it, a note's picture counted with the canvas's. Fails if images are
+/// refused again, or the count misses notes.
+#[test]
+fn a_question_canvas_holds_up_to_ten_pictures() {
+    let image = |n: usize| json!({"type": "image", "id": format!("i{n}"), "x": n * 10, "y": 0, "w": 100, "h": 80, "asset": format!("asset_{n}")});
+    let doc = first_state();
+    ask(
+        &doc,
+        json!([
+            add(image(1)),
+            add(json!({"type": "note", "id": "n1", "x": 0, "y": 400, "w": 240, "h": 160, "blocks": [{"type": "image", "asset": "asset_note"}]})),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(record(&doc, "i1")["asset"], json!("asset_1"));
+    assert_eq!(
+        record(&doc, "n1")["blocks"][0],
+        json!({"type": "image", "asset": "asset_note"})
+    );
+    // Eight more make ten, with the note's.
+    ask(&doc, Value::Array((2..10).map(|n| add(image(n))).collect())).unwrap();
+    let refused = ask(
+        &doc,
+        json!([
+            add(json!({"type": "shape", "x": 0, "y": 600, "w": 40, "h": 40})),
+            add(image(10))
+        ]),
+    )
+    .err()
+    .expect("refused");
+    assert_eq!(
+        refused.message,
+        "op 2: a question's canvas holds at most 10 images"
+    );
 }
 
 #[test]

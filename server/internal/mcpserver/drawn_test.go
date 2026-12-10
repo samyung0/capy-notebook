@@ -114,7 +114,7 @@ func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 	if len(stored) != 4 {
 		t.Fatalf("stored %+v", stored)
 	}
-	args, _ := pipe.bodies[0]["arguments"].(map[string]any)
+	args, _ := pipe.bodies[0]["args"].(map[string]any)
 	questions, _ := args["questions"].([]any)
 	for i, raw := range questions {
 		canvas := partCanvas(raw)
@@ -128,6 +128,73 @@ func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 			string(blobs[image.ObjectPath]) != "RIFF-picture" {
 			t.Fatalf("question %d stored board %q, picture %q", i+1, got, blobs[image.ObjectPath])
 		}
+	}
+}
+
+// Pictures on a question's canvas (Epo 2026-12-10, P8) follow the workspace
+// canvas's rule for agents: an image op names an image of the quiz within a
+// canvas picture's size, refused before collab sees it otherwise, and the
+// block sent on names every picture the board holds: a kept one by the asset
+// its sent pictures gave, a new one by itself. A picture the board holds that
+// the block's pictures lost is refused.
+func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/materials/mat_q", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, map[string]any{"id": "mat_q", "kind": "quiz",
+			"capabilities": map[string]bool{"canEditContent": true}})
+	})
+	picture := func(id, quiz string, size int64) store.EditorAsset {
+		return store.EditorAsset{ID: id, MaterialID: quiz, Purpose: "image", Status: "ready",
+			ContentType: "image/png", SizeBytes: size}
+	}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
+		assets: map[string]store.EditorAsset{
+			"asset_board": {ID: "asset_board", MaterialID: "mat_q", Purpose: "board", Status: "ready",
+				ObjectPath: "editor-assets/asset_board"},
+			"asset_pic":   picture("asset_pic", "mat_q", 1000),
+			"asset_big":   picture("asset_big", "mat_q", 2<<20),
+			"asset_other": picture("asset_other", "mat_other", 1000),
+		},
+		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v2"},
+			Records: []json.RawMessage{
+				json.RawMessage(`{"id":"i1","type":"image","asset":"asset_pic"}`),
+				json.RawMessage(`{"id":"n1","type":"note","blocks":[{"type":"image","asset":"hash_kept"}]}`),
+			}}}
+	pipe := &fakePipeline{answer: `{"result":{"id":"mat_q","kind":"quiz"},"images":[],"reads":[],` +
+		`"wrote":{"operation":"edit_document","workspaceId":"ws_1","itemKind":"material","itemId":"mat_q"}}`}
+	blobs := fakeBlob{"editor-assets/asset_board": gzipOf(t, []byte("kept board"))}
+	session := drawSession(t, st, mux, pipe, blobs, &fakeRender{})
+	save := func(asset string, kept map[string]any) *mcp.CallToolResult {
+		ops := []any{map[string]any{"op": "add", "record": map[string]any{"type": "image", "asset": asset,
+			"x": 0, "y": 0, "w": 100, "h": 100}}}
+		return callTool(t, session, "save_questions", map[string]any{"quiz_id": "mat_q", "questions": []any{
+			canvasQuestion("q1", map[string]any{"type": "canvas", "board": "asset_board", "image": "asset_image",
+				"pictures": kept, "draw": ops})}})
+	}
+	kept := map[string]any{"hash_kept": "asset_old"}
+	for asset, refused := range map[string]string{
+		"asset_other": `asset "asset_other" is not an image uploaded to this quiz`,
+		"asset_big":   "picture asset_big is 2097152 bytes, over a canvas picture's 1048576",
+	} {
+		if res := save(asset, kept); !res.IsError || !strings.Contains(resultText(res), refused) {
+			t.Fatalf("%s: %s", asset, resultText(res))
+		}
+	}
+	if len(st.opsSent) != 0 {
+		t.Fatalf("collab saw %v", st.opsSent)
+	}
+	if res := save("asset_pic", map[string]any{"hash_other": "asset_old"}); !res.IsError ||
+		!strings.Contains(resultText(res), "the picture hash_kept on its board is not in the block's pictures") {
+		t.Fatal(resultText(res))
+	}
+	if res := save("asset_pic", kept); res.IsError {
+		t.Fatal(resultText(res))
+	}
+	args, _ := pipe.bodies[0]["args"].(map[string]any)
+	sent, _ := args["questions"].([]any)
+	if got := partCanvas(sent[0]).(map[string]any)["pictures"]; !reflect.DeepEqual(got,
+		map[string]any{"hash_kept": "asset_old", "asset_pic": "asset_pic"}) {
+		t.Fatalf("pictures sent %v", got)
 	}
 }
 

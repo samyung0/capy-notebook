@@ -2107,6 +2107,7 @@ pub mod limits {
     pub const CANVAS_BOARD_MAX: i64 = 4194304;
     pub const CARD_TITLE_MAX: i64 = 120;
     pub const ELEMENTS_MAX: i64 = 100;
+    pub const IMAGE_MAX_SIDE: i64 = 2400;
     pub const LABELS_MAX: i64 = 60;
     pub const LABEL_LENGTH_MAX: i64 = 24;
     pub const LATEX_MAX: i64 = 2000;

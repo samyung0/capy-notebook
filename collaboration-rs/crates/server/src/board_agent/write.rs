@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use serde_json::{Map as JsonMap, Value, json};
 use yrs::{
-    Any, Array, ArrayPrelim, Doc, Map, MapPrelim, MapRef, Out, Text, TextPrelim, Transact,
+    Any, Array, ArrayPrelim, Doc, Map, MapPrelim, MapRef, Out, ReadTxn, Text, TextPrelim, Transact,
     TransactionMut,
 };
 
@@ -182,8 +182,6 @@ enum Target {
 
 fn target(board: rules::Board, kind: &str) -> Option<Target> {
     let flavour = match kind {
-        // A question's canvas keeps no picture files.
-        "image" if board == rules::Board::Question => return None,
         "note" => "affine:note",
         "image" => "affine:image",
         "material" => "affine:embed-capy-material",
@@ -243,6 +241,16 @@ pub fn apply<R: rand::Rng + ?Sized>(
         )
     };
     let top = top_index(&before)?;
+    // The pictures a question's canvas held before the call, so a refusal
+    // for too many names the op that added one.
+    let pictured: HashSet<String> = match board {
+        rules::Board::Question => {
+            let txn = doc.transact();
+            let layout = records::layout(&txn).map_err(Refusal::broken)?;
+            images(&txn, &layout).into_keys().collect()
+        }
+        rules::Board::Workspace => HashSet::new(),
+    };
     let mut apply = Apply {
         board,
         before: &before,
@@ -272,6 +280,7 @@ pub fn apply<R: rand::Rng + ?Sized>(
     let after = records::read(&doc.transact()).map_err(Refusal::broken)?;
     if board == rules::Board::Question {
         apply.inside_area(doc, &after)?;
+        apply.images_within(doc, &pictured)?;
     }
     let touched: Vec<Value> = apply
         .touched
@@ -439,9 +448,6 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
     /// A record type the board does not hold, said for the board.
     fn not_held(&self, kind: &str) -> Refusal {
         match (self.board, kind) {
-            (rules::Board::Question, "image") => Refusal::invalid(
-                "a question's canvas holds no image: put the image in the question's text",
-            ),
             (rules::Board::Question, _) if target(rules::Board::Workspace, kind).is_some() => {
                 Refusal::invalid(format!("a question's canvas holds no {kind}"))
             }
@@ -468,6 +474,29 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                 ),
             )),
         }
+    }
+
+    /// A question's canvas holds at most BOARD_IMAGES_MAX pictures, on the
+    /// canvas and in notes together (Epo 2026-12-10, P8, the answer board's
+    /// rule), or the call is refused at the op that first wrote a picture it
+    /// added (or the note holding it).
+    fn images_within(&self, doc: &Doc, before: &HashSet<String>) -> Result<(), Refusal> {
+        let txn = doc.transact();
+        let layout = records::layout(&txn).map_err(Refusal::broken)?;
+        let held = images(&txn, &layout);
+        let max = board_catalog::limits::BOARD_IMAGES_MAX;
+        if i64::try_from(held.len()).unwrap_or(i64::MAX) <= max {
+            return Ok(());
+        }
+        let added: Vec<String> = held
+            .into_iter()
+            .filter(|(id, _)| !before.contains(id))
+            .flat_map(|(_, holders)| holders)
+            .collect();
+        Err(self.by_op(
+            &added,
+            Refusal::invalid(format!("a question's canvas holds at most {max} images")),
+        ))
     }
 
     /// `refusal` of the board after the call, naming the first op that
@@ -756,9 +785,6 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                     .ok_or_else(|| Refusal::invalid("a note's block is an object"))?;
                 let kind = text_of(block, "type")
                     .ok_or_else(|| Refusal::invalid("a note's block needs its type"))?;
-                if kind == "image" && self.board == rules::Board::Question {
-                    return Err(self.not_held(kind));
-                }
                 let (flavour, prop_type, keys): (&str, Option<&str>, &[&str]) = match kind {
                     "paragraph" => (
                         "affine:paragraph",
@@ -1672,6 +1698,39 @@ fn parent_of(block: &Block, layout: &records::Layout) -> String {
     } else {
         layout.page.clone()
     }
+}
+
+/// The board's pictures (`affine:image` blocks, on the canvas or in notes),
+/// each by its id with the blocks holding it, itself first, then its parent
+/// and theirs.
+fn images<T: ReadTxn>(txn: &T, layout: &records::Layout) -> BTreeMap<String, Vec<String>> {
+    let mut parents: HashMap<String, String> = HashMap::new();
+    let mut found = Vec::new();
+    for (id, block) in layout.blocks.iter(txn) {
+        let Out::YMap(block) = block else {
+            continue;
+        };
+        for child in records::child_ids(txn, &block) {
+            parents.insert(child, id.to_owned());
+        }
+        if matches!(block.get(txn, "sys:flavour"), Some(Out::Any(Any::String(flavour))) if &*flavour == "affine:image")
+        {
+            found.push(id.to_owned());
+        }
+    }
+    found
+        .into_iter()
+        .map(|id| {
+            let mut holders = vec![id.clone()];
+            while let Some(parent) = parents.get(holders.last().map_or("", String::as_str)) {
+                if holders.contains(parent) {
+                    break;
+                }
+                holders.push(parent.clone());
+            }
+            (id, holders)
+        })
+        .collect()
 }
 
 fn parent_flavour(txn: &TransactionMut, layout: &records::Layout, parent: &str) -> Option<String> {

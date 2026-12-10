@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 )
 
 // The boards. A kind lists the ones that may hold it.
@@ -512,10 +513,15 @@ func Get() Catalog {
 			// A canvas room's live Yjs state, history included (the answer board's
 			// saved bytes are DRAWING_BOARD_MAX in the question bounds).
 			"CANVAS_BOARD_MAX": fieldlimits.CanvasBoardBytes,
-			// A picture on an answer board after compression, and how many it holds
-			// (the workspace canvas's are editor assets, under the plan's image cap).
+			// A picture on an answer board or a question's canvas after
+			// compression, and how many a board holds (Epo 2026-12-10, P8; the
+			// workspace canvas's are editor assets, under the plan's image cap).
 			"BOARD_IMAGE_MAX":  fieldlimits.BoardPictureBytes,
 			"BOARD_IMAGES_MAX": fieldlimits.BoardPictures,
+			// The long side every picture on a board is fitted within (the
+			// browser's fitImage, the gateway's imagecheck), which the picture
+			// renderer's decode keeps to.
+			"IMAGE_MAX_SIDE": imagecheck.MaxSide,
 		},
 		Emoji: []string{
 			"1f600", "1f602", "1f923", "1f60a", "1f60d", "1f929", "1f973", "1f60e",

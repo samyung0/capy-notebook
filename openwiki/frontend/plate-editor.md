@@ -6998,7 +6998,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   the device's scale. Notes are drawn by html2canvas-pro (local change 72): html2canvas
   1.4.1 threw on the `color(srgb …)` Chrome computes for a note's `color-mix()` fill. A
   note scrolled out of view is shown for the capture: BlockSuite
-  hides it with no size, which html2canvas drew as nothing and the capture threw on. A quiz's board (`question`) draws exactly its answer area, cut at
+  hides it with no size, which html2canvas drew as nothing and the capture threw on. A
+  picture is drawn from its file's first frame (`decodeImage` through
+  `createImageBitmap`), an animated GIF's or WebP's too, whatever frame the page shows,
+  as the server's picture renderer draws it (Epo 2026-12-10, plan §5a); an SVG (a
+  workspace canvas's dropped file, held as it came) through an `<img>`. A quiz's board (`question`) draws exactly its answer area, cut at
   its edge (Epo 2026-11-23, which removed the far-group pass); a workspace canvas is
   framed where everything is (Epo 2026-11-18). The PNG goes through `fitImageOffThread` (WebP, 300 KB cap, Epo 2026-11-06), whose
   encode runs in a worker while the drawing stays on the page, and
@@ -8083,13 +8087,25 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     reopened answer and a teacher's read-only board load them (`fetchDrawingPicture`,
     which asks for the links again once when one has lapsed; a Done forgets the page's
     copy of its drawing). The marking image draws them as before, and list previews
-    still draw a grey box. A drawn sample answer's board in the quiz editor takes no
-    pictures (Epo 2026-11-10: the quiz would have to name them in the shared question
-    format, which Go and the collaboration server both check): `DrawnSampleField` opens
-    the board with `noPictures`, so its Misc has the charts and no Image tile
-    (`BoardImages.none`, `markBoard`) and a pasted or dropped picture is refused and
-    said ("A sample answer can't hold pictures."). An answer board's Misc has the same
-    Image tile as the canvas's.
+    still draw a grey box. A **question's canvas** (the teacher's board, `canvas`, in
+    the quiz editor and the bank dialogs) takes pictures under the same rule (Epo
+    2026-12-10, P8): the same `shrink`, count and toasts, its block keeping
+    BlockSuite's hash. Its Done stores each new picture as an `image` asset of the quiz
+    or bank question with the board and its picture (`drawnUpload`, `UploadDrawnSample`
+    with the block's `kept` pictures, whose assets a picture still on the board keeps:
+    an object is never overwritten), and the block names them in `pictures`, each id on
+    the board to its asset (question-bank.md, Canvas parts). A picture whose file
+    could not be read just then keeps Done from storing anything (the capture toast),
+    so none is dropped from the block. Opened again, and on every board copied from the
+    canvas (a student's answer, a drawn sample, Open canvas), its pictures load from
+    those assets (`useCanvasPictures`, through a shared page's asset route there); a
+    student's Done then sends them with the answer's own, as its board holds them. A
+    drawn sample answer's board takes none of its own (Epo 2026-11-10: the sample
+    format names no pictures): `DrawnSampleField` opens the board with `noPictures`, so
+    its Misc has the charts and no Image tile (`BoardImages.none`, `markBoard`) and a
+    pasted or dropped picture is refused and said ("A sample answer can't hold
+    pictures."); its canvas's pictures load as above. An answer board's Misc has the
+    same Image tile as the canvas's.
 - **Preview (`boardPreview.ts`):** `drawBoardPreview(saved, { width, height }, board)` draws a
   saved board as an SVG string from its data, for workspace canvas cards and the MCP
   viewer (Epo 2026-11-06: what's on it, not every detail); question canvases, drawn

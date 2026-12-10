@@ -34,7 +34,7 @@ Object.assign(globalThis, {
 type MountOptions = {
   answerArea?: { label: string; movable?: boolean };
   fitPadding?: number[];
-  images?: { none?: boolean };
+  images?: { none?: boolean; shrink?: (file: File) => Promise<Blob> };
   onChange?: () => void;
   question?: { board: string; tip: string };
   saved?: string;
@@ -61,6 +61,10 @@ const mountDrawingBoard = vi.hoisted(() =>
   vi.fn((_host: unknown, _options: MountOptions): unknown => undefined)
 );
 vi.mock('@/features/blocksuite/drawingBoard', () => ({ mountDrawingBoard }));
+const fitImageOffThread = vi.hoisted(() =>
+  vi.fn((file: File, _maxBytes: number) => Promise.resolve(file))
+);
+vi.mock('@/lib/fitImageOffThread', () => ({ fitImageOffThread }));
 const boardImages = vi.hoisted(() =>
   vi.fn((): { file?: Blob; id: string }[] => [])
 );
@@ -135,9 +139,13 @@ vi.mock('@/components/ui/Dialog', () => ({
 
 const { createRoot } = await import('react-dom/client');
 const { default: DrawingBoardScreen } = await import('./DrawingBoardScreen');
-const { drawingUpload, finishOpenDrawing, heldDrawingPictures } = await import(
-  './drawingValue'
-);
+const {
+  BOARD_IMAGE_MAX,
+  BOARD_IMAGES_MAX,
+  drawingUpload,
+  finishOpenDrawing,
+  heldDrawingPictures,
+} = await import('./drawingValue');
 
 const PINNED = { body: null, marks: '', short: '1', summary: '', title: '1' };
 
@@ -169,9 +177,11 @@ it('asks before Done with drawing outside the area, and Done anyway makes the im
   expect(toImage).toHaveBeenCalledOnce();
 });
 
-// E3 (Epo 2026-11-23): the teacher's canvas board moves its area, takes no
-// pictures, and asks in the teacher's words.
-it("a teacher's canvas moves its area, takes no pictures, and asks in its own words", async () => {
+// E3 (Epo 2026-11-23): the teacher's canvas board moves its area and asks in
+// the teacher's words. It takes pictures under the answer board's rule (Epo
+// 2026-12-10, P8): each fitted within BOARD_IMAGE_MAX, at most
+// BOARD_IMAGES_MAX.
+it("a teacher's canvas moves its area, takes pictures as an answer board does, and asks in its own words", async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host as never);
@@ -190,7 +200,17 @@ it("a teacher's canvas moves its area, takes no pictures, and asks in its own wo
     label: m.question_canvas_area(),
     movable: true,
   });
-  expect(options?.images?.none).toBe(true);
+  expect(options?.images?.none).toBe(false);
+  const picture = new File(['x'], 'photo.png', { type: 'image/png' });
+  await options?.images?.shrink?.(picture);
+  expect(fitImageOffThread).toHaveBeenCalledWith(picture, BOARD_IMAGE_MAX);
+  boardImages.mockReturnValue(
+    Array.from({ length: BOARD_IMAGES_MAX }, (_, i) => ({ id: `p${i}` }))
+  );
+  expect(() => options?.images?.shrink?.(picture)).toThrow(
+    m.drawing_pictures_too_many({ max: BOARD_IMAGES_MAX })
+  );
+  boardImages.mockReturnValue([]);
   const done = [...host.ownerDocument.querySelectorAll('button')].filter(
     (b) => b.textContent === m.drawing_board_done()
   );
@@ -343,6 +363,38 @@ it("Done hands the board's pictures on with its value, and the device keeps them
   expect(await drawingUpload(value, false)).not.toHaveProperty('pictures');
   boardImages.mockReturnValue([]);
   mountDrawingBoard.mockImplementation(() => handle);
+  await act(async () => root.unmount());
+});
+
+// A canvas keeps every picture its board shows (P8): Done with one whose
+// file could not be read stays open and says so, and stores nothing.
+it("a canvas's Done with a picture it could not read stores nothing", async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host as never);
+  const file = new Blob(['abc'], { type: 'image/webp' });
+  boardImages.mockReturnValue([{ file, id: 'hash1' }, { id: 'hash2' }]);
+  userToast.mockClear();
+  const store = vi.fn(() => Promise.resolve(null));
+  const onDone = vi.fn();
+  await act(async () =>
+    root.render(
+      <DrawingBoardScreen
+        canvas
+        onClose={() => undefined}
+        onDone={onDone}
+        pinned={PINNED}
+        store={store}
+      />
+    )
+  );
+  await act(async () => finishOpenDrawing());
+  expect(store).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+  expect(userToast).toHaveBeenCalledWith(
+    expect.objectContaining({ title: m.drawing_answer_capture_failed() })
+  );
+  boardImages.mockReturnValue([]);
   await act(async () => root.unmount());
 });
 

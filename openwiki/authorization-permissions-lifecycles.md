@@ -1450,6 +1450,14 @@ Details live in [study-progress.md](study-progress.md).
   stays in the support inbox. Not charged to storage.
 - Signed-out visitors keep their study in the browser only (see Anonymous
   quizzes and flashcards); they record nothing on the bank.
+- A question's drawn canvas may hold pictures (Epo 2026-12-10, P8;
+  [question-bank.md](question-bank.md)): each must be an `image` asset the
+  question owns, the quiz's (`material_id`) or the bank question's
+  (`bank_question_id`, after its write adopts or copies it in), or the save is
+  refused naming it (`ErrCanvasPicture`, 422). An agent's `save_questions`
+  checks the images its canvas ops name before collab sees them, as a
+  workspace canvas's agent writes do: the quiz's own image; for a bank
+  question one the user can open, which the write copies in.
 
 Sources: [study routes](../server/internal/httpapi/huma_study.go) and
 [study store](../server/internal/store/study.go).
@@ -1509,8 +1517,9 @@ people (Epo 2026-12-03, Canvas's model; migration `0209_item_banks.sql`).
   under it (`lockItemBankTx`).
 - **Images** are charged to whoever added or copied them (Who pays, below),
   listed in their Files page, and resolve for the bank's viewers and up
-  (`bankAssetReadable`). Its editors and owner upload a canvas's board and
-  picture (`POST /api/item-banks/{id}/question-uploads`, `bankQuestionScope`;
+  (`bankAssetReadable`). Its editors and owner upload a canvas's board,
+  picture and the pictures on its board (P8)
+  (`POST /api/item-banks/{id}/question-uploads`, `bankQuestionScope`;
   covers stay the owner's); until a question write by the same person adopts
   it, the upload waits in the trash and resolves only for its uploader
   (`SeesTrashedAsset`, migration 0214). Deleting a bank deletes its questions and their image

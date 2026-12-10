@@ -486,9 +486,14 @@ function missingImage(
   ctx.restore();
 }
 
-/** A pasted image drawn as the page draws it: an SVG too, which createImageBitmap
- * can't decode from a file. */
-async function decodeImage(file: Blob) {
+/** A pasted image to draw: its first frame, an animated GIF's or WebP's too,
+ * whatever frame the page shows (Epo 2026-12-10, plan §5a), as the picture
+ * renderer draws it, turned upright by its EXIF orientation as an `<img>` is.
+ * An SVG, which createImageBitmap can't decode from a file and which has no
+ * frames, as the page draws it. */
+async function decodeImage(file: Blob): Promise<CanvasImageSource> {
+  if (file.type !== 'image/svg+xml')
+    return createImageBitmap(file, { imageOrientation: 'from-image' });
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
@@ -1241,8 +1246,10 @@ export function mountDrawingBoard(
             h * scale,
           ] as const;
           const image = await blockImage(block);
-          if (image) ctx.drawImage(image, ...place);
-          else if (use === 'download' && block instanceof ImageBlockModel)
+          if (image) {
+            ctx.drawImage(image, ...place);
+            if (image instanceof ImageBitmap) image.close();
+          } else if (use === 'download' && block instanceof ImageBlockModel)
             missingImage(ctx, place, scale);
         }
       }

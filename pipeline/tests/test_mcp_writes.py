@@ -639,7 +639,16 @@ def test_question_assets_are_those_go_names():
             {"type": "text", "text": "x"},
         ],
         "groups": [
-            {"blocks": [{"type": "canvas", "board": "ea_board", "image": "ea_pic"}]}
+            {
+                "blocks": [
+                    {
+                        "type": "canvas",
+                        "board": "ea_board",
+                        "image": "ea_pic",
+                        "pictures": {"hash_b": "ea_p2", "hash_a": "ea_p1"},
+                    }
+                ]
+            }
         ],
         "parts": [
             {
@@ -656,6 +665,8 @@ def test_question_assets_are_those_go_names():
         "ea_1",
         "ea_board",
         "ea_pic",
+        "ea_p1",
+        "ea_p2",
         "ea_2",
         "ea_sb",
         "ea_si",

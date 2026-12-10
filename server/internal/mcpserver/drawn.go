@@ -20,6 +20,7 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/boardrender"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
+	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -31,7 +32,10 @@ import (
 // the answer area), the board render service draws its picture as Done would,
 // and both are stored as new assets of the quiz or bank question, charged to
 // the user; the block then names them as {type, board, image}. A refused op or
-// a failed render saves nothing.
+// a failed render saves nothing. Pictures (Epo 2026-12-10, P8) follow the
+// workspace canvas's rule for agents: an image op names an image asset the
+// question may use, checked here before collab sees it, and the block's
+// pictures then name every picture the board holds.
 
 // Renderer draws a question canvas's picture (boardrender.Client).
 type Renderer interface {
@@ -58,6 +62,9 @@ type drawing struct {
 	// board and image are the drawing made, stored by putDrawn.
 	board, image store.AgentAsset
 	data         [2][]byte
+	// pictures are the block's pictures after the ops: each picture's id on
+	// the board to its image asset.
+	pictures map[string]any
 }
 
 // where names the drawing for a refusal.
@@ -131,10 +138,19 @@ func canvasLists(q map[string]any) [][]any {
 	return lists
 }
 
+// drawRules say which assets a call's drawings may use: own, a kept board
+// of the question's; picture, an image an op puts on its board.
+type drawRules struct {
+	own     func(question int, asset store.EditorAsset) bool
+	picture func(ctx context.Context, question int, asset store.EditorAsset) bool
+	// refused ends the refusal of an asset picture turns down.
+	refused string
+}
+
 // drawCanvases makes each drawing: its kept board (one own admits for its
-// question) read, the ops applied, the board and its picture checked against
-// the user's caps. Nothing is stored.
-func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, own func(question int, asset store.EditorAsset) bool) error {
+// question) read, the pictures its ops name checked, the ops applied, the
+// board and its picture checked against the user's caps. Nothing is stored.
+func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, rules drawRules) error {
 	if t.render == nil {
 		return errors.New("mcpserver: no board renderer")
 	}
@@ -147,13 +163,20 @@ func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, 
 	for _, d := range drawings {
 		var kept []byte
 		if d.kept != "" {
-			if kept, err = t.keptBoard(ctx, d, own); err != nil {
+			if kept, err = t.keptBoard(ctx, d, rules.own); err != nil {
 				return err
 			}
+		}
+		named, err := t.opPictures(ctx, d, rules)
+		if err != nil {
+			return err
 		}
 		board, err := t.store.EditQuestionBoard(ctx, kept, d.ops)
 		if err != nil {
 			return drawRefusal(d, err)
+		}
+		if d.pictures, err = boardPictures(d, board.Records, named); err != nil {
+			return err
 		}
 		if len(board.Board) > fieldlimits.DrawingBoardBytes {
 			return refusal(fmt.Sprintf("%s: the drawing would be %d bytes, over a canvas's %d; draw less; nothing was saved",
@@ -184,6 +207,110 @@ func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, 
 		d.data = [2][]byte{packed, picture.Data}
 	}
 	return nil
+}
+
+// opPictures checks the image assets a drawing's ops name, as the
+// workspace canvas's agent writes check theirs: each an image the question
+// may use, ready, within a canvas picture's bytes, a PNG, JPEG, GIF or WebP.
+// It answers the ones named.
+func (t *tools) opPictures(ctx context.Context, d *drawing, rules drawRules) (map[string]bool, error) {
+	named := map[string]bool{}
+	for _, op := range d.ops {
+		for _, id := range opAssets(op) {
+			if named[id] {
+				continue
+			}
+			asset, err := t.store.GetEditorAsset(ctx, id)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return nil, err
+			}
+			switch {
+			case err != nil, asset.Purpose != "image", asset.Status != "ready", !rules.picture(ctx, d.question, asset):
+				return nil, refusal(fmt.Sprintf("%s: asset %q %s; nothing was saved", d.where(), id, rules.refused))
+			case asset.SizeBytes > fieldlimits.BoardPictureBytes:
+				return nil, refusal(fmt.Sprintf("%s: picture %s is %d bytes, over a canvas picture's %d: upload a smaller one; nothing was saved",
+					d.where(), id, asset.SizeBytes, fieldlimits.BoardPictureBytes))
+			case !canvasPictureTypes[asset.ContentType]:
+				return nil, refusal(fmt.Sprintf("%s: picture %s is not a PNG, JPEG, GIF or WebP; nothing was saved", d.where(), id))
+			}
+			named[id] = true
+		}
+	}
+	return named, nil
+}
+
+// canvasPictureTypes are the pictures a board takes.
+var canvasPictureTypes = map[string]bool{
+	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
+}
+
+// opAssets are the assets an op names: an image record's, or an image block's
+// in a note record.
+func opAssets(v any) []string {
+	var out []string
+	switch v := v.(type) {
+	case map[string]any:
+		for key, value := range v {
+			if asset, ok := value.(string); ok && key == "asset" {
+				out = append(out, asset)
+				continue
+			}
+			out = append(out, opAssets(value)...)
+		}
+	case []any:
+		for _, value := range v {
+			out = append(out, opAssets(value)...)
+		}
+	}
+	return out
+}
+
+// boardPictures is the block's pictures after its ops: every picture the
+// board holds (an image record's asset, or a note's image block's), by the
+// asset the block's sent pictures name for it, else itself when an op named
+// it. Any other is refused, naming it: the block lost the pictures it kept.
+func boardPictures(d *drawing, records []json.RawMessage, named map[string]bool) (map[string]any, error) {
+	sent := questions.CanvasPictures(d.block)
+	out := map[string]any{}
+	var walk func(v any) error
+	walk = func(v any) error {
+		switch v := v.(type) {
+		case map[string]any:
+			if id, ok := v["asset"].(string); ok && v["type"] == "image" {
+				switch {
+				case sent[id] != "":
+					out[id] = sent[id]
+				case named[id]:
+					out[id] = id
+				default:
+					return refusal(fmt.Sprintf("%s: the picture %s on its board is not in the block's pictures: "+
+						"keep the block's pictures as fetch shows them; nothing was saved", d.where(), id))
+				}
+			}
+			for _, value := range v {
+				if err := walk(value); err != nil {
+					return err
+				}
+			}
+		case []any:
+			for _, value := range v {
+				if err := walk(value); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	for _, raw := range records {
+		var record any
+		if err := json.Unmarshal(raw, &record); err != nil {
+			return nil, err
+		}
+		if err := walk(record); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // keptBoard reads a drawing's kept board, which must be one own admits.
@@ -274,6 +401,11 @@ func (t *tools) putDrawn(ctx context.Context, drawings []*drawing) error {
 			}
 		}
 		d.block["board"], d.block["image"] = d.board.ID, d.image.ID
+		if len(d.pictures) > 0 {
+			d.block["pictures"] = d.pictures
+		} else {
+			delete(d.block, "pictures")
+		}
 	}
 	return nil
 }
@@ -327,7 +459,13 @@ func (t *tools) drawQuiz(ctx context.Context, c *call, args map[string]any, draw
 	if !quiz.Capabilities.CanEditContent {
 		return refusal("The user can read quiz " + quizID + " but not edit it; nothing was saved")
 	}
-	err := t.drawCanvases(ctx, c, drawings, func(_ int, asset store.EditorAsset) bool { return asset.MaterialID == quizID })
+	quizOwn := func(_ int, asset store.EditorAsset) bool { return asset.MaterialID == quizID }
+	err := t.drawCanvases(ctx, c, drawings, drawRules{
+		own:     quizOwn,
+		picture: func(_ context.Context, question int, asset store.EditorAsset) bool { return quizOwn(question, asset) },
+		refused: "is not an image uploaded to this quiz: upload it with create_upload_link and the quiz's id as " +
+			"material_id, then use the asset id its PUT answered",
+	})
 	if err != nil {
 		return err
 	}

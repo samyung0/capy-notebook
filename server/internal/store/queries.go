@@ -2203,6 +2203,18 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 			return Material{}, err
 		}
 	}
+	if p.Content != nil && contentKind == "quiz" {
+		// The pictures on its canvases are the quiz's own and fit a board (P8).
+		pictures, err := materialdoc.CanvasPictureIDs(*p.Content)
+		if err != nil {
+			return Material{}, err
+		}
+		if err := checkCanvasPicturesTx(ctx, tx, pictures, func(asset EditorAsset) bool {
+			return asset.MaterialID == id
+		}); err != nil {
+			return Material{}, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Material{}, err
 	}

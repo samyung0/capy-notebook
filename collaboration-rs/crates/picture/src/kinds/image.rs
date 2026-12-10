@@ -13,10 +13,20 @@ use super::{Ctx, Props};
 use crate::board::Item;
 use crate::{Refusal, display};
 
-/// The largest side and decoded size a picture may have: a file of 1 MiB
-/// can unpack far past what a board shows.
-const SIDE_MAX: u32 = 8192;
-const DECODED_MAX: u64 = 256 * 1024 * 1024;
+/// The board catalog, generated from Go's `boardcatalog` (the crate cannot
+/// depend on the server's copy): its limits are the app's.
+#[path = "../../../server/src/board_catalog.rs"]
+#[allow(dead_code)]
+mod catalog;
+
+/// The largest side a picture may have: every picture on a board is fitted
+/// within the shared `IMAGE_MAX_SIDE` (the browser's `fitImage`, the
+/// gateway's `imagecheck`), so a file of 1 MiB claiming more is refused
+/// before it is unpacked.
+const SIDE_MAX: u32 = catalog::limits::IMAGE_MAX_SIDE as u32;
+/// The most a decode of such a picture allocates: a 16-bit RGBA PNG, the
+/// widest of the four formats' decodes, at 8 bytes a pixel.
+const DECODED_MAX: u64 = SIDE_MAX as u64 * SIDE_MAX as u64 * 8;
 
 pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let p = Props(item);
@@ -90,5 +100,47 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (2, 1));
         assert_eq!(decoded.data(), &[255, 0, 0, 255, 0, 0, 128, 128]);
         assert!(decode(b"not a picture").is_err());
+    }
+
+    /// Done draws a GIF's first frame, whatever frame the page shows (plan
+    /// §5a): a red frame then a blue one decodes red.
+    #[test]
+    fn decodes_a_gifs_first_frame() {
+        use image::codecs::gif::GifEncoder;
+        use image::{Delay, Frame, RgbaImage};
+        let frame = |colour: [u8; 4]| {
+            Frame::from_parts(
+                RgbaImage::from_pixel(2, 2, image::Rgba(colour)),
+                0,
+                0,
+                Delay::from_numer_denom_ms(100, 1),
+            )
+        };
+        let mut gif = Vec::new();
+        {
+            let mut encoder = GifEncoder::new(&mut gif);
+            encoder
+                .encode_frames([frame([255, 0, 0, 255]), frame([0, 0, 255, 255])])
+                .unwrap();
+        }
+        let decoded = decode(&gif).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (2, 2));
+        assert_eq!(&decoded.data()[..4], &[255, 0, 0, 255]);
+    }
+
+    /// A picture's sides stop at the shared IMAGE_MAX_SIDE: one pixel past it
+    /// is refused, at it is drawn. Fails if the limit is the decoder's own.
+    #[test]
+    fn a_picture_past_the_shared_side_is_refused() {
+        let png = |width: u32| {
+            let mut png = Vec::new();
+            image::GrayImage::new(width, 1)
+                .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            png
+        };
+        assert_eq!(SIDE_MAX, 2400);
+        assert!(decode(&png(SIDE_MAX)).is_ok());
+        assert!(decode(&png(SIDE_MAX + 1)).is_err());
     }
 }

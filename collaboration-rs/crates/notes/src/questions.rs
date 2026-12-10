@@ -19,20 +19,20 @@ use crate::limits::merged_cap;
 // The question bounds every validator shares, from the embed catalog
 // (Go `fieldlimits.QuestionBounds`).
 pub use crate::catalog::{
-    QUESTION_ANSWERS_MAX, QUESTION_ASSET_URL_MAX, QUESTION_BLOCKS_MAX, QUESTION_CANVASES_MAX,
-    QUESTION_CHART_LABEL_MAX, QUESTION_CHART_LABELS_MAX, QUESTION_CHART_SERIES_MAX,
-    QUESTION_CHART_SERIES_NAME_MAX, QUESTION_CHART_TITLE_MAX, QUESTION_CHART_VALUE_MAX,
-    QUESTION_DESCRIPTION_MAX, QUESTION_GRAPH_DIMENSION_MAX, QUESTION_GRAPH_DIMENSION_MIN,
-    QUESTION_GRAPH_ELEMENTS_MAX, QUESTION_GRAPH_EXPRESSION_MAX, QUESTION_GRAPH_LABEL_MAX,
-    QUESTION_GRAPH_LATEX_MAX, QUESTION_GRAPH_NAME_MAX, QUESTION_GRAPH_PATH_MAX,
-    QUESTION_GRAPH_POLYGON_MAX, QUESTION_GRAPH_TEXT_SIZE_MAX, QUESTION_GRAPH_TEXT_SIZE_MIN,
-    QUESTION_ID_MAX, QUESTION_IMAGE_DIMENSION_MAX, QUESTION_IMAGES_MAX, QUESTION_MARK_ITEM_MAX,
-    QUESTION_MARKS_MAX, QUESTION_MARKSCHEME_MAX, QUESTION_METADATA_MAX, QUESTION_PARTS_MAX,
-    QUESTION_PLOT_LABEL_MAX, QUESTION_PLOT_MARKS_MAX, QUESTION_PLOT_POINTS_MAX,
-    QUESTION_PLOT_SERIES_MAX, QUESTION_PLOT_TITLE_MAX, QUESTION_TABLE_COLUMNS_MAX,
-    QUESTION_TABLE_ROWS_MAX, QUESTION_TEXT_MAX, QUESTION_TOPICS_MAX, QUESTION_UNIT_MAX,
-    QUIZ_MARKSCHEME_MAX, QUIZ_OPEN_ANSWER_MAX, QUIZ_OPEN_PARTS_MAX, QUIZ_PARTS_MAX,
-    QUIZ_QUESTION_PARTS_MAX,
+    CANVAS_PICTURES_MAX, QUESTION_ANSWERS_MAX, QUESTION_ASSET_URL_MAX, QUESTION_BLOCKS_MAX,
+    QUESTION_CANVASES_MAX, QUESTION_CHART_LABEL_MAX, QUESTION_CHART_LABELS_MAX,
+    QUESTION_CHART_SERIES_MAX, QUESTION_CHART_SERIES_NAME_MAX, QUESTION_CHART_TITLE_MAX,
+    QUESTION_CHART_VALUE_MAX, QUESTION_DESCRIPTION_MAX, QUESTION_GRAPH_DIMENSION_MAX,
+    QUESTION_GRAPH_DIMENSION_MIN, QUESTION_GRAPH_ELEMENTS_MAX, QUESTION_GRAPH_EXPRESSION_MAX,
+    QUESTION_GRAPH_LABEL_MAX, QUESTION_GRAPH_LATEX_MAX, QUESTION_GRAPH_NAME_MAX,
+    QUESTION_GRAPH_PATH_MAX, QUESTION_GRAPH_POLYGON_MAX, QUESTION_GRAPH_TEXT_SIZE_MAX,
+    QUESTION_GRAPH_TEXT_SIZE_MIN, QUESTION_ID_MAX, QUESTION_IMAGE_DIMENSION_MAX,
+    QUESTION_IMAGES_MAX, QUESTION_MARK_ITEM_MAX, QUESTION_MARKS_MAX, QUESTION_MARKSCHEME_MAX,
+    QUESTION_METADATA_MAX, QUESTION_PARTS_MAX, QUESTION_PLOT_LABEL_MAX, QUESTION_PLOT_MARKS_MAX,
+    QUESTION_PLOT_POINTS_MAX, QUESTION_PLOT_SERIES_MAX, QUESTION_PLOT_TITLE_MAX,
+    QUESTION_TABLE_COLUMNS_MAX, QUESTION_TABLE_ROWS_MAX, QUESTION_TEXT_MAX, QUESTION_TOPICS_MAX,
+    QUESTION_UNIT_MAX, QUIZ_MARKSCHEME_MAX, QUIZ_OPEN_ANSWER_MAX, QUIZ_OPEN_PARTS_MAX,
+    QUIZ_PARTS_MAX, QUIZ_QUESTION_PARTS_MAX,
 };
 
 /// `QuestionPolicy`, plus the host a quiz figure may link: the TS reads
@@ -1465,11 +1465,12 @@ fn block_list(value: &Value, min: usize, policy: &Policy) -> Result<Vec<Block>, 
 
 /// A canvas (Epo 2026-11-23): empty, or its board (a gzipped board, the
 /// `board` editor asset purpose) and its picture (a quiz image) together,
-/// both the quiz's editor assets. Only a question's block lists take one;
-/// [block], a note's, refuses it.
+/// both the quiz's editor assets, and a drawn one's pictures (Epo 2026-12-10,
+/// P8, [canvas_pictures]). Only a question's block lists take one; [block], a
+/// note's, refuses it.
 fn canvas(map: &Map<String, Value>) -> Result<Block, String> {
     let what = "block";
-    strict(map, what, &["type"], &["board", "image"])?;
+    strict(map, what, &["type"], &["board", "image", "pictures"])?;
     let board = present(map, "board")
         .map(|v| identifier(v, what))
         .transpose()?;
@@ -1479,12 +1480,53 @@ fn canvas(map: &Map<String, Value>) -> Result<Block, String> {
     if board.is_some() != image.is_some() {
         return fail("A drawn canvas needs both its board and its picture.");
     }
+    if let Some(pictures) = present(map, "pictures") {
+        if board.is_none() {
+            return fail("Only a drawn canvas holds pictures.");
+        }
+        canvas_pictures(pictures)?;
+    }
     Ok(Block {
         kind: "canvas".into(),
         text: None,
         image: image.map(|id| ("assetId", id)),
         description: None,
     })
+}
+
+/// A picture's id on a board, the one its image block keeps (`sourceId`):
+/// BlockSuite's hash of the file (base64url), or the asset id an agent's
+/// image names (Go `questions.PictureID`).
+pub fn picture_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'=' | b'-'))
+}
+
+/// A drawn canvas's pictures (Epo 2026-12-10, P8): each picture's id on the
+/// board ([picture_id]) to the image asset holding its file, at least one
+/// and at most CANVAS_PICTURES_MAX; answers the assets, in the ids' order.
+/// The ids stay with the board, so a copy changes only the assets.
+pub fn canvas_pictures(value: &Value) -> Result<Vec<String>, String> {
+    let what = "block";
+    let Some(pictures) = value.as_object().filter(|map| !map.is_empty()) else {
+        return fail(format!("{what}: invalid canvas pictures"));
+    };
+    if pictures.len() > CANVAS_PICTURES_MAX {
+        return fail(format!(
+            "A canvas holds at most {CANVAS_PICTURES_MAX} pictures."
+        ));
+    }
+    pictures
+        .iter()
+        .map(|(id, asset)| {
+            if !picture_id(id) {
+                return fail(format!("{what}: invalid canvas picture"));
+            }
+            identifier(asset, what)
+        })
+        .collect()
 }
 
 /// The canvases one block list holds, the stem's, a group's or a part's (Epo

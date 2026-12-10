@@ -53,6 +53,24 @@ export function boardFromAsset(assetId: string, url?: string): Promise<string> {
   return board;
 }
 
+/** A picture on a question's canvas (Epo 2026-12-10, P8): its image asset's
+ * file, from `url` where the page names one (a shared page's asset route),
+ * else through the signed-in resolve. A failure is fetched again on the
+ * board's next ask, not retried here. */
+export async function pictureFromAsset(
+  assetId: string,
+  url?: string
+): Promise<Blob> {
+  const response = await (url
+    ? fetch(url)
+    : assetLink(assetId, new AbortController().signal, false).then((link) =>
+        fetch(link.url)
+      ));
+  if (!response.ok)
+    throw new Error(`picture asset fetch failed: ${response.status}`);
+  return response.blob();
+}
+
 /** A board whose images are its material's `image` editor assets, uploaded at
  * once as a note's are (the workspace canvas, Epo 2026-11-09): the uploader pays,
  * the plan's image cap and a full storage refuse, and the Files page lists them.

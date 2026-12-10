@@ -664,10 +664,11 @@ const QUESTION_WORK: &str = "question-board";
 /// canvas, worked on as its bytes alone, with no room, receipt or access
 /// check (Go admits the caller to the quiz or bank and stores the result).
 /// With ops they are applied as a canvas edit's are, under the question
-/// board's rules (no mind map, card or image, and everything written inside
-/// the answer area, [area]), and the answer carries the whole board after
-/// them (`board`, base64) and the edit's answer (`edited`); without, the board
-/// is read. Either way it carries the area, the version and every record.
+/// board's rules (no mind map or card, at most BOARD_IMAGES_MAX images, and
+/// everything written inside the answer area, [area]), and the answer carries
+/// the whole board after them (`board`, base64) and the edit's answer
+/// (`edited`); without, the board is read. Either way it carries the area,
+/// the version and every record.
 async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, DocumentError> {
     let ops = match request.ops.is_empty() {
         true => None,

@@ -1180,9 +1180,21 @@ gets nothing new.
 - **The board:** collab's `POST /internal/boards/question` (the secret's
   internal route, no room, no access check: Go admitted the caller) applies
   the ops to the board's bytes under the question board's rules
-  (`rules::Board::Question`: the question catalog's kinds, no image record or
-  note image, `write::apply`'s area check) and answers the whole board, the
+  (`rules::Board::Question`: the question catalog's kinds, image records and
+  note images included since P8 with at most `BOARD_IMAGES_MAX` (10) on the
+  board, `write::apply`'s area check) and answers the whole board, the
   area, the version and every record. Without ops it reads.
+- **Pictures** (Epo 2026-12-10, P8) follow the workspace canvas's agent rule:
+  before collab sees an op, every `asset` the ops name must be a ready
+  `image` the question may use (`opPictures`): the quiz's own (uploaded with
+  `create_upload_link` and the quiz's id), or for a bank question one the
+  user can open (its resolve route), which the bank write copies in; at most
+  1 MiB (`BoardPictureBytes`), a PNG, JPEG, GIF or WebP; else refused naming
+  it. After the edit the block's `pictures` names every picture the board
+  holds (`boardPictures`): a kept one by the asset the block's sent
+  `pictures` gave, a new one by its own id; a picture the board holds that
+  neither names is refused naming it. The agent-facing texts still say a
+  question's canvas holds no image until Epo signs new ones off.
 - **The answer area** (Q2 A) is the page block's `prop:area`, (0, 0) when
   none is stored, 1920 × 1200 (`area.rs`). Every record a call writes must lie
   inside it: its box as turned, a shape's marks' reach and a connector's

@@ -435,7 +435,17 @@ objects for the reaper.
   review and bank checks keep no drawing and stay at 4 MiB. A request that fails
   after it wrote objects deletes them again (`dropDrawingWrites`), and a Done's
   two attempt checks read one clock, so its bucket writes don't run a time
-  limit's grace out.
+  limit's grace out. A board copied from a question's canvas holds that
+  canvas's pictures, which go up with the answer's own and count in the same
+  10.
+- **Pictures on a question's canvas (Epo 2026-12-10, P8).** A quiz's or bank
+  question's drawn canvas holds at most `CANVAS_PICTURES_MAX` (10,
+  `BoardPictures`), each an ordinary `image` editor asset of the quiz or bank
+  question of at most `BoardPictureBytes` (1 MiB), a PNG, JPEG, GIF or WebP,
+  named in the block's `pictures` (question-bank.md). They are charged, copied
+  (a new row over the same object, the copier paying), adopted, trashed and
+  frozen as the question's other images are (`questions.AssetIDs`); every save
+  checks their rows before anything reads a file (`checkCanvasPicturesTx`).
 - **Seen and deleted.** Billing's breakdown shows practice drawings as
   Canvas; Files › Canvas lists the payer's marked practice drawings after their canvases, and an
   assignment's shows only on its assignment's page and in Grading (Epo

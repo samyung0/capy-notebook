@@ -294,8 +294,23 @@ Canvas blocks (Epo 2026-11-23): the stem, a group's `blocks` (a part with
 sub-parts) and a part's `blocks` may each hold one canvas, empty
 `{type: 'canvas'}` or drawn `{type: 'canvas', board, image}`, its board (a
 gzipped BlockSuite board, the `board` purpose) and picture (an ordinary quiz
-image) two of the quiz's editor assets, always together and with no other
-key; an explanation holds none. A canvas part answers on one canvas, which
+image) two of the quiz's editor assets, always together; an explanation holds
+none. A drawn one may also hold the pictures pasted on its board (Epo
+2026-12-10, P8, "allow images with a uniform constraints across all
+canvases"): `pictures` names each picture's id on the board (its image block's
+`sourceId`, BlockSuite's hash or the asset id an agent's image named;
+`questions.PictureID`) to the image asset holding its file, at most
+`CANVAS_PICTURES_MAX` (10, `fieldlimits.BoardPictures`), never on an empty
+canvas and never empty; no other key. The ids stay with the board, so a copy
+changes only the assets they name. Each picture follows the answer board's
+rule: a PNG, JPEG, GIF (animated too) or WebP of at most `BOARD_IMAGE_MAX`
+(1 MiB) after the paste fits it (`fitImage.ts`); the workspace canvas keeps its
+own sizes. Every save reads each named picture's row, never its file, and
+refuses the question naming the first that is not an image of its own, is
+over 1 MiB or another type (`checkCanvasPicturesTx`, `ErrCanvasPicture`, 422):
+a quiz's content save and its live room's projection (the quiz's images) and
+a bank question's write (its images after adoption); a row gone (purged) shows
+as missing, as an image block's does. A canvas part answers on one canvas, which
 `partAnswerCanvas` (`questions/types.ts`, authored or learner questions) and
 Go's `questions.PartAnswerCanvas` return with where it sits (the stem, the
 group by id or the part) and its index there: the first of its own blocks, or,
@@ -333,11 +348,13 @@ accepts the risk), which leaves the question out of the stored quiz until
 tuned. A drawn canvas is no image. The live quiz's content document keeps a
 drawn canvas as one plain value `drawn: {board, image}`, so a merge never
 splits the pair, and a shared part's `shared: true` in its answer map, which
-learners read too, as the learner view carries it. A drawn canvas's assets
-count, copy, remap and freeze with the quiz's others, as a drawn sample's do
-(`questionAssetIds`, `replaceAssetIds`, Go `AssetIDs` and `RewriteAssetIDs`,
-Rust `asset_ids`); a copy missing either asset drops the pair, leaving
-`{type: 'canvas'}`. Learner snapshots keep it. Marking (Epo 2026-11-23)
+learners read too, as the learner view carries it. A drawn canvas's assets, its pictures
+included, count, copy, remap and freeze with the quiz's others, as a drawn
+sample's do (`questionAssetIds`, `replaceAssetIds`, Go `AssetIDs` and
+`RewriteAssetIDs`, Rust `asset_ids`): every copy (quiz, bank, graded quiz,
+assignment) makes a new row over the same object, charged as the question's
+other images are; a copy missing any of them drops the board, picture and
+pictures together, leaving `{type: 'canvas'}`. Learner snapshots keep it. Marking (Epo 2026-11-23)
 grades a canvas part on its answered image, after its drawn sample's, and the
 canvas it answers in is no figure of its: its own, the first of its blocks
 (`questions.QuestionBlocks`), or, shared, the stem's or group's
@@ -379,11 +396,15 @@ Edit canvas (Epo 2026-12-10: every canvas thumbnail is a stored picture,
 never the board drawn live); empty, a dotted
 canvas reading "Start drawing". Edit canvas, at its top right, opens the
 teacher's board full screen (`DrawingBoardScreen` with `canvas`): its area
-labelled "Canvas area" and movable, no pictures, Done at the top right. Done
-uploads the board and its picture as a drawn sample's are (`quizSampleUpload`)
-and writes `{type: 'canvas', board, image}`, the later Done winning: an open
-board keeps the canvas it opened from while a co-editor's Done changes the
-block under it (`useHeldWhileOpen`), so its own Done writes over that one, and
+labelled "Canvas area" and movable, taking pictures as an answer board does
+(P8: fitted to 1 MiB, at most 10, the same toasts), Done at the top right. Done
+uploads the board and its picture as a drawn sample's are (`quizSampleUpload`),
+and each picture new to the board as a quiz image, a picture the block already
+named keeping its asset, and writes `{type: 'canvas', board, image, pictures?}`,
+the later Done winning: an open
+board keeps the canvas it opened from, its pictures too, while a co-editor's
+Done changes the block under it (`useHeldWhileOpen`), so its own Done writes
+over that one, and
 a drawn sample's board does the same; an emptied board leaves `{type: 'canvas'}`. With anything outside the area it asks first,
 "Part of the canvas is outside the canvas area", Keep editing or Done anyway.
 A canvas part's own canvas has the hint "Put the question inside the canvas.
@@ -542,7 +563,9 @@ the normal answer slot shows nothing else. Answer in Canvas opens the board full
 ahead out of sight per page): the question pinned at the top left, folded to
 one line under a top bar on phones, its canvas left out, and Done at the top
 right, both hidden while a card (a plane, a chart) is open full screen with
-its own Done. The board is the canvas's copy, its dashed answer area labelled
+its own Done. The board is the canvas's copy, its pictures loaded from the
+canvas's `pictures` (P8) and sent with the answer's own on Done as the board
+holds them (a student's board takes pictures under the same rule), its dashed answer area labelled
 "Answer area" (`answerArea`), opened fitted to it, on phones too; the area's
 frame is on the page only, never in the saved board, and not shown read only.
 As it changes (800 ms after the last change, and at once on Done or when the
@@ -711,9 +734,12 @@ quiz keeps it with the keys (`sampleBoard`, `sampleImage`), and it counts,
 copies and freezes with the quiz's other assets; a copy missing either asset
 drops it whole. Authors draw it as the first block of the part's Solution in
 the quiz editor and the question dialog (`DrawnSampleField`, A1–A3); the field and results show its stored image at most 480 × 300 (`DrawnSampleView`, Epo 2026-12-10), and marking sends its image
-before the student's drawing. Its board takes no pictures (Epo 2026-11-10):
-the sample names only its board and image, so a picture's file would have no
-reference to keep it.
+before the student's drawing. Its board takes no pictures of its own (Epo
+2026-11-10): the sample names only its board and image, so a picture's file
+would have no reference to keep it. The pictures of the canvas it was copied
+from load from that canvas's `pictures` (P8); a sample whose canvas later
+dropped one shows an empty frame there on its board, its stored picture
+unchanged.
 
 In an assignment, Done on an emptied board deletes the part's stored drawing
 (`DELETE /api/assignment-attempts/{id}/drawings/{partId}`), so it is neither
@@ -1722,7 +1748,8 @@ passed), so new images come from a quiz, a canvas or MCP.
 **Canvases** (Epo 2026-12-08, S1). An item bank dialog (`QuestionDialog` with
 `bankId`) draws canvases and drawn samples as a quiz's editor does
 (`bankSampleUpload` in `DrawnSample.tsx`). The board's Done uploads the board
-(`board`, gzip) and its picture (`image`) through
+(`board`, gzip), its picture (`image`) and the pictures new to its board
+(`image`, P8) through
 `POST /api/item-banks/{id}/question-uploads` (then the bucket PUT and
 `…/{uploadId}/complete`), open to the bank's editors and owner, and puts them
 in the draft; the dialog's Save keeps them, Cancel drops them. A finished upload

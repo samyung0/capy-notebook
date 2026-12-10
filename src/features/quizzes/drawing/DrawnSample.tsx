@@ -17,37 +17,72 @@ import { useBoardAhead } from './boardPrefetch';
 import {
   useAssetPicture,
   useBoardAsset,
+  useCanvasPictures,
   useHeldWhileOpen,
 } from './CanvasFrame';
 import type { PinnedQuestion } from './DrawingBoardScreen';
 import type { PictureState } from './drawingBoards';
-import type { DrawingValue } from './drawingValue';
+import { type DrawingValue, heldDrawingPictures } from './drawingValue';
 
 /** Stores a drawn board, a sample answer's or a canvas's, as the quiz's or
- * bank question's own assets and returns them. */
-export type UploadDrawnSample = (value: DrawingValue) => Promise<DrawnSample>;
+ * bank question's own assets and returns them. A canvas's (`kept`, the
+ * pictures its block held as the board opened) brings the pictures on its
+ * board too (Epo 2026-12-10, P8): one `kept` names keeps its asset, an object
+ * never overwritten; any other goes up as a new image. A sample answer's
+ * board holds only its canvas's, which stay the canvas's. */
+export type UploadDrawnSample = (
+  value: DrawingValue,
+  canvas?: { kept: Record<string, string> | undefined }
+) => Promise<DrawnSample & { pictures?: Record<string, string> }>;
 
 /** Stores one file of a drawn board as an asset, answering its id. */
-type PutDrawnFile = (
+export type PutDrawnFile = (
   file: File,
   purpose: 'image' | 'board'
 ) => Promise<{ assetId: string }>;
 
 /** A drawn board upload (a sample answer, Q3; a canvas, Epo 2026-11-23): the
- * board gzipped as a `board` asset, beside its image as an ordinary image. */
-function drawnUpload(put: PutDrawnFile): UploadDrawnSample {
-  return async ({ board, image }) => {
-    const packed = await gzipBoard(board);
-    const picture = await (await fetch(image)).blob();
-    const [stored, shown] = await Promise.all([
+ * board gzipped as a `board` asset, beside its image as an ordinary image,
+ * and a canvas's pictures as images. */
+export function drawnUpload(put: PutDrawnFile): UploadDrawnSample {
+  return async (value, canvas) => {
+    const packed = await gzipBoard(value.board);
+    const picture = await (await fetch(value.image)).blob();
+    const [stored, shown, pictures] = await Promise.all([
       put(boardFile(packed, 'sample.ydoc.gz'), 'board'),
       put(
         new File([picture], 'sample-answer', { type: picture.type }),
         'image'
       ),
+      canvas && canvasPictureUploads(value, canvas.kept, put),
     ]);
-    return { board: stored.assetId, image: shown.assetId };
+    return {
+      board: stored.assetId,
+      image: shown.assetId,
+      ...(pictures && { pictures }),
+    };
   };
+}
+
+/** The pictures on a canvas's board as its block names them: each id on the
+ * board to its image asset, `kept`'s where it names one, else a new upload;
+ * none when the board holds none. */
+async function canvasPictureUploads(
+  value: DrawingValue,
+  kept: Record<string, string> | undefined,
+  put: PutDrawnFile
+) {
+  const held = heldDrawingPictures(value);
+  if (!held.length) return;
+  const stored = await Promise.all(
+    held.map(async ({ file, id }) => {
+      const asset = kept?.[id];
+      if (asset) return [id, asset] as const;
+      const named = new File([file], 'picture', { type: file.type });
+      return [id, (await put(named, 'image')).assetId] as const;
+    })
+  );
+  return Object.fromEntries(stored);
 }
 
 /** A quiz's drawn boards, the quiz's own assets. */
@@ -75,7 +110,9 @@ export function bankSampleUpload(bankId: string): UploadDrawnSample {
  * the author with the question pinned (A3); Done stores it, and Done on an
  * emptied board removes it. A new sample starts as a copy of the part's canvas
  * as it is then (`question`, its board asset), the canvas's parts held as on a
- * student's board, with no sync after (Epo 2026-11-23). Open, the board keeps
+ * student's board, with no sync after (Epo 2026-11-23); the pictures on it are
+ * the canvas's (`questionPictures`), loaded from its assets, and a sample
+ * takes none of its own. Open, the board keeps
  * the boards it opened from while a co-editor's Done changes the sample or the
  * canvas, so its own Done, the later one, wins. The board's open state may be
  * held outside, where a menu opens it directly. If the board's code, or a
@@ -89,6 +126,7 @@ export function DrawnSampleField({
   open: openProp,
   pinned,
   question,
+  questionPictures,
   sample,
   upload,
 }: {
@@ -99,6 +137,9 @@ export function DrawnSampleField({
   pinned: PinnedQuestion;
   /** The part's drawn canvas's board asset; none for an empty canvas. */
   question: string | undefined;
+  /** The pictures on that canvas's board (P8), which a sample copied from
+   * it holds under the same ids. */
+  questionPictures?: Record<string, string>;
   sample: DrawnSample | undefined;
   upload: UploadDrawnSample;
 }) {
@@ -113,11 +154,16 @@ export function DrawnSampleField({
   const { board: canvas, failed: canvasLost } = useBoardAsset(question);
   // Either board, the sample's or the canvas it starts from, is here first.
   const here = (!sample || !!board) && (!question || !!canvas);
-  const live = { question: canvas ?? undefined, saved: board ?? undefined };
+  const live = {
+    pictures: questionPictures,
+    question: canvas ?? undefined,
+    saved: board ?? undefined,
+  };
   const opened = useHeldWhileOpen(open, here, live);
   // Mounted ahead once its boards are here; open, as it opened.
   const ahead = useBoardAhead(here);
   const boards = opened?.value ?? live;
+  const loadPicture = useCanvasPictures(boards.pictures);
   const codeFailed = useCodeFailed(boardCode);
   const failed = codeFailed || ((sampleLost || canvasLost) && !opened);
   // A board that could not load closes, telling whoever holds the open state.
@@ -153,6 +199,7 @@ export function DrawnSampleField({
             noPictures
             onClose={() => setOpen(false)}
             onDone={() => setOpen(false)}
+            pictures={{ load: loadPicture }}
             pinned={{
               ...pinned,
               title: `${m.question_ui_sample_answer_heading()} · ${pinned.short || pinned.title}`,

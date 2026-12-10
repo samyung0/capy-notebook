@@ -17,8 +17,10 @@ import { useBoardAhead } from './boardPrefetch';
 import {
   CanvasFrame,
   canvasBoard,
+  canvasPictures,
   useBoardAsset,
   useCanvasPicture,
+  useCanvasPictures,
 } from './CanvasFrame';
 import type { PinnedQuestion } from './DrawingBoardScreen';
 import {
@@ -114,6 +116,12 @@ export function CanvasAnswer({
   const ahead = useBoardAhead(taking && ready);
   // The board's code, or a board it opens, could not load.
   const failed = useCodeFailed(boardCode) || (answered ? answerLost : lost);
+  // A picture on the board: the stored drawing's, else the canvas's (P8),
+  // which a board copied from it holds under the same ids.
+  const questionPicture = useCanvasPictures(canvasPictures(canvas));
+  const loadPicture = async (id: string) =>
+    (storedId && (await fetchDrawingPicture(storedId, id))) ||
+    questionPicture(id);
   const done = (next: DrawingValue | null) => {
     onChange(next);
     setOpen(false);
@@ -179,9 +187,7 @@ export function CanvasAnswer({
               held: isDrawingValue(value)
                 ? heldDrawingPictures(value)
                 : undefined,
-              load: storedId
-                ? (id) => fetchDrawingPicture(storedId, id)
-                : undefined,
+              load: loadPicture,
             }}
             pinned={pinned}
             question={(taking && question) || undefined}

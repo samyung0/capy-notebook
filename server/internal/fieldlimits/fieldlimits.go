@@ -165,8 +165,9 @@ const (
 	DrawingBoardBytes = 400 << 10
 	DrawingImageBytes = 300 << 10
 	DrawingImageSide  = 1_568
-	// A picture pasted on a drawing answer's board, after the browser's
-	// compression, and how many a board holds (Epo 2026-11-09).
+	// A picture pasted on a drawing answer's board or a question's canvas,
+	// after the browser's compression, and how many a board holds (Epo
+	// 2026-11-09; question canvases too since 2026-12-10, P8).
 	BoardPictureBytes = 1 << 20
 	BoardPictures     = 10
 	// A paper's or hand-in's files, the same on every plan (Epo 2026-11-25): at
@@ -210,6 +211,7 @@ var QuestionBounds = map[string]int{
 	"DRAWING_BOARD_MAX":              DrawingBoardBytes,
 	"DRAWING_IMAGE_MAX":              DrawingImageBytes,
 	"DRAWING_IMAGE_SIDE_MAX":         DrawingImageSide,
+	"CANVAS_PICTURES_MAX":            BoardPictures,
 	"SUBMISSION_FILES_MAX":           SubmissionFiles,
 	"SUBMISSION_FILE_MAX":            SubmissionFileBytes,
 	"SUBMISSION_BYTES_MAX":           SubmissionBytes,

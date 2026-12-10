@@ -17,8 +17,10 @@ import { useBoardAhead } from './boardPrefetch';
 import {
   CanvasFrame,
   canvasBoard,
+  canvasPictures,
   useBoardAsset,
   useCanvasPicture,
+  useCanvasPictures,
   useHeldWhileOpen,
 } from './CanvasFrame';
 import type { PinnedQuestion } from './DrawingBoardScreen';
@@ -28,10 +30,11 @@ import type { UploadDrawnSample } from './DrawnSample';
  * A canvas block in the quiz editor (Epo 2026-11-23, E1, E2, E4): the canvas's
  * stored picture, or the empty one with "Start drawing", and Edit canvas at
  * its top right, which fetches the board and opens the teacher's board full
- * screen, its area movable (E3). Done stores the board and its picture as the
- * quiz's assets and hands back the drawn block, or the empty one for an
- * emptied board; the later Done wins: an open board keeps the canvas it
- * opened from while a co-editor's Done changes the block under it. `hint`
+ * screen, its area movable (E3). Done stores the board, its picture and the
+ * pictures pasted on it (Epo 2026-12-10, P8) as the quiz's assets and hands
+ * back the drawn block, or the empty one for an emptied board; the later Done
+ * wins: an open board keeps the canvas it opened from, its pictures too,
+ * while a co-editor's Done changes the block under it. `hint`
  * under it says what goes in it: a Canvas part's own canvas's, or the stem's
  * or a group's. If the board's code or the canvas's board could not load,
  * Edit canvas is "This block cannot be shown".
@@ -58,7 +61,11 @@ export function CanvasField({
   // Its board is fetched on Edit canvas, and opens once here.
   const { board, failed: lost } = useBoardAsset(open ? id : undefined);
   const here = !id || !!board;
-  const opened = useHeldWhileOpen(open, here, board ?? undefined);
+  const opened = useHeldWhileOpen(open, here, {
+    board: board ?? undefined,
+    pictures: canvasPictures(block),
+  });
+  const loadPicture = useCanvasPictures(opened?.value.pictures);
   // The board's code loads in idle time; the board mounts on Edit canvas,
   // leaving the page's one board ahead to a sample answer.
   useBoardAhead(false);
@@ -101,14 +108,17 @@ export function CanvasField({
             canvas
             onClose={() => setOpen(false)}
             onDone={() => setOpen(false)}
+            pictures={{ load: loadPicture }}
             pinned={pinned}
-            saved={opened.value}
+            saved={opened.value.board}
             store={async (value) => {
               if (!value) {
                 onChange({ type: 'canvas' });
                 return null;
               }
-              const stored = await upload(value);
+              const stored = await upload(value, {
+                kept: opened.value.pictures,
+              });
               // Its board is already here: no fetch back.
               rememberBoardAsset(stored.board, value.board);
               onChange({ ...stored, type: 'canvas' });
@@ -121,16 +131,19 @@ export function CanvasField({
   );
 }
 
-/** Whether a canvas kept for the tab still loads, its board and its picture
- * (an empty one has neither): the server trashes the assets a quiz's saves
- * stop naming and purges them a day later. A board or link this page already
- * holds counts as loaded. */
+/** Whether a canvas kept for the tab still loads, its board, its picture and
+ * the pictures on its board (an empty one has none): the server trashes the
+ * assets a quiz's saves stop naming and purges them a day later. A board or
+ * link this page already holds counts as loaded. */
 export async function canvasLoads(block: CanvasBlock): Promise<boolean> {
   if (!('board' in block)) return true;
+  const signal = new AbortController().signal;
   try {
     await Promise.all([
       boardFromAsset(block.board),
-      assetLink(block.image, new AbortController().signal, false),
+      ...[block.image, ...Object.values(block.pictures ?? {})].map((asset) =>
+        assetLink(asset, signal, false)
+      ),
     ]);
     return true;
   } catch {

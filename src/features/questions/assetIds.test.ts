@@ -50,3 +50,37 @@ it("lists and swaps a drawn canvas's and sample answer's assets", () => {
     'b_image',
   ]);
 });
+
+// The pictures on a drawn canvas's board are the quiz's assets too (Epo
+// 2026-12-10, P8): listed with the canvas, and a copy swaps the assets while
+// the ids on the board stay.
+it("lists and swaps the pictures on a drawn canvas's board", () => {
+  const [part] = drawn.parts;
+  const pictured: Question = {
+    ...drawn,
+    parts: [
+      {
+        ...part,
+        blocks: [
+          {
+            board: 'c_board',
+            image: 'c_image',
+            pictures: { hash1: 'c_picture' },
+            type: 'canvas',
+          },
+        ],
+      },
+    ],
+  };
+  expect(questionAssetIds(pictured)).toContain('c_picture');
+  const copied = replaceAssetIds(
+    pictured,
+    new Map([['c_picture', 'd_picture']])
+  );
+  expect(copied.parts[0].blocks[0]).toEqual({
+    board: 'c_board',
+    image: 'c_image',
+    pictures: { hash1: 'd_picture' },
+    type: 'canvas',
+  });
+});

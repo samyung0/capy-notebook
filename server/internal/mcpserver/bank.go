@@ -610,10 +610,19 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 		}
 	}
 	// A drawing changes the board of the question it replaces, and only that.
-	err = t.drawCanvases(ctx, c, drawings, func(question int, asset store.EditorAsset) bool {
+	// Its pictures are the question's own or images the user reads, which the
+	// write copies in as its images (P8).
+	own := func(question int, asset store.EditorAsset) bool {
 		id, _ := picked[question].question["id"].(string)
 		_, replaces := held[id]
 		return replaces && asset.BankQuestionID == id
+	}
+	err = t.drawCanvases(ctx, c, drawings, drawRules{
+		own: own,
+		picture: func(ctx context.Context, question int, asset store.EditorAsset) bool {
+			return own(question, asset) || t.get(ctx, c, pathOf("editor-assets", asset.ID, "resolve"), nil, nil) == nil
+		},
+		refused: "is not an image the user can open",
 	})
 	if err != nil {
 		return nil, err

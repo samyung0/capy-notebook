@@ -36,6 +36,7 @@ import {
 import {
   CanvasPreview,
   canvasBoard,
+  canvasPictures,
 } from '@/features/quizzes/drawing/CanvasFrame';
 import {
   sharingLabels,
@@ -922,11 +923,13 @@ function BlocksColumn({
   );
 }
 
-/** The board asset of the canvas a Canvas part answers in: a new drawn
- * sample's start; none for none or an empty one. */
+/** The board asset of the canvas a Canvas part answers in, a new drawn
+ * sample's start, and the pictures on it; none for none or an empty one. */
 const answerCanvasBoard = (question: Question, part: QuestionPart) => {
   const at = partAnswerCanvas(question, part);
-  return at ? canvasBoard(at.block) : undefined;
+  return at
+    ? { board: canvasBoard(at.block), pictures: canvasPictures(at.block) }
+    : {};
 };
 
 /** A Canvas part's answer with its drawn sample set, or gone for none;
@@ -1780,6 +1783,7 @@ export function QuestionCard({
         </div>
       );
     const adding = sampleFor === part.id;
+    const answerCanvas = answerCanvasBoard(question, part);
     // Its own section after the marking scheme (Epo 2026-11-15): a long
     // answer's written sample or a canvas part's drawn one, which marking reads
     // from the answer.
@@ -1817,7 +1821,8 @@ export function QuestionCard({
           pinned={pinnedQuestion(question, part, number)}
           // A new sample starts from the canvas the part answers in, as it
           // is now.
-          question={answerCanvasBoard(question, part)}
+          question={answerCanvas.board}
+          questionPictures={answerCanvas.pictures}
           sample={answer.sample}
           upload={uploadSample}
         />

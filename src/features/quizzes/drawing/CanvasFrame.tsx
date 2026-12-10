@@ -6,7 +6,10 @@ import {
   useState,
 } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
-import { boardFromAsset } from '@/features/blocksuite/boardAsset';
+import {
+  boardFromAsset,
+  pictureFromAsset,
+} from '@/features/blocksuite/boardAsset';
 import {
   boardCode,
   DrawingBoardScreen,
@@ -65,6 +68,25 @@ export function useHeldWhileOpen<T>(open: boolean, ready: boolean, value: T) {
 /** A drawn canvas's board asset; none for an empty canvas. */
 export const canvasBoard = (block: CanvasBlock) =>
   'board' in block ? block.board : undefined;
+
+/** The pictures on a drawn canvas's board (P8): each id on the board to its
+ * image asset; none for an empty canvas or one without pictures. */
+export const canvasPictures = (block: CanvasBlock | undefined) =>
+  block && 'board' in block ? block.pictures : undefined;
+
+/** Where the pictures on a canvas's board load from (Epo 2026-12-10, P8):
+ * each id `pictures` names, as its image asset, through a shared page's asset
+ * route where the page names one; null for any other id. A board copied from
+ * the canvas (an answer, a drawn sample) holds them under the same ids. */
+export function useCanvasPictures(
+  pictures: Record<string, string> | undefined
+) {
+  const assetUrl = useContext(AssetUrlContext);
+  return async (id: string) => {
+    const asset = pictures?.[id];
+    return asset ? pictureFromAsset(asset, assetUrl?.(asset)) : null;
+  };
+}
 
 /** A stored picture, an editor asset (a drawn canvas's or a drawn sample's
  * `image`), for an image: resolved as an image block's, or through a shared
@@ -153,6 +175,7 @@ export function CanvasView({
 }) {
   const id = canvasBoard(block);
   const picture = useCanvasPicture(block);
+  const loadPicture = useCanvasPictures(canvasPictures(block));
   const [open, setOpen] = useState(false);
   const { board, failed: lost } = useBoardAsset(open ? id : undefined);
   const failed = useCodeFailed(boardCode);
@@ -178,6 +201,7 @@ export function CanvasView({
         <Suspense fallback={null}>
           <DrawingBoardScreen
             onClose={() => setOpen(false)}
+            pictures={{ load: loadPicture }}
             pinned={pinned}
             readOnly
             saved={board}

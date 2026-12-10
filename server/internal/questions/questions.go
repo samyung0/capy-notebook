@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net/url"
@@ -668,9 +669,13 @@ func blocks(value any, policy Policy, holdsCanvas bool) error {
 
 // canvas checks a canvas block (Epo 2026-11-23): empty, or its board (a
 // gzipped board, the `board` editor asset purpose) and its picture (a quiz
-// image) together, both the quiz's editor assets.
+// image) together, both the quiz's editor assets. A drawn one may hold
+// pictures (Epo 2026-12-10, P8): `pictures` names, for each picture's id on
+// the board (its image block's `sourceId`), the image asset holding its file,
+// at most BoardPictures of them. The ids stay with the board, so a copy only
+// changes the assets they name.
 func canvas(b map[string]any) error {
-	if err := keys(b, "type", "board image"); err != nil {
+	if err := keys(b, "type", "board image pictures"); err != nil {
 		return err
 	}
 	_, board := b["board"]
@@ -681,7 +686,47 @@ func canvas(b map[string]any) error {
 	if board && (!str(b["board"], fieldlimits.QuestionID, true) || !str(b["image"], fieldlimits.QuestionID, true)) {
 		return fail("invalid canvas")
 	}
+	raw, pictured := b["pictures"]
+	if !pictured {
+		return nil
+	}
+	if !board {
+		return fail("only a drawn canvas holds pictures")
+	}
+	pictures, ok := raw.(map[string]any)
+	if !ok || len(pictures) == 0 {
+		return fail("invalid canvas pictures")
+	}
+	if len(pictures) > fieldlimits.BoardPictures {
+		return fail(fmt.Sprintf("a canvas holds at most %d pictures", fieldlimits.BoardPictures))
+	}
+	for id, asset := range pictures {
+		if !PictureID.MatchString(id) || !str(asset, fieldlimits.QuestionID, true) {
+			return fail("invalid canvas picture")
+		}
+	}
 	return nil
+}
+
+// PictureID is a picture's id on a board, the one its image block keeps:
+// BlockSuite's hash of the file (base64url), or the asset id an agent's image
+// names.
+var PictureID = regexp.MustCompile(`^[A-Za-z0-9_=-]{1,128}$`)
+
+// CanvasPictures is a drawn canvas block's pictures, each picture's id on the
+// board to its image asset; nil when it holds none.
+func CanvasPictures(b map[string]any) map[string]string {
+	raw, _ := b["pictures"].(map[string]any)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(raw))
+	for id, asset := range raw {
+		if s, ok := asset.(string); ok {
+			out[id] = s
+		}
+	}
+	return out
 }
 
 // minSeries is the fewest series a chart or plot holds: none for a live note
@@ -1741,8 +1786,8 @@ func shuffled(values []any, shuffle func(n int, swap func(i, j int))) []any {
 }
 
 // AssetIDs returns the editor assets referenced by a quiz question's images,
-// its drawn canvases' boards and pictures and its drawn sample answers'
-// boards and images.
+// its drawn canvases' boards, pictures and the pictures on their boards, and
+// its drawn sample answers' boards and images.
 func AssetIDs(q map[string]any) []string {
 	var ids []string
 	for _, blocks := range blockLists(q) {
@@ -1752,6 +1797,7 @@ func AssetIDs(q map[string]any) []string {
 			}
 			if board, image, ok := drawnCanvas(raw); ok {
 				ids = append(ids, board, image)
+				ids = append(ids, PictureAssets(raw.(map[string]any))...)
 			}
 		}
 	}
@@ -1805,6 +1851,30 @@ func drawnSample(raw any) map[string]any {
 	return sample
 }
 
+// PictureAssets is the image assets a drawn canvas block's board shows, in
+// the order of their ids on the board.
+func PictureAssets(b map[string]any) []string {
+	pictures := CanvasPictures(b)
+	ids := make([]string, 0, len(pictures))
+	for _, id := range slices.Sorted(maps.Keys(pictures)) {
+		ids = append(ids, pictures[id])
+	}
+	return ids
+}
+
+// QuestionPictures is every picture asset the drawn canvases of q show.
+func QuestionPictures(q map[string]any) []string {
+	var ids []string
+	for _, blocks := range blockLists(q) {
+		for _, raw := range blocks {
+			if _, _, ok := drawnCanvas(raw); ok {
+				ids = append(ids, PictureAssets(raw.(map[string]any))...)
+			}
+		}
+	}
+	return ids
+}
+
 // drawnCanvas is a drawn canvas block's board and picture.
 func drawnCanvas(raw any) (board, image string, ok bool) {
 	b, _ := raw.(map[string]any)
@@ -1814,10 +1884,10 @@ func drawnCanvas(raw any) (board, image string, ok bool) {
 }
 
 // RewriteAssetIDs maps image assets through idMap and removes images whose
-// asset has no replacement; a drawn canvas missing either of its assets'
-// replacements is left empty, as a drawn sample answer goes whole. It returns
-// false when a part is left without content, because that question can no
-// longer be stored.
+// asset has no replacement; a drawn canvas missing a replacement for any of
+// its assets (its board, its picture, a picture on its board) is left empty,
+// as a drawn sample answer goes whole. It returns false when a part is left
+// without content, because that question can no longer be stored.
 func RewriteAssetIDs(q map[string]any, idMap map[string]string) bool {
 	rewrite := func(raw any) []any {
 		blocks, _ := raw.([]any)
@@ -1831,11 +1901,24 @@ func RewriteAssetIDs(q map[string]any, idMap map[string]string) bool {
 			}
 			if board, image, ok := drawnCanvas(block); ok {
 				b := block.(map[string]any)
-				if idMap[board] == "" || idMap[image] == "" {
+				pictures := CanvasPictures(b)
+				missing := idMap[board] == "" || idMap[image] == ""
+				for _, asset := range pictures {
+					missing = missing || idMap[asset] == ""
+				}
+				if missing {
 					delete(b, "board")
 					delete(b, "image")
+					delete(b, "pictures")
 				} else {
 					b["board"], b["image"] = idMap[board], idMap[image]
+					if pictures != nil {
+						moved := make(map[string]any, len(pictures))
+						for id, asset := range pictures {
+							moved[id] = idMap[asset]
+						}
+						b["pictures"] = moved
+					}
 				}
 			}
 			kept = append(kept, block)

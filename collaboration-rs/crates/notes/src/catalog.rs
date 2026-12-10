@@ -23,6 +23,7 @@ pub const TABLE_VIEW_MAX_COUNT: usize = 20;
 pub const CARD_FRONT_MAX: usize = 200;
 pub const CARD_BACK_MAX: usize = 1000;
 pub const CANVAS_BOARD_MAX: usize = 4194304;
+pub const CANVAS_PICTURES_MAX: usize = 10;
 pub const DRAWING_BOARD_MAX: usize = 409600;
 pub const DRAWING_IMAGE_MAX: usize = 307200;
 pub const DRAWING_IMAGE_SIDE_MAX: usize = 1568;

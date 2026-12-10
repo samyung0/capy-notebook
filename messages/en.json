@@ -3678,7 +3678,6 @@
   "question_canvas_start_drawing": "Start drawing",
   "question_canvas_hint_teacher": "Put the question inside the canvas. Students answer inside it.",
   "question_canvas_part_has_one": "This part has one",
-  "question_canvas_no_pictures": "A canvas can't hold pictures.",
   "question_canvas_area_outside_title": "Part of the canvas is outside the canvas area",
   "question_canvas_area_outside_body": "Pictures and marking show only what's inside it.",
   "question_canvas_area_outside_keep": "Keep editing",

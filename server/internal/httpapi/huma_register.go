@@ -130,7 +130,7 @@ func mapHTTPError(err error) error {
 	if errors.Is(err, store.ErrInvalidCursor) {
 		return huma.Error400BadRequest(err.Error())
 	}
-	if errors.Is(err, store.ErrCoverImage) || errors.Is(err, store.ErrCoverKind) {
+	if errors.Is(err, store.ErrCoverImage) || errors.Is(err, store.ErrCoverKind) || errors.Is(err, store.ErrCanvasPicture) {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
 	// An upload whose session expired (the sweeper) or changed state (its

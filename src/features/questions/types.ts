@@ -89,12 +89,20 @@ export type ImageBlock = {
  * blocks, one a list (never an explanation): empty, or drawn with its board
  * (a gzipped BlockSuite board, the `board` editor asset purpose) and a
  * picture of it (an ordinary quiz image), both the quiz's editor assets and
- * always together. A canvas part answers on its own canvas or the one above
- * it (`partAnswerCanvas`); any other canvas is only looked at. The bank
- * holds none. */
+ * always together. A drawn one may hold pictures (Epo 2026-12-10, P8):
+ * `pictures` names each picture's id on the board (its image block's
+ * `sourceId`) to the image asset holding its file, at most
+ * CANVAS_PICTURES_MAX, so a copy changes only the assets. A canvas part answers
+ * on its own canvas or the one above it (`partAnswerCanvas`); any other
+ * canvas is only looked at. The bank holds none. */
 export type CanvasBlock =
   | { type: 'canvas' }
-  | { type: 'canvas'; board: string; image: string };
+  | {
+      type: 'canvas';
+      board: string;
+      image: string;
+      pictures?: Record<string, string>;
+    };
 /** The canvases a block list holds. */
 export const canvasCount = (blocks: readonly QuestionBlock[]) =>
   blocks.filter((block) => block.type === 'canvas').length;
@@ -555,7 +563,19 @@ export function replaceAssetIds(
   const swap = (block: QuestionBlock): QuestionBlock => {
     if (block.type === 'canvas')
       return 'board' in block
-        ? { board: id(block.board), image: id(block.image), type: 'canvas' }
+        ? {
+            board: id(block.board),
+            image: id(block.image),
+            ...(block.pictures && {
+              pictures: Object.fromEntries(
+                Object.entries(block.pictures).map(([picture, asset]) => [
+                  picture,
+                  id(asset),
+                ])
+              ),
+            }),
+            type: 'canvas',
+          }
         : block;
     if (block.type !== 'image' || !('assetId' in block.image)) return block;
     const assetId = ids.get(block.image.assetId);
@@ -590,7 +610,7 @@ export function replaceAssetIds(
 }
 
 /** Editor assets referenced by a quiz question's images, its drawn canvases
- * and its drawn sample answers. */
+ * (the pictures on their boards too) and its drawn sample answers. */
 export function questionAssetIds(question: Question): string[] {
   return [
     ...[
@@ -599,7 +619,9 @@ export function questionAssetIds(question: Question): string[] {
       ...question.parts.flatMap((part) => [...part.blocks, ...part.solution]),
     ].flatMap((block) => {
       if (block.type === 'canvas')
-        return 'board' in block ? [block.board, block.image] : [];
+        return 'board' in block
+          ? [block.board, block.image, ...Object.values(block.pictures ?? {})]
+          : [];
       return block.type === 'image' && 'assetId' in block.image
         ? [block.image.assetId]
         : [];

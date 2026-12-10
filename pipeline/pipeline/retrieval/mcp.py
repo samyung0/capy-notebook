@@ -1021,7 +1021,8 @@ def _blocks(question: dict[str, Any]) -> list[list[Any]]:
 
 def _question_assets(question: dict[str, Any]) -> list[str]:
     """The editor assets a stored question names: its images, its drawn
-    canvases' boards and pictures, and its parts' drawn sample answers (Go's
+    canvases' boards and pictures with the pictures on their boards (by their
+    ids on the board), and its parts' drawn sample answers (Go's
     questions.AssetIDs)."""
 
     def named(*values: Any) -> list[str]:
@@ -1040,6 +1041,9 @@ def _question_assets(question: dict[str, Any]) -> list[str]:
                 and len(named(block.get("board"), image)) == 2
             ):
                 ids += named(block.get("board"), image)
+                pictures = block.get("pictures")
+                if isinstance(pictures, dict):
+                    ids += named(*(pictures[k] for k in sorted(pictures)))
     for part in question.get("parts") or []:
         answer = part.get("answer") if isinstance(part, dict) else None
         sample = answer.get("sample") if isinstance(answer, dict) else None
