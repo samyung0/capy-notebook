@@ -1,8 +1,10 @@
 # Question canvas pictures drawn in Rust (plan, 2026-12-10)
 
 **Status: plan only, nothing built.** Scope settled by Epo on 2026-12-10
-(server only, a one-to-one port); four picks and the order of work remain
-(§11) before any code. Pictures for the visual picks:
+(server only, a one-to-one port). Open before any code (§11): P1 previews,
+P5 the faces a viewer's computer supplies (Chinese, Japanese and Korean;
+emoji), P7 saving before the picture, the order of work, and whether step 1
+lands on its own. Pictures:
 https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC
 
 Asked by Epo through the coordinator "Canvas geometry: angles, arcs and 3D
@@ -101,7 +103,9 @@ It runs in four steps, as BetterOffice's raster crates do:
    layer (`Layout`/`Held`), which keeps every stored prop. A module rather
    than a crate of its own because the server crate is a binary with no
    library, and with no WebAssembly build nothing else needs the board model;
-   splitting it into a library stays possible later.
+   splitting it into a library stays possible later. The renderer takes bytes
+   and gives bytes (no threads, files or network inside it), which costs
+   nothing and leaves a browser build possible if it is ever wanted.
 2. **Lay out** what the editor computes and never saves (§3): connector routes,
    stroke outlines, Scribbled outlines, text wraps, note blocks, formula boxes,
    plane grids and labels.
@@ -131,8 +135,8 @@ which answers the board and its picture together. Go keeps storing both and
 loses the `Renderer` interface and the board-render client; one request
 instead of two. A kept board that holds image blocks (a person pasted them;
 agents add none) needs their bytes: Go sends the kept board's images with the
-request, read from the bucket as it reads the board (pick P8; today they are
-left out). A picture is estimated at well under 100 ms (resvg drew the
+request, read from the bucket as it reads the board. Done draws them, so the
+port does too (board-render leaves them out today). A picture is estimated at well under 100 ms (resvg drew the
 sample board's preview SVG in 55–65 ms on the Mac with fonts loaded once; to
 measure). Fonts load once at start.
 
@@ -187,6 +191,36 @@ Two things that look like vendored BlockSuite changes are not needed:
 - **Connector routes are not saved, and need not be.** With the router ported,
   Rust routes from the same inputs.
 
+## 3a. Where one-to-one cannot be exact
+
+Most of the port matches Done by construction: the same saved geometry, the
+same algorithms, the same font files. Four places cannot, and the plan says
+what it does about each.
+
+- **Faces the viewer's computer supplies.** Done's picture itself differs from
+  one person's computer to the next here, so there is no single picture to
+  match and the server has to pick a face: Chinese, Japanese and Korean
+  (pick P5 a), emoji (pick P5 b), inline code in notes (Liberation Mono, which
+  is in the browser's own list) and plane, chart and solid labels (Liberation
+  Sans and Serif: Arial's and Times's widths, so every label sits in the same
+  place; the letters differ slightly). The page shows each.
+- **Line breaks in notes.** Chrome breaks lines by ICU's rules; BetterOffice's
+  text crate uses `unicode-linebreak` (Unicode's default rules). They agree on
+  Latin text and can differ around Chinese and Japanese punctuation and some
+  symbols. The port closes this by breaking note and text lines with ICU4X's
+  `icu_segmenter` (pure Rust, the rules Chrome uses; a small dependency, no
+  dictionaries needed for these scripts). No pick.
+- **Text widths.** Chrome shapes with HarfBuzz; the port uses its Rust port,
+  rustybuzz, on the same files, so widths agree to a fraction of a pixel. A
+  wrap can still land differently when a word ends within that fraction of
+  the box edge. Nothing closes this short of a browser; the compare test (§9)
+  shows how often it happens.
+- **Notes in Done go through html2canvas**, which copies the page's layout
+  into the picture but draws some things its own way. The port matches Done's
+  picture, which is what the grader reads. Where the compare test finds
+  html2canvas drawing something differently from the editor, that case comes
+  to Epo with a picture rather than being copied or fixed silently.
+
 ## 4. Fonts
 
 The server needs TrueType or OpenType files; the app loads woff2 (Fontsource
@@ -201,16 +235,18 @@ included, and the Rust font crate embeds them (`include_bytes!`).
 | Lora | Lora variable, normal and italic | the same |
 | JetBrainsMono | JetBrains Mono variable, normal and italic | the same |
 | Note text | the picture's light mode drops the note font mapping (`chrome.css:7`, `drawingBoard.ts:1275`), leaving AFFiNE's stack, whose first family, Inter, the board maps to Fustat; in the editor the notion style uses the system stack | Fustat (to confirm against the references, §9) |
-| Inline code in notes | the system monospace stack | JetBrains Mono (a small gap) |
-| Plane, chart and solid labels | the viewer's system Arial and Times New Roman | Liberation Sans and Serif, which share their metrics and ship in BetterOffice's Latin pack |
+| Inline code in notes | the stack `"SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", …` (`attribute-renderer.ts:21`): the viewer's system monospace | Liberation Mono, the open face in that same stack (§3a) |
+| Plane, chart and solid labels | the viewer's system Arial and Times New Roman | Liberation Sans and Serif, which share their metrics (§3a) |
 | KaTeX | `katex/dist/fonts`, 20 faces (TTF ships with the package) | the same TTFs, each registered with explicit family, weight and style (their files all say regular/upright, which drew "sin" in italic in the trial) |
-| CJK | system fonts (only Latin subsets are declared) | pick P5 |
+| CJK | system fonts (only Latin subsets are declared) | pick P5 a |
+| Emoji | the viewer's colour emoji (Apple Color Emoji, Segoe UI Emoji) | pick P5 b |
 
 Latin faces come to about 4 MB (estimate). `ooxml-text`'s `FontStore` picks
 fallback by cmap coverage but always uses a variable font's default instance
 (`font_store.rs:866`), so it needs an extension to pass the weight to rustybuzz
-and skrifa. No emoji face: an emoji would draw as a missing glyph, as
-BetterOffice's would.
+and skrifa. The Liberation faces are copied in as plain TTF files rather than
+through BetterOffice's font packs, whose files are zstd-compressed and bring
+in a C library.
 
 ## 5. Formulas
 
@@ -336,7 +372,7 @@ Each step lands alone unless it says otherwise.
 6. **Formulas**: katex-rs, the walker, the fallback, every KaTeX pin to
    0.19.1 and the version pair test.
 7. **Wire it up**: `POST /internal/boards/question` answers the picture (and Go
-   sends a kept board's images, P8), Go stores it, `draw` is turned back on
+   sends a kept board's images), Go stores it, `draw` is turned back on
    (MCP texts back, told to Epo first), docs, a check on UAT with real agent
    drawings. Needs 4–6.
 
@@ -347,9 +383,11 @@ most of it ports of code that exists in TypeScript.
 
 Settled on 2026-12-10: P2, P3 and P4 are the one-to-one ports (the router,
 the seeded hand-drawn outlines, laid-out notes), and P6 is no WebAssembly.
-Open: P1, P5, P7, P8 and the order of work (§10).
+The one-to-one rule also settles P8: a person's pasted images are drawn, as
+Done draws them. Open: P1, P5, P7, the order of work (§10) and whether step 1
+(remove board-render, refuse `draw`) lands on its own now.
 
-Pictures for P5 and the formula fallback:
+Pictures for P1, P5 and the formula fallback:
 https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC (private to the account;
 sources and crops in `artifacts/2026-12-10-canvas-renderer-plan/` of the
 epic-robinson worktree, not committed)
@@ -359,15 +397,23 @@ epic-robinson worktree, not committed)
   Files › Canvas drawings would need practice marking images kept and charged.
 - **P2, P3, P4** (settled): port the router, the hand-drawn outlines and the
   note layout.
-- **P5. Chinese, Japanese and Korean text** on server pictures. Recommended:
-  Noto Sans TC first, then SC, JP and KR, from BetterOffice's CJK font pack as
-  files loaded on first use. The browser uses the viewer's system face
-  (PingFang, Microsoft JhengHei), so these glyphs look a little different in
-  agent pictures.
+- **P5. Faces the viewer's computer supplies** (§3a).
+  - a) Chinese, Japanese and Korean. Recommended: Noto Sans TC first, then SC,
+    JP and KR, as font files in the collab image loaded on first use (the
+    faces BetterOffice packs, taken as plain files). The browser uses the
+    viewer's system face (PingFang, Microsoft JhengHei), so these glyphs look
+    a little different in agent pictures.
+  - b) Emoji. Recommended: Noto Color Emoji (COLRv1, a few MB, estimate):
+    colour like Done, about 500 lines to paint colour glyphs (skrifa reads
+    them; tiny-skia has linear and radial gradients but no sweep gradient,
+    which needs a small fill of its own). Cheaper: Noto Emoji, one colour in
+    the text's colour, no new code. Without either, an emoji draws as a blank
+    box, as in BetterOffice.
 - **P6** (settled): no WebAssembly build.
 - **P7. May an agent's drawing be saved before its picture exists?**
   Recommended: no (§7 D1 until the renderer lands, then it is drawn in the same
   request).
-- **P8. A person's pasted images in an agent's picture.** a) Go sends the kept
-  board's images with the request so the picture shows them (recommended).
-  b) leave them out, as board-render does today.
+- **P8** (settled by the one-to-one rule): pasted images are drawn.
+- **Order of work** (§10): as listed, each step landing alone. And step 1
+  (remove board-render, refuse `draw`, MCP texts changed) can land now with
+  this branch, before any Rust.
