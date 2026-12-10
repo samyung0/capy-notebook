@@ -53,6 +53,7 @@ import { holdSource, takeSourceOpen } from './sourceOpen';
 import { applyOwnUpdate } from './sourceState';
 import {
   canEncodeWebp,
+  captureOnOpen,
   createThumbnailCapture,
   NOT_DRAWN_YET,
   openedOn,
@@ -97,7 +98,7 @@ const POSITION_WAIT_MS = 1000;
 interface OfficeRuntimeOptions {
   canEdit: boolean;
   citation?: OfficeCitation;
-  file: Pick<SourceFile, 'id' | 'name'>;
+  file: Pick<SourceFile, 'id' | 'name' | 'thumbnailNeeded'>;
   format: OfficeFormat;
   initialMode?: OfficeMode;
   /** A file outside the workspace's sources (a submission's .docx): its
@@ -329,6 +330,9 @@ export function useOfficeRuntime({
   // Renders asked of a view before every page is in: their time limit starts
   // at `ready` (Q804 A).
   const readyWaiters = useRef(new Set<() => void>());
+  // A View frame showing the file: its card is drawn once if Go says it is
+  // needed (`thumbnailNeeded`).
+  const [viewShown, setViewShown] = useState(false);
   // The frame whose editor failed to render (Q687): its strip offers Reload.
   const [crashedFrame, setCrashedFrame] = useState<number | null>(null);
   // The source document the frame was loaded with: a frame still showing an
@@ -971,6 +975,7 @@ export function useOfficeRuntime({
       if (message.type === 'ready') {
         officeMark('ready');
         if (frameOpen.current === 'opening') frameOpen.current = 'ready';
+        if (modeRef.current === 'view') setViewShown(true);
         for (const start of readyWaiters.current) start();
         readyWaiters.current.clear();
         setAnalysis(message.analysis);
@@ -1114,6 +1119,24 @@ export function useOfficeRuntime({
       openedOn(captureRef.current, held, staleSeen.current);
   }, [held]);
 
+  // A View open whose card is missing, from before 480 px cards or older
+  // than the saved document draws page 1 once, at idle (Epo 2026-12-08):
+  // files are view-only, so no edit would ever capture it.
+  const renderRef = useRef(render);
+  renderRef.current = render;
+  const cardDrawn = useRef(false);
+  const cancelCard = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!(viewShown && mode === 'view' && file.thumbnailNeeded)) return;
+    if (cardDrawn.current) return;
+    cardDrawn.current = true;
+    cancelCard.current = captureOnOpen(
+      { fileId: file.id },
+      async () => (await renderRef.current('thumbnail')).pages[0]?.bytes ?? null
+    );
+  }, [file.id, file.thumbnailNeeded, mode, viewShown]);
+  useEffect(() => () => cancelCard.current?.(), []);
+
   // Browsers that cannot encode WebP (Safari) capture nothing.
   useEffect(() => {
     if (mode !== 'edit') return;
@@ -1134,7 +1157,7 @@ export function useOfficeRuntime({
           return format === 'docx' ? NOT_DRAWN_YET : null;
         },
         upload: (drawn, keepalive) =>
-          uploadThumbnail(file.id, drawn, keepalive),
+          uploadThumbnail({ fileId: file.id }, drawn, keepalive),
       });
       captureRef.current = capture;
       if (heldRef.current)

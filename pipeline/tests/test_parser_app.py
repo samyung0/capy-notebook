@@ -1956,8 +1956,8 @@ def test_office_run_keeps_only_evidence_in_bundle(monkeypatch, tmp_path):
     from PIL import Image
 
     with Image.open(io.BytesIO(page)) as image:
-        # An A4 page 200 px wide; PyMuPDF rounds 283.03 up.
-        assert (image.format, image.size) == ("PNG", (200, 284))
+        # An A4 page 480 px wide; PyMuPDF rounds 679.26 up.
+        assert (image.format, image.size) == ("PNG", (480, 680))
 
 
 def test_a_pdf_parse_bundles_page_one_from_its_repaired_bytes(monkeypatch, tmp_path):
@@ -2005,7 +2005,7 @@ def test_a_pdf_parse_bundles_page_one_from_its_repaired_bytes(monkeypatch, tmp_p
         page = archive.read("page1.png")
     with Image.open(io.BytesIO(page)) as image:
         # The repaired 800 x 400 page, not the 595 x 842 source.
-        assert (image.format, image.size) == ("PNG", (200, 100))
+        assert (image.format, image.size) == ("PNG", (480, 240))
 
 
 def test_a_failed_page_render_leaves_the_parse_and_bundle_intact(monkeypatch, tmp_path):

@@ -23,6 +23,7 @@ import {
 import * as Y from 'yjs';
 import { drawGraph } from '@/features/graph/draw';
 import { FIT_SIDE_MAX, fitMarks, fitWindow } from '@/features/graph/fit';
+import { formulaPending } from '@/features/graph/formula';
 import {
   type ElementEntry,
   keyedElements,
@@ -33,6 +34,7 @@ import type { Frame, Graph, GraphElement } from '@/features/graph/model';
 import { bboxOf, PLANE_ZOOM, type View } from '@/features/graph/view';
 import { cardPaper, type Paper } from './boardData';
 import type { Vec } from './boardGeometry';
+import { drawCard } from './cardBitmap';
 
 /** The plane's top left corner in its own units, and board pixels per unit. A polar
  * plane draws rings and spokes round its origin instead of squares (Epo 2026-11-08). */
@@ -228,14 +230,33 @@ const planeRenderer: ElementRenderer<PlaneElementModel> = (
       .rotateSelf(model.rotate)
       .translateSelf(-w / 2, -h / 2)
   );
-  drawPlane(
-    ctx,
-    { h, w, x: 0, y: 0 },
-    model,
-    model.elementList,
-    cardPaper(renderer.getColorScheme()),
-    () => renderer.refresh()
-  );
+  // Its own object per scheme and for an image (`asImage`), so a bitmap never
+  // crosses between the screen and an export.
+  const paper = cardPaper(renderer.getColorScheme());
+  const { elementList, polar, ppu, x0, y0 } = model;
+  const plane = (target: CanvasRenderingContext2D) =>
+    drawPlane(target, { h, w, x: 0, y: 0 }, model, elementList, paper, () =>
+      renderer.refresh()
+    );
+  // Drawn straight while a formula on it is still laid out (or failed to be,
+  // tried again each draw); then copied from its bitmap while none of these
+  // change (cardBitmap.ts).
+  if (
+    elementList.some(
+      (element) => element.type === 'formula' && formulaPending(element.latex)
+    )
+  )
+    plane(ctx);
+  else
+    drawCard(
+      renderer,
+      model,
+      ctx,
+      w,
+      h,
+      [elementList, paper, polar, ppu, x0, y0, w, h],
+      plane
+    );
 };
 
 /** The full-screen editor, set by its module so this one stays light. */

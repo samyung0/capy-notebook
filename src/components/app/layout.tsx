@@ -60,7 +60,7 @@ export function PagePanel({
             )}
             ref={scrollRef}
           >
-            {phoneRow && <PhoneTopRow className="shrink-0 px-4 pt-3 pb-2" />}
+            {phoneRow && <PhoneTopRow className="page-px shrink-0 pt-3 pb-2" />}
             {header && <div className="shrink-0">{header}</div>}
             <div
               className={cn(

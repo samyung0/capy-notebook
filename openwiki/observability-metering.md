@@ -136,7 +136,13 @@ sessionStorage and replaces the address (`history.replaceState`, no reload)
 with a `-` placeholder; the page reads the token from there, a refresh too,
 and drops it once redeemed, accepted or refused (`urlTokenStash.ts`). A share
 dialog's workspace preview link can still appear in a DOM frame (text is
-masked, link targets are not). Cloudflare Workers Logs keep
+masked, link targets are not). A drawing board's BlockSuite part
+(`.capy-board > editor-host`: its canvas, cards and toolbars) is blocked, each
+element inside named as well, so rrweb drops a moved card's change before
+parsing its style (Epo 2026-12-08): recording each card moved by a pan or drag
+took 300-500 ms a gesture at 4x CPU, and the drawing is a canvas, which a
+replay never held. The board's menu, save status and card editors are recorded
+as before. Cloudflare Workers Logs keep
 the site Worker's request URLs (`/w/*`, `/share/*`, `/p/*`), accepted as a
 trusted platform log (Sam 2026-10-19).
 

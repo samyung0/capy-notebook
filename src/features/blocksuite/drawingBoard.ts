@@ -212,6 +212,7 @@ import {
 import { unknownStore } from './boardUnknown';
 import { unknownViews } from './boardUnknownView';
 import { BoardUploads, boardUploads } from './boardUploads';
+import { forgetBoard } from './cardBitmap';
 import {
   guardQuestion,
   holdsQuestion,
@@ -1522,6 +1523,8 @@ export function mountDrawingBoard(
       document.fonts.removeEventListener('loadingdone', redrawOnFont);
       closeBoardEditor(gfx);
       forgetFormulas();
+      const renderer = surfaceOf(gfx)?.renderer;
+      if (renderer) forgetBoard(renderer);
       render(null, board, { renderBefore: drawnEnd });
       board.remove();
       closeStore?.();

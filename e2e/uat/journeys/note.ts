@@ -82,6 +82,9 @@ export type AssetRow = {
   object_path: string;
   content_type: string;
   size_bytes: string;
+  /** Its stored thumbnail (assetthumb, written after ready), charged with it. */
+  thumbnail_key: string | null;
+  thumbnail_bytes: number;
   status: string;
   aged: boolean;
   /** In the hidden trash: a save stopped using it; purged after a day. */
@@ -91,7 +94,7 @@ export type AssetRow = {
 /** The material's editor asset rows; `aged` once completed over 60 s ago. */
 export async function materialAssets(run: UatRun, materialId: string) {
   return run.query<AssetRow>(
-    `SELECT id,material_id,user_id,created_by,object_path,content_type,size_bytes,status,
+    `SELECT id,material_id,user_id,created_by,object_path,content_type,size_bytes,thumbnail_key,thumbnail_bytes,status,
     completed_at < now() - interval '60 seconds' AS aged, trashed_at IS NOT NULL AS trashed
     FROM editor_assets WHERE material_id=%s ORDER BY created_at`,
     [materialId]
@@ -1141,7 +1144,7 @@ async function pasteQuizBlock(
  * Quiz editor: quizzes edit live (Epo 2026-10-10), so a picked image over
  * 2 MB is shrunk to WebP in the browser and uploads at once (D6); the content
  * names the new asset once the quiz projects. The owner's charge grows by the
- * asset plus the content. Returns the asset row.
+ * asset and its thumbnail plus the content. Returns the asset row.
  */
 export async function quizImageOnPick(run: UatRun, quizId: string) {
   const png = noisePng(2400, 1600);
@@ -1172,6 +1175,12 @@ export async function quizImageOnPick(run: UatRun, quizId: string) {
     () => contentText(run, quizId),
     (text) => text.includes(uploaded.id)
   );
+  // Its thumbnail lands after ready (assetthumb) and is charged with it.
+  await run.poll(
+    'quiz image thumbnail stored',
+    () => materialAssets(run, quizId),
+    (rows) => rows.length === 1 && rows[0].thumbnail_key !== null
+  );
   const [asset, ...rest] = await materialAssets(run, quizId);
   assert.deepEqual(rest, []);
   assert.equal(asset.status, 'ready');
@@ -1188,6 +1197,7 @@ export async function quizImageOnPick(run: UatRun, quizId: string) {
   assert.equal(
     (await charge(run)) - before,
     Number(asset.size_bytes) +
+      asset.thumbnail_bytes +
       Number((await materialRow(run, quizId)).size_bytes) -
       quizSize
   );

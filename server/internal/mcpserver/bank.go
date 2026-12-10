@@ -583,9 +583,9 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 	picked := make([]bankQuestion, len(raw))
 	var named, assets []string
 	for i, item := range raw {
-		q, err := checkBankQuestion(item)
+		q, err := checkBankQuestion(item, i)
 		if err != nil {
-			return nil, refusal(fmt.Sprintf("question %d: %v; nothing was saved", i+1, err))
+			return nil, refusal(fmt.Sprintf("%v; nothing was saved", err))
 		}
 		picked[i] = q
 		if id, _ := q.question["id"].(string); strings.HasPrefix(id, "bq_") && !strings.Contains(id, ",") {
@@ -648,7 +648,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 			}
 			switch {
 			case !refused(err):
-				said := fmt.Sprintf("whether question %d was saved is not known", i+1)
+				said := fmt.Sprintf("whether questions[%d] was saved is not known", i)
 				if len(out.Questions) > 0 {
 					said = "saved " + out.saved() + "; " + said
 				}
@@ -657,8 +657,8 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 				}
 				return nil, failed(err, said+"; "+bankNow)
 			case len(out.Questions) > 0:
-				return nil, refusal(fmt.Sprintf("saved %s; question %d was refused, so it and the rest were not saved: %v",
-					out.saved(), i+1, err))
+				return nil, refusal(fmt.Sprintf("saved %s; questions[%d] was refused, so it and the rest were not saved: %v",
+					out.saved(), i, err))
 			}
 			return nil, err
 		}
@@ -672,11 +672,18 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 // checkBankQuestion is one question of a bank write as the route checks it,
 // before anything is written: its tags (a list of text, cleaned as the route
 // cleans them, store.CleanBankTags) and the browse_bank row's dates taken out,
-// then the question format without the topics a bank drops.
-func checkBankQuestion(item any) (bankQuestion, error) {
+// then the question format without the topics a bank drops. A refusal names
+// the question once, as questions.Validate does: by its id, or else by its
+// place in the write (i).
+func checkBankQuestion(item any, i int) (bankQuestion, error) {
 	src, ok := item.(map[string]any)
 	if !ok {
-		return bankQuestion{}, errors.New("a question is an object")
+		return bankQuestion{}, fmt.Errorf("questions[%d]: a question is an object", i)
+	}
+	id, _ := src["id"].(string)
+	whose := fmt.Sprintf("questions[%d]: ", i)
+	if id != "" {
+		whose = "question " + id + ": "
 	}
 	q := bankQuestion{question: map[string]any{}, tags: []string{}}
 	for k, v := range src {
@@ -685,21 +692,21 @@ func checkBankQuestion(item any) (bankQuestion, error) {
 	if raw, sent := q.question["tags"]; sent {
 		list, ok := raw.([]any)
 		if !ok {
-			return bankQuestion{}, errors.New("tags is a list of text")
+			return bankQuestion{}, errors.New(whose + "tags is a list of text")
 		}
 		texts := make([]string, len(list))
-		for i, tag := range list {
-			if texts[i], ok = tag.(string); !ok {
-				return bankQuestion{}, errors.New("tags is a list of text")
+		for n, tag := range list {
+			if texts[n], ok = tag.(string); !ok {
+				return bankQuestion{}, errors.New(whose + "tags is a list of text")
 			}
 			// The route's TagValue bound, checked here so no write lands first.
-			if utf8.RuneCountInString(texts[i]) > fieldlimits.TagValue {
-				return bankQuestion{}, fmt.Errorf("a tag is at most %d characters", fieldlimits.TagValue)
+			if utf8.RuneCountInString(texts[n]) > fieldlimits.TagValue {
+				return bankQuestion{}, fmt.Errorf("%sa tag is at most %d characters", whose, fieldlimits.TagValue)
 			}
 		}
 		tags, err := store.CleanBankTags(texts)
 		if err != nil {
-			return bankQuestion{}, err
+			return bankQuestion{}, errors.New(whose + err.Error())
 		}
 		q.tags, q.tagsSent = tags, true
 	}
@@ -707,6 +714,10 @@ func checkBankQuestion(item any) (bankQuestion, error) {
 		delete(q.question, key)
 	}
 	if err := questions.Validate(q.question, questions.Policy{}); err != nil {
+		if id == "" {
+			// Validate names a question by its id; this one has none.
+			return bankQuestion{}, errors.New(whose + err.Error())
+		}
 		return bankQuestion{}, err
 	}
 	return q, nil

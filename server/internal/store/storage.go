@@ -678,13 +678,15 @@ func (s *Store) ReconcileStorage(
 // one either (migration 0203); their uploads reserve nothing.
 // An assignment drawing's kept picture is charged to no one (Epo 2026-12-02,
 // migration 0207).
+// A file's, editor image's or material's thumbnail counts beside its bytes
+// (Epo 2026-12-08, migration 0212).
 const storageRecountSQL = `SELECT
-	COALESCE((SELECT sum(size_bytes) FROM files WHERE user_id=$1 AND submission_position IS NULL), 0)
-	+ COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1 AND trashed_at IS NULL), 0)
+	COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM files WHERE user_id=$1 AND submission_position IS NULL), 0)
+	+ COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM files WHERE billed_to=$1 AND trashed_at IS NULL), 0)
 	+ COALESCE((SELECT sum(storage_bytes) FROM source_documents WHERE user_id=$1),0)
-	+ COALESCE((SELECT sum(size_bytes) FROM editor_assets
+	+ COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM editor_assets
 		WHERE user_id=$1 AND status='ready'), 0)
-	+ COALESCE((SELECT sum(size_bytes) FROM materials
+	+ COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM materials
 		WHERE owner_user_id=$1), 0)
 	+ COALESCE((SELECT sum(frozen_bytes) FROM assignments
 		WHERE frozen_by=$1), 0)
@@ -798,14 +800,14 @@ type StorageBreakdown struct {
 func (s *Store) storageBreakdown(ctx context.Context, userID string) (StorageBreakdown, error) {
 	var b StorageBreakdown
 	err := s.pool.QueryRow(ctx, `WITH assets AS (
-		SELECT a.purpose, a.size_bytes, m.kind = 'canvas' AS on_canvas
+		SELECT a.purpose, a.size_bytes + a.thumbnail_bytes AS size_bytes, m.kind = 'canvas' AS on_canvas
 		  FROM editor_assets a LEFT JOIN materials m ON m.id = a.material_id
 		 WHERE a.user_id=$1 AND a.status='ready'
 	) SELECT
-		COALESCE((SELECT sum(size_bytes) FROM files WHERE user_id=$1 AND submission_position IS NULL), 0)
-		+ COALESCE((SELECT sum(size_bytes) FROM files WHERE billed_to=$1 AND trashed_at IS NULL), 0)
+		COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM files WHERE user_id=$1 AND submission_position IS NULL), 0)
+		+ COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM files WHERE billed_to=$1 AND trashed_at IS NULL), 0)
 		+ COALESCE((SELECT sum(storage_bytes) FROM source_documents WHERE user_id=$1), 0)
-		+ COALESCE((SELECT sum(size_bytes) FROM materials WHERE owner_user_id=$1 AND kind <> 'canvas'), 0)
+		+ COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM materials WHERE owner_user_id=$1 AND kind <> 'canvas'), 0)
 		+ COALESCE((SELECT sum(frozen_bytes) FROM assignments WHERE frozen_by=$1), 0)
 		+ COALESCE((SELECT sum(size_bytes) FROM assets
 			WHERE purpose IN ('pdf','file') AND on_canvas IS NOT TRUE), 0),
@@ -813,7 +815,7 @@ func (s *Store) storageBreakdown(ctx context.Context, userID string) (StorageBre
 			WHERE purpose IN ('image','audio','cover') AND on_canvas IS NOT TRUE), 0),
 		COALESCE((SELECT sum(board_bytes + image_bytes + picture_bytes) FROM drawings WHERE user_id=$1 AND NOT assignment), 0)
 		+ COALESCE((SELECT sum(board_bytes + picture_bytes) FROM drawings WHERE billed_to=$1), 0)
-		+ COALESCE((SELECT sum(size_bytes) FROM materials WHERE owner_user_id=$1 AND kind = 'canvas'), 0)
+		+ COALESCE((SELECT sum(size_bytes + thumbnail_bytes) FROM materials WHERE owner_user_id=$1 AND kind = 'canvas'), 0)
 		+ COALESCE((SELECT sum(size_bytes) FROM assets
 			WHERE purpose = 'board' OR on_canvas), 0)`, userID).
 		Scan(&b.FilesBytes, &b.ImagesBytes, &b.CanvasBytes)

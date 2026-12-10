@@ -1348,9 +1348,10 @@ func (s *Store) adoptBankAssetsTx(ctx context.Context, tx pgx.Tx, actorID, quest
 		newID := uid("asset")
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, bank_question_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$3,$4,$5,$6,$7,$8,'ready',$9,now(),
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$10))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$10),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$10))`,
 			newID, questionID, actorID, asset.Name, asset.Purpose, asset.ObjectPath,
 			asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return nil, err
@@ -1736,9 +1737,10 @@ func (s *Store) copyQuizAssetsTx(ctx context.Context, tx pgx.Tx, actorID, worksp
 	for _, asset := range sources {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,'ready',$10,now(),
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$11))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$11),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$11))`,
 			picked.assets[asset.ID], nullStr(workspaceID), materialID, actorID, asset.Name, asset.Purpose,
 			asset.ObjectPath, asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return err

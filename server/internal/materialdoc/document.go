@@ -1197,6 +1197,11 @@ func QuizDocument(questions json.RawMessage, timeLimit *int) (string, error) {
 		}
 		children[i], err = quizQuestionNode(question)
 		if err != nil {
+			// The check names the question or its part by id; one with no
+			// id goes by its place.
+			if id, _ := question["id"].(string); id != "" {
+				return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+			}
 			return "", fmt.Errorf("%w: questions[%d]: %v", ErrInvalid, i, err)
 		}
 	}

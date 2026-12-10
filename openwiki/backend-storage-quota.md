@@ -194,7 +194,7 @@ the item's cover-uploads route (`/api/workspaces/{id}/cover-uploads`,
 charged to its uploader and capped by the uploader's plan image cap
 (`EditorAssetBytes`), checked as an editor image is (imagecheck) and counted
 with images in the storage breakdown. Only the uploader's storage gates it: a
-quiz or set whose payer is at its limit still takes an editor's cover upload,
+note, quiz or set whose payer is at its limit still takes an editor's cover upload,
 as its details patch takes the cover. A finished upload waits in the trash
 until a cover names it, so one never used goes with the trash sweep a day
 later; setting a cover takes it out, and replacing or removing the cover
@@ -306,10 +306,16 @@ no durable B2 parse cache or preview PDF. Temporary parse output is a platform
 cost and does not increase `files.size_bytes` or user storage usage. Migration
 0016 removes the preview columns; migration 0038 releases the B2 parse caches.
 Native PDFs reuse `blob_path`.
-File thumbnails (`files.thumbnail_key`, one small WebP per file), text-source
-previews (`files.preview`) and material list previews (`materials.preview`) are
-likewise a platform cost: never charged, no reservation, and `size_bytes` stays
-the source or content alone ([thumbnails.md](thumbnails.md)).
+Thumbnails are charged to their item's payer (Epo 2026-12-08, migration
+0212): a file's, an editor image's and a canvas's `thumbnail_bytes` count
+beside its `size_bytes` in the storage triggers, the recount and the Storage
+breakdown (files under Files, editor images under Images, canvases under
+Canvas). No reservation: a browser capture is refused while the payer is at
+its limit, and ingest's render lands after the fact (a few to tens of KB).
+A thumbnail from before (`thumbnail_bytes` 0) stays uncharged until it is
+redrawn. Text-source previews (`files.preview`) and material list previews
+(`materials.preview`) stay a platform cost: never charged, and `size_bytes`
+stays the source or content alone ([thumbnails.md](thumbnails.md)).
 Google-native imports now store editable Office exports; those source bytes and
 saved editing state still count toward the owner's quota. Export sizes can differ
 substantially from the previous Google PDF export, in either direction.

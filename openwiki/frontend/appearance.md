@@ -18,15 +18,15 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   with a progress ring above Settings, which opens its list in a popover
   (`GettingStartedRow`; behaviour in
   `openwiki/authorization-permissions-lifecycles.md`).
-- The 640–1023px rail uses the same rows on a 62px card (10px padding), its
-  icons 22px against the sidebar's 19, and a line as wide as its rows parts
-  its groups where the sidebar has section labels, widening with it on hover,
-  like the line above its foot; both lines use `line`, a shade darker than
-  `divider` (Epo 2026-11-24). The phone nav drawer's foot is a
-  link to Settings → Account (avatar and name) with a danger-light Log out
-  button on its right (`ProfileRow`), no menu. Phones keep the avatar menu in
-  the page's top row (`PhoneTopRow`), which holds only the menu button and the
-  avatar (the recent-files arrow and the mic were removed, Epo 2026-11-11).
+- There is no collapsed rail (Epo 2026-12-08): below `lg` the sidebar is
+  gone and each page opens with a top row (`PhoneTopRow`) holding only the
+  nav drawer's menu button and the avatar menu (the recent-files arrow and
+  the mic were removed, Epo 2026-11-11). `lg` keeps a 1024px window's page
+  at about 800px; at 768px a sidebar would leave about 540px. The nav
+  drawer's foot is a link to Settings → Account (avatar and name) with a
+  danger-light Log out button on its right (`ProfileRow`), no menu. An open
+  file or material (`MaterialOpen`) has no top row at any width: the
+  document's header and its back button take the top (Epo 2026-12-08).
 - Over a page frame the sidebar's rows hover with a translucent tint
   (`--surface-page-hover` and `--surface-card-hover-bg` are redefined under
   `[data-frosted]`), so the frost shows through. A row's hover ⋮
@@ -47,7 +47,8 @@ entries); mocks: `artifacts/2026-10-20-painted-cards-cursors-mocks.html`.
   below the rail's width), without a file
   header wherever the rail shows, as every page but Files, whose header holds
   Add file and Add topic below lg; a phone keeps it for Back and ⋮, Epo
-  2026-11-17). The workspace's name with "owner · N
+  2026-11-17). A phone lands on the workspace home instead and opens the
+  Dashboard from it (`view=dashboard`). The workspace's name with "owner · N
   members", Upload and a disabled "Make a quiz from a file" ("Coming soon")
   for those who may add; **What to practise next**, Practice's suggestions for
   whoever practises here (`studyView`, board U3), each with Practise, which
@@ -124,14 +125,26 @@ a file the chat made opens under the window, the chat kept. Pressing the
 shown Files or Chat folds or unfolds its side panel; the others open their
 page. `view=canvas` is the drawing board in the centre at every width: it has
 no side panel, and below md, with no rail, a back button leads to the
-Dashboard.
+workspace home.
 
 Below lg there is one column, with the rail from md. Files is the tree as a
 page (`view=files`) under the workspace header, and a file leads back to it
 with "← Files" on phones in place of the workspace's back; Chat is the list as
 a page (`view=chats`), and a conversation over it leads back with "← Chats".
-The header's ⋮ carries Dashboard, the pages this person has (To do or
-Assignments, Practice, Members, Study) and Workspace settings.
+The header's ⋮ carries Workspace settings and the add actions, no page links
+(Epo 2026-12-08): the rail and a phone's home lead to the pages.
+
+A phone (below md, no rail) lands on the **workspace home** (Epo 2026-12-08,
+canvas RGtN4HoTfr9U3CBFSFPKpZ board A1, `WorkspaceHome.tsx`) in place of the
+Dashboard: the workspace's name and "owner · N members", the rail's pages as
+48px rows (the Assignments count beside its row), the three newest recent
+files with their times, and Workspace settings; Search sits in its header
+before ⋮. A row opens its page, the Dashboard at `view=dashboard`. Each page's
+back arrow (named after the workspace) returns to the home, a file's to Files,
+and the home's to Workspaces.
+
+A chat left for a file (a citation, a file it made) leaves no chip to return
+by (Epo 2026-12-08): the dock's history and the Chat page reach it.
 
 The one chat stays mounted at every width whichever page shows, so it keeps its
 thread, draft and stream (hidden while Make a quiz's dialog or the canvas
@@ -178,20 +191,29 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   file's Preview, a quiz's or set's Practice) is `PageButton`: 36px (`h-9`) in every
   style and on every screen (Epo 2026-11-16). The center header row
   (`data-center-header`) is `shrink-0`, so a tall page under it, as the
-  Files view is, cannot squeeze it below its 48/60px.
-  An open file's header (`CenterContentHeader`, Epo 2026-11-16): back (a
-  phone's bare arrow, named Files for screen readers), the file's icon, name,
-  Hidden chip and save status on the left; presence, Undo/Redo and Preview (its
-  word, no eye: the eye read as the Hidden chip's) on the right, with ⋮ last
-  at every width. On phones Preview (a quiz's, a note's Preview/Edit/Close) is
-  the first item in ⋮ instead (`usePhoneMenuItem` in `fileModeContext.ts`).
-  A quiz's or set's Practice is not in the header: it sits at the pane's top
-  right beside the title (`QuizPaneTitle`, `PaintedCards`). Neighbours sit about 10px apart by their ink:
-  the save status is pulled 4px in after the name or chip, a quiz's buttons
-  Preview 4px past Redo, and ⋮ 4px past Preview, in the toolbar's square
-  box like Undo and Redo (Epo 2026-11-20: a 24px-wide box read as squished
-  in its focus ring); on phones (no Preview there) its 30px box sits 4px
-  in. The first hidden quiz opened on a browser by someone who may share it
+  Files view is, cannot squeeze it below its 44px.
+  An open file's header (`CenterContentHeader`, Epo 2026-11-16; one 44px row
+  at every width, Epo 2026-12-08): back (a phone's bare arrow, named Files for
+  screen readers), the file's icon, name, Hidden chip and save status on the
+  left; presence and Undo/Redo on the right, with ⋮ last. An Office file's menu
+  bar (File, View) and Present are a 30px row under it once its menus arrive,
+  and a ready Office file without an index shows no "not indexed" strip (a
+  failed one still says so). Preview and Practice are not in the header: a
+  note's, quiz's or set's sit in the quiet row above its title
+  (`ItemActionRow`; `NoteHeading`, `QuizPaneTitle`, `PaintedCards`), at every
+  width. A note's, quiz's or set's cover shows as a 160px banner on its page
+  (`MaterialBanner`: across the note's area and the set's pane, over the
+  quiz's column; under it a note's row sits 22px down in place of the
+  column's top space). Its editors get Edit details at the end of the row
+  (Epo 2026-12-08, boards EditRow and EditDialog): a dialog with the name and
+  the banner (the workspace dialog's `CoverField`, Change banner and Remove,
+  the cover picker for a style or an upload), saved as one metadata patch
+  (`ItemDetailsDialog`). A banner's hover "Change banner" opens the same
+  dialog.
+  Neighbours sit about 10px apart by their ink: the save status is pulled 4px
+  in after the name or chip, and ⋮ sits in the toolbar's square box like Undo
+  and Redo (Epo 2026-11-20: a 24px-wide box read as squished in its focus
+  ring); on phones its 30px box sits 4px in. The first hidden quiz opened on a browser by someone who may share it
   shows an accent callout under its Hidden chip (Epo 2026-11-20, board A of
   the hidden quiz callout mock): "Quiz made is hidden by default", a line on
   clicking the chip to share it, and Got it. It takes no focus, stays through
@@ -202,13 +224,13 @@ its light or dark palette. Settings → Customizations → Theme chooses it.
   and the accent in dark. The status's label (Saved) shows from a 42rem
   header (`@2xl/header`, `data-wide` on WebKit), 36rem until then.
 
-| | Capy | Fisheye |
-| --- | --- | --- |
-| card-xl / card-lg / card | 14 / 12 / 10px | 28 / 24 / 18px |
-| input / button / button-lg / button-xl | 8 / 8 / 10 / 10px | 18 / 12 / 18px / pill |
-| tile / flashcard | 10 / 24px | 14 / 24px |
-| button sm / lg (phone, then `sm`) | 28 / 40→44px | 30 / 48→52px |
-| control: button, input, select md (phone, then `sm`) | 36→40px | 40→44px |
+|                                                      | Capy              | Fisheye               |
+| ---------------------------------------------------- | ----------------- | --------------------- |
+| card-xl / card-lg / card                             | 14 / 12 / 10px    | 28 / 24 / 18px        |
+| input / button / button-lg / button-xl               | 8 / 8 / 10 / 10px | 18 / 12 / 18px / pill |
+| tile / flashcard                                     | 10 / 24px         | 14 / 24px             |
+| button sm / lg (phone, then `sm`)                    | 28 / 40→44px      | 30 / 48→52px          |
+| control: button, input, select md (phone, then `sm`) | 36→40px           | 40→44px               |
 
 A stored or synced style the app no longer knows (an old `classroom`) is
 ignored, and the default applies.
@@ -324,7 +346,6 @@ How it is drawn:
   has one rule for all three. Left is the sidebar and the workspace's left
   panel; centre is the page panel, the workspace viewer and the bank's
   questions; right is the bank's topics.
-  The rail sidebar (640–1023px) overlays the page and never frosts.
 - Inside a frosted panel a few tokens turn translucent, the same for every
   panel: hovers, `--divider` (Tabs' line, rules), `--border-default`, and
   fields (`--surface-field-bg`, so selects and inputs). `--frost-fill` is the

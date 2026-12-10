@@ -3136,6 +3136,24 @@ export function useUpdateMaterial(wsId: string) {
       ) {
         qc.invalidateQueries({ queryKey: qk.materials(wsId) });
       }
+      // New tags and a rename change the page's tags and "Last edited by";
+      // a new tag joins the editor's tag list.
+      if (patch.tags !== undefined || patch.title !== undefined) {
+        qc.invalidateQueries({ queryKey: qk.material(id) });
+      }
+      if (patch.tags !== undefined) {
+        qc.invalidateQueries({ queryKey: qk.tags('material') });
+      }
+      // A banner (Edit details): the page reads it signed, and every card,
+      // the quiz's and set's own reads and Explore show it.
+      if (patch.cover !== undefined || patch.clearCover) {
+        qc.invalidateQueries({ queryKey: qk.material(id) });
+        qc.invalidateQueries({ queryKey: qk.quiz(id) });
+        qc.invalidateQueries({ queryKey: qk.flashcardSet(id) });
+        qc.invalidateQueries({ queryKey: qk.itemsRoot });
+        qc.invalidateQueries({ queryKey: qk.exploreAll });
+        invalidateAllMaterials(qc);
+      }
     },
   });
 }
@@ -3538,7 +3556,7 @@ function invalidateQuiz(qc: ReturnType<typeof useQueryClient>, id: string) {
 }
 
 /** Sets a quiz's or flashcard set's card cover, or removes it (null); its
- * Files card and its Explore card show it. */
+ * Files card, its Explore card and its page's banner show it. */
 export function useSetMaterialCover() {
   const qc = useQueryClient();
   return useMutation({
@@ -3560,6 +3578,8 @@ export function useSetMaterialCover() {
       if (v.kind === 'quiz') invalidateQuiz(qc, v.id);
       else {
         qc.invalidateQueries({ queryKey: qk.flashcardSet(v.id) });
+        // The open set's banner reads its material.
+        qc.invalidateQueries({ queryKey: qk.material(v.id) });
         invalidateAllMaterials(qc);
       }
       if (workspaceId)

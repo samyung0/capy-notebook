@@ -489,13 +489,14 @@ func (s *Store) PurgeTrashedEditorAssets(ctx context.Context, limit int) (int, e
 	return purged, nil
 }
 
-// SetEditorAssetThumbnail points a ready asset at its thumbnail (assetthumb).
+// SetEditorAssetThumbnail points a ready asset at its thumbnail (assetthumb)
+// of size bytes, charged to the asset's payer with it (migration 0212).
 // A trashed asset takes it too, since undo may bring it back; an asset gone
 // meanwhile takes nothing and the key is queued for deletion at once.
-func (s *Store) SetEditorAssetThumbnail(ctx context.Context, assetID, key string) error {
+func (s *Store) SetEditorAssetThumbnail(ctx context.Context, assetID, key string, bytes int) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE editor_assets SET thumbnail_key=$2
-			WHERE id=$1 AND status='ready'`, assetID, key)
+		tag, err := tx.Exec(ctx, `UPDATE editor_assets SET thumbnail_key=$2, thumbnail_bytes=$3
+			WHERE id=$1 AND status='ready'`, assetID, key, bytes)
 		if err != nil || tag.RowsAffected() > 0 {
 			return err
 		}
@@ -503,15 +504,16 @@ func (s *Store) SetEditorAssetThumbnail(ctx context.Context, assetID, key string
 	})
 }
 
-// EditorImageToThumbnail is a ready image without a thumbnail, for the
-// one-shot backfill (cmd/assetthumbbackfill).
+// EditorImageToThumbnail is a ready image without a thumbnail, or with one
+// from before migration 0212 (200 px, uncharged), for the backfill
+// (cmd/assetthumbbackfill).
 type EditorImageToThumbnail struct{ ID, ObjectPath string }
 
 // EditorImagesWithoutThumbnails pages through ready images that have no
-// thumbnail, by id after the cursor.
+// thumbnail or an old one, by id after the cursor.
 func (s *Store) EditorImagesWithoutThumbnails(ctx context.Context, after string, limit int) ([]EditorImageToThumbnail, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, object_path FROM editor_assets
-		WHERE purpose='image' AND status='ready' AND thumbnail_key IS NULL AND id > $1
+		WHERE purpose='image' AND status='ready' AND (thumbnail_key IS NULL OR thumbnail_bytes = 0) AND id > $1
 		ORDER BY id LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err
@@ -623,9 +625,10 @@ func (s *Store) AdoptEditorAssets(
 		newID := uid("asset")
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, completed_at, thumbnail_key)
+			 content_type, size_bytes, status, etag, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'ready',$11,now(),
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$12))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$12),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$12))`,
 			newID, nullStr(workspaceID), materialID, ownerID, actorID, asset.Name, asset.Purpose,
 			asset.ObjectPath, asset.ContentType, asset.SizeBytes, nullStr(asset.ETag), asset.ID); err != nil {
 			return nil, false, err

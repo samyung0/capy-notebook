@@ -5,7 +5,7 @@
 //
 //   node bench/app-load/scripts/pptx-open.cjs --offset=-90400 --ws <id> \
 //     --file <id> --name lecture.pptx --mode click|deep --runs 3 \
-//     --out result.json [--frames dir]
+//     --out result.json [--frames dir] [--extra-fetch <url>]
 //
 // click: the workspace's Files page loads and settles, then the file's row is
 // clicked (t0 = the click). deep: the file's own address is loaded
@@ -20,6 +20,11 @@
 // checkout (CAPY_ENV_UAT overrides the path) and prints neither; the file must
 // be one that account can open. --offset corrects the machine clock as in
 // probe.cjs.
+//
+// --extra-fetch adds one file to the deck's prefetch: the page fetches it as
+// the prefetch fetches (credentialed, no-cors) the moment the prefetch asks
+// for the viewer's engine. It replays an older list against the deployed one
+// on the same connection (2026-12-07-pptx-fixes.md, "After the fix").
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
@@ -59,8 +64,22 @@ const { parseArgs } = require('node:util');
 const { values: a } = parseArgs({ options: {
   offset: { default: '0', type: 'string' }, ws: { type: 'string' }, file: { type: 'string' }, name: { type: 'string' },
   mode: { default: 'deep', type: 'string' }, runs: { default: '3', type: 'string' }, out: { type: 'string' }, frames: { type: 'string' },
+  'extra-fetch': { type: 'string' },
 } });
 const offset = Number(a.offset);
+function EXTRA_FETCH({ app, url }) {
+  if (location.host !== app) return;
+  const real = window.fetch.bind(window);
+  let done = false;
+  window.fetch = (input, init) => {
+    const asked = String(input instanceof Request ? input.url : input);
+    if (!done && /pptx_view_wasm_bg/.test(asked) && init?.mode === 'no-cors') {
+      done = true;
+      real(url, init).catch(() => {});
+    }
+    return real(input, init);
+  };
+}
 const SKEW_FIX = `(() => { const Real = Date; const off = ${offset};
   class D extends Real { constructor(...x) { if (x.length === 0) super(Real.now() + off); else super(...x); } static now() { return Real.now() + off; } }
   globalThis.Date = D; })();`;
@@ -109,6 +128,7 @@ const READ = () => ({
     const ctx = await browser.newContext({ storageState: state, viewport: { height: 900, width: 1400 } });
     if (offset) await ctx.addInitScript(SKEW_FIX);
     await ctx.addInitScript(VIS);
+    if (a['extra-fetch']) await ctx.addInitScript(EXTRA_FETCH, { app: new URL(APP).host, url: a['extra-fetch'] });
     const page = await ctx.newPage();
     const cdp = await ctx.newCDPSession(page);
     const frames = [];

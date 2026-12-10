@@ -212,6 +212,16 @@ type Material struct {
 	// Hidden from members: only the workspace's owners and editors list,
 	// open or search it (Epo 2026-11-03).
 	Hidden bool `json:"hidden,omitempty"`
+	// Cover is a note's, quiz's or flashcard set's art, which its page shows
+	// as a banner (Epo 2026-12-08); absent means none.
+	Cover *cover.Cover `json:"cover,omitempty"`
+	// Tags show under its title (Epo 2026-12-08), meant for Explore and the
+	// public page, never study; a material's page read fills them, a list
+	// leaves them out.
+	Tags []Tag `json:"tags,omitempty"`
+	// LastEditedBy names whoever last edited it, for "Last edited by … on …";
+	// absent once that account is gone.
+	LastEditedBy *string `json:"lastEditedBy,omitempty"`
 	// AssignmentID is the graded quiz owning this quiz (migration 0174).
 	AssignmentID string `json:"assignmentId,omitempty"`
 	// SharePath is a standalone material's signed share link, for its Share
@@ -272,7 +282,7 @@ func FromMaterial(m store.Material) (Material, error) {
 		Revision: m.Revision,
 		IsOwner:  m.IsOwner, Role: m.Role, Capabilities: m.Capabilities,
 		Provenance: m.Provenance, ParentMaterialID: m.ParentMaterialID, Hidden: m.Hidden,
-		AssignmentID: m.AssignmentID, Trash: m.Trash,
+		AssignmentID: m.AssignmentID, Trash: m.Trash, Cover: m.Cover,
 	}, nil
 }
 

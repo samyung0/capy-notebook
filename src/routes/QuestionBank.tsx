@@ -618,7 +618,7 @@ export default function QuestionBank() {
           scrollRef={scrollRef}
           sectionClassName="h-full gap-0 pb-10"
         >
-          <PhoneTopRow className="shrink-0 px-4 pt-3 pb-2" />
+          <PhoneTopRow className="page-px shrink-0 pt-3 pb-2" />
           {topicId ? (
             <>
               <QuizPageHeader

@@ -666,12 +666,12 @@ func TestCanvasPartRefusalSaysWhatToAdd(t *testing.T) {
 		}}
 	}
 	own := map[string]any{"type": "canvas"}
-	if err := Validate(question(own), Policy{}); err == nil || err.Error() != `invalid question: a canvas part needs a canvas block `+
+	if err := Validate(question(own), Policy{}); err == nil || err.Error() != `invalid question: part a: a canvas part needs a canvas block `+
 		`({"type": "canvas"}) in its blocks, or answer shared: true with one in the opening text (stem) or its group` {
 		t.Fatalf("no canvas = %v", err)
 	}
 	shared := map[string]any{"type": "canvas", "shared": true}
-	if err := Validate(question(shared), Policy{}); err == nil || err.Error() != `invalid question: a canvas part answered in the `+
+	if err := Validate(question(shared), Policy{}); err == nil || err.Error() != `invalid question: part a: a canvas part answered in the `+
 		`canvas above needs a canvas block ({"type": "canvas"}) in the opening text (stem) or its group` {
 		t.Fatalf("shared with none above = %v", err)
 	}
@@ -695,6 +695,40 @@ func TestClosedPartMarkschemeNamesThePartAndTheRule(t *testing.T) {
 	want := fmt.Sprintf("part %v: a short answer has no markscheme; explain it in solution", part["id"])
 	if err == nil || err.Error() != "invalid question: "+want {
 		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
+// A refusal names the part it is about, or else the question, so a writer
+// sending several questions of several parts finds it (Epo 2026-12-08).
+func TestRefusalNamesItsPartOrQuestion(t *testing.T) {
+	question := func() map[string]any {
+		return map[string]any{"id": "q1", "stem": []any{}, "layout": "paper", "labels": "letters", "parts": []any{
+			map[string]any{"id": "a", "blocks": []any{map[string]any{"type": "text", "text": "True?"}},
+				"answer": map[string]any{"type": "boolean", "correct": true}, "marks": 1, "solution": []any{}},
+			map[string]any{"id": "b", "blocks": []any{map[string]any{"type": "text", "text": "Explain."}},
+				"answer": map[string]any{"type": "open", "accepted": []any{}}, "marks": 1,
+				"solution": []any{}, "markscheme": []any{map[string]any{"text": "A reason", "marks": 1}}},
+		}}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(map[string]any)
+		want string
+	}{
+		{"missing key", func(q map[string]any) { delete(q["parts"].([]any)[0].(map[string]any), "solution") },
+			"invalid question: part a: missing solution"},
+		{"marking items", func(q map[string]any) { q["parts"].([]any)[1].(map[string]any)["marks"] = 2 },
+			"invalid question: part b: marking items must add up to the part's marks"},
+		{"question-wide", func(q map[string]any) { q["level"] = "hard" },
+			"invalid question: question q1: invalid level"},
+		{"layout", func(q map[string]any) { q["layout"] = "sideways" },
+			"invalid question: question q1: invalid layout"},
+	} {
+		q := question()
+		tc.edit(q)
+		if err := Validate(q, Policy{}); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
 	}
 }
 

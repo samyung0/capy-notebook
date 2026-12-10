@@ -1920,7 +1920,10 @@ type MaterialPatch struct {
 	// Cover replaces a quiz's or flashcard set's cover; ClearCover removes it.
 	Cover      *cover.Cover
 	ClearCover bool
-	UpdatedBy  string
+	// Tags replaces the material's tags (Epo 2026-12-08), from the editor's
+	// own tag list; shown on Explore and the public page, never in study.
+	Tags      *[]TagRef
+	UpdatedBy string
 }
 
 func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) (Material, error) {
@@ -2066,12 +2069,13 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 		}
 		add("privacy", *p.Privacy)
 	}
-	if len(sets) == 0 {
+	if len(sets) == 0 && p.Tags == nil {
 		return s.GetMaterial(ctx, id)
 	}
 	// Revision counts content versions only; a title rename is last write
-	// wins, like a file rename.
-	if p.Content != nil || p.Title != nil {
+	// wins, like a file rename. A rename or new tags is an edit by its
+	// author, the "Last edited by" line's.
+	if p.Content != nil || p.Title != nil || p.Tags != nil {
 		add("updated_at", time.Now().UTC())
 		if p.UpdatedBy != "" {
 			add("updated_by", p.UpdatedBy)
@@ -2106,7 +2110,7 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 	if kind == MaterialCanvas && !canvasAdmin(ownerID, p.UpdatedBy) {
 		return Material{}, ErrForbidden
 	}
-	if coverChange && kind != MaterialQuiz && kind != MaterialFlashcards {
+	if coverChange && !TakesCover(kind) {
 		return Material{}, ErrCoverKind
 	}
 	// Removing the cover alone is a recovery action a frozen account keeps.
@@ -2166,6 +2170,11 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 			return Material{}, err
 		}
 	}
+	if p.Tags != nil {
+		if err := syncEntityTags(ctx, tx, p.UpdatedBy, "material", id, *p.Tags); err != nil {
+			return Material{}, err
+		}
+	}
 	if p.Content != nil && contentKind == "flashcards" {
 		if err := syncFlashcardCardsTx(ctx, tx, id, contentCardIDs); err != nil {
 			return Material{}, err
@@ -2198,6 +2207,23 @@ func (s *Store) UpdateMaterial(ctx context.Context, id string, p MaterialPatch) 
 		return Material{}, err
 	}
 	return s.GetMaterial(ctx, id)
+}
+
+// MaterialMeta is what a material's page shows under its title (Epo
+// 2026-12-08): its tags, by name, and the name of whoever last edited it
+// (nil once that account is gone).
+func (s *Store) MaterialMeta(ctx context.Context, id string) ([]Tag, *string, error) {
+	var tags []Tag
+	var editor *string
+	err := s.pool.QueryRow(ctx, `SELECT
+			COALESCE((SELECT jsonb_agg(jsonb_build_object('id', t.id, 'value', t.name) ORDER BY t.name)
+				FROM entity_tags et JOIN tags t ON t.id=et.tag_id WHERE et.material_id=m.id), '[]'::jsonb),
+			(SELECT u.name FROM users u WHERE u.id=m.updated_by)
+		FROM materials m WHERE m.id=$1`, id).Scan(&tags, &editor)
+	if isNoRows(err) {
+		return nil, nil, ErrNotFound
+	}
+	return tags, editor, err
 }
 
 // MaterialWorkspaceID returns the owning workspace id of a material (for

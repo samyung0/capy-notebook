@@ -16,13 +16,13 @@ CI.
 | `scripts/vite.stats.config.ts` | The app's production build (the editor benches' build, with any uncompiled BetterOffice engine as an empty module) plus a record of every chunk's modules and importers. |
 | `scripts/bundle-report.mjs` | From that record: the entry's files, sizes (raw, brotli 5 and 11) and contents by package, and what a lazy route adds past the entry. |
 | `scripts/serve-local.mjs` | Serves a local build on HTTPS/HTTP/2 with brotli and the app's cache headers, forwarding `/api/*` to UAT, for `probe.cjs --resolve`. |
-| `scripts/pptx-open.cjs` | Cold PPTX opens in View on UAT, by a click in the Files page or a deep link: both realms' `capy:office:*` marks and requests, each change of what the loaders show, and a screencast of every painted frame (`--frames`). The file must be one the probe account can open. |
+| `scripts/pptx-open.cjs` | Cold PPTX opens in View on UAT, by a click in the Files page or a deep link: both realms' `capy:office:*` marks and requests, each change of what the loaders show, and a screencast of every painted frame (`--frames`). `--extra-fetch <url>` adds a file to the deck's prefetch, to replay an older list on the same connection. The file must be one the probe account can open. |
 | `scripts/pptx-stages.mjs` | From those results: each open's stages (loaders, the frame's boot, the engine, the first slide painted) and their medians. |
 
 ## Running
 
 ```bash
-# The clock offset: sntp prints how far the machine is off; pass its negative in ms.
+# The clock offset: sntp prints the correction (e.g. -82.5 when the clock is fast); pass it in ms, sign kept.
 sntp time.apple.com
 node bench/app-load/scripts/probe.cjs --offset=-82500 --runs 3 --pages canvas,todo --warm --out result.json
 node bench/app-load/scripts/summarize.mjs result.json

@@ -12,8 +12,18 @@ Ingest renders file thumbnails (phase 1). Edited Office files are captured in
 the browser and posted to Go ([Browser captures](#browser-captures): PPTX and
 XLSX in phase 2a, DOCX in phase 2b), and so is a file whose card is older than
 its saved document when an editor opens it, which covers an agent's edits and
-an Undo ([On open](#browser-captures)). A text source's preview follows each
-save ([Text previews on save](#text-previews-on-save)).
+an Undo ([On open](#browser-captures)). An editor opening a file whose card is
+missing or from before 480 px cards draws it in the viewer
+([Viewer captures](#viewer-captures), Epo 2026-12-08), films included (their
+first frame), and a canvas's card is its board as an editor draws it
+([Canvas cards](#canvas-cards)). A text source's preview follows each save
+([Text previews on save](#text-previews-on-save)).
+
+Sizes (Epo 2026-12-08, "the one now is pretty blurry"): every card image is
+480 px wide, cut at 960 px tall, WebP at quality 70 (editor images JPEG 70).
+A Files card is about 243 CSS px wide at 1920 px and twice that in pixels on a
+2x screen, so the 200 px images before were drawn 2.4 times their size. A
+thumbnail from before (`thumbnail_bytes` 0) counts as needing a redraw.
 
 No server draws Office pages after edits (Epo 2026-10-14): users open Office
 files in the browser anyway, a server capture costs about as much as
@@ -53,8 +63,17 @@ thumbs/{file id}/{sha256 of the WebP}.webp
     re-checks references before every delete, so the sharing file keeps the
     object alive after the original goes.
 - An unchanged capture (same key) skips the upload and the update.
-- Thumbnails are a platform cost: no storage quota, no reservation, and
-  `size_bytes` and the storage triggers ignore them (about 1-8 KB each).
+- Thumbnails are charged to their item's payer (Epo 2026-12-08, superseding
+  the 2026-10-11 platform cost; migration 0212): `thumbnail_bytes` beside
+  `size_bytes` on files, editor assets and materials, counted by each table's
+  storage trigger and by the reconciliation recount. No reservation: a
+  capture is refused while its payer is at the storage limit, and ingest
+  writes its render after the fact. A key shared by a reuse or copied by a
+  clone charges each file holding it; a clone's storage gate counts the cards
+  it copies (files' and editor images'). A submission file's card is charged
+  as the file is, to its `billed_to` (no one before the assignment is
+  billed). Old thumbnails carry 0 and stay
+  uncharged until redrawn. `size_bytes` stays the source or content alone.
 - The monthly orphan sweep lists `thumbs/` too; live keys are known through the
   `blobs` table (`KnownObjectPaths`).
 - A thumbnail change raises the workspace tree event (`files_tree_notify_after`
@@ -110,13 +129,13 @@ other render failure.
 
 | Route | Thumbnail |
 | ----- | --------- |
-| PDF and Office (`document_parse`) | the bundle's `page1.png`: the parse job renders page 1 of the PDF it holds, in its bounded child (the font-repaired bytes when there are any, an Office file's LibreOffice conversion, a PowerPoint file's hidden slides included since parser v20, so a hidden slide 1 is the card as the editor draws it; `odl.capture.page_thumbnail`, 200 px wide, cut at 400 px), and the decode helper encodes it as WebP after checking from its header that it is a PNG of at most 200 x 400. The worker takes the file the bundle's extraction already wrote, with no second copy of the bundle. It never renders a document (no PyMuPDF in it for thumbnails) and never calls `/capture_page` for them (chat keeps using it). Without the image (an older parser, a failed render) the file takes the key of a same-bytes file, as a reuse does, or none |
-| Image (`image_caption`) | Pillow, in the decode helper: first frame, shrunk while it decodes once it is at least 400 px both ways (a JPEG at a reduced DCT scale, any other image by a whole factor, so one near Pillow's limit fits the helper's memory), EXIF orientation, then 200 px wide and cut at 400 px before it is converted and flattened on white; refused over `CAPY_IMAGE_MAX_PIXELS` or Pillow's decompression-bomb limit; SVG gets none (no rasterizer), HEIC only with a Pillow plugin |
+| PDF and Office (`document_parse`) | the bundle's `page1.png`: the parse job renders page 1 of the PDF it holds, in its bounded child (the font-repaired bytes when there are any, an Office file's LibreOffice conversion, a PowerPoint file's hidden slides included since parser v20, so a hidden slide 1 is the card as the editor draws it; `odl.capture.page_thumbnail`, 480 px wide, cut at 960 px), and the decode helper encodes it as WebP after checking from its header that it is a PNG of at most 480 x 960. The worker takes the file the bundle's extraction already wrote, with no second copy of the bundle. It never renders a document (no PyMuPDF in it for thumbnails) and never calls `/capture_page` for them (chat keeps using it). Without the image (an older parser, a failed render) the file takes the key of a same-bytes file, as a reuse does, or none |
+| Image (`image_caption`) | Pillow, in the decode helper: first frame, shrunk while it decodes once it is at least 960 px both ways (a JPEG at a reduced DCT scale, any other image by a whole factor, so one near Pillow's limit fits the helper's memory), EXIF orientation, then 480 px wide and cut at 960 px before it is converted and flattened on white; refused over `CAPY_IMAGE_MAX_PIXELS` or Pillow's decompression-bomb limit; SVG gets none (no rasterizer), HEIC only with a Pillow plugin |
 | Text (`raw_text`) and CSV/TSV (`delimited_text`) | no image: `files.preview = {"text": ...}`, the first 600 characters of the source (a text-mode read, never cut mid-character; NUL removed), for an untouched upload; once the file has saved edits its saves write it ([Text previews on save](#text-previews-on-save)). Cards draw text and code as monospace lines, and a CSV or TSV (kind `sheet`) as a small table: its first 8 rows and 5 columns, the first row the header, tab-separated when the first line has a tab, quoted cells kept whole |
 | Store-only, audio | none |
 
-- The image is WebP, quality 60, 200 px wide (narrower images are not
-  enlarged), cut at 400 px tall from the top: cards crop pages from the top
+- The image is WebP, quality 70, 480 px wide (narrower images are not
+  enlarged), cut at 960 px tall from the top: cards crop pages from the top
   and draw a slide whole (`object-contain`; a 16:9 slide is wider than the
   16:10 and 16:11 panels, so a centred crop cut its sides).
 - The update is fenced to the bytes rendered: `UPDATE files SET thumbnail_key
@@ -225,8 +244,8 @@ which drew only icons before. Audio gets none.
   the browser re-encodes one, Epo 2026-11-23); anything that does not decode
   gets none. A JPEG is turned the way its EXIF orientation says
   (phones store photos as taken), scaled small first so the turn is cheap.
-  200 px wide (narrower images are not enlarged), cut at 400 px tall from the
-  top, flattened on white, JPEG quality 70. A 2400 x 2400
+  480 px wide (narrower images are not enlarged; 200 px before 2026-12-08),
+  cut at 960 px tall from the top, flattened on white, JPEG quality 70. A 2400 x 2400
   photo took about 280 ms and came out at 9.5 KB (developer PC, 2026-10-29).
 - A small room, after the response: at most two batches at once (an upload is
   one image, an agent write all its figures, made one after another), each
@@ -248,8 +267,9 @@ which drew only icons before. Audio gets none.
   clone) take its key with its `object_path`: both already name the source
   asset, so sharing the thumbnail shows nothing new. Unlike file thumbnails,
   no object is copied.
-- A platform cost like file thumbnails: no quota, and the storage triggers
-  ignore it.
+- Charged with its asset (`thumbnail_bytes`, migration 0212), to the asset's
+  payer; copies of the row are charged it too. The backfill below also
+  redraws the 200 px ones from before (their `thumbnail_bytes` is 0).
 - `GET /api/items` signs it per embed row as `thumbnailUrl`, the same
   hour-stable link; every such row is one the caller pays for. The grid card
   draws it, the list row keeps the image or audio icon.
@@ -267,11 +287,13 @@ Sources: [maker](../server/internal/assetthumb/assetthumb.go),
 
 ## Cover images
 
-A workspace, an item bank, a quiz or a flashcard set may carry cover art
-(`cover`, package `cover`, Epo 2026-12-05). A card with a cover shows only the
+A workspace, an item bank, a note, a quiz or a flashcard set may carry cover
+art (`cover`, package `cover`, Epo 2026-12-05; notes from 2026-12-08, migration
+0213, where it is the banner over the note). A card with a cover shows only the
 cover; without one it shows its default look (a quiz's or set's preview, a
 workspace's or bank's generated art). Covers show on Explore cards and in
-place of a quiz's or set's preview on Files cards, not on the item's page.
+place of a quiz's or set's preview on Files cards, and as the banner on a
+note's, quiz's or set's page.
 
 - Style `image` shows an uploaded image: `{style: "image", color, asset, x,
   y}`. `asset` is the editor asset id the item's cover upload answered, `x`
@@ -315,25 +337,29 @@ Sources: [store](../server/internal/store/covers.go),
 
 ## Browser captures
 
-While files are view-only (Q853 A) there are no edit frames, and Go refuses
-every capture (forbidden, read as `404`) before its checks.
+While files are view-only (Q853 A) there are no edit frames: captures come
+from viewers ([Viewer captures](#viewer-captures)), which Go takes as any
+capture.
 
 An edit frame of a DOCX, PPTX or XLSX file redraws the file's thumbnail as it is
 edited and Capy posts it to Go, which writes it to B2 itself (no upload
-session, no quota).
+session), charged to the file's payer.
 
 **Endpoint.** `POST /api/files/{id}/thumbnail`, raw body `image/webp`, `204` on
 success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
 
 - Edit role only (`assertFileEditor`; anyone else gets `404`), and only for
   files that open in an Office editor (`store.SourceEditFormat` is docx, xlsx
-  or pptx; anything else `422`).
-- At most 64 KB (`413` past it). The body must be one RIFF WebP whose RIFF size
+  or pptx), PDFs, images and films (anything else `422`). Refused (`403`),
+  as a canvas's card is, while the caller's or the payer's account is frozen
+  or the payer is at its storage limit (`fileCaptureAllowed`); the file read
+  then asks for no card (`thumbnailNeeded` false).
+- At most 128 KB (`413` past it). The body must be one RIFF WebP whose RIFF size
   equals its length and whose chunks are one image and nothing else: a lone
   `VP8 ` or `VP8L` chunk, or `VP8X` with only its alpha flag, an optional
   `ALPH` and then the image chunk, which ends exactly at the RIFF end (no
   `JUNK`, metadata, ICC profile, animation, second image or stray bytes). The
-  image is at most 200 x 400 by its header and must decode in full with
+  image is at most 480 x 960 by its header and must decode in full with
   `golang.org/x/image/webp` (pure Go; the header's size is checked first and
   x/image holds the frame to it). Otherwise `422`.
 - The key is `thumbs/{file id}/{sha256}.webp`. The current key answers `204`
@@ -375,8 +401,9 @@ success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
   uploads what was drawn with `fetch(…, {keepalive: true})`, sent at once with
   the auth headers fetched when it was drawn (any other upload fetches fresh
   ones).
-- A capture of 65,535 bytes or more is never sent: Go refuses a 64 KiB body
-  and keepalive uploads share a 64 KiB budget.
+- A capture of 128 KiB or more is never sent (Go refuses it). Keepalive
+  uploads share a 64 KiB budget, so a larger capture leaving goes as an
+  ordinary request, which a closing page may cut; the next open draws it.
 - An upload needs the room to have every edit (the session reads `saved`) and
   the user to be able to edit (not paused, handoff, recovery or offline at its
   bound). Remote edits start nothing: the peer who edits captures.
@@ -422,17 +449,17 @@ success ([handler](../server/internal/httpapi/huma_thumbnails.go)):
 **Drawing** ([runtime](../src/office-runtime/thumbnail.ts)): in the runtime
 frame, when its main thread is next idle (`requestIdleCallback`), never on the
 keystroke or save path, from what the engine holds (pending input is not
-flushed). 200 px wide, cut at 400 px tall, on white, WebP at quality 60
+flushed). 480 px wide, cut at 960 px tall, on white, WebP at quality 70
 (`OffscreenCanvas.convertToBlob`); the canvas is released after encoding.
 Chrome writes an sRGB ICC profile before the image (`VP8X` with the ICC flag,
 `ICCP`), which Go refuses and browsers assume anyway, so the runtime keeps the
 image chunk alone (`imageOnlyWebP`; 464 bytes smaller).
 
 - DOCX (phase 2b): page 1 whole, as ingest stores it (a Letter or A4 page is
-  200 x 259 or 200 x 283), from Print's raster of it: the editor's
+  480 x 621 or 480 x 679), from Print's raster of it: the editor's
   `renderPages` draws the page at twice its CSS size on the main thread, where
   the document's fonts are, from the display list the frames keep current, and
-  the capture draws it down to 200 px (`imageSmoothingQuality: 'high'`; the
+  the capture draws it down to 480 px (`imageSmoothingQuality: 'high'`; the
   default smoothing aliases text badly). `renderPages` draws every page, so the
   capture ends its loop after page 1 (`pageThumbnail`): no later page is
   rastered. Right after an edit the display list can have no pages until the
@@ -442,8 +469,8 @@ image chunk alone (`imageOnlyWebP`; 464 bytes smaller).
 - PPTX: slide 1 (`layoutSlide(0)` and `paintSlide`, as Print, with its
   pictures decoded once for the drawing), on the main thread, where the
   slide's fonts are.
-- XLSX: the first sheet's top-left 800 x 550 sheet px at a quarter scale
-  (200 x 138, the cards' 16:11 panel: cards crop pages from the top, and
+- XLSX: the first sheet's top-left 800 x 550 sheet px at 0.6 scale
+  (480 x 330, the cards' 16:11 panel: cards crop pages from the top, and
   painting cells is the main cost). The workbook worker builds the display
   list and a thumbnail worker of its own (`thumbnail.worker.ts`, ended with the
   capture, or on an error, an unreadable message or 30 s) paints and encodes
@@ -485,6 +512,71 @@ Sources: [endpoint test](../server/internal/httpapi/thumbnail_capture_test.go),
 [scheduler test](../src/features/files/thumbnailCapture.test.ts),
 [runtime test](../src/office-runtime/thumbnail.test.ts),
 [e2e](../e2e/editor/thumbnail-capture.spec.ts).
+
+## Viewer captures
+
+Files are view-only, so an edit never redraws a card: a file whose card is
+missing (uploaded before thumbnails, never ingested, a failed render, a film)
+or from before 480 px cards would keep it forever. So an editor's viewer draws
+it (Epo 2026-12-08, "a simple thumbnail check on opening the file, non
+blocking").
+
+- The single-file read (`GET /api/files/{id}`) carries `thumbnailNeeded` for
+  a caller with the edit role on a ready file that takes captures, when the
+  card is missing, has `thumbnail_bytes` 0, or is an Office card older than
+  its saved document (`store.ThumbnailNeeded`, `ThumbnailStale`'s rule).
+  Only editors set cards, as only they capture edits; a viewer, link or
+  public reader never draws one.
+- The viewer draws once per open when its page is next idle
+  (`captureOnOpen` in [thumbnailCapture.ts](../src/features/files/thumbnailCapture.ts),
+  `requestIdleCallback`, at most 5 s), posts it to the endpoint above with
+  fresh headers and refetches the file's read. A failure is logged once and
+  dropped; the next open tries again. Opening never waits on it.
+- Office (DOCX, PPTX, XLSX) in View: the runtime's viewers register a
+  thumbnailer as the editors do: DOCX page 1 from the view's own page layout
+  (none in the phone reading layout), PPTX slide 1, XLSX the first sheet's
+  top-left while the first sheet shows. `useOfficeRuntime` asks for it once
+  the frame reports `ready`.
+- PDF: page 1 from the document the viewer already opened (pdf.js), drawn at
+  twice the card's width and shrunk; image: the file decoded already shrunk
+  (`createImageBitmap`); film: its first frame as the player shows it (the
+  `<video>` once its first frame is decoded, a drawn film's poster or WebGPU
+  canvas), waited for up to about 15 s ([cardDrawing.ts](../src/features/files/cardDrawing.ts)).
+  A film whose first frame is blank shows that.
+- Ingest renders new uploads at 480 px, so this fills what ingest did not and
+  redraws old cards; it never replaces a current card.
+
+## Canvas cards
+
+A canvas's list card is its board (Epo 2026-12-08), drawn in the browser by
+whoever may edit it and stored as a file's capture is:
+`thumbs/{material id}/{sha256}.webp`, `materials.thumbnail_key` (a counted
+blob reference, migration 0212), charged to the canvas's payer.
+
+- `POST /api/canvases/{id}/thumbnail`, the same body checks, 60 s interval
+  (`materials.thumbnail_captured_at`) and rate class as files'; only a caller
+  who may edit the board's content (`canEditMaterial`: not frozen, payer not
+  at its limit).
+- `GET /api/canvases` signs `thumbnailUrl` per row (the hour-stable link; every
+  row is a canvas the caller holds). Files › Canvas cards show it.
+- The canvas read carries `thumbnailNeeded` for an editor when the card is
+  missing, from before charged cards, or older than the board's last saved
+  projection (`updated_at`, with the files' 5 s slack).
+- The board draws it with the Office scheduler but less often, since its draw
+  (encoding the board and decoding its SVG) is a long task (`CANVAS_TIMING`,
+  Epo 2026-12-08, as tldraw renders a board after 60 s quiet and at least
+  every 5 minutes): drawn and uploaded a minute after the last local edit, at
+  least every 5 minutes while edits go on, and when the canvas is left in the
+  app (`flush`); a closed tab uploads nothing, so the next open draws it
+  (`thumbnailNeeded`), as it does once on open when needed. Remote updates are the
+  editing peer's. Each upload puts its card into the cached canvas lists at
+  once as a local blob URL (no stream event names a card), so no list is read
+  again for it. A later list read carries the stored card's presigned link. The drawing is `drawBoardPreview`'s, the preview lists and
+  results use: everything on a workspace canvas, centred in the 16:11 panel
+  (480 x 330) on white. A question board (an assignment's canvas) draws
+  exactly its answer area there; its cards draw from its stored board
+  (`drawingPreviewUrl`) and store nothing.
+- A clone of a canvas takes no card; its first open draws one.
 
 ## Text previews on save
 

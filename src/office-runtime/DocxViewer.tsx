@@ -50,7 +50,9 @@ import {
   type OfficeMenuReporter,
   type OfficePositioner,
   type OfficeRenderer,
+  type OfficeThumbnailer,
 } from './runtimeMenus';
+import { rasterThumbnail } from './thumbnail';
 import { readViewToggle, writeViewToggle } from './viewToggles';
 
 const ZOOMS = [50, 75, 90, 100, 125, 150, 200];
@@ -262,6 +264,7 @@ export function DocxViewer({
   onPainted,
   onPositioner,
   onRenderer,
+  onThumbnailer,
   onZoomChange,
 }: {
   bytes: Uint8Array;
@@ -287,6 +290,9 @@ export function DocxViewer({
   onPainted: (analysis: OfficeAnalysis) => void;
   onPositioner: (positioner: OfficePositioner | null) => void;
   onRenderer: (renderer: OfficeRenderer | null) => void;
+  /** Page 1 for the list cards, when an open finds the card needed; none in
+   * the reading layout, whose column is not a page. */
+  onThumbnailer: (thumbnailer: OfficeThumbnailer | null) => void;
   onZoomChange: (zoom: OfficeZoom) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -440,6 +446,24 @@ export function DocxViewer({
     });
     return () => onRenderer(null);
   }, [bytes, onRenderer, reading, whole]);
+  useEffect(() => {
+    if (!whole || reading) return;
+    const resolveImage = createCanvasImageResolver();
+    onThumbnailer(async () => {
+      const page = (await whole).pages[0];
+      if (!page) return null;
+      const canvas = await rasterizeDisplayPage(page.decode(), {
+        resolveImage,
+      });
+      try {
+        return await rasterThumbnail(canvas, page.width, page.height);
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    });
+    return () => onThumbnailer(null);
+  }, [onThumbnailer, reading, whole]);
 
   // The open's stage marks belong to the first layout of these bytes, not to
   // a reading layout following a resize.

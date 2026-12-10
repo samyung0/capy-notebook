@@ -1,38 +1,40 @@
-import { useEffect, useRef, useState } from 'react';
-import { uploadCoverImage } from '@/api/covers';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { CoverConfig } from '@/api/types';
 import { Button } from '@/components/ui/Button';
 import { CoverArt, useCoverPaint } from '@/components/ui/CoverArt';
-import {
-  WorkspaceCardFace,
-  type WorkspaceCardFields,
-} from '@/components/ui/WorkspaceCard';
 import { m } from '@/i18n';
-import { coverPaint, localImage, shownCover } from '@/lib/coverArt';
+import { cn } from '@/lib/cn';
+import { localImage } from '@/lib/coverArt';
 import { CoverPicker } from './CoverPicker';
 
 /**
- * A workspace card's cover in settings: the cover with Change cover, or
- * Choose cover alone. Both rows are h-14, so picking or removing one moves
- * nothing below it. A saved workspace (`workspaceId`) may also take an
- * uploaded image, which uploads at Use cover and saves with the form; until
- * then its strip and the picker show the picked image's local link, which
- * this field keeps until another cover replaces it or the form closes.
+ * A cover in a details form (a workspace's card, a material's banner): the
+ * cover with Change, or Choose alone. Both rows are h-14, so picking or
+ * removing one moves nothing below it. With `upload` (a saved item) it may
+ * take an uploaded image, which uploads at Use cover and saves with the form;
+ * until then its strip and the picker show the picked image's local link,
+ * which this field keeps until another cover replaces it or the form closes.
+ * `banner` says banner for cover and adds Remove beside Change.
  */
 export function CoverField({
+  banner = false,
   value,
   onChange,
   ownerId,
-  card,
+  name,
+  preview,
   disabled,
-  workspaceId,
+  upload,
 }: {
+  banner?: boolean;
   value: CoverConfig | null;
   onChange: (next: CoverConfig | null) => void;
   ownerId: string;
-  card: WorkspaceCardFields;
+  name: string;
+  /** The picker's preview of a cover (null: none). */
+  preview: (cover: CoverConfig | null) => ReactNode;
   disabled?: boolean;
-  workspaceId?: string;
+  upload?: (file: File) => Promise<string>;
 }) {
   const [open, setOpen] = useState(false);
   const owned = useRef<string | undefined>(undefined);
@@ -51,7 +53,14 @@ export function CoverField({
   };
   return (
     <div className="flex h-14 items-center gap-4">
-      {value && <CoverStrip cover={value} name={card.name} ownerId={ownerId} />}
+      {value && (
+        <CoverStrip
+          banner={banner}
+          cover={value}
+          name={name}
+          ownerId={ownerId}
+        />
+      )}
       <Button
         disabled={disabled}
         onClick={() => setOpen(true)}
@@ -59,30 +68,34 @@ export function CoverField({
         type="button"
         variant="outline"
       >
-        {value ? m.cover_change() : m.cover_choose()}
+        {banner
+          ? value
+            ? m.item_banner_change()
+            : m.item_banner_choose()
+          : value
+            ? m.cover_change()
+            : m.cover_choose()}
       </Button>
+      {banner && value && (
+        <Button
+          disabled={disabled}
+          onClick={() => change(null)}
+          size="sm"
+          type="button"
+          variant="ghost-hover"
+        >
+          {m.action_remove()}
+        </Button>
+      )}
       {open && (
         <CoverPicker
-          name={card.name}
+          name={name}
           onChange={change}
           onOpenChange={setOpen}
           open
           ownerId={ownerId}
-          preview={(cover) => {
-            const shown = shownCover(cover);
-            return (
-              <WorkspaceCardFace
-                paint={shown ? coverPaint(ownerId, card.name, shown) : null}
-                workspace={card}
-              />
-            );
-          }}
-          upload={
-            workspaceId
-              ? (file) =>
-                  uploadCoverImage({ id: workspaceId, kind: 'workspace' }, file)
-              : undefined
-          }
+          preview={preview}
+          upload={upload}
           value={value}
         />
       )}
@@ -91,17 +104,25 @@ export function CoverField({
 }
 
 function CoverStrip({
+  banner,
   cover,
   name,
   ownerId,
 }: {
+  banner: boolean;
   cover: CoverConfig;
   name: string;
   ownerId: string;
 }) {
   const paint = useCoverPaint(ownerId, name, cover);
   return (
-    <span className="relative h-full min-w-0 flex-1 overflow-hidden rounded-button">
+    // A banner's swatch is a fixed sample (board EditDialog); a card's fills the row.
+    <span
+      className={cn(
+        'relative h-full min-w-0 overflow-hidden rounded-button',
+        banner ? 'w-[120px] flex-none' : 'flex-1'
+      )}
+    >
       <CoverArt paint={{ ...paint, shade: false }} />
     </span>
   );

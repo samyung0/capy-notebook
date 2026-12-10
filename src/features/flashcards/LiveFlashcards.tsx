@@ -40,6 +40,7 @@ export function LiveFlashcards({
   setId,
   title,
   action,
+  meta,
   copy,
   onEmpty,
   onPresenceChange,
@@ -62,6 +63,8 @@ export function LiveFlashcards({
   title: string;
   /** Sits right of the title. */
   action?: ReactNode;
+  /** The line and tags under the title (MaterialMeta). */
+  meta?: ReactNode;
   onEmpty?: () => void;
   /** A page's editor turned read-only (`access_lost`: its room refused this
    * person, and it stays mounted). */
@@ -149,6 +152,7 @@ export function LiveFlashcards({
         <FlashcardGrid
           action={action}
           cards={recovered}
+          meta={meta}
           title={showTitle ? title : ''}
         />
       </div>
@@ -162,6 +166,7 @@ export function LiveFlashcards({
         <PaintedCards
           action={action}
           cards={cards.length ? cards : stored}
+          meta={meta}
           openCardId={openCardId}
           title={title}
         />
@@ -184,6 +189,7 @@ export function LiveFlashcards({
     <FlashcardGrid
       action={action}
       cards={cards}
+      meta={meta}
       openCardId={openCardId}
       title={showTitle ? title : ''}
     />
@@ -211,6 +217,7 @@ export function LiveFlashcards({
           <FlashcardsEditor
             action={action}
             compact={compact}
+            meta={meta}
             onEmpty={onEmpty}
             openCardId={openCardId}
             room={room}

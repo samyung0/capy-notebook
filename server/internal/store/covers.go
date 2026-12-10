@@ -28,10 +28,16 @@ var (
 	// ErrCoverImage refuses an image cover whose image is not a finished
 	// cover upload of the item's own.
 	ErrCoverImage = errors.New("an image cover names a finished cover upload of the same item")
-	// ErrCoverKind refuses a cover on a material other than a quiz or a
-	// flashcard set.
-	ErrCoverKind = errors.New("only a quiz or a flashcard set takes a cover")
+	// ErrCoverKind refuses a cover on a material other than a note, a quiz or
+	// a flashcard set.
+	ErrCoverKind = errors.New("only a note, a quiz or a flashcard set takes a cover")
 )
+
+// TakesCover is whether a material of kind takes a cover: a note's shows as
+// its page's banner (Epo 2026-12-08), a quiz's or set's on its card too.
+func TakesCover(kind MaterialKind) bool {
+	return kind == MaterialNote || kind == MaterialQuiz || kind == MaterialFlashcards
+}
 
 // coverOwner is the item a cover image belongs to: a bank, a material (and
 // its workspace, which the material's other assets also name) or a workspace

@@ -1571,6 +1571,47 @@ through fetch; what fell short was the texts:
      counts, in `items::quiz`) instead of "… holds at most 7". Text caps keep
      "holds at most N characters".
 
+### 9.5 Positions in refusals (Epo 2026-12-08, "Yes, add positions")
+
+The recheck at a0bf5322e passed points 1–5. Point 6 was right as written,
+but "a bank question holds no canvas yet" is false: item banks validate with
+`questions.Policy{}`, and only the old /qb exam bank (`Policy.Bank`) refuses
+canvases. The Canvas MCP branch (594fd2567) drops the line from both texts,
+so it is not changed here.
+
+Some refusals named no part ("missing solution", "marking items must add up
+to the part's marks", the canvas-block refusal, "a question's parts: at most
+7"), so an agent sending several parts had to guess. Now every refusal of a
+question names its part, or else the question:
+
+- Go's `questions.Validate` gives `invalid question: part <id>: …` for a
+  part's checks and `invalid question: question <id>: …` for the rest. The
+  closed-part markscheme refusal drops its own part prefix.
+- The quiz room's caps (`items::quiz` `Measure::refusal`) give
+  `question <id>: …` or `part <id>: …` from where the cap sits. The held
+  places' keys carry the same words.
+- A new quiz's check (`materialdoc.QuizDocument`) drops its `questions[i]:`
+  for a question with an id, since the check names it.
+- The retrieval service reads `question q_…` as `questions[i]`, as it
+  already reads a part's `p_…` as `"a" (questions[i].parts[j])`.
+
+### 9.6 Refusal wording (Epo 2026-12-08, "Yes, fix them")
+
+The recheck at d518b2851 passed all six points and found three wording
+nits:
+
+- The quiz room's section caps said "a section's canvases" (and blocks),
+  a word the guide never uses, and a stem's or group's named only the
+  question. They now say `the part's`, `the solution's`, `the stem's` or
+  `group <id>'s` (`check_blocks` takes the name).
+- A bank write named a question twice (`question 1: invalid question:
+  question lvl: …`). It now names it once: `questions.Validate`'s id, the
+  tag refusals by id too, and a question with no id by place as
+  `questions[i]`, the quiz path's style. The partway lines say
+  `questions[i]` in place of `question N` (counted from 1).
+- `invalid identity or layout` is now `invalid id`, `invalid layout` or
+  `invalid labels`.
+
 ## 10. Check with the MCP session
 
 The "MCP feature planning and review" session read the draft against

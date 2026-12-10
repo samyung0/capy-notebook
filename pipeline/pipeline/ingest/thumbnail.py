@@ -10,7 +10,7 @@ failed render) the file shares the key of a file with the same bytes in the
 same scope only (its workspace, or its owner's standalone files), if one has
 a thumbnail. Uploaded images go through
 Pillow in the sandboxed decode helper (ingest/decode.py), as does the
-bundle's page image. The 200 px wide WebP
+bundle's page image. The 480 px wide WebP
 is stored content-addressed at ``thumbs/{file id}/{sha256}.webp`` and
 ``files.thumbnail_key`` points at it; the blob triggers release the key it
 replaces. Text sources store their first 600 characters in ``files.preview``
@@ -18,7 +18,8 @@ instead, while the upload is untouched: once the file has saved edits, every
 save writes its preview. A source refresh publishes and ingests again, so an
 edit replaces the page image.
 
-Thumbnails are a platform cost outside the storage quota. A capture is best
+A thumbnail is charged to the file's payer with its bytes (Epo 2026-12-08,
+migration 0212), without a reservation. A capture is best
 effort: any failure is logged and dropped, never retried, and never fails the
 ingest; the card keeps its icon or its previous thumbnail. See
 openwiki/thumbnails.md.
@@ -117,7 +118,7 @@ def _store_thumbnail(file_id: str, source_sha256: str, data: bytes) -> None:
     blobstore.put_object(key, data, "image/webp", CACHE_CONTROL)
     try:
         with db.connect() as conn, conn.cursor() as cur:
-            stored = db.set_file_thumbnail(cur, file_id, source_sha256, key)
+            stored = db.set_file_thumbnail(cur, file_id, source_sha256, key, len(data))
             conn.commit()
     except Exception:
         _release(key)

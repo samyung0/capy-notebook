@@ -180,6 +180,10 @@ type UpdateMaterialReq struct {
 	TopicID        *string        `json:"topicId,omitempty" doc:"Topic to file under; empty string unfiles; omit to leave unchanged"`
 	ScopeTopics    *[]string      `json:"scopeTopics,omitempty"`
 	ScopeFileNames *[]string      `json:"scopeFileNames,omitempty"`
+	// A note's, quiz's or set's banner (Epo 2026-12-08).
+	CoverPatch
+	// Tags shown on Explore and the public page; they play no part in study.
+	Tags *[]TagInput `json:"tags,omitempty" maxItems:"5" doc:"Tags; at most 5; reuse existing by id or create new by value"`
 }
 
 type UpdateStandaloneSharingReq struct {

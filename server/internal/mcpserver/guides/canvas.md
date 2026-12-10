@@ -28,7 +28,7 @@ edit_canvas takes up to {{.OpsMax}} ops, applied in order, all or none:
 
 To change a record's type, remove it and add another. To bring one to the top, add a copy and remove the old one (its id changes).
 
-A refusal names its code: invalid_input (the op's number and why: a key the type does not have, a value its rule refuses), stale, not_found (no such record), locked, or referenced (a removed id still named). Nothing of a refused call is written.
+A refusal names its code: invalid_input (the op's number and why: a key the type does not have, a value its rule refuses), stale, not_found (no such record), locked, or referenced (each removed id still named, with everything that names it). Nothing of a refused call is written.
 
 ## Colours
 

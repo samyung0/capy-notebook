@@ -158,14 +158,14 @@ func (s editorAssetScope) owns(upload store.EditorAssetUpload) bool {
 // scope, answering the refusal itself.
 type assetScopeFunc func(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool)
 
-// materialCoverScope admits an editor of the route's quiz or flashcard set to
-// its cover image, as its details patch does.
+// materialCoverScope admits an editor of the route's note, quiz or flashcard
+// set to its cover image, as its details patch does.
 func (a *api) materialCoverScope(w http.ResponseWriter, r *http.Request) (editorAssetScope, bool) {
 	scope, ok := a.editorAssetScopeFor(w, r)
 	if !ok {
 		return scope, false
 	}
-	if scope.kind != store.MaterialQuiz && scope.kind != store.MaterialFlashcards {
+	if !store.TakesCover(scope.kind) {
 		answerError(w, r, huma.Error422UnprocessableEntity(store.ErrCoverKind.Error()))
 		return scope, false
 	}

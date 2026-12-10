@@ -707,7 +707,7 @@ func snapshotStandaloneCloneAssets(
 	// A standalone note's assets may hang off its embedded rows, so every
 	// material whose content was scanned is an acceptable home.
 	rows, err := tx.Query(ctx, `SELECT id, name, purpose, object_path, content_type,
-		size_bytes, status, COALESCE(etag,''), created_at, completed_at
+		size_bytes, thumbnail_bytes, status, COALESCE(etag,''), created_at, completed_at
 		FROM editor_assets
 		WHERE id=ANY($1) AND status='ready' AND trashed_at IS NULL AND purpose<>'cover' AND (
 			($2 <> '' AND workspace_id=$2) OR
@@ -723,7 +723,7 @@ func snapshotStandaloneCloneAssets(
 		var asset workspaceCloneAsset
 		if err := rows.Scan(
 			&asset.oldID, &asset.name, &asset.purpose, &asset.objectPath,
-			&asset.contentType, &asset.sizeBytes, &asset.status, &asset.etag,
+			&asset.contentType, &asset.sizeBytes, &asset.thumbnailBytes, &asset.status, &asset.etag,
 			&asset.createdAt, &asset.completedAt,
 		); err != nil {
 			return nil, nil, 0, err
@@ -731,7 +731,7 @@ func snapshotStandaloneCloneAssets(
 		asset.newID = uid("asset")
 		asset.materialID = referencedBy[asset.oldID]
 		assetMap[asset.oldID] = asset.newID
-		bytes += asset.sizeBytes
+		bytes += asset.sizeBytes + asset.thumbnailBytes
 		assets = append(assets, asset)
 	}
 	if err := rows.Err(); err != nil {
@@ -759,6 +759,7 @@ type workspaceCloneFile struct {
 	indexLimit                  *string
 	provenance                  []byte
 	thumbnailKey                *string
+	thumbnailBytes              int32
 	preview                     []byte
 	revision                    int64
 	// scopeFileNames is its made-from line, which a copy keeps as a material
@@ -779,7 +780,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 		`SELECT f.id, f.topic_id, f.position, f.name, f.kind, f.size_bytes, f.status,
 			i.served, f.parser, f.blob_path, f.source_etag,
 			f.content_hash, f.source_sha256, f.parse_mode, f.ever_parsed_successfully,
-			f.index_limit, f.provenance, f.thumbnail_key, f.preview, f.revision, f.scope_file_names,
+			f.index_limit, f.provenance, f.thumbnail_key, f.thumbnail_bytes, f.preview, f.revision, f.scope_file_names,
 			d.base_blob_path, COALESCE(d.storage_bytes, 0), f.hidden
 		 FROM files f LEFT JOIN source_documents d ON d.file_id=f.id
 		 CROSS JOIN LATERAL (SELECT f.indexed AND EXISTS (
@@ -802,7 +803,7 @@ func snapshotCloneFilesTx(ctx context.Context, tx pgx.Tx, where string, arg any)
 			&file.sizeBytes, &file.status, &file.indexed, &file.parser,
 			&file.blobPath, &file.sourceETag, &file.contentHash, &file.sourceSHA256,
 			&file.parseMode, &file.everParsed, &file.indexLimit, &file.provenance,
-			&file.thumbnailKey, &file.preview, &file.revision, &file.scopeFileNames,
+			&file.thumbnailKey, &file.thumbnailBytes, &file.preview, &file.revision, &file.scopeFileNames,
 			&file.sourceBasePath, &file.sourceBytes, &file.hidden,
 		); err != nil {
 			return nil, err
@@ -876,7 +877,7 @@ func insertCloneFileTx(
 		return nil, nil
 	}
 	return &ThumbnailCopy{
-		FileID: newID, From: *f.thumbnailKey,
+		FileID: newID, From: *f.thumbnailKey, Bytes: f.thumbnailBytes,
 		To: "thumbs/" + newID + "/" + path.Base(*f.thumbnailKey),
 	}, nil
 }
@@ -887,9 +888,12 @@ type workspaceCloneAsset struct {
 	name, purpose, objectPath, contentType string
 	status                                 string
 	sizeBytes                              int64
-	etag                                   string
-	createdAt                              time.Time
-	completedAt                            *time.Time
+	// thumbnailBytes: its card, copied with it and charged beside its bytes
+	// (migration 0212), so the storage gate counts it too.
+	thumbnailBytes int64
+	etag           string
+	createdAt      time.Time
+	completedAt    *time.Time
 }
 
 type workspaceCloneMaterial struct {
@@ -1039,7 +1043,7 @@ func (s *Store) snapshotWorkspaceForClone(
 	// A trashed material is not cloned, so neither are its assets.
 	rows, err = tx.Query(ctx,
 		`SELECT id, COALESCE(material_id,''), name, purpose, object_path, content_type, size_bytes,
-			status, COALESCE(etag,''), created_at, completed_at
+			thumbnail_bytes, status, COALESCE(etag,''), created_at, completed_at
 		 FROM editor_assets a
 		 -- Covers copy with what they cover (copyCoverTx).
 		 WHERE workspace_id=$1 AND status='ready' AND trashed_at IS NULL AND assignment_id IS NULL AND purpose<>'cover'
@@ -1063,6 +1067,7 @@ func (s *Store) snapshotWorkspaceForClone(
 			&asset.objectPath,
 			&asset.contentType,
 			&asset.sizeBytes,
+			&asset.thumbnailBytes,
 			&asset.status,
 			&asset.etag,
 			&asset.createdAt,
@@ -1072,7 +1077,7 @@ func (s *Store) snapshotWorkspaceForClone(
 			return workspaceCloneSnapshot{}, err
 		}
 		asset.newID = uid("asset")
-		snapshot.bytes += asset.sizeBytes
+		snapshot.bytes += asset.sizeBytes + asset.thumbnailBytes
 		snapshot.assets = append(snapshot.assets, asset)
 	}
 	if err := rows.Err(); err != nil {
@@ -1090,7 +1095,7 @@ func (s *Store) snapshotWorkspaceForClone(
 		return workspaceCloneSnapshot{}, err
 	}
 	for _, file := range snapshot.files {
-		snapshot.bytes += file.sizeBytes + file.sourceBytes
+		snapshot.bytes += file.sizeBytes + file.sourceBytes + int64(file.thumbnailBytes)
 	}
 
 	rows, err = tx.Query(ctx,
@@ -1281,6 +1286,9 @@ type ThumbnailCopy struct {
 	FileID string // the clone's file
 	From   string // the source file's key
 	To     string // thumbs/{FileID}/{same hash}.webp
+	// Bytes is the source's charged size, which the copy is charged too: 0
+	// for a thumbnail from before migration 0212, redrawn on its next open.
+	Bytes int32
 }
 
 // CloneWorkspaceThumbnails is CloneWorkspace, also returning the thumbnails
@@ -1319,17 +1327,18 @@ func (s *Store) CloneWorkspaceThumbnails(ctx context.Context, userID, srcID stri
 	return workspace, copies, skipped, err
 }
 
-// SetCloneThumbnail points a cloned file at its copied thumbnail. A file that
-// is gone, trashed or already captured takes nothing, and the copy is queued
-// for deletion at once.
-func (s *Store) SetCloneThumbnail(ctx context.Context, fileID, key string) error {
+// SetCloneThumbnail points a cloned file at its copied thumbnail, charged to
+// the clone's payer. A file that is gone, trashed or already captured takes
+// nothing, and the copy is queued for deletion at once.
+func (s *Store) SetCloneThumbnail(ctx context.Context, copied ThumbnailCopy) error {
+	fileID, key := copied.FileID, copied.To
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=$2
-		WHERE id=$1 AND thumbnail_key IS NULL AND trashed_at IS NULL`, fileID, key)
+	tag, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=$2, thumbnail_bytes=$3
+		WHERE id=$1 AND thumbnail_key IS NULL AND trashed_at IS NULL`, fileID, key, copied.Bytes)
 	if err != nil {
 		return err
 	}
@@ -1634,9 +1643,10 @@ func (s *Store) cloneWorkspaceOnce(
 	for _, asset := range snapshot.assets {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose, object_path,
-			 content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key)
+			 content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,'ready',$10,$11,$12,
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$13))`,
 			asset.newID, newID, nullStr(snapshot.materialIDs[asset.materialID]), userID, asset.name, asset.purpose,
 			asset.objectPath, asset.contentType, asset.sizeBytes, asset.etag,
 			asset.createdAt, asset.completedAt, asset.oldID); err != nil {
@@ -2100,7 +2110,7 @@ func (s *Store) cloneFileOnce(ctx context.Context, starter cloneTxStarter, userI
 	if fileCap := limits.FileBytes(f.name); f.sizeBytes > fileCap {
 		return "", nil, &FileTooLargeError{LimitBytes: fileCap, Text: sourceupload.IsTextFile(f.name)}
 	}
-	if err := s.gateStorageTx(ctx, tx, dest.payerID, f.sizeBytes+f.sourceBytes); err != nil {
+	if err := s.gateStorageTx(ctx, tx, dest.payerID, f.sizeBytes+f.sourceBytes+int64(f.thumbnailBytes)); err != nil {
 		return "", nil, err
 	}
 	nid := uid("f")
@@ -2424,9 +2434,10 @@ func (s *Store) cloneMaterialOnce(
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, user_id, created_by, name, purpose,
-			 object_path, content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key)
+			 object_path, content_type, size_bytes, status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes)
 			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,'ready',$10,$11,$12,
-			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13))`,
+			 (SELECT thumbnail_key FROM editor_assets WHERE id=$13),
+			 (SELECT COALESCE(sum(thumbnail_bytes), 0) FROM editor_assets WHERE id=$13))`,
 			asset.newID, nullStr(dest.workspaceID), home, userID, asset.name, asset.purpose, asset.objectPath,
 			asset.contentType, asset.sizeBytes, asset.etag, asset.createdAt,
 			asset.completedAt, asset.oldID); err != nil {

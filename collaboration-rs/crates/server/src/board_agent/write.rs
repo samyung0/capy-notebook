@@ -28,6 +28,9 @@ use crate::board_catalog::{self, Block, Element, Key};
 /// The most ops one call takes (Epo D9).
 pub const OPS_MAX: usize = 50;
 
+/// How many records a `referenced` refusal names for each removed one.
+const NAMED_BY_SHOWN: usize = 5;
+
 /// One op, as parsed.
 #[derive(Clone, Debug)]
 pub enum Op {
@@ -837,16 +840,36 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
     fn references(&self, txn: &TransactionMut, layout: &records::Layout) -> Result<(), Refusal> {
         let elements = records::element_maps(txn, layout);
         let exists = |id: &str| elements.contains_key(id) || layout.blocks.contains_key(txn, id);
+        // Everything that still names each removed record, so one refusal
+        // names them, in order (the elements are a HashMap): the first
+        // NAMED_BY_SHOWN of each, then how many more.
+        let mut named_by: BTreeMap<String, Vec<&str>> = BTreeMap::new();
         for (id, stored) in &elements {
             for named in names(records::kind_of(stored), stored) {
                 if self.removed.contains(&named) && !exists(&named) {
-                    return Err(Refusal::with(
-                        "referenced",
-                        format!("{named} is still named by {id}"),
-                        json!({ "id": named, "by": id }),
-                    ));
+                    named_by.entry(named).or_default().push(id);
                 }
             }
+        }
+        if !named_by.is_empty() {
+            let message = named_by
+                .iter_mut()
+                .map(|(named, by)| {
+                    by.sort_unstable();
+                    by.dedup();
+                    let shown = by[..by.len().min(NAMED_BY_SHOWN)].join(", ");
+                    match by.len().saturating_sub(NAMED_BY_SHOWN) {
+                        0 => format!("{named} is still named by {shown}"),
+                        more => format!("{named} is still named by {shown} and {more} more"),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(Refusal {
+                code: "referenced",
+                message,
+                details: None,
+            });
         }
         for id in &self.touched {
             let Some(stored) = elements.get(id) else {

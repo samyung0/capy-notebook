@@ -267,7 +267,7 @@ func (s *Store) moveFileTx(ctx context.Context, tx pgx.Tx, actorID, fileID, work
 	// A key borrowed from another file names that file's workspace, and a key
 	// of this file lent to others would name it in theirs: both go, so a key's
 	// path always names a file of its own workspace (thumbnails.md).
-	if _, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=NULL
+	if _, err := tx.Exec(ctx, `UPDATE files SET thumbnail_key=NULL, thumbnail_bytes=0
 		WHERE (id=$1 AND NOT starts_with(thumbnail_key, 'thumbs/' || $1 || '/'))
 			OR (id<>$1 AND starts_with(thumbnail_key, 'thumbs/' || $1 || '/'))`, fileID); err != nil {
 		return err

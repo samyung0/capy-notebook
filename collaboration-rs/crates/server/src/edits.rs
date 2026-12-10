@@ -1553,7 +1553,16 @@ async fn material_stored(
         crate::children::queue(app, room, &actor, row);
     }
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    match projection::project(app, material_id, version, &content, computed.asset_ids).await {
+    match projection::project(
+        app,
+        material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        Some(&actor),
+    )
+    .await
+    {
         Ok(()) => {
             if let Ok(client) = app.db.get().await {
                 let _ = client
@@ -2444,6 +2453,7 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
     assigned.extend(live_ids(app, &room).await);
     assigned.extend(live_ids(app, &keys_room).await);
+    let actor = command.actor_user_id.clone();
     let computed = tokio::task::spawn_blocking(move || -> Result<Option<Computed>, String> {
         replace_on(base, rows, live, kind, &command, quiz, &assigned)
     })
@@ -2479,7 +2489,15 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     drop(pooled);
     send_writes(app, &room, &keys_room, computed.writes, &versions).await;
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    projection::project(app, &material_id, version, &content, computed.asset_ids).await?;
+    projection::project(
+        app,
+        &material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        Some(&actor),
+    )
+    .await?;
     if let Some(handle) = app.rooms.get(&room) {
         let _ = handle
             .tx
@@ -3233,7 +3251,7 @@ mod tests {
         assert!(
             matches!(&refusal, Some(DocumentError::Edit { code, message, .. })
                 if code == "invalid_input"
-                    && message == &format!("an answer list: at most {cap}")),
+                    && message == &format!("part q1-p: an answer list: at most {cap}")),
             "{refusal:?}"
         );
         assert!(replace(cap + 2, cap + 2).is_ok());

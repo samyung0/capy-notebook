@@ -702,7 +702,7 @@ fn a_writer_trimming_an_over_cap_text_while_moving_entries_is_taken() {
     );
     assert_eq!(
         grown,
-        Err("a question text holds at most 12000 characters".into())
+        Err("part part-1: a question text holds at most 12000 characters".into())
     );
     let sibling = written(
         &mcq(json!([text("A")]), json!(["o0", over, "o2"])),
@@ -710,7 +710,7 @@ fn a_writer_trimming_an_over_cap_text_while_moving_entries_is_taken() {
     );
     assert_eq!(
         sibling,
-        Err("an answer list holds at most 12000 characters".into())
+        Err("part part-1: an answer list holds at most 12000 characters".into())
     );
     let beside = written(
         &mcq(json!([text("A"), text(&over)]), options.clone()),
@@ -718,7 +718,18 @@ fn a_writer_trimming_an_over_cap_text_while_moving_entries_is_taken() {
     );
     assert_eq!(
         beside,
-        Err("a question text holds at most 12000 characters".into())
+        Err("part part-1: a question text holds at most 12000 characters".into())
+    );
+}
+
+/// A writer's refusal names the question or part it is about, so an agent
+/// sending several finds it (Epo 2026-12-08).
+#[test]
+fn a_writer_refusal_names_its_question() {
+    let parts = q::QUIZ_QUESTION_PARTS_MAX;
+    assert_eq!(
+        written(&question(json!([]), parts), &question(json!([]), parts + 1)),
+        Err(format!("question q1: a question's parts: at most {parts}"))
     );
 }
 
@@ -734,10 +745,41 @@ fn a_writer_adds_no_second_canvas_and_keeps_two_a_merge_left() {
         held
     };
     let grown = written(&canvases(1), &canvases(2));
-    assert_eq!(grown, Err("a section's canvases: at most 1".into()));
+    assert_eq!(
+        grown,
+        Err("part part-1: the part's canvases: at most 1".into())
+    );
     let mut edited = canvases(2);
     edited["stem"] = json!([{ "type": "text", "text": "Look closely." }]);
     written(&canvases(2), &edited).unwrap();
+}
+
+/// A canvas refusal says which section after its question: the stem, or a
+/// group by id (Epo 2026-12-08).
+#[test]
+fn a_canvas_refusal_names_the_stem_or_group() {
+    let canvases = |count: usize| {
+        (0..count)
+            .map(|_| json!({ "type": "canvas" }))
+            .collect::<Vec<_>>()
+    };
+    let grouped = |count: usize| {
+        let mut held = question(json!([]), 1);
+        held["groups"] = json!([{ "id": "g1", "blocks": canvases(count) }]);
+        held["parts"][0]["group"] = json!("g1");
+        held
+    };
+    assert_eq!(
+        written(&grouped(1), &grouped(2)),
+        Err("question q1: group g1's canvases: at most 1".into())
+    );
+    assert_eq!(
+        written(
+            &question(json!(canvases(1)), 1),
+            &question(json!(canvases(2)), 1)
+        ),
+        Err("question q1: the stem's canvases: at most 1".into())
+    );
 }
 
 /// A part whose marking items two editors' adds took past twice the cap

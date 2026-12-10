@@ -3566,7 +3566,7 @@ A tab holding unsent edits asks again every 30 s. A reader's rooms keep their ow
 **Citations and deep links** work in the one mode: a chat citation scrolls and
 flashes its passage in the paint, and again in the editor once it shows; a
 question or card from a review summary scrolls into view in the quiz's list or
-the set's grid. The header's Preview shows the whole note as its readers read it,
+the set's grid. Preview, in the quiet row above the note's title, shows the whole note as its readers read it,
 with embeds answerable and cards to study; the button turns into Edit, which goes back.
 The editor stays mounted, joined and undoable behind it (its mounts hidden and `inert`).
 `NotePreview` portals into a host under the editor's save strips, so the strips and their
@@ -4725,7 +4725,12 @@ unloads, and on demand. View asks for one (`ProjectLiveNote`,
 the projection, and serves the stored projection if that call fails
 (Epo, 2026-10-07); every material kind's `GET /api/materials/{id}` asks,
 diagrams and mindmaps included (Q453), so a person's or an agent's edit
-shows at once. Public pages read the stored projection.
+shows at once. Public pages read the stored projection. A projection after
+edits names the room's last editor (`editedBy`, the user whose update the
+room applied last, or the agent's actor); Go stores it as the material's
+`updated_by`, which `GET /api/materials/{id}` returns as `lastEditedBy`. A
+projection at startup, from the pending scan or of a canvas names no one and
+leaves `updated_by` as it was.
 
 Go validates the complete envelope, locks the material, ignores stale versions,
 updates `materials.content`, increments the material revision, reconciles
@@ -5437,13 +5442,13 @@ show the viewer's own choice (visitors without one get capy, so Fustat)
 and carry a server-rendered Aa button that switches it with plain script
 (`src/share/main.tsx`); the edge-cached HTML stays the same for everyone.
 
-The width pick also has a shortcut in the top right corner of a note's scroll
-area, in View and Edit alike (`NoteDisplayToggles.tsx`): a ↔ button (from `md`,
-where the width shows) flips it, saving at once like Apply. Its icon stays the
-same either way; the note shows which pick is on. The font is picked in Editor
-settings alone (Epo 2026-11-17 removed the Aa shortcut). It sits in the scroll
-area, not the toolbar, so it scrolls away with the note's top. In Edit a pencil
-button (a bolt until Epo 2026-11-17) leads it and shows or hides the
+The width pick also has a shortcut in the quiet row above the note's title, in
+View and Edit alike (`NoteActions` in `NoteHeading.tsx`, Epo 2026-12-08, board
+Note B): Full width (from `md`, where the width shows), pressed while the note
+is full width, flips it, saving at once like Apply. The font is picked in
+Editor settings alone (Epo 2026-11-17 removed the Aa shortcut). The row scrolls
+away with the note's top. In Edit, Toolbar (a pencil; a bolt until Epo
+2026-11-17) sits before it, after Preview, and shows or hides the
 note's toolbar, which starts hidden (Epo 2026-10-27); the choice is this
 browser's (`PREF_KEYS.noteToolbar` in localStorage, Q461): no key, or storage
 blocked, means hidden, and it holds across the editor's remounts and later
@@ -5981,11 +5986,16 @@ that branch.
   dropped, and a refused rename shows the file's name again). Only a title that
   was typed in is saved, so leaving the field never undoes a rename made
   elsewhere, which shows there. A name is one line: pasted line breaks become
-  spaces, and a long name wraps and re-wraps with the column. Under it a
-  collapsed Info row (quiet: no rules above and below, a ghost button as wide
-  as its label, muted until hovered, Epo 2026-11-17) opens Topic (a press moves the note to another topic),
-  Created, Updated and Words, counted when it opens. A reader, and a note outside
-  a workspace, see Topic as text; a reader's title cannot be typed in.
+  spaces, and a long name wraps and re-wraps with the column. Above it the
+  quiet row (Preview, then Edit or Close while it is open; Toolbar in Edit;
+  Full width; Edit details for its editors, a dialog with its name and banner,
+  appearance.md), muted until hovered (`ItemActionRow`, shared with quizzes and
+  sets). Under it one muted line, "Last edited by {name} on {date}"
+  (`MaterialMeta`, Epo 2026-12-08, board NoteTags; "Last edited on {date}"
+  when no editor is known), then the material's tags as grey `# tag` pills
+  and, for its editors, Add tag (opens Edit details). Quizzes and sets show
+  the same pair under their titles. Before the read answers the line holds
+  its height, empty. A reader's title cannot be typed in.
 
 **The Plate note takes the same look** (Epo 2026-11-10: both note engines are
 aligned while Plate stays in the app). Built so far:
@@ -6022,14 +6032,12 @@ aligned while Plate stays in the app). Built so far:
   the text. Every view draws it at the same height, so the paint hands over
   to the editor and Preview opens without a jump (positions are restored
   block by block). A note painted before its read answers has its name only:
-  the same box, with nothing under Info yet. Enter puts the caret at the
-  note's start; Words counts the blocks' text (`noteText`). Info's open state
-  is kept per note for the session and shared by these views, so opening the
-  editor or Preview does not close it. The editor's title is read-only while
+  the same box, with nothing under it yet. Enter puts the caret at the
+  note's start. The editor's title is read-only while
   the note is locked (lost access, outdated, offline limit, full copy), and
   the phone's paused copy makes it read-only too (`copyPausedView`). The
-  block lies over the note's corner buttons (`NoteDisplayToggles`) and the top
-  16px of the editable, so only the title and the Info row take the pointer:
+  block lies over the top 16px of the editable, so only the row, the title and
+  the properties take the pointer:
   clicks on its padding go through to what is under it. The space over the
   title (40px, 64px from a box wider than 640px) is `note-column-head`, the
   column's padding clamp again and not a container query: with a query
@@ -6666,7 +6674,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `write`) and a root over the board; the page that mounted the board renders the
   editor there (`openPlane` in `mountDrawingBoard`'s options, `usePlaneEditor` in
   `PlaneEditorHost.tsx`, on the workspace and account Canvas pages, the answer board
-  and the dev board). `boardEditorSession` (`boardEditorShell.ts`) keeps the board's
+  and the dev board). The editor's code, with the question code and yaml it brings,
+  is its own chunk (`graphEditorCode` in `materials/blockCode.ts`, Epo 2026-12-08):
+  the page loads it once idle, a plane opened before that shows the pane loader,
+  and a load that failed shows "This block cannot be shown". `boardEditorSession` (`boardEditorShell.ts`) keeps the board's
   side: undo reaches only the editor's steps while it is open, the board's menu and
   slot keys step aside, and closing (Done, an Escape nothing else took, the page)
   writes the camera outside the history and, for a fitting card, `fitCard`. It
@@ -7593,16 +7604,12 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
       once at once; once it loads the same document fills in place, nothing
       remounting (`mergeLater`, review re-check R2). A token that says read
       meanwhile, or while the merge ran, ends the wait: the strip goes, and
-      the read-only join has its 30 s (re-check 2 m5). A refusal (404, 403)
-      before the board painted (the merge's code did not load, the merge
-      failed, a group waits for copying) shows the stored rows for copying:
-      the first group the room cannot take as a join's `restore` would, else
-      the rows over the copy under the refused toast, their sessions held
-      until the tab goes, the canvas then unavailable (`keepStored`,
-      re-check 3 m6); a board that painted keeps what it painted for copying
-      though nothing was drawn on it, and so does any room refused before its
-      first sync, the rows `restore` applied (the refusal drops the device
-      copy, so no later open could show them, re-check 4 m7). Otherwise a merge
+      the read-only join has its 30 s (re-check 2 m5). A refusal the API
+      gives (its 404, or its 403 for the item) ends a waiting merge and
+      drops every stored edit, reported, as a note's (`dropLostDrafts`, Epo
+      2026-12-09): painted or not, and the rows `restore` applied before a
+      first sync; the canvas then says it is unavailable.
+      Otherwise a merge
       that fails once loaded leaves the board to wait for its join, which
       offers the rows for copying. Until the rename nothing else comes in: the
       provider connects only after it (`beforeJoin` waits for it and Retry goes

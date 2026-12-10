@@ -857,7 +857,7 @@ fn a_part_takes_a_second_canvas_and_refuses_a_third() {
         |doc| {
             add_canvas(doc, &["questions", &question, "parts", &part, "blocks"]);
         },
-        "a section's canvases: at most 2",
+        "the part's canvases: at most 2",
     );
     // canvas-stem-at-twice: a stem already holding two.
     let stem = questions
@@ -877,7 +877,7 @@ fn a_part_takes_a_second_canvas_and_refuses_a_third() {
         |doc| {
             add_canvas(doc, &["questions", stem["id"].as_str().unwrap(), "stem"]);
         },
-        "a section's canvases: at most 2",
+        "the stem's canvases: at most 2",
     );
 }
 
@@ -2780,7 +2780,7 @@ fn group_values_past_their_caps_are_refused() {
     let mut check = validator(Kind::Quiz, &content);
     let (result, _) = admit(&mut check, &content, &diff(&client, &content));
     assert!(
-        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("section")),
+        matches!(result, Err(Refusal::Shape(ref m)) if m.contains(&format!("group {group}'s blocks"))),
         "{result:?}"
     );
 

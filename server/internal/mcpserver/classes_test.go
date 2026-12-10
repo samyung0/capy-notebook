@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -176,7 +177,8 @@ func TestRouteRefusalsSayWhy(t *testing.T) {
 
 // An assignment is made without a graded quiz's attempts, marking and show
 // answers, which it does not use: the form carries the values the app's
-// dialog sends for them (Epo 2026-12-04, "yes shouldnt need those").
+// dialog sends for them (Epo 2026-12-04, "yes shouldnt need those"), and the
+// assignment it returns leaves them out.
 func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
 	var form map[string]any
 	mux := http.NewServeMux()
@@ -184,7 +186,9 @@ func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
 			t.Error(err)
 		}
-		answer(w, http.StatusCreated, map[string]any{"id": "as_new", "workspaceId": "ws_1", "kind": "unmarked"})
+		answer(w, http.StatusCreated, map[string]any{"id": "as_new", "workspaceId": "ws_1", "kind": "unmarked", "attempts": 1,
+			"uploadOnly": false, "paperFile": false,
+			"manage": map[string]any{"assignAll": true, "marking": "ai_approve", "showAnswers": "closed", "shuffle": false}})
 	})
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}}
 	session := appSession(t, st, capyauth.Middleware(capyauth.Config{})(mux), nil, fakeBlob{})
@@ -196,5 +200,14 @@ func TestAssignmentIsMadeWithoutAGradedQuizsSettings(t *testing.T) {
 	}
 	if form["attempts"] != 1.0 || form["marking"] != "ai_approve" || form["showAnswers"] != "closed" || form["draft"] != true {
 		t.Fatalf("form = %v", form)
+	}
+	var out struct {
+		Assignment map[string]any `json:"assignment"`
+	}
+	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"assignAll": true}; out.Assignment["attempts"] != nil || out.Assignment["uploadOnly"] != nil || out.Assignment["paperFile"] != nil || !maps.Equal(out.Assignment["manage"].(map[string]any), want) {
+		t.Fatalf("assignment = %v", out.Assignment)
 	}
 }
