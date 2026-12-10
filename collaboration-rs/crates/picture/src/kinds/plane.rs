@@ -145,7 +145,7 @@ pub(super) mod tests {
         let ctx = Ctx {
             frame: Frame::of([0.0, 0.0]),
             fonts: &fonts,
-            images: &super::super::image::Pictures::new(&images),
+            images: &images,
             read: &read,
         };
         super::super::element(item, &ctx)

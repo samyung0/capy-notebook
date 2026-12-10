@@ -83,11 +83,6 @@ pub enum Refusal {
     /// A colour the renderer can't read.
     #[error("the colour {0:?} can't be drawn")]
     Colour(String),
-    /// A picture the decoders can't read. [draw] never answers it: the
-    /// board's pictures reach each kind only when they decode, and any other
-    /// draws the missing picture's box (Epo 2026-12-11).
-    #[error("the picture {id} can't be decoded: {reason}")]
-    Image { id: String, reason: String },
     /// A font the store could not read or shape with.
     #[error("a server font failed: {0}")]
     Fonts(String),

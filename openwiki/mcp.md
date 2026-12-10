@@ -1232,7 +1232,7 @@ gets nothing new.
   `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache). A
   picture whose row or file is gone is left out and drawn as missing, as is
   one whose file the renderer's decoders can't read (Epo 2026-12-11: uploads
-  are not checked against them; `kinds::image::Pictures`). A board the
+  are not checked against them). A board the
   renderer refuses (a kind or character it cannot draw yet, a picture past
   1 MiB even lossy) is collab's `picture_refused`, 409 with the
   renderer's words, and refuses the write before anything is stored ("its

@@ -7,8 +7,6 @@
 //! 2026-12-10: a board never fails on a reference it cannot resolve;
 //! 2026-12-11: uploads are not checked against these decoders).
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
 
@@ -20,7 +18,7 @@ use super::{Align, Ctx, Props};
 use crate::board::Item;
 use crate::geometry::Matrix;
 use crate::text::Font;
-use crate::{ImageSource, Refusal, catalog, colour, display};
+use crate::{Refusal, catalog, colour, display};
 
 /// The largest side a picture may have: every picture on a board is fitted
 /// within the shared `IMAGE_MAX_SIDE` (the browser's `fitImage`, the
@@ -46,7 +44,11 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         w * frame.scale,
         h * frame.scale,
     ];
-    let Some(pixels) = ctx.images.pixels(source) else {
+    let pixels = ctx
+        .images
+        .image(source)
+        .and_then(|bytes| decode(bytes).ok());
+    let Some(pixels) = pixels else {
         return missing(ctx, place);
     };
     let [x, y, w, h] = place.map(|n| n as f32);
@@ -57,42 +59,6 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         })
         .into_iter()
         .collect())
-}
-
-/// A board's pictures as the kinds read them: a picture with no file, or
-/// whose file the decoders can't read, is none, drawn as missing.
-pub struct Pictures<'a> {
-    source: &'a dyn ImageSource,
-    /// Whether each file asked for through [ImageSource] decodes.
-    readable: RefCell<HashMap<String, bool>>,
-}
-
-impl<'a> Pictures<'a> {
-    pub fn new(source: &'a dyn ImageSource) -> Pictures<'a> {
-        Pictures {
-            source,
-            readable: RefCell::new(HashMap::new()),
-        }
-    }
-
-    /// The picture's pixels, decoded; None draws the placeholder.
-    pub fn pixels(&self, source: &str) -> Option<Pixmap> {
-        decode(self.source.image(source)?).ok()
-    }
-}
-
-/// A note lays its pictures out from their files and decodes them itself:
-/// it is handed only a file that decodes, checked once.
-impl ImageSource for Pictures<'_> {
-    fn image(&self, source_id: &str) -> Option<&[u8]> {
-        let bytes = self.source.image(source_id)?;
-        let readable = *self
-            .readable
-            .borrow_mut()
-            .entry(source_id.to_owned())
-            .or_insert_with(|| decode(bytes).is_ok());
-        readable.then_some(bytes)
-    }
 }
 
 /// `missingImage` (Epo 2026-11-20, Q43), at `place` in device pixels: a
@@ -214,6 +180,8 @@ mod tests {
     /// hairline and the words, squeezed into a box narrower than they are.
     #[test]
     fn a_missing_picture_draws_the_placeholder() {
+        use std::collections::HashMap;
+
         use crate::board::Read;
         use crate::kinds::Frame;
         let fonts = crate::Fonts::load().unwrap();
@@ -226,7 +194,7 @@ mod tests {
         let ctx = Ctx {
             frame: Frame::of([0.0, 0.0]),
             fonts: &fonts,
-            images: &Pictures::new(&images),
+            images: &images,
             read: &read,
         };
         let scale = ctx.frame.scale;
@@ -249,7 +217,8 @@ mod tests {
     }
 
     /// A picture's sides stop at the shared IMAGE_MAX_SIDE: one pixel past it
-    /// is refused, at it is drawn. Fails if the limit is the decoder's own.
+    /// is refused by the decoder (and drawn as missing), at it is drawn.
+    /// Fails if the limit is the decoder's own.
     #[test]
     fn a_picture_past_the_shared_side_is_refused() {
         let png = |width: u32| {

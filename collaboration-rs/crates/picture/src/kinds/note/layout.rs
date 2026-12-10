@@ -90,25 +90,19 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// A picture's pixels, or none when the source has no file for it (it
-    /// shows the fallback card: Epo 2026-12-10, a board never fails on a
-    /// picture it can't resolve).
-    fn picture(&self, source: &str) -> Result<Option<Arc<Pixmap>>, Refusal> {
+    /// A picture's pixels, or none when the source has no file for it or the
+    /// decoders can't read it (it shows the fallback card: Epo 2026-12-10, a
+    /// board never fails on a picture it can't resolve; 2026-12-11, uploads
+    /// are not checked against these decoders).
+    fn picture(&self, source: &str) -> Option<Arc<Pixmap>> {
         if let Some(found) = self.decoded.borrow().get(source) {
-            return Ok(Some(found.clone()));
+            return Some(found.clone());
         }
-        let Some(bytes) = self.images.image(source) else {
-            return Ok(None);
-        };
-        let pixels = super::super::image::decode(bytes).map_err(|reason| Refusal::Image {
-            id: source.to_owned(),
-            reason,
-        })?;
-        let pixels = Arc::new(pixels);
+        let pixels = Arc::new(super::super::image::decode(self.images.image(source)?).ok()?);
         self.decoded
             .borrow_mut()
             .insert(source.to_owned(), pixels.clone());
-        Ok(Some(pixels))
+        Some(pixels)
     }
 }
 
@@ -387,7 +381,7 @@ fn blocks(
             } => {
                 flow.margin(keep(IMAGE_MARGIN, top_zero));
                 let top = flow.place();
-                let mut height = match env.picture(source)? {
+                let mut height = match env.picture(source) {
                     Some(pixels) => {
                         let (w, h) = picture_size(&pixels, *set, width);
                         // A column flex box: centred, or to the side its own
@@ -466,7 +460,7 @@ pub fn max_content(env: &Env, blocks: &[NoteBlock]) -> Result<f64, Refusal> {
                 width,
                 caption,
             } => {
-                let shown = match env.picture(source)? {
+                let shown = match env.picture(source) {
                     Some(pixels) => picture_size(&pixels, *width, f64::INFINITY).0,
                     None => picture::missing_width(env.fonts)?,
                 };

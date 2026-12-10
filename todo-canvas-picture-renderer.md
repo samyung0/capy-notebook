@@ -362,14 +362,12 @@ edit of a person's board never meets something it cannot draw.
 
 - **State (2026-12-11)**: the upload decode check is gone (collab's
   `/internal/pictures/check`, Go's `CheckBoardPicture` and its call at an
-  editor asset's complete). In the renderer every picture reaches its kind
-  through `kinds::image::Pictures`, which gives none for a file the decoders
-  can't read, so the picture and a note's picture draw the box; tested in
-  `compare.rs` (`an_unreadable_picture_draws_as_a_missing_one`) and through
-  collab's route (`a_kept_question_board_is_drawn_with_its_pictures`). A note
-  still decodes its pictures itself (`kinds/note/layout.rs`), so a note's
-  picture is decoded once more to check it, until that file maps a failed
-  decode to the box itself.
+  editor asset's complete). In the renderer a file the decoders can't read is
+  a picture with no file: the picture (`kinds/image.rs`) and a note's picture
+  (`kinds/note/layout.rs`, each decoded once) draw the box, and
+  `Refusal::Image` is gone; tested in `compare.rs`
+  (`an_unreadable_picture_draws_as_a_missing_one`) and through collab's route
+  (`a_kept_question_board_is_drawn_with_its_pictures`).
 
 **The 32-level guard** (Epo: yes, in all of the app's KaTeX). katex-rs refuses a formula whose groups nest past 32
 (`MAX_GROUP_DEPTH` in its `nesting.rs`: one level for each `parse_expression`
