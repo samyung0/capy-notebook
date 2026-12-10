@@ -96,6 +96,12 @@ patchedDependencies:
 # - ws 8 below 8.23.0 (GHSA-37g9-w4hg-h9qr memory exhaustion from automatic
 #   pongs) under @hocuspocus/provider: its ^8.17.1 allows 8.23.0, but the
 #   lockfile kept 8.21 (Epo 2026-12-02).
+# - css-what below 8.1.0 (GHSA-4x64-245j-54h4 selector delimiters re-emitted,
+#   GHSA-2xp8-p559-r942 and a serializer stack overflow on deep nesting) under
+#   @platejs/docx-io and @platejs/juice via juice > cheerio > css-select 5 and 7,
+#   which pin 6.2.2 and 8.0.0; only DOCX export's CSS inlining parses selectors,
+#   from our own stylesheet. 8.1.0 is ESM-only; css-select 5 requires it, which
+#   Node and Vite load (Epo 2026-12-10).
 overrides:
   # One Yjs instance (our patched one) for the app and BlockSuite, whose
   # packages ask for ^13.6.27.
@@ -110,6 +116,7 @@ overrides:
   "undici@>=7 <7.30.1": 7.30.1
   "minimatch@>=11 <11.0.10": 11.0.10
   "ws@>=8 <8.23.0": 8.23.0
+  "css-what@<8.1.0": 8.1.0
   # Developer tools (eslint, execa under orval, ultracite): Windows command
   # injection advisories, fixed in 7.1.1.
   "cross-spawn@>=7 <7.1.1": 7.1.1
