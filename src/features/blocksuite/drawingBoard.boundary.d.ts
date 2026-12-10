@@ -130,9 +130,10 @@ export function mountDrawingBoard(
   /** Whether anything but the question's parts lies wholly or partly outside a
    * question board's answer area. */
   outside: () => boolean;
-  /** The first character on the board, the question's parts left out, that
-   * its picture cannot draw, or null. */
-  refused: () => string | null;
+  /** Why Done refuses the board, the question's parts left out, as its toast
+   * says it: a character its picture cannot draw, or an inline formula the
+   * formula card would refuse; null when it holds neither. */
+  refused: () => Promise<string | null>;
   toImage: () => Promise<File>;
   /** `sizes`: a note's size waiting on a pause is saved, or dropped when the
    * room lost, refused or replaced the board. */

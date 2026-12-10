@@ -1,23 +1,14 @@
 import type { RichText } from '@blocksuite/affine-rich-text';
 import { unsafeCSSVar } from '@blocksuite/affine-shared/theme';
-import type { AffineTextAttributes } from '@blocksuite/affine-shared/types';
 import { SignalWatcher, WithDisposable } from '@blocksuite/global/lit';
 import { DoneIcon } from '@blocksuite/icons/lit';
 import { type BlockStdScope, ShadowlessElement } from '@blocksuite/std';
-import { InlineManagerExtension } from '@blocksuite/std/inline';
 import type { Signal } from '@preact/signals-core';
 import { css, html } from 'lit';
 import { property } from 'lit/decorators.js';
 import * as Y from 'yjs';
 
-import { LatexEditorUnitSpecExtension } from '../inline-spec';
-
-export const LatexEditorInlineManagerExtension =
-  InlineManagerExtension<AffineTextAttributes>({
-    id: 'latex-inline-editor',
-    enableMarkdown: false,
-    specs: [LatexEditorUnitSpecExtension.identifier],
-  });
+import { LatexEditorInlineManagerExtension } from '../inline-spec';
 
 export class LatexEditorMenu extends SignalWatcher(
   WithDisposable(ShadowlessElement)

@@ -92,10 +92,9 @@ pub enum Node {
     /// `affine-footnote-node`: its label in a disc
     /// (`_FootNoteDefaultContent`).
     Footnote(String),
-    /// `affine-latex-node`, which the board never defines (it registers
-    /// the spec without the node, `InlineLatexViewExtension` in
-    /// `drawingBoard.ts`): an empty inline element, so nothing.
-    Formula,
+    /// `affine-latex-node`: its LaTeX laid out by KaTeX (`inline` draws
+    /// it).
+    Formula(String),
 }
 
 /// One run of a block's text with what its formats change.
@@ -252,12 +251,16 @@ fn runs(block: &Block) -> Result<Vec<Text>, Refusal> {
                 Some(value) => Some(footnote(value)?),
             };
             let link = matches!(run.formats.get("link"), Some(Any::String(url)) if !url.is_empty());
-            let formula = matches!(run.formats.get("latex"), Some(Any::String(_)));
-            let node = match footnote {
-                Some(label) => Node::Footnote(label),
-                None if link => Node::Text,
-                None if formula => Node::Formula,
-                None => Node::Text,
+            let formula = match run.formats.get("latex") {
+                Some(Any::String(latex)) => Some(latex.to_string()),
+                _ => None,
+            };
+            let embed = footnote.is_some() || formula.is_some();
+            let node = match (footnote, formula) {
+                (Some(label), _) => Node::Footnote(label),
+                (None, _) if link => Node::Text,
+                (None, Some(latex)) => Node::Formula(latex),
+                (None, None) => Node::Text,
             };
             Ok(Text {
                 text: run.text.clone(),
@@ -267,7 +270,7 @@ fn runs(block: &Block) -> Result<Vec<Text>, Refusal> {
                 link,
                 color: colour("color")?,
                 background: colour("background")?,
-                embed: !matches!(node, Node::Text) || formula,
+                embed,
                 node,
             })
         })
@@ -642,7 +645,10 @@ mod tests {
             (Node::Text, true, true)
         );
         let shown = run(vec![("latex", Any::from("x^2"))]);
-        assert_eq!((shown.node, shown.embed), (Node::Formula, true));
+        assert_eq!(
+            (shown.node, shown.embed),
+            (Node::Formula("x^2".into()), true)
+        );
         assert_eq!(
             one_run(vec![("mention", Any::from("u1"))]),
             Err(Refusal::Unsupported("the mention format in notes".into()))

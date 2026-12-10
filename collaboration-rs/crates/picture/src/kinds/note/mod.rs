@@ -231,8 +231,10 @@ fn transformed(item: display::Item, m: Matrix) -> Result<display::Item, Refusal>
             dash,
             transform: transform.post_concat(t),
         },
+        // A run that snaps (a formula's) snaps only on an unturned copy.
         display::Item::Glyphs(mut run) => {
             run.transform = run.transform.post_concat(t);
+            run.snap &= m.axis_aligned();
             display::Item::Glyphs(run)
         }
         // html2canvas draws a turned note's picture under its turn.
@@ -257,11 +259,21 @@ fn transformed(item: display::Item, m: Matrix) -> Result<display::Item, Refusal>
                 .map(|item| transformed(item, m))
                 .collect::<Result<_, _>>()?,
         },
-        display::Item::Clip { .. }
-        | display::Item::Layer { .. }
+        // A formula's stretched sign, cut to its box: the box placed (and
+        // turned) with the note.
+        display::Item::Clip { rect, items } => display::Item::ClipPath {
+            path: PathBuilder::from_rect(rect)
+                .transform(t)
+                .ok_or_else(|| Refusal::Board("a note's clip".into()))?,
+            items: items
+                .into_iter()
+                .map(|item| transformed(item, m))
+                .collect::<Result<_, _>>()?,
+        },
+        display::Item::Layer { .. }
         | display::Item::Capture { .. }
         | display::Item::TurnedImage { .. } => {
-            unreachable!("a note's layout makes no rect clips, layers, copies or turned pictures")
+            unreachable!("a note's layout makes no layers, copies or turned pictures")
         }
     })
 }

@@ -57,7 +57,9 @@ vi.stubGlobal(
   }
 );
 const putAway = vi.hoisted(() => vi.fn());
-const refused = vi.hoisted(() => vi.fn((): string | null => null));
+const refused = vi.hoisted(() =>
+  vi.fn((): Promise<string | null> => Promise.resolve(null))
+);
 const fit = vi.hoisted(() => vi.fn());
 const mountDrawingBoard = vi.hoisted(() =>
   vi.fn((_host: unknown, _options: MountOptions): unknown => undefined)
@@ -182,7 +184,9 @@ it('asks before Done with drawing outside the area, and Done anyway makes the im
 });
 
 it("Done on a question canvas with a character the server can't draw names it and keeps the board open", async () => {
-  refused.mockReturnValueOnce('\u05D0');
+  refused.mockResolvedValueOnce(
+    m.drawing_board_character_refused({ char: '\u05D0' })
+  );
   userToast.mockClear();
   toImage.mockClear();
   const onDone = vi.fn();

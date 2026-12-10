@@ -72,6 +72,7 @@ import { InlineCommentViewExtension } from '@blocksuite/affine/inlines/comment/v
 import { FootnoteStoreExtension } from '@blocksuite/affine/inlines/footnote/store';
 import { FootnoteViewExtension } from '@blocksuite/affine/inlines/footnote/view';
 import {
+  LatexEditorInlineManagerExtension,
   LatexEditorUnitSpecExtension,
   LatexInlineSpecExtension,
 } from '@blocksuite/affine/inlines/latex';
@@ -188,6 +189,12 @@ import {
 import { inPicture, remeasureOnFonts } from './boardDone';
 import { closeBoardEditor, watchBoardEditor } from './boardEditorShell';
 import { keepToCatalog, savedCopy } from './boardKeep';
+import {
+  formulaRefusal,
+  inlineFormulas,
+  inlineFormulasDrawn,
+  watchInlineFormulas,
+} from './boardLatex';
 import { checkSavedBoard } from './boardLoad';
 import { BoardMenu } from './boardMenu';
 import { PictureStoreExtension, pictureViews } from './boardPicture';
@@ -263,15 +270,19 @@ const stores = new StoreExtensionManager([
   PictureStoreExtension,
   CardsStoreExtension,
 ]);
-/** AFFiNE's inline LaTeX specs, which note paragraphs need to render, without its
- * LaTeX node and editor menu: the board keeps `$$` as text, and those two load KaTeX
- * and shiki with the board. KaTeX loads with the first formula card instead. */
+/** AFFiNE's inline LaTeX specs and its editor's, which note paragraphs need to
+ * render, without defining its node and editor menu, which load with KaTeX once
+ * the board holds an inline formula (boardLatex.ts). Typing `$$` stays text. */
 class InlineLatexViewExtension extends ViewExtensionProvider {
   override name = 'affine-latex-inline';
 
   override setup(context: ViewExtensionContext) {
     super.setup(context);
-    context.register([LatexInlineSpecExtension, LatexEditorUnitSpecExtension]);
+    context.register([
+      LatexInlineSpecExtension,
+      LatexEditorUnitSpecExtension,
+      LatexEditorInlineManagerExtension,
+    ]);
   }
 }
 
@@ -687,6 +698,9 @@ export function mountDrawingBoard(
   // Its person's own changes to notes, a first note's creation too, count as
   // editing for the note's size (vendor/blocksuite local change 75).
   openNoteSizes(store);
+  const unwatchFormulas = watchInlineFormulas(
+    store.spaceDoc.getMap<unknown>('blocks')
+  );
   const { onChange } = options;
   if (onChange) store.spaceDoc.on('update', onChange);
   const imageBlocks = () =>
@@ -1197,6 +1211,7 @@ export function mountDrawingBoard(
    * image whose file cannot load is a box saying so (Q43, Epo 2026-12-10). */
   const drawImage = async (use: 'download' | 'marking') => {
     await formulasDrawn(gfx);
+    await inlineFormulasDrawn(board);
     const renderer = surfaceOf(gfx)?.renderer;
     if (!(renderer instanceof CanvasRenderer))
       throw new Error('drawing board: no canvas renderer');
@@ -1413,10 +1428,11 @@ export function mountDrawingBoard(
       refreshMaterialCards();
       refreshMiscLists();
     },
-    /** The first character on the board, the question's own parts left out,
-     * that its picture cannot draw, or null: Done refuses the board while it
-     * holds one, as the server refuses an agent's (`picture::refused`). */
-    refused: () => {
+    /** Why Done refuses the board, the question's own parts left out, as the
+     * toast says it: the first character its picture cannot draw, as the
+     * server refuses an agent's (`picture::refused`), or the first inline
+     * formula the formula card would refuse; null when it holds neither. */
+    refused: async () => {
       const blocks = store.spaceDoc.getMap<unknown>('blocks');
       // A block with the blocks under it: a note's paragraphs.
       const tree = (id: string): unknown[] => {
@@ -1430,10 +1446,17 @@ export function mountDrawingBoard(
             : []),
         ];
       };
-      return refusedValue([
+      const held = gfx.layer.blocks.filter(own).flatMap(({ id }) => tree(id));
+      const char = refusedValue([
         ...gfx.layer.canvasElements.filter(own).map(({ yMap }) => yMap),
-        ...gfx.layer.blocks.filter(own).flatMap(({ id }) => tree(id)),
+        ...held,
       ]);
+      if (char) return m.drawing_board_character_refused({ char });
+      for (const latex of held.flatMap(inlineFormulas)) {
+        const refusal = await formulaRefusal(latex);
+        if (refusal) return refusal;
+      }
+      return null;
     },
     /** Brings `id` into view when it is out of it, so a card's runner mounts. */
     reveal: (id: string) => {
@@ -1570,6 +1593,7 @@ export function mountDrawingBoard(
       unwatchSolids();
       unwatchLinks();
       unwatchCards();
+      unwatchFormulas();
       themeWatch.disconnect();
       document.fonts.removeEventListener('loadingdone', redrawOnFont);
       closeBoardEditor(gfx);

@@ -5,10 +5,10 @@ import {
 
 import { effects } from './effects';
 import {
+  LatexEditorInlineManagerExtension,
   LatexEditorUnitSpecExtension,
   LatexInlineSpecExtension,
 } from './inline-spec';
-import { LatexEditorInlineManagerExtension } from './latex-node/latex-editor-menu';
 
 export class LatexViewExtension extends ViewExtensionProvider {
   override name = 'affine-latex-inline';

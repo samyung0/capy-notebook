@@ -10,9 +10,12 @@ function openInlineLatexEditor(
   inlineEditor: AffineInlineEditor,
   index: number
 ) {
-  inlineEditor
-    .waitForUpdate()
+  // Capy (local change 95): a host may define the node only once a formula is
+  // inserted (the drawing board), so the editor opens once it is defined.
+  customElements
+    .whenDefined('affine-latex-node')
     .then(async () => {
+      await inlineEditor.waitForUpdate();
       await inlineEditor.waitForUpdate();
 
       const textPoint = inlineEditor.getTextPoint(index);

@@ -26,7 +26,8 @@ use crate::display::{self, GlyphRun};
 use crate::fonts::{Face, Fonts};
 use crate::geometry::Matrix;
 use crate::{Refusal, display::PlacedGlyph};
-use layout::{APP, FONT_SIZE, Page};
+pub use layout::Host;
+use layout::{APP, CARD, FONT_SIZE, Page};
 use svg::Aspect;
 
 thread_local! {
@@ -154,29 +155,48 @@ impl Step {
 }
 
 /// A formula as glyphs, rules, strokes and stretched signs (`Drawn`): its
-/// laid-out box at [FONT_SIZE] and the steps that draw it.
+/// laid-out box (at [FONT_SIZE] in a card's host), its first line's
+/// baseline from the box's top, and the steps that draw it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
     pub w: f64,
     pub h: f64,
+    pub baseline: f64,
     pub steps: Vec<Step>,
 }
 
-/// `drawing(latex)`: the formula laid out, or refused: past [LATEX_MAX], or
-/// what KaTeX refuses (its 32-level nesting guard among it), or what the
-/// layout or the faces cannot draw. `what` names it in a refusal.
+/// `drawing(latex)`: the formula laid out, or refused: past [LATEX_MAX], a
+/// character a board may not hold in its source, what KaTeX refuses (its
+/// 32-level nesting guard among it), or what the layout or the faces cannot
+/// draw. `what` names it in a refusal.
 pub fn drawing(latex: &str, fonts: &Fonts, what: &str) -> Result<Drawn, Refusal> {
-    drawing_in(latex, fonts, what, APP)
+    drawing_in(latex, fonts, what, APP, CARD)
 }
 
-fn drawing_in(latex: &str, fonts: &Fonts, what: &str, page: Page) -> Result<Drawn, Refusal> {
+/// The same laid out in `host` on the app's page: an inline formula in a
+/// note (`kinds::note`).
+pub fn drawing_on(latex: &str, fonts: &Fonts, what: &str, host: Host) -> Result<Drawn, Refusal> {
+    drawing_in(latex, fonts, what, APP, host)
+}
+
+fn drawing_in(
+    latex: &str,
+    fonts: &Fonts,
+    what: &str,
+    page: Page,
+    host: Host,
+) -> Result<Drawn, Refusal> {
     if latex.encode_utf16().count() > LATEX_MAX {
         return Err(Refusal::Board(format!(
             "{what}: LaTeX past {LATEX_MAX} characters"
         )));
     }
+    // The browser checks the source against the table, as any text.
+    if let Some(c) = crate::refused(latex) {
+        return Err(Refusal::Character(c));
+    }
     let root = tree(latex).map_err(|message| Refusal::Board(format!("{what}: {message}")))?;
-    layout::lay_out(&root, fonts, page)
+    layout::lay_out(&root, fonts, page, host)
 }
 
 /// `replay`: the steps under `matrix` (from the formula's laid-out units to

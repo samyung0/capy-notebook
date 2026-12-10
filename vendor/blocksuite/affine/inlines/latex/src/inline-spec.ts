@@ -1,6 +1,9 @@
 import type { AffineTextAttributes } from '@blocksuite/affine-shared/types';
 import { StdIdentifier } from '@blocksuite/std';
-import { InlineSpecExtension } from '@blocksuite/std/inline';
+import {
+  InlineManagerExtension,
+  InlineSpecExtension,
+} from '@blocksuite/std/inline';
 import { html } from 'lit';
 import { z } from 'zod';
 
@@ -31,10 +34,22 @@ export const LatexEditorUnitSpecExtension =
   InlineSpecExtension<AffineTextAttributes>({
     name: 'latex-editor-unit',
     schema: z.object({
-      'latex-editor-unit': z.undefined(),
+      // Capy (local change 95): optional, as zod 3 read it; zod 4 refuses a
+      // run without the key, logging an error on every key in the editor.
+      'latex-editor-unit': z.undefined().optional(),
     }),
     match: () => true,
     renderer: ({ delta }) => {
       return html`<latex-editor-unit .delta=${delta}></latex-editor-unit>`;
     },
+  });
+
+// Capy (local change 95): here rather than beside the editor menu, so a host can
+// register it without loading the node, its menu and KaTeX, which it defines
+// later (the drawing board, once it holds a formula).
+export const LatexEditorInlineManagerExtension =
+  InlineManagerExtension<AffineTextAttributes>({
+    id: 'latex-inline-editor',
+    enableMarkdown: false,
+    specs: [LatexEditorUnitSpecExtension.identifier],
   });

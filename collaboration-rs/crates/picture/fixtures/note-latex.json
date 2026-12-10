@@ -1,0 +1,362 @@
+{
+  "budget": 600,
+  "blocks": [
+    {
+      "id": "card",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[60,60,520,100]",
+        "index": "a1",
+        "displayMode": "edgeless",
+        "background": {
+          "$map": {
+            "light": "#ffffff",
+            "dark": "#252525"
+          }
+        },
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p1",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["The area of a triangle is ", {}],
+            [
+              " ",
+              {
+                "latex": "\\frac{1}{2}bh"
+              }
+            ],
+            [", half its base times its height.", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "p2",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            [
+              " ",
+              {
+                "latex": "x^2+y^2=r^2"
+              }
+            ],
+            [" is a circle about the origin.", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "p3",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["Euler's identity is ", {}],
+            [
+              " ",
+              {
+                "latex": "e^{i\\pi}+1=0"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "p4",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["When ", {}],
+            [
+              " ",
+              {
+                "latex": "a \\ne 0"
+              }
+            ],
+            [", the solutions of ", {}],
+            [
+              " ",
+              {
+                "latex": "ax^2+bx+c=0"
+              }
+            ],
+            [" are ", {}],
+            [
+              " ",
+              {
+                "latex": "x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}"
+              }
+            ],
+            [
+              ", found by completing the square on both sides of the equation.",
+              {}
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "p5",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h2",
+        "text": {
+          "$text": [
+            ["Area ", {}],
+            [
+              " ",
+              {
+                "latex": "\\pi r^2"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "l1",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": [
+            ["Slope ", {}],
+            [
+              " ",
+              {
+                "latex": "m=\\dfrac{\\Delta y}{\\Delta x}"
+              }
+            ],
+            [" of a line", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "l2",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "numbered",
+        "text": {
+          "$text": [
+            [
+              " ",
+              {
+                "latex": "\\sqrt{2}"
+              }
+            ],
+            [
+              " ",
+              {
+                "latex": "\\approx 1.414"
+              }
+            ],
+            [" two in a row", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "l3",
+      "flavour": "affine:list",
+      "parent": "l2",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": [
+            ["Nested ", {}],
+            [
+              " ",
+              {
+                "latex": "\\text{in a list } \\sum_{k=1}^{n} k"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "narrow",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[640,60,220,100]",
+        "index": "a2",
+        "displayMode": "edgeless",
+        "background": {
+          "$map": {
+            "light": "#ffffff",
+            "dark": "#252525"
+          }
+        },
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "n1",
+      "flavour": "affine:paragraph",
+      "parent": "narrow",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["A long line wraps before ", {}],
+            [
+              " ",
+              {
+                "latex": "\\int_0^1 x^2\\,dx=\\tfrac13"
+              }
+            ],
+            [" as one piece.", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "flavour": "affine:paragraph",
+      "parent": "narrow",
+      "props": {
+        "type": "quote",
+        "text": {
+          "$text": [
+            ["Quoted ", {}],
+            [
+              " ",
+              {
+                "latex": "\\vec{v}"
+              }
+            ],
+            [" too", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "inline",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[920,60,10,10]",
+        "index": "a3",
+        "displayMode": "edgeless",
+        "background": "transparent",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": ""
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "i1",
+      "flavour": "affine:paragraph",
+      "parent": "inline",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["An inline note ", {}],
+            [
+              " ",
+              {
+                "latex": "\\lim_{x\\to 0}\\frac{\\sin x}{x}=1"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "doc",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[920,300,300,100]",
+        "index": "a4",
+        "displayMode": "doc",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "d1",
+      "flavour": "affine:list",
+      "parent": "doc",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": [
+            ["A page-only note ", {}],
+            [
+              " ",
+              {
+                "latex": "y=mx+c"
+              }
+            ]
+          ]
+        }
+      }
+    }
+  ]
+}

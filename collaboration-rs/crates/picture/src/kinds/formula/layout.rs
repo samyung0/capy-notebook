@@ -29,8 +29,6 @@ use crate::{Refusal, display::PlacedGlyph};
 /// `layOut`'s host: `font-size: 24px`, padding a third of it above and
 /// below and 2px at the sides.
 pub const FONT_SIZE: f64 = 24.0;
-const PAD_X: f64 = 2.0;
-const PAD_Y: f64 = FONT_SIZE / 3.0;
 /// `.katex { font: 1.21em KaTeX_Main; line-height: 1.2 }`.
 const KATEX_SCALE: f64 = 1.21;
 const LINE_HEIGHT: f64 = 1.2;
@@ -58,16 +56,44 @@ pub const APP: Page = Page {
     border_box: true,
 };
 
-/// Lays `root` (`katex.render`'s tree) out in `page` and walks it into
-/// `layOut`'s steps, in CSS pixels from the host's top left.
-pub fn lay_out(root: &DomSpan, fonts: &Fonts, page: Page) -> Result<Drawn, Refusal> {
-    let walker = Walker { fonts, page };
+/// The element KaTeX renders into: its own font and line, which the
+/// formula's ems and its first line's strut come from, its padding, and the
+/// colour KaTeX's text takes from it.
+#[derive(Clone, Copy, Debug)]
+pub struct Host {
+    pub size: f64,
+    pub weight: u16,
+    /// Its `letter-spacing` in pixels, which KaTeX's text inherits.
+    pub letter_spacing: f64,
+    /// Its `line-height` in pixels; None takes the page's.
+    pub line: Option<f64>,
+    /// Padding at the sides and above and below.
+    pub pad: [f64; 2],
+    pub color: Color,
+}
+
+/// `layOut`'s host (`formula.ts`): 24px at weight 400, padding a third of it
+/// above and below and 2px at the sides, black.
+pub const CARD: Host = Host {
+    size: FONT_SIZE,
+    weight: 400,
+    letter_spacing: 0.0,
+    line: None,
+    pad: [2.0, FONT_SIZE / 3.0],
+    color: Color::BLACK,
+};
+
+/// Lays `root` (`katex.render`'s tree) out in `host` on `page` and walks it
+/// into `layOut`'s steps, in CSS pixels from the host's top left.
+pub fn lay_out(root: &DomSpan, fonts: &Fonts, page: Page, host: Host) -> Result<Drawn, Refusal> {
+    let walker = Walker { fonts, page, host };
     walker.host(root)
 }
 
 struct Walker<'a> {
     fonts: &'a Fonts,
     page: Page,
+    host: Host,
 }
 
 /// `text-align`, inherited.
@@ -93,6 +119,8 @@ struct Style {
     /// The family a child span takes (`.delimsizing.mult .delim-sizeN >
     /// span`).
     child_family: Option<&'static str>,
+    /// `letter-spacing` in pixels, inherited from the host (a heading's).
+    letter_spacing: f64,
 }
 
 /// Steps. A text's y is its baseline, as `layOut` reads it off its range's
@@ -603,25 +631,35 @@ impl Walker<'_> {
 
     // The host -------------------------------------------------------------
 
-    /// The host div: `padding: 8px 2px`, the `.katex` span in it, a line of
-    /// bases per top-level `\\`; its size is `getBoundingClientRect`'s.
+    /// The host: its padding, the `.katex` span in it, a line of bases per
+    /// top-level `\\`; its size is `getBoundingClientRect`'s.
     fn host(&self, root: &DomSpan) -> Result<Drawn, Refusal> {
-        let host_face = self.fonts.face(self.page.family, 400, false)?;
-        let v = self.fonts.vertical(host_face, FONT_SIZE)?;
-        let host_line = match self.page.line_height {
-            Some(multiple) => lu_floor(multiple * FONT_SIZE),
-            None => v.ascent + v.descent + v.line_gap,
+        let Host {
+            size,
+            weight,
+            letter_spacing,
+            line,
+            pad: [pad_x, pad_y],
+            color,
+        } = self.host;
+        let host_face = self.fonts.face(self.page.family, weight, false)?;
+        let v = self.fonts.vertical(host_face, size)?;
+        let host_line = match (line, self.page.line_height) {
+            (Some(px), _) => lu_floor(px),
+            (None, Some(multiple)) => lu_floor(multiple * size),
+            (None, None) => v.ascent + v.descent + v.line_gap,
         };
         let host_strut = half_leading(v.ascent, v.descent, host_line);
         let katex = Style {
-            size: FONT_SIZE * KATEX_SCALE,
+            size: size * KATEX_SCALE,
             family: "KaTeX_Main",
             weight: 400,
             italic: false,
-            color: Some(Color::BLACK),
+            color: Some(color),
             align: Align::Left,
             line_height: LINE_HEIGHT,
             child_family: None,
+            letter_spacing,
         };
         let katex_strut = self.strut(&katex)?;
         let html = match root.children.as_slice() {
@@ -649,7 +687,8 @@ impl Walker<'_> {
         }
         let mut steps = Vec::new();
         let mut shapes = Vec::new();
-        let (mut width, mut top) = (0.0f64, PAD_Y);
+        let (mut width, mut top) = (0.0f64, pad_y);
+        let mut first = None;
         for (bases, gap) in lines {
             top += gap;
             if bases.is_empty() {
@@ -668,15 +707,17 @@ impl Walker<'_> {
             }
             width = width.max(x);
             let baseline = top + line.above;
-            let line_steps = line.shift(PAD_X, baseline);
+            first.get_or_insert(baseline);
+            let line_steps = line.shift(pad_x, baseline);
             steps.extend(line_steps.steps);
             shapes.extend(line_steps.shapes);
             top = baseline + line_steps.below;
         }
         steps.extend(shapes);
         Ok(Drawn {
-            w: width + 2.0 * PAD_X,
-            h: top + PAD_Y,
+            w: width + 2.0 * pad_x,
+            h: top + pad_y,
+            baseline: first.unwrap_or(pad_y),
             steps,
         })
     }
@@ -721,25 +762,42 @@ impl Walker<'_> {
         }
         let face = self.face(style)?;
         let chain = self.fonts.katex_chain(face, style.weight, style.italic)?;
-        let (_, advance) = shape(self.fonts, &chain, &drawn, style.size)?;
-        laid.w = lu_ceil(advance);
-        // A whitespace-only text is no step (`layOut` trims it).
-        if drawn.trim().is_empty() {
-            return Ok(laid);
-        }
-        if let Some(color) = style.color {
-            laid.steps.push(Step::Text {
+        let step = |text: String, x: f64| {
+            style.color.map(|color| Step::Text {
                 face,
                 family: style.family,
                 weight: style.weight,
                 italic: style.italic,
                 size: style.size,
                 color,
-                text: drawn,
-                x: 0.0,
+                text,
+                x,
                 y: 0.0,
-            });
+            })
+        };
+        if style.letter_spacing == 0.0 {
+            let (_, advance) = shape(self.fonts, &chain, &drawn, style.size)?;
+            laid.w = lu_ceil(advance);
+            // A whitespace-only text is no step (`layOut` trims it).
+            if !drawn.trim().is_empty() {
+                laid.steps.extend(step(drawn, 0.0));
+            }
+            return Ok(laid);
         }
+        // Spaced out (a heading's), each character takes the spacing after
+        // it, and html2canvas draws each at its own place.
+        let mut x = 0.0;
+        let mut start = 0;
+        for end in text::graphemes(&drawn) {
+            let cluster = &drawn[start..end];
+            let (_, advance) = shape(self.fonts, &chain, cluster, style.size)?;
+            if !cluster.trim().is_empty() {
+                laid.steps.extend(step(cluster.to_owned(), x));
+            }
+            x += advance + style.letter_spacing;
+            start = end;
+        }
+        laid.w = lu_ceil(x);
         Ok(laid)
     }
 
@@ -1542,14 +1600,24 @@ fn dashes(length: f64, thickness: f64) -> Vec<(f64, f64)> {
 /// it, HarfBuzz's defaults): its glyphs from the origin and its advance. A
 /// character the KaTeX face lacks is drawn in the next face that has it
 /// (CJK in `\text` in Noto Sans TC, where Chrome takes the device's face);
-/// one a board may not hold is refused (plan §5a).
+/// one a board may not hold and the KaTeX face lacks is refused (plan §5a).
+/// The source was checked against the table (`drawing_in`), so what is left
+/// is what KaTeX writes from its own face (`\not`'s slash, which `\ne`
+/// draws, in private use; `\breve`'s ˘), which the browser draws there too.
 pub fn shape(
     fonts: &Fonts,
     chain: &[Face],
     text: &str,
     size: f64,
 ) -> Result<(Vec<PlacedGlyph>, f64), Refusal> {
-    Ok(laid(text::shape(fonts, chain, text, size, &[])?))
+    if let Some(&katex) = chain.first() {
+        for c in text.chars() {
+            if !crate::drawable(c) && !fonts.covers(katex, c)? {
+                return Err(Refusal::Character(c));
+            }
+        }
+    }
+    Ok(laid(text::shape_held(fonts, chain, text, size, &[])?))
 }
 
 #[cfg(test)]

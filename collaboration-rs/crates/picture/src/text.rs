@@ -257,6 +257,18 @@ pub fn shape(
     if let Some(c) = refused(text) {
         return Err(Refusal::Character(c));
     }
+    shape_held(fonts, chain, text, size, features)
+}
+
+/// [shape] for a text whose characters its caller has checked against what
+/// it draws them in (a formula's, `kinds::formula`).
+pub fn shape_held(
+    fonts: &Fonts,
+    chain: &[Face],
+    text: &str,
+    size: f64,
+    features: &[ShapeFeature],
+) -> Result<Vec<(usize, PlacedGlyph, f64)>, Refusal> {
     let mut glyphs = Vec::new();
     for (start, end, face) in runs(fonts, chain, text)? {
         for glyph in fonts.shape(face.id, &text[start..end], size as f32, features)? {

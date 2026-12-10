@@ -1402,6 +1402,24 @@ Outside this directory, for BlockSuite:
     on the canvas than in its editor (which sets `line-height: normal`) by half
     the extra spacing, and Done drew it differently per style. It sets
     `line-height: normal` now. Pinned by the same test.
+95. Inline formulas defined late, with the host's KaTeX options
+    (`affine/inlines/latex`, marked `Capy (local change 95)`; 2026-12-11, so a
+    drawing board's notes draw inline formulas without loading them with every
+    board). `LatexEditorInlineManagerExtension` moved from
+    `latex-node/latex-editor-menu.ts` to `inline-spec.ts`, so a host registers it
+    at the editor's creation (DI takes extensions only then) without importing the
+    node, its menu and KaTeX; the board defines them through `LatexViewExtension`
+    once it holds a formula (`src/features/blocksuite/boardLatex.ts`).
+    `openInlineLatexEditor` (`command.ts`) waits for `affine-latex-node` to be
+    defined before it opens the editor of a formula just inserted. `setLatexOptions`
+    (`latex-node/options.ts`, exported from the package) gives the node KaTeX's
+    options (the board's `formulaOptions()`; upstream rendered with
+    `{ displayMode: false }`). `latex-node.ts` reads a delta without attributes as
+    an empty formula: a node upgraded in place, made before it was defined, has no
+    delta until its first update. And the editor's unit spec's key is optional
+    (`inline-spec.ts`), as zod 3 read it; zod 4 (local change 5) refused every run
+    without it, logging a ZodError on each key typed in the editor. The code
+    block's `'code-block-uint': z.undefined()` has the same shape, left as is.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

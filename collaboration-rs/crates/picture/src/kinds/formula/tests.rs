@@ -220,7 +220,7 @@ fn lands_as(truths: &str, page: Page) {
         if truth.is_null() {
             continue;
         }
-        let drawn = match drawing_in(tex, &fonts, name, page) {
+        let drawn = match drawing_in(tex, &fonts, name, page, CARD) {
             Ok(drawn) => drawn,
             Err(refusal) => {
                 refused.push(format!("{name}: {refusal}"));

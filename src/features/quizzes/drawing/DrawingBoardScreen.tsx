@@ -376,12 +376,9 @@ export default function DrawingBoardScreen({
     // A question canvas holds only what the server's picture renderer draws
     // (plan §5a); an answer is never drawn there. What it can't draw keeps
     // the board open.
-    const char = !canvas || empty || anyway ? null : current.refused();
-    if (char) {
-      userToast({
-        title: m.drawing_board_character_refused({ char }),
-        variant: 'error',
-      });
+    const refusal = !canvas || empty || anyway ? null : await current.refused();
+    if (refusal) {
+      userToast({ title: refusal, variant: 'error' });
       return;
     }
     // Pictures and marking are the area alone: anything outside it asks first.

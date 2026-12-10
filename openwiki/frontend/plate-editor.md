@@ -8278,10 +8278,19 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   colours, caret on the line), the caret after the formula and nothing selected. Its
   card opens in the middle of the board and closes like a popup on a
   press anywhere else, another formula piece too (MathLive's keyboard and menus aside),
-  discarding what was typed, as Cancel does. AFFiNE keeps LaTeX as HTML in note cards, and its export (html2canvas)
-  garbles that, so typing `$$` in a note here stays text; AFFiNE's inline spec stays
-  registered because paragraphs read it as they render (the specs only: its LaTeX node and
-  editor menu, which load KaTeX and shiki, are left out). KaTeX and its stylesheet load
+  discarding what was typed, as Cancel does. Typing `$$` in a note here stays text
+  (`noLatexMarkdown`, Epo 2026-11-06). An inline formula reaches a note from the text
+  toolbar's Inline Equation, a paste or a peer: AFFiNE's `affine-latex-node`, its
+  plain-text editor popup (local change 92) and KaTeX load once the board holds one or
+  one is written, never with the board (`watchInlineFormulas` in `boardLatex.ts`,
+  vendor/blocksuite local change 95: the node and popup's own 4.7 KB gzipped, KaTeX's
+  76 KB and its stylesheet). The inline specs and the popup's inline manager are
+  registered from the start, as paragraphs read them as they render and DI takes
+  extensions only when the board is made. KaTeX reads an inline formula with
+  `formulaOptions()`, as a formula card; one it refuses shows BlockSuite's "Error
+  equation". Done waits for every node to lay out in its faces (`inlineFormulasDrawn`)
+  before html2canvas copies the notes, which draws KaTeX's stretched signs (SVG) black,
+  without katex.css's `currentColor`. KaTeX and its stylesheet load
   once the board holds a formula or the formula editor opens (84 KB gzipped most boards
   never need). It lays the formula out in a
   hidden host and where its glyphs, rules and stretched SVGs sit (clipped as KaTeX clips
@@ -8325,8 +8334,21 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   characters, or refused by KaTeX. A character KaTeX's faces lack (CJK in `\text`,
   which Chrome draws in the device's face) is drawn in the next face of its chain:
   Liberation Serif, the Noto faces, then the server's CJK and emoji faces (below);
-  an ideograph keeps the em advance both have, so only its shapes differ. A plane's
-  formula rows (`expression`) are still refused.
+  an ideograph keeps the em advance both have, so only its shapes differ. The
+  character table is checked on the formula's source, as the browser checks it: a
+  character KaTeX writes from its own faces (`\ne`'s slash in private use, `\breve`'s
+  ˘) is drawn from them, no longer refused (2026-12-11). A plane's
+  formula rows (`expression`) are still refused. A note's inline formula is drawn
+  where the page puts `affine-latex-node` (`kinds/note/inline.rs`): an atomic inline
+  12 px wider than its formula (`.affine-latex`'s 2 px margin and 4 px padding each
+  side), as tall as its `.latex-container`'s line (the block's strut and KaTeX's at
+  1.21em, with the block's size, weight, letter spacing and `line-height`), on that
+  line's baseline. A row grows by what a formula reaches past the block's strut above
+  and below its baseline, its text on the one baseline; the editor's 1 px gaps go before
+  a formula that starts a line and after one followed by another or by nothing; the
+  line breaker reads it as an object replacement character, so it wraps as one piece.
+  Its glyphs snap to the note's copy's pixels as a canvas's `fillText` does (not on a
+  turned note). Pinned by the `note-latex` fixture.
 - **Characters on a question's canvas** (Epo 2026-12-10, plan §5a): a question's
   canvas holds only what its picture draws. The table
   (`boardCharacters.generated.ts`, `picture/src/characters.rs`, both written by
@@ -8347,7 +8369,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   grapheme cluster draws in the first face of its chain that has all of it (an
   emoji presentation selector asks the emoji face first). Done on a question's canvas
   checks the board once (`refused()` on the board): a character outside the table
-  shows "Capy can't draw {char} on a canvas yet" and the board stays open. The
+  shows "Capy can't draw {char} on a canvas yet" and the board stays open. A note's
+  inline formulas then take the formula card's rule (`formulaRefusal` in
+  `boardLatex.ts`): past 2,000 characters, a refused character in its source, one KaTeX
+  refuses with `formulaOptions()`, or an empty one (the node's "Equation" placeholder)
+  each show the formula card's toast. Agents write a note's text plain, so an inline
+  formula on a question canvas comes from a person; an agent's edit on such a board is
+  refused by the redraw (`picture_refused`, the renderer refusing the formula the same
+  way). The
   formula card and a question canvas plane's formula refuse one at their Save, and
   the server refuses an agent's op holding one (question-bank.md, Canvas parts). An
   answer, a drawn sample and a workspace canvas check nothing: the server never

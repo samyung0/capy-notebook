@@ -12,10 +12,13 @@
 //! a device scale of 2 ([DEVICE_SCALE]).
 //!
 //! A tab stops every `tab-size` spaces from the row's start. A footnote is
-//! its node (an atomic inline in padding), a formula an empty element, and
-//! the editor's `EmbedGap`s round them take a pixel each; the line breaker
-//! reads them as Chrome's text content does (an object replacement
-//! character, a zero-width space).
+//! its node (an atomic inline in padding), a formula its node (an
+//! inline-block, [formula]), and the editor's `EmbedGap`s round them take a
+//! pixel each; the line breaker reads them as Chrome's text content does
+//! (an object replacement character, a zero-width space), so a formula
+//! wraps as one piece. A row is the block's `line-height` tall unless a
+//! formula reaches past its strut above or below its baseline: it grows to
+//! hold it, its text on the one baseline.
 //!
 //! html2canvas then draws each run from the page's boxes: its text at the
 //! box's top plus the canvas font's ascent, a `code` run's box (fill, 1px
@@ -34,6 +37,8 @@ use super::{Curves, Painter};
 use crate::Refusal;
 use crate::display::PlacedGlyph;
 use crate::fonts::Fonts;
+use crate::geometry::Matrix;
+use crate::kinds::formula::{self, Drawn, Host, Step};
 use crate::text::{Font, graphemes, line_breaks};
 
 /// The device pixel ratio the page is laid out at: Chrome rounds font
@@ -125,9 +130,48 @@ enum Look {
     Text,
     /// `affine-footnote-node` and its label.
     Footnote(String),
-    /// `EmbedGap` and the empty `affine-latex-node`: room or nothing, and
-    /// nothing drawn.
+    /// `affine-latex-node` and its formula laid out in its container.
+    Formula(Drawn),
+    /// `EmbedGap`: room, and nothing drawn.
     Blank,
+}
+
+/// `.affine-latex`'s side margin (2px) and padding (4px) round its
+/// `.latex-container`, each side (`latex-node.ts`).
+const FORMULA_INSET: f64 = 6.0;
+
+/// An inline formula's node (`affine-latex-node`, `display: inline-block`)
+/// as the page lays it out: `.affine-latex`, a grid of two columns (the
+/// formula's, `auto`, and the node's zero-width `v-text`, `0`) with items
+/// centred; in the first, `.latex-container`, a block whose one line holds
+/// the block's strut (its font and `line-height`) and KaTeX's `.katex` at
+/// 1.21em. The container is the taller item, so the node is as tall as its
+/// line, and the node's baseline is that line's (the grid's, from its first
+/// item). KaTeX takes the board's options (`formulaOptions()`, local change
+/// 95), and draws in `--affine-text-primary-color`; html2canvas draws its
+/// stretched signs from their SVG alone, without katex.css's
+/// `fill: currentColor`, so black. What the formula card refuses is refused
+/// (plan §5a), and so is an empty formula, which the node shows as its
+/// "Equation" placeholder.
+fn formula(fonts: &Fonts, latex: &str, style: &Style) -> Result<Drawn, Refusal> {
+    if latex.trim().is_empty() {
+        return Err(Refusal::Unsupported("empty formulas in notes".into()));
+    }
+    let host = Host {
+        size: style.size,
+        weight: style.weight,
+        letter_spacing: style.letter_spacing,
+        line: Some(style.line_height),
+        pad: [0.0, 0.0],
+        color: text_primary(),
+    };
+    let mut drawn = formula::drawing_on(latex, fonts, "a formula in a note", host)?;
+    for step in &mut drawn.steps {
+        if let Step::Shape { color, .. } = step {
+            *color = Color::BLACK;
+        }
+    }
+    Ok(drawn)
 }
 
 /// A run of one `v-line` in one style.
@@ -322,6 +366,9 @@ fn shape_line<'f>(
         let look = match (element, &run.node) {
             (Element::Run(..), _) => Look::Text,
             (Element::Embed(_), Node::Footnote(label)) => Look::Footnote(label.clone()),
+            (Element::Embed(_), Node::Formula(latex)) => {
+                Look::Formula(formula(fonts, latex, style)?)
+            }
             _ => Look::Blank,
         };
         let marked = matches!(element, Element::Run(..));
@@ -356,8 +403,8 @@ fn shape_line<'f>(
                     2.0 * GAP_PAD,
                 ));
             }
-            Element::Embed(_) => {
-                if let Look::Footnote(_) = look {
+            Element::Embed(_) => match &look {
+                Look::Footnote(_) => {
                     // An atomic inline, then the node's zero-width joiner.
                     line.text.push_str("\u{FFFC}\u{200C}");
                     line.clusters.push(blank(
@@ -368,7 +415,19 @@ fn shape_line<'f>(
                         FOOTNOTE_DISC + 2.0 * FOOTNOTE_PAD,
                     ));
                 }
-            }
+                // An atomic inline: its zero-width `v-text` is inside it.
+                Look::Formula(drawn) => {
+                    line.text.push('\u{FFFC}');
+                    line.clusters.push(blank(
+                        start,
+                        index,
+                        line.glyphs.len(),
+                        FORMULA_INSET,
+                        drawn.w + 2.0 * FORMULA_INSET,
+                    ));
+                }
+                Look::Text | Look::Blank => {}
+            },
             Element::Run(..) => {
                 // A code link's `<code>` holds its `<a>` between two
                 // newlines of the template (`affine-link.ts`), each a
@@ -501,9 +560,22 @@ pub fn max_content(fonts: &Fonts, runs: &[Text], style: &Style) -> Result<f64, R
         .fold(0.0, f64::max))
 }
 
-/// One placed piece of a run: its line's top, its left and right, its
+/// One placed piece of a run: its row's top as the block's strut has it
+/// (its baseline less the strut's share above it), its left and right, its
 /// clusters.
 type Placed = (f64, f64, f64, Range<usize>);
+
+/// How far a formula's node reaches above and below its row's baseline.
+fn formula_extent(line: &VLine, clusters: Range<usize>) -> (f64, f64) {
+    clusters
+        .filter_map(|k| match &line.pieces[line.clusters[k].piece].look {
+            Look::Formula(drawn) => Some((drawn.baseline, drawn.h - drawn.baseline)),
+            _ => None,
+        })
+        .fold((0.0, 0.0), |(above, below), (a, b)| {
+            (f64::max(above, a), f64::max(below, b))
+        })
+}
 
 /// Lays the text out in a box `width` wide at (x, y) and paints it; returns
 /// its height.
@@ -516,6 +588,9 @@ pub fn lay_out(
     painter: &mut Painter,
 ) -> Result<f64, Refusal> {
     let line_height = layout_unit(style.line_height);
+    // The strut's share of a row above and below its baseline.
+    let above = page_baseline(fonts, &line_font(fonts, style)?, style.line_height)?;
+    let below = line_height - above;
     let mut top = y;
     for line in v_lines(fonts, runs, style)? {
         // The inline-block: as wide as its text, or as the line.
@@ -530,9 +605,13 @@ pub fn lay_out(
         let mut placed: Vec<Vec<Placed>> = line.pieces.iter().map(|_| Vec::new()).collect();
         // Each cluster's left: a tab's room depends on where it starts.
         let mut starts = vec![0.0; line.clusters.len()];
-        for (row, range) in rows.iter().enumerate() {
-            let line_top = top + row as f64 * line_height;
+        for range in &rows {
             let (from, to) = (line.index(range.start), line.index(range.end));
+            // A formula past the strut grows its row: the strut's top moves
+            // down as far as the formula reaches above it.
+            let (up, down) = formula_extent(&line, from..to);
+            let line_top = top + (up - above).max(0.0);
+            top = line_top + above + down.max(below);
             let xs = line.row(from);
             // Tabs stop from the row's start, before it is aligned.
             let pen = left + 0.5 + align.offset(block - 1.0 - xs[to - from]);
@@ -549,7 +628,6 @@ pub fn lay_out(
                 }
             }
         }
-        let baseline = page_baseline(fonts, &line_font(fonts, style)?, style.line_height)?;
         for (piece, placed) in line.pieces.iter().zip(&placed) {
             match &piece.look {
                 Look::Text => paint(&line, piece, placed, &starts, style, painter),
@@ -558,17 +636,36 @@ pub fn lay_out(
                         footnote(
                             fonts,
                             label,
-                            [left + FOOTNOTE_PAD, line_top + baseline],
+                            [left + FOOTNOTE_PAD, line_top + above],
                             painter,
                         )?;
+                    }
+                }
+                Look::Formula(drawn) => {
+                    for (line_top, left, ..) in placed {
+                        let at = Matrix::IDENTITY
+                            .translate(left + FORMULA_INSET, line_top + above - drawn.baseline);
+                        draw_formula(fonts, drawn, at, painter)?;
                     }
                 }
                 Look::Blank => {}
             }
         }
-        top += rows.len() as f64 * line_height;
     }
     Ok(top - y)
+}
+
+/// A formula's steps at `at`, as html2canvas draws KaTeX's HTML: its text
+/// with `fillText`, whose baselines Chrome's canvas snaps to the copy's
+/// pixels as on a formula card.
+fn draw_formula(
+    fonts: &Fonts,
+    drawn: &Drawn,
+    at: Matrix,
+    painter: &mut Painter,
+) -> Result<(), Refusal> {
+    painter.items.extend(formula::replay(drawn, at, fonts)?);
+    Ok(())
 }
 
 /// The block's own font, whose baseline the line's boxes sit on.
@@ -846,10 +943,10 @@ mod tests {
         }
     }
 
-    fn formula_run() -> Text {
+    fn formula_run(latex: &str) -> Text {
         Text {
             text: " ".into(),
-            node: Node::Formula,
+            node: Node::Formula(latex.into()),
             embed: true,
             ..Text::default()
         }
@@ -876,8 +973,8 @@ mod tests {
 
     /// A footnote is 18px of node (its disc in 2px of padding); the editor
     /// puts a 1px gap before one that starts a line and after one followed
-    /// by another or by nothing; a formula is nothing (Chrome's rects on
-    /// /dev/drawing).
+    /// by another or by nothing; a formula is its node, an atomic inline
+    /// (Chrome's rects on /dev/drawing).
     #[test]
     fn footnotes_and_formulas_take_their_nodes_and_gaps() {
         let fonts = fonts();
@@ -896,10 +993,10 @@ mod tests {
         assert_eq!(x_at(&line, line.text.len() - 1) - x_at(&line, two), 18.0);
         let line = first_line(&[footnote_run("1"), plain("a")]);
         assert_eq!(x_at(&line, line.text.find('a').unwrap()), 19.0);
-        let line = first_line(&[plain("Area "), formula_run(), plain(" done")]);
-        assert_eq!(line.text, "Area  done");
-        let line = first_line(&[plain("H "), formula_run()]);
-        assert_eq!(line.text, "H \u{200B}");
+        let line = first_line(&[plain("Area "), formula_run("x"), plain(" done")]);
+        assert_eq!(line.text, "Area \u{FFFC} done");
+        let line = first_line(&[plain("H "), formula_run("x"), formula_run("y")]);
+        assert_eq!(line.text, "H \u{FFFC}\u{200B}\u{FFFC}\u{200B}");
         assert_eq!(first_line(&[]).natural(), 0.0);
     }
 
@@ -946,5 +1043,78 @@ mod tests {
             })
             .collect();
         assert_eq!(colours.last(), Some(&link_colour()));
+    }
+
+    /// An inline formula's node is its container's line, the block's strut
+    /// and KaTeX's together: (width, height, baseline) of `.latex-container`
+    /// as Chrome lays it out on /dev/drawing.
+    #[test]
+    fn a_formula_is_its_containers_line() {
+        let fonts = fonts();
+        for (tex, [w, h, baseline]) in [
+            (r"\frac{1}{2}bh", [28.953, 23.797, 16.0]),
+            (
+                r"x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}",
+                [114.109, 26.672, 18.875],
+            ),
+            (r"m=\dfrac{\Delta y}{\Delta x}", [69.984, 37.125, 24.688]),
+            (r"\sqrt{2}", [24.188, 24.266, 16.469]),
+            (r"\int_0^1 x^2\,dx=\tfrac13", [97.781, 26.109, 18.312]),
+        ] {
+            let drawn = formula(&fonts, tex, &paragraph()).unwrap();
+            let ours = [drawn.w, drawn.h, drawn.baseline];
+            for (ours, chrome) in ours.iter().zip([w, h, baseline]) {
+                assert!((ours - chrome).abs() < 0.05, "{tex}: {ours} / {chrome}");
+            }
+        }
+        assert!(formula(&fonts, " ", &paragraph()).is_err());
+        assert_eq!(
+            formula(&fonts, "\\text{\u{5D0}}", &paragraph()).err(),
+            Some(Refusal::Character('\u{5D0}'))
+        );
+    }
+
+    /// A row grows to hold a formula reaching past its strut, and a formula
+    /// wraps as one piece (Chrome's line boxes on /dev/drawing: p4, l2 and
+    /// n1 of `note-latex`).
+    #[test]
+    fn formula_rows_grow_and_wrap_whole() {
+        let fonts = fonts();
+        let height = |runs: &[Text], width: f64| {
+            let mut painter = Painter::default();
+            lay_out(
+                &fonts,
+                runs,
+                &paragraph(),
+                Align::Left,
+                [0.0, 0.0, width],
+                &mut painter,
+            )
+            .unwrap()
+        };
+        let p4 = [
+            plain("When "),
+            formula_run(r"a \ne 0"),
+            plain(", the solutions of "),
+            formula_run("ax^2+bx+c=0"),
+            plain(" are "),
+            formula_run(r"x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}"),
+            plain(", found by completing the square on both sides of the equation."),
+        ];
+        // 23.797 + 26.672 + 22.797.
+        assert!((height(&p4, 500.0) - 73.266).abs() < 0.01);
+        let l2 = [
+            formula_run(r"\sqrt{2}"),
+            formula_run(r"\approx 1.414"),
+            plain(" two in a row"),
+        ];
+        assert!((height(&l2, 476.0) - 24.266).abs() < 0.01);
+        // "A long line wraps before", the formula and " as one", "piece.".
+        let n1 = [
+            plain("A long line wraps before "),
+            formula_run(r"\int_0^1 x^2\,dx=\tfrac13"),
+            plain(" as one piece."),
+        ];
+        assert!((height(&n1, 200.0) - 71.703).abs() < 0.01);
     }
 }

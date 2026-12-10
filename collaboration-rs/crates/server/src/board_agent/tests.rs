@@ -5,7 +5,7 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde_json::{Value, json};
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, Map, Out, ReadTxn, StateVector, Transact};
+use yrs::{Doc, Map, Out, ReadTxn, StateVector, Text, Transact};
 
 use super::write::{self, Edited, Refusal};
 use super::{Painter, question_board, records, replayed, rules};
@@ -1881,7 +1881,10 @@ fn webp_of(answer: &Value) -> Vec<u8> {
         .unwrap();
     assert_eq!(&picture[..4], b"RIFF");
     assert_eq!(&picture[8..12], b"WEBP");
-    assert_eq!((answer["width"].clone(), answer["height"].clone()), (json!(1568), json!(980)));
+    assert_eq!(
+        (answer["width"].clone(), answer["height"].clone()),
+        (json!(1568), json!(980))
+    );
     picture
 }
 
@@ -1896,8 +1899,13 @@ fn a_question_board_is_drawn_and_read_from_its_bytes() {
         images: &images,
         fonts: fonts(),
     };
-    let drawn = question_board(BOARD_FIRST_STATE.to_vec(), false, Some(&ops), Some(&painter))
-        .unwrap();
+    let drawn = question_board(
+        BOARD_FIRST_STATE.to_vec(),
+        false,
+        Some(&ops),
+        Some(&painter),
+    )
+    .unwrap();
     assert_eq!(
         drawn["area"],
         json!({ "x": 0, "y": 0, "w": 1920.0, "h": 1200.0 })
@@ -1972,6 +1980,75 @@ fn a_kept_question_board_is_drawn_with_its_pictures() {
     assert_ne!(with, without);
 }
 
+/// An inline formula in a note (written by a person: an agent writes a
+/// note's text plain) is drawn with the board, so an agent's edit on a
+/// question canvas holding one KaTeX or the character rule refuses is
+/// refused, as Done refuses it; one it draws redraws.
+#[test]
+fn an_inline_formula_in_a_note_is_drawn_or_refused_with_the_board() {
+    let edited = |latex: &str| {
+        let doc = first_state();
+        ask(
+            &doc,
+            json!([add(
+                json!({"type": "note", "id": "n1", "x": 40, "y": 40, "w": 240, "h": 160, "blocks": [
+                    {"type": "paragraph", "text": "Area "},
+                ]})
+            )]),
+        )
+        .unwrap();
+        let blocks = doc.get_or_insert_map(BOARD_ROOT);
+        let mut txn = doc.transact_mut();
+        let text = blocks
+            .iter(&txn)
+            .find_map(|(_, block)| match block {
+                Out::YMap(block)
+                    if block.get(&txn, "sys:flavour")
+                        == Some(Out::Any("affine:paragraph".into())) =>
+                {
+                    match block.get(&txn, "prop:text") {
+                        Some(Out::YText(text)) => Some(text),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .unwrap();
+        let attributes = yrs::types::Attrs::from([("latex".into(), latex.into())]);
+        text.insert_with_attributes(&mut txn, 5, " ", attributes);
+        drop(txn);
+        let state = doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default());
+        let ops = write::parse_ops(&[add(
+            json!({"type": "text", "x": 40, "y": 300, "w": 200, "h": 30, "text": "Find x"}),
+        )])
+        .unwrap();
+        let images = std::collections::HashMap::new();
+        let painter = Painter {
+            images: &images,
+            fonts: fonts(),
+        };
+        question_board(state, true, Some(&ops), Some(&painter))
+    };
+    webp_of(&edited(r"\frac{1}{2}bh").unwrap());
+    for (latex, said) in [
+        ("\\text{\u{5E9}}", "Capy can't draw \u{5E9} on a canvas yet"),
+        (
+            r"\frac{1}{",
+            "the board can't be read: a formula in a note: KaTeX parse error",
+        ),
+    ] {
+        match edited(latex) {
+            Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
+                assert_eq!(code, super::PICTURE_REFUSED);
+                assert!(message.starts_with(said), "{message}");
+            }
+            other => panic!("{latex} not refused: {other:?}"),
+        }
+    }
+}
+
 /// The picture crate's checkerboard fixture, a small PNG.
 const CHECKS_PNG: &[u8] = include_bytes!("../../../picture/fixtures/checks.png");
 
@@ -2010,7 +2087,11 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
         for byte in bytes {
             crc ^= u32::from(*byte);
             for _ in 0..8 {
-                crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         !crc
@@ -2115,8 +2196,9 @@ fn the_agent_boards_fixture_is_current() {
 fn draw_times() {
     use std::time::{Duration, Instant};
     let runs: usize = std::env::var("PICTURE_RUNS").map_or(5, |runs| runs.parse().unwrap());
-    let mut boards: Vec<(String, Vec<u8>, std::collections::HashMap<String, Vec<u8>>)> =
-        Vec::new();
+    // A board's name, its state and its pictures' files.
+    type Board = (String, Vec<u8>, std::collections::HashMap<String, Vec<u8>>);
+    let mut boards: Vec<Board> = Vec::new();
     if let Ok(dir) = std::env::var("PICTURE_BOARDS") {
         let mut found: Vec<_> = std::fs::read_dir(dir)
             .unwrap()
