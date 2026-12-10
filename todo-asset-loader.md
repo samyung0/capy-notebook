@@ -123,7 +123,8 @@ when access was last confirmed.
 - **Images** in notes, questions, flashcards and pinned cards:
   `useResolvedAsset` takes the loader's `blob:` URL. The near-screen wait
   stays.
-- **Audio**: see Q4.
+- **Audio**: streams from the link the check signs, with no device copy
+  (Q4); the check still runs before it plays.
 - **Canvas images**: `assetImages.load` asks the loader, so a board's images
   are one `check` at open and device reads after the first.
 - **Question canvases and drawn samples**: `boardFromAsset` and
@@ -192,18 +193,15 @@ given). The one cheap fix, a student's PDF opened twice
 recheck, what gone does), `frontend/error-handling.md` (offline),
 `films.md`, `test-catalog.md`.
 
-## Questions for Epo
+## Answers (Epo, 2026-12-10)
 
-- **Q1. Load after 5 minutes.** Check first, then show (one batched request
-  before the first picture; a trashed file never shows), or show the device
-  copy at once and take it away if refused. Recommended: check first.
-- **Q2. Recheck while shown.** Every 5 minutes, as room passes renew, or 10.
-  Recommended: 5.
-- **Q3. Offline.** Show any device copy, or only those confirmed in the last
-  day. Recommended: any; note device copies have no age limit either.
-- **Q4. Audio.** Clips go up to the plan's file cap (10 or 30 MB).
-  Download whole and play from the device (the first play waits for the
-  whole file), or stream from a fresh link each time with no device copy.
-  Recommended: stream; play stays instant and audio is rarer than images.
-- **Q5. Room on the device.** The asset store's budget, beside the file
-  store's 200 MB. Recommended: 100 MB, oldest first out.
+- **Q1–Q2. Load and recheck.** Check first, then show: one batched request
+  before the first picture, so a trashed file never shows. Files on screen
+  are rechecked every 5 minutes.
+- **Q3. Offline.** Any device copy shows, as note device copies do.
+- **Q4. Audio.** Streams from a fresh link each time, with no device copy.
+  Unlike a film, which our worker reads and can keep from the same
+  download, `<audio>` downloads on its own, so a device copy would mean
+  downloading it twice.
+- **Q5. Room on the device.** The asset store has 100 MB, oldest first out,
+  beside the file store's 200 MB.
