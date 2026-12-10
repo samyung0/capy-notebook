@@ -111,8 +111,9 @@ type CanvasArea struct {
 // /internal/boards/question): its answer area, version, bounds and every
 // record; after ops also the whole board (Board, a Yjs v1 update), what they
 // wrote (Edited) and its picture (Picture, Done's picture of the board drawn
-// by collab's renderer, lossless WebP; Epo 2026-12-10: every agent write
-// redraws); a draw alone answers the picture with the board as it is.
+// by collab's renderer, WebP of at most DrawnPictureBytes; Epo 2026-12-10:
+// every agent write redraws); a draw alone answers the picture with the
+// board as it is.
 type QuestionBoard struct {
 	Area    CanvasArea        `json:"area"`
 	Version string            `json:"version"`
@@ -128,7 +129,8 @@ type QuestionBoard struct {
 
 // PictureRefused is the code of collab's refusal of a board its renderer
 // cannot draw (board_agent PICTURE_REFUSED): something on it the renderer
-// does not draw, or a picture past 300 KiB. Its message is the renderer's.
+// does not draw, or a picture past DrawnPictureBytes even lossy. Its message
+// is the renderer's.
 const PictureRefused agenttools.ErrorCode = "picture_refused"
 
 // ReadQuestionBoard reads a question canvas's board (a Yjs v1 update). The
@@ -216,13 +218,4 @@ func (s *Store) DrawQuestionBoard(ctx context.Context, board []byte, images map[
 		err = errors.New("question board draw answered no picture")
 	}
 	return out.Picture, err
-}
-
-// CheckBoardPicture asks collab whether its picture renderer draws an
-// uploaded picture's file, with the renderer's own decoders and limits
-// (plan §5a: one decoder decides). One it cannot draw is an EditRefusal
-// coded PictureRefused saying why.
-func (s *Store) CheckBoardPicture(ctx context.Context, file []byte) error {
-	return s.sendCollaboration(ctx, s.collaborationURL, s.collaborationSecret, "/internal/pictures/check",
-		"application/octet-stream", file, nil)
 }

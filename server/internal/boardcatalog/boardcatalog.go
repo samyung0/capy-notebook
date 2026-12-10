@@ -522,6 +522,9 @@ func Get() Catalog {
 			// browser's fitImage, the gateway's imagecheck), which the picture
 			// renderer's decode keeps to.
 			"IMAGE_MAX_SIDE": imagecheck.MaxSide,
+			// The most a board's picture the server draws may be, which the
+			// picture renderer refuses past and Go reads it within.
+			"DRAWN_PICTURE_MAX": fieldlimits.DrawnPictureBytes,
 		},
 		Emoji: []string{
 			"1f600", "1f602", "1f923", "1f60a", "1f60d", "1f929", "1f973", "1f60e",

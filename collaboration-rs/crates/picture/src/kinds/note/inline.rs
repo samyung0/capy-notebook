@@ -132,7 +132,8 @@ enum Look {
     Footnote(String),
     /// `affine-latex-node` and its formula laid out in its container.
     Formula(Drawn),
-    /// `EmbedGap`: room, and nothing drawn.
+    /// `EmbedGap`, and an empty formula's node, left out: room or nothing,
+    /// and nothing drawn.
     Blank,
 }
 
@@ -150,13 +151,11 @@ const FORMULA_INSET: f64 = 6.0;
 /// item). KaTeX takes the board's options (`formulaOptions()`, local change
 /// 95), and draws in `--affine-text-primary-color`; html2canvas draws its
 /// stretched signs from their SVG alone, without katex.css's
-/// `fill: currentColor`, so black. What the formula card refuses is refused
-/// (plan §5a), and so is an empty formula, which the node shows as its
-/// "Equation" placeholder.
+/// `fill: currentColor`, so black. A blank formula (KaTeX's HTML empty)
+/// leaves the container with no line, so the grid's row is the `v-text`'s
+/// line and the node's baseline the empty container's bottom, centred in it.
+/// What the formula card refuses is refused (plan §5a).
 fn formula(fonts: &Fonts, latex: &str, style: &Style) -> Result<Drawn, Refusal> {
-    if latex.trim().is_empty() {
-        return Err(Refusal::Unsupported("empty formulas in notes".into()));
-    }
     let host = Host {
         size: style.size,
         weight: style.weight,
@@ -166,6 +165,11 @@ fn formula(fonts: &Fonts, latex: &str, style: &Style) -> Result<Drawn, Refusal> 
         color: text_primary(),
     };
     let mut drawn = formula::drawing_on(latex, fonts, "a formula in a note", host)?;
+    if drawn.h == 0.0 {
+        let line = layout_unit(style.line_height);
+        drawn.h = line;
+        drawn.baseline = (line / 2.0 * 64.0).floor() / 64.0;
+    }
     for step in &mut drawn.steps {
         if let Step::Shape { color, .. } = step {
             *color = Color::BLACK;
@@ -366,7 +370,10 @@ fn shape_line<'f>(
         let look = match (element, &run.node) {
             (Element::Run(..), _) => Look::Text,
             (Element::Embed(_), Node::Footnote(label)) => Look::Footnote(label.clone()),
-            (Element::Embed(_), Node::Formula(latex)) => {
+            // An empty one is left out of Done's copy (`leftOutOfCopy`, Epo
+            // 2026-12-11: its "Equation" placeholder shows on the canvas only),
+            // its gaps kept.
+            (Element::Embed(_), Node::Formula(latex)) if !latex.is_empty() => {
                 Look::Formula(formula(fonts, latex, style)?)
             }
             _ => Look::Blank,
@@ -973,8 +980,8 @@ mod tests {
 
     /// A footnote is 18px of node (its disc in 2px of padding); the editor
     /// puts a 1px gap before one that starts a line and after one followed
-    /// by another or by nothing; a formula is its node, an atomic inline
-    /// (Chrome's rects on /dev/drawing).
+    /// by another or by nothing; a formula is its node, an atomic inline, and
+    /// an empty one nothing (Chrome's rects on /dev/drawing).
     #[test]
     fn footnotes_and_formulas_take_their_nodes_and_gaps() {
         let fonts = fonts();
@@ -997,6 +1004,11 @@ mod tests {
         assert_eq!(line.text, "Area \u{FFFC} done");
         let line = first_line(&[plain("H "), formula_run("x"), formula_run("y")]);
         assert_eq!(line.text, "H \u{FFFC}\u{200B}\u{FFFC}\u{200B}");
+        // An empty one is left out of Done's copy, its gaps kept.
+        let line = first_line(&[plain("Area "), formula_run(""), plain(" done")]);
+        assert_eq!(line.text, "Area  done");
+        let line = first_line(&[plain("H "), formula_run("")]);
+        assert_eq!(line.text, "H \u{200B}");
         assert_eq!(first_line(&[]).natural(), 0.0);
     }
 
@@ -1067,7 +1079,13 @@ mod tests {
                 assert!((ours - chrome).abs() < 0.05, "{tex}: {ours} / {chrome}");
             }
         }
-        assert!(formula(&fonts, " ", &paragraph()).is_err());
+        // A blank one is KaTeX's empty HTML: the node is its `v-text`'s line,
+        // on the empty container's bottom halfway down (Chrome: 11.391).
+        let blank = formula(&fonts, " ", &paragraph()).unwrap();
+        assert_eq!(
+            (blank.w, blank.h, blank.baseline, blank.steps.len()),
+            (0.0, 22.796875, 11.390625, 0)
+        );
         assert_eq!(
             formula(&fonts, "\\text{\u{5D0}}", &paragraph()).err(),
             Some(Refusal::Character('\u{5D0}'))
@@ -1075,8 +1093,8 @@ mod tests {
     }
 
     /// A row grows to hold a formula reaching past its strut, and a formula
-    /// wraps as one piece (Chrome's line boxes on /dev/drawing: p4, l2 and
-    /// n1 of `note-latex`).
+    /// wraps as one piece (Chrome's line boxes on /dev/drawing: p4, l2, n1
+    /// and p6 of `note-latex`).
     #[test]
     fn formula_rows_grow_and_wrap_whole() {
         let fonts = fonts();
@@ -1116,5 +1134,16 @@ mod tests {
             plain(" as one piece."),
         ];
         assert!((height(&n1, 200.0) - 71.703).abs() < 0.01);
+        // An empty formula takes nothing; a blank one's node reaches 11.406
+        // below the baseline (Chrome's 26.797 px line; the strut's share
+        // above is 0.109 more here, as on every plain line).
+        let p6 = [
+            plain("An empty "),
+            formula_run(""),
+            plain(" formula and a blank "),
+            formula_run(" "),
+            plain(" one draw nothing."),
+        ];
+        assert!((height(&p6, 500.0) - 26.797).abs() < 0.15);
     }
 }

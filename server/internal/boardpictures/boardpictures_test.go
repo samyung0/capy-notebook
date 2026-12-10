@@ -95,14 +95,23 @@ func put(t *testing.T, bucket *blob.Memory, path string, data []byte) {
 	}
 }
 
+func asset(id, purpose, contentType string) store.EditorAsset {
+	return store.EditorAsset{ID: id, Purpose: purpose, ObjectPath: "editor/" + id, ContentType: contentType, SizeBytes: 100}
+}
+
+func canvas(board, image string, pictures map[string]any) map[string]any {
+	block := map[string]any{"type": "canvas", "board": board, "image": image}
+	if pictures != nil {
+		block["pictures"] = pictures
+	}
+	return block
+}
+
 // A quiz of two drawn canvases: q1's picture is in the bucket, q2's is gone
 // (a Safari JPEG), its board holding a picture whose file is there and one
 // whose asset is gone.
 func setup(t *testing.T) (*fakeStore, *blob.Memory, []map[string]any) {
 	t.Helper()
-	asset := func(id, purpose, contentType string) store.EditorAsset {
-		return store.EditorAsset{ID: id, Purpose: purpose, ObjectPath: "editor/" + id, ContentType: contentType, SizeBytes: 100}
-	}
 	st := &fakeStore{assets: map[string]store.EditorAsset{
 		"board1": asset("board1", "board", "application/gzip"), "image1": asset("image1", "image", "image/webp"),
 		"board2": asset("board2", "board", "application/gzip"), "image2": asset("image2", "image", "image/jpeg"),
@@ -113,13 +122,6 @@ func setup(t *testing.T) (*fakeStore, *blob.Memory, []map[string]any) {
 	put(t, bucket, "editor/image1", []byte("picture one"))
 	put(t, bucket, "editor/board2", gzipped(t, "board two"))
 	put(t, bucket, "editor/photo", []byte("photo bytes"))
-	canvas := func(board, image string, pictures map[string]any) map[string]any {
-		block := map[string]any{"type": "canvas", "board": board, "image": image}
-		if pictures != nil {
-			block["pictures"] = pictures
-		}
-		return block
-	}
 	qs := []map[string]any{
 		{"stem": []any{canvas("board1", "image1", nil)}},
 		{"stem": []any{}, "parts": []any{map[string]any{"blocks": []any{
@@ -181,6 +183,50 @@ func TestThePublishWaitsUpToItsLimit(t *testing.T) {
 	err := New(st, bucket, cache{bucket}).DrawMissing(context.Background(), qs)
 	var failed *store.CanvasPictureError
 	if !errors.As(err, &failed) || failed.Question != 2 || failed.Reason != st.refuse {
+		t.Fatalf("refused: %v", err)
+	}
+}
+
+// A drawn sample answer whose picture's file is gone is redrawn as a
+// canvas's is (Epo 2026-12-11): from its own board, which holds the
+// question's parts it was copied with, and with the pictures of the canvas
+// its part answers in, its picture put where the lost file was. It counts in
+// the same wait and refusal: one the renderer refuses fails the publish
+// naming the question's sample answer. Fails if a sample is left out.
+func TestPublishingDrawsMissingSampleAnswers(t *testing.T) {
+	st, bucket, _ := setup(t)
+	st.assets["sample_board"] = asset("sample_board", "board", "application/gzip")
+	st.assets["sample_image"] = asset("sample_image", "image", "image/jpeg")
+	put(t, bucket, "editor/sample_board", gzipped(t, "the sample"))
+	qs := []map[string]any{{"stem": []any{}, "parts": []any{map[string]any{
+		"blocks": []any{canvas("board1", "image1", map[string]any{"hash_photo": "photo"})},
+		"answer": map[string]any{"type": "canvas", "sample": map[string]any{"board": "sample_board", "image": "sample_image"}},
+	}}}}
+	p := New(st, bucket, cache{bucket})
+	if err := p.DrawMissing(context.Background(), qs); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(st.drawn, []map[string][]byte{{"hash_photo": []byte("photo bytes")}}) {
+		t.Fatalf("drew with %q", st.drawn)
+	}
+	r, err := bucket.Open(context.Background(), "editor/sample_image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := io.ReadAll(r)
+	if string(stored) != "RIFF picture of the sample" || !reflect.DeepEqual(st.webp, []string{"editor/sample_image"}) {
+		t.Fatalf("stored %q, marked %v", stored, st.webp)
+	}
+
+	st, bucket, _ = setup(t)
+	st.assets["sample_board"] = asset("sample_board", "board", "application/gzip")
+	st.assets["sample_image"] = asset("sample_image", "image", "image/webp")
+	put(t, bucket, "editor/sample_board", gzipped(t, "the sample"))
+	st.refuse = "Capy can't draw ש on a canvas yet"
+	err = New(st, bucket, cache{bucket}).DrawMissing(context.Background(), qs)
+	var failed *store.CanvasPictureError
+	if !errors.As(err, &failed) || failed.Question != 1 || !failed.Sample ||
+		err.Error() != "the picture of question 1's drawn sample answer could not be drawn: "+st.refuse {
 		t.Fatalf("refused: %v", err)
 	}
 }

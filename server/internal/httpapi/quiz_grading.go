@@ -840,7 +840,9 @@ func gradeAnonymous(stored json.RawMessage, body apimodel.GradeAnonymousQuizReq)
 // a ready, untrashed image of the quiz checked or of the assignment's frozen
 // copy, so an author can't have the model read someone else's image (Q693). One
 // that isn't, or can't be read, fails the part, which stays Not marked: marking
-// without the sample would judge it on less than its author gave.
+// without the sample would judge it on less than its author gave. It is Done's
+// picture or, once publishing redrew a lost one, the server's
+// (DrawnPictureBytes).
 func (a *api) sampleImage(ctx context.Context, owner sampleOwner) (string, error) {
 	assetID := owner.assetID
 	asset, err := a.s.GetEditorAsset(ctx, assetID)
@@ -857,11 +859,11 @@ func (a *api) sampleImage(ctx context.Context, owner sampleOwner) (string, error
 		return "", err
 	}
 	defer r.Close()
-	data, err := io.ReadAll(io.LimitReader(r, fieldlimits.DrawingImageBytes+1))
+	data, err := io.ReadAll(io.LimitReader(r, fieldlimits.DrawnPictureBytes+1))
 	if err != nil {
 		return "", err
 	}
-	if len(data) > fieldlimits.DrawingImageBytes {
+	if len(data) > fieldlimits.DrawnPictureBytes {
 		return "", fmt.Errorf("drawn sample answer %s is over the image cap", assetID)
 	}
 	return "data:" + asset.ContentType + ";base64," + base64.StdEncoding.EncodeToString(data), nil

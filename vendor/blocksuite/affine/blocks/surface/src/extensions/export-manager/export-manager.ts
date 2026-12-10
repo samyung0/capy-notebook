@@ -288,7 +288,7 @@ export class ExportManager {
   // Capy (local change 19): public, so the board can draw a note in its place in the stack.
   async _html2canvas(
     htmlElement: HTMLElement,
-    options: Parameters<Html2CanvasFunction>[1] = {}
+    { ignoreElements, ...options }: Parameters<Html2CanvasFunction>[1] = {}
   ) {
     const html2canvas = (await import('html2canvas-pro'))
       .default as unknown as Html2CanvasFunction;
@@ -300,7 +300,9 @@ export class ExportManager {
         ) {
           return true;
         } else {
-          return false;
+          // Capy (local change 97): and what the caller leaves out, beside
+          // these (the board: an empty inline formula's placeholder).
+          return ignoreElements?.(element) ?? false;
         }
       },
       onclone: async (documentClone: Document, element: HTMLElement) => {

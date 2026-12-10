@@ -86,19 +86,3 @@ func imageRefusal(err error) error {
 		Errors: []*huma.ErrorDetail{{Message: refusal.Code}},
 	}
 }
-
-// undrawable answers collab's refusal of a picture its renderer cannot draw
-// (store.CheckBoardPicture) as the image checks' unreadable image, with the
-// renderer's reason.
-func undrawable(err error) error {
-	var refused *store.EditRefusal
-	if !errors.As(err, &refused) || refused.Code != store.PictureRefused {
-		return err
-	}
-	return &huma.ErrorModel{
-		Status: http.StatusBadRequest,
-		Title:  http.StatusText(http.StatusBadRequest),
-		Detail: refused.Message,
-		Errors: []*huma.ErrorDetail{{Message: "image_unreadable"}},
-	}
-}

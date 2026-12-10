@@ -139,13 +139,24 @@ It reuses, as path dependencies into `vendor/betteroffice`: `ooxml-text`'s
 `ooxml-raster`'s path builder, glyph fill and glyph cache (adds tiny-skia and
 png). Not the format crates, and not `pptx-raster`, which pulls in resvg.
 
-**The encoder** is the one new choice: BetterOffice encodes PNG only. The
-pure-Rust `image-webp` writes lossless WebP, which suits line drawings
-(estimate: smaller than the browser's lossy 0.75 for boards that are mostly
-lines and flat fills; a dense plane grid is the case to measure). Over 300 KiB
-the write is refused naming the size, as the browser fails past quality 0.4.
-If the corpus (§9) shows lossless often passing 300 KiB, the encoder becomes
-lossy WebP through libwebp (C), a choice for Epo then.
+**The encoder** is the one new choice: BetterOffice encodes PNG only. Epo
+decided it on 2026-12-11 ("no refuse when larger than 1MB, and if larger than
+lets say 500kB or 400kB start compressing"): the pure-Rust `image-webp` writes
+lossless WebP while the picture is at most 400 KiB; past that libwebp writes
+it lossy at Done's quality 0.75 (`libwebp-sys`, which builds libwebp 1.6.0
+from its own copy of the sources, statically, so the image needs no system
+package); past 1 MiB (`DRAWN_PICTURE_MAX`, Go's `fieldlimits.DrawnPictureBytes`)
+it is refused naming the size, with no further step. Done's own picture in the
+browser keeps its 300 KiB rule.
+
+- **State (2026-12-11)**: built (`crates/picture/src/encode.rs`). Measured
+  sizes (lossless / lossy 0.75): the 17 fixtures are 5–133 KB lossless
+  (`scribbled` the largest; lossy would be 5–35 KB), so every one is stored
+  lossless; a board covered by a photograph (an aerial photo filling the
+  1568 × 980 frame) is 2.2 MB lossless and 111 KB lossy, stored lossy; the same
+  photo over a quarter of the frame beside lines is 589 KB / 38 KB, stored
+  lossy. libwebp-sys built in collab's build stage (`rust:1.98-bookworm`,
+  arm64) and the result ran in the runtime image with no WebP package.
 
 **Where it is called:** inside collab's `POST /internal/boards/question`,
 which answers the board and its picture together. Go keeps storing both and
@@ -344,10 +355,21 @@ edit of a person's board never meets something it cannot draw.
 |---|---|---|---|
 | LaTeX (formula cards, plane rows and labels) | at most 2,000 characters; KaTeX parses it with the board's options (`KATEX_OPTIONS`); groups nest at most 32 deep, counted as katex-rs counts them | the formula card already refuses a parse error and the length (`boardFormula.ts:262-275`); plane rows and labels draw a parse error in red today (`formula.ts:92`) and refuse it instead; the 32-level guard is added to the app's KaTeX (below) | parse with katex-rs at write; today only the length is checked (`upTo:LATEX_MAX`) |
 | Characters | only characters a server face covers, from a coverage table generated from the font files as `board.generated.ts` is | Done and the editors refuse, naming the character | the op is refused, naming it |
-| Pictures | PNG, JPEG, GIF or WebP, at most 10, each at most 1 MiB (§2); decodable by the renderer's decoders | when a picture's upload finishes, Go asks collab to decode it with the renderer's decoders and refuses it if they cannot (one decoder decides) | the same check |
+| Pictures | PNG, JPEG, GIF or WebP, at most 10, each at most 1 MiB (§2); not checked against the renderer's decoders (Epo 2026-12-11, "oh just drop that check its fine"): one they cannot read draws the missing-picture box, as an unresolvable one does | as today: the upload's own checks | the same box |
 | GIFs | the first frame is drawn | Done's `toImage` draws the first frame (vendored BlockSuite; the page may be showing a later one) | the first frame |
-| The finished picture | at most 300 KiB encoded | Done fails past quality 0.4, as today | refused, naming the size; the one refusal that cannot be checked ahead, as the encoders differ |
+| The finished picture | Done's at most 300 KiB; the server's at most 1 MiB (Epo 2026-12-11) | Done fails past quality 0.4, as today | lossless up to 400 KiB, lossy 0.75 past it (§2), refused past 1 MiB, naming the size; the one refusal that cannot be checked ahead, as the encoders differ |
 | Element kinds, counts, sizes, geometry | the shared board catalog, unchanged | as today | as today |
+
+- **State (2026-12-11)**: the upload decode check is gone (collab's
+  `/internal/pictures/check`, Go's `CheckBoardPicture` and its call at an
+  editor asset's complete). In the renderer every picture reaches its kind
+  through `kinds::image::Pictures`, which gives none for a file the decoders
+  can't read, so the picture and a note's picture draw the box; tested in
+  `compare.rs` (`an_unreadable_picture_draws_as_a_missing_one`) and through
+  collab's route (`a_kept_question_board_is_drawn_with_its_pictures`). A note
+  still decodes its pictures itself (`kinds/note/layout.rs`), so a note's
+  picture is decoded once more to check it, until that file maps a failed
+  decode to the box itself.
 
 **The 32-level guard** (Epo: yes, in all of the app's KaTeX). katex-rs refuses a formula whose groups nest past 32
 (`MAX_GROUP_DEPTH` in its `nesting.rs`: one level for each `parse_expression`
@@ -432,6 +454,28 @@ board and picture together (`questions.go:669-685`, the live quiz room, and
 copies), so "missing" means the picture's file is gone from the bucket, which
 nothing checks today; the helper checks that the file is there.
 
+**Drawn sample answers too** (Epo 2026-12-11, "i think redraw the sample
+answer as well, its important"). A canvas part's drawn sample answer is
+`answer.sample: {board, image}` on the part, both the quiz's or bank
+question's editor assets. Its board is the part's canvas copied with every
+element and block locked (`questionCopy`, the question's parts) and the
+teacher's answer over it, so the renderer's own locked sheet draws the parts
+at `QUESTION_FADE` under the answer, as Done draws it: no new route or
+parameter, publishing asks the question route to draw it (`picture: true`) as
+it does a canvas, sending the pictures of the canvas the part answers in.
+
+- **State (2026-12-11)**: built. `questions.DrawnBoards` lists a question's
+  drawn canvases, then its drawn sample answers with their answer canvas's
+  pictures; `boardpictures.DrawMissing` draws both in the same wait and
+  refusal (`CanvasPictureError` names "question N's drawn sample answer").
+  Every read of a stored canvas or sample picture takes 1 MiB
+  (`fieldlimits.DrawnPictureBytes`): the grader's `sampleImage` (300 KiB
+  before) and the pipeline's `sampleImage` / paper `sample` caps
+  (`DRAWN_PICTURE_MAX` in base64), and `fetch`'s picture of a question board
+  (20 MiB before). A drawn sample answer's board is not checked against §5a in
+  the browser (Done checks canvases only), so a sample holding what the
+  renderer refuses fails the publish once its picture file is gone.
+
 **Until the renderer lands** nothing changes for `draw`: board-render is
 removed in the same landing as the renderer (Epo, 2026-12-10), so `draw` is
 never paused and needs no interim MCP texts. The MCP texts change only where
@@ -475,13 +519,14 @@ Nothing of it has reached main or UAT, so no host needs cleaning.
   pixel by pixel after a 1 px tolerance for anti-aliasing, against a budget per
   kind (0 for geometry, small for text and formulas); a failure writes a diff
   image. This is the measure of "the gap is small".
-- **State (2026-12-11)**: built (`crates/picture/fixtures/*.done.png` by `gen:picture-references`, device scale 2); all 17 fixtures within budget, `picture` at 0. A note's inline formulas draw on both sides (`note-latex`, 471 of a 600 budget: thin horizontal strokes of `=`, `−` and `±`, which CoreText draws darker; positions best at no shift): the board defines BlockSuite's latex node once it holds one (local change 95) and the renderer places it as the page's inline-block (`kinds/note/inline.rs`). Closed: images through Chrome's drawImage sampler (`bitmap.rs`: 16-step bilinear weights, floored, Skia's span chunks and edge rounding); notes drawn at 2× into their own copy and shrunk by the same sampler (html2canvas's copy); a dashed line or rect's sides each start their dashes (`dash.rs`, Skia's `cull_path`); shape text at the face's own line spacing in the browser (local change 94, the body's `line-height` had leaked into `measureTextInDOM`); text measured again once faces load (93); a `doc` note left out of Done. What is left is glyph rasterisation, Liberation for Arial and the notes' monospace, and the device's CJK and emoji faces (`scripts`).
+- **State (2026-12-11)**: built (`crates/picture/fixtures/*.done.png` by `gen:picture-references`, device scale 2); all 17 fixtures within budget, `picture` at 0. A note's inline formulas draw on both sides (`note-latex`, 565 of a 600 budget: thin horizontal strokes of `=`, `−` and `±`, which CoreText draws darker; positions best at no shift): the board defines BlockSuite's latex node once it holds one (local change 95) and the renderer places it as the page's inline-block (`kinds/note/inline.rs`). Closed: images through Chrome's drawImage sampler (`bitmap.rs`: 16-step bilinear weights, floored, Skia's span chunks and edge rounding); notes drawn at 2× into their own copy and shrunk by the same sampler (html2canvas's copy); a dashed line or rect's sides each start their dashes (`dash.rs`, Skia's `cull_path`); shape text at the face's own line spacing in the browser (local change 94, the body's `line-height` had leaked into `measureTextInDOM`); text measured again once faces load (93); a `doc` note left out of Done. What is left is glyph rasterisation, Liberation for Arial and the notes' monospace, and the device's CJK and emoji faces (`scripts`).
 - **Formulas**: the walker's positions against the 62-formula browser truth
   from the trial, within 0.5 px; the hostile corpus with no panic; and the
   parity test of §5a (the same formulas refused on both sides).
 - **Coverage**: the generated character table matches the font files, and
   every character it admits draws a real glyph.
-- **Budgets**: a picture under 300 KiB and under a time limit on the corpus;
+- **Budgets**: a picture under 1 MiB (lossless under 400 KiB) and under a
+  time limit on the corpus;
   the katex version pair test (§5).
 
 ## 10. Order of work
@@ -499,7 +544,8 @@ board-render leaves in the same landing that brings the renderer.
    `\boxed`, array verticals, `\colorbox`, `\cancel`.
 3. **Pictures on question canvases** (§2): the board takes a paste, collab's
    rules and Go's validators admit them, the assets are kept, copied and
-   charged with the question, and the upload's decode check.
+   charged with the question (the upload's decode check was dropped,
+   Epo 2026-12-11).
 4. **The renderer's frame**: display list, tiny-skia painter, fonts (the woff2
    conversion script, Liberation, KaTeX faces, Noto, the `FontStore` weight
    extension), palette, locked sheet, WebP with the size refusal, General

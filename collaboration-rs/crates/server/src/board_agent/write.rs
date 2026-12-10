@@ -849,7 +849,11 @@ impl<R: rand::Rng + ?Sized> Apply<'_, R> {
                         Some(Value::String(text)) => text,
                         Some(_) => return Err(Refusal::invalid("a block's text is a string")),
                     };
-                    stored.insert("prop:text".to_owned(), Held::Text(Texts::of(text)));
+                    let text = Texts::note(text);
+                    for latex in text.formulas() {
+                        formula_fits(latex)?;
+                    }
+                    stored.insert("prop:text".to_owned(), Held::Text(text));
                 }
                 for (name, prop) in [
                     ("checked", "prop:checked"),
@@ -1854,10 +1858,11 @@ fn remove_tree(txn: &mut TransactionMut, layout: &records::Layout, id: &str, dep
 }
 
 /// Whether a held value already is what `next` would write: a text by its
-/// characters (its formatting stays), the rest exactly.
+/// characters and formulas as an agent reads them (its formatting stays),
+/// the rest exactly.
 fn same(held: &Held, next: &Held) -> bool {
     match (held, next) {
-        (Held::Text(held), Held::Text(next)) => held.fits && held.plain() == next.plain(),
+        (Held::Text(held), Held::Text(next)) => held.fits && held.marked() == next.marked(),
         (held, next) => held == next,
     }
 }
@@ -1884,7 +1889,7 @@ fn sync(
             (Some(Out::YText(text)), Held::Text(next), _) => {
                 let length = text.len(txn);
                 text.remove_range(txn, 0, length);
-                text.insert(txn, 0, &next.plain());
+                write_runs(txn, &text, next);
             }
             (Some(Out::YMap(inner)), Held::Map(entries), Some(Held::Map(held))) => {
                 sync(txn, &inner, held, entries);
@@ -1906,6 +1911,34 @@ fn sync(
     }
 }
 
+/// A text's runs appended to `text`, each with its formats (a note's inline
+/// formula, its `latex`) and no other: a run takes none from the one before.
+fn write_runs(txn: &mut TransactionMut, text: &yrs::TextRef, runs: &Texts) {
+    for (run, formats) in &runs.runs {
+        let attributes = formats
+            .iter()
+            .map(|(name, value)| (Arc::from(name.as_str()), value.clone()))
+            .collect();
+        let at = text.len(txn);
+        text.insert_with_attributes(txn, at, run, attributes);
+    }
+}
+
+/// An agent's inline formula in a note within the formula card's length
+/// (`LATEX_MAX`, in UTF-16 units), refused with the renderer's words; its
+/// characters are checked with the op's ([drawable]) and KaTeX reads it
+/// where its picture is drawn, as a formula card's.
+fn formula_fits(latex: &str) -> Result<(), Refusal> {
+    let max = board_catalog::limits::LATEX_MAX;
+    if rules::js_length(latex) as i64 > max {
+        return Err(Refusal::invalid(
+            picture::Refusal::Board(format!("a formula in a note: LaTeX past {max} characters"))
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// A held value written under `key` as BlockSuite stores it: a plain value,
 /// a Yjs text, a nested Yjs map, a Yjs array of plain values.
 fn put(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &Held) {
@@ -1914,7 +1947,8 @@ fn put(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &Held) {
             map.insert(txn, key, value.clone());
         }
         Held::Text(text) => {
-            map.insert(txn, key, TextPrelim::new(text.plain()));
+            let inner = map.insert(txn, key, TextPrelim::new(""));
+            write_runs(txn, &inner, text);
         }
         Held::Map(entries) => {
             let inner = map.insert(txn, key, MapPrelim::default());
@@ -1936,5 +1970,133 @@ fn put(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &Held) {
             map.insert(txn, key, Any::Buffer(bytes.clone()));
         }
         Held::Other => {}
+    }
+}
+
+#[cfg(test)]
+mod note_formula_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    use super::*;
+
+    fn first_state() -> Doc {
+        super::super::replayed(&[crate::model::BOARD_FIRST_STATE.to_vec()], 7).unwrap()
+    }
+
+    fn write(doc: &Doc, board: rules::Board, ops: Value) -> Result<Edited, Refusal> {
+        let ops = parse_ops(ops.as_array().unwrap())?;
+        apply(doc, &ops, board, &mut StdRng::seed_from_u64(1))
+    }
+
+    fn note(text: &str) -> Value {
+        json!({"op": "add", "record": {"type": "note", "id": "n1", "x": 40, "y": 40, "w": 320, "h": 120,
+            "blocks": [{"type": "paragraph", "text": text}]}})
+    }
+
+    /// The note's record as the agent reads it.
+    fn read_note(doc: &Doc) -> Value {
+        records::read(&doc.transact())
+            .unwrap()
+            .get("n1")
+            .unwrap()
+            .record
+            .clone()
+    }
+
+    /// An agent's `$...$` in a note's text is an inline formula stored as
+    /// the editor stores one (a space carrying `latex`), `\$` a dollar sign;
+    /// the board reads back as it was written, and writing what was read
+    /// changes nothing (Epo 2026-12-11).
+    #[test]
+    fn a_notes_formulas_are_written_and_read_back_as_dollars() {
+        let doc = first_state();
+        let text = r"Area $\frac{1}{2}bh$ costs \$5";
+        write(&doc, rules::Board::Workspace, json!([note(text)])).unwrap();
+        let record = read_note(&doc);
+        assert_eq!(record["blocks"][0]["text"], text);
+        let stored = || {
+            let txn = doc.transact();
+            let layout = records::layout(&txn).unwrap();
+            let block = layout
+                .blocks
+                .iter(&txn)
+                .find_map(|(_, block)| match block {
+                    Out::YMap(block)
+                        if block.get(&txn, "sys:flavour")
+                            == Some(Out::Any("affine:paragraph".into())) =>
+                    {
+                        Some(block)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            match records::held(&txn, block.get(&txn, "prop:text").unwrap()) {
+                Held::Text(text) => text.runs,
+                _ => panic!("no text"),
+            }
+        };
+        assert_eq!(
+            stored(),
+            vec![
+                ("Area ".to_owned(), BTreeMap::new()),
+                (
+                    " ".to_owned(),
+                    BTreeMap::from([("latex".to_owned(), Any::from(r"\frac{1}{2}bh"))])
+                ),
+                (" costs $5".to_owned(), BTreeMap::new()),
+            ]
+        );
+        // Read, edited with what was read, read again: the same text and runs.
+        let runs = stored();
+        write(
+            &doc,
+            rules::Board::Workspace,
+            json!([{"op": "edit", "id": "n1", "seen": record["seen"], "set": {"blocks": record["blocks"]}}]),
+        )
+        .unwrap();
+        assert_eq!(read_note(&doc)["blocks"], record["blocks"]);
+        assert_eq!(stored(), runs);
+    }
+
+    /// A formula past the formula card's LATEX_MAX is refused with the
+    /// renderer's words; one KaTeX can't read, on a question's canvas, is
+    /// refused by its picture as a formula card's is.
+    #[test]
+    fn a_notes_formula_is_checked_as_a_formula_cards() {
+        let long = format!("${}$", "x".repeat(2001));
+        let refusal = write(
+            &first_state(),
+            rules::Board::Workspace,
+            json!([note(&long)]),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(
+            refusal.message,
+            "op 1: the board can't be read: a formula in a note: LaTeX past 2000 characters"
+        );
+        let ops = parse_ops(json!([note(r"Half $\frac{1}{$")]).as_array().unwrap()).unwrap();
+        let images = HashMap::new();
+        let fonts = std::sync::Mutex::new(picture::Fonts::load().unwrap());
+        let painter = super::super::Painter {
+            images: &images,
+            fonts: &fonts,
+        };
+        let state = crate::model::BOARD_FIRST_STATE.to_vec();
+        match super::super::question_board(state, false, Some(&ops), Some(&painter)) {
+            Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
+                assert_eq!(code, super::super::PICTURE_REFUSED);
+                assert!(
+                    message.starts_with(
+                        "the board can't be read: a formula in a note: KaTeX parse error"
+                    ),
+                    "{message}"
+                );
+            }
+            other => panic!("not refused: {other:?}"),
+        }
     }
 }

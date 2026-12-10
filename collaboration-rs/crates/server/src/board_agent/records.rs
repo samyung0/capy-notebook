@@ -62,6 +62,178 @@ impl Texts {
     pub fn plain(&self) -> String {
         self.runs.iter().map(|(text, _)| text.as_str()).collect()
     }
+
+    /// A note's text as an agent writes it (Epo 2026-12-11): `$...$` is an
+    /// inline formula, paired as the notes' markdown pairs it (remark-math's
+    /// text math, `micromark-extension-math`: a run of dollars closes at the
+    /// next run of the same length, nothing escaped inside; a space or line
+    /// break each side is padding when both are there and the formula is not
+    /// only spaces), stored as BlockSuite's editor stores one (`markdown.ts`:
+    /// a space carrying `latex`). Outside a formula `\$` is a dollar sign and
+    /// `\\` a backslash, as markdown's escapes read them; any other backslash
+    /// is itself. A run of dollars with no closing run is text.
+    pub fn note(text: &str) -> Texts {
+        let mut runs = Vec::new();
+        let mut plain = String::new();
+        let mut rest = text;
+        while let Some(c) = rest.chars().next() {
+            if c == '\\' && matches!(rest.as_bytes().get(1), Some(b'$' | b'\\')) {
+                plain.push_str(&rest[1..2]);
+                rest = &rest[2..];
+                continue;
+            }
+            if c != '$' {
+                plain.push(c);
+                rest = &rest[c.len_utf8()..];
+                continue;
+            }
+            let open = dollars(rest);
+            match closing(&rest[open..], open) {
+                Some(at) => {
+                    if !plain.is_empty() {
+                        runs.push((std::mem::take(&mut plain), BTreeMap::new()));
+                    }
+                    let latex = unpadded(&rest[open..open + at]);
+                    runs.push((
+                        " ".to_owned(),
+                        BTreeMap::from([("latex".to_owned(), Any::from(latex))]),
+                    ));
+                    rest = &rest[open + at + open..];
+                }
+                None => {
+                    plain.push_str(&rest[..open]);
+                    rest = &rest[open..];
+                }
+            }
+        }
+        if !plain.is_empty() || runs.is_empty() {
+            runs.push((plain, BTreeMap::new()));
+        }
+        Texts { runs, fits: true }
+    }
+
+    /// The LaTeX of its inline formulas.
+    pub fn formulas(&self) -> impl Iterator<Item = &str> {
+        self.runs
+            .iter()
+            .filter_map(|(_, formats)| match formats.get("latex") {
+                Some(Any::String(latex)) => Some(&**latex),
+                _ => None,
+            })
+    }
+
+    /// A note's text as an agent reads it, which [Texts::note] reads back to
+    /// the same runs: a formula as `$...$` (more dollars round one holding a
+    /// run of one, a space of padding where its ends would merge with them or
+    /// be taken as padding), a dollar sign as `\$`, a backslash before one or
+    /// before another backslash as `\\`; other formatting dropped. Two
+    /// formulas side by side get a space between them, which markdown has no
+    /// other way to write, and an empty formula (drawn as nothing, its
+    /// placeholder on the canvas only) is left out.
+    pub fn marked(&self) -> String {
+        enum Atom<'a> {
+            Char(char),
+            Formula(&'a str),
+        }
+        let mut atoms = Vec::new();
+        for (text, formats) in &self.runs {
+            match formats.get("latex") {
+                Some(Any::String(latex)) if latex.is_empty() => {}
+                Some(Any::String(latex)) => {
+                    if matches!(atoms.last(), Some(Atom::Formula(_))) {
+                        atoms.push(Atom::Char(' '));
+                    }
+                    atoms.push(Atom::Formula(latex));
+                }
+                _ => atoms.extend(text.chars().map(Atom::Char)),
+            }
+        }
+        let mut out = String::new();
+        for (n, atom) in atoms.iter().enumerate() {
+            match atom {
+                Atom::Formula(latex) => {
+                    // The fewest dollars no run inside the formula matches.
+                    let fence = "$".repeat(
+                        (1..)
+                            .find(|&n| !dollar_runs(latex).any(|run| run == n))
+                            .unwrap_or(1),
+                    );
+                    let pad = latex.starts_with('$')
+                        || latex.ends_with('$')
+                        || (padding(latex.chars().next())
+                            && padding(latex.chars().last())
+                            && !latex.chars().all(|c| c == ' '));
+                    let pad = if pad { " " } else { "" };
+                    out.push_str(&format!("{fence}{pad}{latex}{pad}{fence}"));
+                }
+                Atom::Char('$') => out.push_str("\\$"),
+                Atom::Char('\\') => {
+                    let escapes = matches!(
+                        atoms.get(n + 1),
+                        Some(Atom::Formula(_) | Atom::Char('$' | '\\'))
+                    );
+                    out.push_str(if escapes { "\\\\" } else { "\\" });
+                }
+                Atom::Char(c) => out.push(*c),
+            }
+        }
+        out
+    }
+}
+
+/// How many dollars `text` starts with.
+fn dollars(text: &str) -> usize {
+    text.len() - text.trim_start_matches('$').len()
+}
+
+/// The lengths of the runs of dollars in `text`.
+fn dollar_runs(text: &str) -> impl Iterator<Item = usize> + '_ {
+    text.split(|c| c != '$').map(str::len).filter(|&n| n > 0)
+}
+
+/// Where in `text` (after an opening run of `size` dollars) the first run of
+/// exactly `size` dollars starts, which closes the formula.
+fn closing(text: &str, size: usize) -> Option<usize> {
+    let mut at = 0;
+    while let Some(found) = text[at..].find('$') {
+        let start = at + found;
+        let run = dollars(&text[start..]);
+        if run == size {
+            return Some(start);
+        }
+        at = start + run;
+    }
+    None
+}
+
+/// Whether a formula's end is padding: a space or a line break.
+fn padding(c: Option<char>) -> bool {
+    matches!(c, Some(' ' | '\n' | '\r'))
+}
+
+/// A formula's text less one space or line break each side when both are
+/// there and it is not only those (`resolveMathText`).
+fn unpadded(text: &str) -> &str {
+    let ends = |text: &str| {
+        let head = if text.starts_with("\r\n") {
+            2
+        } else {
+            usize::from(padding(text.chars().next()))
+        };
+        let tail = if text.ends_with("\r\n") {
+            2
+        } else {
+            usize::from(padding(text.chars().last()))
+        };
+        (head, tail)
+    };
+    let (head, tail) = ends(text);
+    let only = text.chars().all(|c| padding(Some(c)));
+    if head > 0 && tail > 0 && !only && head + tail <= text.len() {
+        &text[head..text.len() - tail]
+    } else {
+        text
+    }
 }
 
 /// A Yjs value as [Held].
@@ -657,8 +829,9 @@ fn note_block(id: &str, blocks: &HashMap<String, BTreeMap<String, Held>>) -> Opt
         Some(Held::Plain(Any::String(value))) => Some(value.to_string()),
         _ => None,
     };
+    // Its inline formulas as `$...$`, as the agent writes them (Texts::note).
     let text = || match stored.get("prop:text") {
-        Some(Held::Text(text)) => text.plain(),
+        Some(Held::Text(text)) => text.marked(),
         _ => String::new(),
     };
     let mut record = JsonMap::new();
@@ -874,4 +1047,97 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, String> {
         records,
         version: version(txn),
     })
+}
+
+#[cfg(test)]
+mod note_text_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn plain(text: &str) -> (String, BTreeMap<String, Any>) {
+        (text.to_owned(), BTreeMap::new())
+    }
+
+    fn formula(latex: &str) -> (String, BTreeMap<String, Any>) {
+        (
+            " ".to_owned(),
+            BTreeMap::from([("latex".to_owned(), Any::from(latex))]),
+        )
+    }
+
+    /// An agent's note text pairs dollars as the notes' markdown does
+    /// (remark-math's text math): a run closes at the next run of its
+    /// length, one space each side is padding, `\$` and `\\` are escapes
+    /// outside a formula, and dollars with no closing run are text.
+    #[test]
+    fn a_notes_dollars_pair_as_markdown_pairs_them() {
+        for (text, runs) in [
+            (
+                r"Area $\frac{1}{2}bh$ of it",
+                vec![plain("Area "), formula(r"\frac{1}{2}bh"), plain(" of it")],
+            ),
+            ("$5 and $6", vec![formula("5 and "), plain("6")]),
+            (r"\$5 and \$6", vec![plain("$5 and $6")]),
+            ("$$x$", vec![plain("$$x$")]),
+            ("$ x $", vec![formula("x")]),
+            ("$ $", vec![formula(" ")]),
+            ("$$a$b$$", vec![formula("a$b")]),
+            ("$a\\$b", vec![formula("a\\"), plain("b")]),
+            ("a\\\\$x$", vec![plain("a\\"), formula("x")]),
+            ("C:\\path", vec![plain("C:\\path")]),
+            ("", vec![plain("")]),
+        ] {
+            assert_eq!(Texts::note(text).runs, runs, "{text}");
+        }
+    }
+
+    /// What an agent reads back is what it would write: formulas as
+    /// `$...$`, dollar signs as `\$`, a backslash before either as `\\`.
+    /// Two formulas side by side read with a space between them, and an
+    /// empty one is left out.
+    #[test]
+    fn a_notes_text_reads_back_as_it_is_written() {
+        for runs in [
+            vec![
+                plain("Area "),
+                formula(r"\frac{1}{2}bh"),
+                plain(" costs $5"),
+            ],
+            vec![formula("a$b"), plain("\\")],
+            vec![formula("$x"), plain(" and "), formula("y$")],
+            vec![formula(" x "), formula(" ")],
+            vec![plain("a\\"), formula("x"), plain("\\$\\\\")],
+        ] {
+            let texts = Texts { runs, fits: true };
+            let marked = texts.marked();
+            let back = Texts::note(&marked);
+            let expected: Vec<_> = texts
+                .runs
+                .iter()
+                .enumerate()
+                .flat_map(|(n, run)| {
+                    let between = n > 0
+                        && run.1.contains_key("latex")
+                        && texts.runs[n - 1].1.contains_key("latex");
+                    between.then(|| plain(" ")).into_iter().chain([run.clone()])
+                })
+                .collect();
+            assert_eq!(back.runs, expected, "{marked}");
+        }
+        let texts = Texts {
+            runs: vec![plain("Area "), formula(""), plain(" here")],
+            fits: true,
+        };
+        assert_eq!(texts.marked(), "Area  here");
+        assert_eq!(Texts::note("").marked(), "", "an empty text reads empty");
+        assert_eq!(
+            Texts {
+                runs: vec![formula("x"), formula("y")],
+                fits: true
+            }
+            .marked(),
+            "$x$ $y$"
+        );
+    }
 }

@@ -208,6 +208,33 @@
       }
     },
     {
+      "id": "p6",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["An empty ", {}],
+            [
+              " ",
+              {
+                "latex": ""
+              }
+            ],
+            [" formula and a blank ", {}],
+            [
+              " ",
+              {
+                "latex": " "
+              }
+            ],
+            [" one draw nothing.", {}]
+          ]
+        }
+      }
+    },
+    {
       "id": "narrow",
       "flavour": "affine:note",
       "parent": "page",

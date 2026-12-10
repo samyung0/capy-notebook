@@ -1810,22 +1810,39 @@ func AssetIDs(q map[string]any) []string {
 	return ids
 }
 
-// DrawnCanvas is a drawn canvas block: its board and picture assets, and the
-// pictures on its board, each id on the board to its image asset.
-type DrawnCanvas struct {
+// DrawnBoard is a drawn board of a question with its picture: a drawn canvas
+// block, or a canvas part's drawn sample answer (Sample). Board and Image are
+// its assets, Pictures the pictures on its board, each id on the board to its
+// image asset: a sample's are those of the canvas its part answers in, which
+// it started as a copy of.
+type DrawnBoard struct {
 	Board, Image string
 	Pictures     map[string]string
+	Sample       bool
 }
 
-// DrawnCanvases are q's drawn canvas blocks, in block order.
-func DrawnCanvases(q map[string]any) []DrawnCanvas {
-	var out []DrawnCanvas
+// DrawnBoards are q's drawn canvas blocks in block order, then its parts'
+// drawn sample answers in part order.
+func DrawnBoards(q map[string]any) []DrawnBoard {
+	var out []DrawnBoard
 	for _, blocks := range blockLists(q) {
 		for _, raw := range blocks {
 			if board, image, ok := drawnCanvas(raw); ok {
-				out = append(out, DrawnCanvas{Board: board, Image: image, Pictures: CanvasPictures(raw.(map[string]any))})
+				out = append(out, DrawnBoard{Board: board, Image: image, Pictures: CanvasPictures(raw.(map[string]any))})
 			}
 		}
+	}
+	parts, _ := q["parts"].([]any)
+	for i, raw := range parts {
+		sample := drawnSample(raw)
+		if sample == nil {
+			continue
+		}
+		drawn := DrawnBoard{Board: sample["board"].(string), Image: sample["image"].(string), Sample: true}
+		if canvas, ok := PartAnswerCanvas(q, i); ok {
+			drawn.Pictures = CanvasPictures(canvas.Block)
+		}
+		out = append(out, drawn)
 	}
 	return out
 }

@@ -8290,7 +8290,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `formulaOptions()`, as a formula card; one it refuses shows BlockSuite's "Error
   equation". Done waits for every node to lay out in its faces (`inlineFormulasDrawn`)
   before html2canvas copies the notes, which draws KaTeX's stretched signs (SVG) black,
-  without katex.css's `currentColor`. KaTeX and its stylesheet load
+  without katex.css's `currentColor`. An empty inline formula draws nothing in Done's
+  picture and never refuses Done (Epo 2026-12-11): its grey "Equation" placeholder
+  shows on the canvas only, and Done's copy leaves its node out (`leftOutOfCopy`, passed
+  to html2canvas through local change 97), so it takes no room there, its 1 px gaps
+  kept. KaTeX and its stylesheet load
   once the board holds a formula or the formula editor opens (84 KB gzipped most boards
   never need). It lays the formula out in a
   hidden host and where its glyphs, rules and stretched SVGs sit (clipped as KaTeX clips
@@ -8348,7 +8352,10 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   a formula that starts a line and after one followed by another or by nothing; the
   line breaker reads it as an object replacement character, so it wraps as one piece.
   Its glyphs snap to the note's copy's pixels as a canvas's `fillText` does (not on a
-  turned note). Pinned by the `note-latex` fixture.
+  turned note). An empty one is nothing, its gaps kept, as Done's copy leaves it out; a
+  blank one (spaces: KaTeX's HTML empty) is its 12 px of insets around a container with
+  no line, so the node is its `v-text`'s line with its baseline halfway down. Pinned by
+  the `note-latex` fixture.
 - **Characters on a question's canvas** (Epo 2026-12-10, plan §5a): a question's
   canvas holds only what its picture draws. The table
   (`boardCharacters.generated.ts`, `picture/src/characters.rs`, both written by
@@ -8372,11 +8379,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   shows "Capy can't draw {char} on a canvas yet" and the board stays open. A note's
   inline formulas then take the formula card's rule (`formulaRefusal` in
   `boardLatex.ts`): past 2,000 characters, a refused character in its source, one KaTeX
-  refuses with `formulaOptions()`, or an empty one (the node's "Equation" placeholder)
-  each show the formula card's toast. Agents write a note's text plain, so an inline
-  formula on a question canvas comes from a person; an agent's edit on such a board is
-  refused by the redraw (`picture_refused`, the renderer refusing the formula the same
-  way). The
+  refuses with `formulaOptions()` each show the formula card's toast; an empty one
+  passes, drawing nothing. An agent writes an inline formula as `$...$` in a
+  note's text (Epo 2026-12-11, mcp.md); on a question canvas its characters are
+  checked with the op's and the redraw refuses one KaTeX can't read
+  (`picture_refused`), as it refuses a person's formula on a board an agent edits. The
   formula card and a question canvas plane's formula refuse one at their Save, and
   the server refuses an agent's op holding one (question-bank.md, Canvas parts). An
   answer, a drawn sample and a workspace canvas check nothing: the server never

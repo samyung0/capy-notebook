@@ -566,7 +566,7 @@ func (t *tools) fetchQuestionBoard(ctx context.Context, c *call, id, block, curs
 	out.Metadata["image_id"], out.Metadata["image_url"] = image.ID, link
 	if block == "" && cursor == "" {
 		showPicture(ctx, c, out, "image/jpeg", func() ([]byte, error) {
-			raw, err := t.readBlob(ctx, image.ObjectPath, figureReadMax)
+			raw, err := t.readBlob(ctx, image.ObjectPath, fieldlimits.DrawnPictureBytes)
 			if err != nil {
 				return nil, err
 			}

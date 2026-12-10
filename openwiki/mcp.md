@@ -1024,7 +1024,19 @@ can't edit, and a payer at the storage limit makes it view-only.
 
 **Records** (`board_agent/records.rs`) are the stored keys, with these changes:
 - `x`, `y`, `w`, `h` instead of the `xywh` string;
-- text keys as plain strings;
+- text keys as plain strings, except a note's block text, where an inline
+  formula reads as `$...$`, a dollar sign as `\$` and a backslash before either
+  as `\\` (Epo 2026-12-11). An agent writes a note's text the same way
+  (`Texts::note`): dollars pair as the notes' markdown pairs them (remark-math's
+  text math: a run closes at the next run of its length, one space each side is
+  padding), and a formula is stored as the editor stores one, a space carrying
+  `latex`. A formula past `LATEX_MAX` is refused at the op ("the board can't be
+  read: a formula in a note: LaTeX past 2000 characters"); its characters are
+  checked with the op's on a question's canvas, and KaTeX reads it where the
+  picture is drawn, as a formula card's. What was read writes back to the same
+  text, but for what markdown cannot write: two formulas side by side read with
+  a space between them and an empty one is left out, so writing them back adds
+  the space or drops the empty one;
 - keyed lists as arrays;
 - a group's members and a mind map's nodes as lists;
 - strokes as their box and point count;
@@ -1208,26 +1220,26 @@ gets nothing new.
   route draws the edited board with its picture renderer
   (`collaboration-rs/crates/picture`, `picture::draw`; plan
   `todo-canvas-picture-renderer.md`) and answers the board and its WebP
-  (`picture`, `width`, `height`) together. Collab has no bucket client, so Go
+  (`picture`, `width`, `height`) together: lossless while it is at most
+  400 KiB, lossy at quality 0.75 through libwebp past that, refused past
+  1 MiB (`fieldlimits.DrawnPictureBytes`, the board catalog's
+  `DRAWN_PICTURE_MAX`; Epo 2026-12-11). Collab has no bucket client, so Go
   sends the files of the pictures the board may hold with the ops (`images`,
   base64 by their id on the board): the block's `pictures` and the ops' own,
   read by `boardpictures.Pictures.Files` from their rows first (past 10
   pictures or a picture past 1 MiB is refused naming it before any file is
   read) and then through the gateway's disk cache (`assetcache`,
   `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache). A
-  picture whose row or file is gone is left out and drawn as missing. A
-  board the renderer refuses (a kind or character it cannot draw yet, a
-  picture past its size) is collab's `picture_refused`, 409 with the
+  picture whose row or file is gone is left out and drawn as missing, as is
+  one whose file the renderer's decoders can't read (Epo 2026-12-11: uploads
+  are not checked against them; `kinds::image::Pictures`). A board the
+  renderer refuses (a kind or character it cannot draw yet, a picture past
+  1 MiB even lossy) is collab's `picture_refused`, 409 with the
   renderer's words, and refuses the write before anything is stored ("its
   picture could not be drawn: …; nothing was saved"). Draws take turns with
   every other whole-board work in collab (`BOARD_WORK`); the faces are loaded
   once at start (`COLLABORATION_PICTURE_FONTS`, the image's
   `/usr/local/share/capy/fonts`).
-- **Pictures uploaded to a quiz or bank question** up to a canvas picture's
-  1 MiB are checked with the renderer's own decoders and limits as their
-  upload completes (`POST /internal/pictures/check`, Go's
-  `CheckBoardPicture`): one it cannot draw is refused as `image_unreadable`
-  with its reason, so a picture on a question canvas always draws.
 - **Caps:** the board's raw bytes at most 400 KiB (`DrawingBoardBytes`, as
   Done checks), gzipped as the browser stores it; the picture under the
   caller's image cap. Both are new editor assets charged to the caller
@@ -1239,15 +1251,23 @@ gets nothing new.
   graded quiz creator: a quiz create or generate, an extraction, a bank or a
   copy made a graded quiz, MCP's `save_assignment` unless `draft`), the store
   hands them to `boardpictures.Pictures.DrawMissing` outside the
-  transaction. Each drawn canvas whose picture's file is gone from the bucket
-  starts a draw in the background from its stored board (a second publish
-  joins it); the request waits up to `PublishWait` (8 s) and past it is
+  transaction. Each drawn canvas, and each drawn sample answer (Epo
+  2026-12-11), whose picture's file is gone from the bucket
+  (`questions.DrawnBoards`) starts a draw in the background from its stored
+  board (a second publish joins it), with the pictures of its canvas (a
+  sample's: the canvas its part answers in). A sample's board holds the
+  question's parts locked, as copied from its canvas (`questionCopy`), and
+  the renderer draws locked parts at 0.25 under the rest, as Done draws an
+  answer, so it takes the same route with `picture: true`; the request waits up to `PublishWait` (8 s) and past it is
   refused 409 `canvas_pictures_drawing` ("Capy is still drawing this
   assignment's canvas pictures; publish again in a moment") while the draws
   go on. The redraw is put where the lost file was, as WebP, and the rows
   over that path say `image/webp`. A board the renderer refuses fails the
-  publish 422 naming the question. A canvas whose board is gone too stays
-  shown as missing.
+  publish 422 naming the question and whether its canvas or its drawn sample
+  answer ("the picture of question 2's drawn sample answer could not be
+  drawn: …"). One whose board is gone too stays shown as missing. The grader
+  reads a sample's picture up to 1 MiB (`sampleImage`, and the pipeline's
+  `sampleImage` and paper `sample` caps, `DRAWN_PICTURE_MAX` in base64).
 - **Quiz path:** Go reads the quiz (`GET /api/materials/{id}`, a quiz the user
   edits), draws, puts both objects in the bucket and inserts the rows as the
   quiz's ready assets (`EnsureAgentAssets`), then sends the call to the
@@ -1291,8 +1311,9 @@ whole with `block_id`, the answer area in metadata.
   a drawn sample answer), read from the board's owner: its quiz's content after
   a live projection (`ProjectLiveNote`, a no-op when current), its bank
   question, or its assignment's frozen questions. The image is admitted by its
-  own resolve route (`readAsset`), fitted as `view_pages` fits an image (1568 px
-  JPEG), and linked as a drawing's `imageUrl` is (`image_id`, and `image_url`
+  own resolve route (`readAsset`), read up to 1 MiB (`DrawnPictureBytes`),
+  fitted as `view_pages` fits an image (1568 px JPEG), and linked as a
+  drawing's `imageUrl` is (`image_id`, and `image_url`
   the hour-stable presigned link `blob.PresignStableGet` signs, Links and
   access in [thumbnails](thumbnails.md)). A board no question names carries no
   picture.

@@ -405,3 +405,41 @@ fn kinds_not_drawn_yet_are_refused_by_name() {
         picture::Refusal::Unsupported("mindmap elements".into())
     );
 }
+
+/// A picture whose file the decoders can't read draws as one whose file is
+/// gone, Done's placeholder, on the board and in a note, never a refusal
+/// (Epo 2026-12-11: uploads are not checked against the renderer's
+/// decoders). Fails if an unreadable file refuses the board or draws
+/// anything but the placeholder.
+#[test]
+fn an_unreadable_picture_draws_as_a_missing_one() {
+    let fonts = Fonts::load().expect("fonts");
+    let style = serde_json::json!({ "$map": { "style": { "$map": {
+        "borderRadius": 8, "borderSize": 4, "borderStyle": "none", "shadowType": ""
+    } } } });
+    let fixture = serde_json::json!({ "blocks": [
+        { "id": "pic", "flavour": "affine:image", "parent": "surface",
+          "props": { "xywh": "[100,100,480,360]", "index": "a1", "sourceId": "photo" } },
+        { "id": "card", "flavour": "affine:note", "parent": "page",
+          "props": { "xywh": "[700,100,400,100]", "index": "a2", "displayMode": "edgeless",
+                     "edgeless": style } },
+        { "id": "inner", "flavour": "affine:image", "parent": "card",
+          "props": { "sourceId": "photo", "width": 120, "height": 90 } },
+    ] });
+    let doc = board(&fixture);
+    let files = |file: &[u8]| HashMap::from([("photo".to_owned(), file.to_vec())]);
+    let missing = picture::render(&doc, &HashMap::new(), &fonts).expect("drawn as missing");
+    let unreadable = files(b"not a picture");
+    let drawn = picture::render(&doc, &unreadable, &fonts).expect("drawn, not refused");
+    assert!(
+        drawn.data() == missing.data(),
+        "an unreadable picture draws the placeholder"
+    );
+    picture::draw(&doc, &unreadable, &fonts).expect("encoded");
+    let checks = std::fs::read(fixtures().join("checks.png")).expect("the checks");
+    let shown = picture::render(&doc, &files(&checks), &fonts).expect("drawn");
+    assert!(
+        shown.data() != missing.data(),
+        "a readable picture is drawn"
+    );
+}

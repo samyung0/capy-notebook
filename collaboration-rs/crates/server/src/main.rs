@@ -214,12 +214,8 @@ async fn serve(config: Config) -> Result<(), String> {
     };
     // The picture renderer's faces, once: the embedded ones, and the server's
     // checked to be in their folder (each read on first use).
-    let picture_fonts = picture::Fonts::open(&config.picture_fonts).map_err(|error| {
-        format!(
-            "picture fonts {}: {error}",
-            config.picture_fonts.display()
-        )
-    })?;
+    let picture_fonts = picture::Fonts::open(&config.picture_fonts)
+        .map_err(|error| format!("picture fonts {}: {error}", config.picture_fonts.display()))?;
     let publication_hold = config.uat_publication_hold;
     let allowances = crate::rate::Allowances::new(config.update_limits, std::time::Instant::now());
     let address_sockets = crate::seats::Seats::new(config.sockets_per_address);

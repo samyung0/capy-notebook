@@ -826,3 +826,25 @@ func TestCanvasPictureAssets(t *testing.T) {
 		t.Fatalf("a canvas missing a picture's copy is %v", canvas)
 	}
 }
+
+// The drawn boards a publish needs pictures of (Epo 2026-12-11): every drawn
+// canvas with the pictures on it, then each drawn sample answer with the
+// pictures of the canvas its part answers in, here the stem's shared one.
+func TestDrawnBoardsTakeSampleAnswers(t *testing.T) {
+	pictures := map[string]any{"hash_a": "p_1"}
+	q := map[string]any{
+		"stem": []any{map[string]any{"type": "canvas", "board": "c_board", "image": "c_image", "pictures": pictures}},
+		"parts": []any{
+			map[string]any{"answer": map[string]any{"type": "canvas", "shared": true,
+				"sample": map[string]any{"board": "a_board", "image": "a_image"}}},
+			map[string]any{"answer": map[string]any{"type": "canvas", "shared": true}},
+		},
+	}
+	want := []DrawnBoard{
+		{Board: "c_board", Image: "c_image", Pictures: map[string]string{"hash_a": "p_1"}},
+		{Board: "a_board", Image: "a_image", Pictures: map[string]string{"hash_a": "p_1"}, Sample: true},
+	}
+	if got := DrawnBoards(q); !reflect.DeepEqual(got, want) {
+		t.Fatalf("drawn boards = %+v", got)
+	}
+}

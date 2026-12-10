@@ -165,6 +165,12 @@ const (
 	DrawingBoardBytes = 400 << 10
 	DrawingImageBytes = 300 << 10
 	DrawingImageSide  = 1_568
+	// A question canvas's or drawn sample answer's picture the server drew
+	// (collab's picture renderer, todo-canvas-picture-renderer.md): lossless
+	// WebP up to 400 KiB, lossy at 0.75 past it, refused past this (Epo
+	// 2026-12-11). A browser's upload of Done's picture stays within
+	// DrawingImageBytes; every read of a stored canvas picture takes this.
+	DrawnPictureBytes = 1 << 20
 	// A picture pasted on a drawing answer's board or a question's canvas,
 	// after the browser's compression, and how many a board holds (Epo
 	// 2026-11-09; question canvases too since 2026-12-10, P8).

@@ -10,13 +10,19 @@
 //!    Done's frame and scale. One module per kind; a kind not ported yet is
 //!    refused ([Refusal::Unsupported]), never drawn some other way.
 //! 3. [paint] paints the list with tiny-skia.
-//! 4. [encode] writes lossless WebP, refusing a picture past 300 KiB.
+//! 4. [encode] writes WebP: lossless up to 400 KiB, lossy at 0.75 past it,
+//!    refusing a picture past 1 MiB.
 //!
 //! The crate is pure: no threads, files or network. Fonts load once
 //! ([Fonts::load]); a board's pictures come in through [ImageSource].
 
 mod bitmap;
 pub mod board;
+/// The board catalog, generated from Go's `boardcatalog` (the crate cannot
+/// depend on the server's copy): its limits are the app's.
+#[path = "../../server/src/board_catalog.rs"]
+#[allow(dead_code)]
+mod catalog;
 mod characters;
 mod colour;
 mod colr;
@@ -36,7 +42,7 @@ use std::collections::HashMap;
 pub use fonts::{Face, FaceId, Fonts};
 pub use tiny_skia::Pixmap;
 
-/// The picture: lossless WebP and its size in pixels.
+/// The picture: WebP and its size in pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picture {
     pub webp: Vec<u8>,
@@ -77,17 +83,20 @@ pub enum Refusal {
     /// A colour the renderer can't read.
     #[error("the colour {0:?} can't be drawn")]
     Colour(String),
-    /// A picture whose file was not sent.
-    #[error("the picture {0} was not sent with the board")]
-    MissingImage(String),
-    /// A picture the decoders can't read.
+    /// A picture the decoders can't read. [draw] never answers it: the
+    /// board's pictures reach each kind only when they decode, and any other
+    /// draws the missing picture's box (Epo 2026-12-11).
     #[error("the picture {id} can't be decoded: {reason}")]
     Image { id: String, reason: String },
     /// A font the store could not read or shape with.
     #[error("a server font failed: {0}")]
     Fonts(String),
-    /// The finished picture past the 300 KiB the browser keeps to.
-    #[error("the picture is {bytes} bytes, over the 307200 a picture may be")]
+    /// The finished picture past [encode::BYTES_MAX] even lossy (Epo
+    /// 2026-12-11).
+    #[error(
+        "the picture is {bytes} bytes, over the {} a picture may be",
+        encode::BYTES_MAX
+    )]
     TooLarge { bytes: usize },
     /// The encoder failed.
     #[error("the picture could not be encoded: {0}")]

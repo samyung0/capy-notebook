@@ -17,8 +17,11 @@ skrifa = "0.44"
 tiny-skia = "0.12"
 # Pictures on the board: PNG, JPEG, GIF (first frame) and WebP, pure Rust.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-# The lossless WebP the picture is stored as.
+# The picture as stored: lossless WebP while it is small (pure Rust), lossy
+# WebP past that through libwebp, which libwebp-sys builds from its own copy
+# of the C sources, so the image needs no system package (Epo 2026-12-11).
 image-webp = "0.2"
+libwebp-sys = "0.14"
 # Line breaks in notes by ICU's rules, as Chrome breaks them (plan §3a):
 # pure Rust with compiled data; no dictionary scripts are drawn.
 icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }

@@ -98,12 +98,19 @@ export async function inlineFormulasDrawn(host: HTMLElement) {
   await document.fonts.ready;
 }
 
+/** Whether html2canvas leaves `element` out of Done's copy of a note: an empty
+ * inline formula, whose grey "Equation" placeholder shows on the canvas only
+ * (Epo 2026-12-11). Its node takes no room in the copy, its gaps stay, as the
+ * server lays it out (`picture` `kinds/note/inline.rs`). */
+export const leftOutOfCopy = (element: Element) =>
+  element.localName === 'affine-latex-node' &&
+  (element as Partial<{ deltaLatex: string }>).deltaLatex === '';
+
 /** Why Done refuses `latex` on a question's canvas, the formula card's rule
  * (plan §5a): past LATEX_MAX, a character the picture can't draw, or what
- * KaTeX refuses with the board's options (its 32-level guard too); and an
- * empty one, which the node shows as its "Equation" placeholder. */
+ * KaTeX refuses with the board's options (its 32-level guard too). An empty
+ * one passes: it draws nothing. */
 export async function formulaRefusal(latex: string) {
-  if (!latex.trim()) return m.drawing_board_formula_error();
   if (latex.length > LATEX_MAX) return m.drawing_board_formula_too_long();
   const char = refusedIn(latex);
   if (char) return m.drawing_board_character_refused({ char });

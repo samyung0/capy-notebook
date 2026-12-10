@@ -131,22 +131,23 @@ pub struct QuestionRequest {
     #[serde(default)]
     pub images: HashMap<String, String>,
     /// Draw the picture of the board as it is, with no ops: publishing draws
-    /// one whose file is gone (todo-canvas-picture-renderer.md §7). An edit
-    /// always draws it.
+    /// one whose file is gone (todo-canvas-picture-renderer.md §7), a
+    /// canvas's or a drawn sample answer's. An edit always draws it.
     #[serde(default)]
     pub picture: bool,
 }
 
 /// The code of a board the picture renderer refuses (`picture::Refusal`):
-/// something on it the renderer cannot draw, or a picture past 300 KiB.
+/// something on it the renderer cannot draw, or a picture past 1 MiB even
+/// lossy.
 pub const PICTURE_REFUSED: &str = "picture_refused";
 
 /// The most bytes a question board request carries: the documents routes'
 /// cap for the board and ops, and every picture a board holds at its largest,
 /// in base64 (`BOARD_IMAGES_MAX` × `BOARD_IMAGE_MAX`).
 pub const MAX_QUESTION_BODY: usize = crate::http::MAX_INTERNAL_BODY
-    + (crate::board_catalog::limits::BOARD_IMAGES_MAX * crate::board_catalog::limits::BOARD_IMAGE_MAX)
-        as usize
+    + (crate::board_catalog::limits::BOARD_IMAGES_MAX
+        * crate::board_catalog::limits::BOARD_IMAGE_MAX) as usize
         * 4
         / 3
     + 64 * 1024;
@@ -696,9 +697,12 @@ const QUESTION_WORK: &str = "question-board";
 /// (`edited`) and the board's picture (Epo 2026-12-10: every agent write
 /// redraws); without, the board is read, and with `picture` drawn. Either way
 /// it carries the area, the version and every record. The picture is the
-/// picture renderer's (`picture::draw`, Done's picture of the board), lossless
-/// WebP, base64 (`picture`, with its `width` and `height`); a board it
-/// refuses is a [PICTURE_REFUSED] refusal with its message.
+/// picture renderer's (`picture::draw`, Done's picture of the board, the
+/// parts a board holds locked faded under the rest as in an answer's: a
+/// drawn sample answer's board holds its canvas so), WebP lossless up to
+/// 400 KiB and lossy at 0.75 past it, base64 (`picture`, with its `width`
+/// and `height`); a board it refuses is a [PICTURE_REFUSED] refusal with its
+/// message.
 async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, DocumentError> {
     let ops = match request.ops.is_empty() {
         true => None,
@@ -783,7 +787,7 @@ impl Painter<'_> {
 }
 
 /// The renderer's refusal as the route's: the board's own (something on it
-/// the renderer does not draw, a picture past 300 KiB) is [PICTURE_REFUSED]
+/// the renderer does not draw, a picture past 1 MiB) is [PICTURE_REFUSED]
 /// with the renderer's message; a face or the encoder failing is the
 /// server's.
 fn picture_refusal(refusal: picture::Refusal) -> DocumentError {
@@ -855,43 +859,6 @@ fn question_board(
         out["height"] = Value::from(drawn.height);
     }
     Ok(out)
-}
-
-/// `/internal/pictures/check` (plan §5a): whether the picture renderer
-/// draws a picture's file, PNG, JPEG, GIF (its first frame) or WebP, under
-/// its own decoders and limits, so a picture a canvas takes is one its
-/// picture can show. The renderer is asked as it draws a board (the crate
-/// has no decoder of its own to call): the file alone on a new question
-/// board, at the area's corner. Answers its refusal's message, else `{}`.
-pub async fn check_picture(app: &Shared, file: Vec<u8>) -> Result<Value, DocumentError> {
-    let app = app.clone();
-    tokio::task::spawn_blocking(move || picture_drawn(file, &app.picture_fonts))
-        .await
-        .map_err(|error| DocumentError::Unknown(error.to_string()))?
-}
-
-/// The id [check_picture]'s board names its file by.
-const CHECKED: &str = "checked";
-
-fn picture_drawn(file: Vec<u8>, fonts: &Mutex<picture::Fonts>) -> Result<Value, DocumentError> {
-    let doc = replayed(&[crate::model::BOARD_FIRST_STATE.to_vec()], 0)
-        .map_err(DocumentError::Unknown)?;
-    let ops = write::parse_ops(&[json!({"op": "add", "record": {
-        "type": "image", "id": CHECKED, "x": 0, "y": 0, "w": 8, "h": 8, "asset": CHECKED,
-    }})])?;
-    write::apply(&doc, &ops, rules::Board::Question, &mut rand::rng())?;
-    let images = HashMap::from([(CHECKED.to_owned(), file)]);
-    let fonts = fonts
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    match picture::render(&doc, &images, &fonts) {
-        Ok(_) => Ok(json!({})),
-        Err(picture::Refusal::Image { reason, .. }) => Err(DocumentError::edit(
-            PICTURE_REFUSED,
-            format!("the picture can't be drawn on a canvas: {reason}"),
-        )),
-        Err(refusal) => Err(picture_refusal(refusal)),
-    }
 }
 
 /// A working copy of the board's `state` under a client id it names nowhere

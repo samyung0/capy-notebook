@@ -193,6 +193,7 @@ import {
   formulaRefusal,
   inlineFormulas,
   inlineFormulasDrawn,
+  leftOutOfCopy,
   watchInlineFormulas,
 } from './boardLatex';
 import { checkSavedBoard } from './boardLoad';
@@ -1174,7 +1175,7 @@ export function mountDrawingBoard(
   });
 
   /** A pasted image from its file, none when it cannot load; a note card by
-   * html2canvas, as it's DOM. */
+   * html2canvas, as it's DOM, less an empty inline formula (`leftOutOfCopy`). */
   const blockImage = async (block: GfxBlockElementModel) => {
     if (block instanceof ImageBlockModel) {
       const { sourceId } = block.props;
@@ -1192,7 +1193,9 @@ export function mountDrawingBoard(
       isGfxBlockComponent(view) && view.transformState$.value === 'idle';
     if (idle) view.transformState$.value = 'active';
     try {
-      return await std.get(ExportManager)._html2canvas(view);
+      return await std.get(ExportManager)._html2canvas(view, {
+        ignoreElements: leftOutOfCopy,
+      });
     } finally {
       if (idle) view.transformState$.value = 'idle';
     }

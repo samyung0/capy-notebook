@@ -112,7 +112,8 @@ it("Done refuses an inline formula as it refuses a formula card's", async () => 
   add(blocks, 'p', [['Area '], [' ', { latex: 'x^2' }], [' and more']]);
   expect(inlineFormulas(blocks.get('p'))).toEqual(['x^2']);
   expect(await formulaRefusal('\\frac{1}{2}bh')).toBeNull();
-  expect(await formulaRefusal(' ')).toBe(m.drawing_board_formula_error());
+  // An empty one draws nothing and passes (Epo 2026-12-11).
+  expect(await formulaRefusal('')).toBeNull();
   expect(await formulaRefusal('\\frac{1}{')).toBe(
     m.drawing_board_formula_error()
   );
@@ -121,5 +122,16 @@ it("Done refuses an inline formula as it refuses a formula card's", async () => 
   );
   expect(await formulaRefusal('\\text{שלום}')).toBe(
     m.drawing_board_character_refused({ char: 'ש' })
+  );
+});
+
+it("an empty inline formula is left out of Done's copy of its note", async () => {
+  const { leftOutOfCopy } = await import('./boardLatex');
+  const node = (deltaLatex: string) =>
+    ({ deltaLatex, localName: 'affine-latex-node' }) as never;
+  expect(leftOutOfCopy(node(''))).toBe(true);
+  expect(leftOutOfCopy(node('x^2'))).toBe(false);
+  expect(leftOutOfCopy({ deltaLatex: '', localName: 'span' } as never)).toBe(
+    false
   );
 });

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -20,12 +19,6 @@ import (
 func TestBankQuestionUploads(t *testing.T) {
 	h, st, mem := openInternalHTTPWithBlob(t)
 	ctx := context.Background()
-	// A bank question's picture is checked with the canvas renderer's
-	// decoders (collab's /internal/pictures/check), which draws this one.
-	collab := &boardSidecar{status: http.StatusOK, answer: map[string]any{}}
-	sidecar := httptest.NewServer(collab)
-	t.Cleanup(sidecar.Close)
-	st.ConfigureCollaboration(sidecar.URL, "collab-test-secret")
 	bank, err := st.CreateItemBank(ctx, "u_owner", fmt.Sprintf("Drawn bank %d", time.Now().UnixNano()), "", "")
 	if err != nil {
 		t.Fatal(err)

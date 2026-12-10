@@ -304,10 +304,7 @@ impl Config {
                 }
             },
             source_disk_bytes: required(env, "COLLABORATION_SOURCE_DISK_BYTES")?,
-            picture_fonts: match env
-                .get("COLLABORATION_PICTURE_FONTS")
-                .map(|dir| dir.trim())
-            {
+            picture_fonts: match env.get("COLLABORATION_PICTURE_FONTS").map(|dir| dir.trim()) {
                 Some(dir) if !dir.is_empty() => dir.into(),
                 _ => {
                     return Err(ConfigError(

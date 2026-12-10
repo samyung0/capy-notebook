@@ -2,7 +2,8 @@
 // (collaboration-rs/crates/picture, todo-canvas-picture-renderer.md): the
 // files of the pictures a question canvas's board holds, sent with each draw
 // since collab has no bucket client (§2, P8), and the draws publishing waits
-// on for canvas pictures whose file is gone (§7, P7).
+// on for the pictures of canvases and drawn sample answers whose file is
+// gone (§7, P7; samples Epo 2026-12-11).
 //
 // A board's pictures are read from their rows first: past the limits a board
 // may hold (fieldlimits.BoardPictures, each at most BoardPictureBytes) the
@@ -171,20 +172,22 @@ func (p *Pictures) Files(ctx context.Context, pictures map[string]string) (map[s
 }
 
 // DrawMissing draws, before qs are frozen, the picture of every drawn canvas
-// whose picture's file is gone from the bucket (store.CanvasPictureDrawer),
-// each in the background, waiting until they finish or PublishWait passes
-// (store.ErrCanvasPicturesDrawing, the draws going on). A canvas whose
-// picture's row or board is gone is left as it is, shown as missing. A board
-// the renderer refuses is a *store.CanvasPictureError naming its question.
+// and drawn sample answer whose picture's file is gone from the bucket
+// (store.CanvasPictureDrawer), each in the background, waiting until they
+// finish or PublishWait passes (store.ErrCanvasPicturesDrawing, the draws
+// going on). A sample answer's board holds its question's parts locked, which
+// the renderer fades under the answer as Done does. One whose picture's row
+// or board is gone is left as it is, shown as missing. A board the renderer
+// refuses is a *store.CanvasPictureError naming its question.
 func (p *Pictures) DrawMissing(ctx context.Context, qs []map[string]any) error {
 	type canvas struct {
 		question int
-		questions.DrawnCanvas
+		questions.DrawnBoard
 	}
 	var canvases []canvas
 	var ids []string
 	for i, q := range qs {
-		for _, c := range questions.DrawnCanvases(q) {
+		for _, c := range questions.DrawnBoards(q) {
 			canvases = append(canvases, canvas{i + 1, c})
 			ids = append(ids, c.Board, c.Image)
 		}
@@ -229,12 +232,13 @@ func (p *Pictures) DrawMissing(ctx context.Context, qs []map[string]any) error {
 	}
 	type started struct {
 		question int
+		sample   bool
 		*draw
 	}
 	var waits []started
 	for i, c := range canvases {
 		if missing[i] {
-			waits = append(waits, started{c.question, p.start(ctx, rows[c.Board], rows[c.Image], c.Pictures)})
+			waits = append(waits, started{c.question, c.Sample, p.start(ctx, rows[c.Board], rows[c.Image], c.Pictures)})
 		}
 	}
 	timer := time.NewTimer(p.wait)
@@ -251,9 +255,9 @@ func (p *Pictures) DrawMissing(ctx context.Context, qs []map[string]any) error {
 		var over *Refusal
 		switch {
 		case errors.As(w.err, &refused) && refused.Code == store.PictureRefused:
-			return &store.CanvasPictureError{Question: w.question, Reason: refused.Message}
+			return &store.CanvasPictureError{Question: w.question, Sample: w.sample, Reason: refused.Message}
 		case errors.As(w.err, &over):
-			return &store.CanvasPictureError{Question: w.question, Reason: over.Error()}
+			return &store.CanvasPictureError{Question: w.question, Sample: w.sample, Reason: over.Error()}
 		case w.err != nil:
 			return w.err
 		}
@@ -286,8 +290,9 @@ func (p *Pictures) start(ctx context.Context, board, image store.EditorAsset, pi
 	return d
 }
 
-// redraw draws a canvas's picture from its stored board and puts it where
-// its lost file was (the asset and its copies share the path), as WebP.
+// redraw draws a canvas's or sample answer's picture from its stored board
+// and puts it where its lost file was (the asset and its copies share the
+// path), as WebP.
 func (p *Pictures) redraw(ctx context.Context, board, image store.EditorAsset, pictures map[string]string) error {
 	state, err := p.readBoard(ctx, board.ObjectPath)
 	if errors.Is(err, blob.ErrNotFound) {

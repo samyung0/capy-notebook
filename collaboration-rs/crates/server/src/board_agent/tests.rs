@@ -1941,8 +1941,10 @@ fn a_question_board_is_drawn_and_read_from_its_bytes() {
 /// A kept board is drawn as it is (publishing draws a picture whose file is
 /// gone, plan §7): the pinned question board, with the file of the picture
 /// on it sent by its id on the board, and without it, drawn as missing (Epo
-/// 2026-12-10: a board never fails on a picture it cannot resolve). Fails if
-/// the route stops answering the picture, or a missing file refuses it.
+/// 2026-12-10: a board never fails on a picture it cannot resolve), as is a
+/// file the renderer's decoders can't read (Epo 2026-12-11: uploads are not
+/// checked against them). Fails if the route stops answering the picture,
+/// or a missing or unreadable file refuses it.
 #[test]
 fn a_kept_question_board_is_drawn_with_its_pictures() {
     let pinned: Value = serde_json::from_str(&std::fs::read_to_string(FIXTURE).unwrap()).unwrap();
@@ -1978,6 +1980,54 @@ fn a_kept_question_board_is_drawn_with_its_pictures() {
     let with = draw([("asset_dot".to_owned(), CHECKS_PNG.to_vec())].into());
     let without = draw(Default::default());
     assert_ne!(with, without);
+    let unreadable = draw([("asset_dot".to_owned(), b"not a picture".to_vec())].into());
+    assert_eq!(unreadable, without);
+}
+
+/// A drawn sample answer's board is its canvas copied with every part
+/// locked (`questionCopy`), the teacher's answer over it. Publishing draws a
+/// lost sample picture through this route as it draws a canvas's (Epo
+/// 2026-12-11), and the renderer fades the locked parts under the answer as
+/// Done draws an answer (`QUESTION_FADE`, 0.25): a black part comes out a
+/// quarter grey. Fails if the route's picture is not the renderer's, or the
+/// parts are drawn whole.
+#[test]
+fn a_drawn_sample_answer_is_drawn_with_its_question_faded() {
+    let doc = first_state();
+    ask(
+        &doc,
+        json!([
+            add(
+                json!({"type": "shape", "id": "part", "shapeType": "rect", "x": 40, "y": 40, "w": 400, "h": 300, "fillColor": "#000000", "filled": true, "locked": true})
+            ),
+            add(
+                json!({"type": "text", "id": "answer", "x": 600, "y": 40, "w": 200, "h": 30, "text": "x = 4"})
+            ),
+        ]),
+    )
+    .unwrap();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let images = std::collections::HashMap::new();
+    let painter = Painter {
+        images: &images,
+        fonts: fonts(),
+    };
+    let drawn = webp_of(&question_board(state, true, None, Some(&painter)).unwrap());
+    let fonts = fonts().lock().unwrap();
+    assert_eq!(drawn, picture::draw(&doc, &images, &fonts).unwrap().webp);
+    let pixels = picture::render(&doc, &images, &fonts).unwrap();
+    // The part's middle, (240, 190) on the board, at the picture's scale.
+    let scale = 1568.0 / 1920.0;
+    let middle = pixels
+        .pixel((240.0 * scale) as u32, (190.0 * scale) as u32)
+        .unwrap()
+        .demultiply();
+    assert_eq!(
+        (middle.red(), middle.green(), middle.blue()),
+        (191, 191, 191)
+    );
 }
 
 /// An inline formula in a note (written by a person: an agent writes a
@@ -2051,61 +2101,6 @@ fn an_inline_formula_in_a_note_is_drawn_or_refused_with_the_board() {
 
 /// The picture crate's checkerboard fixture, a small PNG.
 const CHECKS_PNG: &[u8] = include_bytes!("../../../picture/fixtures/checks.png");
-
-/// A picture's file is checked as the renderer draws it (plan §5a): a PNG
-/// it decodes passes; bytes that are no picture, and a PNG wider than the
-/// shared IMAGE_MAX_SIDE, are refused with the decoder's reason. Fails if
-/// the check stops using the renderer's decoders or their limits.
-#[test]
-fn a_picture_file_is_checked_with_the_renderers_decoders() {
-    assert_eq!(
-        super::picture_drawn(CHECKS_PNG.to_vec(), fonts()).unwrap(),
-        json!({})
-    );
-    let refused = |file: Vec<u8>| match super::picture_drawn(file, fonts()) {
-        Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
-            assert_eq!(code, super::PICTURE_REFUSED);
-            message
-        }
-        other => panic!("not refused: {other:?}"),
-    };
-    assert!(
-        refused(b"not a picture".to_vec()).starts_with("the picture can't be drawn on a canvas: ")
-    );
-    let wide = (crate::board_catalog::limits::IMAGE_MAX_SIDE + 1) as u32;
-    assert!(
-        refused(png_header(wide, 1)).starts_with("the picture can't be drawn on a canvas: "),
-        "a picture past the side limit is refused"
-    );
-}
-
-/// A PNG's signature and header claiming `width` × `height` (8-bit grey),
-/// with no pixels: what a decoder reads before it allocates.
-fn png_header(width: u32, height: u32) -> Vec<u8> {
-    fn crc(bytes: &[u8]) -> u32 {
-        let mut crc = !0u32;
-        for byte in bytes {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-    let mut chunk = b"IHDR".to_vec();
-    chunk.extend(width.to_be_bytes());
-    chunk.extend(height.to_be_bytes());
-    chunk.extend([8, 0, 0, 0, 0]);
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    png.extend(13u32.to_be_bytes());
-    png.extend(&chunk);
-    png.extend(crc(&chunk).to_be_bytes());
-    png
-}
 
 #[test]
 fn the_answer_area_is_where_the_page_keeps_it() {

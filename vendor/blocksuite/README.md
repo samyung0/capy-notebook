@@ -1425,6 +1425,14 @@ Outside this directory, for BlockSuite:
     "can fix when conveient"), as 95 did for the formula editor: zod 4 (local
     change 5) refused every run without `'code-block-uint'`, logging a ZodError
     on each key typed in a code block.
+97. `ExportManager._html2canvas` leaves out what its caller's `ignoreElements`
+    names beside its own tags (`affine/blocks/surface`
+    `extensions/export-manager/export-manager.ts`, marked `Capy (local change
+    97)`; Epo 2026-12-11). Upstream's `Object.assign` let a caller's option
+    replace its own check. The drawing board passes `leftOutOfCopy`
+    (`src/features/blocksuite/boardLatex.ts`): an empty inline formula, whose
+    "Equation" placeholder shows on the canvas only, is left out of Done's copy
+    of its note.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

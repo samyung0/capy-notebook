@@ -15,7 +15,8 @@ import (
 
 // Publishing an assignment draws any canvas picture whose file is gone (Epo
 // 2026-12-10, P7: a canvas picture always exists, with no pending state;
-// todo-canvas-picture-renderer.md §7). Every path to publishAssignmentTx
+// todo-canvas-picture-renderer.md §7), a drawn sample answer's too (Epo
+// 2026-12-11). Every path to publishAssignmentTx
 // (PublishAssignment, RepublishAssignment and the makeGradedQuizTx creators:
 // CreateMaterial, CreateMaterialDraft, CopyQuizToGradedQuiz,
 // CreateQuizFromBank) first hands the questions it freezes to the drawer
@@ -24,8 +25,8 @@ import (
 // wait passes, refusing the publish with ErrCanvasPicturesDrawing while they
 // go on.
 
-// CanvasPictureDrawer draws the missing pictures of questions' canvases
-// before they are frozen.
+// CanvasPictureDrawer draws the missing pictures of questions' canvases and
+// drawn sample answers before they are frozen.
 type CanvasPictureDrawer interface {
 	DrawMissing(ctx context.Context, qs []map[string]any) error
 }
@@ -35,29 +36,34 @@ type CanvasPictureDrawer interface {
 // them done.
 var ErrCanvasPicturesDrawing = errors.New("Capy is still drawing this assignment's canvas pictures; publish again in a moment")
 
-// CanvasPictureError is a canvas whose missing picture could not be drawn:
-// its board holds something the renderer refuses (Reason, the renderer's
-// words). The publish is refused naming it.
+// CanvasPictureError is a canvas or drawn sample answer (Sample) whose
+// missing picture could not be drawn: its board holds something the renderer
+// refuses (Reason, the renderer's words). The publish is refused naming it.
 type CanvasPictureError struct {
 	// Question is the question's place in the assignment, from 1.
 	Question int
+	Sample   bool
 	Reason   string
 }
 
 func (e *CanvasPictureError) Error() string {
-	return fmt.Sprintf("the picture of question %d's canvas could not be drawn: %s", e.Question, e.Reason)
+	board := "canvas"
+	if e.Sample {
+		board = "drawn sample answer"
+	}
+	return fmt.Sprintf("the picture of question %d's %s could not be drawn: %s", e.Question, board, e.Reason)
 }
 
 // ConfigureCanvasPictures sets the drawer publishing waits on (main.go).
 func (s *Store) ConfigureCanvasPictures(d CanvasPictureDrawer) { s.canvasPictures.Store(&d) }
 
-// drawMissingPictures hands qs to the drawer when any holds a drawn canvas;
-// with none configured such a publish fails, never freezing a canvas without
-// its picture.
+// drawMissingPictures hands qs to the drawer when any holds a drawn canvas
+// or drawn sample answer; with none configured such a publish fails, never
+// freezing a drawn board without its picture.
 func (s *Store) drawMissingPictures(ctx context.Context, qs []map[string]any) error {
 	drawn := false
 	for _, q := range qs {
-		drawn = drawn || len(questions.DrawnCanvases(q)) > 0
+		drawn = drawn || len(questions.DrawnBoards(q)) > 0
 	}
 	if !drawn {
 		return nil

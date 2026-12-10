@@ -68,7 +68,7 @@ impl Frame {
 pub struct Ctx<'a> {
     pub frame: Frame,
     pub fonts: &'a Fonts,
-    pub images: &'a dyn ImageSource,
+    pub images: &'a image::Pictures<'a>,
     /// The whole board, for what one item reads of others (a connector's
     /// ends).
     pub read: &'a Read,
@@ -76,13 +76,14 @@ pub struct Ctx<'a> {
 
 /// The board's display list.
 pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<DisplayList, Refusal> {
+    let images = image::Pictures::new(images);
     // Notes at the size they lay out to, as the tab shows them.
-    let measured = note::measured(read, images, fonts)?;
+    let measured = note::measured(read, &images, fonts)?;
     let read = measured.as_ref().unwrap_or(read);
     let ctx = Ctx {
         frame: Frame::of(read.area),
         fonts,
-        images,
+        images: &images,
         read,
     };
     // The parts' sheet; an empty one changes no pixel, so it is left out.

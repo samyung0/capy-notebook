@@ -314,7 +314,9 @@ reference it cannot resolve (Epo 2026-12-10, "dont fail the save simply
 becuase the asset cannot be resolved"): a picture whose asset is gone
 (deleted, purged, out of the bucket) is kept as named, in Go, the retrieval
 service's own-asset check and MCP's draw alike, and every board shows it as
-missing (a placeholder, below). The cap stays 10 on every board, since the
+missing (a placeholder, below). An uploaded picture is not checked against
+the server's picture renderer (Epo 2026-12-11): one its decoders can't read
+draws the same placeholder in the server's picture. The cap stays 10 on every board, since the
 server resolves each picture when it draws one. A canvas's text holds only the
 characters its picture draws (Epo 2026-12-10, plan §5a; the table and its fonts
 in [frontend/plate-editor.md](frontend/plate-editor.md), Characters on a
@@ -759,7 +761,12 @@ before the student's drawing. Its board takes no pictures of its own (Epo
 would have no reference to keep it. The pictures of the canvas it was copied
 from load from that canvas's `pictures` (P8); a sample whose canvas later
 dropped one shows it as missing on its board, its stored picture
-unchanged.
+unchanged. Publishing redraws a sample whose picture's file is gone, as it
+redraws a canvas's (Epo 2026-12-11; [mcp.md](mcp.md), Question canvases):
+collab's picture renderer draws its board, the question's parts it was
+copied with faded under the answer as Done draws them, with its canvas's
+pictures. Such a picture may be up to 1 MiB (`DrawnPictureBytes`), which
+marking reads (`sampleImage`).
 
 In an assignment, Done on an emptied board deletes the part's stored drawing
 (`DELETE /api/assignment-attempts/{id}/drawings/{partId}`), so it is neither

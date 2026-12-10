@@ -452,10 +452,11 @@ objects for the reaper.
   disk cache of their files (`BOARD_ASSET_CACHE_BYTES`, the pictures collab
   draws canvases with; deployment-runbook.md, Board asset cache) is no one's
   storage and charges nothing. An MCP agent's drawn canvas stores its picture
-  as WebP (`canvas.webp`), charged like the browser's. A publish that redraws
-  a canvas picture whose file is gone (openwiki/mcp.md, Question canvases)
-  puts the WebP at the lost file's path and charges nothing new: its rows keep
-  the size they were charged at.
+  as WebP (`canvas.webp`, at most `DrawnPictureBytes`, 1 MiB, where Done's is
+  at most 300 KiB; Epo 2026-12-11), charged like the browser's. A publish that
+  redraws a canvas's or drawn sample answer's picture whose file is gone
+  (openwiki/mcp.md, Question canvases) puts the WebP at the lost file's path
+  and charges nothing new: its rows keep the size they were charged at.
 - **Seen and deleted.** Billing's breakdown shows practice drawings as
   Canvas; Files › Canvas lists the payer's marked practice drawings after their canvases, and an
   assignment's shows only on its assignment's page and in Grading (Epo
