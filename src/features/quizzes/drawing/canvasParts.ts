@@ -14,8 +14,11 @@ import {
 } from '@/features/questions/types';
 import { deleteLocalDrawingDraft } from '@/lib/localDb';
 import type { Answer, Answers } from '../grade';
-import { storedDrawingId } from './DrawingPreview';
-import { drawingDraftKey, isDrawingValue } from './drawingValue';
+import {
+  drawingDraftKey,
+  isDrawingValue,
+  storedDrawingId,
+} from './drawingValue';
 
 type AnyQuestion = Question | LearnerQuestion;
 type AnyPart = QuestionPart | LearnerPart;

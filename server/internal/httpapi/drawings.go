@@ -14,7 +14,6 @@ import (
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/imagecheck"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
-	"github.com/samyung0/capy-notebook/server/internal/questions"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -107,7 +106,7 @@ func (a *api) registerDrawings(api huma.API) {
 	reg(api, "DELETE", "/api/assignment-attempts/{id}/drawings/{partId}", "deleteAssignmentDrawing", "assignments",
 		"Forget a drawing part's stored drawing in a running attempt (Done on an emptied board)", 204, a.deleteAssignmentDrawing)
 	reg(api, "GET", "/api/drawings/{id}", "getDrawing", "assignments",
-		"A drawing answer's board, as a link that lasts the hour", 200, a.getDrawing)
+		"A drawing answer's board and picture, as links that last the hour", 200, a.getDrawing)
 	reg(api, "GET", "/api/drawings", "listDrawings", "assignments",
 		"The caller's marked drawings, newest first (Files › Canvas)", 200, a.listDrawings)
 	reg(api, "DELETE", "/api/drawings/{id}", "deleteDrawing", "assignments",
@@ -144,6 +143,13 @@ func (a *api) listDrawings(ctx context.Context, in *drawingListInput) (*drawingL
 	page, err := a.s.ListMarkedDrawings(ctx, userID(ctx), filter, in.Cursor, in.Limit)
 	if err != nil {
 		return nil, hErr(err)
+	}
+	// Every row is a drawing the caller pays for, so its picture is theirs to
+	// read; the card shows it (Epo 2026-12-10).
+	for i := range page.Items {
+		if page.Items[i].ImageURL, err = a.thumbnailURL(ctx, page.Items[i].ImageKey); err != nil {
+			return nil, hErr(err)
+		}
 	}
 	return &drawingListOutput{Body: page}, nil
 }
@@ -188,6 +194,7 @@ type drawingOutput struct {
 		ID       string               `json:"id"`
 		PartID   string               `json:"partId"`
 		BoardURL string               `json:"boardUrl" doc:"The board's saved document, gzipped; the link is the same all hour and lasts two"`
+		ImageURL *string              `json:"imageUrl,omitempty" doc:"The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one"`
 		Bytes    int64                `json:"bytes"`
 		Pictures []drawingPictureLink `json:"pictures" nullable:"false" doc:"The pictures on the board, each by the id its image block names, as links that last as the board's does"`
 	}
@@ -212,6 +219,9 @@ func (a *api) getDrawing(ctx context.Context, in *drawingIDInput) (*drawingOutpu
 	}
 	out := &drawingOutput{}
 	out.Body.ID, out.Body.PartID, out.Body.BoardURL, out.Body.Bytes = d.ID, d.PartID, url, d.BoardBytes
+	if out.Body.ImageURL, err = a.thumbnailURL(ctx, d.ImageKey); err != nil {
+		return nil, hErr(err)
+	}
 	out.Body.Pictures = []drawingPictureLink{}
 	if d.PictureBytes == 0 {
 		return out, nil
@@ -355,9 +365,9 @@ type keptImage struct {
 // attempt's drawings being marked, each named by the part it is stored under
 // (drawingParts, questions.DrawingParts): an assignment's, kept with the
 // attempt (Epo 2026-12-02), or a practice part's left Not marked; every part a
-// drawing answers is marked on the one image read. A drawing with no image (a
-// practice one marked already) is absent and its parts stay as they are, as
-// are one's whose image can't be read: the rest still mark.
+// drawing answers is marked on the one image read. A drawing with no image is
+// absent and its parts stay as they are, as are one's whose image can't be
+// read: the rest still mark.
 func (a *api) keptDrawingImages(ctx context.Context, attemptID string, drawingParts []string) (map[string]keptImage, error) {
 	if len(drawingParts) == 0 {
 		return nil, nil
@@ -506,33 +516,17 @@ func packedCheckDrawings(plan gradePlan) (map[string][]byte, int64, error) {
 	return packed, size, nil
 }
 
-// keepCheckDrawings puts a practice check's boards in the bucket, and the image
-// of a part left Not marked, so Check again can mark it later (Epo 2026-11-06);
-// a marked part's image is dropped.
-func (a *api) keepCheckDrawings(ctx context.Context, w *drawingWrites, plan gradePlan, packed map[string][]byte, graded map[string]any) (map[string]store.QuizDrawing, error) {
+// keepCheckDrawings puts a practice check's boards and their pictures in the
+// bucket, the marking image kept for good: every thumbnail of the drawing
+// shows it (Epo 2026-12-10), and Check again marks a part left Not marked on
+// it (Epo 2026-11-06).
+func (a *api) keepCheckDrawings(ctx context.Context, w *drawingWrites, plan gradePlan, packed map[string][]byte) (map[string]store.QuizDrawing, error) {
 	if len(plan.drawings) == 0 {
 		return nil, nil
 	}
-	// A drawing answering several parts in one canvas keeps its image while
-	// any of them is Not marked.
-	waiting := map[string]bool{}
-	owners := questions.DrawingParts(graded)
-	parts, _ := graded["parts"].([]any)
-	for _, raw := range parts {
-		p, _ := raw.(map[string]any)
-		if pending, _ := p["pending"].(bool); pending {
-			id, _ := p["id"].(string)
-			waiting[id] = true
-			waiting[owners[id]] = true
-		}
-	}
 	out := make(map[string]store.QuizDrawing, len(plan.drawings))
 	for partID, drawing := range plan.drawings {
-		imageType := plan.open[partID].imageType
-		if !waiting[partID] {
-			imageType = ""
-		}
-		board, image, err := a.putDrawingObjects(ctx, w, userID(ctx), packed[partID], drawing.Image, imageType)
+		board, image, err := a.putDrawingObjects(ctx, w, userID(ctx), packed[partID], drawing.Image, plan.open[partID].imageType)
 		if err != nil {
 			return nil, err
 		}

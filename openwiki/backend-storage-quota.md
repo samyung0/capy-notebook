@@ -337,10 +337,10 @@ check the recipient plan's workspace-file cap. The workspace payload reports `fi
 A drawing part's answer (migration 0156) is its saved board, gzipped, and its
 picture, the marking image the browser makes from the board: an assignment's
 is kept with the attempt under any marking, like a paper's files (Epo
-2026-12-02, "sure keep then i guess"), a practice check's only while its part
-waits on the AI. The person attempting
-pays for a practice drawing (Epo 2026-11-06), through the
-`drawings_storage_after` deltas. An assignment's drawing is kept as handed in
+2026-12-02, "sure keep then i guess"), a practice check's for good too, as
+every thumbnail of a drawing shows its picture (Epo 2026-12-10, P1 b). The
+person attempting pays for a practice drawing, its picture included (Epo
+2026-11-06, 2026-12-10), through the `drawings_storage_after` deltas. An assignment's drawing is kept as handed in
 for good, like a submission's files, so its member could never free its bytes
 and never pays for it (Epo 2026-11-25, migration `0197_free_submissions.sql`).
 It is free until its attempt is submitted and the assignment billed, then on
@@ -407,10 +407,12 @@ objects for the reaper.
   emptied board, a leaver's marked drawings), which queues its object for the
   reaper. Mark with AI and Regrade with AI read it from the bucket
   (`keptDrawingImages`), as `/paper` reads a paper's files again. Done refuses
-  an assignment drawing without its picture. A practice check's picture
-  is kept only until its part is marked (a shared drawing's, until every part
-  it answers is: `doneDrawings`), then dropped (`DropDrawingImages`, which never
-  touches an assignment's row).
+  an assignment drawing without its picture. A practice check's picture is
+  kept for good with its board (`keepCheckDrawings`, Epo 2026-12-10), charged
+  to the person attempting, counted in `AssertStorageRoom`'s ask, and gone
+  with its drawing (a Delete on Files › Canvas, its quiz deleted for good).
+  Answers, results and Files › Canvas show it through `GET /api/drawings/{id}`
+  and `GET /api/drawings` (`imageUrl`, an hour-stable link).
 - **Caps.** A board is at most `DrawingBoardBytes` (400 KiB, Epo 2026-11-23;
   250 KiB before) before gzip, an image at most `DrawingImageBytes` (300 KiB)
   and 1,568 px on its longer side. A student's canvas answer is a copy of the

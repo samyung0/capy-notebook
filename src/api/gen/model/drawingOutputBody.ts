@@ -13,6 +13,8 @@ export interface DrawingOutputBody {
   boardUrl: string;
   bytes: number;
   id: string;
+  /** The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one */
+  imageUrl?: string;
   partId: string;
   /** The pictures on the board, each by the id its image block names, as links that last as the board's does */
   pictures: DrawingPictureLink[];

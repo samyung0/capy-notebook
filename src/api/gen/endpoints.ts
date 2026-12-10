@@ -4661,7 +4661,7 @@ export const getGetDrawingUrl = (id: string,) => {
 }
 
 /**
- * @summary A drawing answer's board, as a link that lasts the hour
+ * @summary A drawing answer's board and picture, as links that last the hour
  */
 export const getDrawing = async (id: string, options?: RequestInit): Promise<getDrawingResponse> => {
 

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { linkOptions } from '@tanstack/react-router';
-import { memo, Suspense, useMemo, useState } from 'react';
+import { memo, Suspense, useState } from 'react';
 import { type CanvasListItem, canvasesQuery } from '@/api/canvas';
 import { qk } from '@/api/client';
 import {
@@ -34,13 +34,8 @@ import { useTabFilters } from '@/features/files/tabFilters';
 import { DrawingBoardScreen } from '@/features/materials/blockCode';
 import { relativeTime } from '@/features/materials/MaterialListCard';
 import {
-  DrawingPreview,
-  drawingPreviewUrl,
-  useDrawingBoard,
-} from '@/features/quizzes/drawing/DrawingPreview';
-import {
-  DRAWING_DELETED,
   fetchDrawingPicture,
+  useDrawingBoard,
 } from '@/features/quizzes/drawing/drawingBoards';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
@@ -71,9 +66,9 @@ const canvasLink = (canvas: CanvasListItem) =>
  * parts are marked, newest first, so they can be deleted; marks stay. Only
  * practice drawings: an assignment's is free and kept as handed in, on its
  * results (Epo 2026-11-25). Each is named by its quiz and question, with no
- * score, and drawn from its board, as material previews draw from their data.
- * Delete all deletes every one; a drawing opens its own board, read only (Epo
- * 2026-11-26).
+ * score, and shows its stored picture, the marking image its check made (Epo
+ * 2026-12-10). Delete all deletes every one; a drawing opens its own board,
+ * read only (Epo 2026-11-26).
  */
 export function CanvasTab({
   headerSlot,
@@ -348,12 +343,6 @@ function CanvasMenu({
   );
 }
 
-/** The stored board of a listed drawing, or null while it loads or once gone. */
-function useListedBoard(id: string) {
-  const board = useDrawingBoard({ drawing: id });
-  return board === DRAWING_DELETED ? null : board;
-}
-
 /** A listed drawing's own board, full screen and read only, as a checked
  * answer's Open canvas shows it: its question named in the corner. */
 function OpenedDrawing({
@@ -363,7 +352,7 @@ function OpenedDrawing({
   item: MarkedDrawing;
   onClose: () => void;
 }) {
-  const board = useListedBoard(item.id);
+  const { board } = useDrawingBoard({ drawing: item.id });
   const question = questionLabel(item);
   if (!board) return null;
   return (
@@ -392,27 +381,21 @@ type CanvasItemProps = {
   workspaceIconId?: string;
 };
 
-/** S3: the file card, the drawing drawn in its preview. */
+/** S3: the file card, the drawing's picture in its preview. */
 const CanvasCard = memo(function CanvasCard({
   item,
   onDelete,
   onOpen,
   workspaceIconId,
 }: CanvasItemProps) {
-  const board = useListedBoard(item.id);
-  // The card's 16:11 preview box, the drawing framed by its panel (S3).
-  const thumbnailUrl = useMemo(
-    () =>
-      board ? (drawingPreviewUrl(board, 220, 152, 12) ?? undefined) : undefined,
-    [board]
-  );
   return (
     <ItemCard
       actions={<CanvasMenu item={item} onDelete={onDelete} />}
       icon="drawing"
       meta={`${shortQuestion(item)} · ${relativeTime(item.createdAt)}`}
       onOpen={() => onOpen(item)}
-      thumbnail={{ thumbnailUrl }}
+      // Whole, framed by the card's panel (S3).
+      thumbnail={{ inset: true, thumbnailUrl: item.imageUrl }}
       title={item.quizName}
       view="grid"
       workspace={item.workspaceName}
@@ -431,7 +414,6 @@ const CanvasRow = memo(function CanvasRow({
   onOpen,
   workspaceIconId,
 }: CanvasItemProps) {
-  const board = useListedBoard(item.id);
   const size = formatFileSize(item.bytes);
   return (
     <div
@@ -443,11 +425,14 @@ const CanvasRow = memo(function CanvasRow({
     >
       <div className="flex min-w-0 items-center gap-3">
         <div className="grid h-12 w-18 shrink-0 place-items-center">
-          {board && (
-            <DrawingPreview
-              board={board}
-              className="max-h-12 object-contain"
-              height={48}
+          {item.imageUrl && (
+            <img
+              alt={m.drawing_answer_image()}
+              className="h-auto max-w-full bg-white"
+              decoding="async"
+              height={45}
+              loading="lazy"
+              src={item.imageUrl}
               width={72}
             />
           )}

@@ -18,22 +18,23 @@ import {
   CanvasFrame,
   canvasBoard,
   useBoardAsset,
+  useCanvasPicture,
   useHeldWhileOpen,
 } from './CanvasFrame';
 import type { PinnedQuestion } from './DrawingBoardScreen';
 import type { UploadDrawnSample } from './DrawnSample';
 
 /**
- * A canvas block in the quiz editor (Epo 2026-11-23, E1, E2, E4): the canvas
- * drawn from its board, or the empty one with "Start drawing", and Edit canvas
- * at its top right, which opens the teacher's board full screen, its area
- * movable (E3). Done stores the board and its picture as the quiz's assets and
- * hands back the drawn block, or the empty one for an emptied board; the later
- * Done wins: an open board keeps the canvas it opened from while a co-editor's
- * Done changes the block under it. `hint` under it says what goes in it: a
- * Canvas part's own canvas's, or the stem's or a group's. If the board's code
- * or the canvas's board could not load, Edit canvas is "This block cannot be
- * shown".
+ * A canvas block in the quiz editor (Epo 2026-11-23, E1, E2, E4): the canvas's
+ * stored picture, or the empty one with "Start drawing", and Edit canvas at
+ * its top right, which fetches the board and opens the teacher's board full
+ * screen, its area movable (E3). Done stores the board and its picture as the
+ * quiz's assets and hands back the drawn block, or the empty one for an
+ * emptied board; the later Done wins: an open board keeps the canvas it
+ * opened from while a co-editor's Done changes the block under it. `hint`
+ * under it says what goes in it: a Canvas part's own canvas's, or the stem's
+ * or a group's. If the board's code or the canvas's board could not load,
+ * Edit canvas is "This block cannot be shown".
  */
 export function CanvasField({
   block,
@@ -52,9 +53,10 @@ export function CanvasField({
   upload: UploadDrawnSample;
 }) {
   const id = canvasBoard(block);
-  const { board, failed: lost } = useBoardAsset(id);
+  const picture = useCanvasPicture(block);
   const [open, setOpen] = useState(false);
-  // A drawn canvas opens once its board is here.
+  // Its board is fetched on Edit canvas, and opens once here.
+  const { board, failed: lost } = useBoardAsset(open ? id : undefined);
   const here = !id || !!board;
   const opened = useHeldWhileOpen(open, here, board ?? undefined);
   // The board's code loads in idle time; the board mounts on Edit canvas,
@@ -65,9 +67,9 @@ export function CanvasField({
   return (
     <div className="flex flex-col gap-1.5">
       <CanvasFrame
-        board={board}
         drawn={!!id}
         label={m.question_ui_canvas()}
+        picture={picture}
         placeholder={m.question_canvas_start_drawing()}
       >
         {failed ? (
@@ -75,7 +77,6 @@ export function CanvasField({
         ) : (
           <Button
             className="absolute top-2 right-2"
-            disabled={!here}
             iconLeft="pencil"
             onClick={() => setOpen(true)}
             size="sm"

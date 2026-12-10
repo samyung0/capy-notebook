@@ -8091,8 +8091,9 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     said ("A sample answer can't hold pictures."). An answer board's Misc has the same
     Image tile as the canvas's.
 - **Preview (`boardPreview.ts`):** `drawBoardPreview(saved, { width, height }, board)` draws a
-  saved board as an SVG string from its data, for lists, results and marking views
-  (Epo 2026-11-06: what's on it, not every detail). It never loads the editor: it imports
+  saved board as an SVG string from its data, for workspace canvas cards and the MCP
+  viewer (Epo 2026-11-06: what's on it, not every detail); question canvases, drawn
+  samples and answer drawings show their stored pictures instead (Epo 2026-12-10). It never loads the editor: it imports
   yjs and the small modules the check uses (`boardData.ts` holds the cards' stored shape,
   limits and chart geometry, `boardGeometry.ts` the framing, and the graph engine,
   `src/features/graph/`, for plane cards). Framed as the marking image is (everything, far

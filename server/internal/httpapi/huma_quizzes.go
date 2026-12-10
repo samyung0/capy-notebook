@@ -283,7 +283,7 @@ func (a *api) checkQuizQuestion(ctx context.Context, in *checkQuizQuestionInput)
 	var drawings map[string]store.QuizDrawing
 	writes := &drawingWrites{}
 	if keep {
-		if drawings, err = a.keepCheckDrawings(ctx, writes, plan, packed, graded[0]); err != nil {
+		if drawings, err = a.keepCheckDrawings(ctx, writes, plan, packed); err != nil {
 			a.dropDrawingWrites(ctx, writes)
 			return nil, hErr(err)
 		}
@@ -333,8 +333,8 @@ func (a *api) recheckQuizQuestion(ctx context.Context, in *checkQuizQuestionInpu
 			}
 		}
 	}
-	// A drawing left Not marked keeps its image for this one marking; one whose
-	// image is gone or unreadable leaves its parts Not marked.
+	// A drawing left Not marked is marked on its kept image; one whose image is
+	// gone or unreadable leaves its parts Not marked.
 	if len(drawn) > 0 {
 		ids := make([]string, 0, len(drawn))
 		for _, owner := range drawn {
@@ -379,17 +379,6 @@ func (a *api) recheckQuizQuestion(ctx context.Context, in *checkQuizQuestionInpu
 		return nil, huma.Error409Conflict(err.Error())
 	}
 	if err != nil {
-		return nil, hErr(err)
-	}
-	// A drawing marked now has had its one marking: its image goes, once no
-	// part it answers is left Not marked.
-	var marked []string
-	for id := range remarked {
-		if drawn[id] != "" {
-			marked = append(marked, id)
-		}
-	}
-	if err := a.s.DropDrawingImages(ctx, in.Body.AttemptID, marked); err != nil {
 		return nil, hErr(err)
 	}
 	return &attemptDetailOutput{Body: apimodel.FromAttemptDetail(res)}, nil

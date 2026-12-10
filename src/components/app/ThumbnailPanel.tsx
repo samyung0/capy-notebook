@@ -24,6 +24,9 @@ export interface Thumbnail {
   cover?: CoverPaint;
   /** A file row's kind: picks the image crop and the dark-mode dim. */
   fileKind?: FileKind;
+  /** The image whole, inset in the panel, never cropped (a drawn answer's
+   * picture, Files › Canvas). */
+  inset?: boolean;
   /** The row's own question or card count, shown even without a preview. */
   pill?: string;
   preview?: FileTextPreview | MaterialPreview;
@@ -41,6 +44,7 @@ export const ThumbnailPanel = memo(function ThumbnailPanel({
   icon,
   cover,
   fileKind,
+  inset = false,
   thumbnailUrl,
   preview,
   pill,
@@ -71,11 +75,13 @@ export const ThumbnailPanel = memo(function ThumbnailPanel({
           'size-full',
           // A slide is wider than the card, so it fits whole; pages crop
           // from the top and photos from the centre.
-          fileKind === 'slides'
-            ? 'object-contain'
-            : fileKind === 'image'
-              ? 'object-cover object-center'
-              : 'object-cover object-top',
+          inset
+            ? 'object-contain p-3'
+            : fileKind === 'slides'
+              ? 'object-contain'
+              : fileKind === 'image'
+                ? 'object-cover object-center'
+                : 'object-cover object-top',
           fileKind && PAGE_KINDS.includes(fileKind) && 'dark:brightness-[.86]'
         )}
         decoding="async"

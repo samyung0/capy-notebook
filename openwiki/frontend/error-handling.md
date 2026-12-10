@@ -490,7 +490,8 @@ failed, wherever a graph shows (KaTeX failing leaves the graph without its formu
 canvas part's Answer in Canvas or Open canvas, a quiz editor's Edit canvas and a drawn
 sample's button, wherever the board's code failed (a canvas only looked at drops its Open
 canvas), and the same places, a looked-at canvas's corner included, when the board itself
-could not be fetched (`useBoardAsset`); an HTML embed's View source, in Preview and in the
+could not be fetched to open (`useBoardAsset`; a canvas's stored picture that could not be
+fetched reads "This drawing can't be shown." in its frame); an HTML embed's View source, in Preview and in the
 editor; a canvas plane card's editor, over the board. The
 mutation error toast (`showErrorToast`) shows too, once a chunk, a stale or missing
 chunk's with Reload: the browser keeps the failed import, so only a reload brings it. A

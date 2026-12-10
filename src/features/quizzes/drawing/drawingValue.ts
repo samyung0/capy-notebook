@@ -61,6 +61,16 @@ export function isDrawingValue(value: Answer): value is DrawingValue {
   );
 }
 
+/** A stored drawing's id, as an answer names it once the server keeps it. */
+export const storedDrawingId = (value: Answer) =>
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  typeof value.drawing === 'string' &&
+  value.drawing !== ''
+    ? value.drawing
+    : null;
+
 /** Epo's cap on a saved board, undo history stripped first: the server's. */
 export { DRAWING_BOARD_MAX } from '@/api/limits.generated';
 

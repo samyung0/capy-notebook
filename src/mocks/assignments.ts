@@ -24,6 +24,7 @@ import type {
 } from '@/api/types';
 import { fromBase64, toBase64 } from '@/features/blocksuite/base64';
 import { SAVED, withElements } from '@/features/blocksuite/boardFixture';
+import { drawBoardPreview } from '@/features/blocksuite/boardPreview';
 import { encodeStrokePoints } from '@/features/blocksuite/strokePoints';
 import {
   createMaterialDocument,
@@ -218,13 +219,16 @@ export function addHandInFile(
   return file;
 }
 
-/** Drawings an assignment's Done stored, by id: their boards. */
+/** Drawings a Done or a practice check stored, by id: their boards. */
 const mockDrawings = new Map<string, string>();
 /** Each stored drawing's pictures, as Done sent them. */
 const mockDrawingPictures = new Map<
   string,
   { data: string; sourceId: string }[]
 >();
+/** Each stored drawing's own picture, its marking image, as a link. */
+const mockDrawingImages = new Map<string, string>();
+
 /** A picture's type from the start of its base64, as the bucket would serve it. */
 const pictureType = (data: string) =>
   data.startsWith('iVBOR')
@@ -234,6 +238,22 @@ const pictureType = (data: string) =>
       : data.startsWith('R0lG')
         ? 'image/gif'
         : 'image/webp';
+
+/** Keeps a drawing as Done or a check sends it (its board, image and
+ * pictures, base64) and answers its id, the part's answer being
+ * {drawing: id}. */
+export function keepMockDrawing(
+  partId: string,
+  board: string,
+  image: string,
+  pictures: { data: string; sourceId: string }[] = []
+) {
+  const id = `dr_${partId}_${Date.now()}`;
+  mockDrawings.set(id, board);
+  mockDrawingImages.set(id, `data:${pictureType(image)};base64,${image}`);
+  mockDrawingPictures.set(id, pictures);
+  return id;
+}
 
 /** A new assignment in a workspace, as POST makes it. */
 function addRow(wsId: string, body: AssignmentFormReq) {
@@ -317,8 +337,18 @@ const wave = Array.from({ length: 60 }, (_, i) => [
   i * 8,
   120 + Math.sin(i / 5) * 60,
 ]);
-mockDrawings.set('dr_marked_1', SAVED);
-mockDrawings.set(
+/** Seeds a stored drawing: its board, and its picture drawn as the mocks'
+ * canvases are (the app makes it at Done). */
+function seedDrawing(id: string, board: string) {
+  mockDrawings.set(id, board);
+  const svg = drawBoardPreview(board, { height: 980, width: 1568 }, 'question');
+  mockDrawingImages.set(
+    id,
+    `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  );
+}
+seedDrawing('dr_marked_1', SAVED);
+seedDrawing(
   'dr_marked_2',
   toBase64(
     withElements({
@@ -3188,12 +3218,12 @@ export const assignmentHandlers = (viewer: Viewer) => {
           );
         const body = (await request.json()) as {
           board: string;
+          image: string;
           pictures?: { data: string; sourceId: string }[];
         };
-        const id = `dr_${partId}_${Date.now()}`;
-        mockDrawings.set(id, body.board);
-        mockDrawingPictures.set(id, body.pictures ?? []);
-        return HttpResponse.json({ id });
+        return HttpResponse.json({
+          id: keepMockDrawing(partId, body.board, body.image, body.pictures),
+        });
       }
     ),
     http.delete(
@@ -3212,12 +3242,14 @@ export const assignmentHandlers = (viewer: Viewer) => {
       const locations = list('location');
       return HttpResponse.json({
         count: markedDrawings.length,
-        items: markedDrawings.filter(
-          (d) =>
-            (!workspaces || workspaces.includes(d.workspaceId ?? '')) &&
-            (!locations ||
-              locations.includes(d.workspaceId ? 'workspace' : 'standalone'))
-        ),
+        items: markedDrawings
+          .filter(
+            (d) =>
+              (!workspaces || workspaces.includes(d.workspaceId ?? '')) &&
+              (!locations ||
+                locations.includes(d.workspaceId ? 'workspace' : 'standalone'))
+          )
+          .map((d) => ({ ...d, imageUrl: mockDrawingImages.get(d.id) })),
         totalBytes: markedDrawings.reduce((sum, d) => sum + d.bytes, 0),
       });
     }),
@@ -3246,6 +3278,7 @@ export const assignmentHandlers = (viewer: Viewer) => {
         boardUrl: `data:application/gzip;base64,${toBase64(new Uint8Array(packed))}`,
         bytes: board.length,
         id: params.id,
+        imageUrl: mockDrawingImages.get(String(params.id)),
         partId: '',
         // Each as a link, as the gateway's presigned ones are.
         pictures: (mockDrawingPictures.get(String(params.id)) ?? []).map(

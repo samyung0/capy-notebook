@@ -12,8 +12,9 @@ import (
 
 // A drawing answer's stored objects (migration 0156): the board the member
 // drew, always, and its picture, the marking image the browser makes from the
-// board: an assignment's is kept with the attempt like a paper's files (Epo
-// 2026-12-02), a practice check's only while its part waits on the AI.
+// board, kept for good: an assignment's with the attempt like a paper's files
+// (Epo 2026-12-02), a practice check's too, charged to the person attempting
+// (Epo 2026-12-10), as every thumbnail of a drawing shows it.
 
 // DrawingObject is one object a handler put in the bucket for a drawing.
 type DrawingObject struct {
@@ -82,42 +83,6 @@ func waitsOnAI(p map[string]any) bool {
 	pending, _ := p["pending"].(bool)
 	_, marked := p["aiAwards"]
 	return pending && !marked
-}
-
-// doneDrawings are the drawing parts (questions.DrawingParts) answering
-// partIDs, whose marking has just landed, that no part of graded still waits
-// on: a practice drawing answering in a canvas above keeps its marking image
-// until every part it answers has had its marking.
-func doneDrawings(graded []map[string]any, partIDs []string) []string {
-	marked := make(map[string]bool, len(partIDs))
-	for _, id := range partIDs {
-		marked[id] = true
-	}
-	var out []string
-	for _, q := range graded {
-		owners := questions.DrawingParts(q)
-		touched, waiting := map[string]bool{}, map[string]bool{}
-		parts, _ := q["parts"].([]any)
-		for _, raw := range parts {
-			p, _ := raw.(map[string]any)
-			id, _ := p["id"].(string)
-			owner, ok := owners[id]
-			if !ok {
-				continue
-			}
-			if marked[id] {
-				touched[owner] = true
-			} else if waitsOnAI(p) {
-				waiting[owner] = true
-			}
-		}
-		for owner := range touched {
-			if !waiting[owner] {
-				out = append(out, owner)
-			}
-		}
-	}
-	return out
 }
 
 // drawingAttempt is a member's running assignment attempt as a drawing reads it.
@@ -327,33 +292,6 @@ func attemptDrawingsTx(ctx context.Context, q rowsQueryer, attemptID string) (ma
 		out[d.PartID] = d
 	}
 	return out, rows.Err()
-}
-
-// DropDrawingImages forgets the marking images of the drawings answering a
-// practice attempt's parts once their AI marking has landed and is stored (Epo
-// 2026-11-06): nothing marks them again, and the board stays. A drawing
-// answering several parts in one canvas keeps its image while any of them
-// still waits (doneDrawings). An assignment's picture stays with its attempt
-// (Epo 2026-12-02).
-func (s *Store) DropDrawingImages(ctx context.Context, attemptID string, partIDs []string) error {
-	if len(partIDs) == 0 {
-		return nil
-	}
-	var raw []byte
-	if err := s.pool.QueryRow(ctx, `SELECT questions FROM attempts WHERE id=$1`, attemptID).Scan(&raw); err != nil {
-		return err
-	}
-	graded, err := decodeFrozen(raw)
-	if err != nil {
-		return err
-	}
-	done := doneDrawings(graded, partIDs)
-	if len(done) == 0 {
-		return nil
-	}
-	_, err = s.pool.Exec(ctx, `UPDATE drawings SET image_key=NULL, image_type=NULL, image_bytes=0, updated_at=now()
-		WHERE attempt_id=$1 AND part_id = ANY($2) AND image_key IS NOT NULL AND NOT assignment`, attemptID, done)
-	return err
 }
 
 // withDrawingAnswers sets each drawing part's answer from the attempt's stored
@@ -568,6 +506,10 @@ type MarkedDrawing struct {
 	Part          int       `json:"part,omitempty" doc:"The part's number from 1, when the question has more than one"`
 	Bytes         int64     `json:"bytes"`
 	CreatedAt     time.Time `json:"createdAt"`
+	// ImageKey is the drawing's picture, its marking image, which the list
+	// handler signs into ImageURL.
+	ImageKey string  `json:"-"`
+	ImageURL *string `json:"imageUrl,omitempty" doc:"Hour-stable presigned GET of the drawing's picture, the marking image its Done made; absent for a drawing kept without one"`
 }
 
 // MarkedDrawings is a page of the caller's marked drawings, newest first, with
@@ -604,7 +546,7 @@ func (s *Store) ListMarkedDrawings(ctx context.Context, userID string, f ListFil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT d.id, d.attempt_id,
 			COALESCE(t.quiz_name, ''), COALESCE(t.workspace_id, ''), COALESCE(t.workspace_name, ''), m.question, CASE WHEN m.parts > 1 THEN m.part ELSE 0 END,
-			d.board_bytes + d.image_bytes + d.picture_bytes, d.created_at
+			d.board_bytes + d.image_bytes + d.picture_bytes, d.created_at, COALESCE(d.image_key, '')
 		FROM drawings d JOIN attempts t ON t.id = d.attempt_id
 		CROSS JOIN LATERAL (`+markedDrawingSQL+`) m
 		WHERE d.user_id = $1 AND NOT d.assignment AND ($2::timestamptz IS NULL OR (d.created_at, d.id) < ($2, $3))`+filter+`
@@ -617,7 +559,7 @@ func (s *Store) ListMarkedDrawings(ctx context.Context, userID string, f ListFil
 	for rows.Next() {
 		var d MarkedDrawing
 		if err := rows.Scan(&d.ID, &d.AttemptID, &d.QuizName, &d.WorkspaceID, &d.WorkspaceName,
-			&d.Question, &d.Part, &d.Bytes, &d.CreatedAt); err != nil {
+			&d.Question, &d.Part, &d.Bytes, &d.CreatedAt, &d.ImageKey); err != nil {
 			return out, err
 		}
 		out.Items = append(out.Items, d)

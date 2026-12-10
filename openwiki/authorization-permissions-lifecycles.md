@@ -1589,9 +1589,11 @@ the person attempting in practice and to no one in an assignment (Epo
   for, Q694). A quick check of a quiz in a note keeps nothing.
 - **Reading.** `GET /api/drawings/{id}` (`ReadableDrawing`) opens a drawing for
   whoever drew it, and an assignment's drawing for the class's owners and
-  editors while they are staff; another member, a teacher who left, an
-  outsider, and the owner over a member's practice drawing get 404. No shared
-  page reads a drawing.
+  editors while they are staff, as links to its board, its picture and its
+  pasted pictures; another member, a teacher who left, an
+  outsider, and the owner over a member's practice drawing get 404. Files ›
+  Canvas's list (`GET /api/drawings`) links each listed drawing's picture for
+  its payer alone (Epo 2026-12-10). No shared page reads a drawing.
 - **Marking.** A drawing's drawn sample answer image goes to the model only
   when it is a ready, untrashed image of the quiz checked or of the
   assignment's frozen copy; otherwise the part stays Not marked.

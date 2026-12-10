@@ -3,20 +3,33 @@ import { act, type ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getLocale, m } from '@/i18n';
 
-/* A canvas's board as the quiz shows it (Epo 2026-11-23): a shared page
-   fetches it through its own asset route, and a board open full screen keeps
-   what it opened from while a co-editor's Done changes the block. */
+/* A canvas as the quiz shows it (Epo 2026-11-23): its stored picture, its
+   board fetched only to open it (Epo 2026-12-10); a shared page fetches both
+   through its own asset route, and a board open full screen keeps what it
+   opened from while a co-editor's Done changes the block. */
 
 getLocale();
 const { document, window } = parseHTML(
   '<!doctype html><html><body></body></html>'
 );
-Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
+// Open canvas's tooltip asks what an element is.
+Object.assign(globalThis, {
+  document,
+  Element: window.Element,
+  HTMLElement: window.HTMLElement,
+  IS_REACT_ACT_ENVIRONMENT: true,
+  window,
+});
 
 vi.mock('./DrawingBoardScreen', () => ({
   default: ({ hidden, saved }: { hidden?: boolean; saved?: string }) => (
     <i data-board={hidden ? 'hidden' : 'shown'} data-saved={saved} />
   ),
+}));
+const get = vi.hoisted(() => vi.fn());
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  api: { get },
 }));
 
 const { createRoot } = await import('react-dom/client');
@@ -24,6 +37,7 @@ const { rememberBoardAsset } = await import('@/features/blocksuite/boardAsset');
 const { AssetUrlContext } = await import('@/features/materials/MediaAssetView');
 const { CanvasAnswer } = await import('./CanvasAnswer');
 const { CanvasField } = await import('./CanvasField');
+const { CanvasView } = await import('./CanvasFrame');
 
 const PINNED = { body: null, marks: '', short: '1', summary: '', title: '1' };
 
@@ -55,6 +69,80 @@ const button = (host: Element, name: string) =>
   [...host.querySelectorAll('button')].find(
     (item) => item.textContent === name
   );
+
+const openCanvas = (host: Element) =>
+  host.querySelector<HTMLButtonElement>(
+    `button[aria-label="${m.question_canvas_open()}"]`
+  );
+
+const gzip = (bytes: Uint8Array<ArrayBuffer>) =>
+  new Response(
+    new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
+  ).arrayBuffer();
+
+it('a canvas only looked at shows its picture and fetches its board on Open canvas', async () => {
+  const gzipped = await gzip(new Uint8Array([1, 2, 3]));
+  const fetcher = vi.fn(async () => new Response(gzipped));
+  vi.stubGlobal('fetch', fetcher);
+  const { host } = await render(
+    <AssetUrlContext.Provider value={(id) => `/p/quizzes/tok/assets/${id}`}>
+      <CanvasView
+        block={{
+          board: 'asset_seen',
+          image: 'asset_seen_picture',
+          type: 'canvas',
+        }}
+        pinned={PINNED}
+      />
+    </AssetUrlContext.Provider>
+  );
+  expect(host.querySelector('img')?.getAttribute('src')).toBe(
+    '/p/quizzes/tok/assets/asset_seen_picture'
+  );
+  expect(fetcher).not.toHaveBeenCalled();
+
+  await act(async () => openCanvas(host)?.click());
+  await until(() => host.querySelector('[data-board]') !== null);
+  expect(fetcher).toHaveBeenCalledWith('/p/quizzes/tok/assets/asset_seen');
+});
+
+it('a checked drawing shows the picture its Done stored, its board fetched only to open it', async () => {
+  get.mockResolvedValue({
+    boardUrl: 'https://bucket/board',
+    bytes: 3,
+    id: 'dr_checked',
+    imageUrl: 'https://bucket/picture',
+    partId: 'p',
+    pictures: [],
+  });
+  const gzipped = await gzip(new Uint8Array([1, 2, 3]));
+  const fetcher = vi.fn(async () => new Response(gzipped));
+  vi.stubGlobal('fetch', fetcher);
+  const { host } = await render(
+    <CanvasAnswer
+      canvasName=""
+      disabled={false}
+      onChange={() => undefined}
+      partId="p"
+      pinned={PINNED}
+      review
+      value={{ drawing: 'dr_checked' }}
+    />
+  );
+  await until(() => host.querySelector('img') !== null);
+  expect(get).toHaveBeenCalledWith('/drawings/dr_checked');
+  expect(host.querySelector('img')?.getAttribute('src')).toBe(
+    'https://bucket/picture'
+  );
+  expect(fetcher).not.toHaveBeenCalled();
+
+  await act(async () => openCanvas(host)?.click());
+  await until(() => host.querySelector('[data-board]') !== null);
+  expect(fetcher).toHaveBeenCalledWith('https://bucket/board');
+  expect(host.querySelector('[data-board]')?.getAttribute('data-saved')).toBe(
+    'AQID'
+  );
+});
 
 it("a shared page fetches a canvas part's board through its asset route, and says when it cannot", async () => {
   const gzipped = await new Response(

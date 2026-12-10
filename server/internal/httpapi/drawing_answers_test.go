@@ -320,8 +320,8 @@ func TestPracticeDrawingIsLoggedAsAIMarked(t *testing.T) {
 
 // TestASharedCanvasIsMarkedPerPartOnOneDrawing (Epo 2026-11-23): parts
 // answering in the stem's canvas send one drawing, under the first of them;
-// each is graded with its image, and it is stored once. A drawing sent under
-// the other is refused.
+// each is graded with its image, and it is stored once, its picture kept
+// (Epo 2026-12-10). A drawing sent under the other is refused.
 func TestASharedCanvasIsMarkedPerPartOnOneDrawing(t *testing.T) {
 	h, st, _ := openGradingAPI(t, "full")
 	shared := func(id, text string) map[string]any {
@@ -368,7 +368,7 @@ func TestASharedCanvasIsMarkedPerPartOnOneDrawing(t *testing.T) {
 		t.Fatalf("grading calls with the drawing = %d, want 2", sent)
 	}
 	held, err := st.AttemptDrawings(context.Background(), detail.ID)
-	if err != nil || len(held) != 1 || held["s1"].BoardKey == "" || held["s1"].ImageKey != "" {
+	if err != nil || len(held) != 1 || held["s1"].BoardKey == "" || held["s1"].ImageKey == "" {
 		t.Fatalf("stored drawings = %+v, err %v", held, err)
 	}
 	if _, named := detail.Answers["s2"]; named {
@@ -501,11 +501,16 @@ func TestABoardsPicturesAreStoredWithItAndReadByItsLinks(t *testing.T) {
 	read := doReq(t, h, http.MethodGet, "/api/drawings/"+saved.ID, "u_viewer", nil)
 	expectStatus(t, read, http.StatusOK, "the drawer's read")
 	var drawing struct {
+		ImageURL string
 		Pictures []struct{ SourceID, URL string }
 	}
 	_ = json.Unmarshal(read.Body.Bytes(), &drawing)
 	if len(drawing.Pictures) != 2 || drawing.Pictures[0].SourceID != "hashA" || drawing.Pictures[0].URL == "" {
 		t.Fatalf("the drawing's pictures = %+v", drawing.Pictures)
+	}
+	// Its own picture too, which its thumbnails show (Epo 2026-12-10).
+	if drawing.ImageURL == "" {
+		t.Fatal("the drawing's read gave no picture link")
 	}
 
 	// A practice check keeps them with the attempt it makes.

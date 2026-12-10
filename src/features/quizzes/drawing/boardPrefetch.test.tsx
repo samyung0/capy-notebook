@@ -27,14 +27,11 @@ vi.mock('./DrawingBoardScreen', () => ({
     <i data-board={hidden ? 'hidden' : 'shown'} />
   ),
 }));
-const link = vi.hoisted(() => ({
-  resolve: (_url: { url: string }) => undefined as void,
-}));
+// Asset links (the sample's board and its picture) resolve when the test says.
+const links = vi.hoisted(() => [] as ((link: { url: string }) => void)[]);
 vi.mock('@/features/materials/resolvedAssetLinks', () => ({
-  assetLink: () =>
-    new Promise((resolve) => {
-      link.resolve = resolve;
-    }),
+  assetLink: () => new Promise((resolve) => links.push(resolve)),
+  heldAssetLink: () => undefined,
 }));
 
 const { createRoot } = await import('react-dom/client');
@@ -148,9 +145,11 @@ it('a sample field holds the board only once its sample board is fetched', async
   await runIdle();
   expect(document.querySelector('[data-board]')).toBeNull();
 
-  await act(async () => link.resolve({ url: 'https://assets.invalid/board' }));
-  // Fetched and inflated, the sample shows (unreadable here) and the board waits
-  // for idle time.
+  await act(async () => {
+    for (const resolve of links.splice(0))
+      resolve({ url: 'https://assets.invalid/board' });
+  });
+  // Fetched and inflated, the board waits for idle time.
   for (let i = 0; i < 50 && idle.size === 0; i++)
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
   await runIdle();

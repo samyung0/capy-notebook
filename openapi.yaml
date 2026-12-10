@@ -3405,6 +3405,9 @@ components:
           type: integer
         id:
           type: string
+        imageUrl:
+          description: The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one
+          type: string
         partId:
           type: string
         pictures:
@@ -5754,6 +5757,9 @@ components:
           format: date-time
           type: string
         id:
+          type: string
+        imageUrl:
+          description: Hour-stable presigned GET of the drawing's picture, the marking image its Done made; absent for a drawing kept without one
           type: string
         part:
           description: The part's number from 1, when the question has more than one
@@ -13094,7 +13100,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: A drawing answer's board, as a link that lasts the hour
+      summary: A drawing answer's board and picture, as links that last the hour
       tags:
         - assignments
   /api/edit-incidents:

@@ -3015,6 +3015,7 @@ export const ListDrawingsResponse = zod.object({
   "bytes": zod.int(),
   "createdAt": zod.iso.datetime({"offset":true}),
   "id": zod.string(),
+  "imageUrl": zod.string().optional().describe('Hour-stable presigned GET of the drawing\'s picture, the marking image its Done made; absent for a drawing kept without one'),
   "part": zod.int().optional().describe('The part\'s number from 1, when the question has more than one'),
   "question": zod.int().describe('The question\'s number, from 1'),
   "quizName": zod.string(),
@@ -3044,7 +3045,7 @@ export const DeleteDrawingResponse = zod.object({
 
 
 /**
- * @summary A drawing answer's board, as a link that lasts the hour
+ * @summary A drawing answer's board and picture, as links that last the hour
  */
 export const getDrawingPathIdMax = 64;
 
@@ -3059,6 +3060,7 @@ export const GetDrawingResponse = zod.object({
   "boardUrl": zod.string().describe('The board\'s saved document, gzipped; the link is the same all hour and lasts two'),
   "bytes": zod.int(),
   "id": zod.string(),
+  "imageUrl": zod.string().optional().describe('The drawing\'s picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board\'s does, absent for a drawing kept without one'),
   "partId": zod.string(),
   "pictures": zod.array(zod.object({
   "sourceId": zod.string(),

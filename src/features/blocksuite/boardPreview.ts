@@ -44,8 +44,10 @@ import {
 } from './shapeMarks';
 import { decodeStrokePoints, type StrokePoint } from './strokePoints';
 
-/** A saved board drawn from its data as an SVG string, for lists, results and marking
- * views, without the editor: what's on it, not every detail (Epo 2026-11-06). Framed as
+/** A saved board drawn from its data as an SVG string, without the editor: what's on
+ * it, not every detail (Epo 2026-11-06). It draws workspace canvas cards and the MCP
+ * viewer; a question's canvas, a drawn sample and an answer drawing show their stored
+ * pictures instead (Epo 2026-12-10). Framed as
  * the marking image is, on white: a question board's answer area exactly, what
  * crosses its edge cut there (Epo 2026-11-23); a workspace canvas everything.
  * Strokes are plain lines, connectors straight, formulas their LaTeX, notes a line per

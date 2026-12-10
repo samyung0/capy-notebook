@@ -373,8 +373,10 @@ before its marks (`question_canvas_full`, E3). In a live
 quiz Insert also stops at a list's one (`figureRoom.insert`). The image cap
 is the validators' (`question_validation_images`, 4), with no editor stop. A
 canvas shows in its column as its card
-(`CanvasField`, `CanvasFrame`): drawn, its answer area from its board at the
-column's width (`drawBoardPreview`, area only, on white); empty, a dotted
+(`CanvasField`, `CanvasFrame`): drawn, its stored picture (`image`, exactly
+its answer area on white) at the column's width, the board fetched only on
+Edit canvas (Epo 2026-12-10: every canvas thumbnail is a stored picture,
+never the board drawn live); empty, a dotted
 canvas reading "Start drawing". Edit canvas, at its top right, opens the
 teacher's board full screen (`DrawingBoardScreen` with `canvas`): its area
 labelled "Canvas area" and movable, no pictures, Done at the top right. Done
@@ -400,7 +402,8 @@ the parts under it. A closed card shows a drawn canvas as its stored picture
 buttons, so it fetches and draws no board; an empty one is the dotted "Start
 drawing" canvas. A board that could not be fetched (`useBoardAsset`) shows
 "This block cannot be shown" in place of Edit canvas or the drawn sample's
-button.
+button; a picture that could not be fetched shows "This drawing can't be
+shown." in its frame.
 
 Answer in (Epo 2026-11-23, E2 option B): a canvas part with a canvas above it
 (its group's or the stem's, `canvasAbove`) has an "Answer in" select, Same
@@ -587,8 +590,15 @@ icon button at its top right) showing it read only full screen; an empty one
 shows nothing. An assignment answered on paper shows every canvas as its
 picture, sized like an image block (`canvasPictures`). A time limit running
 out with the board open presses its Done before the assignment is submitted;
-an assignment closing does not. A canvas's board (and a drawn sample's) is
-fetched through the signed-in resolve, or on a shared page through the page's
+an assignment closing does not. Every canvas here shows a stored picture,
+never its board drawn live (Epo 2026-12-10, P1 b): the canvas's `image`, and
+an answer's marking image, the one its Done made while in the tab, then the
+stored drawing's (`imageUrl` of `GET /api/drawings/{id}`, `useDrawingPicture`),
+so an answer's thumbnail shows the question's parts at 25 % as marking sees
+them. Boards are fetched only to open: the canvas's and the answer's while
+taking (the one board mounted ahead needs them), else on Open canvas. A
+canvas's board and picture (and a drawn sample's) are fetched through the
+signed-in resolve, or on a shared page through the page's
 asset route (`AssetUrlContext`: `/p/quizzes/{token}/assets/{id}`, or the
 note's for a quiz it embeds), which the site Worker passes as `application/gzip`
 bytes for a quiz or a note, never a flashcard set (`workers/site/public.ts`).
@@ -636,15 +646,19 @@ starts on an empty canvas of its own; a part that answered on its own canvas
 and now shares loses that drawing. An assignment's marking image is made under
 every marking, "Manual grading only" included, and kept with the attempt for
 Regrade with AI and a teacher's MCP agent (Epo 2026-12-02); a practice check's
-is kept only while its part waits on marking (Not marked). No picture of a
-drawing is shown: answers, results, Approve, the report and Files › Canvas draw
-it from the board (`drawBoardPreview`, `DrawingPreview`), fetched through `GET
-/api/drawings/{id}` by the member or the assignment's staff. A practice board goes
+is kept for good too, charged to the person attempting with its board (Epo
+2026-12-10, reversing the 2026-11-06 drop once marked). Answers, results,
+Approve, the report and Files › Canvas show that picture (Epo 2026-12-10,
+reversing 2026-11-06's "we draw like in materials"), its link and the board's
+from `GET /api/drawings/{id}` (`imageUrl`, `boardUrl`, hour-stable) for the
+member or the assignment's staff; the board is fetched only to open it
+(`fetchDrawingBoard`). A drawing kept without a picture (one marked before
+2026-12-10) shows an empty frame. A practice board goes
 when its quiz is deleted for good, an assignment's with the assignment; a leaving
 member keeps their unmarked boards and loses the marked ones.
 
 Files › Canvas (`CanvasTab`) is one list of the caller's canvases, then their drawings (Epo 2026-12-07); the Filter's Kind (`kind=canvas|drawing`, neither sent to a list) picks one. Canvases come from `GET /api/canvases` (their own and the ones they made in workspaces), each opening on its own canvas page, its ⋮ moving it to the Trash; Location and Workspace sort the canvas pages loaded, as that list has no server filter. The drawings (mocks S2 and S3) are the payer's whose
-parts are marked (`GET /api/drawings`), named by the quiz and its question (Q5, Q5 (a)) with no score; the row or card opens the drawing's own board read only (the full-screen board, its question named in the corner), its ⋮ holds only Delete, and the Files toolbar filters it by Location and Workspace (`location`, `workspaces`; the response's `count` stays every drawing's, as Delete all deletes them all; Epo 2026-11-26); the
+parts are marked (`GET /api/drawings`), named by the quiz and its question (Q5, Q5 (a)) with no score, each showing its stored picture (`imageUrl`, the hour-stable link, Epo 2026-12-10): whole and inset in the card's panel (`ThumbnailPanel` `inset`), 72 × 45 in the row; the row or card opens the drawing's own board read only (the full-screen board, its question named in the corner), its ⋮ holds only Delete, and the Files toolbar filters it by Location and Workspace (`location`, `workspaces`; the response's `count` stays every drawing's, as Delete all deletes them all; Epo 2026-11-26); the
 payer deletes a practice one (`DELETE /api/drawings/{id}`) or every practice one
 (`DELETE /api/drawings`, the response's `deletable` counting them), the marks
 staying, and the result then says "Drawing deleted". An assignment's drawing has
@@ -659,10 +673,9 @@ Marking (M1, Epo 2026-11-07): a drawing goes to the grading slot's model on the
 open answer's path, credits and settings, its marking image sent as a data URL
 in place of the answer (`grading.py` `drawing_message`), with the system prompt
 plus `DRAWN_SECTION`; open-answer calls are unchanged. A drawing's quotes are not
-checked against text and it gets no copy check. A part left Not marked keeps its
-image so Check again (practice) or Mark with AI (assignments) can give it its one
-marking later; the image goes once that marking lands (`DropDrawingImages`),
-before any approval. The grading slot requires `vision` (M4, Epo 2026-11-07,
+checked against text and it gets no copy check. A part left Not marked is
+given its one marking later by Check again (practice) or Mark with AI
+(assignments), on the kept image. The grading slot requires `vision` (M4, Epo 2026-11-07,
 `models.slotRequirements`). Each part answering in one canvas is marked as its
 own part (its text, marking scheme and drawn sample) on that drawing's
 marking image, the board copy of the stem's or group's canvas with the
@@ -685,9 +698,8 @@ tells the grader "The canvas may hold the student's answers to other parts
 too; mark only the answer to the part in <question>." (Epo 2026-11-23, every
 canvas call; bench `bench/grading/reports/2026-11-23-canvas-levels.md`: no
 part credited with another's answer, with or without it, but an unlabelled
-answer that fits two parts earns both). The image stays until no part it
-answers still waits on the AI (`doneDrawings`, for `DropDrawingImages`, the
-first check's `keepCheckDrawings` and a hand mark).
+answer that fits two parts earns both). The image is kept for good
+(`keepCheckDrawings`, Epo 2026-12-10).
 
 A quiz's canvas part may hold a drawn sample answer (Q3): `answer.sample:
 {board, image}`, two of the quiz's editor assets, the board gzipped under the
@@ -698,7 +710,7 @@ part. The live
 quiz keeps it with the keys (`sampleBoard`, `sampleImage`), and it counts,
 copies and freezes with the quiz's other assets; a copy missing either asset
 drops it whole. Authors draw it as the first block of the part's Solution in
-the quiz editor and the question dialog (`DrawnSampleField`, A1–A3); results show it drawn from its board, and marking sends its image
+the quiz editor and the question dialog (`DrawnSampleField`, A1–A3); the field and results show its stored image at most 480 × 300 (`DrawnSampleView`, Epo 2026-12-10), and marking sends its image
 before the student's drawing. Its board takes no pictures (Epo 2026-11-10):
 the sample names only its board and image, so a picture's file would have no
 reference to keep it.

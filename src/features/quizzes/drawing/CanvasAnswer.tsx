@@ -14,10 +14,18 @@ import { m } from '@/i18n';
 import { useOpenView } from '@/lib/openLink';
 import type { Answer } from '../grade';
 import { useBoardAhead } from './boardPrefetch';
-import { CanvasFrame, canvasBoard, useBoardAsset } from './CanvasFrame';
+import {
+  CanvasFrame,
+  canvasBoard,
+  useBoardAsset,
+  useCanvasPicture,
+} from './CanvasFrame';
 import type { PinnedQuestion } from './DrawingBoardScreen';
-import { storedDrawingId, useDrawingBoard } from './DrawingPreview';
-import { DRAWING_DELETED, fetchDrawingPicture } from './drawingBoards';
+import {
+  fetchDrawingPicture,
+  useDrawingBoard,
+  useDrawingPicture,
+} from './drawingBoards';
 import {
   DrawingDraftScope,
   DrawingUploader,
@@ -25,6 +33,7 @@ import {
   drawingDraftKey,
   heldDrawingPictures,
   isDrawingValue,
+  storedDrawingId,
 } from './drawingValue';
 
 /**
@@ -32,15 +41,19 @@ import {
  * part's canvas, or the stem's or group's its parts answer in (`hint` naming
  * them, `partId` the first's, which keeps the one drawing), with "Answer
  * inside the canvas" under it and Answer in Canvas centred below; once
- * answered, the answer drawn from its board, area only,
- * Answer in Canvas still under it; checked or read by staff (`review`), the answer (or the canvas,
- * when none) with Open canvas, the whole board read only. Answer in Canvas
- * opens the board full screen as a copy of the canvas, its parts the
- * question's and held as the teacher left them. A preview (`disabled`) shows
- * the buttons, taking no press. If the board's code could not load for a
- * press or Preview (an idle preload's failure leaves them), or the canvas
- * not yet answered on could not be fetched, the button is "This block cannot
- * be shown"; what is drawn stays (Epo 2026-11-20).
+ * answered, the answer's picture, area only, Answer in Canvas still under it;
+ * checked or read by staff (`review`), the answer (or the canvas, when none)
+ * with Open canvas, the whole board read only. Every one is a stored picture,
+ * never a board drawn live (Epo 2026-12-10): the canvas's `image`, and the
+ * answer's marking image, the one its Done made while in this tab, then the
+ * stored drawing's. Boards are fetched only to open: while taking (the one
+ * board mounted ahead needs them) or on Open canvas. Answer in Canvas opens
+ * the board full screen as a copy of the canvas, its parts the question's and
+ * held as the teacher left them. A preview (`disabled`) shows the buttons,
+ * taking no press. If the board's code could not load for a press or Preview
+ * (an idle preload's failure leaves them), or a board to open could not be
+ * fetched, the button is "This block cannot be shown"; what is drawn stays
+ * (Epo 2026-11-20).
  */
 export function CanvasAnswer({
   canvas,
@@ -73,27 +86,39 @@ export function CanvasAnswer({
   // In the page's URL where it keeps one (a canvas card's), so Back closes it.
   const [open, setOpen] = useOpenView(canvasName);
   const questionId = canvas && canvasBoard(canvas);
-  const { board: question, failed: lost } = useBoardAsset(questionId);
-  // The device's board, or the stored one once the server keeps it.
-  const fetched = useDrawingBoard(value);
-  const deleted = fetched === DRAWING_DELETED;
-  const answer = deleted ? null : fetched;
+  const local = isDrawingValue(value) ? value : null;
   const storedId = storedDrawingId(value);
-  const answered = isDrawingValue(value) || storedId !== null;
+  const answered = !!local || storedId !== null;
   const taking = !(review || disabled);
+  // The pictures shown: Done's in this tab, else the stored drawing's, else
+  // the canvas's.
+  const stored = useDrawingPicture(local ? null : storedId);
+  const canvasPicture = useCanvasPicture(answered ? undefined : canvas);
+  const picture = local
+    ? { failed: false, onError: () => undefined, src: local.image }
+    : answered
+      ? stored
+      : canvasPicture;
+  // The boards, to open: the canvas's while taking (the board starts as it),
+  // and the answer's, the device's or the stored one, while taking or opened.
+  const { board: question, failed: lost } = useBoardAsset(
+    taking || (open && !answered) ? questionId : undefined
+  );
+  const { board: answer, failed: answerLost } = useDrawingBoard(
+    value,
+    taking || open
+  );
   // The board opens once what it opens from is here: the answer, else the
   // canvas it starts as.
   const ready = answered ? !!answer : !questionId || !!question;
   const ahead = useBoardAhead(taking && ready);
-  // The board's code, or the canvas it starts as, could not load.
-  const failed = useCodeFailed(boardCode) || (!answered && lost);
-  // What the frame draws, and a read-only board opens.
-  const shown = answered ? answer : question;
+  // The board's code, or a board it opens, could not load.
+  const failed = useCodeFailed(boardCode) || (answered ? answerLost : lost);
   const done = (next: DrawingValue | null) => {
     onChange(next);
     setOpen(false);
   };
-  if (answered && deleted)
+  if (answered && stored.deleted)
     return <p className="t-meta text-fg-muted">{m.drawing_answer_deleted()}</p>;
   // Read with nothing drawn, there is nothing to show.
   if (review && !(answered || questionId)) return null;
@@ -101,8 +126,7 @@ export function CanvasAnswer({
   const corner = failed ? (
     <CannotShow className="absolute top-2 right-2 rounded-input bg-surface px-2 py-1" />
   ) : (
-    review &&
-    shown && (
+    review && (
       <IconButton
         className="absolute top-2 right-2"
         icon="maximize"
@@ -117,9 +141,9 @@ export function CanvasAnswer({
   return (
     <div className="flex flex-col gap-1.5">
       <CanvasFrame
-        board={shown}
         drawn={answered || !!questionId}
         label={answered ? m.drawing_answer_image() : m.question_ui_canvas()}
+        picture={picture}
       >
         {corner}
       </CanvasFrame>
@@ -174,9 +198,8 @@ export function CanvasAnswer({
 }
 
 /** A canvas answer as staff and results read it, outside the question runner
- * (R2, R3, S4): the answer drawn from its board, area only, with Open canvas,
- * the whole board read only. `blocks` are the part's text, pinned over the
- * board. */
+ * (R2, R3, S4): the answer's picture, area only, with Open canvas, the whole
+ * board read only. `blocks` are the part's text, pinned over the board. */
 export function ReviewedDrawing({
   blocks,
   marks,

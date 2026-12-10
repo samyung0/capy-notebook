@@ -14,9 +14,13 @@ import { CannotShow } from '@/features/materials/CannotShow';
 import type { DrawnSample } from '@/features/questions/types';
 import { m } from '@/i18n';
 import { useBoardAhead } from './boardPrefetch';
-import { useBoardAsset, useHeldWhileOpen } from './CanvasFrame';
+import {
+  useAssetPicture,
+  useBoardAsset,
+  useHeldWhileOpen,
+} from './CanvasFrame';
 import type { PinnedQuestion } from './DrawingBoardScreen';
-import { DrawingPreview } from './DrawingPreview';
+import type { PictureState } from './drawingBoards';
 import type { DrawingValue } from './drawingValue';
 
 /** Stores a drawn board, a sample answer's or a canvas's, as the quiz's or
@@ -104,6 +108,7 @@ export function DrawnSampleField({
     setOpenState(next);
     onOpenChange?.(next);
   };
+  const picture = useAssetPicture(sample?.image);
   const { board, failed: sampleLost } = useBoardAsset(sample?.board);
   const { board: canvas, failed: canvasLost } = useBoardAsset(question);
   // Either board, the sample's or the canvas it starts from, is here first.
@@ -135,7 +140,7 @@ export function DrawnSampleField({
     <>
       {sample ? (
         <div className="flex flex-col items-start gap-2">
-          {board && <DrawingPreview board={board} />}
+          {!picture.failed && <SamplePicture picture={picture} />}
           {button}
         </div>
       ) : (
@@ -172,10 +177,26 @@ export function DrawnSampleField({
   );
 }
 
-/** A checked canvas part's sample answer, drawn from its board (R1), or
- * "This block cannot be shown" when its board could not be fetched. */
+/** A drawn sample answer's stored picture (Epo 2026-12-10, never its board
+ * drawn live), its area at most 480 × 300 and starting at its column's edge
+ * (Epo 2026-11-13), its box held while it loads. */
+function SamplePicture({ picture }: { picture: PictureState }) {
+  return (
+    <img
+      alt={m.question_ui_sample_answer_heading()}
+      className="aspect-[8/5] h-auto w-[480px] max-w-full bg-white"
+      height={300}
+      onError={picture.onError}
+      src={picture.src}
+      width={480}
+    />
+  );
+}
+
+/** A checked canvas part's sample answer, its picture (R1), or "This block
+ * cannot be shown" when its picture could not be fetched. */
 export function DrawnSampleView({ sample }: { sample: DrawnSample }) {
-  const { board, failed } = useBoardAsset(sample.board);
-  if (failed) return <CannotShow />;
-  return board ? <DrawingPreview board={board} /> : null;
+  const picture = useAssetPicture(sample.image);
+  if (picture.failed) return <CannotShow />;
+  return <SamplePicture picture={picture} />;
 }

@@ -81,6 +81,7 @@ import {
   addPaperFile,
   assignmentActivity,
   assignmentHandlers,
+  keepMockDrawing,
   numberedTitle,
   recentFor,
   submissionMarkScope,
@@ -3757,6 +3758,12 @@ export const handlers = [
     // An embedded quiz records nothing: graded, returned without an id.
     if (quizMt.parentMaterialId)
       return HttpResponse.json({ ...at, id: '', questions: [graded] });
+    // As the server: each drawing is kept, its answer then {drawing: id}.
+    for (const [part, value] of Object.entries(answers))
+      if (isDrawingValue(value))
+        at.answers[part] = {
+          drawing: keepMockDrawing(part, value.board, value.image),
+        };
     if (existing) db.attempts.splice(db.attempts.indexOf(existing), 1);
     db.attempts.unshift(at);
     return HttpResponse.json(at);
