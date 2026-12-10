@@ -132,7 +132,9 @@ func mcpClassDefinitions() []Definition {
 				"do. With assignment_id, only what is given changes and the rest stays; members see the " +
 				"change at once. Capy stores no time zone: give times in RFC 3339 with the client's local " +
 				"offset, or ask the user. marking ai or ai_approve has Capy's AI mark answers when members " +
-				"submit, as when a teacher picks it in the app. Returns the assignment.",
+				"submit, as when a teacher picks it in the app. Publishing first draws any canvas picture " +
+				"that is missing; if that takes more than a few seconds the call is refused — call again " +
+				"shortly. Returns the assignment.",
 			InputSchema: obj(map[string]any{
 				"assignment_id": str("An assignment to change, from list_assignments. Omit to create."),
 				"workspace_id": str("Creating an assignment: the class, from " +
