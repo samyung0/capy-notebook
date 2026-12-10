@@ -1419,7 +1419,12 @@ Outside this directory, for BlockSuite:
     delta until its first update. And the editor's unit spec's key is optional
     (`inline-spec.ts`), as zod 3 read it; zod 4 (local change 5) refused every run
     without it, logging a ZodError on each key typed in the editor. The code
-    block's `'code-block-uint': z.undefined()` has the same shape, left as is.
+    block's `'code-block-uint'` had the same shape (local change 96).
+96. The code block's unit spec's key is optional (`affine/blocks/code`
+    `code-block-inline.ts`, marked `Capy (local change 96)`; Epo 2026-12-11,
+    "can fix when conveient"), as 95 did for the formula editor: zod 4 (local
+    change 5) refused every run without `'code-block-uint'`, logging a ZodError
+    on each key typed in a code block.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

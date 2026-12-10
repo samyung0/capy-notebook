@@ -22,7 +22,9 @@ export const CodeBlockUnitSpecExtension =
   InlineSpecExtension<AffineTextAttributes>({
     name: 'code-block-unit',
     schema: z.object({
-      'code-block-uint': z.undefined(),
+      // Capy (local change 96): optional, as zod 3 read it; zod 4 refuses a
+      // run without the key, logging a ZodError on every key typed.
+      'code-block-uint': z.undefined().optional(),
     }),
     match: () => true,
     renderer: ({ delta }) => {
