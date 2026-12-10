@@ -1,7 +1,8 @@
 # Question canvas pictures drawn in Rust (plan, 2026-12-10)
 
-**Status: plan only, nothing built.** It needs Epo's picks (§11) before any
-code. Pictures for the visual picks:
+**Status: plan only, nothing built.** Scope settled by Epo on 2026-12-10
+(server only, a one-to-one port); four picks and the order of work remain
+(§11) before any code. Pictures for the visual picks:
 https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC
 
 Asked by Epo through the coordinator "Canvas geometry: angles, arcs and 3D
@@ -30,6 +31,12 @@ Facts below were checked against the code on `claude/epic-robinson-d80644`
   upgraded alone.
 - Two renderers (BlockSuite live, Rust for agent pictures) are fine if the
   gap is small. The vendored BlockSuite may be changed freely.
+- **Server only** (2026-12-10): the browser keeps drawing Done's picture with
+  BlockSuite and html2canvas as today ("loading a wasm just for capturing
+  makes no sense"); no WebAssembly build.
+- **A one-to-one port of the editor's drawing** (2026-12-10), no cheaper
+  variants: the connector router, the seeded hand-drawn outlines and laid-out
+  notes are requirements.
 
 ## 1. What is there today
 
@@ -77,7 +84,8 @@ image, PNG or WebP crate. The only V8 is the Markdown import
 
 ## 2. Where the renderer lives and its shape
 
-A new crate, `collaboration-rs/crates/picture`, with one entry point:
+A module of collab's server crate, `crates/server/src/picture/`, with one
+entry point:
 
 ```rust
 pub fn draw(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result<Picture, Refusal>
@@ -87,15 +95,13 @@ pub fn draw(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result
 It runs in four steps, as BetterOffice's raster crates do:
 
 1. **Read** the board as the board writer does, so the renderer and the writer
-   agree on every field and default. The writer lives in collab's server crate,
-   which is a binary with no library, and its agent-facing records leave out
-   `seed` and swap stroke points for a count (`records.rs:509-538`). So the
-   board model moves first into a library crate, `crates/board` (the catalog,
-   `records`, `rules`, `shape_marks`, `solid`, the board root), and the
-   renderer reads its lower layer (`Layout`/`Held`), which keeps every stored
-   prop. The server then depends on `crates/board` as the renderer does. (The
-   alternative, the renderer as a module of the server crate, avoids the move
-   but rules out WebAssembly later, P6.)
+   agree on every field and default. The writer is in the same crate
+   (`board_agent`); its agent-facing records leave out `seed` and swap stroke
+   points for a count (`records.rs:509-538`), so the renderer reads the lower
+   layer (`Layout`/`Held`), which keeps every stored prop. A module rather
+   than a crate of its own because the server crate is a binary with no
+   library, and with no WebAssembly build nothing else needs the board model;
+   splitting it into a library stays possible later.
 2. **Lay out** what the editor computes and never saves (§3): connector routes,
    stroke outlines, Scribbled outlines, text wraps, note blocks, formula boxes,
    plane grids and labels.
@@ -130,10 +136,7 @@ left out). A picture is estimated at well under 100 ms (resvg drew the
 sample board's preview SVG in 55–65 ms on the Mac with fonts loaded once; to
 measure). Fonts load once at start.
 
-**WebAssembly later** (an open question, §11 P6): the crate keeps to pure
-Rust with no threads or files, so it can be built for the browser later
-(BetterOffice's `*-view-wasm` crates return display lists to TypeScript
-painters; ours could paint in Rust onto a canvas's pixels). Not planned now.
+No WebAssembly build (decided): the browser's picture stays BlockSuite's.
 
 ## 3. Element kinds and how close each gets to Done
 
@@ -157,12 +160,12 @@ Lines are TypeScript today; Rust sizes are estimates.
 | Locked items | `lockedBySelf`, groups | drawn together as one sheet at 0.25 alpha under the rest | small | exact |
 | Brush, highlighter | points (Float32 relative to `xywh`), colour, width | the outline (perfect-freehand, ~820 lines) | ~500 Rust | same outline |
 | Shape, General | type, `xywh`, rotate, fill, stroke, dash, text runs | geometry (~740), renderers (~900) | ~900 Rust | exact |
-| Shape, Scribbled | the same plus `seed`, `roughness` | the hand-drawn outline (seeded rough, ~2,150 lines; seed 0 falls back to `Math.random`) | ~1,200 Rust, pick P3 | stroke for stroke, given a seed |
+| Shape, Scribbled | the same plus `seed`, `roughness` | the hand-drawn outline (seeded rough, ~2,150 lines; seed 0 falls back to `Math.random`) | ~1,200 Rust | stroke for stroke, given a seed |
 | Shape marks | `marks`, `marksFrame` | ticks, arcs, labels (`shapeMarks.ts` 503, part of `graph/marks.ts`) | ~600 Rust | exact |
-| Connector | ends, mode, endpoint styles, stroke, label, `rough`, `roughness`, `seed` | **the route** (`path` is `@local`): straight, curve, orthogonal through A* (~1,250 + 299 lines, geometry ~1,500); hand-drawn when `rough` is set | ~1,800 Rust, picks P2 and P3 | the same route, given the same end shapes |
+| Connector | ends, mode, endpoint styles, stroke, label, `rough`, `roughness`, `seed` | **the route** (`path` is `@local`): straight, curve, orthogonal through A* (~1,250 + 299 lines, geometry ~1,500); hand-drawn when `rough` is set | ~1,800 Rust | the same route, given the same end shapes |
 | Text, text in shapes and connectors | runs, font, size, `hasMaxWidth` | **wraps** (canvas `measureText`, line height measured in the DOM, ~650 lines) | ~600 Rust | same breaks with the same font files (line height is a constant to read off the app) |
 | Group | children, title | nothing drawn | none | exact |
-| Note | xywh, background, style, paragraph and list children | **the whole layout** (Lit blocks in the DOM, html2canvas), and so its height | pick P4 | depends on the pick |
+| Note | xywh, background, style, paragraph and list children | **the whole layout** (Lit blocks in the DOM, html2canvas), and so its height | headings, quotes, bullets, numbers, checkboxes, toggles, images, inline bold, italic, underline, strike, code and colour, with the same fonts and spacing (~1,000 Rust) | close; line breaks may differ slightly |
 | Image | the asset | decode | `image` decoders (PNG, JPEG, WebP, GIF first frame) | exact |
 | Formula card | `latex` | **KaTeX layout** in the DOM | katex-rs + walker, §5 | 45/49/52 of 58 trial formulas within 0.2/0.5/1 px; everyday 17/17 within 0.2 px |
 | Plane card | elements, `ppu`, origin, fit, polar | grid, ticks, axis labels, curves (`graph/draw.ts` 893 + fit/view/model ~700); formulas in it need §5 | ~1,600 Rust | exact geometry; labels in Liberation Sans for Arial |
@@ -179,12 +182,10 @@ Two things that look like vendored BlockSuite changes are not needed:
 - **Note height.** The editor already writes a note's measured height back
   (local change 75, `note-size.ts`). But no browser measures an agent's note
   before the server draws it (the guide tells agents "Capy does not measure
-  the words"), so the height comes from the renderer's own layout under P4 a,
-  and connector ends follow it. Under P4 b the note is drawn in the box the
-  agent gave.
-- **Connector routes are not saved, and need not be.** With the router ported
-  (P2 a), Rust routes from the same inputs. Saving the route would only help a
-  renderer that does not route.
+  the words"), so the height comes from the renderer's own layout, and
+  connector ends follow it.
+- **Connector routes are not saved, and need not be.** With the router ported,
+  Rust routes from the same inputs.
 
 ## 4. Fonts
 
@@ -260,7 +261,7 @@ Removing board-render (§8) leaves `draw` with nothing to draw its picture.
 
 - **D1 (recommended): refuse `draw`** with "Drawing on question canvases is
   paused while Capy's picture renderer is rebuilt; send the canvas empty, as
-  `{"type": "canvas"}`" until §10 step 8 turns it back on. Empty canvas blocks,
+  `{"type": "canvas"}`" until §10 step 7 turns it back on. Empty canvas blocks,
   kept drawings and everything else keep working. Changes MCP texts: the
   `save_questions` tool text in `server/internal/agenttools/mcp_pipeline_writes.go`,
   the guide pages `question-canvases.md` and `quizzes.md` ("Drawn answers")
@@ -300,7 +301,7 @@ Nothing of it has reached main or UAT, so no host needs cleaning.
 ## 9. Tests against the browser's picture
 
 - **Reference pictures**: a corpus of question boards under
-  `collaboration-rs/crates/picture/tests/boards/`, one or more per kind and
+  `collaboration-rs/crates/server/fixtures/pictures/`, one or more per kind and
   style, the coordinator's sample board, a person-drawn board with an image,
   and the edge cases (rotated shapes, dashed strokes, every connector mode and
   endpoint, notes with every block kind, refused formulas). A Playwright script
@@ -316,7 +317,7 @@ Nothing of it has reached main or UAT, so no host needs cleaning.
 - **Budgets**: a picture under 300 KiB and under a time limit on the corpus;
   the katex version pair test (§5).
 
-## 10. Order of work
+## 10. Order of work (proposed; Epo to confirm)
 
 Each step lands alone unless it says otherwise.
 
@@ -325,29 +326,30 @@ Each step lands alone unless it says otherwise.
 2. **Previews to stored pictures** (§6, the picks of P1). Browser only.
 3. **Formula fixes in the browser**: `\boxed`, array verticals, `\colorbox`,
    `\cancel`. TypeScript only.
-4. **The board model as a library**: move the catalog, records, rules, shape
-   marks and solids out of the server binary into `crates/board`. No change in
-   behaviour; collab's tests prove it.
-5. **The crate's frame**: display list, tiny-skia painter, fonts (the woff2
+4. **The renderer's frame**: display list, tiny-skia painter, fonts (the woff2
    conversion script, Liberation, KaTeX faces, the `FontStore` weight
    extension), palette, locked sheet, WebP with the size refusal, General
    shapes, brush and highlighter, text and wraps, groups, images; the reference
    corpus and the compare test. Not called by anything yet.
-6. **The rest of the kinds**, one change each: shape marks, charts, solids,
-   planes, connectors (P2), Scribbled shapes and connectors (P3), notes (P4).
-7. **Formulas**: katex-rs, the walker, the fallback, every KaTeX pin to
+5. **The rest of the kinds**, one change each: shape marks, charts, solids,
+   planes, connectors (the router), hand-drawn shapes and connectors, notes.
+6. **Formulas**: katex-rs, the walker, the fallback, every KaTeX pin to
    0.19.1 and the version pair test.
-8. **Wire it up**: `POST /internal/boards/question` answers the picture (and Go
+7. **Wire it up**: `POST /internal/boards/question` answers the picture (and Go
    sends a kept board's images, P8), Go stores it, `draw` is turned back on
    (MCP texts back, told to Epo first), docs, a check on UAT with real agent
-   drawings. Needs 4–7.
+   drawings. Needs 4–6.
 
-Rough size (estimate): 9,000–11,000 lines of Rust with tests for steps 5–7,
+Rough size (estimate): 9,000–11,000 lines of Rust with tests for steps 4–6,
 most of it ports of code that exists in TypeScript.
 
 ## 11. Picks for Epo
 
-Pictures for P2, P3, P4, P5 and the formula fallback:
+Settled on 2026-12-10: P2, P3 and P4 are the one-to-one ports (the router,
+the seeded hand-drawn outlines, laid-out notes), and P6 is no WebAssembly.
+Open: P1, P5, P7, P8 and the order of work (§10).
+
+Pictures for P5 and the formula fallback:
 https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC (private to the account;
 sources and crops in `artifacts/2026-12-10-canvas-renderer-plan/` of the
 epic-robinson worktree, not committed)
@@ -355,25 +357,14 @@ epic-robinson worktree, not committed)
 - **P1. Which previews switch now?** Recommended: the question canvas and
   drawn samples (free). Student answers would show the faded question items;
   Files › Canvas drawings would need practice marking images kept and charged.
-- **P2. Connectors.** a) port the editor's router: the same routes as Done
-  (recommended). b) straight lines between the shapes' edges: smaller, curves
-  and elbows lost.
-- **P3. Scribbled shapes and hand-drawn connectors.** a) port the seeded
-  hand-drawn outline: the same strokes as Done (recommended). b) draw them
-  plain.
-- **P4. Notes.** a) lay out the note's blocks (headings, quotes, bullets,
-  numbers, checkboxes, toggles, images, inline bold, italic, underline,
-  strike, code and colour) with the same fonts and spacing: close to Done,
-  small line-break differences, and the note's height comes from this layout
-  (recommended). b) the note's colour with its text as plain lines, in the
-  box the agent gave.
+- **P2, P3, P4** (settled): port the router, the hand-drawn outlines and the
+  note layout.
 - **P5. Chinese, Japanese and Korean text** on server pictures. Recommended:
   Noto Sans TC first, then SC, JP and KR, from BetterOffice's CJK font pack as
   files loaded on first use. The browser uses the viewer's system face
   (PingFang, Microsoft JhengHei), so these glyphs look a little different in
   agent pictures.
-- **P6. WebAssembly for the browser later?** Recommended: not now; the crate
-  stays able to.
+- **P6** (settled): no WebAssembly build.
 - **P7. May an agent's drawing be saved before its picture exists?**
   Recommended: no (§7 D1 until the renderer lands, then it is drawn in the same
   request).
