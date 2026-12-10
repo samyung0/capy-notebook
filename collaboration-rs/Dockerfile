@@ -21,8 +21,10 @@ RUN pnpm --filter @capy-notebook/notes-markdown build
 # and cut by crates/picture/scripts/fonts.py, never kept in git.
 FROM python:3.13-slim-bookworm AS fonts
 RUN pip install --no-cache-dir 'fonttools[woff]==4.69.1'
-COPY collaboration-rs/crates/picture/scripts/fonts.py /fonts.py
-RUN python -I /fonts.py server /fonts
+# At its repo path: the script finds the crate and the repo from its own place.
+WORKDIR /repo
+COPY collaboration-rs/crates/picture/scripts/fonts.py ./collaboration-rs/crates/picture/scripts/fonts.py
+RUN python -I collaboration-rs/crates/picture/scripts/fonts.py server /fonts
 
 # The V8 crate downloads its prebuilt static library here (network, or
 # RUSTY_V8_ARCHIVE pointing at a local copy).
