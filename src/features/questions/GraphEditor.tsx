@@ -29,6 +29,7 @@ import {
   ToolbarPopoverContent,
   ToolbarPopoverItem,
 } from '@/components/ui/ToolbarPopover';
+import { refusedIn } from '@/features/blocksuite/boardCharacters';
 import { EraserTrail } from '@/features/blocksuite/boardEraser';
 import type { UndoTarget } from '@/features/collaboration/undo';
 import { drawGraph } from '@/features/graph/draw';
@@ -1486,6 +1487,7 @@ function GraphStage({
               onOpenAutoFocus={(event) => event.preventDefault()}
             >
               <FormulaCard
+                checked={!!plane && !plane.list}
                 latex={formula.latex}
                 onCancel={() => setFormula(null)}
                 onSave={(latex) => {
@@ -1661,10 +1663,13 @@ function GraphStage({
  * the card open until KaTeX can draw it (one it refuses, its 32-level nesting
  * guard too, stays to fix); an empty one takes the formula away. */
 function FormulaCard({
+  checked,
   latex,
   onCancel,
   onSave,
 }: {
+  /** A question canvas's plane: what its picture can't draw is refused. */
+  checked: boolean;
   latex: string;
   onCancel: () => void;
   onSave: (latex: string) => void;
@@ -1679,6 +1684,11 @@ function FormulaCard({
     }
     if ([...value].length > limits.QUESTION_GRAPH_LATEX_MAX) {
       setError(m.drawing_board_formula_too_long());
+      return;
+    }
+    const char = checked ? refusedIn(value) : null;
+    if (char) {
+      setError(m.drawing_board_character_refused({ char }));
       return;
     }
     try {

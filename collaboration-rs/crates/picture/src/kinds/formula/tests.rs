@@ -86,9 +86,9 @@ fn katex_and_katex_rs_move_together() {
 }
 
 /// Every formula of the corpora draws or is refused, none panics, on a
-/// thread with the server's 2 MiB stack; of what KaTeX accepts, only text
-/// no face has (CJK) is refused: the layout reads every structure KaTeX
-/// builds.
+/// thread with the server's 2 MiB stack; of what KaTeX accepts, only
+/// characters a board may not hold are refused: the layout reads every
+/// structure KaTeX builds.
 #[test]
 fn the_hostile_corpus_draws_or_refuses() {
     std::thread::Builder::new()
@@ -116,6 +116,43 @@ fn the_hostile_corpus_draws_or_refuses() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+/// Chinese in `\text` draws in Noto Sans TC, where Chrome takes the
+/// device's face: an em per ideograph as both have, after KaTeX's own faces
+/// and Times New Roman's stand-in lack it. An emoji draws in colour.
+#[test]
+fn cjk_and_emoji_in_text_fall_back() {
+    let fonts = Fonts::load().unwrap();
+    let formula = drawing("x+\\text{中文 \u{1F600}}", &fonts, "a formula").unwrap();
+    let steps: Vec<_> = formula
+        .steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Text { text, size, .. } => Some((text.clone(), *size)),
+            _ => None,
+        })
+        .collect();
+    let (text, size) = steps
+        .iter()
+        .find(|(text, _)| text.contains('中'))
+        .unwrap()
+        .clone();
+    let items = replay(&formula, Matrix::IDENTITY, &fonts).unwrap();
+    let glyphs: Vec<_> = items
+        .iter()
+        .filter_map(|item| match item {
+            display::Item::Glyphs(run) => Some(run.glyphs.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(glyphs.iter().any(|glyph| fonts.is_colour(glyph.face.id)));
+    let face = fonts.katex("KaTeX_Main", 400, false).unwrap();
+    let chain = fonts.katex_chain(face, 400, false).unwrap();
+    let (_, width) = layout::shape(&fonts, &chain, "中文", size).unwrap();
+    assert!((width - 2.0 * size).abs() < 1e-3, "{width}");
+    assert!(text.starts_with("中文"));
 }
 
 /// The page the Chrome truths were taken on (`truths.json`): plain HTML,

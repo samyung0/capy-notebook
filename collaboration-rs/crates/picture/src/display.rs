@@ -5,8 +5,9 @@
 
 use std::sync::Arc;
 
-use ooxml_text::FontId;
 use tiny_skia::{Color, FillRule, Path, Pixmap, Rect, Stroke, Transform};
+
+use crate::fonts::Face;
 
 #[derive(Clone, Debug)]
 pub struct DisplayList {
@@ -67,16 +68,13 @@ pub enum Item {
     },
 }
 
-/// Shaped glyphs of one face, size and colour.
+/// Shaped glyphs of one size and colour, each in its own face (a text's
+/// fallback faces among them).
 #[derive(Clone, Debug)]
 pub struct GlyphRun {
-    pub face: FontId,
     /// Font size, in the units of `transform`'s source (CSS pixels).
     pub size: f32,
     pub color: Color,
-    /// The synthetic oblique of a face without italics (Chrome's skew of
-    /// -1/4), or 0.
-    pub skew: f32,
     /// From the run's units to device pixels.
     pub transform: Transform,
     /// Whether glyph origins snap as a canvas places them on an unturned
@@ -85,9 +83,11 @@ pub struct GlyphRun {
     pub glyphs: Vec<PlacedGlyph>,
 }
 
-/// A glyph id at its origin on the baseline, in the run's units.
+/// A glyph id of a face at its origin on the baseline, in the run's units.
+/// The face carries its synthetic oblique (Chrome's skew of -1/4), or 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlacedGlyph {
+    pub face: Face,
     pub id: u16,
     pub x: f32,
     pub y: f32,

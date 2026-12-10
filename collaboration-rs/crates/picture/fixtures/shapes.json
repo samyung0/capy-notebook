@@ -4,6 +4,7 @@
     {
       "id": "rect",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a1",
       "seed": 1001,
       "xywh": "[100,100,200,120]",
@@ -34,6 +35,7 @@
     {
       "id": "rounded",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a2",
       "seed": 1002,
       "xywh": "[360,100,200,120]",
@@ -261,6 +263,7 @@
     {
       "id": "shadow",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a12",
       "seed": 1012,
       "xywh": "[1260,320,200,120]",
@@ -286,6 +289,7 @@
     {
       "id": "thin",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a13",
       "seed": 1013,
       "xywh": "[1520,320,160,120]",
@@ -331,6 +335,7 @@
     {
       "id": "hidden",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a15",
       "seed": 1015,
       "xywh": "[100,600,200,200]",
@@ -352,6 +357,7 @@
     {
       "id": "turned",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a16",
       "seed": 1016,
       "xywh": "[400,600,240,100]",

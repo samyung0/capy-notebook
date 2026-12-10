@@ -26,6 +26,7 @@ import { SYMBOLS, symbolLabel } from '@/features/graph/tools';
 import { inertTex } from '@/features/materials/inertTex';
 import mathFieldStyles from '@/features/questions/mathField.css?inline';
 import { getLocale, m } from '@/i18n';
+import { refusedIn } from './boardCharacters';
 import { LATEX_MAX } from './boardData';
 import {
   type Drawn,
@@ -36,7 +37,7 @@ import {
 } from './boardFormulaDraw';
 import { refusesAdds } from './boardFull';
 import type { PlaneElementModel } from './boardPlane';
-import { type FormulaStart, setFormulaOpener } from './boardTools';
+import { boardKindOf, type FormulaStart, setFormulaOpener } from './boardTools';
 import { drawCard } from './cardBitmap';
 
 export class FormulaElementModel extends GfxPrimitiveElementModel<{
@@ -260,6 +261,12 @@ export async function openFormulaCard(
     }
     if (typed.length > LATEX_MAX) {
       fail(m.drawing_board_formula_too_long());
+      return;
+    }
+    // A question's canvas holds only what its picture draws (Done's check).
+    const char = boardKindOf(gfx.std) === 'question' ? refusedIn(typed) : null;
+    if (char) {
+      fail(m.drawing_board_character_refused({ char }));
       return;
     }
     let drawn: Drawn;

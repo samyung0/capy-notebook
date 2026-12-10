@@ -146,6 +146,7 @@ import { fitImageOffThread } from '@/lib/fitImageOffThread';
 import { fromBase64, toBase64 } from './base64';
 import { anyOutside, mountAnswerArea, storedArea } from './boardArea';
 import { BoardBlobSource } from './boardBlobs';
+import { refusedValue } from './boardCharacters';
 import { ChartElementModel, chartExtensions, openChart } from './boardChart';
 import { asImage } from './boardData';
 import {
@@ -1364,6 +1365,9 @@ export function mountDrawingBoard(
       [
         ...new Set(imageBlocks().flatMap(({ props }) => props.sourceId ?? [])),
       ].map((id) => ({ file: blobs.held(id), id })),
+    /** `toImage`'s picture as PNG, before the compressor: the picture crate's
+     * references (/dev/drawing, `gen:picture-references`). */
+    markingImage: () => lightImage('marking'),
     /** Opens the full-board editor of the plane, chart or solid card `id`, or
      * a shape's marks: false when the board has no such card (or opens nothing
      * for editing). */
@@ -1406,6 +1410,28 @@ export function mountDrawingBoard(
     refreshCards: () => {
       refreshMaterialCards();
       refreshMiscLists();
+    },
+    /** The first character on the board, the question's own parts left out,
+     * that its picture cannot draw, or null: Done refuses the board while it
+     * holds one, as the server refuses an agent's (`picture::refused`). */
+    refused: () => {
+      const blocks = store.spaceDoc.getMap<unknown>('blocks');
+      // A block with the blocks under it: a note's paragraphs.
+      const tree = (id: string): unknown[] => {
+        const block = blocks.get(id);
+        if (!(block instanceof Y.Map)) return [];
+        const children = block.get('sys:children');
+        return [
+          block,
+          ...(children instanceof Y.Array
+            ? children.toArray().flatMap((child) => tree(String(child)))
+            : []),
+        ];
+      };
+      return refusedValue([
+        ...gfx.layer.canvasElements.filter(own).map(({ yMap }) => yMap),
+        ...gfx.layer.blocks.filter(own).flatMap(({ id }) => tree(id)),
+      ]);
     },
     /** Brings `id` into view when it is out of it, so a card's runner mounts. */
     reveal: (id: string) => {

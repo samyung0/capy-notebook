@@ -1685,6 +1685,39 @@ fn drawn_question() -> Doc {
     doc
 }
 
+/// A question's canvas holds only what its picture draws: Chinese, Greek
+/// and emoji are written; Hebrew, anywhere in an op's text, is refused
+/// naming it, as the browser's Done refuses it.
+#[test]
+fn a_question_canvas_refuses_what_its_picture_cannot_draw() {
+    let doc = first_state();
+    ask(
+        &doc,
+        json!([add(
+            json!({"type": "text", "id": "t1", "x": 40, "y": 40, "w": 300, "h": 30, "text": "中文 αβγ 😀"})
+        )]),
+    )
+    .unwrap();
+    let refusal = ask(
+        &doc,
+        json!([
+            add(json!({"type": "text", "x": 40, "y": 100, "w": 200, "h": 30, "text": "fine"})),
+            add(
+                json!({"type": "note", "x": 40, "y": 200, "w": 240, "h": 160, "blocks": [
+                    {"type": "paragraph", "text": "שלום"},
+                ]})
+            ),
+        ]),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(refusal.code, "invalid_input");
+    assert_eq!(
+        refusal.message,
+        "op 2: Capy can't draw \u{5E9} (U+05E9) on a canvas yet"
+    );
+}
+
 #[test]
 fn a_question_canvas_takes_its_kinds() {
     let doc = drawn_question();

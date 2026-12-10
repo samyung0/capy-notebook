@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { toBase64 } from '@/features/blocksuite/base64';
 import { drawBoardPreview } from '@/features/blocksuite/boardPreview';
 import {
   type DrawingBoardOptions,
@@ -9,8 +10,10 @@ import { usePlaneEditor } from '@/features/questions/PlaneEditorHost';
 /** The drawing answer's board on its own, for building it, for its spec and for
  * bench:canvas, with its handle on `window`. Not linked from anywhere. `__reopen(doc,
  * true)` opens a saved board as a teacher sees it; `__mount(options)` opens one with
- * any options; `__preview(doc, size)` draws it as lists do. `?unmounted` mounts
- * nothing until `__mount`. */
+ * any options; `__preview(doc, size)` draws it as lists do; `__marking()` answers
+ * Done's marking picture of the mounted board as base64 PNG, before the WebP
+ * compressor (the picture crate's references, `gen:picture-references`).
+ * `?unmounted` mounts nothing until `__mount`. */
 export default function DevDrawingBoard() {
   const { openPlane, planeEditor } = usePlaneEditor();
   const container = useRef<HTMLDivElement>(null);
@@ -49,6 +52,11 @@ export default function DevDrawingBoard() {
     ) => mount({ fitPadding, readOnly, saved });
     Object.assign(window, {
       __board: board,
+      __marking: async () => {
+        if (!board) throw new Error('no board mounted');
+        const png = await board.markingImage();
+        return toBase64(new Uint8Array(await png.arrayBuffer()));
+      },
       __mount: mount,
       __preview: (saved: string, size: { height: number; width: number }) =>
         drawBoardPreview(saved, size, 'question'),

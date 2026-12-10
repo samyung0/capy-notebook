@@ -315,7 +315,15 @@ becuase the asset cannot be resolved"): a picture whose asset is gone
 (deleted, purged, out of the bucket) is kept as named, in Go, the retrieval
 service's own-asset check and MCP's draw alike, and every board shows it as
 missing (a placeholder, below). The cap stays 10 on every board, since the
-server resolves each picture when it draws one. A canvas part answers on one canvas, which
+server resolves each picture when it draws one. A canvas's text holds only the
+characters its picture draws (Epo 2026-12-10, plan §5a; the table and its fonts
+in [frontend/plate-editor.md](frontend/plate-editor.md), Characters on a
+question's canvas): Latin, Greek, Cyrillic, symbols, Chinese, Japanese, Korean
+and emoji, never right-to-left or complex scripts. Done on the board refuses the
+first other one ("Capy can't draw {char} on a canvas yet", the board stays
+open), and collab refuses an agent's op on a question's canvas whose text holds
+one, naming it (`op 2: Capy can't draw ש (U+05E9) on a canvas yet`,
+`board_agent::write::drawable`). A canvas part answers on one canvas, which
 `partAnswerCanvas` (`questions/types.ts`, authored or learner questions) and
 Go's `questions.PartAnswerCanvas` return with where it sits (the stem, the
 group by id or the part) and its index there: the first of its own blocks, or,

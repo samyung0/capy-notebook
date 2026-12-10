@@ -4,6 +4,7 @@
     {
       "id": "under",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a1",
       "seed": 1001,
       "xywh": "[150,150,400,300]",

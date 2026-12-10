@@ -681,11 +681,7 @@ fn clip_out(
 /// difference of the ascent and descent normalised to the em
 /// (`NormalizedTypoAscentAndDescent`), each to a 64th of a pixel.
 fn middle(font: &Font) -> Result<f64, Refusal> {
-    let metrics = font
-        .fonts
-        .store()
-        .metrics(font.face.id)
-        .map_err(|error| Refusal::Fonts(error.to_string()))?;
+    let metrics = font.fonts.metrics(font.face.id)?;
     let (typo_ascent, typo_descent) = (
         f32::from(metrics.os2_typo_ascender),
         f32::from(metrics.os2_typo_descender),

@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 items = { path = "crates/items" }
 notes = { path = "crates/notes" }
+picture = { path = "crates/picture" }
 sources = { path = "crates/sources" }
 ydoc = { path = "crates/ydoc" }
 # One yrs for the server and the Office engines: the fork's patched copy.

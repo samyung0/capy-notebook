@@ -1,20 +1,31 @@
 //! The server's faces (plan §4) and how a canvas font picks one.
 //!
 //! The board's faces are TrueType files converted from the exact woff2 files
-//! the browser loads (`scripts/fonts.py`, from `drawingBoard.css`), a variable
-//! face pinned at the weight its @font-face declares, so BetterOffice's
-//! `FontStore` (which reads a variable font's default instance only) draws
-//! the browser's outlines and advances. A family picks its face as CSS does
-//! (style, then the weight order of CSS Fonts 4 §5.2); a family without
-//! italics gets Chrome's synthetic oblique. Liberation Sans, Serif and Mono
-//! (`scripts/liberation.mjs`) stand in for Arial, Times New Roman and the
-//! notes' code stack in later kinds.
+//! the browser loads (`scripts/fonts.py board`, from `drawingBoard.css`), a
+//! variable face pinned at the weight its @font-face declares, so
+//! BetterOffice's `FontStore` (which reads a variable font's default instance
+//! only) draws the browser's outlines and advances. A family picks its face as
+//! CSS does (style, then the weight order of CSS Fonts 4 §5.2); a family
+//! without italics gets Chrome's synthetic oblique. Liberation Sans, Serif and
+//! Mono (`scripts/liberation.mjs`) stand in for Arial, Times New Roman and the
+//! notes' code stack.
 //!
-//! Later steps add the faces a board's own fonts lack, after the board face
-//! in [Fonts::chain]: Noto Sans for Greek, Cyrillic and symbols, the CJK
-//! faces, Noto Color Emoji; KaTeX's faces stand apart, by explicit family.
+//! A character a text's face lacks is looked for along its [chain]: Noto
+//! Sans's Greek and Cyrillic and Noto Sans Math, which the board's CSS
+//! declares beside each board face (embedded, as the browser's files), then
+//! the server's own faces, Noto Sans TC, SC, JP and KR and Noto Color Emoji,
+//! which live in the collab image only (`scripts/fonts.py server`) and are
+//! read from their folder the first time a character needs one. What a
+//! board may hold at all is [crate::characters]'s table, generated from these
+//! same files.
 
-use ooxml_text::{FontId, FontStore};
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
+
+use ooxml_text::{
+    FontId, FontMetrics, FontStore, GlyphOutline, ShapeDirection, ShapeFeature, ShapedGlyph,
+    shape_with_direction,
+};
 
 use crate::Refusal;
 
@@ -48,6 +59,19 @@ const FILES: &[(&str, &[u8])] = faces![
     "jetbrains-mono-400-italic.ttf",
     "jetbrains-mono-600-normal.ttf",
     "jetbrains-mono-600-italic.ttf",
+    "noto-sans-greek-300-normal.ttf",
+    "noto-sans-greek-300-italic.ttf",
+    "noto-sans-greek-400-normal.ttf",
+    "noto-sans-greek-400-italic.ttf",
+    "noto-sans-greek-600-normal.ttf",
+    "noto-sans-greek-600-italic.ttf",
+    "noto-sans-cyrillic-300-normal.ttf",
+    "noto-sans-cyrillic-300-italic.ttf",
+    "noto-sans-cyrillic-400-normal.ttf",
+    "noto-sans-cyrillic-400-italic.ttf",
+    "noto-sans-cyrillic-600-normal.ttf",
+    "noto-sans-cyrillic-600-italic.ttf",
+    "noto-sans-math-400-normal.ttf",
     "LiberationSans-Regular.ttf",
     "LiberationSans-Bold.ttf",
     "LiberationSans-Italic.ttf",
@@ -108,6 +132,32 @@ const FAMILIES: &[(&str, &[Declared])] = &[
     ("blocksuite:surface:JetBrainsMono", JETBRAINS_MONO),
 ];
 
+/// Noto Sans's Greek and Cyrillic (`@fontsource-variable/noto-sans`, its
+/// subset files pinned at each weight a board face declares) and Noto Sans
+/// Math: `drawingBoard.css` declares the three beside every board face, at
+/// its style and weight, for the characters their unicode-range names (the
+/// files keep only those).
+const NOTO_GREEK: &[Declared] = &[
+    (false, 300, "noto-sans-greek-300-normal.ttf"),
+    (true, 300, "noto-sans-greek-300-italic.ttf"),
+    (false, 400, "noto-sans-greek-400-normal.ttf"),
+    (true, 400, "noto-sans-greek-400-italic.ttf"),
+    (false, 600, "noto-sans-greek-600-normal.ttf"),
+    (true, 600, "noto-sans-greek-600-italic.ttf"),
+];
+const NOTO_CYRILLIC: &[Declared] = &[
+    (false, 300, "noto-sans-cyrillic-300-normal.ttf"),
+    (true, 300, "noto-sans-cyrillic-300-italic.ttf"),
+    (false, 400, "noto-sans-cyrillic-400-normal.ttf"),
+    (true, 400, "noto-sans-cyrillic-400-italic.ttf"),
+    (false, 600, "noto-sans-cyrillic-600-normal.ttf"),
+    (true, 600, "noto-sans-cyrillic-600-italic.ttf"),
+];
+const NOTO_MATH: &[Declared] = &[(false, 400, "noto-sans-math-400-normal.ttf")];
+/// In the order the CSS declares them beside a face; a later rule is tried
+/// first.
+const NOTO: &[&[Declared]] = &[NOTO_GREEK, NOTO_CYRILLIC, NOTO_MATH];
+
 const LIBERATION_SANS: &[Declared] = &[
     (false, 400, "LiberationSans-Regular.ttf"),
     (true, 400, "LiberationSans-Italic.ttf"),
@@ -130,9 +180,11 @@ const SYSTEM: &[(&str, &[Declared])] = &[
 ];
 
 /// A note's faces (`kinds::note`): the app's "Fustat Variable" (its range
-/// is 200 to 800) pinned at the weights a note's text takes, and Liberation
-/// Mono, the open face in inline code's stack (plan §4).
+/// is 200 to 800) pinned at the weights a note's text, its footnote numbers
+/// and its missing-picture card take, and Liberation Mono, the open face in
+/// inline code's stack (plan §4).
 const FUSTAT_VARIABLE: &[Declared] = &[
+    (false, 400, "fustat-400-normal.ttf"),
     (false, 500, "fustat-500-normal.ttf"),
     (false, 600, "fustat-600-normal.ttf"),
     (false, 700, "fustat-700-normal.ttf"),
@@ -149,13 +201,61 @@ const NOTES: &[(&str, &[Declared])] = &[
     ("Liberation Mono", LIBERATION_MONO),
 ];
 
+/// The server's faces (`scripts/fonts.py server`), read from their folder
+/// on first use, in the order a character is looked for in them: Noto Sans
+/// TC first (Epo, P5; the app's own CJK stack, `cjkFont.css`, also puts
+/// Traditional Chinese first), then SC, JP and KR (each holding only what
+/// the ones before it lack), at 400 and 600 as the app's CJK stack draws
+/// them; then Noto Color Emoji.
+const SERVER_CJK: &[&[Declared]] = &[
+    &[
+        (false, 400, "noto-sans-tc-400.ttf"),
+        (false, 600, "noto-sans-tc-600.ttf"),
+    ],
+    &[
+        (false, 400, "noto-sans-sc-400.ttf"),
+        (false, 600, "noto-sans-sc-600.ttf"),
+    ],
+    &[
+        (false, 400, "noto-sans-jp-400.ttf"),
+        (false, 600, "noto-sans-jp-600.ttf"),
+    ],
+    &[
+        (false, 400, "noto-sans-kr-400.ttf"),
+        (false, 600, "noto-sans-kr-600.ttf"),
+    ],
+];
+const SERVER_EMOJI: &[Declared] = &[(false, 400, EMOJI)];
+const EMOJI: &str = "noto-color-emoji.ttf";
+/// Every server face's file, in the order of their stores.
+const SERVER: [&str; 9] = [
+    "noto-sans-tc-400.ttf",
+    "noto-sans-tc-600.ttf",
+    "noto-sans-sc-400.ttf",
+    "noto-sans-sc-600.ttf",
+    "noto-sans-jp-400.ttf",
+    "noto-sans-jp-600.ttf",
+    "noto-sans-kr-400.ttf",
+    "noto-sans-kr-600.ttf",
+    EMOJI,
+];
+
 /// Chrome's synthetic oblique (`SkFont::setSkewX(-1/4)`).
 const SYNTHETIC_SKEW: f32 = -0.25;
+
+/// A registered face: one of the embedded store's, or a server face's own
+/// store (loaded on first use).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FaceId {
+    /// 0: the embedded store; n: the store of `SERVER[n - 1]`.
+    store: u8,
+    id: FontId,
+}
 
 /// A face as a canvas font picked it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Face {
-    pub id: FontId,
+    pub id: FaceId,
     /// The x skew per unit of y (y down) Chrome adds for an italic the
     /// family lacks; 0 otherwise.
     pub skew: f32,
@@ -170,16 +270,33 @@ pub struct Vertical {
     pub line_gap: f64,
 }
 
-/// The server's faces in one store, loaded once. Not `Sync`: the store
-/// caches shapes in cells, so share it behind a lock or keep one per thread.
+/// A server face's store once read, or why it could not be.
+type Loaded = Result<FontStore, String>;
+
+/// The server's faces in one store, loaded once, and the large ones in
+/// their own stores, each read on first use. Not `Sync`: the stores cache
+/// shapes in cells, so share it behind a lock or keep one per thread.
 pub struct Fonts {
     store: FontStore,
     ids: Vec<(&'static str, FontId)>,
+    server_dir: PathBuf,
+    server: [OnceCell<Loaded>; SERVER.len()],
 }
 
 impl Fonts {
-    /// Registers every embedded face.
-    pub fn load() -> Result<Fonts, Refusal> {
+    /// The embedded faces, and the server's from `server_dir` (the collab
+    /// image's `COLLABORATION_PICTURE_FONTS`), each read the first time a
+    /// character needs it; every one of them must be there.
+    pub fn open(server_dir: &Path) -> Result<Fonts, Refusal> {
+        for file in SERVER {
+            let path = server_dir.join(file);
+            if !path.is_file() {
+                return Err(Refusal::Fonts(format!(
+                    "{} is missing: scripts/fonts.py server writes it",
+                    path.display()
+                )));
+            }
+        }
         let mut store = FontStore::new();
         let mut ids = Vec::with_capacity(FILES.len() + KATEX_FILES.len());
         for (file, bytes) in FILES.iter().chain(KATEX_FILES) {
@@ -188,44 +305,195 @@ impl Fonts {
                 .map_err(|error| Refusal::Fonts(format!("{file}: {error}")))?;
             ids.push((*file, id));
         }
-        Ok(Fonts { store, ids })
+        Ok(Fonts {
+            store,
+            ids,
+            server_dir: server_dir.to_owned(),
+            server: std::array::from_fn(|_| OnceCell::new()),
+        })
     }
 
-    pub fn store(&self) -> &FontStore {
-        &self.store
+    /// [Fonts::open] on this checkout's `fonts/server`, where `pnpm
+    /// test:collaboration` fetches the server's faces: for tests and tools.
+    pub fn load() -> Result<Fonts, Refusal> {
+        Fonts::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/server"))
     }
 
-    fn file(&self, file: &str) -> Result<FontId, Refusal> {
+    /// The store a face is in, a server face's read on first use.
+    fn store_of(&self, id: FaceId) -> Result<&FontStore, Refusal> {
+        let Some(index) = usize::from(id.store).checked_sub(1) else {
+            return Ok(&self.store);
+        };
+        let loaded = self.server[index].get_or_init(|| {
+            let path = self.server_dir.join(SERVER[index]);
+            let bytes =
+                std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            let mut store = FontStore::new();
+            store
+                .register(bytes)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            Ok(store)
+        });
+        loaded
+            .as_ref()
+            .map_err(|error| Refusal::Fonts(error.clone()))
+    }
+
+    fn file(&self, file: &str) -> Result<FaceId, Refusal> {
+        if let Some(index) = SERVER.iter().position(|name| *name == file) {
+            return Ok(FaceId {
+                store: u8::try_from(index + 1).map_err(|_| Refusal::Fonts(file.to_owned()))?,
+                id: FontId::from_u32(0),
+            });
+        }
         self.ids
             .iter()
             .find(|(name, _)| *name == file)
-            .map(|(_, id)| *id)
+            .map(|(_, id)| FaceId { store: 0, id: *id })
             .ok_or_else(|| Refusal::Fonts(format!("{file} is not embedded")))
     }
 
-    /// The face a canvas font `style weight family` draws with (`family` as
-    /// BlockSuite stores it, `blocksuite:surface:Inter`, or a [SYSTEM]
-    /// family).
-    pub fn face(&self, family: &str, weight: u16, italic: bool) -> Result<Face, Refusal> {
-        let declared = FAMILIES
-            .iter()
-            .chain(SYSTEM)
-            .chain(NOTES)
-            .find(|(name, _)| *name == family)
-            .map(|(_, declared)| *declared)
-            .ok_or_else(|| Refusal::Font(family.to_owned()))?;
-        let (file, synthetic) =
-            select(declared, weight, italic).ok_or_else(|| Refusal::Font(family.to_owned()))?;
+    fn declared(&self, declared: &[Declared], weight: u16, italic: bool) -> Result<Face, Refusal> {
+        let ((_, _, file), synthetic) =
+            select(declared, weight, italic).ok_or_else(|| Refusal::Fonts("no faces".into()))?;
         Ok(Face {
             id: self.file(file)?,
             skew: if synthetic { SYNTHETIC_SKEW } else { 0.0 },
         })
     }
 
-    /// The faces a character is looked for in, in order. Only the board face
-    /// so far; later steps add the coverage faces after it.
-    pub fn chain(&self, face: Face) -> [Face; 1] {
-        [face]
+    /// The face a canvas font `style weight family` draws with (`family` as
+    /// BlockSuite stores it, `blocksuite:surface:Inter`, or a [SYSTEM]
+    /// family).
+    pub fn face(&self, family: &str, weight: u16, italic: bool) -> Result<Face, Refusal> {
+        Ok(self.chain(family, weight, italic)?.0)
+    }
+
+    /// A canvas font's face and the faces a character is looked for in, in
+    /// order. A board family's Noto faces come first, as the CSS declares
+    /// them after its own (so tried first, for their few characters), at the
+    /// style and weight of the face it picked (slanted as it is); any other
+    /// family's come after it, picked by CSS matching. The server's faces
+    /// end every chain.
+    pub fn chain(
+        &self,
+        family: &str,
+        weight: u16,
+        italic: bool,
+    ) -> Result<(Face, Vec<Face>), Refusal> {
+        if let Some((_, declared)) = FAMILIES.iter().find(|(name, _)| *name == family) {
+            let ((style, picked, file), synthetic) =
+                select(declared, weight, italic).ok_or_else(|| Refusal::Font(family.to_owned()))?;
+            let skew = if synthetic { SYNTHETIC_SKEW } else { 0.0 };
+            let face = Face {
+                id: self.file(file)?,
+                skew,
+            };
+            let mut chain = Vec::new();
+            for noto in NOTO.iter().rev() {
+                // The math face's one file is declared at every face's style
+                // and weight: picked as the face was, never slanted itself.
+                let file = noto
+                    .iter()
+                    .find(|(i, w, _)| (*i, *w) == (style, picked))
+                    .or_else(|| noto.first().filter(|_| noto.len() == 1))
+                    .map(|(_, _, file)| *file)
+                    .ok_or_else(|| Refusal::Font(family.to_owned()))?;
+                chain.push(Face {
+                    id: self.file(file)?,
+                    skew,
+                });
+            }
+            chain.push(face);
+            chain.extend(self.server_chain(weight, italic)?);
+            return Ok((face, chain));
+        }
+        let declared = SYSTEM
+            .iter()
+            .chain(NOTES)
+            .find(|(name, _)| *name == family)
+            .map(|(_, declared)| *declared)
+            .ok_or_else(|| Refusal::Font(family.to_owned()))?;
+        let face = self
+            .declared(declared, weight, italic)
+            .map_err(|_| Refusal::Font(family.to_owned()))?;
+        let mut chain = vec![face];
+        chain.extend(self.tail(weight, italic)?);
+        Ok((face, chain))
+    }
+
+    /// What every face but a board family's falls back to: the Noto faces
+    /// by CSS matching, then the server's.
+    fn tail(&self, weight: u16, italic: bool) -> Result<Vec<Face>, Refusal> {
+        let mut chain = NOTO
+            .iter()
+            .map(|noto| self.declared(noto, weight, italic))
+            .collect::<Result<Vec<_>, _>>()?;
+        chain.extend(self.server_chain(weight, italic)?);
+        Ok(chain)
+    }
+
+    /// The CJK faces at the weight CSS matching picks, then the emoji; an
+    /// italic slanted, as Chrome slants a fallback face without one.
+    fn server_chain(&self, weight: u16, italic: bool) -> Result<Vec<Face>, Refusal> {
+        SERVER_CJK
+            .iter()
+            .chain([&SERVER_EMOJI])
+            .map(|declared| self.declared(declared, weight, italic))
+            .collect()
+    }
+
+    /// Whether `face` draws `c`: its file's cmap has it.
+    pub fn covers(&self, face: Face, c: char) -> Result<bool, Refusal> {
+        self.store_of(face.id)?
+            .covers(face.id.id, c)
+            .map_err(|error| Refusal::Fonts(error.to_string()))
+    }
+
+    /// Whether `id` is the colour emoji face, whose glyphs are COLRv1
+    /// paintings ([crate::paint]).
+    pub fn is_colour(&self, id: FaceId) -> bool {
+        usize::from(id.store) == SERVER.len()
+    }
+
+    /// `text` shaped in `id` at `size`, left to right (HarfBuzz's defaults
+    /// and `features`).
+    pub fn shape(
+        &self,
+        id: FaceId,
+        text: &str,
+        size: f32,
+        features: &[ShapeFeature],
+    ) -> Result<Vec<ShapedGlyph>, Refusal> {
+        shape_with_direction(
+            self.store_of(id)?,
+            id.id,
+            text,
+            size,
+            features,
+            ShapeDirection::Ltr,
+        )
+        .map_err(|error| Refusal::Fonts(error.to_string()))
+    }
+
+    /// A glyph's outline, in font units (y up).
+    pub fn outline(&self, id: FaceId, glyph: u16) -> Result<GlyphOutline, Refusal> {
+        self.store_of(id)?
+            .outline_glyph(id.id, glyph)
+            .map_err(|error| Refusal::Fonts(error.to_string()))
+    }
+
+    pub fn metrics(&self, id: FaceId) -> Result<&FontMetrics, Refusal> {
+        self.store_of(id)?
+            .metrics(id.id)
+            .map_err(|error| Refusal::Fonts(error.to_string()))
+    }
+
+    /// The face's file, for what the store does not read (COLR, CPAL).
+    pub fn bytes(&self, id: FaceId) -> Result<&[u8], Refusal> {
+        self.store_of(id)?
+            .font_bytes(id.id)
+            .map_err(|error| Refusal::Fonts(error.to_string()))
     }
 
     pub fn vertical(&self, face: Face, size: f64) -> Result<Vertical, Refusal> {
@@ -236,10 +504,7 @@ impl Fonts {
     /// rounds them in device pixels, so at 2 a half pixel is kept (a note's
     /// DOM, `kinds::note`).
     pub fn vertical_at(&self, face: Face, size: f64, device: f64) -> Result<Vertical, Refusal> {
-        let metrics = self
-            .store
-            .metrics(face.id)
-            .map_err(|error| Refusal::Fonts(error.to_string()))?;
+        let metrics = self.metrics(face.id)?;
         // Skia (FreeType) reads the typo metrics under USE_TYPO_METRICS, else
         // hhea, in f32 at the text size; Chrome rounds each half to a pixel.
         let (ascent, descent, gap) = if metrics.os2_fs_selection & (1 << 7) != 0 {
@@ -268,8 +533,8 @@ impl Fonts {
 
 /// CSS font matching over one family's faces: italic faces for italic (else
 /// normal ones, slanted), normal for normal (else italic), then the nearest
-/// weight in CSS Fonts 4's order. The file and whether it is slanted.
-fn select(declared: &[Declared], weight: u16, italic: bool) -> Option<(&'static str, bool)> {
+/// weight in CSS Fonts 4's order. The face and whether it is slanted.
+fn select(declared: &[Declared], weight: u16, italic: bool) -> Option<(Declared, bool)> {
     let styled: Vec<&Declared> = declared.iter().filter(|face| face.0 == italic).collect();
     let (faces, synthetic) = if styled.is_empty() {
         (declared.iter().collect::<Vec<_>>(), italic)
@@ -302,7 +567,7 @@ fn select(declared: &[Declared], weight: u16, italic: bool) -> Option<(&'static 
     faces
         .into_iter()
         .min_by_key(order)
-        .map(|face| (face.2, synthetic))
+        .map(|face| (*face, synthetic))
 }
 
 // KaTeX's faces (`kinds::formula`) -------------------------------------------
@@ -401,12 +666,8 @@ impl Fonts {
             .find(|(name, _)| *name == family)
             .map(|(_, declared)| *declared)
             .ok_or_else(|| Refusal::Font(family.to_owned()))?;
-        let (file, synthetic) =
+        let ((_, own, file), synthetic) =
             select(declared, weight, italic).ok_or_else(|| Refusal::Font(family.to_owned()))?;
-        let own = declared
-            .iter()
-            .find(|face| face.2 == file)
-            .map_or(0, |face| face.1);
         if weight >= BOLD_THRESHOLD && own < BOLD_THRESHOLD {
             return Err(Refusal::Unsupported(format!("bold {family}")));
         }
@@ -415,19 +676,40 @@ impl Fonts {
             skew: if synthetic { SYNTHETIC_SKEW } else { 0.0 },
         })
     }
+
+    /// The faces a formula's text looks a character up in: its KaTeX face,
+    /// then `.katex`'s Times New Roman (Liberation Serif), and the faces every
+    /// text falls back to, matched at the text's weight and style. Chrome
+    /// falls back to the device's faces there (CJK in `\text` among them).
+    pub fn katex_chain(&self, face: Face, weight: u16, italic: bool) -> Result<Vec<Face>, Refusal> {
+        let mut chain = vec![face, self.declared(LIBERATION_SERIF, weight, italic)?];
+        chain.extend(self.tail(weight, italic)?);
+        Ok(chain)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use skrifa::MetadataProvider;
+
     use super::*;
+
+    impl Fonts {
+        /// The file a face was read from.
+        fn name(&self, id: FaceId) -> &'static str {
+            match usize::from(id.store).checked_sub(1) {
+                Some(index) => SERVER[index],
+                None => self.ids.iter().find(|(_, own)| *own == id.id).unwrap().0,
+            }
+        }
+    }
 
     #[test]
     fn katex_faces_go_by_their_declarations() {
         let fonts = Fonts::load().unwrap();
         let file = |family, weight, italic| {
             let face = fonts.katex(family, weight, italic).unwrap();
-            let name = fonts.ids.iter().find(|(_, id)| *id == face.id).unwrap().0;
-            (name, face.skew)
+            (fonts.name(face.id), face.skew)
         };
         // The files all say regular: "sin" stays upright, x italic.
         assert_eq!(
@@ -459,29 +741,27 @@ mod tests {
 
     #[test]
     fn weights_fall_as_css_matches_them() {
+        let file = |declared, weight, italic| {
+            let ((_, _, file), synthetic) = select(declared, weight, italic).unwrap();
+            (file, synthetic)
+        };
+        assert_eq!(file(FUSTAT, 500, false), ("fustat-400-normal.ttf", false));
+        assert_eq!(file(FUSTAT, 700, false), ("fustat-600-normal.ttf", false));
+        assert_eq!(file(FUSTAT, 300, true), ("fustat-300-normal.ttf", true));
         assert_eq!(
-            select(FUSTAT, 500, false),
-            Some(("fustat-400-normal.ttf", false))
+            file(COMIC_NEUE, 700, true),
+            ("comic-neue-700-italic.ttf", false)
+        );
+        assert_eq!(file(LORA, 300, false), ("lora-400-normal.ttf", false));
+        assert_eq!(file(LORA, 500, true), ("lora-400-italic.ttf", false));
+        // CJK as the app's own stack draws it: 500 Regular, 600 on Semibold.
+        assert_eq!(
+            file(SERVER_CJK[0], 500, false),
+            ("noto-sans-tc-400.ttf", false)
         );
         assert_eq!(
-            select(FUSTAT, 700, false),
-            Some(("fustat-600-normal.ttf", false))
-        );
-        assert_eq!(
-            select(FUSTAT, 300, true),
-            Some(("fustat-300-normal.ttf", true))
-        );
-        assert_eq!(
-            select(COMIC_NEUE, 700, true),
-            Some(("comic-neue-700-italic.ttf", false))
-        );
-        assert_eq!(
-            select(LORA, 300, false),
-            Some(("lora-400-normal.ttf", false))
-        );
-        assert_eq!(
-            select(LORA, 500, true),
-            Some(("lora-400-italic.ttf", false))
+            file(SERVER_CJK[0], 700, false),
+            ("noto-sans-tc-600.ttf", false)
         );
     }
 
@@ -499,10 +779,65 @@ mod tests {
             fonts.face("Comic Sans", 400, false),
             Err(Refusal::Font("Comic Sans".into()))
         );
+        for file in SERVER {
+            let face = fonts.file(file).unwrap();
+            assert!(fonts.metrics(face).unwrap().units_per_em > 0, "{file}");
+        }
+    }
+
+    /// A board face's chain mirrors its CSS: its Noto faces at its own style
+    /// and weight, tried first (declared last), slanted as it is; the CJK
+    /// faces at the weight the app's stack draws, then the emoji.
+    #[test]
+    fn chains_follow_the_board_css() {
+        let fonts = Fonts::load().unwrap();
+        let names = |family, weight, italic| {
+            let (_, chain) = fonts.chain(family, weight, italic).unwrap();
+            chain
+                .iter()
+                .map(|face| (fonts.name(face.id), face.skew))
+                .collect::<Vec<_>>()
+        };
+        let slant = SYNTHETIC_SKEW;
+        assert_eq!(
+            names("blocksuite:surface:Inter", 700, true),
+            [
+                ("noto-sans-math-400-normal.ttf", slant),
+                ("noto-sans-cyrillic-600-normal.ttf", slant),
+                ("noto-sans-greek-600-normal.ttf", slant),
+                ("fustat-600-normal.ttf", slant),
+                ("noto-sans-tc-600.ttf", slant),
+                ("noto-sans-sc-600.ttf", slant),
+                ("noto-sans-jp-600.ttf", slant),
+                ("noto-sans-kr-600.ttf", slant),
+                ("noto-color-emoji.ttf", slant),
+            ]
+        );
+        assert_eq!(
+            names("blocksuite:surface:Lora", 400, true)[..4],
+            [
+                ("noto-sans-math-400-normal.ttf", 0.0),
+                ("noto-sans-cyrillic-400-italic.ttf", 0.0),
+                ("noto-sans-greek-400-italic.ttf", 0.0),
+                ("lora-400-italic.ttf", 0.0),
+            ]
+        );
+        assert_eq!(
+            names("Fustat Variable", 500, false)[..5],
+            [
+                ("fustat-500-normal.ttf", 0.0),
+                ("noto-sans-greek-400-normal.ttf", 0.0),
+                ("noto-sans-cyrillic-400-normal.ttf", 0.0),
+                ("noto-sans-math-400-normal.ttf", 0.0),
+                ("noto-sans-tc-400.ttf", 0.0),
+            ]
+        );
     }
 
     /// The faces here are the ones `drawingBoard.css` declares, named as
-    /// `scripts/fonts.py` names their converted files.
+    /// `scripts/fonts.py` names their converted files; beside each board
+    /// face, the three Noto faces at its style and weight, whose files hold
+    /// only what their unicode-range names.
     #[test]
     fn faces_match_the_board_css() {
         let css = std::fs::read_to_string(concat!(
@@ -510,26 +845,46 @@ mod tests {
             "/../../../src/features/blocksuite/drawingBoard.css"
         ))
         .unwrap();
-        let mut declared = Vec::new();
+        let fonts = Fonts::load().unwrap();
+        let (mut declared, mut noto) = (Vec::new(), Vec::new());
         for block in css.split("@font-face").skip(1) {
+            let block = &block[..block.find('}').unwrap()];
             let field = |name: &str| {
-                let start = block.find(&format!("{name}:")).unwrap() + name.len() + 1;
-                block[start..].split(';').next().unwrap().trim().to_owned()
+                let start = block.find(&format!("{name}:"))? + name.len() + 1;
+                Some(block[start..].split(';').next()?.trim().to_owned())
             };
-            let family = field("font-family").trim_matches('"').to_owned();
-            let italic = field("font-style") == "italic";
-            let weight: u16 = field("font-weight").parse().unwrap();
-            let url = field("src");
+            let family = field("font-family").unwrap().trim_matches('"').to_owned();
+            let italic = field("font-style").unwrap() == "italic";
+            let weight: u16 = field("font-weight").unwrap().parse().unwrap();
+            let url = field("src").unwrap();
             let url = url.split('"').nth(1).unwrap();
             let stem = url.rsplit('/').next().unwrap().trim_end_matches(".woff2");
-            let (name, rest) = stem.split_once("-latin-").unwrap();
-            let file = if url.contains("-wght-") {
-                let style = if italic { "italic" } else { "normal" };
-                format!("{name}-{weight}-{style}.ttf")
-            } else {
-                format!("{name}-{rest}.ttf")
-            };
-            declared.push((family, italic, weight, file));
+            let stem = stem.replace("-latin-", "-");
+            let style = if italic { "italic" } else { "normal" };
+            let file = format!("{}.ttf", stem.replace("-wght-", &format!("-{weight}-")));
+            match field("unicode-range") {
+                None => declared.push((family, italic, weight, file)),
+                Some(range) => {
+                    let named: Vec<(u32, u32)> = range
+                        .split(',')
+                        .map(|part| {
+                            let part = part.trim().trim_start_matches("U+");
+                            let (first, last) = part.split_once('-').unwrap_or((part, part));
+                            let hex = |n| u32::from_str_radix(n, 16).unwrap();
+                            (hex(first), hex(last))
+                        })
+                        .collect();
+                    let bytes = fonts.bytes(fonts.file(&file).unwrap()).unwrap();
+                    let charmap = skrifa::FontRef::new(bytes).unwrap().charmap();
+                    for (point, _) in charmap.mappings() {
+                        assert!(
+                            named.iter().any(|(a, b)| (*a..=*b).contains(&point)),
+                            "{file} draws U+{point:04X} outside its range"
+                        );
+                    }
+                    noto.push((family, italic, weight, file, style));
+                }
+            }
         }
         let mut ours: Vec<_> = FAMILIES
             .iter()
@@ -542,5 +897,142 @@ mod tests {
         declared.sort();
         ours.sort();
         assert_eq!(declared, ours);
+        let mut expected: Vec<_> = ours
+            .iter()
+            .flat_map(|(family, italic, weight, _)| {
+                let style = if *italic { "italic" } else { "normal" };
+                ["greek", "cyrillic"]
+                    .map(|set| format!("noto-sans-{set}-{weight}-{style}.ttf"))
+                    .into_iter()
+                    .chain(["noto-sans-math-400-normal.ttf".to_owned()])
+                    .map(|file| (family.clone(), *italic, *weight, file, style))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        noto.sort();
+        expected.sort();
+        assert_eq!(noto, expected);
+    }
+
+    /// The faces' characters, as skrifa reads their cmaps.
+    fn coverage(bytes: &[u8]) -> std::collections::BTreeSet<u32> {
+        skrifa::FontRef::new(bytes)
+            .unwrap()
+            .charmap()
+            .mappings()
+            .map(|(point, _)| point)
+            .collect()
+    }
+
+    /// The table (`characters.rs`, and the browser's
+    /// `boardCharacters.generated.ts`) is what the faces say: every
+    /// character all faces a text starts in draw, or one every text falls
+    /// back to draws, less right-to-left and complex scripts and private
+    /// use; tab, the line breaks and what shaping hides.
+    #[test]
+    fn the_character_table_is_the_faces() {
+        use unicode_bidi::{BidiClass, bidi_class};
+        let fonts = Fonts::load().unwrap();
+        let mut starts: Option<std::collections::BTreeSet<u32>> = None;
+        let mut falls = std::collections::BTreeSet::new();
+        for (file, bytes) in FILES {
+            if file.starts_with("noto-sans-") {
+                falls.extend(coverage(bytes));
+            } else {
+                let own = coverage(bytes);
+                starts = Some(match starts {
+                    Some(held) => held.intersection(&own).copied().collect(),
+                    None => own,
+                });
+            }
+        }
+        for file in SERVER {
+            falls.extend(coverage(fonts.bytes(fonts.file(file).unwrap()).unwrap()));
+        }
+        let refused = |c: char| {
+            use BidiClass::*;
+            let point = u32::from(c);
+            matches!(
+                bidi_class(c),
+                R | AL | RLE | LRE | RLO | LRO | PDF | RLI | LRI | FSI | PDI
+            ) || [
+                (0x900, 0xDFF),
+                (0xE00, 0xE7F),
+                (0xA8E0, 0xA8FF),
+                (0x1CD0, 0x1CFF),
+            ]
+            .iter()
+            .any(|(a, b)| (*a..=*b).contains(&point))
+                || (0xE000..=0xF8FF).contains(&point)
+                || point >= 0xF0000
+        };
+        let expected: Vec<u32> = (0..=0x10FFFF)
+            .filter_map(char::from_u32)
+            .filter(|c| {
+                let point = u32::from(*c);
+                (starts.as_ref().unwrap().contains(&point)
+                    || falls.contains(&point)
+                    || matches!(c, '\t' | '\n' | '\r')
+                    || crate::text::default_ignorable(*c))
+                    && !refused(*c)
+            })
+            .map(u32::from)
+            .collect();
+        let held: Vec<u32> = crate::characters::DRAWABLE
+            .chunks(2)
+            .flat_map(|run| run[0]..=run[1])
+            .collect();
+        assert_eq!(held.len(), expected.len());
+        assert!(held == expected, "characters.rs is not the faces' table");
+        // The browser's table is the same runs.
+        let ts = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../src/features/blocksuite/boardCharacters.generated.ts"
+        ))
+        .unwrap();
+        let body = &ts[ts.find("= [").unwrap() + 3..ts.rfind(']').unwrap()];
+        let browser: Vec<u32> = body
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(|n| u32::from_str_radix(n.trim_start_matches("0x"), 16).unwrap())
+            .collect();
+        assert_eq!(browser, crate::characters::DRAWABLE);
+    }
+
+    /// Every character a board may hold draws a real glyph (none is
+    /// `.notdef`) in every face's chain: a board family's, a note's, a
+    /// label's and a formula's.
+    #[test]
+    fn every_held_character_has_a_glyph() {
+        let fonts = Fonts::load().unwrap();
+        let mut chains: Vec<(&str, Vec<Face>)> = Vec::new();
+        for (family, weight, italic) in [
+            ("blocksuite:surface:Inter", 400, false),
+            ("blocksuite:surface:ComicNeue", 700, true),
+            ("blocksuite:surface:Lora", 400, false),
+            ("blocksuite:surface:JetBrainsMono", 300, true),
+            ("Fustat Variable", 500, false),
+            ("Liberation Mono", 400, false),
+            ("Arial", 400, false),
+            ("Times New Roman", 700, true),
+        ] {
+            chains.push((family, fonts.chain(family, weight, italic).unwrap().1));
+        }
+        for family in ["KaTeX_Main", "KaTeX_Math"] {
+            let face = fonts.katex(family, 400, true).unwrap();
+            chains.push((family, fonts.katex_chain(face, 400, true).unwrap()));
+        }
+        let drawn = crate::characters::DRAWABLE
+            .chunks(2)
+            .flat_map(|run| run[0]..=run[1])
+            .filter_map(char::from_u32)
+            .filter(|c| !(c.is_ascii_control() || crate::text::default_ignorable(*c)));
+        for c in drawn {
+            for (family, chain) in &chains {
+                let found = chain.iter().any(|face| fonts.covers(*face, c).unwrap());
+                assert!(found, "{family} has no glyph for U+{:04X}", u32::from(c));
+            }
+        }
     }
 }

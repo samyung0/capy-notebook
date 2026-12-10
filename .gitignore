@@ -130,3 +130,6 @@ plate-playground-template
 
 # Local security worklist: it names open findings, so it never goes in this public repo
 /todo-security.md
+
+# The picture renderer's server faces (crates/picture/scripts/fonts.py server).
+/collaboration-rs/crates/picture/fonts/server/

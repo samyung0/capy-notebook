@@ -1,9 +1,10 @@
 {
-  "budget": 0,
+  "budget": 40,
   "elements": [
     {
       "id": "part",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a1",
       "seed": 1001,
       "xywh": "[200,200,500,300]",
@@ -141,6 +142,7 @@
     {
       "id": "own",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a6",
       "seed": 1006,
       "xywh": "[600,600,300,160]",

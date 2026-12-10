@@ -7,16 +7,13 @@
 //! A note's picture without its file is that card, not the board's own
 //! "Image not available" box (`missingImage`, `kinds::image`): Done
 //! captures the note's DOM, where the image block shows the card. Its words
-//! take `--affine-font-family` (Inter, then the system's), which the app
-//! never loads: Done draws them in the device's face, and the server in the
-//! stack's Arial (Liberation Sans), as it draws footnote labels.
+//! are Fustat, which the board's CSS pins in place of AFFiNE's stack (Epo
+//! 2026-12-10), as it does a footnote's number.
 
 use tiny_skia::{Color, FillRule, PathBuilder, Rect};
 
 use super::icons;
-use super::inline::{
-    SYSTEM_FAMILY, TEXT_FAMILY, fill_text, layout_unit, page_baseline, run_box, snapped,
-};
+use super::inline::{TEXT_FAMILY, fill_text, layout_unit, page_baseline, run_box, snapped};
 use super::layout::icon;
 use super::{Curves, Painter};
 use crate::Refusal;
@@ -170,11 +167,11 @@ pub fn caption_width(fonts: &Fonts, text: &str) -> Result<f64, Refusal> {
 }
 
 fn title_font(fonts: &Fonts) -> Result<Font<'_>, Refusal> {
-    Font::new(fonts, SYSTEM_FAMILY, "600", false, 14.0)
+    Font::new(fonts, TEXT_FAMILY, "600", false, 14.0)
 }
 
 fn description_font(fonts: &Fonts) -> Result<Font<'_>, Refusal> {
-    Font::new(fonts, SYSTEM_FAMILY, "400", false, 12.0)
+    Font::new(fonts, TEXT_FAMILY, "400", false, 12.0)
 }
 
 /// `text` cut to fit `max` with an ellipsis after it, as html2canvas cuts

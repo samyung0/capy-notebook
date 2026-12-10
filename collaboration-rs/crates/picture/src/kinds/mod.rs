@@ -331,18 +331,16 @@ pub fn fill_text(
         Align::Right => x - width,
     };
     Ok(Some(display::Item::Glyphs(GlyphRun {
-        face: font.face.id,
         size: font.size as f32,
         color,
-        skew: font.face.skew,
         transform: matrix.transform(),
         snap: matrix.axis_aligned(),
         glyphs: glyphs
             .into_iter()
             .map(|glyph| PlacedGlyph {
-                id: glyph.id,
                 x: (start + f64::from(glyph.x)) as f32,
                 y: (baseline + f64::from(glyph.y)) as f32,
+                ..glyph
             })
             .collect(),
     })))

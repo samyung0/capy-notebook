@@ -522,11 +522,7 @@ impl<'a> Canvas<'a> {
     /// face's typo ascent and descent normalized to the font size, each
     /// rounded to a 64th as Blink's `LayoutUnit`.
     fn baseline(&self, font: &Font, baseline: Baseline) -> Result<f64, Refusal> {
-        let metrics = self
-            .fonts
-            .store()
-            .metrics(font.face.id)
-            .map_err(|error| Refusal::Fonts(error.to_string()))?;
+        let metrics = self.fonts.metrics(font.face.id)?;
         let ascent = f32::from(metrics.os2_typo_ascender);
         let descent = -f32::from(metrics.os2_typo_descender);
         let height = ascent + descent;
@@ -587,15 +583,11 @@ impl<'a> Canvas<'a> {
         };
         let m = self.matrix;
         let linear = Transform::from_row(m.a as f32, m.b as f32, m.c as f32, m.d as f32, 0.0, 0.0);
-        let slant = Transform::from_row(1.0, 0.0, font.face.skew, 1.0, 0.0, 0.0);
         let snap = m.axis_aligned();
         let mut outlines = PathBuilder::new();
         for glyph in glyphs {
-            let outline = self
-                .fonts
-                .store()
-                .outline_glyph(font.face.id, glyph.id)
-                .map_err(|error| Refusal::Fonts(error.to_string()))?;
+            let slant = Transform::from_row(1.0, 0.0, glyph.face.skew, 1.0, 0.0, 0.0);
+            let outline = self.fonts.outline(glyph.face.id, glyph.id)?;
             let Some(path) = ooxml_raster::outline_path(&outline.cmds) else {
                 continue;
             };
@@ -744,10 +736,14 @@ fn unit_arc(start: Point, stop: Point, clockwise: bool) -> Vec<([Point; 3], f32)
             conics.push(([last_q, off, Point::from_xy(x, y)], cos_half));
         }
     }
-    // Turned so the start is (1, 0), flipped for anticlockwise.
+    // Flipped for anticlockwise, then turned so (1, 0) lands on the start, as
+    // Skia's `setSinCos(start)` then `preScale(1, dir)` applies them.
     let (sin, cos) = (start.y, start.x);
     let dir = if clockwise { 1.0 } else { -1.0 };
-    let turn = |q: Point| Point::from_xy(cos * q.x - sin * q.y, (sin * q.x + cos * q.y) * dir);
+    let turn = |q: Point| {
+        let y = q.y * dir;
+        Point::from_xy(cos * q.x - sin * y, sin * q.x + cos * y)
+    };
     for (points, _) in &mut conics {
         *points = points.map(turn);
     }
@@ -763,6 +759,19 @@ enum Clip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_anticlockwise_arc_runs_back_from_its_start() {
+        // From 90° (0, 1) anticlockwise to 0° (1, 0): a quarter turn back
+        // through 45°, as Skia draws it (the marks fixture's sector).
+        let conics = unit_arc(Point::from_xy(0.0, 1.0), Point::from_xy(1.0, 0.0), false);
+        assert_eq!(conics.len(), 1);
+        let [from, control, to] = conics[0].0;
+        let near = |p: Point, x: f32, y: f32| (p.x - x).abs() < 1e-5 && (p.y - y).abs() < 1e-5;
+        assert!(near(from, 0.0, 1.0), "{from:?}");
+        assert!(near(control, 1.0, 1.0), "{control:?}");
+        assert!(near(to, 1.0, 0.0), "{to:?}");
+    }
 
     #[test]
     fn a_quarter_arc_is_one_conic_from_the_start() {

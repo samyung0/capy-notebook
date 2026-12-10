@@ -16,6 +16,14 @@ COPY src ./src
 COPY collaboration-rs/crates/notes/markdown ./collaboration-rs/crates/notes/markdown
 RUN pnpm --filter @capy-notebook/notes-markdown build
 
+# The picture renderer's server faces (Noto Sans TC, SC, JP and KR, Noto
+# Color Emoji): fetched from pinned commits, checked against their SHA-256s
+# and cut by crates/picture/scripts/fonts.py, never kept in git.
+FROM python:3.13-slim-bookworm AS fonts
+RUN pip install --no-cache-dir 'fonttools[woff]==4.69.1'
+COPY collaboration-rs/crates/picture/scripts/fonts.py /fonts.py
+RUN python -I /fonts.py server /fonts
+
 # The V8 crate downloads its prebuilt static library here (network, or
 # RUSTY_V8_ARCHIVE pointing at a local copy).
 FROM rust:1.98-bookworm AS build
@@ -45,6 +53,8 @@ RUN apt-get update \
 COPY --from=build /usr/local/bin/capy-collaboration /usr/local/bin/capy-collaboration
 COPY --from=markdown /workspace/collaboration-rs/crates/notes/markdown/markdown.bundle.js /usr/local/share/capy/markdown.bundle.js
 ENV COLLABORATION_MARKDOWN_BUNDLE=/usr/local/share/capy/markdown.bundle.js
+COPY --from=fonts /fonts /usr/local/share/capy/fonts
+ENV COLLABORATION_PICTURE_FONTS=/usr/local/share/capy/fonts
 # The source rooms' disk store: a named volume mounted here takes this
 # folder's owner (the service user) and mode when Docker creates it.
 RUN mkdir -p /var/lib/capy/sources \

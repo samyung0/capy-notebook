@@ -17,14 +17,13 @@
 
 use katex::dom_tree::{DomSpan, HtmlDomNode, SvgChildNode, SvgNode, SymbolNode};
 use katex::types::CssProperty;
-use ooxml_text::{ShapeDirection, shape_with_direction};
 use tiny_skia::Color;
-use unicode_bidi::{BidiClass, bidi_class};
 
 use super::svg::{self, Aspect};
 use super::{Drawn, Step};
 use crate::colour;
 use crate::fonts::{Face, Fonts};
+use crate::text::{self, laid};
 use crate::{Refusal, display::PlacedGlyph};
 
 /// `layOut`'s host: `font-size: 24px`, padding a third of it above and
@@ -721,7 +720,8 @@ impl Walker<'_> {
             return Ok(laid);
         }
         let face = self.face(style)?;
-        let (_, advance) = shape(self.fonts, face, &drawn, style.size)?;
+        let chain = self.fonts.katex_chain(face, style.weight, style.italic)?;
+        let (_, advance) = shape(self.fonts, &chain, &drawn, style.size)?;
         laid.w = lu_ceil(advance);
         // A whitespace-only text is no step (`layOut` trims it).
         if drawn.trim().is_empty() {
@@ -1538,39 +1538,18 @@ fn dashes(length: f64, thickness: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// A text shaped in `face` at `size` (as the page and a canvas shape it,
-/// HarfBuzz's defaults): its glyphs from the origin and its advance.
-/// Characters the face lacks are refused, as are right-to-left ones (plan
-/// §5a): `layOut`'s fallback faces are the viewer's.
+/// A text shaped along `chain` at `size` (as the page and a canvas shape
+/// it, HarfBuzz's defaults): its glyphs from the origin and its advance. A
+/// character the KaTeX face lacks is drawn in the next face that has it
+/// (CJK in `\text` in Noto Sans TC, where Chrome takes the device's face);
+/// one a board may not hold is refused (plan §5a).
 pub fn shape(
     fonts: &Fonts,
-    face: Face,
+    chain: &[Face],
     text: &str,
     size: f64,
 ) -> Result<(Vec<PlacedGlyph>, f64), Refusal> {
-    let store = fonts.store();
-    for c in text.chars() {
-        if matches!(bidi_class(c), BidiClass::R | BidiClass::AL) {
-            return Err(Refusal::Script(c));
-        }
-        if !store.covers(face.id, c).unwrap_or(false) {
-            return Err(Refusal::Character(c));
-        }
-    }
-    let shaped = shape_with_direction(store, face.id, text, size as f32, &[], ShapeDirection::Ltr)
-        .map_err(|error| Refusal::Fonts(error.to_string()))?;
-    let mut glyphs = Vec::with_capacity(shaped.len());
-    let mut x = 0f64;
-    for glyph in shaped {
-        glyphs.push(PlacedGlyph {
-            id: u16::try_from(glyph.glyph_id)
-                .map_err(|_| Refusal::Fonts(format!("glyph {}", glyph.glyph_id)))?,
-            x: (x + f64::from(glyph.x_offset)) as f32,
-            y: -glyph.y_offset,
-        });
-        x += f64::from(glyph.x_advance);
-    }
-    Ok((glyphs, x))
+    Ok(laid(text::shape(fonts, chain, text, size, &[])?))
 }
 
 #[cfg(test)]

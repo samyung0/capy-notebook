@@ -174,10 +174,8 @@ impl Painter {
             return;
         }
         self.items.push(display::Item::Glyphs(GlyphRun {
-            face: font.face.id,
             size: font.size as f32,
             color,
-            skew: font.face.skew,
             transform: tiny_skia::Transform::identity(),
             snap: false,
             glyphs,

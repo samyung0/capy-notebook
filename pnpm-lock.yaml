@@ -67,9 +67,15 @@ importers:
       "@fontsource-variable/lora":
         specifier: ^5.3.0
         version: 5.3.0
+      "@fontsource-variable/noto-sans":
+        specifier: 5.3.1
+        version: 5.3.1
       "@fontsource/comic-neue":
         specifier: 5.3.0
         version: 5.3.0
+      "@fontsource/noto-sans-math":
+        specifier: 5.3.1
+        version: 5.3.1
       "@hocuspocus/provider":
         specifier: 3.4.4
         version: 3.4.4(patch_hash=81efcc291ca63f791c07b9fba81a0318116b624169238a4985733cbe3464a3c5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497)))(yjs@13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497))
@@ -5635,10 +5641,22 @@ packages:
         integrity: sha512-2ph8KiZ8Bn141hWuC3ErtpJ+Ui8p2MJQn8TJNRSRmLmnCIOCtHfiBM9R7WLRPeUG/q6hXyHOxWQ8DvRSX+ixvQ==,
       }
 
+  "@fontsource-variable/noto-sans@5.3.1":
+    resolution:
+      {
+        integrity: sha512-0gTcGz9cgdVkek5D/eg611+2tb+cksWMBU76i/FJZmBIUraTDUDJKRiyxWGneubCbOUY1aQURcNzvzMFJBvQug==,
+      }
+
   "@fontsource/comic-neue@5.3.0":
     resolution:
       {
         integrity: sha512-uZsyUTExw8tCySNhL65dN6rEUhASMPGintSS5Kw/ZkrQTK1vcAgramzOLT/mZKtZ+EXr03MHj0s5osVVJITCow==,
+      }
+
+  "@fontsource/noto-sans-math@5.3.1":
+    resolution:
+      {
+        integrity: sha512-OPBQBl13TcZmTnBlzOoxKYKVi1GJHGPm2wj8fd8pqtY5pwq+rnYk5cau+28AWW6KCBwHE25dI6E9gQXXnYfmtg==,
       }
 
   "@formatjs/ecma402-abstract@2.3.6":
@@ -18471,7 +18489,11 @@ snapshots:
 
   "@fontsource-variable/lora@5.3.0": {}
 
+  "@fontsource-variable/noto-sans@5.3.1": {}
+
   "@fontsource/comic-neue@5.3.0": {}
+
+  "@fontsource/noto-sans-math@5.3.1": {}
 
   "@formatjs/ecma402-abstract@2.3.6":
     dependencies:

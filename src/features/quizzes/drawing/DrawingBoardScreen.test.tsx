@@ -57,6 +57,7 @@ vi.stubGlobal(
   }
 );
 const putAway = vi.hoisted(() => vi.fn());
+const refused = vi.hoisted(() => vi.fn((): string | null => null));
 const fit = vi.hoisted(() => vi.fn());
 const mountDrawingBoard = vi.hoisted(() =>
   vi.fn((_host: unknown, _options: MountOptions): unknown => undefined)
@@ -79,6 +80,7 @@ const handle = {
   images: boardImages,
   outside: () => true,
   putAway,
+  refused,
   save: () => ({ bytes: 100, doc: 'AA==' }),
   snapshot: () => 'AA==',
   stats: () => ({
@@ -177,6 +179,36 @@ it('asks before Done with drawing outside the area, and Done anyway makes the im
     button(m.question_canvas_outside_done_anyway()).click()
   );
   expect(toImage).toHaveBeenCalledOnce();
+});
+
+it("Done on a question canvas with a character the server can't draw names it and keeps the board open", async () => {
+  refused.mockReturnValueOnce('\u05D0');
+  userToast.mockClear();
+  toImage.mockClear();
+  const onDone = vi.fn();
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () =>
+    root.render(
+      <DrawingBoardScreen
+        canvas
+        onClose={() => undefined}
+        onDone={onDone}
+        pinned={PINNED}
+      />
+    )
+  );
+  const done = [...document.querySelectorAll('button')].filter(
+    (b) => b.textContent === m.drawing_board_done()
+  );
+  await act(async () => done.at(-1)?.click());
+  expect(userToast).toHaveBeenCalledWith({
+    title: m.drawing_board_character_refused({ char: '\u05D0' }),
+    variant: 'error',
+  });
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(toImage).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
 });
 
 // E3 (Epo 2026-11-23): the teacher's canvas board moves its area and asks in

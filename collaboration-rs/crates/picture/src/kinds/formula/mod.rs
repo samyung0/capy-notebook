@@ -190,6 +190,8 @@ pub fn replay(drawn: &Drawn, matrix: Matrix, fonts: &Fonts) -> Result<Vec<displa
         match step {
             Step::Text {
                 face,
+                weight,
+                italic,
                 size,
                 color,
                 text,
@@ -197,20 +199,19 @@ pub fn replay(drawn: &Drawn, matrix: Matrix, fonts: &Fonts) -> Result<Vec<displa
                 y,
                 ..
             } => {
-                let (glyphs, _) = layout::shape(fonts, *face, text, *size)?;
+                let chain = fonts.katex_chain(*face, *weight, *italic)?;
+                let (glyphs, _) = layout::shape(fonts, &chain, text, *size)?;
                 items.push(display::Item::Glyphs(GlyphRun {
-                    face: face.id,
                     size: *size as f32,
                     color: *color,
-                    skew: face.skew,
                     transform,
                     snap: matrix.axis_aligned(),
                     glyphs: glyphs
                         .into_iter()
                         .map(|glyph| PlacedGlyph {
-                            id: glyph.id,
                             x: (x + f64::from(glyph.x)) as f32,
                             y: (y + f64::from(glyph.y)) as f32,
+                            ..glyph
                         })
                         .collect(),
                 }));

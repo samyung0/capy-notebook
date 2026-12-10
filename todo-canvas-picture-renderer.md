@@ -475,6 +475,7 @@ Nothing of it has reached main or UAT, so no host needs cleaning.
   pixel by pixel after a 1 px tolerance for anti-aliasing, against a budget per
   kind (0 for geometry, small for text and formulas); a failure writes a diff
   image. This is the measure of "the gap is small".
+- **State (2026-12-10)**: built (`crates/picture/fixtures/*.done.png` by `gen:picture-references`, device scale 2); 10 of 15 fixtures within budget; failing: `marks` (anticlockwise arcs mirrored in `unit_arc`), `picture` (Chrome's bilinear in 16th steps), `notes` and `note-text` (html2canvas's 2× copy shrunk into the picture), `shapes` (Lora text 1.3 px low).
 - **Formulas**: the walker's positions against the 62-formula browser truth
   from the trial, within 0.5 px; the hostile corpus with no panic; and the
   parity test of §5a (the same formulas refused on both sides).

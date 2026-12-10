@@ -302,6 +302,1088 @@
     format("woff2-variations");
 }
 
+/* Greek, Cyrillic and maths symbols in every board face (plan §5a): Noto Sans's
+   Greek and Cyrillic subsets and Noto Sans Math, beside each face above with its
+   style and weight, so a face's own menu and matching are unchanged. Their
+   unicode-range fetches a file only when a board holds one of its characters, and
+   a later rule is tried first for the characters it names. The math range leaves
+   out what emoji draw by default (⌚, ◽, ⭐…). The server draws the same files
+   (collaboration-rs/crates/picture, scripts/fonts.py); boardCharacters.generated.ts
+   lists what a board may hold. */
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Inter";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Poppins";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Satoshi";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:BebasNeue";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:OrelegaOne";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:ComicNeue";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Kalam";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:Lora";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 300;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 400;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: normal;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-greek-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource-variable/noto-sans/files/noto-sans-cyrillic-wght-italic.woff2")
+    format("woff2-variations");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "blocksuite:surface:JetBrainsMono";
+  font-style: italic;
+  font-weight: 600;
+  src: url("@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+2100-2115, U+2117-214F, U+2190-22FF, U+2300-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-23FF, U+25A0-25FC, U+25FF, U+27C0-27FF, U+2900-2AFF, U+2B00-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF, U+1D400-1D7FF;
+}
+
 /* The board fills the screen; AFFiNE's zoom rule reads this container. */
 .capy-board {
   --capy-navy: #173654;
@@ -379,6 +1461,15 @@ html.dark:not([data-board-light]) .capy-board {
   /* Medium, as the app's text (Epo 2026-11-13); AFFiNE's 400 read thin. Headings
      keep their own 600 and 700. */
   font-weight: 500;
+}
+/* A note's footnote numbers and its missing-picture card ("Image", "Image not
+   found") take AFFiNE's default stack, which the app never loads, so Done drew them
+   in each device's own face (a Mac cut the title to "Ima…"). Fustat, as the note's
+   text, on every device and in the server's picture (Epo 2026-12-10). */
+.capy-board .footnote-node .footnote-content-default,
+.capy-board .affine-image-fallback-card-title-text,
+.capy-board .affine-image-fallback-card-description {
+  font-family: "Fustat Variable", sans-serif;
 }
 /* An inline note is its text alone: no padding, and none of its first and last
    block's margins, a heading's or quote's on its text (local change 53 sizes its

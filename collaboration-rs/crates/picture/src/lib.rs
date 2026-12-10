@@ -16,7 +16,9 @@
 //! ([Fonts::load]); a board's pictures come in through [ImageSource].
 
 pub mod board;
+mod characters;
 mod colour;
+mod colr;
 mod conic;
 pub mod display;
 mod encode;
@@ -29,7 +31,7 @@ mod text;
 
 use std::collections::HashMap;
 
-pub use fonts::Fonts;
+pub use fonts::{Face, FaceId, Fonts};
 pub use tiny_skia::Pixmap;
 
 /// The picture: lossless WebP and its size in pixels.
@@ -65,12 +67,11 @@ pub enum Refusal {
     /// A font family the board has no faces for.
     #[error("the font {0} has no faces on the server")]
     Font(String),
-    /// A character no server face covers.
+    /// A character a board may not hold ([drawable]): no face draws it, or
+    /// it needs a layout the renderer does not do (right-to-left and complex
+    /// scripts). The browser's toast says the same.
     #[error("Capy can't draw {0} on a canvas yet")]
     Character(char),
-    /// Text the renderer cannot lay out (right-to-left scripts).
-    #[error("Capy can't draw {0} on a canvas yet: right-to-left text")]
-    Script(char),
     /// A colour the renderer can't read.
     #[error("the colour {0:?} can't be drawn")]
     Colour(String),
@@ -89,6 +90,31 @@ pub enum Refusal {
     /// The encoder failed.
     #[error("the picture could not be encoded: {0}")]
     Encode(String),
+}
+
+/// Whether a board may hold `c` (plan §5a): one of the code points
+/// [characters::DRAWABLE] lists, the table the browser checks with too
+/// (`boardCharacters.generated.ts`), both generated from the faces.
+pub fn drawable(c: char) -> bool {
+    let point = u32::from(c);
+    let runs = characters::DRAWABLE;
+    // The runs that start at or before `point`; it is held when the last of
+    // them reaches it.
+    let (mut lo, mut hi) = (0, runs.len() / 2);
+    while lo < hi {
+        let mid = usize::midpoint(lo, hi);
+        if runs[2 * mid] <= point {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo > 0 && point <= runs[2 * lo - 1]
+}
+
+/// The first character of `text` a board may not hold, if any.
+pub fn refused(text: &str) -> Option<char> {
+    text.chars().find(|c| !drawable(*c))
 }
 
 /// The board's picture, as Done stores it.

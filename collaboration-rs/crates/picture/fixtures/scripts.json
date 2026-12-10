@@ -1,0 +1,286 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "greek",
+      "type": "text",
+      "index": "a1",
+      "seed": 7051,
+      "xywh": "[80,60,700,31]",
+      "text": {
+        "$text": "Greek: αβγ δθλ πσω, ΔΘΣΩ"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "cyrillic",
+      "type": "text",
+      "index": "a2",
+      "seed": 7052,
+      "xywh": "[80,110,700,31]",
+      "text": {
+        "$text": "Кириллица: Привет, мир!"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "symbols",
+      "type": "text",
+      "index": "a3",
+      "seed": 7053,
+      "xywh": "[80,160,700,31]",
+      "text": {
+        "$text": "≤ ≥ ≠ ≈ ∞ √ → ⇒ ∑ ∫ ∀ ∃ ∈ ℝ △ □ ±"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "chinese",
+      "type": "text",
+      "index": "a4",
+      "seed": 7054,
+      "xywh": "[80,210,700,31]",
+      "text": {
+        "$text": "中文：繁體與简体，測試。"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "japanese",
+      "type": "text",
+      "index": "a5",
+      "seed": 7055,
+      "xywh": "[80,260,700,31]",
+      "text": {
+        "$text": "日本語のテキスト、カタカナ"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "korean",
+      "type": "text",
+      "index": "a6",
+      "seed": 7056,
+      "xywh": "[80,310,700,31]",
+      "text": {
+        "$text": "한국어 텍스트입니다"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "emoji",
+      "type": "text",
+      "index": "a7",
+      "seed": 7057,
+      "xywh": "[80,360,700,31]",
+      "text": {
+        "$text": "Emoji 😀 🎉 👩‍💻 🇯🇵 1️⃣ ❤️ ⭐"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "bold",
+      "type": "text",
+      "index": "a8",
+      "seed": 7058,
+      "xywh": "[80,410,700,31]",
+      "text": {
+        "$text": "粗體 Bold Δ 😀"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "600",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "italic",
+      "type": "text",
+      "index": "a9",
+      "seed": 7059,
+      "xywh": "[80,460,700,31]",
+      "text": {
+        "$text": "Italic αβγ 中文 😀"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Lora",
+      "fontSize": 24,
+      "fontStyle": "italic",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "wrapped",
+      "type": "text",
+      "index": "b1",
+      "seed": 7051,
+      "xywh": "[820,60,170,130]",
+      "text": {
+        "$text": "中文字体在方框里换行测试，标点不在行首。"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 20,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "comic",
+      "type": "text",
+      "index": "b2",
+      "seed": 7052,
+      "xywh": "[820,230,400,31]",
+      "text": {
+        "$text": "Comic: π ≈ 3.14 ∴ ✓"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:ComicNeue",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "formula",
+      "type": "formula",
+      "index": "b3",
+      "xywh": "[820,300,220,40]",
+      "rotate": 0,
+      "seed": 9,
+      "latex": "x^2+\\text{中文 α 😀}"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "card",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[820,380,420,100]",
+        "index": "b4",
+        "displayMode": "edgeless",
+        "background": {
+          "$map": {
+            "light": "#ffffff",
+            "dark": "#252525"
+          }
+        },
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p1",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "筆記裡的中文與日本語、한국어，Greek αβγ，Кириллица，emoji 😀🎉 and ≤ ≥ ∞."
+        }
+      }
+    }
+  ]
+}

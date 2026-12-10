@@ -620,39 +620,6 @@
       }
     },
     {
-      "id": "doc",
-      "flavour": "affine:note",
-      "parent": "page",
-      "props": {
-        "xywh": "[1260,300,300,100]",
-        "index": "a5",
-        "displayMode": "doc",
-        "edgeless": {
-          "$map": {
-            "style": {
-              "$map": {
-                "borderRadius": 8,
-                "borderSize": 4,
-                "borderStyle": "none",
-                "shadowType": "--affine-note-shadow-box"
-              }
-            }
-          }
-        }
-      }
-    },
-    {
-      "id": "b38",
-      "flavour": "affine:paragraph",
-      "parent": "doc",
-      "props": {
-        "type": "text",
-        "text": {
-          "$text": "Only in the document: never drawn"
-        }
-      }
-    },
-    {
       "id": "pic",
       "flavour": "affine:note",
       "parent": "page",

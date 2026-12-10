@@ -19,6 +19,8 @@ futures.workspace = true
 hmac.workspace = true
 items.workspace = true
 notes.workspace = true
+# The characters a question's canvas may hold (`board_agent`).
+picture.workspace = true
 rand.workspace = true
 redis.workspace = true
 reqwest.workspace = true

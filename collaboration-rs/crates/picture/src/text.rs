@@ -9,17 +9,19 @@ use std::collections::HashMap;
 
 use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness};
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
-use ooxml_text::{ShapeDirection, ShapeFeature, shape_with_direction};
-use unicode_bidi::{BidiClass, bidi_class};
+use ooxml_text::ShapeFeature;
 
-use crate::Refusal;
 use crate::display::PlacedGlyph;
 use crate::fonts::{Face, Fonts, Vertical};
+use crate::{Refusal, refused};
 
-/// A canvas font (`ctx.font`): one face at one size, in CSS pixels.
+/// A canvas font (`ctx.font`): one face at one size, in CSS pixels, and the
+/// faces a character it lacks is drawn in ([Fonts::chain]).
 pub struct Font<'a> {
     pub fonts: &'a Fonts,
+    /// The first available face, whose metrics the line takes.
     pub face: Face,
+    pub chain: Vec<Face>,
     pub size: f64,
     /// BlockSuite's `charWidth` cache, by first UTF-16 unit.
     chars: RefCell<HashMap<u16, f64>>,
@@ -51,9 +53,11 @@ impl<'a> Font<'a> {
         let weight: u16 = weight
             .parse()
             .map_err(|_| Refusal::Board(format!("font weight {weight:?}")))?;
+        let (face, chain) = fonts.chain(family, weight, italic)?;
         Ok(Font {
             fonts,
-            face: fonts.face(family, weight, italic)?,
+            face,
+            chain,
             size,
             chars: RefCell::new(HashMap::new()),
         })
@@ -94,30 +98,7 @@ impl<'a> Font<'a> {
                 }
             })
             .collect();
-        self.check(&text)?;
-        let store = self.fonts.store();
-        let shaped = shape_with_direction(
-            store,
-            self.face.id,
-            &text,
-            self.size as f32,
-            &[],
-            ShapeDirection::Ltr,
-        )
-        .map_err(|error| Refusal::Fonts(error.to_string()))?;
-        let mut glyphs = Vec::with_capacity(shaped.len());
-        let mut x = 0f32;
-        for glyph in shaped {
-            glyphs.push(PlacedGlyph {
-                id: u16::try_from(glyph.glyph_id)
-                    .map_err(|_| Refusal::Fonts(format!("glyph {}", glyph.glyph_id)))?,
-                x: x + glyph.x_offset,
-                // Shaped offsets are y up; the run is y down.
-                y: -glyph.y_offset,
-            });
-            x += glyph.x_advance;
-        }
-        Ok((glyphs, f64::from(x)))
+        Ok(laid(shape(self.fonts, &self.chain, &text, self.size, &[])?))
     }
 
     /// `text` shaped once as the page shapes a run, untouched, with
@@ -129,55 +110,7 @@ impl<'a> Font<'a> {
         text: &str,
         features: &[ShapeFeature],
     ) -> Result<Vec<(usize, PlacedGlyph, f64)>, Refusal> {
-        self.check(text)?;
-        let shaped = shape_with_direction(
-            self.fonts.store(),
-            self.face.id,
-            text,
-            self.size as f32,
-            features,
-            ShapeDirection::Ltr,
-        )
-        .map_err(|error| Refusal::Fonts(error.to_string()))?;
-        shaped
-            .into_iter()
-            .map(|glyph| {
-                let id = u16::try_from(glyph.glyph_id)
-                    .map_err(|_| Refusal::Fonts(format!("glyph {}", glyph.glyph_id)))?;
-                Ok((
-                    glyph.cluster as usize,
-                    PlacedGlyph {
-                        id,
-                        x: glyph.x_offset,
-                        y: -glyph.y_offset,
-                    },
-                    f64::from(glyph.x_advance),
-                ))
-            })
-            .collect()
-    }
-
-    /// Every character drawn by a face in the chain (or invisible), and none
-    /// right to left (plan §5a).
-    fn check(&self, text: &str) -> Result<(), Refusal> {
-        let store = self.fonts.store();
-        for c in text.chars() {
-            if matches!(bidi_class(c), BidiClass::R | BidiClass::AL) {
-                return Err(Refusal::Script(c));
-            }
-            if default_ignorable(c) {
-                continue;
-            }
-            let covered = self
-                .fonts
-                .chain(self.face)
-                .iter()
-                .any(|face| store.covers(face.id, c).unwrap_or(false));
-            if !covered {
-                return Err(Refusal::Character(c));
-            }
-        }
-        Ok(())
+        shape(self.fonts, &self.chain, text, self.size, features)
     }
 
     /// `charWidth.calculate`: a character's width, kept by its first UTF-16
@@ -291,6 +224,123 @@ impl<'a> Font<'a> {
     }
 }
 
+/// Shaped glyphs laid from the origin, and their advance.
+pub fn laid(shaped: Vec<(usize, PlacedGlyph, f64)>) -> (Vec<PlacedGlyph>, f64) {
+    let mut x = 0f64;
+    let glyphs = shaped
+        .into_iter()
+        .map(|(_, glyph, advance)| {
+            let placed = PlacedGlyph {
+                x: (x + f64::from(glyph.x)) as f32,
+                ..glyph
+            };
+            x += advance;
+            placed
+        })
+        .collect();
+    (glyphs, x)
+}
+
+/// `text` shaped at `size` as Chrome shapes a run with fallback: each
+/// grapheme cluster in the first face of `chain` that draws all of it (one
+/// asking for emoji presentation, U+FE0F, in the emoji face first, as
+/// Chrome's segmenter does), consecutive clusters of one face shaped
+/// together. Each glyph with the byte offset its cluster starts at (in
+/// `text`), its face, its offset (y down) and its advance. A character a
+/// board may not hold is refused ([refused]).
+pub fn shape(
+    fonts: &Fonts,
+    chain: &[Face],
+    text: &str,
+    size: f64,
+    features: &[ShapeFeature],
+) -> Result<Vec<(usize, PlacedGlyph, f64)>, Refusal> {
+    if let Some(c) = refused(text) {
+        return Err(Refusal::Character(c));
+    }
+    let mut glyphs = Vec::new();
+    for (start, end, face) in runs(fonts, chain, text)? {
+        for glyph in fonts.shape(face.id, &text[start..end], size as f32, features)? {
+            let id = u16::try_from(glyph.glyph_id)
+                .map_err(|_| Refusal::Fonts(format!("glyph {}", glyph.glyph_id)))?;
+            glyphs.push((
+                start + glyph.cluster as usize,
+                PlacedGlyph {
+                    face,
+                    id,
+                    x: glyph.x_offset,
+                    // Shaped offsets are y up; the run is y down.
+                    y: -glyph.y_offset,
+                },
+                f64::from(glyph.x_advance),
+            ));
+        }
+    }
+    Ok(glyphs)
+}
+
+/// `text` as runs of one face each: start, end and face.
+fn runs(fonts: &Fonts, chain: &[Face], text: &str) -> Result<Vec<(usize, usize, Face)>, Refusal> {
+    let Some(&first) = chain.first() else {
+        return Err(Refusal::Fonts("a font with no faces".into()));
+    };
+    let mut runs: Vec<(usize, usize, Face)> = Vec::new();
+    // ASCII's clusters are its characters (CR LF draws as spaces either way).
+    let bounds: Vec<usize> = if text.is_ascii() {
+        (1..=text.len()).collect()
+    } else {
+        graphemes(text)
+    };
+    let mut start = 0;
+    for end in bounds {
+        // A cluster that draws nothing keeps the face before it.
+        let face = match pick(fonts, chain, &text[start..end])? {
+            Some(face) => face,
+            None => runs.last().map_or(first, |run| run.2),
+        };
+        match runs.last_mut() {
+            Some(run) if run.2 == face => run.1 = end,
+            _ => runs.push((start, end, face)),
+        }
+        start = end;
+    }
+    Ok(runs)
+}
+
+/// The face that draws all of `cluster`; none for one that draws nothing.
+fn pick(fonts: &Fonts, chain: &[Face], cluster: &str) -> Result<Option<Face>, Refusal> {
+    let drawn: Vec<char> = cluster
+        .chars()
+        .filter(|c| !(c.is_ascii_control() || default_ignorable(*c)))
+        .collect();
+    let Some(&lead) = drawn.first() else {
+        return Ok(None);
+    };
+    let covers = |face: Face| -> Result<bool, Refusal> {
+        for c in &drawn {
+            if !fonts.covers(face, *c)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    if cluster.contains('\u{FE0F}')
+        && let Some(&emoji) = chain.iter().find(|face| fonts.is_colour(face.id))
+        && covers(emoji)?
+    {
+        return Ok(Some(emoji));
+    }
+    for &face in chain {
+        if covers(face)? {
+            return Ok(Some(face));
+        }
+    }
+    // Each character the table lists, every chain draws
+    // (`every_held_character_has_a_glyph`); a cluster whose characters no
+    // one face holds together is refused all the same.
+    Err(Refusal::Character(lead))
+}
+
 /// Where a page's line may break in `text`, as Chrome takes it from ICU for
 /// `line-break: auto` (UAX #14 with CJ as ID, so before small kana: ICU4X's
 /// normal rules), plus `white-space: break-spaces`'s opportunity after every
@@ -359,7 +409,7 @@ fn js_trim(text: &str) -> &str {
 
 /// Unicode's default ignorable code points, which shaping hides rather
 /// than drawing from a face.
-fn default_ignorable(c: char) -> bool {
+pub(crate) fn default_ignorable(c: char) -> bool {
     matches!(c,
         '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}'..='\u{1160}' | '\u{17B4}'..='\u{17B5}'
         | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
@@ -492,12 +542,43 @@ mod tests {
         assert_eq!(pieces("aaa  b"), ["aaa ", " ", "b"]);
     }
 
+    /// A character the board face lacks draws in the next face of its
+    /// chain that has it: Greek in Noto Sans's, Chinese in Noto Sans TC, an
+    /// emoji sequence whole in Noto Color Emoji, one glyph. Right-to-left
+    /// and complex scripts are refused, invisible characters kept.
     #[test]
-    fn refuses_what_no_face_draws() {
+    fn falls_back_along_the_chain() {
         let fonts = Fonts::load().unwrap();
         let font = Font::new(&fonts, "blocksuite:surface:Inter", "400", false, 16.0).unwrap();
-        assert_eq!(font.width("a\u{4E2D}"), Err(Refusal::Character('\u{4E2D}')));
-        assert_eq!(font.width("\u{5D0}"), Err(Refusal::Script('\u{5D0}')));
+        let (glyphs, width) = font
+            .shape("a\u{3B1}\u{4E2D}\u{1F469}\u{200D}\u{1F4BB}")
+            .unwrap();
+        let link = |glyph: &PlacedGlyph| {
+            font.chain
+                .iter()
+                .position(|face| face.id == glyph.face.id)
+                .unwrap()
+        };
+        // Math, Cyrillic, Greek, Fustat, TC, SC, JP, KR, emoji.
+        assert_eq!(glyphs.iter().map(link).collect::<Vec<_>>(), [3, 2, 4, 8]);
+        assert!(glyphs.iter().all(|glyph| glyph.id != 0));
+        assert!(fonts.is_colour(glyphs[3].face.id));
+        // The ideograph's em and the emoji's own advance.
+        assert!(width > 16.0 * 2.0);
+        assert_eq!(font.width("\u{5D0}"), Err(Refusal::Character('\u{5D0}')));
+        assert_eq!(font.width("a\u{E01}"), Err(Refusal::Character('\u{E01}')));
         assert!(font.width("a\u{200B}b").is_ok());
+    }
+
+    /// A text with no spaces wraps as BlockSuite breaks a word no line holds:
+    /// character by character, so Chinese breaks between any two ideographs.
+    #[test]
+    fn cjk_wraps_by_character() {
+        let fonts = Fonts::load().unwrap();
+        let font = Font::new(&fonts, "blocksuite:surface:Inter", "400", false, 16.0).unwrap();
+        let em = font.width("\u{4E2D}").unwrap();
+        assert_eq!(em, 16.0);
+        let wrapped = font.wrap("中文字体换行测试", em * 3.5).unwrap();
+        assert_eq!(wrapped, "中文字\n体换行\n测试");
     }
 }

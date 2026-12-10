@@ -220,11 +220,6 @@ const FOOTNOTE_DISC: f64 = 14.0;
 const FOOTNOTE_SIZE: f64 = 10.0;
 /// `EmbedGap`: `padding: 0 0.5px` round a zero-width space.
 const GAP_PAD: f64 = 0.5;
-/// A footnote's label face. Its stack is `--affine-font-family` (Inter,
-/// then the system's), which the app never loads, so Done draws the
-/// device's own face (San Francisco on a Mac); the server draws the
-/// stack's Arial, as Liberation Sans, as the cards' canvas fonts do.
-pub const SYSTEM_FAMILY: &str = "Arial";
 
 /// `--affine-link-color` in the light palette.
 fn link_colour() -> Color {
@@ -599,7 +594,9 @@ fn footnote(
     [x, baseline]: [f64; 2],
     painter: &mut Painter,
 ) -> Result<(), Refusal> {
-    let font = Font::new(fonts, SYSTEM_FAMILY, "400", false, FOOTNOTE_SIZE)?;
+    // Fustat, as the board's CSS pins it (Epo 2026-12-10): AFFiNE's stack
+    // drew each device's own face.
+    let font = Font::new(fonts, TEXT_FAMILY, "400", false, FOOTNOTE_SIZE)?;
     let (top, _, ascent) = run_box(fonts, &font, FOOTNOTE_DISC)?;
     let disc = baseline - page_baseline(fonts, &font, FOOTNOTE_DISC)? - 0.2 * FOOTNOTE_SIZE;
     let curves = Curves::new(
@@ -633,9 +630,9 @@ pub fn fill_text(
     let glyphs = glyphs
         .into_iter()
         .map(|glyph| PlacedGlyph {
-            id: glyph.id,
             x: (x + f64::from(glyph.x)) as f32,
             y: (baseline + f64::from(glyph.y)) as f32,
+            ..glyph
         })
         .collect();
     painter.glyphs(font, colour, glyphs);
@@ -686,9 +683,9 @@ fn paint(
             let mut x = starts[k] + cluster.lead;
             for (glyph, advance) in &line.glyphs[cluster.glyphs.clone()] {
                 glyphs.push(PlacedGlyph {
-                    id: glyph.id,
                     x: (x + f64::from(glyph.x)) as f32,
                     y: (baseline + f64::from(glyph.y)) as f32,
+                    ..*glyph
                 });
                 x += advance;
             }
@@ -718,9 +715,9 @@ pub fn label(
     let mut glyphs = Vec::new();
     for (_, glyph, advance) in font.clusters(text, &[])? {
         glyphs.push(PlacedGlyph {
-            id: glyph.id,
             x: (pen + f64::from(glyph.x)) as f32,
             y: (y + top + ascent + f64::from(glyph.y)) as f32,
+            ..glyph
         });
         pen += advance;
     }
@@ -906,9 +903,10 @@ mod tests {
         assert_eq!(first_line(&[]).natural(), 0.0);
     }
 
-    /// The disc sits 5px down a 15px line, less its 2px lift, 2px past the
-    /// text before it (Chrome: 32.5 and 3 from the text's box); a link's
-    /// text takes the link colour over its own.
+    /// The disc sits down its line, less its 2px lift, 2px past the text
+    /// before it (Chrome: 32.5 from the text's box; 3 down in the device's
+    /// face, 3.5 in Fustat's taller ascent, which the board now pins); a
+    /// link's text takes the link colour over its own.
     #[test]
     fn a_footnote_disc_and_a_link_sit_as_chrome_draws_them() {
         let fonts = fonts();
@@ -937,7 +935,7 @@ mod tests {
             })
             .unwrap();
         assert!((disc.left() - 32.5).abs() < 0.05, "{disc:?}");
-        assert!((disc.top() - 3.0).abs() < 0.01, "{disc:?}");
+        assert!((disc.top() - 3.5).abs() < 0.01, "{disc:?}");
         assert_eq!((disc.width(), disc.height()), (14.0, 14.0));
         let colours: Vec<_> = painter
             .items

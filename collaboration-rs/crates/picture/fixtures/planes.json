@@ -1,5 +1,5 @@
 {
-  "budget": 0,
+  "budget": 2000,
   "elements": [
     {
       "id": "cartesian",
@@ -306,7 +306,7 @@
               "id": "long",
               "type": "text",
               "coords": [4, -1.2],
-              "text": "A label long enough to wrap onto a second line at two hundred pixels"
+              "text": "A label long enough to wrap onto a second line at 200 px"
             },
             "order": "a32"
           },

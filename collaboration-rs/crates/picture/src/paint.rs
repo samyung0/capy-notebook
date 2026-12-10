@@ -5,18 +5,17 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use ooxml_text::FontId;
 use tiny_skia::{
     BlendMode, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pattern, Pixmap,
     PixmapPaint, SpreadMode, Transform,
 };
 
 use crate::display::{DisplayList, GlyphRun, Item};
-use crate::{Fonts, Refusal};
+use crate::fonts::FaceId;
+use crate::{Fonts, Refusal, colr};
 
-/// Glyph outlines by face and id, with their units per em; None for a blank
-/// glyph.
-type Glyphs = HashMap<(FontId, u16), Option<(Path, f32)>>;
+/// Glyph outlines by face and id; None for a blank glyph.
+type Glyphs = HashMap<(FaceId, u16), Option<Path>>;
 
 pub fn paint(list: &DisplayList, fonts: &Fonts) -> Result<Pixmap, Refusal> {
     let mut pixmap = sheet(list.width, list.height)?;
@@ -134,9 +133,10 @@ fn items(
 }
 
 /// Each glyph's outline at its origin: scaled to the size (y up to y down),
-/// slanted when the face is, under the run's transform; an origin on an
+/// slanted when its face is, under the run's transform; an origin on an
 /// unturned line snapped as Skia places glyphs with subpixel positions (x to
-/// a quarter pixel, the baseline to a whole one).
+/// a quarter pixel, the baseline to a whole one). A colour emoji paints its
+/// COLRv1 layers there instead ([colr]).
 fn glyph_run(
     pixmap: &mut Pixmap,
     run: &GlyphRun,
@@ -147,35 +147,41 @@ fn glyph_run(
     let paint = solid(run.color);
     let t = run.transform;
     let linear = Transform::from_row(t.sx, t.ky, t.kx, t.sy, 0.0, 0.0);
-    let slant = Transform::from_row(1.0, 0.0, run.skew, 1.0, 0.0, 0.0);
     for glyph in &run.glyphs {
-        let outline = match glyphs.entry((run.face, glyph.id)) {
-            Entry::Occupied(found) => found.into_mut(),
-            Entry::Vacant(slot) => {
-                let outline = fonts
-                    .store()
-                    .outline_glyph(run.face, glyph.id)
-                    .map_err(|error| Refusal::Fonts(error.to_string()))?;
-                slot.insert(
-                    ooxml_raster::outline_path(&outline.cmds)
-                        .map(|path| (path, f32::from(outline.upem))),
-                )
-            }
-        };
-        let Some((path, upem)) = &*outline else {
-            continue;
-        };
-        let scale = run.size / upem;
         let mut origin = tiny_skia::Point::from_xy(glyph.x, glyph.y);
         t.map_point(&mut origin);
         if run.snap {
             origin.x = ((origin.x + 0.125) * 4.0).floor() / 4.0;
             origin.y = (origin.y + 0.5).floor();
         }
+        let id = glyph.face.id;
+        let upem = f32::from(fonts.metrics(id)?.units_per_em);
+        let scale = run.size / upem;
         let transform = Transform::from_translate(origin.x, origin.y)
             .pre_concat(linear)
-            .pre_concat(slant)
+            .pre_concat(Transform::from_row(
+                1.0,
+                0.0,
+                glyph.face.skew,
+                1.0,
+                0.0,
+                0.0,
+            ))
             .pre_scale(scale, -scale);
+        if fonts.is_colour(id)
+            && colr::paint(pixmap, fonts, id, glyph.id, transform, run.color, mask)?
+        {
+            continue;
+        }
+        let outline = match glyphs.entry((id, glyph.id)) {
+            Entry::Occupied(found) => found.into_mut(),
+            Entry::Vacant(slot) => slot.insert(ooxml_raster::outline_path(
+                &fonts.outline(id, glyph.id)?.cmds,
+            )),
+        };
+        let Some(path) = &*outline else {
+            continue;
+        };
         pixmap.fill_path(path, &paint, FillRule::Winding, transform, mask);
     }
     Ok(())

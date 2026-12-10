@@ -1,10 +1,11 @@
 //! The compare harness (plan §9): every board under `fixtures/` is drawn,
 //! and where Done's picture of it lies beside it (`<name>.done.png`, made in
-//! the browser), the two are compared pixel by pixel. A pixel counts as the
-//! same when every channel is within `CHANNEL` of the reference's, or of a
-//! neighbour's within one pixel (anti-aliasing lands either side of an
-//! edge); more differing pixels than the fixture's `budget` fail the test,
-//! with our picture and a diff written to a temporary folder.
+//! the browser by `pnpm run gen:picture-references`, scripts/references.ts),
+//! the two are compared pixel by pixel after a one-pixel tolerance for
+//! anti-aliasing ([differing]); more differing pixels than the fixture's
+//! `budget` fail the test, with our picture and a diff (differing pixels red
+//! over the faded reference) written to a temporary folder. Every compared
+//! fixture's count is printed (`--nocapture`).
 //!
 //! A fixture is JSON: the board built on the editor's own first state
 //! (collab's `board-first-state.bin`):
@@ -32,6 +33,8 @@ use std::sync::Arc;
 
 use picture::{Fonts, Pixmap};
 use serde_json::Value;
+use yrs::block::{ItemContent, Prelim, Unused};
+use yrs::branch::BranchPtr;
 use yrs::types::Attrs;
 use yrs::updates::decoder::Decode;
 use yrs::{
@@ -40,7 +43,13 @@ use yrs::{
 };
 
 /// The channel difference rounding alone makes.
-const CHANNEL: u8 = 2;
+const CHANNEL: i32 = 2;
+/// The share of an edge's contrast its anti-aliasing may differ by: Skia in
+/// Chrome and tiny-skia cover a thin line's or a glyph's edge pixels up to an
+/// eighth apart.
+const COVERAGE: i32 = 8;
+/// The squares the worst places are counted in, in pixels.
+const TILE: usize = 32;
 
 const FIRST_STATE: &[u8] = include_bytes!("../../server/fixtures/board-first-state.bin");
 
@@ -69,6 +78,20 @@ fn flavour_of(txn: &TransactionMut, root: &MapRef, flavour: &str) -> String {
             _ => None,
         })
         .unwrap_or_else(|| panic!("no {flavour}"))
+}
+
+/// Bytes as the browser stores a stroke's points: Yjs binary content, not a
+/// buffer inside a plain value (which the board's rules refuse).
+struct Binary(Vec<u8>);
+
+impl Prelim for Binary {
+    type Return = Unused;
+
+    fn into_content(self, _: &mut TransactionMut) -> (ItemContent, Option<Self>) {
+        (ItemContent::Binary(self.0), None)
+    }
+
+    fn integrate(self, _: &mut TransactionMut, _: BranchPtr) {}
 }
 
 /// Writes one value into a map: plain JSON, or a Yjs type when marked.
@@ -105,7 +128,7 @@ fn put(txn: &mut TransactionMut, map: &MapRef, key: &str, value: &Value) {
                 bytes.extend((n.as_f64().expect("a number") as f32).to_le_bytes());
             }
         }
-        map.insert(txn, key, Any::Buffer(bytes.into()));
+        map.insert(txn, key, Binary(bytes));
     } else if let Some(entries) = value.get("$map").and_then(Value::as_object) {
         let target = map.insert(txn, key, MapPrelim::default());
         for (name, entry) in entries {
@@ -184,26 +207,55 @@ fn rgba(pixmap: &Pixmap) -> Vec<[u8; 4]> {
         .collect()
 }
 
-fn close(a: [u8; 4], b: [u8; 4]) -> bool {
-    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= CHANNEL)
-}
-
-/// Pixels that match neither the other picture's pixel nor any of its
-/// neighbours within one pixel, looked at from both sides.
+/// Pixels one picture can't explain from the other within one pixel, looked
+/// at from both sides: a channel outside the range the other picture's 3×3
+/// neighbourhood spans, widened by `CHANNEL` and by `1/COVERAGE` of that range.
+/// An edge a pixel over, or drawn a few coverage steps apart, passes; a line
+/// or glyph that is missing, moved further or another colour does not.
 fn differing(ours: &[[u8; 4]], theirs: &[[u8; 4]], width: usize, height: usize) -> Vec<bool> {
-    let near = |from: &[[u8; 4]], to: &[[u8; 4]], x: usize, y: usize| {
+    let outside = |from: &[[u8; 4]], to: &[[u8; 4]], x: usize, y: usize| {
         let pixel = from[y * width + x];
-        (y.saturating_sub(1)..=(y + 1).min(height - 1)).any(|ny| {
-            (x.saturating_sub(1)..=(x + 1).min(width - 1))
-                .any(|nx| close(pixel, to[ny * width + nx]))
+        (0..4).any(|c| {
+            let (mut lo, mut hi) = (i32::from(u8::MAX), 0);
+            for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
+                    let v = i32::from(to[ny * width + nx][c]);
+                    (lo, hi) = (lo.min(v), hi.max(v));
+                }
+            }
+            let slack = CHANNEL + (hi - lo) / COVERAGE;
+            let v = i32::from(pixel[c]);
+            v < lo - slack || v > hi + slack
         })
     };
     (0..width * height)
         .map(|i| {
             let (x, y) = (i % width, i / width);
-            !close(ours[i], theirs[i]) && !(near(ours, theirs, x, y) && near(theirs, ours, x, y))
+            let same = ours[i]
+                .iter()
+                .zip(theirs[i])
+                .all(|(a, b)| i32::from(a.abs_diff(b)) <= CHANNEL);
+            !same && (outside(ours, theirs, x, y) || outside(theirs, ours, x, y))
         })
         .collect()
+}
+
+/// The three `TILE` squares with the most differing pixels, for the report.
+fn worst_places(diff: &[bool], width: usize) -> String {
+    let mut tiles: HashMap<(usize, usize), usize> = HashMap::new();
+    for (i, _) in diff.iter().enumerate().filter(|(_, d)| **d) {
+        *tiles
+            .entry((i % width / TILE, i / width / TILE))
+            .or_default() += 1;
+    }
+    let mut tiles: Vec<_> = tiles.into_iter().collect();
+    tiles.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    tiles
+        .iter()
+        .take(3)
+        .map(|((x, y), n)| format!("{n} at x {}, y {}", x * TILE, y * TILE))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn write_png(path: &Path, pixels: &[[u8; 4]], width: u32, height: u32) {
@@ -243,6 +295,15 @@ fn fixtures_draw_as_done() {
                 (id.clone(), std::fs::read(file).expect("the image"))
             })
             .collect();
+        // The board first, so the browser's reference can be taken of one
+        // the renderer refuses.
+        if let Some(out) = &out {
+            std::fs::create_dir_all(out).expect("the output folder");
+            let update = doc
+                .transact()
+                .encode_state_as_update_v1(&yrs::StateVector::default());
+            std::fs::write(out.join(format!("{name}.ydoc")), update).expect("written");
+        }
         let pixmap = picture::render(&doc, &images, &fonts)
             .unwrap_or_else(|refusal| panic!("{name}: {refusal}"));
         let picture = picture::draw(&doc, &images, &fonts)
@@ -253,17 +314,12 @@ fn fixtures_draw_as_done() {
         );
         let ours = rgba(&pixmap);
         if let Some(out) = &out {
-            std::fs::create_dir_all(out).expect("the output folder");
             write_png(
                 &out.join(format!("{name}.png")),
                 &ours,
                 pixmap.width(),
                 pixmap.height(),
             );
-            let update = doc
-                .transact()
-                .encode_state_as_update_v1(&yrs::StateVector::default());
-            std::fs::write(out.join(format!("{name}.ydoc")), update).expect("written");
         }
         let reference = path.with_file_name(format!("{name}.done.png"));
         if !reference.exists() {
@@ -282,6 +338,12 @@ fn fixtures_draw_as_done() {
         let diff = differing(&ours, &theirs, width, height);
         let count = diff.iter().filter(|d| **d).count();
         let budget = fixture["budget"].as_u64().unwrap_or(0) as usize;
+        let report = format!(
+            "{name}: {count} pixels differ ({:.3}%, budget {budget}), most {}",
+            100.0 * count as f64 / diff.len() as f64,
+            worst_places(&diff, width),
+        );
+        eprintln!("{report}");
         if count > budget {
             let dir = std::env::temp_dir().join("picture-compare");
             std::fs::create_dir_all(&dir).expect("the diff folder");
@@ -308,35 +370,27 @@ fn fixtures_draw_as_done() {
                 pixmap.width(),
                 pixmap.height(),
             );
-            failures.push(format!(
-                "{name}: {count} pixels differ (budget {budget}); see {}",
-                dir.display()
-            ));
+            failures.push(format!("{report}; see {}", dir.display()));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
-fn the_neighbour_tolerance_forgives_a_shifted_edge() {
-    let (white, black) = ([255, 255, 255, 255], [0, 0, 0, 255]);
-    let ours = vec![white, black, black, white, white];
-    let shifted = vec![white, white, black, black, white];
-    assert_eq!(
-        differing(&ours, &shifted, 5, 1)
-            .iter()
-            .filter(|d| **d)
-            .count(),
-        0
-    );
-    let missing = vec![white; 5];
-    assert_eq!(
-        differing(&ours, &missing, 5, 1)
-            .iter()
-            .filter(|d| **d)
-            .count(),
-        2
-    );
+fn the_tolerance_forgives_anti_aliasing_only() {
+    let grey = |v: u8| [v, v, v, 255];
+    let count =
+        |a: &[[u8; 4]], b: &[[u8; 4]]| differing(a, b, a.len(), 1).iter().filter(|d| **d).count();
+    let ours = [grey(255), grey(0), grey(0), grey(255), grey(255)];
+    // The same edge a pixel over.
+    let shifted = [grey(255), grey(255), grey(0), grey(0), grey(255)];
+    assert_eq!(count(&ours, &shifted), 0);
+    // A plane's axis as Chrome and tiny-skia cover it.
+    let chrome = [grey(255), grey(210), grey(117), grey(255)];
+    let tiny = [grey(255), grey(215), grey(111), grey(255)];
+    assert_eq!(count(&chrome, &tiny), 0);
+    // A line that isn't there.
+    assert_eq!(count(&ours, &[grey(255); 5]), 2);
 }
 
 #[test]

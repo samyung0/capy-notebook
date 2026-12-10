@@ -265,6 +265,9 @@ pub fn apply<R: rand::Rng + ?Sized>(
         rng,
     };
     apply.check(ops)?;
+    if board == rules::Board::Question {
+        drawable(ops)?;
+    }
     let update = {
         let mut txn = doc.transact_mut();
         let layout = records::layout(&txn).map_err(Refusal::broken)?;
@@ -296,6 +299,36 @@ pub fn apply<R: rand::Rng + ?Sized>(
             "removed": apply.removed,
         }),
     })
+}
+
+/// Every text an op writes on a question's canvas holds only characters
+/// its picture draws, as the browser's Done checks the board
+/// (`picture::refused`: right-to-left and complex scripts, and what no face
+/// has). Refused at the first op with one, naming it.
+fn drawable(ops: &[Op]) -> Result<(), Refusal> {
+    fn first(value: &Value) -> Option<char> {
+        match value {
+            Value::String(text) => picture::refused(text),
+            Value::Array(items) => items.iter().find_map(first),
+            Value::Object(map) => map.values().find_map(first),
+            _ => None,
+        }
+    }
+    for (n, op) in ops.iter().enumerate() {
+        let written = match op {
+            Op::Add { record } | Op::Replace { record, .. } => record,
+            Op::Edit { set, .. } => set,
+            Op::Remove { .. } => continue,
+        };
+        if let Some(c) = written.values().find_map(first) {
+            return Err(Refusal::invalid(format!(
+                "op {}: Capy can't draw {c} (U+{:04X}) on a canvas yet",
+                n + 1,
+                u32::from(c)
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// `refusal` naming the op it came from, `n` counted from 0 (ops are

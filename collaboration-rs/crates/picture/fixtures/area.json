@@ -1,10 +1,11 @@
 {
-  "budget": 0,
+  "budget": 60,
   "area": [400, 300],
   "elements": [
     {
       "id": "inside",
       "type": "shape",
+      "shapeType": "rect",
       "index": "a1",
       "seed": 1001,
       "xywh": "[500,400,300,200]",
@@ -62,8 +63,7 @@
       "padding": [10, 20],
       "textResizing": 1,
       "maxWidth": false,
-      "shapeType": "polygon",
-      "corners": []
+      "shapeType": "rect"
     },
     {
       "id": "edge",

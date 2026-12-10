@@ -8314,9 +8314,33 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   Mac at any device scale (Chrome that zooms for the device scale, on Windows and
   Android, rounds metrics in device pixels: up to half a pixel off). Where the board
   leaves a formula undrawn, the picture is refused instead (plan §5a): past 2,000
-  characters, refused by KaTeX, or holding a character no KaTeX face has (CJK text,
-  which the browser draws in a fallback face). A plane's formula rows (`expression`)
-  are still refused.
+  characters, or refused by KaTeX. A character KaTeX's faces lack (CJK in `\text`,
+  which Chrome draws in the device's face) is drawn in the next face of its chain:
+  Liberation Serif, the Noto faces, then the server's CJK and emoji faces (below);
+  an ideograph keeps the em advance both have, so only its shapes differ. A plane's
+  formula rows (`expression`) are still refused.
+- **Characters on a question's canvas** (Epo 2026-12-10, plan §5a): a question's
+  canvas holds only what its picture draws. The table
+  (`boardCharacters.generated.ts`, `picture/src/characters.rs`, both written by
+  `collaboration-rs/crates/picture/scripts/fonts.py table` from the font files) is
+  every character all the faces a text starts in draw, or one a fallback face draws,
+  less right-to-left text and bidi controls, the complex scripts (Indic, Thai) and
+  private use; tab, line breaks and invisible characters are kept. Greek, Cyrillic
+  and symbols come from Noto Sans subsets that `drawingBoard.css` declares under
+  every board face, each with its `unicode-range`, so the browser fetches one only
+  when a text uses it; the server draws the same files. Chinese, Japanese, Korean and
+  colour emoji the browser draws in the device's faces, the server in Noto Sans TC,
+  SC, JP, KR (400 and 600) and Noto Color Emoji (COLRv1, painted with its
+  gradients and layers), which live in the collab image only (`fonts.py server`,
+  pinned commits and SHA-256s; `pnpm run fonts:picture` for the tests). Each
+  grapheme cluster draws in the first face of its chain that has all of it (an
+  emoji presentation selector asks the emoji face first). Done on a question's canvas
+  checks the board once (`refused()` on the board): a character outside the table
+  shows "Capy can't draw {char} on a canvas yet" and the board stays open. The
+  formula card and a question canvas plane's formula refuse one at their Save, and
+  the server refuses an agent's op holding one (question-bank.md, Canvas parts). An
+  answer, a drawn sample and a workspace canvas check nothing: the server never
+  draws their pictures.
 - **Full-screen views in the URL** (Epo 2026-11-13): on the account's Canvas page
   and a workspace's Canvas tab, a plane's or chart's editor and a quiz card's drawing
   answer are named in the URL (`open`: the card's id, or `<card>~<part>` for a
@@ -8343,4 +8367,8 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   has them) from the `@fontsource` packages; the weight menu lists a font's faces, so a
   single variable range left it blank. AFFiNE's other names (in mind map styles) alias to
   Fustat or, for Kalam, Comic Neue. Faces load when first drawn, and the board redraws on
-  `document.fonts` `loadingdone`.
+  `document.fonts` `loadingdone`. A note's footnote numbers and BlockSuite's
+  missing-picture card ("Image", "Image not found") take AFFiNE's default stack,
+  which the app never loads, so `drawingBoard.css` pins them to Fustat too (Epo
+  2026-12-10): Done drew them in each device's face before, and a Mac cut the card's
+  title to "Ima…". The server's picture draws them in Fustat as well.
