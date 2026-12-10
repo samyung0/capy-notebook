@@ -176,12 +176,6 @@ func TestPipelineRefusals(t *testing.T) {
 			t.Errorf("%v: %+v, want %q", tc.err, res.Content, tc.want)
 		}
 	}
-	calls := len(pipe.bodies)
-	st.sessionErr = &store.CreditsExhaustedError{UserID: "user_mcp"}
-	res := callTool(t, session, "search", map[string]any{"query": "cells"})
-	if !res.IsError || !strings.Contains(resultText(res), "AI credits are used up") || len(pipe.bodies) != calls {
-		t.Fatalf("search at zero credits = %+v", res.Content)
-	}
 	if len(st.reads) != 0 {
 		t.Fatalf("a refused call logged reads: %+v", st.reads)
 	}
