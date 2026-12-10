@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/samyung0/capy-notebook/server/internal/materialdoc"
 )
 
 func bankQuestion(t *testing.T, id, text string, extra ...map[string]any) map[string]any {
@@ -784,6 +786,41 @@ func TestItemBankQuestionTakesDrawnCanvas(t *testing.T) {
 			asset.Status != "ready" || asset.ObjectPath != want.ObjectPath || asset.SizeBytes != want.SizeBytes {
 			t.Fatalf("asset %s = %+v, err %v", want.ID, asset, err)
 		}
+	}
+	// fetch on its board shows its picture (Epo 2026-12-10).
+	stored, err := f.s.GetEditorAsset(ctx, board.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if named, err := f.s.QuestionCanvasImage(ctx, stored); err != nil || named != image.ID {
+		t.Fatalf("picture = %q, err %v", named, err)
+	}
+}
+
+// A quiz's drawn canvas names its picture in the quiz's content, which fetch
+// on its board shows (Epo 2026-12-10).
+func TestQuestionCanvasImageReadsTheQuiz(t *testing.T) {
+	f := newStudyFixture(t, "question-canvas-image")
+	ctx := context.Background()
+	quiz, err := f.s.CreateQuiz(ctx, Quiz{UserID: f.user, Name: "Forces", WorkspaceID: f.ws.ID, WorkspaceName: f.ws.Name,
+		Questions: json.RawMessage(`[]`), Privacy: PrivacyPrivate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	board, image := readyAsset(t, f.s, quiz.ID, f.user, "board"), readyAsset(t, f.s, quiz.ID, f.user, "image")
+	raw, err := json.Marshal([]any{bankQuestion(t, "q1", "Draw it", map[string]any{"type": "canvas", "board": board, "image": image})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := materialdoc.QuizDocument(raw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.pool.Exec(ctx, `UPDATE materials SET content=$2::jsonb WHERE id=$1`, quiz.ID, content); err != nil {
+		t.Fatal(err)
+	}
+	if named, err := f.s.QuestionCanvasImage(ctx, EditorAsset{ID: board, MaterialID: quiz.ID}); err != nil || named != image {
+		t.Fatalf("picture = %q, err %v", named, err)
 	}
 }
 

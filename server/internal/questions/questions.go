@@ -1764,6 +1764,25 @@ func AssetIDs(q map[string]any) []string {
 	return ids
 }
 
+// DrawnImage is the picture q names beside board: its drawn canvas's image or
+// its drawn sample answer's, or "".
+func DrawnImage(q map[string]any, board string) string {
+	for _, blocks := range blockLists(q) {
+		for _, raw := range blocks {
+			if named, image, ok := drawnCanvas(raw); ok && named == board {
+				return image
+			}
+		}
+	}
+	parts, _ := q["parts"].([]any)
+	for _, raw := range parts {
+		if sample := drawnSample(raw); sample != nil && sample["board"] == board {
+			return sample["image"].(string)
+		}
+	}
+	return ""
+}
+
 // DrawnSampleImage is the editor asset of a part's drawn sample answer image,
 // which marking sends before the student's drawing (Q3), or "".
 func DrawnSampleImage(part map[string]any) string {

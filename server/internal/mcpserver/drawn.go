@@ -13,9 +13,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
+	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
 	"github.com/samyung0/capy-notebook/server/internal/boardrender"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
@@ -192,26 +196,27 @@ func (t *tools) keptBoard(ctx context.Context, d *drawing, own func(question int
 	if err != nil {
 		return nil, err
 	}
+	return t.readBoard(ctx, asset.ObjectPath)
+}
+
+// readBoard reads and inflates a board's stored document: a board asset's or
+// a drawn answer's.
+func (t *tools) readBoard(ctx context.Context, path string) ([]byte, error) {
 	if t.blob == nil {
 		return nil, errors.New("mcpserver: no blob store for a canvas's board")
 	}
-	return t.readBoard(ctx, asset)
-}
-
-// readBoard reads and inflates a board asset's stored document.
-func (t *tools) readBoard(ctx context.Context, asset store.EditorAsset) ([]byte, error) {
-	stored, err := t.blob.Open(ctx, asset.ObjectPath)
+	stored, err := t.blob.Open(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	defer stored.Close()
 	inflated, err := gzip.NewReader(io.LimitReader(stored, fieldlimits.DrawingBoardBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("board %s: %w", asset.ID, err)
+		return nil, fmt.Errorf("board %s: %w", path, err)
 	}
 	board, err := io.ReadAll(io.LimitReader(inflated, 4*fieldlimits.DrawingBoardBytes))
 	if err != nil {
-		return nil, fmt.Errorf("board %s: %w", asset.ID, err)
+		return nil, fmt.Errorf("board %s: %w", path, err)
 	}
 	return board, nil
 }
@@ -349,11 +354,20 @@ func storeRefusal(err error) error {
 	return err
 }
 
+// Every drawn canvas an agent meets is one id (Epo 2026-12-10): a question
+// canvas's board asset or a member's drawing (drawingPrefix), and fetch on
+// it reads its board's records with a link to its picture in metadata
+// (image_url) and the picture after the first page's JSON (no cursor or
+// block_id, so paging and record reads do not resend it); image says whether
+// it follows.
+
+// drawingPrefix starts a drawn answer's id, the one {drawing: id} names.
+const drawingPrefix = "dr_"
+
 // fetchQuestionBoard is fetch on a drawn canvas's board asset (the board id
-// a quiz's or bank's question JSON names): its answer area and its records in
-// z-order a page at a time, as a canvas reads, or with block one record
-// whole, so draw can change them. view_pages shows its picture (the image
-// id beside it).
+// a quiz's or bank's question JSON names), so draw can change it, with the
+// picture its question names beside it (store.QuestionCanvasImage), admitted
+// by its resolve route and linked hour-stable as a drawing's imageUrl is.
 func (t *tools) fetchQuestionBoard(ctx context.Context, c *call, id, block, cursor string) (any, error) {
 	asset, err := t.readAsset(ctx, c, id)
 	if err != nil {
@@ -363,16 +377,121 @@ func (t *tools) fetchQuestionBoard(ctx context.Context, c *call, id, block, curs
 		return nil, refusal("asset " + id + " is " + asset.Purpose + ": fetch reads a question canvas's board " +
 			"(its block's board id); view_pages shows an image")
 	}
-	if t.blob == nil {
-		return nil, errors.New("mcpserver: no blob store for a canvas's board")
-	}
-	stored, err := t.readBoard(ctx, asset)
+	stored, err := t.readBoard(ctx, asset.ObjectPath)
 	if err != nil {
 		return nil, err
 	}
+	out, err := t.boardRecords(ctx, stored, block, cursor)
+	if err != nil {
+		return nil, err
+	}
+	out.ID, out.Title, out.Kind = asset.ID, "Question canvas", "question_canvas"
+	if asset.MaterialID != "" {
+		out.URL = t.itemURL("materials", asset.MaterialID)
+	}
+	imageID, err := t.store.QuestionCanvasImage(ctx, asset)
+	if err != nil || imageID == "" {
+		return out, err
+	}
+	image, err := t.readAsset(ctx, c, imageID)
+	if err != nil {
+		return nil, err
+	}
+	link, err := t.blob.PresignStableGet(ctx, image.ObjectPath)
+	if err != nil {
+		return nil, err
+	}
+	out.Metadata["image_id"], out.Metadata["image_url"] = image.ID, link
+	if block == "" && cursor == "" {
+		showPicture(ctx, c, out, "image/jpeg", func() ([]byte, error) {
+			raw, err := t.readBlob(ctx, image.ObjectPath, figureReadMax)
+			if err != nil {
+				return nil, err
+			}
+			return assetthumb.Fit(raw, figureEdge, figureQuality)
+		})
+	}
+	return out, nil
+}
+
+// drawingLinks is GET /api/drawings/{id} as fetch reads it.
+type drawingLinks struct {
+	ImageURL *string `json:"imageUrl"`
+}
+
+// fetchDrawing is fetch on a member's drawn answer: GET /api/drawings/{id}
+// admits the read as the app does (the member who drew it, and an
+// assignment's class's owner, editors and teaching assistants), its attempt
+// is held back as get_assignment's is, and its board reads as a question
+// canvas's does, with its kept picture as get_assignment sends it and the
+// route's hour-stable link to it. A drawing kept without a picture says
+// image false.
+func (t *tools) fetchDrawing(ctx context.Context, c *call, id, block, cursor string) (any, error) {
+	var links drawingLinks
+	if err := t.get(ctx, c, pathOf("drawings", id), nil, &links); err != nil {
+		return nil, err
+	}
+	d, err := t.store.ReadableDrawing(ctx, c.userID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, refusal("not found or not allowed")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := t.heldBack(ctx, c, d.AttemptID); err != nil {
+		return nil, err
+	}
+	// An assignment's drawing is logged against it; a practice one is its
+	// drawer's alone.
+	assignment, err := t.store.MCPAttemptAssignment(ctx, d.AttemptID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	if assignment != "" {
+		c.touch(aimAt(ctx, t.store, assignmentItem(assignment)).WorkspaceID, assignmentItem(assignment))
+	}
+	stored, err := t.readBoard(ctx, d.BoardKey)
+	if err != nil {
+		return nil, err
+	}
+	out, err := t.boardRecords(ctx, stored, block, cursor)
+	if err != nil {
+		return nil, err
+	}
+	out.ID, out.Title, out.Kind = d.ID, "Drawn answer", "drawing"
+	out.Metadata["part_id"] = d.PartID
+	if links.ImageURL != nil && d.ImageKey != "" {
+		out.Metadata["image_url"] = *links.ImageURL
+		if block == "" && cursor == "" {
+			showPicture(ctx, c, out, d.ImageType, func() ([]byte, error) {
+				return t.readBlob(ctx, d.ImageKey, fieldlimits.DrawingImageBytes)
+			})
+		}
+	}
+	return out, nil
+}
+
+// showPicture puts a drawn canvas's picture after fetch's JSON and says so
+// (image true); one that cannot be read just now is left out and logged, and
+// the records still read.
+func showPicture(ctx context.Context, c *call, out fetchOut, mime string, read func() ([]byte, error)) {
+	data, err := read()
+	if err != nil {
+		obs.Log(ctx).Warn("mcp drawn canvas picture unreadable", "id", out.ID, "error", obs.ScrubText(err.Error()))
+		return
+	}
+	c.content = append(c.content, &mcp.ImageContent{Data: data, MIMEType: mime})
+	out.Metadata["image"] = true
+}
+
+// boardRecords reads a drawn canvas's stored board through collab: its
+// answer area and its records in z-order a page at a time, as a canvas reads,
+// or with block one record whole. Its metadata says image false until
+// showPicture puts the picture after the JSON.
+func (t *tools) boardRecords(ctx context.Context, stored []byte, block, cursor string) (fetchOut, error) {
 	board, err := t.store.ReadQuestionBoard(ctx, stored)
 	if err != nil {
-		return nil, err
+		return fetchOut{}, err
 	}
 	var out fetchOut
 	if block != "" {
@@ -383,19 +502,15 @@ func (t *tools) fetchQuestionBoard(ctx context.Context, c *call, id, block, curs
 			return json.Unmarshal(record, &named) == nil && named.ID == block
 		})
 		if at < 0 {
-			return nil, refusal("The canvas has no record " + block + ": fetch it for its record ids.")
+			return fetchOut{}, refusal("The canvas has no record " + block + ": fetch it for its record ids.")
 		}
 		if out, err = recordPage(board.Records[at], block, board.Version, cursor); err != nil {
-			return nil, err
+			return fetchOut{}, err
 		}
 	} else if out, err = questionRecords(board, cursor); err != nil {
-		return nil, err
+		return fetchOut{}, err
 	}
-	out.ID, out.Title, out.Kind = asset.ID, "Question canvas", "question_canvas"
-	if asset.MaterialID != "" {
-		out.URL = t.itemURL("materials", asset.MaterialID)
-	}
-	out.Metadata["area"] = board.Area
+	out.Metadata["area"], out.Metadata["image"] = board.Area, false
 	return out, nil
 }
 

@@ -34,6 +34,8 @@ Some limits apply:
 - A question holds at most {{.Canvases}} canvases.
 - A drawn part has a mark scheme, as an open part does.
 
+A learner's drawn answer shows as `{drawing: id}` in get_assignment and list_attempts: fetch on that id gives their board and its picture.
+
 ## Graded quizzes
 
 A graded quiz is a copy of a practice quiz, with questions of its own in its own quiz (its `manage.quizId`). save_questions on that quiz changes them, and members get the change when the graded quiz is published or republished. That quiz is not trashed on its own: delete_assignment deletes it with its graded quiz.

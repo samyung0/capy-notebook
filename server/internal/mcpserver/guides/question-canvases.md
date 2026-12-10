@@ -25,4 +25,4 @@ A question's canvas holds {{.QuestionHeld}} records. It holds no {{.QuestionRefu
 
 ## Reading it back
 
-fetch with a drawn canvas's board id (the `board` in the question JSON fetch or browse_bank gives) reads its records as a canvas reads, a page at a time or with block_id one record whole, with its version, bounds and `area` in metadata. view_pages with its image id shows its picture.
+fetch with a drawn canvas's board id (the `board` in the question JSON fetch or browse_bank gives) reads its records as a canvas reads, a page at a time or with block_id one record whole, with its version, bounds, `area` and a link to its picture (`image_url`) in metadata, and the picture after the first page's JSON. A student's drawing reads the same way by its id, the `{drawing: id}` in their answers.

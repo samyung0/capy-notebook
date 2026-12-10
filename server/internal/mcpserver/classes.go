@@ -454,7 +454,7 @@ type getAssignmentOut struct {
 // its parts, by part id, next to it (§5 row 23).
 type attemptQuestion struct {
 	Question  map[string]any `json:"question" jsonschema:"The question as the attempt shows it to the user: a submitted one's graded copy, with keys, mark schemes and marks so far where the user may see them"`
-	Answers   map[string]any `json:"answers" jsonschema:"The member's answers to its parts, by part id; a drawn answer is {drawing: id}"`
+	Answers   map[string]any `json:"answers" jsonschema:"The member's answers to its parts, by part id; a drawn answer is {drawing: id}, whose board and picture fetch reads"`
 	Drawings  []drawnAnswer  `json:"drawings,omitempty" jsonschema:"Its drawn answers: whether each follows as an image"`
 	ImagesCut bool           `json:"images_cut,omitempty" jsonschema:"It has more images than one page shows: its figures past them are left out, never the member's drawings"`
 	Cut       bool           `json:"cut,omitempty" jsonschema:"Too long for one result on its own: its longest texts (answers, feedback, comments or the question's own) were cut"`

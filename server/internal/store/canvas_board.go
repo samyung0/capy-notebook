@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
 // A canvas's board as agents read and write it (todo-canvas-mcp.md §6): the
@@ -124,6 +126,45 @@ func (s *Store) ReadQuestionBoard(ctx context.Context, board []byte) (QuestionBo
 	var out QuestionBoard
 	err := s.postDocumentAuthority(ctx, "/internal/boards/question", map[string]any{"board": board}, &out)
 	return out, err
+}
+
+// QuestionCanvasImage is the picture beside board in the question that names
+// it (questions.DrawnImage), read from the board's owner: its quiz as the live
+// room projects it, its bank question or its assignment's frozen questions;
+// "" when none names it. The caller admitted the read.
+func (s *Store) QuestionCanvasImage(ctx context.Context, board EditorAsset) (string, error) {
+	var raw []byte
+	var err error
+	switch {
+	case board.BankQuestionID != "":
+		err = s.pool.QueryRow(ctx, `SELECT jsonb_build_array(question) FROM item_bank_questions WHERE id=$1`,
+			board.BankQuestionID).Scan(&raw)
+	case board.AssignmentID != "":
+		err = s.pool.QueryRow(ctx, `SELECT questions FROM assignments WHERE id=$1`, board.AssignmentID).Scan(&raw)
+	case board.MaterialID != "":
+		if _, err = s.ProjectLiveNote(ctx, board.MaterialID); err != nil {
+			return "", err
+		}
+		var quiz Quiz
+		quiz, err = s.GetQuiz(ctx, board.MaterialID)
+		raw = quiz.Questions
+	}
+	if isNoRows(err) || errors.Is(err, ErrNotFound) || (err == nil && len(raw) == 0) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return "", err
+	}
+	for _, q := range list {
+		if image := questions.DrawnImage(q, board.ID); image != "" {
+			return image, nil
+		}
+	}
+	return "", nil
 }
 
 // EditQuestionBoard applies agent ops to a question canvas's board, or a new

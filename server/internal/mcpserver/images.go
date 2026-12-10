@@ -24,11 +24,14 @@ import (
 // a figure must be its assignment's stored image, a drawing its attempt's.
 
 // Blob is the app's bucket: an attempt's images and a question canvas's
-// board are read from it, and the canvases an agent draws stored in it.
+// board are read from it, the canvases an agent draws stored in it, and a
+// question canvas's picture linked from it as thumbnails are
+// (PresignStableGet, the same link all hour).
 type Blob interface {
 	Open(ctx context.Context, path string) (io.ReadCloser, error)
 	PutObjectOnce(ctx context.Context, key string, body io.ReadSeeker, contentType, cacheControl string) (string, error)
 	Delete(ctx context.Context, path string) error
+	PresignStableGet(ctx context.Context, path string) (string, error)
 }
 
 // figureEdge and figureQuality are a question image as the grader is sent it

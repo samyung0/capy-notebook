@@ -43,6 +43,11 @@ func (b fakeBlob) Delete(_ context.Context, path string) error {
 	return nil
 }
 
+// PresignStableGet is constant per path, as the memory store's is.
+func (b fakeBlob) PresignStableGet(_ context.Context, path string) (string, error) {
+	return "https://bucket.test/" + path, nil
+}
+
 // pagesPipeline is the retrieval service's /paper/pages, answering answer and
 // keeping the body it was sent.
 type pagesPipeline struct {

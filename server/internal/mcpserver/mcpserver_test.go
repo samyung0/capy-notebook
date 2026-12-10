@@ -141,6 +141,12 @@ type fakeStore struct {
 	board    store.QuestionBoard
 	boardErr error
 	ensured  map[string][]store.AgentAsset
+	// canvasImages are question canvases' pictures by board id, and
+	// drawingsByID the stored drawn answers fetch reads.
+	canvasImages map[string]string
+	drawingsByID map[string]store.Drawing
+	// attemptAssignment is MCPAttemptAssignment's answer ("" not found).
+	attemptAssignment string
 }
 
 type savedClient struct{ name, logo, app *string }
@@ -215,7 +221,22 @@ func (f *fakeStore) ItemAuthor(context.Context, agenttools.ResourceKind, string,
 }
 
 func (f *fakeStore) MCPAttemptAssignment(context.Context, string) (string, error) {
-	return "", store.ErrNotFound
+	if f.attemptAssignment == "" {
+		return "", store.ErrNotFound
+	}
+	return f.attemptAssignment, nil
+}
+
+func (f *fakeStore) QuestionCanvasImage(_ context.Context, board store.EditorAsset) (string, error) {
+	return f.canvasImages[board.ID], nil
+}
+
+func (f *fakeStore) ReadableDrawing(_ context.Context, _, id string) (store.Drawing, error) {
+	d, ok := f.drawingsByID[id]
+	if !ok {
+		return store.Drawing{}, store.ErrNotFound
+	}
+	return d, nil
 }
 
 func (f *fakeStore) GetEditorAsset(_ context.Context, id string) (store.EditorAsset, error) {

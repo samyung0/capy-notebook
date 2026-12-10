@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,21 +191,9 @@ func TestSaveQuestionsDrawsABankCanvas(t *testing.T) {
 	}
 }
 
-// Q4: fetch on a drawn canvas's board id reads its records and answer area,
-// once the asset's resolve route admits the read.
-func TestFetchReadsAQuestionCanvas(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/editor-assets/asset_board/resolve", func(w http.ResponseWriter, _ *http.Request) {
-		answer(w, http.StatusOK, map[string]any{})
-	})
-	stored := []byte("stored board")
-	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
-		assets: map[string]store.EditorAsset{"asset_board": {ID: "asset_board", MaterialID: "mat_q", WorkspaceID: "ws_1",
-			Purpose: "board", Status: "ready", ObjectPath: "editor-assets/asset_board"}},
-		board: store.QuestionBoard{Area: store.CanvasArea{W: 1920, H: 1200}, Version: "v1", Count: 1,
-			Records: []json.RawMessage{json.RawMessage(`{"id":"arrow","type":"connector","seen":"s1"}`)}}}
-	session := drawSession(t, st, mux, nil, fakeBlob{"editor-assets/asset_board": gzipOf(t, stored)}, &fakeRender{})
-	res := callTool(t, session, "fetch", map[string]any{"id": "asset_board"})
+// fetchJSON is a fetch result's JSON.
+func fetchJSON(t *testing.T, res *mcp.CallToolResult) fetchOut {
+	t.Helper()
 	if res.IsError {
 		t.Fatal(resultText(res))
 	}
@@ -212,9 +201,129 @@ func TestFetchReadsAQuestionCanvas(t *testing.T) {
 	if err := json.Unmarshal([]byte(resultText(res)), &out); err != nil {
 		t.Fatal(err)
 	}
+	return out
+}
+
+var arrowRecord = store.QuestionBoard{Area: store.CanvasArea{W: 1920, H: 1200}, Version: "v1", Count: 1,
+	Records: []json.RawMessage{json.RawMessage(`{"id":"arrow","type":"connector","seen":"s1"}`)}}
+
+// Q4 and Epo 2026-12-10: fetch on a drawn canvas's board id reads its records
+// and answer area once the asset's resolve route admits the read, with the
+// picture its question names after the first page's JSON and its
+// hour-stable link; a record read does not send the picture again.
+func TestFetchReadsAQuestionCanvas(t *testing.T) {
+	mux := http.NewServeMux()
+	for _, id := range []string{"asset_board", "asset_image"} {
+		mux.HandleFunc("GET /api/editor-assets/"+id+"/resolve", func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, http.StatusOK, map[string]any{})
+		})
+	}
+	stored := []byte("stored board")
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
+		assets: map[string]store.EditorAsset{
+			"asset_board": {ID: "asset_board", MaterialID: "mat_q", WorkspaceID: "ws_1", Purpose: "board", Status: "ready",
+				ObjectPath: "editor-assets/asset_board"},
+			"asset_image": {ID: "asset_image", MaterialID: "mat_q", WorkspaceID: "ws_1", Purpose: "image", Status: "ready",
+				ObjectPath: "editor-assets/asset_image"},
+		},
+		canvasImages: map[string]string{"asset_board": "asset_image"}, board: arrowRecord}
+	blobs := fakeBlob{"editor-assets/asset_board": gzipOf(t, stored), "editor-assets/asset_image": pngOf(t)}
+	session := drawSession(t, st, mux, nil, blobs, &fakeRender{})
+	res := callTool(t, session, "fetch", map[string]any{"id": "asset_board"})
+	out := fetchJSON(t, res)
 	area, _ := out.Metadata["area"].(map[string]any)
 	if out.Text != `[{"id":"arrow","type":"connector","seen":"s1"}]` || area["w"] != 1920.0 || area["h"] != 1200.0 ||
-		out.Kind != "question_canvas" || !reflect.DeepEqual(st.boards, [][]byte{stored}) {
+		out.Kind != "question_canvas" || !reflect.DeepEqual(st.boards, [][]byte{stored}) ||
+		out.Metadata["image"] != true || out.Metadata["image_id"] != "asset_image" ||
+		out.Metadata["image_url"] != "https://bucket.test/editor-assets/asset_image" {
 		t.Fatalf("fetch = %+v, boards read %q", out, st.boards)
+	}
+	if len(res.Content) != 2 || res.Content[1].(*mcp.ImageContent).MIMEType != "image/jpeg" {
+		t.Fatalf("content %+v, want the JSON and the picture", res.Content)
+	}
+	record := callTool(t, session, "fetch", map[string]any{"id": "asset_board", "block_id": "arrow"})
+	if out := fetchJSON(t, record); len(record.Content) != 1 || out.Metadata["image"] != false ||
+		out.Metadata["image_url"] == nil {
+		t.Fatalf("record read = %+v", record.Content)
+	}
+}
+
+// Epo 2026-12-10: fetch on a member's drawing id reads its board as a
+// question canvas's, once the app's drawing route admits the read (the
+// member who drew it, the class's staff), with its kept picture after the
+// JSON and the route's link to it. One drawn without a picture says image
+// false; one the route refuses, or of a graded quiz live for the user, reads
+// nothing.
+func TestFetchReadsADrawing(t *testing.T) {
+	picture := pngOf(t)
+	readers := map[string][]string{
+		"dr_mine":     {"user_mcp"},
+		"dr_class":    {"user_member", "user_mcp"}, // user_mcp is the class's editor
+		"dr_practice": {"user_mcp"},
+		"dr_bare":     {"user_mcp"},
+		"dr_live":     {"user_mcp"},
+		"dr_other":    {"user_member"},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/drawings/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !slices.Contains(readers[id], capyauth.UserID(r.Context())) {
+			answer(w, http.StatusNotFound, map[string]any{"message": "not found"})
+			return
+		}
+		body := map[string]any{"id": id, "partId": "p1", "boardUrl": "https://bucket/board", "pictures": []any{}}
+		if id != "dr_bare" {
+			body["imageUrl"] = "https://bucket/" + id + ".png"
+		}
+		answer(w, http.StatusOK, body)
+	})
+	stored := []byte("drawn board")
+	drawings, blobs := map[string]store.Drawing{}, fakeBlob{}
+	for id := range readers {
+		d := store.Drawing{ID: id, AttemptID: "att_" + id, PartID: "p1", BoardKey: "drawings/" + id + "/board.ydoc.gz"}
+		if id != "dr_bare" {
+			d.ImageKey, d.ImageType = "drawings/"+id+"/image.png", "image/png"
+			blobs[d.ImageKey] = picture
+		}
+		drawings[id], blobs[d.BoardKey] = d, gzipOf(t, stored)
+	}
+	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, drawingsByID: drawings, board: arrowRecord,
+		live: map[string]bool{"att_dr_live": true}, attemptAssignment: "asg_1"}
+	session := drawSession(t, st, mux, nil, blobs, &fakeRender{})
+
+	for _, id := range []string{"dr_mine", "dr_class", "dr_practice"} {
+		res := callTool(t, session, "fetch", map[string]any{"id": id})
+		out := fetchJSON(t, res)
+		if out.Kind != "drawing" || out.Text != `[{"id":"arrow","type":"connector","seen":"s1"}]` ||
+			out.Metadata["image"] != true || out.Metadata["image_url"] != "https://bucket/"+id+".png" ||
+			out.Metadata["part_id"] != "p1" || out.Metadata["area"] == nil {
+			t.Fatalf("%s: fetch = %+v", id, out)
+		}
+		if got := res.Content[1].(*mcp.ImageContent); len(res.Content) != 2 || got.MIMEType != "image/png" ||
+			!bytes.Equal(got.Data, picture) {
+			t.Fatalf("%s: content %+v, want the JSON and the kept picture", id, res.Content)
+		}
+	}
+	if !slices.ContainsFunc(st.reads, func(r loggedRead) bool {
+		return r.tool == "fetch" && r.read.WorkspaceID == "ws_1" && r.read.Item == assignmentItem("asg_1")
+	}) {
+		t.Fatalf("reads %+v, want the drawing's assignment", st.reads)
+	}
+
+	bare := callTool(t, session, "fetch", map[string]any{"id": "dr_bare"})
+	if out := fetchJSON(t, bare); len(bare.Content) != 1 || out.Metadata["image"] != false ||
+		out.Metadata["image_url"] != nil {
+		t.Fatalf("a drawing without a picture = %+v", bare.Content)
+	}
+
+	read := len(st.boards)
+	for id, want := range map[string]string{"dr_other": "not found or not allowed", "dr_live": liveQuiz} {
+		res := callTool(t, session, "fetch", map[string]any{"id": id})
+		if !res.IsError || !strings.Contains(resultText(res), want) {
+			t.Fatalf("%s: %+v", id, res.Content)
+		}
+	}
+	if len(st.boards) != read {
+		t.Fatalf("a refused drawing's board was read: %q", st.boards[read:])
 	}
 }

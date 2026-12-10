@@ -92,6 +92,11 @@ type Store interface {
 	// canvases under the user's caps (PayerPlanLimits) (drawn.go).
 	EditQuestionBoard(ctx context.Context, board []byte, ops []map[string]any) (store.QuestionBoard, error)
 	ReadQuestionBoard(ctx context.Context, board []byte) (store.QuestionBoard, error)
+	// QuestionCanvasImage names a question canvas's picture, and
+	// ReadableDrawing a drawn answer's stored objects, once a route admitted
+	// the read (fetchQuestionBoard, fetchDrawing).
+	QuestionCanvasImage(ctx context.Context, board store.EditorAsset) (string, error)
+	ReadableDrawing(ctx context.Context, userID, drawingID string) (store.Drawing, error)
 	EnsureAgentAssets(ctx context.Context, actorID, materialID string, assets []store.AgentAsset) ([]string, error)
 	PayerPlanLimits(ctx context.Context, payerID string) (planlimits.Limits, error)
 }
