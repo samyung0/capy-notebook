@@ -105,26 +105,24 @@ image, PNG or WebP crate. The only V8 is the Markdown import
 
 ## 2. Where the renderer lives and its shape
 
-A module of collab's server crate, `crates/server/src/picture/`, with one
-entry point:
+A crate of its own in collab's workspace, `crates/picture`, with one entry
+point, called by the server crate:
 
 ```rust
 pub fn draw(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result<Picture, Refusal>
 // Picture { webp: Vec<u8>, width: u32, height: u32 }
 ```
 
+It reads the board's Yjs document directly, as the editor does, so it needs
+nothing from the server crate, and its tests build without the server's
+dependencies (V8 among them).
+
 It runs in four steps, as BetterOffice's raster crates do:
 
-1. **Read** the board as the board writer does, so the renderer and the writer
-   agree on every field and default. The writer is in the same crate
-   (`board_agent`); its agent-facing records leave out `seed` and swap stroke
-   points for a count (`records.rs:509-538`), so the renderer reads the lower
-   layer (`Layout`/`Held`), which keeps every stored prop. A module rather
-   than a crate of its own because the server crate is a binary with no
-   library, and with no WebAssembly build nothing else needs the board model;
-   splitting it into a library stays possible later. The renderer takes bytes
-   and gives bytes (no threads, files or network inside it), which costs
-   nothing and leaves a browser build possible if it is ever wanted.
+1. **Read** the board's stored props from its Yjs document, as BlockSuite
+   does (the surface block's elements and the note blocks), with the same
+   defaults the board catalog gives; the agent-facing records of
+   `board_agent` are not used, as they drop seeds and stroke points.
 2. **Lay out** what the editor computes and never saves (§3): connector routes,
    stroke outlines, Scribbled outlines, text wraps, note blocks, formula boxes,
    plane grids and labels.
