@@ -8,7 +8,7 @@ use yrs::updates::decoder::Decode;
 use yrs::{Doc, Map, Out, ReadTxn, StateVector, Transact};
 
 use super::write::{self, Edited, Refusal};
-use super::{question_board, records, replayed, rules};
+use super::{Painter, question_board, records, replayed, rules};
 use crate::board::{Board, Indexes, Read};
 use crate::model::{BOARD_FIRST_STATE, BOARD_ROOT};
 
@@ -1866,23 +1866,51 @@ fn what_an_agent_writes_on_a_question_canvas_stays_in_its_area() {
     on(json!([{ "op": "edit", "id": "s", "seen": "SEEN", "set": { "y": 1160 } }])).unwrap();
 }
 
-/// The question route's work: a new board drawn, then read back from the
-/// bytes it answered.
+/// The renderer's faces, this checkout's (`pnpm run fonts:picture`).
+fn fonts() -> &'static std::sync::Mutex<picture::Fonts> {
+    static FONTS: std::sync::OnceLock<std::sync::Mutex<picture::Fonts>> =
+        std::sync::OnceLock::new();
+    FONTS.get_or_init(|| std::sync::Mutex::new(picture::Fonts::load().unwrap()))
+}
+
+/// The picture an answer carries, decoded from base64: a WebP of Done's
+/// size for the default area.
+fn webp_of(answer: &Value) -> Vec<u8> {
+    let picture = base64::engine::general_purpose::STANDARD
+        .decode(answer["picture"].as_str().expect("a picture"))
+        .unwrap();
+    assert_eq!(&picture[..4], b"RIFF");
+    assert_eq!(&picture[8..12], b"WEBP");
+    assert_eq!((answer["width"].clone(), answer["height"].clone()), (json!(1568), json!(980)));
+    picture
+}
+
+/// The question route's work: a new board drawn, its picture with it (every
+/// agent write redraws, Epo 2026-12-10), then read back from the bytes it
+/// answered, with no picture unless asked.
 #[test]
 fn a_question_board_is_drawn_and_read_from_its_bytes() {
     let ops = write::parse_ops(question_kinds().as_array().unwrap()).unwrap();
-    let drawn = question_board(BOARD_FIRST_STATE.to_vec(), false, Some(&ops)).unwrap();
+    let images = std::collections::HashMap::new();
+    let painter = Painter {
+        images: &images,
+        fonts: fonts(),
+    };
+    let drawn = question_board(BOARD_FIRST_STATE.to_vec(), false, Some(&ops), Some(&painter))
+        .unwrap();
     assert_eq!(
         drawn["area"],
         json!({ "x": 0, "y": 0, "w": 1920.0, "h": 1200.0 })
     );
     assert_eq!(drawn["count"], 12);
     assert_eq!(drawn["edited"]["records"].as_array().unwrap().len(), 12);
+    webp_of(&drawn);
     let state = base64::engine::general_purpose::STANDARD
         .decode(drawn["board"].as_str().unwrap())
         .unwrap();
-    let read = question_board(state, true, None).unwrap();
+    let read = question_board(state, true, None, None).unwrap();
     assert_eq!(read.get("board"), None);
+    assert_eq!(read.get("picture"), None);
     for key in ["area", "version", "bounds", "count", "records"] {
         assert_eq!(read[key], drawn[key], "{key}");
     }
@@ -1895,11 +1923,107 @@ fn a_question_board_is_drawn_and_read_from_its_bytes() {
     let bytes = other
         .transact()
         .encode_state_as_update_v1(&StateVector::default());
-    let refused = question_board(bytes, true, None).unwrap_err();
+    let refused = question_board(bytes, true, None, None).unwrap_err();
     assert!(
         matches!(&refused, crate::edits::DocumentError::Invalid(message) if message.starts_with("the canvas's board does not load")),
         "{refused:?}"
     );
+}
+
+/// A kept board is drawn as it is (publishing draws a picture whose file is
+/// gone, plan §7): the pinned question board, with the file of the picture
+/// on it sent by its id on the board, and without it, drawn as missing (Epo
+/// 2026-12-10: a board never fails on a picture it cannot resolve). Fails if
+/// the route stops answering the picture, or a missing file refuses it.
+#[test]
+fn a_kept_question_board_is_drawn_with_its_pictures() {
+    let pinned: Value = serde_json::from_str(&std::fs::read_to_string(FIXTURE).unwrap()).unwrap();
+    let state = pinned["boards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|board| board["name"] == "question")
+        .map(|board| {
+            base64::engine::general_purpose::STANDARD
+                .decode(board["state"].as_str().unwrap())
+                .unwrap()
+        })
+        .unwrap();
+    let doc = replayed(&[state], 0).unwrap();
+    ask(
+        &doc,
+        json!([add(
+            json!({"type": "image", "id": "i1", "x": 1500, "y": 900, "w": 200, "h": 120, "asset": "asset_dot"})
+        )]),
+    )
+    .unwrap();
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    let draw = |images: std::collections::HashMap<String, Vec<u8>>| {
+        let painter = Painter {
+            images: &images,
+            fonts: fonts(),
+        };
+        webp_of(&question_board(state.clone(), true, None, Some(&painter)).unwrap())
+    };
+    let with = draw([("asset_dot".to_owned(), CHECKS_PNG.to_vec())].into());
+    let without = draw(Default::default());
+    assert_ne!(with, without);
+}
+
+/// The picture crate's checkerboard fixture, a small PNG.
+const CHECKS_PNG: &[u8] = include_bytes!("../../../picture/fixtures/checks.png");
+
+/// A picture's file is checked as the renderer draws it (plan §5a): a PNG
+/// it decodes passes; bytes that are no picture, and a PNG wider than the
+/// shared IMAGE_MAX_SIDE, are refused with the decoder's reason. Fails if
+/// the check stops using the renderer's decoders or their limits.
+#[test]
+fn a_picture_file_is_checked_with_the_renderers_decoders() {
+    assert_eq!(
+        super::picture_drawn(CHECKS_PNG.to_vec(), fonts()).unwrap(),
+        json!({})
+    );
+    let refused = |file: Vec<u8>| match super::picture_drawn(file, fonts()) {
+        Err(crate::edits::DocumentError::Edit { code, message, .. }) => {
+            assert_eq!(code, super::PICTURE_REFUSED);
+            message
+        }
+        other => panic!("not refused: {other:?}"),
+    };
+    assert!(
+        refused(b"not a picture".to_vec()).starts_with("the picture can't be drawn on a canvas: ")
+    );
+    let wide = (crate::board_catalog::limits::IMAGE_MAX_SIDE + 1) as u32;
+    assert!(
+        refused(png_header(wide, 1)).starts_with("the picture can't be drawn on a canvas: "),
+        "a picture past the side limit is refused"
+    );
+}
+
+/// A PNG's signature and header claiming `width` × `height` (8-bit grey),
+/// with no pixels: what a decoder reads before it allocates.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for byte in bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            }
+        }
+        !crc
+    }
+    let mut chunk = b"IHDR".to_vec();
+    chunk.extend(width.to_be_bytes());
+    chunk.extend(height.to_be_bytes());
+    chunk.extend([8, 0, 0, 0, 0]);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(13u32.to_be_bytes());
+    png.extend(&chunk);
+    png.extend(crc(&chunk).to_be_bytes());
+    png
 }
 
 #[test]
@@ -1968,6 +2092,95 @@ fn the_agent_boards_fixture_is_current() {
             read(&held),
             read(doc),
             "{name}: run with CAPY_WRITE_AGENT_BOARDS=1"
+        );
+    }
+}
+
+/// How long the question route takes to draw a picture (plan §7: the publish
+/// wait is set from these). Each board is drawn as the route draws it
+/// (`question_board` with a painter: replay, records, picture), once cold and
+/// then `PICTURE_RUNS` times (5 by default), printing the median and the
+/// slowest. The boards: every `.ydoc` in `PICTURE_BOARDS` (the picture
+/// crate's fixtures, written by its compare test with `PICTURE_OUT=<dir>`),
+/// the pinned question board, and that board with every file in
+/// `PICTURE_FILES` (at most 10, each at most 1 MiB) placed on it. A
+/// measurement, run by hand in a release build:
+///
+/// ```sh
+/// PICTURE_BOARDS=<dir> PICTURE_FILES=<dir> cargo test --release -p server \
+///   --bin capy-collaboration draw_times -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn draw_times() {
+    use std::time::{Duration, Instant};
+    let runs: usize = std::env::var("PICTURE_RUNS").map_or(5, |runs| runs.parse().unwrap());
+    let mut boards: Vec<(String, Vec<u8>, std::collections::HashMap<String, Vec<u8>>)> =
+        Vec::new();
+    if let Ok(dir) = std::env::var("PICTURE_BOARDS") {
+        let mut found: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "ydoc"))
+            .collect();
+        found.sort();
+        for path in found {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            boards.push((name, std::fs::read(&path).unwrap(), Default::default()));
+        }
+    }
+    let question = drawn_question();
+    let state = |doc: &Doc| {
+        doc.transact()
+            .encode_state_as_update_v1(&StateVector::default())
+    };
+    boards.push(("question".into(), state(&question), Default::default()));
+    if let Ok(dir) = std::env::var("PICTURE_FILES") {
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .collect();
+        files.sort();
+        let mut images = std::collections::HashMap::new();
+        let mut ops = Vec::new();
+        for (n, path) in files.iter().take(10).enumerate() {
+            let bytes = std::fs::read(path).unwrap();
+            assert!(bytes.len() <= 1 << 20, "{} is over 1 MiB", path.display());
+            let id = format!("pic{n}");
+            images.insert(id.clone(), bytes);
+            // Two rows of five over the area, each 360 × 240.
+            let (x, y) = (20 + (n % 5) * 380, 600 + (n / 5) * 280);
+            ops.push(add(
+                json!({"type": "image", "id": id, "x": x, "y": y, "w": 360, "h": 240, "asset": id}),
+            ));
+        }
+        let pictured = replayed(&[state(&question)], 0).unwrap();
+        ask(&pictured, Value::Array(ops)).unwrap();
+        let bytes: usize = images.values().map(Vec::len).sum();
+        boards.push((
+            format!("question+{} pictures ({bytes} bytes)", images.len()),
+            state(&pictured),
+            images,
+        ));
+    }
+    let draw = |state: &[u8], images: &std::collections::HashMap<String, Vec<u8>>| {
+        let painter = Painter {
+            images,
+            fonts: fonts(),
+        };
+        let started = Instant::now();
+        let answer = question_board(state.to_vec(), true, None, Some(&painter)).unwrap();
+        (started.elapsed(), webp_of(&answer).len())
+    };
+    for (name, state, images) in &boards {
+        let (cold, size) = draw(state, images);
+        let mut times: Vec<Duration> = (0..runs).map(|_| draw(state, images).0).collect();
+        times.sort();
+        println!(
+            "{name}: cold {cold:.1?}, median {:.1?}, slowest {:.1?} of {runs}; WebP {size} bytes",
+            times[times.len() / 2],
+            times[times.len() - 1],
         );
     }
 }

@@ -1885,6 +1885,7 @@
   "error_bank_unavailable_body": "The question bank can't be changed right now. Please try again later.",
   "error_upload_incomplete": "The upload didn't finish. Try again.",
   "error_upload_completing": "This file is still being added. It will appear when it's ready.",
+  "error_canvas_pictures_drawing": "Capy is still drawing this assignment's canvas pictures. Publish again in a moment.",
   "error_too_many_open_uploads_title": "Too many uploads at once",
   "error_too_many_open_uploads_body": "Wait for your other uploads to finish, then add this file again.",
   "error_grading_limit_title": "Daily grading limit reached",

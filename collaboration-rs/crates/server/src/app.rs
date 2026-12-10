@@ -328,6 +328,13 @@ pub struct App {
     /// Whole-board work at once (`work.rs`): canvas loads, folds, durable
     /// projections and heavy-update trials.
     pub board_work: crate::work::WorkLimit,
+    /// The picture renderer's faces, loaded once at start
+    /// (`COLLABORATION_PICTURE_FONTS`). `picture::Fonts` caches shapes in
+    /// cells, so draws take turns on it; they take turns anyway, as a
+    /// question board's draw holds the board work permit ([BOARD_WORK] is 1).
+    ///
+    /// [BOARD_WORK]: crate::work::BOARD_WORK
+    pub picture_fonts: Mutex<picture::Fonts>,
 }
 
 /// Each user's one unfinished group of pieces in this process, across rooms

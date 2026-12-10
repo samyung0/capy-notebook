@@ -47,7 +47,14 @@ pub fn router(app: Shared) -> Router {
         .route("/internal/documents/create", post(document))
         .route("/internal/boards/read", post(board))
         .route("/internal/boards/edit", post(board))
-        .route("/internal/boards/question", post(board))
+        // A question board comes with its pictures' files (P8).
+        .route(
+            "/internal/boards/question",
+            post(board).layer(axum::extract::DefaultBodyLimit::max(
+                crate::board_agent::MAX_QUESTION_BODY + 1,
+            )),
+        )
+        .route("/internal/pictures/check", post(picture_check))
         .route("/internal/materials/live", post(live_note))
         .route("/internal/commands", post(command))
         .route("/internal/markdown/convert", post(markdown))
@@ -449,7 +456,12 @@ async fn board(
             json!({ "message": "invalid service secret" }),
         );
     }
-    if body.len() > MAX_INTERNAL_BODY {
+    let limit = if uri.path().ends_with("/question") {
+        crate::board_agent::MAX_QUESTION_BODY
+    } else {
+        MAX_INTERNAL_BODY
+    };
+    if body.len() > limit {
         return json_response(
             StatusCode::BAD_REQUEST,
             json!({ "code": "invalid_input", "message": "board request body is too large" }),
@@ -472,6 +484,36 @@ async fn board(
             }
             if status >= 500 {
                 crate::observe::capture(error.message(), None, &[("stage", "board_request")]);
+            }
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+            json_response(status, body)
+        }
+    }
+}
+
+/// `/internal/pictures/check` (plan §5a): the body is a picture's file, as
+/// an upload stored it; the answer says whether the picture renderer draws
+/// it (`board_agent::check_picture`), a 409 `picture_refused` with why if
+/// not.
+async fn picture_check(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    if !authorized(&app, &headers) {
+        return json_response(
+            StatusCode::UNAUTHORIZED,
+            json!({ "message": "invalid service secret" }),
+        );
+    }
+    if body.len() > MAX_INTERNAL_BODY {
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            json!({ "code": "invalid_input", "message": "picture is too large" }),
+        );
+    }
+    match crate::board_agent::check_picture(&app, body.to_vec()).await {
+        Ok(value) => json_response(StatusCode::OK, value),
+        Err(error) => {
+            let (status, body) = error.status_and_body();
+            if status >= 500 {
+                crate::observe::capture(error.message(), None, &[("stage", "picture_check")]);
             }
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
             json_response(status, body)
@@ -752,6 +794,7 @@ pub(crate) mod tests {
                 ("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "1"),
                 ("COLLABORATION_SOURCE_DISK_DIR", disk.to_str().unwrap()),
                 ("COLLABORATION_SOURCE_DISK_BYTES", "1"),
+                ("COLLABORATION_PICTURE_FONTS", "unused"),
             ]
             .map(|(key, value)| (key.to_owned(), value.to_owned()))
             .into(),
@@ -830,6 +873,9 @@ pub(crate) mod tests {
                 crate::work::BOARD_WORK,
                 crate::trim::after_unload,
             ),
+            // This checkout's faces (`pnpm run fonts:picture` fetches the
+            // server's).
+            picture_fonts: std::sync::Mutex::new(picture::Fonts::load().unwrap()),
         })
     }
 

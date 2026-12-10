@@ -179,40 +179,27 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
         },
       }
     : undefined;
-  // `CAPY_BUILD=board-render vite build` builds the question canvas picture
-  // service's page alone (board-render.html, board-render/Dockerfile): the
-  // board and its picture code, with the app's own resolution and plugins.
-  const boardRenderBuild =
-    process.env.CAPY_BUILD === 'board-render'
-      ? {
-          outDir: 'dist-board-render',
-          rollupOptions: {
-            input: path.resolve(import.meta.dirname, 'board-render.html'),
-          },
-        }
-      : undefined;
   return {
     assetsInclude: ['**/*.wasm'],
-    build: ssrBuild ??
-      boardRenderBuild ?? {
-        rollupOptions: {
-          input: {
-            main: path.resolve(import.meta.dirname, 'index.html'),
-            officeRuntime: path.resolve(
-              import.meta.dirname,
-              'office-runtime.html'
-            ),
-            share: path.resolve(import.meta.dirname, 'share.html'),
-            summary: path.resolve(import.meta.dirname, 'summary.html'),
-          },
-          // Folds chunks under 1 KB (mostly one translation message each) into
-          // a chunk loaded with them wherever they load, so a page asks for far
-          // fewer files (Q908). Larger thresholds fold whole small pages into
-          // the entry, which every page loads.
-          output: { experimentalMinChunkSize: 1000 },
+    build: ssrBuild ?? {
+      rollupOptions: {
+        input: {
+          main: path.resolve(import.meta.dirname, 'index.html'),
+          officeRuntime: path.resolve(
+            import.meta.dirname,
+            'office-runtime.html'
+          ),
+          share: path.resolve(import.meta.dirname, 'share.html'),
+          summary: path.resolve(import.meta.dirname, 'summary.html'),
         },
-        sourcemap: uploadSourceMaps ? 'hidden' : false,
+        // Folds chunks under 1 KB (mostly one translation message each) into
+        // a chunk loaded with them wherever they load, so a page asks for far
+        // fewer files (Q908). Larger thresholds fold whole small pages into
+        // the entry, which every page loads.
+        output: { experimentalMinChunkSize: 1000 },
       },
+      sourcemap: uploadSourceMaps ? 'hidden' : false,
+    },
     // Keep the seeded test server from invalidating a running developer server.
     cacheDir:
       env.VITE_E2E_EDITOR_SEED === 'true'
@@ -360,8 +347,7 @@ export default defineConfig(({ command, isSsrBuild, mode }) => {
       !isSsrBuild && canvasFiles(),
       mathliveFonts(),
       embedFrame(env.VITE_EMBED_ORIGIN),
-      // The site's served headers, which the picture service's page has none of.
-      !boardRenderBuild && policyHeaders(env),
+      policyHeaders(env),
       tailwindcss(),
       summaryVitePlugin(
         env.VITE_API_URL || 'http://localhost:8080',

@@ -6,7 +6,10 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"hash/crc32"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/samyung0/capy-notebook/server/internal/blob"
@@ -144,4 +147,51 @@ func TestFileNamesRefuseUnsafeCharactersAndRenamesKeepTheirExtension(t *testing.
 	}
 	rec = doReq(t, th.h, http.MethodPatch, "/api/files/"+file.ID, "u_owner", map[string]any{"name": "Deck notes"})
 	expectStatus(t, rec, http.StatusOK, "a rename keeping no extension")
+}
+
+// An image uploaded to a quiz may go on a question's canvas (P8), so its
+// complete asks collab whether its picture renderer draws it, with its own
+// decoders (Epo 2026-12-10, todo-canvas-picture-renderer.md §5a): one it
+// refuses is refused as unreadable with the renderer's reason. A note's
+// images never go on a question's canvas and are not sent.
+func TestQuizImagesAreCheckedWithTheCanvasRenderersDecoders(t *testing.T) {
+	bucket := blob.NewServedMemory()
+	th := openThumbnailHarnessWith(t, bucket)
+	ws := uploadWorkspace(t, th)
+	var checked [][]byte
+	refuse := false
+	collab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path != "/internal/pictures/check" || r.Header.Get("X-Collaboration-Secret") != "collab-test-secret" {
+			http.Error(w, "unexpected "+r.URL.Path, http.StatusTeapot)
+			return
+		}
+		checked = append(checked, body)
+		if refuse {
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]string{"code": "picture_refused",
+				"message": "the picture can't be drawn on a canvas: Format error decoding Png"})
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(collab.Close)
+	th.st.ConfigureCollaboration(collab.URL, "collab-test-secret")
+	upload := func(material string) *httptest.ResponseRecorder {
+		body := pngSized(40, 30)
+		meta := map[string]any{"name": "figure.png", "purpose": "image", "sizeBytes": len(body), "contentType": "image/png"}
+		return postUpload(t, th.h, "/api/materials/"+material+"/editor-assets/uploads", "u_owner", meta, "image/png", body)
+	}
+	quiz := makeCardQuiz(t, th.st, "u_owner", ws, "Forces").ID
+	expectStatus(t, upload(quiz), http.StatusCreated, "a picture collab draws")
+	expectStatus(t, upload(uploadNote(t, th, ws)), http.StatusCreated, "a note's picture")
+	if len(checked) != 1 || !bytes.Equal(checked[0], pngSized(40, 30)) {
+		t.Fatalf("collab checked %q", checked)
+	}
+	refuse = true
+	rec := upload(quiz)
+	expectStatus(t, rec, http.StatusBadRequest, "a picture collab refuses")
+	if errorCode(t, rec) != "image_unreadable" || !strings.Contains(rec.Body.String(), "Format error decoding Png") {
+		t.Fatalf("refused as %s", rec.Body.String())
+	}
 }

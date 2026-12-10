@@ -230,6 +230,13 @@ function codeCopy(code: string): ErrorDescription | null {
         description: m.error_paper_reading_body(),
         title: m.error_paper_reading_title(),
       };
+    // Publishing waits on the canvas pictures it draws (Epo 2026-12-10): past
+    // its wait they are still drawing, and publishing again finds them done.
+    case 'canvas_pictures_drawing':
+      return {
+        description: m.error_canvas_pictures_drawing(),
+        title: m.error_canvas_pictures_drawing(),
+      };
     case 'processing_started':
       return {
         description: m.error_processing_started_body(),

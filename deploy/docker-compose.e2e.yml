@@ -111,6 +111,8 @@ services:
       PIPELINE_SECRET: ${E2E_PIPELINE_SECRET:-}
       CAPY_PARSE_MAX_PAGES: "1400"
       CAPY_PARSE_OCR_PAGE_CAP: "500"
+      # The board asset cache, in the image's folder.
+      BOARD_ASSET_CACHE_BYTES: "1073741824"
     ports:
       - "127.0.0.1:${E2E_API_PORT:-18080}:8080"
     healthcheck:

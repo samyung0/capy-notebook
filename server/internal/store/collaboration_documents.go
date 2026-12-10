@@ -137,19 +137,25 @@ var limitMessages = map[string]string{
 const collaborationAnswerLimit = 12 << 20
 
 func (s *Store) postCollaboration(ctx context.Context, baseURL, secret, path string, body any, out any) error {
-	if baseURL == "" || secret == "" {
-		return ErrAuthorityUnavailable
-	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
+	}
+	return s.sendCollaboration(ctx, baseURL, secret, path, "application/json", raw, out)
+}
+
+// sendCollaboration posts a body of its type to an internal route and reads
+// its answer or refusal as postCollaboration does.
+func (s *Store) sendCollaboration(ctx context.Context, baseURL, secret, path, contentType string, raw []byte, out any) error {
+	if baseURL == "" || secret == "" {
+		return ErrAuthorityUnavailable
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
 	obs.Inject(ctx, req)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("X-Collaboration-Secret", secret)
 	response, err := s.collaborationHTTP.Do(req)
 	if err != nil {

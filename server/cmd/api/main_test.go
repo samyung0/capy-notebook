@@ -169,3 +169,24 @@ func TestDeployedGatewaysRefuseShortServiceSecrets(t *testing.T) {
 		}
 	}
 }
+
+// The board asset cache has no default (Epo 2026-12-10, sized per host): its
+// folder and byte cap must both be set.
+func TestTheBoardAssetCacheNeedsItsFolderAndCap(t *testing.T) {
+	dir := t.TempDir()
+	for _, test := range []struct {
+		name, dir, bytes string
+		ok               bool
+	}{
+		{name: "both", dir: dir, bytes: "16106127360", ok: true},
+		{name: "no cap", dir: dir},
+		{name: "a zero cap", dir: dir, bytes: "0"},
+		{name: "no folder", bytes: "1024"},
+	} {
+		t.Setenv("BOARD_ASSET_CACHE_DIR", test.dir)
+		t.Setenv("BOARD_ASSET_CACHE_BYTES", test.bytes)
+		if _, err := boardAssetCache(nil); (err == nil) != test.ok {
+			t.Errorf("%s: %v", test.name, err)
+		}
+	}
+}

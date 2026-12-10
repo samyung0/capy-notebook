@@ -1810,6 +1810,26 @@ func AssetIDs(q map[string]any) []string {
 	return ids
 }
 
+// DrawnCanvas is a drawn canvas block: its board and picture assets, and the
+// pictures on its board, each id on the board to its image asset.
+type DrawnCanvas struct {
+	Board, Image string
+	Pictures     map[string]string
+}
+
+// DrawnCanvases are q's drawn canvas blocks, in block order.
+func DrawnCanvases(q map[string]any) []DrawnCanvas {
+	var out []DrawnCanvas
+	for _, blocks := range blockLists(q) {
+		for _, raw := range blocks {
+			if board, image, ok := drawnCanvas(raw); ok {
+				out = append(out, DrawnCanvas{Board: board, Image: image, Pictures: CanvasPictures(raw.(map[string]any))})
+			}
+		}
+	}
+	return out
+}
+
 // DrawnImage is the picture q names beside board: its drawn canvas's image or
 // its drawn sample answer's, or "".
 func DrawnImage(q map[string]any, board string) string {

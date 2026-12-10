@@ -397,7 +397,9 @@ func (a *api) finishEditorAssetUpload(ctx context.Context, scope editorAssetScop
 	if err != nil {
 		return store.EditorAsset{}, err
 	}
-	asset, image, err := a.verifyEditorAssetUpload(ctx, upload)
+	// A quiz's or bank question's image may go on a question's canvas (P8).
+	canvas := scope.kind == store.MaterialQuiz || (scope.bankID != "" && !scope.cover)
+	asset, image, err := a.verifyEditorAssetUpload(ctx, upload, canvas)
 	if err != nil {
 		if err := a.s.ReleaseFailedEditorAssetUpload(context.WithoutCancel(ctx), uploadID, claim); err != nil {
 			log.Printf("release failed editor asset upload %s: %v", uploadID, err)
@@ -411,8 +413,11 @@ func (a *api) finishEditorAssetUpload(ctx context.Context, scope editorAssetScop
 }
 
 // verifyEditorAssetUpload checks the landed object and finalizes the asset;
-// an image's bytes come back for its thumbnail.
-func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAssetUpload) (store.EditorAsset, []byte, error) {
+// an image's bytes come back for its thumbnail. An image that may go on a
+// question's canvas (canvas) must be one collab's picture renderer draws,
+// decoded with its own decoders and limits (todo-canvas-picture-renderer.md
+// §5a: one decoder decides), so a canvas's stored picture can show it.
+func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAssetUpload, canvas bool) (store.EditorAsset, []byte, error) {
 	asset, err := a.s.GetEditorAsset(ctx, upload.AssetID)
 	if err != nil {
 		return store.EditorAsset{}, nil, err
@@ -453,6 +458,12 @@ func (a *api) verifyEditorAssetUpload(ctx context.Context, upload store.EditorAs
 	}
 	if image != nil {
 		if err := imageRefusal(imagecheck.CheckEditorImage(bytes.NewReader(image))); err != nil {
+			return store.EditorAsset{}, nil, err
+		}
+	}
+	// Past a canvas picture's bytes it can't go on one: no check.
+	if image != nil && canvas && asset.Purpose == "image" && len(image) <= fieldlimits.BoardPictureBytes {
+		if err := undrawable(a.s.CheckBoardPicture(ctx, image)); err != nil {
 			return store.EditorAsset{}, nil, err
 		}
 	}

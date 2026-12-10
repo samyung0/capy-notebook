@@ -32,8 +32,6 @@ var testConfig = Config{
 	ResourceURL: "https://mcp.capynotebook.com/mcp",
 	Issuer:      "https://clerk.capynotebook.com",
 	LinkSecret:  []byte("test-link-secret-test-link-secret"),
-	// Never called: the tests render through Options.Render.
-	BoardRenderURL: "http://board-render:8095",
 }
 
 const testMetadata = `resource_metadata="https://mcp.capynotebook.com/.well-known/oauth-protected-resource"`
@@ -134,13 +132,15 @@ type fakeStore struct {
 	gradedQuizOf map[string]string
 	operation    *store.AgentOperation
 	// boards are the boards EditQuestionBoard and ReadQuestionBoard were
-	// sent, opsSent each edit's ops; board answers both, boardErr refuses an
-	// edit. ensured are the assets EnsureAgentAssets stored, by material.
-	boards   [][]byte
-	opsSent  [][]map[string]any
-	board    store.QuestionBoard
-	boardErr error
-	ensured  map[string][]store.AgentAsset
+	// sent, opsSent each edit's ops and imagesSent its pictures' files; board
+	// answers both, boardErr refuses an edit. ensured are the assets
+	// EnsureAgentAssets stored, by material.
+	boards     [][]byte
+	opsSent    [][]map[string]any
+	imagesSent []map[string][]byte
+	board      store.QuestionBoard
+	boardErr   error
+	ensured    map[string][]store.AgentAsset
 	// canvasImages are question canvases' pictures by board id, and
 	// drawingsByID the stored drawn answers fetch reads.
 	canvasImages map[string]string
@@ -247,8 +247,8 @@ func (f *fakeStore) GetEditorAsset(_ context.Context, id string) (store.EditorAs
 	return asset, nil
 }
 
-func (f *fakeStore) EditQuestionBoard(_ context.Context, board []byte, ops []map[string]any) (store.QuestionBoard, error) {
-	f.boards, f.opsSent = append(f.boards, board), append(f.opsSent, ops)
+func (f *fakeStore) EditQuestionBoard(_ context.Context, board []byte, ops []map[string]any, images map[string][]byte) (store.QuestionBoard, error) {
+	f.boards, f.opsSent, f.imagesSent = append(f.boards, board), append(f.opsSent, ops), append(f.imagesSent, images)
 	return f.board, f.boardErr
 }
 
@@ -602,8 +602,7 @@ func TestToolCallWithoutItsScope(t *testing.T) {
 
 // The deployment check: all three settings or none, the resource URL an
 // absolute URL on one of the hosts with path /mcp, an https issuer origin,
-// and with them a link secret of at least 32 characters (review finding 7)
-// and the board render service's origin.
+// and with them a link secret of at least 32 characters (review finding 7).
 func TestConfigValidate(t *testing.T) {
 	if err := (Config{}).Validate(); err != nil {
 		t.Fatalf("none: %v", err)
@@ -625,8 +624,6 @@ func TestConfigValidate(t *testing.T) {
 		"issuer with a path":    func(c *Config) { c.Issuer = "https://clerk.capynotebook.com/oauth" },
 		"no link secret":        func(c *Config) { c.LinkSecret = nil },
 		"short link secret":     func(c *Config) { c.LinkSecret = []byte("too-short") },
-		"no board render":       func(c *Config) { c.BoardRenderURL = "" },
-		"board render path":     func(c *Config) { c.BoardRenderURL = "http://board-render:8095/render" },
 	} {
 		c := testConfig
 		c.Hosts = slices.Clone(testConfig.Hosts)

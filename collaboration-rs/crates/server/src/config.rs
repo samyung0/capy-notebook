@@ -1,9 +1,9 @@
 //! Environment configuration (the Node server's `config.ts`): the same names
 //! and local-dev values, plus the Rust server's own (projection idle, folds,
-//! the Office engine pool, the markdown bundle, the source disk store). The
-//! engine pool and the disk store have no default: each environment sets
-//! them (scripts/env/config.py, the compose files, the image), as Epo decided
-//! their sizes per environment.
+//! the Office engine pool, the markdown bundle, the source disk store, the
+//! picture renderer's faces). The engine pool, the disk store and the faces
+//! have no default: each environment sets them (scripts/env/config.py, the
+//! compose files, the image), as Epo decided their sizes per environment.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -57,6 +57,11 @@ pub struct Config {
     /// 10 GiB, UAT 5 GiB). No default.
     pub source_disk_dir: std::path::PathBuf,
     pub source_disk_bytes: u64,
+    /// The picture renderer's server faces (Noto Sans CJK, Noto Color Emoji;
+    /// `crates/picture/scripts/fonts.py server`), a folder the image sets
+    /// (`COLLABORATION_PICTURE_FONTS`). No default: the server does not start
+    /// without them.
+    pub picture_fonts: std::path::PathBuf,
     /// Each user's update allowance (Epo 2026-10-18, `rate.rs`), the same
     /// everywhere: sized from what editors send
     /// (bench/collaboration/reports/2026-10-18-update-rates.md), the burst
@@ -299,6 +304,17 @@ impl Config {
                 }
             },
             source_disk_bytes: required(env, "COLLABORATION_SOURCE_DISK_BYTES")?,
+            picture_fonts: match env
+                .get("COLLABORATION_PICTURE_FONTS")
+                .map(|dir| dir.trim())
+            {
+                Some(dir) if !dir.is_empty() => dir.into(),
+                _ => {
+                    return Err(ConfigError(
+                        "COLLABORATION_PICTURE_FONTS is required".into(),
+                    ));
+                }
+            },
             update_limits,
             sockets_per_address: positive(
                 env,
@@ -342,6 +358,7 @@ mod tests {
             ("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "3221225472"),
             ("COLLABORATION_SOURCE_DISK_DIR", "/var/lib/capy/sources"),
             ("COLLABORATION_SOURCE_DISK_BYTES", "5368709120"),
+            ("COLLABORATION_PICTURE_FONTS", "/usr/local/share/capy/fonts"),
         ]
         .iter()
         .chain(pairs)
@@ -465,6 +482,7 @@ mod tests {
         for name in [
             "COLLABORATION_SOURCE_DISK_DIR",
             "COLLABORATION_SOURCE_DISK_BYTES",
+            "COLLABORATION_PICTURE_FONTS",
         ] {
             let mut values = env(&[]);
             values.remove(name);

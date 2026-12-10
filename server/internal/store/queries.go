@@ -1413,6 +1413,9 @@ func scanMaterial(row pgx.Row) (Material, error) {
 }
 
 func (s *Store) CreateMaterial(ctx context.Context, mt Material) (Material, error) {
+	if err := s.drawGradedQuizPictures(ctx, mt); err != nil {
+		return Material{}, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Material{}, err
@@ -1722,6 +1725,9 @@ func (s *Store) CreateMaterialDraft(ctx context.Context, draft MaterialDraft) (M
 	}
 	if draft.TopicName != "" && mt.TopicID != nil {
 		return Material{}, fmt.Errorf("%w: topic id and topic name are exclusive", materialdoc.ErrInvalid)
+	}
+	if err := s.drawGradedQuizPictures(ctx, mt); err != nil {
+		return Material{}, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

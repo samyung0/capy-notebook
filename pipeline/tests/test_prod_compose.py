@@ -43,6 +43,24 @@ def test_collaboration_keeps_source_files_on_a_disk_volume() -> None:
     )
 
 
+def test_the_gateway_keeps_board_assets_on_a_disk_volume() -> None:
+    """The board asset cache (the pictures collab draws question canvases
+    with) is a named volume at the image's folder, and its size comes from
+    each environment with no default (Epo 2026-12-10)."""
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    service = compose["services"]["server"]
+    dockerfile = COMPOSE.parents[1] / "server" / "Dockerfile"
+
+    assert "ENV BOARD_ASSET_CACHE_DIR=/var/lib/capy/board-assets" in (
+        dockerfile.read_text(encoding="utf-8")
+    )
+    assert service["volumes"] == ["capy_board_assets:/var/lib/capy/board-assets"]
+    assert "capy_board_assets" in compose["volumes"]
+    assert service["environment"]["BOARD_ASSET_CACHE_BYTES"] == (
+        "${BOARD_ASSET_CACHE_BYTES:?set BOARD_ASSET_CACHE_BYTES}"
+    )
+
+
 @pytest.mark.parametrize(
     "compose",
     ["docker-compose.prod.yml", "docker-compose.yml", "docker-compose.e2e.yml"],
@@ -99,7 +117,6 @@ APP_IMAGES = {
     "reconcile": "CAPY_SERVER_IMAGE",
     "collaboration": "CAPY_COLLABORATION_IMAGE",
     "retrieval": "CAPY_PIPELINE_IMAGE",
-    "board-render": "CAPY_BOARD_RENDER_IMAGE",
 }
 
 
@@ -140,7 +157,6 @@ def test_only_loopback_and_the_wireguard_address_are_published() -> None:
         "server": ["127.0.0.1:8080:8080", f"{wireguard}:8080:8080"],
         "collaboration": ["127.0.0.1:1234:1234"],
         "retrieval": [],
-        "board-render": [],
         "reconcile": [],
         "ops": ["127.0.0.1:8082:8082"],
     }

@@ -18,8 +18,6 @@
 # - Postgres password comes from the environment
 # - Ops deploys separately using docker-compose.ops.yml, on this stack's
 #   `capy` network
-# - board-render runs from its image on an internal network; locally it is
-#   the opt-in board-render profile
 
 x-observability: &observability
   APP_ENV: production
@@ -137,8 +135,6 @@ services:
       MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
       MCP_CLERK_ISSUER: ${MCP_CLERK_ISSUER:-}
       MCP_LINK_SECRET: ${MCP_LINK_SECRET:-}
-      # Draws the picture of a question canvas an MCP agent drew.
-      BOARD_RENDER_URL: http://board-render:8095
       # Capy's support inbox: MCP's send_feedback digest goes there, and the
       # gateway refuses to start with MCP on and none.
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
@@ -152,6 +148,14 @@ services:
       # ingest host reads the same GitHub environment values.
       CAPY_PARSE_MAX_PAGES: ${CAPY_PARSE_MAX_PAGES:?set CAPY_PARSE_MAX_PAGES}
       CAPY_PARSE_OCR_PAGE_CAP: ${CAPY_PARSE_OCR_PAGE_CAP:?set CAPY_PARSE_OCR_PAGE_CAP}
+      # The disk cache of the pictures collab draws question canvases with
+      # (Epo 2026-12-10: about 15-20 GB); its folder is the image's, on the
+      # volume below. No default: size it against the host's free disk
+      # (deployment-runbook.md, Board asset cache).
+      BOARD_ASSET_CACHE_BYTES: ${BOARD_ASSET_CACHE_BYTES:?set BOARD_ASSET_CACHE_BYTES}
+    # Disk-backed; created with the image folder's owner (app) and mode 0700.
+    volumes:
+      - capy_board_assets:/var/lib/capy/board-assets
     expose:
       - "8080"
     # cloudflared reaches it on loopback. The ingest host's import worker
@@ -160,8 +164,6 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
       - "${CAPY_PRIVATE_BIND_ADDRESS:?set CAPY_PRIVATE_BIND_ADDRESS}:8080:8080"
-    # board-render is reached on its own network only.
-    networks: [default, board-render]
     # A probe a second while it boots, so collaboration (which waits for it)
     # starts about a second after the gateway is healthy.
     healthcheck:
@@ -258,41 +260,6 @@ services:
     # Shutdown flushes every room's debounced save (up to 30 s behind for a
     # source room) before exiting.
     stop_grace_period: 60s
-    restart: unless-stopped
-
-  # The question canvas picture service (board-render/, Epo 2026-12-08): the
-  # app's own picture code in a headless Chromium, called by the gateway when
-  # an MCP agent draws a question's canvas. Its network has no route out, so a
-  # board reaches nothing beyond the gateway; the gateway does not wait for
-  # it, since only drawing needs it.
-  board-render:
-    image: ${CAPY_BOARD_RENDER_IMAGE:?set CAPY_BOARD_RENDER_IMAGE}
-    networks: [board-render]
-    expose:
-      - "8095"
-    # Chromium writes its profile and shared memory (--disable-dev-shm-usage)
-    # under /tmp; nothing else is written.
-    read_only: true
-    tmpfs:
-      - /tmp:size=256m
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    # One browser, one render at a time: about 260 MiB warm.
-    mem_limit: 768m
-    cpus: 1
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:8095/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
     restart: unless-stopped
 
   retrieval:
@@ -400,12 +367,11 @@ services:
 networks:
   default:
     name: capy
-  board-render:
-    name: capy-board-render
-    internal: true
 
 volumes:
   capy_pgdata:
     name: capy-pgdata
   capy_collaboration_sources:
     name: capy-collaboration-sources
+  capy_board_assets:
+    name: capy-board-assets

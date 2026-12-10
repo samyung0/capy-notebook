@@ -335,6 +335,10 @@ func (s *B2) Open(ctx context.Context, path string) (io.ReadCloser, error) {
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(path),
 	})
+	var missing *s3types.NoSuchKey
+	if errors.As(err, &missing) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
 )
 
@@ -108,8 +109,10 @@ type CanvasArea struct {
 
 // QuestionBoard is a quiz or bank question's canvas as collab reads it (POST
 // /internal/boards/question): its answer area, version, bounds and every
-// record; after ops also the whole board (Board, a Yjs v1 update) and what
-// they wrote (Edited).
+// record; after ops also the whole board (Board, a Yjs v1 update), what they
+// wrote (Edited) and its picture (Picture, Done's picture of the board drawn
+// by collab's renderer, lossless WebP; Epo 2026-12-10: every agent write
+// redraws); a draw alone answers the picture with the board as it is.
 type QuestionBoard struct {
 	Area    CanvasArea        `json:"area"`
 	Version string            `json:"version"`
@@ -118,7 +121,15 @@ type QuestionBoard struct {
 	Records []json.RawMessage `json:"records"`
 	Board   []byte            `json:"board,omitempty"`
 	Edited  *CanvasBoardEdit  `json:"edited,omitempty"`
+	Picture []byte            `json:"picture,omitempty"`
+	Width   int               `json:"width,omitempty"`
+	Height  int               `json:"height,omitempty"`
 }
+
+// PictureRefused is the code of collab's refusal of a board its renderer
+// cannot draw (board_agent PICTURE_REFUSED): something on it the renderer
+// does not draw, or a picture past 300 KiB. Its message is the renderer's.
+const PictureRefused agenttools.ErrorCode = "picture_refused"
 
 // ReadQuestionBoard reads a question canvas's board (a Yjs v1 update). The
 // caller has admitted the reader to the quiz or bank: collab checks nothing.
@@ -169,17 +180,49 @@ func (s *Store) QuestionCanvasImage(ctx context.Context, board EditorAsset) (str
 
 // EditQuestionBoard applies agent ops to a question canvas's board, or a new
 // board when board is nil, under the question board's rules: its kinds, and
-// everything written inside the answer area. A refused op is an EditRefusal.
-// Nothing is stored: the caller stores Board and its picture.
-func (s *Store) EditQuestionBoard(ctx context.Context, board []byte, ops []map[string]any) (QuestionBoard, error) {
+// everything written inside the answer area; and draws the board's picture
+// with images, the files of the pictures it may hold by their id on the
+// board (boardpictures.Files), one missing drawn as missing. A refused op is
+// an EditRefusal, and a board the renderer refuses one coded PictureRefused.
+// Nothing is stored: the caller stores Board and Picture.
+func (s *Store) EditQuestionBoard(ctx context.Context, board []byte, ops []map[string]any, images map[string][]byte) (QuestionBoard, error) {
 	body := map[string]any{"ops": ops}
 	if board != nil {
 		body["board"] = board
 	}
+	if len(images) > 0 {
+		body["images"] = images
+	}
 	var out QuestionBoard
 	err := s.postDocumentAuthority(ctx, "/internal/boards/question", body, &out)
-	if err == nil && (out.Board == nil || out.Edited == nil) {
-		err = errors.New("question board edit answered no board")
+	if err == nil && (out.Board == nil || out.Edited == nil || out.Picture == nil) {
+		err = errors.New("question board edit answered no board or picture")
 	}
 	return out, err
+}
+
+// DrawQuestionBoard draws a question canvas's picture of its board as it is
+// (publishing draws one whose file is gone, todo-canvas-picture-renderer.md
+// §7), with images as EditQuestionBoard takes them. A board the renderer
+// refuses is an EditRefusal coded PictureRefused.
+func (s *Store) DrawQuestionBoard(ctx context.Context, board []byte, images map[string][]byte) ([]byte, error) {
+	body := map[string]any{"board": board, "picture": true}
+	if len(images) > 0 {
+		body["images"] = images
+	}
+	var out QuestionBoard
+	err := s.postDocumentAuthority(ctx, "/internal/boards/question", body, &out)
+	if err == nil && out.Picture == nil {
+		err = errors.New("question board draw answered no picture")
+	}
+	return out.Picture, err
+}
+
+// CheckBoardPicture asks collab whether its picture renderer draws an
+// uploaded picture's file, with the renderer's own decoders and limits
+// (plan §5a: one decoder decides). One it cannot draw is an EditRefusal
+// coded PictureRefused saying why.
+func (s *Store) CheckBoardPicture(ctx context.Context, file []byte) error {
+	return s.sendCollaboration(ctx, s.collaborationURL, s.collaborationSecret, "/internal/pictures/check",
+		"application/octet-stream", file, nil)
 }

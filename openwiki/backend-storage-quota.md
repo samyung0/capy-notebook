@@ -448,7 +448,14 @@ objects for the reaper.
   frozen as the question's other images are (`questions.AssetIDs`); every save
   checks their rows before anything reads a file (`checkCanvasPicturesTx`). A
   copy keeps a reference whose asset it could not copy, charging nothing for
-  it, and a save naming a gone asset passes (Epo 2026-12-10).
+  it, and a save naming a gone asset passes (Epo 2026-12-10). The gateway's
+  disk cache of their files (`BOARD_ASSET_CACHE_BYTES`, the pictures collab
+  draws canvases with; deployment-runbook.md, Board asset cache) is no one's
+  storage and charges nothing. An MCP agent's drawn canvas stores its picture
+  as WebP (`canvas.webp`), charged like the browser's. A publish that redraws
+  a canvas picture whose file is gone (openwiki/mcp.md, Question canvases)
+  puts the WebP at the lost file's path and charges nothing new: its rows keep
+  the size they were charged at.
 - **Seen and deleted.** Billing's breakdown shows practice drawings as
   Canvas; Files › Canvas lists the payer's marked practice drawings after their canvases, and an
   assignment's shows only on its assignment's page and in Grading (Epo

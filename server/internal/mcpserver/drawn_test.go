@@ -16,24 +16,34 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	capyauth "github.com/samyung0/capy-notebook/server/internal/auth"
-	"github.com/samyung0/capy-notebook/server/internal/boardrender"
+	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
 	"github.com/samyung0/capy-notebook/server/internal/store"
 )
 
-// fakeRender is the board render service: the boards it drew, each answered
-// with a WebP picture.
-type fakeRender struct{ boards [][]byte }
-
-func (r *fakeRender) Render(_ context.Context, board []byte) (boardrender.Picture, error) {
-	r.boards = append(r.boards, board)
-	return boardrender.Picture{Data: []byte("RIFF-picture"), Type: "image/webp"}, nil
+// fakePictures reads a board's pictures (boardpictures.Pictures): each asked
+// for is answered as its asset's name, and refuse refuses them all.
+type fakePictures struct {
+	asked  []map[string]string
+	refuse error
 }
 
-func drawSession(t *testing.T, st *fakeStore, app http.Handler, pipe Pipeline, b Blob, render Renderer) *mcp.ClientSession {
+func (p *fakePictures) Files(_ context.Context, pictures map[string]string) (map[string][]byte, error) {
+	p.asked = append(p.asked, pictures)
+	if p.refuse != nil {
+		return nil, p.refuse
+	}
+	files := map[string][]byte{}
+	for id, asset := range pictures {
+		files[id] = []byte("file of " + asset)
+	}
+	return files, nil
+}
+
+func drawSession(t *testing.T, st *fakeStore, app http.Handler, pipe Pipeline, b Blob, pictures Pictures) *mcp.ClientSession {
 	t.Helper()
 	k := newTestKeys(t)
 	srv := httptest.NewServer(New(Options{Background: inline, Config: testConfig, Store: st,
-		App: capyauth.Middleware(capyauth.Config{})(app), fetch: k.fetch, Pipeline: pipe, Blob: b, Render: render,
+		App: capyauth.Middleware(capyauth.Config{})(app), fetch: k.fetch, Pipeline: pipe, Blob: b, Pictures: pictures,
 		AppURL: "https://app.example"}))
 	t.Cleanup(srv.Close)
 	return connect(t, srv.URL+"/mcp", k.mcpToken(t, nil))
@@ -80,9 +90,10 @@ var drawOps = []any{map[string]any{"op": "add", "record": map[string]any{"id": "
 
 // Epo 2026-12-08 (todo-canvas-question-mcp.md Q1): a quiz question's canvas
 // block with draw is drawn before the retrieval service writes it: collab
-// applies the ops to a new board, or to the block's kept board, the render
-// service draws the picture, and both are stored as the quiz's assets; the
-// service is sent the block naming them, without draw.
+// applies the ops to a new board, or to the block's kept board, and draws its
+// picture (Epo 2026-12-10, its renderer), and both are stored as the quiz's
+// assets, the picture as WebP; the service is sent the block naming them,
+// without draw.
 func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/materials/mat_q", func(w http.ResponseWriter, _ *http.Request) {
@@ -94,11 +105,11 @@ func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
 		assets: map[string]store.EditorAsset{"asset_board": {ID: "asset_board", MaterialID: "mat_q", Purpose: "board",
 			Status: "ready", ObjectPath: "editor-assets/asset_board"}},
-		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v2"}}}
+		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v2"},
+			Picture: []byte("RIFF-picture")}}
 	pipe := &fakePipeline{answer: `{"result":{"id":"mat_q","kind":"quiz"},"images":[],"reads":[],` +
 		`"wrote":{"operation":"edit_document","workspaceId":"ws_1","itemKind":"material","itemId":"mat_q"}}`}
-	render := &fakeRender{}
-	session := drawSession(t, st, mux, pipe, blobs, render)
+	session := drawSession(t, st, mux, pipe, blobs, &fakePictures{})
 	res := callTool(t, session, "save_questions", map[string]any{"quiz_id": "mat_q", "questions": []any{
 		canvasQuestion("q1", map[string]any{"type": "canvas", "draw": drawOps}),
 		canvasQuestion("q2", map[string]any{"type": "canvas", "board": "asset_board", "image": "asset_image", "draw": drawOps}),
@@ -106,9 +117,8 @@ func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 	if res.IsError {
 		t.Fatal(resultText(res))
 	}
-	if !reflect.DeepEqual(st.boards, [][]byte{nil, kept}) || len(st.opsSent) != 2 ||
-		!reflect.DeepEqual(render.boards, [][]byte{[]byte("drawn board"), []byte("drawn board")}) {
-		t.Fatalf("boards edited %q with %v, drawn %q", st.boards, st.opsSent, render.boards)
+	if !reflect.DeepEqual(st.boards, [][]byte{nil, kept}) || len(st.opsSent) != 2 {
+		t.Fatalf("boards edited %q with %v", st.boards, st.opsSent)
 	}
 	stored := st.ensured["mat_q"]
 	if len(stored) != 4 {
@@ -164,7 +174,8 @@ func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
 	pipe := &fakePipeline{answer: `{"result":{"id":"mat_q","kind":"quiz"},"images":[],"reads":[],` +
 		`"wrote":{"operation":"edit_document","workspaceId":"ws_1","itemKind":"material","itemId":"mat_q"}}`}
 	blobs := fakeBlob{"editor-assets/asset_board": gzipOf(t, []byte("kept board"))}
-	session := drawSession(t, st, mux, pipe, blobs, &fakeRender{})
+	pictures := &fakePictures{}
+	session := drawSession(t, st, mux, pipe, blobs, pictures)
 	save := func(asset string, kept map[string]any) *mcp.CallToolResult {
 		ops := []any{map[string]any{"op": "add", "record": map[string]any{"type": "image", "asset": asset,
 			"x": 0, "y": 0, "w": 100, "h": 100}}}
@@ -190,6 +201,13 @@ func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
 	}
 	if res := save("asset_pic", kept); res.IsError {
 		t.Fatal(resultText(res))
+	}
+	// The draw takes the files of the block's pictures and the op's.
+	if asked := pictures.asked[len(pictures.asked)-1]; !reflect.DeepEqual(asked,
+		map[string]string{"hash_kept": "asset_old", "asset_pic": "asset_pic"}) ||
+		!reflect.DeepEqual(st.imagesSent[len(st.imagesSent)-1],
+			map[string][]byte{"hash_kept": []byte("file of asset_old"), "asset_pic": []byte("file of asset_pic")}) {
+		t.Fatalf("asked %v, sent %q", asked, st.imagesSent)
 	}
 	args, _ := pipe.bodies[0]["args"].(map[string]any)
 	sent, _ := args["questions"].([]any)
@@ -222,13 +240,30 @@ func TestSaveQuestionsRefusedDrawingSavesNothing(t *testing.T) {
 		Code: "invalid_input", Message: "op 1: arrow lies outside the answer area",
 		Details: json.RawMessage(`{"id":"arrow","area":{"x":0,"y":0,"w":1920,"h":1200}}`)}}
 	pipe, blobs := &fakePipeline{}, fakeBlob{}
-	session := drawSession(t, st, mux, pipe, blobs, &fakeRender{})
-	res := callTool(t, session, "save_questions", map[string]any{"quiz_id": "mat_q", "questions": []any{
-		canvasQuestion("q1", map[string]any{"type": "canvas", "draw": drawOps})}})
-	text := resultText(res)
-	if !res.IsError || !strings.HasPrefix(text, "question 1's canvas: invalid_input: op 1: arrow lies outside the answer area") ||
+	pictures := &fakePictures{}
+	session := drawSession(t, st, mux, pipe, blobs, pictures)
+	draw := func() string {
+		res := callTool(t, session, "save_questions", map[string]any{"quiz_id": "mat_q", "questions": []any{
+			canvasQuestion("q1", map[string]any{"type": "canvas", "draw": drawOps})}})
+		if !res.IsError {
+			t.Fatal("saved")
+		}
+		return resultText(res)
+	}
+	if text := draw(); !strings.HasPrefix(text, "question 1's canvas: invalid_input: op 1: arrow lies outside the answer area") ||
 		!strings.Contains(text, `"area":{"x":0,"y":0,"w":1920,"h":1200}`) || !strings.HasSuffix(text, "Nothing was saved.") {
 		t.Fatalf("refusal = %s", text)
+	}
+	// A board the renderer refuses, and pictures past the limits, save
+	// nothing either.
+	st.boardErr = &store.EditRefusal{Code: store.PictureRefused, Message: "the picture is 400000 bytes, over the 307200 a picture may be"}
+	if text := draw(); text != "question 1's canvas: its picture could not be drawn: the picture is 400000 bytes, "+
+		"over the 307200 a picture may be; nothing was saved" {
+		t.Fatalf("picture refusal = %s", text)
+	}
+	pictures.refuse = &boardpictures.Refusal{Picture: "asset_big", Reason: "is 2097152 bytes, over a canvas picture's 1048576"}
+	if text := draw(); text != "question 1's canvas: picture asset_big is 2097152 bytes, over a canvas picture's 1048576; nothing was saved" {
+		t.Fatalf("pictures refusal = %s", text)
 	}
 	if len(pipe.bodies) != 0 || len(blobs) != 0 || len(st.ensured) != 0 {
 		t.Fatalf("saved: pipeline %v, bucket %v, assets %v", pipe.bodies, blobs, st.ensured)
@@ -251,9 +286,10 @@ func TestSaveQuestionsDrawsABankCanvas(t *testing.T) {
 		answer(w, http.StatusCreated, map[string]any{"id": "bq_new"})
 	})
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""},
-		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v1"}}}
+		board: store.QuestionBoard{Board: []byte("drawn board"), Edited: &store.CanvasBoardEdit{Version: "v1"},
+			Picture: []byte("RIFF-picture")}}
 	blobs := fakeBlob{}
-	session := drawSession(t, st, mux, nil, blobs, &fakeRender{})
+	session := drawSession(t, st, mux, nil, blobs, &fakePictures{})
 	res := callTool(t, session, "save_questions", map[string]any{"bank_id": "ib_1", "questions": []any{
 		canvasQuestion("q1", map[string]any{"type": "canvas", "draw": drawOps})}})
 	if res.IsError {
@@ -306,7 +342,7 @@ func TestFetchReadsAQuestionCanvas(t *testing.T) {
 		},
 		canvasImages: map[string]string{"asset_board": "asset_image"}, board: arrowRecord}
 	blobs := fakeBlob{"editor-assets/asset_board": gzipOf(t, stored), "editor-assets/asset_image": pngOf(t)}
-	session := drawSession(t, st, mux, nil, blobs, &fakeRender{})
+	session := drawSession(t, st, mux, nil, blobs, &fakePictures{})
 	res := callTool(t, session, "fetch", map[string]any{"id": "asset_board"})
 	out := fetchJSON(t, res)
 	area, _ := out.Metadata["area"].(map[string]any)
@@ -367,7 +403,7 @@ func TestFetchReadsADrawing(t *testing.T) {
 	}
 	st := &fakeStore{accounts: map[string]string{"user_mcp": ""}, drawingsByID: drawings, board: arrowRecord,
 		live: map[string]bool{"att_dr_live": true}, attemptAssignment: "asg_1"}
-	session := drawSession(t, st, mux, nil, blobs, &fakeRender{})
+	session := drawSession(t, st, mux, nil, blobs, &fakePictures{})
 
 	for _, id := range []string{"dr_mine", "dr_class", "dr_practice"} {
 		res := callTool(t, session, "fetch", map[string]any{"id": id})

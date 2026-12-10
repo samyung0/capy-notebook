@@ -33,8 +33,8 @@ pub mod shape_marks;
 pub mod solid;
 pub mod write;
 
-use std::collections::HashSet;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -123,7 +123,33 @@ pub struct QuestionRequest {
     /// The ops to apply; none reads the board.
     #[serde(default)]
     pub ops: Vec<Value>,
+    /// The files of the pictures the board may hold, base64, by their id on
+    /// the board (an `affine:image` block's `sourceId`): Go sends the ones
+    /// the question's block names and the ones the ops add (Epo 2026-12-10,
+    /// P8), read through its disk cache. A picture whose file is not here is
+    /// drawn as missing.
+    #[serde(default)]
+    pub images: HashMap<String, String>,
+    /// Draw the picture of the board as it is, with no ops: publishing draws
+    /// one whose file is gone (todo-canvas-picture-renderer.md §7). An edit
+    /// always draws it.
+    #[serde(default)]
+    pub picture: bool,
 }
+
+/// The code of a board the picture renderer refuses (`picture::Refusal`):
+/// something on it the renderer cannot draw, or a picture past 300 KiB.
+pub const PICTURE_REFUSED: &str = "picture_refused";
+
+/// The most bytes a question board request carries: the documents routes'
+/// cap for the board and ops, and every picture a board holds at its largest,
+/// in base64 (`BOARD_IMAGES_MAX` × `BOARD_IMAGE_MAX`).
+pub const MAX_QUESTION_BODY: usize = crate::http::MAX_INTERNAL_BODY
+    + (crate::board_catalog::limits::BOARD_IMAGES_MAX * crate::board_catalog::limits::BOARD_IMAGE_MAX)
+        as usize
+        * 4
+        / 3
+    + 64 * 1024;
 
 /// `/internal/boards/{read,edit,question}` after the secret check.
 pub async fn board(app: &Shared, path: &str, body: &[u8]) -> Result<Value, DocumentError> {
@@ -666,14 +692,20 @@ const QUESTION_WORK: &str = "question-board";
 /// With ops they are applied as a canvas edit's are, under the question
 /// board's rules (no mind map or card, at most BOARD_IMAGES_MAX images, and
 /// everything written inside the answer area, [area]), and the answer carries
-/// the whole board after them (`board`, base64) and the edit's answer
-/// (`edited`); without, the board is read. Either way it carries the area,
-/// the version and every record.
+/// the whole board after them (`board`, base64), the edit's answer
+/// (`edited`) and the board's picture (Epo 2026-12-10: every agent write
+/// redraws); without, the board is read, and with `picture` drawn. Either way
+/// it carries the area, the version and every record. The picture is the
+/// picture renderer's (`picture::draw`, Done's picture of the board), lossless
+/// WebP, base64 (`picture`, with its `width` and `height`); a board it
+/// refuses is a [PICTURE_REFUSED] refusal with its message.
 async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, DocumentError> {
     let ops = match request.ops.is_empty() {
         true => None,
         false => Some(write::parse_ops(&request.ops)?),
     };
+    let draw = ops.is_some() || request.picture;
+    let images = question_images(&request.images, draw)?;
     let (state, kept) = match &request.board {
         Some(board) => (
             BASE64
@@ -684,21 +716,94 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
         None => (crate::model::BOARD_FIRST_STATE.to_vec(), false),
     };
     let permit = app.board_work.acquire(WorkKind::Agent, QUESTION_WORK).await;
+    let app = app.clone();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        question_board(state, kept, ops.as_deref())
+        let painter = draw.then(|| Painter {
+            images: &images,
+            fonts: &app.picture_fonts,
+        });
+        question_board(state, kept, ops.as_deref(), painter.as_ref())
     })
     .await
     .map_err(|error| DocumentError::Unknown(error.to_string()))?
 }
 
+/// The pictures' files a question request sent, decoded: at most a board's
+/// `BOARD_IMAGES_MAX`, each at most `BOARD_IMAGE_MAX` bytes (Go refuses a
+/// board past them, naming the picture, before it reads any). Only a draw
+/// takes them.
+fn question_images(
+    sent: &HashMap<String, String>,
+    draw: bool,
+) -> Result<HashMap<String, Vec<u8>>, DocumentError> {
+    use crate::board_catalog::limits::{BOARD_IMAGE_MAX, BOARD_IMAGES_MAX};
+    if !draw && !sent.is_empty() {
+        return Err(DocumentError::Invalid(
+            "images are sent only with a draw".into(),
+        ));
+    }
+    if sent.len() > BOARD_IMAGES_MAX as usize {
+        return Err(DocumentError::Invalid(format!(
+            "at most {BOARD_IMAGES_MAX} pictures are sent with a board"
+        )));
+    }
+    sent.iter()
+        .map(|(id, file)| {
+            let bytes = BASE64
+                .decode(file)
+                .map_err(|_| DocumentError::Invalid(format!("picture {id} is not base64")))?;
+            if bytes.len() > BOARD_IMAGE_MAX as usize {
+                return Err(DocumentError::Invalid(format!(
+                    "picture {id} is over {BOARD_IMAGE_MAX} bytes"
+                )));
+            }
+            Ok((id.clone(), bytes))
+        })
+        .collect()
+}
+
+/// What a question board's picture is drawn with: its pictures' files and
+/// the renderer's faces, which draws take turns on.
+pub struct Painter<'a> {
+    pub images: &'a HashMap<String, Vec<u8>>,
+    pub fonts: &'a Mutex<picture::Fonts>,
+}
+
+impl Painter<'_> {
+    fn draw(&self, doc: &yrs::Doc) -> Result<picture::Picture, DocumentError> {
+        // A draw that panicked leaves only the faces' caches behind it, which
+        // the next draw may use as they are.
+        let fonts = self
+            .fonts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        picture::draw(doc, self.images, &fonts).map_err(picture_refusal)
+    }
+}
+
+/// The renderer's refusal as the route's: the board's own (something on it
+/// the renderer does not draw, a picture past 300 KiB) is [PICTURE_REFUSED]
+/// with the renderer's message; a face or the encoder failing is the
+/// server's.
+fn picture_refusal(refusal: picture::Refusal) -> DocumentError {
+    match refusal {
+        picture::Refusal::Fonts(_) | picture::Refusal::Encode(_) => DocumentError::Unknown(
+            format!("the canvas's picture could not be drawn: {refusal}"),
+        ),
+        refusal => DocumentError::edit(PICTURE_REFUSED, refusal.to_string()),
+    }
+}
+
 /// [question]'s work on the board's bytes. A `kept` board is bytes a quiz
 /// editor uploaded, so it is first tried as a room tries a board update: its
 /// work budget and depth (`ydoc::inspect_bounded`), and the blocks root alone.
+/// With a painter the answer carries the board's picture.
 fn question_board(
     state: Vec<u8>,
     kept: bool,
     ops: Option<&[write::Op]>,
+    painter: Option<&Painter>,
 ) -> Result<Value, DocumentError> {
     let unreadable = |error: String| {
         DocumentError::Invalid(format!("the canvas's board does not load: {error}"))
@@ -728,6 +833,7 @@ fn question_board(
         )?),
         None => None,
     };
+    let drawn = painter.map(|painter| painter.draw(&doc)).transpose()?;
     let txn = doc.transact();
     let layout = records::layout(&txn).map_err(unreadable)?;
     let read = records::read(&txn).map_err(unreadable)?;
@@ -743,7 +849,49 @@ fn question_board(
             Value::from(BASE64.encode(txn.encode_state_as_update_v1(&StateVector::default())));
         out["edited"] = edited.answer;
     }
+    if let Some(drawn) = drawn {
+        out["picture"] = Value::from(BASE64.encode(&drawn.webp));
+        out["width"] = Value::from(drawn.width);
+        out["height"] = Value::from(drawn.height);
+    }
     Ok(out)
+}
+
+/// `/internal/pictures/check` (plan §5a): whether the picture renderer
+/// draws a picture's file, PNG, JPEG, GIF (its first frame) or WebP, under
+/// its own decoders and limits, so a picture a canvas takes is one its
+/// picture can show. The renderer is asked as it draws a board (the crate
+/// has no decoder of its own to call): the file alone on a new question
+/// board, at the area's corner. Answers its refusal's message, else `{}`.
+pub async fn check_picture(app: &Shared, file: Vec<u8>) -> Result<Value, DocumentError> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || picture_drawn(file, &app.picture_fonts))
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?
+}
+
+/// The id [check_picture]'s board names its file by.
+const CHECKED: &str = "checked";
+
+fn picture_drawn(file: Vec<u8>, fonts: &Mutex<picture::Fonts>) -> Result<Value, DocumentError> {
+    let doc = replayed(&[crate::model::BOARD_FIRST_STATE.to_vec()], 0)
+        .map_err(DocumentError::Unknown)?;
+    let ops = write::parse_ops(&[json!({"op": "add", "record": {
+        "type": "image", "id": CHECKED, "x": 0, "y": 0, "w": 8, "h": 8, "asset": CHECKED,
+    }})])?;
+    write::apply(&doc, &ops, rules::Board::Question, &mut rand::rng())?;
+    let images = HashMap::from([(CHECKED.to_owned(), file)]);
+    let fonts = fonts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match picture::render(&doc, &images, &fonts) {
+        Ok(_) => Ok(json!({})),
+        Err(picture::Refusal::Image { reason, .. }) => Err(DocumentError::edit(
+            PICTURE_REFUSED,
+            format!("the picture can't be drawn on a canvas: {reason}"),
+        )),
+        Err(refusal) => Err(picture_refusal(refusal)),
+    }
 }
 
 /// A working copy of the board's `state` under a client id it names nowhere

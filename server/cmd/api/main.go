@@ -19,8 +19,10 @@ import (
 	svix "github.com/svix/svix-webhooks/go"
 
 	"github.com/samyung0/capy-notebook/server/internal/alibaba"
+	"github.com/samyung0/capy-notebook/server/internal/assetcache"
 	"github.com/samyung0/capy-notebook/server/internal/bank"
 	"github.com/samyung0/capy-notebook/server/internal/blob"
+	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
 	"github.com/samyung0/capy-notebook/server/internal/httpapi"
 	"github.com/samyung0/capy-notebook/server/internal/mail"
 	"github.com/samyung0/capy-notebook/server/internal/mcpserver"
@@ -94,6 +96,26 @@ func requiredPageCap(key string) (int, error) {
 		return 0, fmt.Errorf("%s must be set to a positive page count", key)
 	}
 	return n, nil
+}
+
+// boardAssetCache opens the disk cache of the files collab draws boards with
+// (assetcache): BOARD_ASSET_CACHE_DIR, which the image sets on its volume,
+// and BOARD_ASSET_CACHE_BYTES, sized per host against its disk (Epo
+// 2026-12-10: about 15-20 GB; deployment-runbook.md). Neither has a default.
+func boardAssetCache(source assetcache.Source) (*assetcache.Cache, error) {
+	dir := strings.TrimSpace(os.Getenv("BOARD_ASSET_CACHE_DIR"))
+	if dir == "" {
+		return nil, errors.New("BOARD_ASSET_CACHE_DIR must name the board asset cache's folder")
+	}
+	bytes, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("BOARD_ASSET_CACHE_BYTES")), 10, 64)
+	if err != nil || bytes < 1 {
+		return nil, errors.New("BOARD_ASSET_CACHE_BYTES must be set to the board asset cache's size in bytes")
+	}
+	cache, err := assetcache.Open(dir, bytes, source)
+	if err != nil {
+		return nil, fmt.Errorf("board asset cache %s: %w", dir, err)
+	}
+	return cache, nil
 }
 
 func strongEmailSecret(value string) bool {
@@ -316,8 +338,6 @@ func main() {
 		ResourceURL: env("MCP_RESOURCE_URL", ""),
 		Issuer:      env("MCP_CLERK_ISSUER", ""),
 		LinkSecret:  []byte(os.Getenv("MCP_LINK_SECRET")),
-		// The board render service draws an agent's question canvases.
-		BoardRenderURL: env("BOARD_RENDER_URL", ""),
 	}
 	if err := mcpConfig.Validate(); err != nil {
 		log.Fatal(err)
@@ -372,6 +392,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("blob store: %v", err)
 	}
+	// The pictures collab draws canvases with, through the disk cache, and
+	// the draws publishing waits on (todo-canvas-picture-renderer.md §2, §7).
+	assets, err := boardAssetCache(blobStore)
+	if err != nil {
+		log.Fatal(err)
+	}
+	boardPictures := boardpictures.New(st, blobStore, assets)
+	st.ConfigureCanvasPictures(boardPictures)
 
 	pipeSecret := env("PIPELINE_SECRET", "")
 	collaborationSecret := env("COLLABORATION_SECRET", "dev-collaboration-secret")
@@ -563,6 +591,7 @@ func main() {
 		ModelRegistry:          modelReg,
 		Voice:                  voice,
 		MCP:                    mcpConfig,
+		BoardPictures:          boardPictures,
 	}
 	if mailRecorder != nil {
 		cfg.MailRecorder = mailRecorder

@@ -185,9 +185,6 @@ services:
       MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
       MCP_CLERK_ISSUER: ${MCP_CLERK_ISSUER:-}
       MCP_LINK_SECRET: ${MCP_LINK_SECRET:-}
-      # The board render service, required with MCP_HOSTS: run the
-      # board-render profile and set it to http://board-render:8095.
-      BOARD_RENDER_URL: ${BOARD_RENDER_URL:-}
       # Capy's support inbox: MCP's send_feedback digest goes there, and the
       # gateway refuses to start with MCP on and none.
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
@@ -202,6 +199,11 @@ services:
       # The parser's page and OCR page caps, served in the upload policy.
       CAPY_PARSE_MAX_PAGES: ${CAPY_PARSE_MAX_PAGES:?set CAPY_PARSE_MAX_PAGES}
       CAPY_PARSE_OCR_PAGE_CAP: ${CAPY_PARSE_OCR_PAGE_CAP:?set CAPY_PARSE_OCR_PAGE_CAP}
+      # The disk cache of the pictures collab draws question canvases with;
+      # its folder is the image's, on the volume below.
+      BOARD_ASSET_CACHE_BYTES: ${BOARD_ASSET_CACHE_BYTES:?set BOARD_ASSET_CACHE_BYTES}
+    volumes:
+      - capy_board_assets:/var/lib/capy/board-assets
     ports:
       - "127.0.0.1:8080:8080"
     healthcheck:
@@ -449,24 +451,6 @@ services:
       db:
         condition: service_healthy
 
-  # The question canvas picture service (board-render/), for MCP agents that
-  # draw a question's canvas. Its build runs the app's Vite build.
-  board-render:
-    profiles:
-      - board-render
-    build:
-      context: ..
-      dockerfile: board-render/Dockerfile
-    expose:
-      - "8095"
-    read_only: true
-    tmpfs:
-      - /tmp:size=256m
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: 768m
-
   reconcile:
     build:
       context: ../server
@@ -484,3 +468,4 @@ services:
 volumes:
   capy_pgdata:
   capy_collaboration_sources:
+  capy_board_assets:

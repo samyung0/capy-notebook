@@ -249,6 +249,12 @@ async fn launch(env: &Env, api: Option<&str>, extra: &[(&str, &str)], stdout: St
         // A disk store per server (it wipes its folder at start), UAT's cap.
         .env("COLLABORATION_SOURCE_DISK_DIR", disk_dir(port))
         .env("COLLABORATION_SOURCE_DISK_BYTES", "5368709120")
+        // The picture renderer's server faces, as `pnpm run fonts:picture`
+        // fetches them (the image sets its own folder).
+        .env(
+            "COLLABORATION_PICTURE_FONTS",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../picture/fonts/server"),
+        )
         // The tests scale the silent window and group slack down from
         // production's, under the startup bound of two 20 s heartbeats: in a
         // debug build this only scales that bound. Nothing beats at it; the

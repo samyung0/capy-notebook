@@ -153,7 +153,7 @@ func (s *Memory) Open(_ context.Context, path string) (io.ReadCloser, error) {
 	defer s.mu.RUnlock()
 	obj, ok := s.objects[path]
 	if !ok {
-		return nil, errors.New("blob: object not found")
+		return nil, ErrNotFound
 	}
 	return io.NopCloser(bytes.NewReader(obj.data)), nil
 }
@@ -381,7 +381,14 @@ func (s *Disk) Open(_ context.Context, path string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(full)
+	f, err := os.Open(full)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 func (s *Disk) Promote(_ context.Context, from, to string) error {

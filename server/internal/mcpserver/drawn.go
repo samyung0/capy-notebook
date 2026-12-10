@@ -10,14 +10,13 @@ import (
 	"io"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/samyung0/capy-notebook/server/internal/agenttools"
 	"github.com/samyung0/capy-notebook/server/internal/assetthumb"
-	"github.com/samyung0/capy-notebook/server/internal/boardrender"
+	"github.com/samyung0/capy-notebook/server/internal/boardpictures"
 	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"github.com/samyung0/capy-notebook/server/internal/questions"
@@ -29,25 +28,30 @@ import (
 // edit_canvas takes, alone for a new drawing or beside the block's kept board
 // and image to change it. Before anything is written, collab applies each
 // block's ops under the question board's rules (its kinds, everything inside
-// the answer area), the board render service draws its picture as Done would,
-// and both are stored as new assets of the quiz or bank question, charged to
-// the user; the block then names them as {type, board, image}. A refused op or
-// a failed render saves nothing. Pictures (Epo 2026-12-10, P8) follow the
-// workspace canvas's rule for agents: an image op names an image asset the
-// question may use, checked here before collab sees it, and the block's
-// pictures then name every picture the board holds.
+// the answer area) and draws its picture as Done would with its picture
+// renderer (Epo 2026-12-10: every agent write redraws; no headless Chromium,
+// todo-canvas-picture-renderer.md), and both are stored as new assets of the
+// quiz or bank question, charged to the user; the block then names them as
+// {type, board, image}. A refused op or a picture the renderer refuses saves
+// nothing. Pictures (Epo 2026-12-10, P8) follow the workspace canvas's rule
+// for agents: an image op names an image asset the question may use, checked
+// here before collab sees it, the files of the board's pictures go with the
+// ops (Options.Pictures, through the disk cache), and the block's pictures
+// then name every picture the board holds.
 
-// Renderer draws a question canvas's picture (boardrender.Client).
-type Renderer interface {
-	Render(ctx context.Context, board []byte) (boardrender.Picture, error)
+// Pictures reads the files of a board's pictures for its draw
+// (boardpictures.Pictures): each id on the board to its image asset, past
+// the limits a *boardpictures.Refusal naming the picture.
+type Pictures interface {
+	Files(ctx context.Context, pictures map[string]string) (map[string][]byte, error)
 }
 
-// drawingsMax bounds the canvases one call draws: each is a render of a few
-// seconds, one at a time.
+// drawingsMax bounds the canvases one call draws.
 const drawingsMax = 6
 
-// drawBudget bounds a call's drawing (collab and the renders), well inside
-// the ~100 s an edge proxy holds a request open.
+// drawBudget bounds a call's drawing (collab's edits and pictures, and the
+// pictures' files), well inside the ~100 s an edge proxy holds a request
+// open.
 const drawBudget = 60 * time.Second
 
 // drawing is a canvas block of a question being saved that carries draw.
@@ -151,8 +155,11 @@ type drawRules struct {
 // question) read, the pictures its ops name checked, the ops applied, the
 // board and its picture checked against the user's caps. Nothing is stored.
 func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, rules drawRules) error {
-	if t.render == nil {
-		return errors.New("mcpserver: no board renderer")
+	if len(drawings) == 0 {
+		return nil
+	}
+	if t.pictures == nil {
+		return errors.New("mcpserver: no board pictures reader")
 	}
 	ctx, cancel := context.WithTimeout(ctx, drawBudget)
 	defer cancel()
@@ -171,7 +178,29 @@ func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, 
 		if err != nil {
 			return err
 		}
-		board, err := t.store.EditQuestionBoard(ctx, kept, d.ops)
+		// The pictures the board may hold after its ops, sent with them for
+		// its picture: the block's, by their id on the board, and the ones
+		// the ops name, by their own.
+		shown := questions.CanvasPictures(d.block)
+		if shown == nil {
+			shown = map[string]string{}
+		}
+		for id := range named {
+			shown[id] = id
+		}
+		files, err := t.pictures.Files(ctx, shown)
+		var over *boardpictures.Refusal
+		if errors.As(err, &over) {
+			return refusal(fmt.Sprintf("%s: %s; nothing was saved", d.where(), over))
+		}
+		if err != nil {
+			return failed(err, d.where()+"'s pictures could not be read; nothing was saved")
+		}
+		board, err := t.store.EditQuestionBoard(ctx, kept, d.ops, files)
+		var refused *store.EditRefusal
+		if errors.As(err, &refused) && refused.Code == store.PictureRefused {
+			return refusal(fmt.Sprintf("%s: its picture could not be drawn: %s; nothing was saved", d.where(), refused.Message))
+		}
 		if err != nil {
 			return drawRefusal(d, err)
 		}
@@ -186,25 +215,14 @@ func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, 
 		if err != nil {
 			return err
 		}
-		picture, err := t.render.Render(ctx, board.Board)
-		var refused *boardrender.Refused
-		if errors.As(err, &refused) {
-			return refusal(fmt.Sprintf("%s: its picture could not be drawn: %s; nothing was saved", d.where(), refused.Reason))
-		}
-		if err != nil {
-			return failed(err, d.where()+"'s picture could not be drawn; nothing was saved")
-		}
-		if cap := limits.EditorAssetBytes("image"); int64(len(picture.Data)) > cap {
+		picture := board.Picture
+		if cap := limits.EditorAssetBytes("image"); int64(len(picture)) > cap {
 			return refusal(fmt.Sprintf("%s: its picture is %d bytes, over the user's image cap of %d; nothing was saved",
-				d.where(), len(picture.Data), cap))
+				d.where(), len(picture), cap))
 		}
 		d.board = store.DrawnAsset("board", "canvas.ydoc.gz", "application/gzip", ".gz", int64(len(packed)))
-		ext := "." + strings.TrimPrefix(picture.Type, "image/")
-		if ext == ".jpeg" {
-			ext = ".jpg"
-		}
-		d.image = store.DrawnAsset("image", "canvas"+ext, picture.Type, ext, int64(len(picture.Data)))
-		d.data = [2][]byte{packed, picture.Data}
+		d.image = store.DrawnAsset("image", "canvas.webp", "image/webp", ".webp", int64(len(picture)))
+		d.data = [2][]byte{packed, picture}
 	}
 	return nil
 }

@@ -714,8 +714,8 @@ fits, ids and strings under 256 bytes kept whole, and it is marked `cut`
   marking like a paper's files, Epo 2026-12-02), read from the bucket
   (`Options.Blob`). A drawing with no stored picture (Done requires one)
   takes no image slot and says `image: false`: drawings are stored as
-  BlockSuite Yjs boards and only the browser draws a student's (the board
-  render service draws question canvases only, Question canvases below);
+  BlockSuite Yjs boards and only the browser draws a student's (collab's
+  picture renderer draws question canvases only, Question canvases below);
 - its figures, the assignment's own stored images (stem, groups' and parts'
   image blocks and drawn canvases: an editor asset of that assignment, ready
   and untrashed), each fitted to 1568 px JPEG at quality 85 as the grader is
@@ -1203,17 +1203,51 @@ gets nothing new.
   inside it: its box as turned, a shape's marks' reach and a connector's
   ends. An op that reaches outside is refused naming the record, its box and
   the area, with `{id, area}` as its details.
-- **The picture** (Q3 A) is drawn by the board render service
-  (`board-render/`, Deployment below): the app's own `toImage()` on a bare
-  page in headless Chromium, so it is the picture Done makes, formulas and
-  notes included. Go calls it synchronously (`boardrender`, 45 s); a board the
-  page refuses or a failed render refuses the write before anything is
-  stored ("nothing was saved").
+- **The picture** (Q3 A; Epo 2026-12-10, every agent write redraws, no
+  headless Chromium) is drawn by collab in the same request: the question
+  route draws the edited board with its picture renderer
+  (`collaboration-rs/crates/picture`, `picture::draw`; plan
+  `todo-canvas-picture-renderer.md`) and answers the board and its WebP
+  (`picture`, `width`, `height`) together. Collab has no bucket client, so Go
+  sends the files of the pictures the board may hold with the ops (`images`,
+  base64 by their id on the board): the block's `pictures` and the ops' own,
+  read by `boardpictures.Pictures.Files` from their rows first (past 10
+  pictures or a picture past 1 MiB is refused naming it before any file is
+  read) and then through the gateway's disk cache (`assetcache`,
+  `BOARD_ASSET_CACHE_BYTES`; deployment-runbook.md, Board asset cache). A
+  picture whose row or file is gone is left out and drawn as missing. A
+  board the renderer refuses (a kind or character it cannot draw yet, a
+  picture past its size) is collab's `picture_refused`, 409 with the
+  renderer's words, and refuses the write before anything is stored ("its
+  picture could not be drawn: …; nothing was saved"). Draws take turns with
+  every other whole-board work in collab (`BOARD_WORK`); the faces are loaded
+  once at start (`COLLABORATION_PICTURE_FONTS`, the image's
+  `/usr/local/share/capy/fonts`).
+- **Pictures uploaded to a quiz or bank question** up to a canvas picture's
+  1 MiB are checked with the renderer's own decoders and limits as their
+  upload completes (`POST /internal/pictures/check`, Go's
+  `CheckBoardPicture`): one it cannot draw is refused as `image_unreadable`
+  with its reason, so a picture on a question canvas always draws.
 - **Caps:** the board's raw bytes at most 400 KiB (`DrawingBoardBytes`, as
   Done checks), gzipped as the browser stores it; the picture under the
   caller's image cap. Both are new editor assets charged to the caller
   (`store.DrawnAsset`): `board` (`canvas.ydoc.gz`, application/gzip) and
-  `image` (the picture's type), named by the block as `{type, board, image}`.
+  `image` (`canvas.webp`, image/webp), named by the block as
+  `{type, board, image}`.
+- **Publishing** (P7: a canvas picture always exists): before an assignment
+  freezes its questions (`PublishAssignment`, `RepublishAssignment` and every
+  graded quiz creator: a quiz create or generate, an extraction, a bank or a
+  copy made a graded quiz, MCP's `save_assignment` unless `draft`), the store
+  hands them to `boardpictures.Pictures.DrawMissing` outside the
+  transaction. Each drawn canvas whose picture's file is gone from the bucket
+  starts a draw in the background from its stored board (a second publish
+  joins it); the request waits up to `PublishWait` (8 s) and past it is
+  refused 409 `canvas_pictures_drawing` ("Capy is still drawing this
+  assignment's canvas pictures; publish again in a moment") while the draws
+  go on. The redraw is put where the lost file was, as WebP, and the rows
+  over that path say `image/webp`. A board the renderer refuses fails the
+  publish 422 naming the question. A canvas whose board is gone too stays
+  shown as missing.
 - **Quiz path:** Go reads the quiz (`GET /api/materials/{id}`, a quiz the user
   edits), draws, puts both objects in the bucket and inserts the rows as the
   quiz's ready assets (`EnsureAgentAssets`), then sends the call to the

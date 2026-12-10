@@ -129,6 +129,9 @@ type Store struct {
 	planLimitsMu                sync.Mutex
 	// paperHandedIn starts a paper's read (OnPaperHandedIn).
 	paperHandedIn atomic.Pointer[func(assignmentID, attemptID string)]
+	// canvasPictures draws missing canvas pictures before a publish
+	// (ConfigureCanvasPictures).
+	canvasPictures canvasPictureSlot
 }
 
 // OnPaperHandedIn sets what starts the read of a paper the server submits for

@@ -3,13 +3,13 @@
 **Status (2026-12-08): built** on `claude/epic-robinson-d80644` with Epo's
 picks ("Yes, recommended picks": Q1 A, Q2 A, Q3 A, the reads), not pushed;
 landing goes through the coordinator. How it works now is in
-`openwiki/mcp.md` (Question canvases) and the runbook's Board render service.
-Changed from the plan below: the render service runs on the app host (built
-in CI with the app's SHA, beside the gateway on an internal network), not the
-ingest host; Go draws before the retrieval service writes, so the pipeline
-(§3 step 4) is unchanged; a new quiz takes no drawing; at most 6 drawn
-canvases a call. Left: the blind agent run on UAT's test quizzes (§3 step 6)
-after a deploy.
+`openwiki/mcp.md` (Question canvases). Changed from the plan below: Go draws
+before the retrieval service writes, so the pipeline (§3 step 4) is
+unchanged; a new quiz takes no drawing; at most 6 drawn canvases a call.
+**2026-12-10:** Epo rejected the board-render service (headless Chromium on
+a server); it is removed, and collab draws the picture itself with its Rust
+renderer in the same request (`todo-canvas-picture-renderer.md` §2, §8). Left:
+the blind agent run on UAT's test quizzes (§3 step 6) after a deploy.
 
 Asked by Epo through the "MCP tools UAT testing" session: agents send a canvas
 part's question drawing, not only an empty `{"type": "canvas"}`, in quizzes

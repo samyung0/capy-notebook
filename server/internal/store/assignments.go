@@ -1697,6 +1697,9 @@ func editPaperPart(qs []map[string]any, edit func(part, item map[string]any)) er
 // PublishAssignment gives a draft to its members. questions is its quiz's
 // current content, or nil when the quiz is gone.
 func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []map[string]any, now time.Time) (Assignment, error) {
+	if err := s.drawMissingPictures(ctx, qs); err != nil {
+		return Assignment{}, err
+	}
 	wsID, err := assignmentWorkspace(ctx, s.pool, id)
 	if err != nil {
 		return Assignment{}, err
@@ -1758,6 +1761,9 @@ func (s *Store) PublishAssignment(ctx context.Context, actorID, id string, qs []
 // submitted one keeps its graded copy and marks. Images it stops using stay until
 // it is deleted, as submissions may show them. questions is nil when the quiz is gone.
 func (s *Store) RepublishAssignment(ctx context.Context, actorID, id string, qs []map[string]any, now time.Time) (Assignment, error) {
+	if err := s.drawMissingPictures(ctx, qs); err != nil {
+		return Assignment{}, err
+	}
 	wsID, payer, err := s.assignmentPayer(ctx, id)
 	if err != nil {
 		return Assignment{}, err

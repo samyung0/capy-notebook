@@ -102,6 +102,8 @@ services:
       COLLABORATION_INTERNAL_URL: http://collaboration:1234
       CAPY_PARSE_MAX_PAGES: "1400"
       CAPY_PARSE_OCR_PAGE_CAP: "500"
+      # The board asset cache, in the image's folder.
+      BOARD_ASSET_CACHE_BYTES: "1073741824"
       # Seeding uploads hundreds of files per heavy user, past the upload
       # allowance; runs keep the limiter on.
       RATE_LIMIT_DISABLED: ${RATE_LIMIT_DISABLED:-false}

@@ -1,0 +1,128 @@
+package assetcache
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// bucket is a source that counts its reads.
+type bucket struct {
+	objects map[string][]byte
+	reads   map[string]int
+}
+
+func (b *bucket) Open(_ context.Context, path string) (io.ReadCloser, error) {
+	data, ok := b.objects[path]
+	if !ok {
+		return nil, errors.New("missing")
+	}
+	b.reads[path]++
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+func newBucket(sizes map[string]int) *bucket {
+	b := &bucket{objects: map[string][]byte{}, reads: map[string]int{}}
+	for path, size := range sizes {
+		b.objects[path] = bytes.Repeat([]byte(path[:1]), size)
+	}
+	return b
+}
+
+func read(t *testing.T, c *Cache, path string) {
+	t.Helper()
+	if _, err := c.Read(context.Background(), path, 1<<20); err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+}
+
+// A hit is read from the folder, not the source; past the byte cap the least
+// recently used goes first, a hit counting as a use. Fails if hits reach the
+// bucket, the cap is passed, or eviction ignores the order of use.
+func TestTheLeastRecentlyUsedGoPastTheCap(t *testing.T) {
+	b := newBucket(map[string]int{"a/1": 40, "b/2": 40, "c/3": 40})
+	c, err := Open(t.TempDir(), 100, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, c, "a/1")
+	read(t, c, "b/2")
+	read(t, c, "a/1") // a hit: a/1 is now the most recent
+	if b.reads["a/1"] != 1 {
+		t.Fatalf("a hit read the bucket: %v", b.reads)
+	}
+	read(t, c, "c/3") // 120 bytes: b/2, the least recent, goes
+	if c.Used() != 80 {
+		t.Fatalf("used %d, want 80", c.Used())
+	}
+	read(t, c, "a/1")
+	read(t, c, "b/2")
+	if b.reads["a/1"] != 1 || b.reads["b/2"] != 2 {
+		t.Fatalf("reads %v: want b/2 dropped and a/1 kept", b.reads)
+	}
+}
+
+// An object over the caller's limit is refused; one over the whole cap is
+// read but not kept.
+func TestLimitsAndObjectsOverTheCap(t *testing.T) {
+	b := newBucket(map[string]int{"big": 300, "fits": 10})
+	c, err := Open(t.TempDir(), 100, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(context.Background(), "fits", 5); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("over the limit: %v", err)
+	}
+	data, err := c.Read(context.Background(), "big", 1000)
+	if err != nil || len(data) != 300 || c.Used() != 0 {
+		t.Fatalf("over the cap: %d bytes, %v, used %d", len(data), err, c.Used())
+	}
+}
+
+// A cache opened again on its folder keeps its files and their order of use
+// (file times), dropping the oldest past a smaller cap, and removes a file a
+// stop left half written.
+func TestAReopenedCacheKeepsItsFilesInOrder(t *testing.T) {
+	dir := t.TempDir()
+	b := newBucket(map[string]int{"a": 40, "b": 40})
+	c, err := Open(dir, 100, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, c, "a")
+	read(t, c, "b")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, name("a")), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x"+tempSuffix), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir, 50, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read(t, reopened, "b")
+	read(t, reopened, "a")
+	if b.reads["b"] != 1 || b.reads["a"] != 2 {
+		t.Fatalf("reads %v: want b kept and a, the older, dropped", b.reads)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "x"+tempSuffix)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a half-written file stayed: %v", err)
+	}
+}
+
+// The cache needs its folder and a positive cap: there is no default.
+func TestOpenNeedsAFolderAndACap(t *testing.T) {
+	if _, err := Open("", 10, newBucket(nil)); err == nil {
+		t.Fatal("no folder opened")
+	}
+	if _, err := Open(t.TempDir(), 0, newBucket(nil)); err == nil {
+		t.Fatal("no cap opened")
+	}
+}

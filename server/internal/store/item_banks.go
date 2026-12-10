@@ -1409,6 +1409,11 @@ func (s *Store) CreateQuizFromBank(ctx context.Context, in BankQuiz) (Material, 
 	if err != nil {
 		return Material{}, nil, err
 	}
+	if in.GradedQuiz != nil && !in.GradedQuiz.Draft {
+		if err := s.drawMissingPictures(ctx, picked.sources); err != nil {
+			return Material{}, nil, err
+		}
+	}
 	var id string
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		id, _, err = s.createQuizCopyTx(ctx, tx, Material{
@@ -1443,6 +1448,11 @@ type QuizCopy struct {
 func (s *Store) CopyQuizToGradedQuiz(ctx context.Context, in QuizCopy, now time.Time) (Assignment, error) {
 	if err := checkGradedQuizForm(in.Form); err != nil {
 		return Assignment{}, err
+	}
+	if !in.Form.Draft {
+		if err := s.drawMissingPictures(ctx, in.Questions); err != nil {
+			return Assignment{}, err
+		}
 	}
 	var named []string
 	for _, q := range in.Questions {
@@ -1559,8 +1569,11 @@ type BankQuizCopies struct {
 // quiz, with the images to copy for it.
 type quizCopies struct {
 	questions []map[string]any
-	assets    map[string]string // source asset id -> the quiz's copy
-	owners    map[string]string // source asset id -> its bank question, or its quiz
+	// sources are the questions copied, as their owners hold them (their own
+	// asset ids), for the canvas pictures a published copy draws first.
+	sources []map[string]any
+	assets  map[string]string // source asset id -> the quiz's copy
+	owners  map[string]string // source asset id -> its bank question, or its quiz
 	// fromQuiz: the sources are a quiz's images (material_id), not a bank's.
 	fromQuiz bool
 	// dropped is the images left out, by the question copied (owners).
@@ -1647,6 +1660,7 @@ func (s *Store) readBankCopies(ctx context.Context, actorID, bankID string, ques
 func copyQuestions(qs []map[string]any, owners []string, present map[string]string, keepTopics, fromQuiz bool) (quizCopies, error) {
 	out := quizCopies{
 		questions: make([]map[string]any, 0, len(qs)),
+		sources:   qs,
 		assets:    map[string]string{},
 		owners:    map[string]string{},
 		fromQuiz:  fromQuiz,
