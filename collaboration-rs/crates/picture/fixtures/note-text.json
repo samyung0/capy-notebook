@@ -1,0 +1,289 @@
+{
+  "budget": 0,
+  "blocks": [
+    {
+      "id": "extras",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[60,60,520,100]",
+        "index": "a9",
+        "displayMode": "edgeless",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b1",
+      "flavour": "affine:paragraph",
+      "parent": "extras",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["A ", {}],
+            [
+              "link",
+              {
+                "link": "https://capy.study"
+              }
+            ],
+            [", a ", {}],
+            [
+              "bold link",
+              {
+                "link": "https://capy.study",
+                "bold": true
+              }
+            ],
+            [", ", {}],
+            [
+              "code link",
+              {
+                "link": "https://capy.study",
+                "code": true
+              }
+            ],
+            [", a ", {}],
+            [
+              "highlighted one",
+              {
+                "link": "https://capy.study",
+                "color": "var(--affine-text-highlight-foreground-red)",
+                "background": "var(--affine-text-highlight-yellow)"
+              }
+            ],
+            [" and a formula ", {}],
+            [
+              " ",
+              {
+                "latex": "x^2"
+              }
+            ],
+            [" that draws nothing.", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "b2",
+      "flavour": "affine:paragraph",
+      "parent": "extras",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            [
+              " ",
+              {
+                "footnote": {
+                  "label": "1",
+                  "reference": {
+                    "type": "url",
+                    "url": "https://capy.study"
+                  }
+                }
+              }
+            ],
+            ["Footnotes", {}],
+            [
+              " ",
+              {
+                "footnote": {
+                  "label": "12",
+                  "reference": {
+                    "type": "url",
+                    "url": "https://capy.study"
+                  }
+                }
+              }
+            ],
+            [
+              " ",
+              {
+                "footnote": {
+                  "label": "doc-3",
+                  "reference": {
+                    "type": "url",
+                    "url": "https://capy.study"
+                  }
+                }
+              }
+            ],
+            [" at a line's ends ", {}],
+            [
+              " ",
+              {
+                "footnote": {
+                  "label": "4",
+                  "reference": {
+                    "type": "url",
+                    "url": "https://capy.study"
+                  }
+                }
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "b3",
+      "flavour": "affine:paragraph",
+      "parent": "extras",
+      "props": {
+        "type": "h2",
+        "text": {
+          "$text": [
+            ["A heading", {}],
+            [
+              " ",
+              {
+                "footnote": {
+                  "label": "5",
+                  "reference": {
+                    "type": "url",
+                    "url": "https://capy.study"
+                  }
+                }
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "b4",
+      "flavour": "affine:paragraph",
+      "parent": "extras",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Tabs:\tone\ttwo\tthree"
+        }
+      }
+    },
+    {
+      "id": "b5",
+      "flavour": "affine:paragraph",
+      "parent": "extras",
+      "props": {
+        "type": "h3",
+        "text": {
+          "$text": "H\tx\ty"
+        }
+      }
+    },
+    {
+      "id": "b6",
+      "flavour": "affine:image",
+      "parent": "extras",
+      "props": {
+        "sourceId": "checks",
+        "width": 90,
+        "height": 60,
+        "caption": "A caption long enough to wrap: html2canvas draws it as one line, cut at its box"
+      }
+    },
+    {
+      "id": "b7",
+      "flavour": "affine:image",
+      "parent": "extras",
+      "props": {
+        "sourceId": "gone",
+        "caption": "Its file is gone"
+      }
+    },
+    {
+      "id": "turned",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[700,60,300,100]",
+        "index": "b1",
+        "displayMode": "edgeless",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        },
+        "rotate": 20
+      }
+    },
+    {
+      "id": "b8",
+      "flavour": "affine:paragraph",
+      "parent": "turned",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "A turned note's picture:"
+        }
+      }
+    },
+    {
+      "id": "b9",
+      "flavour": "affine:image",
+      "parent": "turned",
+      "props": {
+        "sourceId": "checks",
+        "width": 120,
+        "height": 90
+      }
+    },
+    {
+      "id": "empty",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[1100,60,10,10]",
+        "index": "b2",
+        "displayMode": "edgeless",
+        "background": "transparent",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": ""
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b10",
+      "flavour": "affine:paragraph",
+      "parent": "empty",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": ""
+        }
+      }
+    }
+  ],
+  "images": {
+    "checks": "checks.png"
+  }
+}

@@ -2,6 +2,9 @@
 # Design and the behaviour checklist: capy-harness/2026-10-06-rust-round/rust-core/DESIGN.md.
 [workspace]
 members = ["crates/*"]
+# A path dependency of `picture`, not a member: its own lints and tests stay
+# out of the workspace's runs.
+exclude = ["vendor/katex-rs"]
 resolver = "3"
 
 [workspace.package]

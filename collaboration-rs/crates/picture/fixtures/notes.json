@@ -1,0 +1,711 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "box",
+      "type": "shape",
+      "index": "a7",
+      "seed": 4001,
+      "xywh": "[1300,900,160,100]",
+      "shapeType": "rect",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": true,
+      "radius": 0,
+      "roughness": 1.4
+    },
+    {
+      "id": "join",
+      "type": "connector",
+      "index": "a8",
+      "seed": 4002,
+      "mode": 1,
+      "source": {
+        "id": "card"
+      },
+      "target": {
+        "id": "box"
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true
+    }
+  ],
+  "blocks": [
+    {
+      "id": "card",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[60,60,640,100]",
+        "index": "a1",
+        "displayMode": "edgeless",
+        "background": {
+          "$map": {
+            "light": "#ffffff",
+            "dark": "#252525"
+          }
+        },
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b1",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": [
+            ["Plain, ", {}],
+            [
+              "bold",
+              {
+                "bold": true
+              }
+            ],
+            [", ", {}],
+            [
+              "italic",
+              {
+                "italic": true
+              }
+            ],
+            [", ", {}],
+            [
+              "both",
+              {
+                "bold": true,
+                "italic": true
+              }
+            ],
+            [", ", {}],
+            [
+              "underline",
+              {
+                "underline": true
+              }
+            ],
+            [", ", {}],
+            [
+              "strike",
+              {
+                "strike": true
+              }
+            ],
+            [", ", {}],
+            [
+              "code()",
+              {
+                "code": true
+              }
+            ],
+            [", ", {}],
+            [
+              "red",
+              {
+                "color": "var(--affine-text-highlight-foreground-red)"
+              }
+            ],
+            [" and ", {}],
+            [
+              "highlighted",
+              {
+                "background": "var(--affine-text-highlight-yellow)"
+              }
+            ],
+            [" text, which wraps onto a second line of the card.", {}]
+          ]
+        }
+      }
+    },
+    {
+      "id": "b2",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h1",
+        "text": {
+          "$text": "Heading 1"
+        }
+      }
+    },
+    {
+      "id": "b3",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h2",
+        "text": {
+          "$text": "Heading 2"
+        }
+      }
+    },
+    {
+      "id": "b4",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h3",
+        "text": {
+          "$text": "Heading 3"
+        }
+      }
+    },
+    {
+      "id": "b5",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h4",
+        "text": {
+          "$text": "Heading 4"
+        }
+      }
+    },
+    {
+      "id": "b6",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h5",
+        "text": {
+          "$text": "Heading 5"
+        }
+      }
+    },
+    {
+      "id": "b7",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h6",
+        "text": {
+          "$text": "Heading 6"
+        }
+      }
+    },
+    {
+      "id": "b8",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h2",
+        "text": {
+          "$text": [
+            ["Heading with ", {}],
+            [
+              "code",
+              {
+                "code": true
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "b9",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "quote",
+        "text": {
+          "$text": "A quote, long enough to wrap inside the quote's narrower box at this card's width."
+        }
+      }
+    },
+    {
+      "id": "b10",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": "Bulleted"
+        }
+      }
+    },
+    {
+      "id": "b11",
+      "flavour": "affine:list",
+      "parent": "b10",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": "Nested"
+        }
+      }
+    },
+    {
+      "id": "b12",
+      "flavour": "affine:list",
+      "parent": "b11",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": "Deeper"
+        }
+      }
+    },
+    {
+      "id": "b13",
+      "flavour": "affine:list",
+      "parent": "b12",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": "Deepest"
+        }
+      }
+    },
+    {
+      "id": "b14",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "numbered",
+        "text": {
+          "$text": "First"
+        }
+      }
+    },
+    {
+      "id": "b15",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "numbered",
+        "text": {
+          "$text": "Second"
+        }
+      }
+    },
+    {
+      "id": "b16",
+      "flavour": "affine:list",
+      "parent": "b15",
+      "props": {
+        "type": "numbered",
+        "text": {
+          "$text": "Lettered a"
+        }
+      }
+    },
+    {
+      "id": "b17",
+      "flavour": "affine:list",
+      "parent": "b15",
+      "props": {
+        "type": "numbered",
+        "text": {
+          "$text": "Lettered b"
+        }
+      }
+    },
+    {
+      "id": "b18",
+      "flavour": "affine:list",
+      "parent": "b17",
+      "props": {
+        "type": "numbered",
+        "text": {
+          "$text": "Roman"
+        }
+      }
+    },
+    {
+      "id": "b19",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "todo",
+        "text": {
+          "$text": "To do"
+        }
+      }
+    },
+    {
+      "id": "b20",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "todo",
+        "text": {
+          "$text": "Done"
+        },
+        "checked": true
+      }
+    },
+    {
+      "id": "b21",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "toggle",
+        "text": {
+          "$text": "Toggle open"
+        }
+      }
+    },
+    {
+      "id": "b22",
+      "flavour": "affine:paragraph",
+      "parent": "b21",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Inside the toggle"
+        }
+      }
+    },
+    {
+      "id": "b23",
+      "flavour": "affine:list",
+      "parent": "card",
+      "props": {
+        "type": "toggle",
+        "text": {
+          "$text": "Toggle closed"
+        },
+        "collapsed": true
+      }
+    },
+    {
+      "id": "b24",
+      "flavour": "affine:paragraph",
+      "parent": "b23",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Hidden in the toggle"
+        }
+      }
+    },
+    {
+      "id": "b25",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h3",
+        "text": {
+          "$text": "Folded heading"
+        },
+        "collapsed": true
+      }
+    },
+    {
+      "id": "b26",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Hidden under the heading"
+        }
+      }
+    },
+    {
+      "id": "b27",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "h2",
+        "text": {
+          "$text": "Shown heading"
+        }
+      }
+    },
+    {
+      "id": "b28",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Centred line"
+        },
+        "textAlign": "center"
+      }
+    },
+    {
+      "id": "b29",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Right line"
+        },
+        "textAlign": "right"
+      }
+    },
+    {
+      "id": "b30",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Line one\nLine two"
+        }
+      }
+    },
+    {
+      "id": "b31",
+      "flavour": "affine:paragraph",
+      "parent": "card",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": ""
+        }
+      }
+    },
+    {
+      "id": "tinted",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[760,60,420,100]",
+        "index": "a2",
+        "displayMode": "edgeless",
+        "background": "--affine-note-background-blue",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 16,
+                "borderSize": 4,
+                "borderStyle": "solid",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            },
+            "scale": 1.2
+          }
+        }
+      }
+    },
+    {
+      "id": "b32",
+      "flavour": "affine:paragraph",
+      "parent": "tinted",
+      "props": {
+        "type": "h4",
+        "text": {
+          "$text": "A scaled card"
+        }
+      }
+    },
+    {
+      "id": "b33",
+      "flavour": "affine:paragraph",
+      "parent": "tinted",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Blue, a solid border, 16px corners, 1.2 times its size."
+        }
+      }
+    },
+    {
+      "id": "dashed",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[760,420,360,100]",
+        "index": "a3",
+        "displayMode": "edgeless",
+        "background": "--affine-note-background-yellow",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 24,
+                "borderSize": 4,
+                "borderStyle": "dash",
+                "shadowType": ""
+              }
+            }
+          }
+        },
+        "rotate": 8
+      }
+    },
+    {
+      "id": "b34",
+      "flavour": "affine:paragraph",
+      "parent": "dashed",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "A dashed border, turned eight degrees."
+        }
+      }
+    },
+    {
+      "id": "b35",
+      "flavour": "affine:list",
+      "parent": "dashed",
+      "props": {
+        "type": "bulleted",
+        "text": {
+          "$text": "Clipped at its box"
+        }
+      }
+    },
+    {
+      "id": "inline",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[1260,60,10,10]",
+        "index": "a4",
+        "displayMode": "edgeless",
+        "background": "transparent",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": ""
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b36",
+      "flavour": "affine:paragraph",
+      "parent": "inline",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "An inline note"
+        }
+      }
+    },
+    {
+      "id": "b37",
+      "flavour": "affine:list",
+      "parent": "inline",
+      "props": {
+        "type": "numbered",
+        "text": {
+          "$text": "as wide as its text"
+        }
+      }
+    },
+    {
+      "id": "doc",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[1260,300,300,100]",
+        "index": "a5",
+        "displayMode": "doc",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b38",
+      "flavour": "affine:paragraph",
+      "parent": "doc",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Only in the document: never drawn"
+        }
+      }
+    },
+    {
+      "id": "pic",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[1260,480,400,100]",
+        "index": "a6",
+        "displayMode": "edgeless",
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b39",
+      "flavour": "affine:paragraph",
+      "parent": "pic",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "A picture in a note:"
+        }
+      }
+    },
+    {
+      "id": "b40",
+      "flavour": "affine:image",
+      "parent": "pic",
+      "props": {
+        "sourceId": "checks",
+        "width": 120,
+        "height": 90
+      }
+    },
+    {
+      "id": "b41",
+      "flavour": "affine:image",
+      "parent": "pic",
+      "props": {
+        "sourceId": "checks",
+        "textAlign": "left"
+      }
+    }
+  ],
+  "images": {
+    "checks": "checks.png"
+  }
+}

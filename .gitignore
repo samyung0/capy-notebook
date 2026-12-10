@@ -84,6 +84,8 @@ server/bin/
 
 # --- Data / artifacts ---
 data/
+# katex-rs's build script reads its own data/ (vendored, picture crate).
+!/collaboration-rs/vendor/katex-rs/data/
 tmp/
 *.sqlite
 *.sqlite3

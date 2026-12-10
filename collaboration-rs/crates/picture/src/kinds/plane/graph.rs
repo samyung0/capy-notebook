@@ -163,8 +163,13 @@ pub enum Kind {
         center: Vec2,
         radii: Vec2,
     },
-    /// A LaTeX formula laid out by KaTeX.
-    Formula,
+    /// A LaTeX formula laid out by KaTeX, centred on its point, at `size`
+    /// pixels (`FORMULA_SIZE` without one).
+    Formula {
+        latex: String,
+        coords: Vec2,
+        size: Option<f64>,
+    },
 }
 
 /// A stored element's fields, read as the model's types; a wrong type is
@@ -269,7 +274,11 @@ pub fn element(map: &HashMap<String, Any>, what: &str) -> Result<Element, Refusa
     let id = f.text("id")?.ok_or_else(|| f.wrong("id"))?;
     let kind = match f.text("type")?.as_deref() {
         Some("expression") => Kind::Expression,
-        Some("formula") => Kind::Formula,
+        Some("formula") => Kind::Formula {
+            latex: f.text("latex")?.ok_or_else(|| f.wrong("latex"))?,
+            coords: f.vec2("coords")?,
+            size: f.number("size")?,
+        },
         Some("point") => Kind::Point {
             name: f.text("name")?,
             coords: f.vec2("coords")?,

@@ -161,20 +161,34 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn formulas_wait_for_their_step_unless_hidden() {
+    fn formulas_draw_and_rows_wait_unless_hidden() {
         let formula = r#"{"f":{"order":"a1","element":{"id":"f","type":"formula","coords":[0,0],"latex":"x^2"HIDDEN}}}"#;
-        let row = r#"{"r":{"order":"a1","element":{"id":"r","type":"expression","latex":"y=2x"}}}"#;
-        let shown = plane(&formula.replace("HIDDEN", ""), 0.0);
+        let row =
+            r#"{"r":{"order":"a1","element":{"id":"r","type":"expression","latex":"y=2x"HIDDEN}}}"#;
+        let glyphs = |items: &[display::Item]| {
+            fn count(items: &[display::Item]) -> usize {
+                items
+                    .iter()
+                    .map(|item| match item {
+                        display::Item::Glyphs(_) => 1,
+                        display::Item::Clip { items, .. }
+                        | display::Item::ClipPath { items, .. }
+                        | display::Item::Layer { items, .. } => count(items),
+                        _ => 0,
+                    })
+                    .sum()
+            }
+            count(items)
+        };
+        let shown = drawn(&plane(&formula.replace("HIDDEN", ""), 0.0)).unwrap();
+        let hidden = drawn(&plane(&formula.replace("HIDDEN", r#","hidden":true"#), 0.0)).unwrap();
+        // x and its square, as two runs.
+        assert_eq!(glyphs(&shown), glyphs(&hidden) + 2);
         assert_eq!(
-            drawn(&shown).unwrap_err(),
-            Refusal::Unsupported("formulas".into())
+            drawn(&plane(&row.replace("HIDDEN", ""), 0.0)).unwrap_err(),
+            Refusal::Unsupported("formula rows".into())
         );
-        assert_eq!(
-            drawn(&plane(row, 0.0)).unwrap_err(),
-            Refusal::Unsupported("formulas".into())
-        );
-        let hidden = plane(&formula.replace("HIDDEN", r#","hidden":true"#), 0.0);
-        assert!(drawn(&hidden).is_ok());
+        assert!(drawn(&plane(&row.replace("HIDDEN", r#","hidden":true"#), 0.0)).is_ok());
     }
 
     #[test]

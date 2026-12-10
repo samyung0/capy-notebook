@@ -5,19 +5,16 @@
 //! parts (locked items) first, together on one sheet at 0.25, under
 //! everything else.
 //!
-//! One module per kind. A kind not ported yet is refused, never drawn some
-//! other way. Later steps, one module each:
-//!
-//! | kind | module to add |
-//! |---|---|
-//! | `formula`, and formulas on planes (katex-rs) | `formula` |
-//! | `affine:note` and its blocks | `note` |
+//! One module per kind. A kind not ported is refused, never drawn some
+//! other way.
 
 mod chart;
 mod connector;
+mod formula;
 mod image;
 mod js;
 mod marks;
+mod note;
 mod plane;
 mod rough;
 mod shape;
@@ -79,6 +76,9 @@ pub struct Ctx<'a> {
 
 /// The board's display list.
 pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<DisplayList, Refusal> {
+    // Notes at the size they lay out to, as the tab shows them.
+    let measured = note::measured(read, images, fonts)?;
+    let read = measured.as_ref().unwrap_or(read);
     let ctx = Ctx {
         frame: Frame::of(read.area),
         fonts,
@@ -183,14 +183,14 @@ fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         "connector" => connector::draw(item, ctx),
         "plane" => plane::draw(item, ctx),
         "chart" => chart::draw(item, ctx),
-        "formula" => Err(Refusal::Unsupported("formulas".into())),
+        "formula" => formula::draw(item, ctx),
         "solid" => solid::draw(item, ctx),
         other => Err(Refusal::Unsupported(format!("{other} elements"))),
     }
 }
 
-/// A connector end's element as the router reads it: its box and turn.
-/// From `xywh` for now; a note will give its laid-out height here.
+/// A connector end's element as the router reads it: its box and turn. A
+/// note's `xywh` is its laid-out box here (`note::measured`).
 pub fn joined_bound(item: &Item) -> Result<([f64; 4], f64), Refusal> {
     let props = Props(item);
     Ok((props.xywh()?, props.number("rotate", 0.0)?))
@@ -199,7 +199,7 @@ pub fn joined_bound(item: &Item) -> Result<([f64; 4], f64), Refusal> {
 fn block(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     match item.kind.as_str() {
         "affine:image" => image::draw(item, ctx),
-        "affine:note" => Err(Refusal::Unsupported("notes".into())),
+        "affine:note" => note::draw(item, ctx),
         other => Err(Refusal::Unsupported(format!("{other} blocks"))),
     }
 }

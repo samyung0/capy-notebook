@@ -17,7 +17,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use yrs::types::text::YChange;
-use yrs::{Any, Array, Map, MapRef, Out, ReadTxn, Text};
+use yrs::{Any, Array, Map, MapRef, Out, ReadTxn, Text, TextRef};
 
 use crate::Refusal;
 
@@ -38,12 +38,36 @@ pub enum Value {
     Plain(Any),
     /// A text's runs (`toDelta`'s inserts), split where formats change.
     Text(Vec<String>),
+    /// A note block's text: its runs with their formats (`toDelta`).
+    Rich(Vec<Run>),
+    /// A note's blocks in order: its `sys:children` read through.
+    Blocks(Vec<Block>),
     Map(BTreeMap<String, Value>),
     Array(Vec<Value>),
     Other,
 }
 
-/// One element of the canvas or one block standing on it.
+/// A run of a note block's text and its formats (a delta insert's
+/// `attributes`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub text: String,
+    pub formats: BTreeMap<String, Any>,
+}
+
+/// A block inside a note (a paragraph, a list item, a picture): its flavour,
+/// its stored keys without `prop:` (its text as [Value::Rich]) and its own
+/// blocks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub id: String,
+    pub flavour: String,
+    pub props: BTreeMap<String, Value>,
+    pub children: Vec<Block>,
+}
+
+/// One element of the canvas or one block standing on it. A note's blocks
+/// are its `sys:children` key, as [Value::Blocks].
 #[derive(Clone, Debug)]
 pub struct Item {
     pub id: String,
@@ -191,7 +215,7 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
             let Some(stored) = blocks.get(&id) else {
                 continue;
             };
-            let props: BTreeMap<String, Value> = stored
+            let mut props: BTreeMap<String, Value> = stored
                 .iter()
                 .filter_map(|(key, value)| {
                     Some((key.strip_prefix("prop:")?.to_owned(), value.clone()))
@@ -200,6 +224,13 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
             let kind = string(stored, "sys:flavour").unwrap_or_default().to_owned();
             if kind == "affine:note" && string(&props, "displayMode") == Some("doc") {
                 continue;
+            }
+            if kind == "affine:note" {
+                let mut path = vec![id.clone()];
+                props.insert(
+                    "sys:children".to_owned(),
+                    Value::Blocks(note_blocks(txn, &root, stored, &mut path)?),
+                );
             }
             items.push(Item {
                 id,
@@ -231,6 +262,74 @@ pub fn read<T: ReadTxn>(txn: &T) -> Result<Read, Refusal> {
         items,
         layers,
     })
+}
+
+/// A note's blocks (or a block's), read with their texts' formats, as the
+/// note's view renders them from the store; `path` holds the blocks above,
+/// so a loop of children is refused rather than followed.
+fn note_blocks<T: ReadTxn>(
+    txn: &T,
+    root: &MapRef,
+    parent: &BTreeMap<String, Value>,
+    path: &mut Vec<String>,
+) -> Result<Vec<Block>, Refusal> {
+    let mut out = Vec::new();
+    for id in children(parent) {
+        if path.contains(&id) {
+            return Err(bad("a note's blocks hold themselves"));
+        }
+        let Some(Out::YMap(map)) = root.get(txn, &id) else {
+            return Err(bad("a note's block is missing"));
+        };
+        let stored = map_values(txn, &map);
+        let mut props = BTreeMap::new();
+        for (key, out) in map.iter(txn) {
+            let Some(name) = key.strip_prefix("prop:") else {
+                continue;
+            };
+            let value = match out {
+                Out::YText(text) => rich(txn, &text),
+                out => value(txn, out),
+            };
+            props.insert(name.to_owned(), value);
+        }
+        path.push(id.clone());
+        let children = note_blocks(txn, root, &stored, path)?;
+        path.pop();
+        out.push(Block {
+            flavour: string(&stored, "sys:flavour")
+                .unwrap_or_default()
+                .to_owned(),
+            id,
+            props,
+            children,
+        });
+    }
+    Ok(out)
+}
+
+/// A text's delta with its formats; [Value::Other] when it holds an embed.
+fn rich<T: ReadTxn>(txn: &T, text: &TextRef) -> Value {
+    let mut runs = Vec::new();
+    for diff in text.diff(txn, YChange::identity) {
+        let Out::Any(Any::String(run)) = diff.insert else {
+            return Value::Other;
+        };
+        let formats = diff
+            .attributes
+            .map(|formats| {
+                formats
+                    .iter()
+                    .map(|(name, value)| (name.to_string(), value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        runs.push(Run {
+            text: run.to_string(),
+            formats,
+        });
+    }
+    Value::Rich(runs)
 }
 
 /// The answer area's top left (`boardGeometry.ts` `areaBox`): the page's

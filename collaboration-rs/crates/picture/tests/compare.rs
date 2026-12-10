@@ -20,7 +20,9 @@
 //!
 //! Element values are JSON, but `{"$text": "…"}` (or `[[run, {formats}], …]`)
 //! is a Y.Text, `{"$points": [[x, y, pressure?], …]}` stored stroke points
-//! and `{"$map": {…}}` a Y.Map. `PICTURE_OUT=<dir>` writes every picture
+//! and `{"$map": {…}}` a Y.Map. A block's `parent` is `surface`, another
+//! block's id (a note's blocks, listed after it) or else the page.
+//! `PICTURE_OUT=<dir>` writes every picture
 //! there, and each board as a Yjs update (`<name>.ydoc`) for the browser's
 //! reference script.
 
@@ -157,8 +159,9 @@ fn board(fixture: &Value) -> Doc {
                 put(&mut txn, &map, &format!("prop:{key}"), value);
             }
             let parent = match added["parent"].as_str() {
-                Some("surface") => &surface,
-                _ => &page,
+                Some("surface") => surface.as_str(),
+                Some(id) if root.contains_key(&txn, id) => id,
+                _ => page.as_str(),
             };
             let children: ArrayRef = match block(&txn, &root, parent).get(&txn, "sys:children") {
                 Some(Out::YArray(children)) => children,

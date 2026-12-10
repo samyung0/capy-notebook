@@ -81,6 +81,32 @@ fn items(
                 };
                 pixmap.fill_rect(*rect, &paint, Transform::identity(), mask);
             }
+            Item::TurnedImage {
+                pixels,
+                rect,
+                transform,
+            } => {
+                let to_rect = Transform::from_row(
+                    rect.width() / pixels.width() as f32,
+                    0.0,
+                    0.0,
+                    rect.height() / pixels.height() as f32,
+                    rect.x(),
+                    rect.y(),
+                );
+                let paint = Paint {
+                    shader: Pattern::new(
+                        pixels.as_ref().as_ref(),
+                        SpreadMode::Pad,
+                        FilterQuality::Bilinear,
+                        1.0,
+                        to_rect,
+                    ),
+                    anti_alias: true,
+                    ..Paint::default()
+                };
+                pixmap.fill_rect(*rect, &paint, *transform, mask);
+            }
             Item::Clip { rect, items: inner } => {
                 let clip = clip_mask(pixmap, &PathBuilder::from_rect(*rect), mask)?;
                 items(pixmap, inner, fonts, glyphs, Some(&clip))?;

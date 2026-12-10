@@ -8302,6 +8302,21 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   formulas too. The parity corpus (`collaboration-rs/crates/picture/fixtures/katex`:
   3,011 hostile inputs and 62 real formulas) and KaTeX's answers to it (`results.json`,
   `pnpm run gen:katex-parity`) are what the picture crate holds katex-rs to.
+- **Formulas in the server's picture** (2026-12-10, plan §5): collab's picture
+  renderer draws formula cards and a plane's shown formulas as math, never as LaTeX
+  (`collaboration-rs/crates/picture/src/kinds/formula`). katex-rs (vendored at
+  `collaboration-rs/vendor/katex-rs`, its local fixes in `VENDORED.md`) builds KaTeX's
+  HTML tree with the board's options; a Rust walker lays it out as Chrome lays out
+  `katex.css` in `layOut`'s host (KaTeX's own TTFs, the capy page's Fustat line,
+  `line-height: 1.5` and border boxes) and replays `formula.ts`'s steps: glyph runs,
+  rules, boxes and fills, dashes, `\cancel` strokes, and stretched signs as KaTeX's
+  paths fitted as `svg.ts` fits them. Its places are within 0.2 px of Chrome's on a
+  Mac at any device scale (Chrome that zooms for the device scale, on Windows and
+  Android, rounds metrics in device pixels: up to half a pixel off). Where the board
+  leaves a formula undrawn, the picture is refused instead (plan §5a): past 2,000
+  characters, refused by KaTeX, or holding a character no KaTeX face has (CJK text,
+  which the browser draws in a fallback face). A plane's formula rows (`expression`)
+  are still refused.
 - **Full-screen views in the URL** (Epo 2026-11-13): on the account's Canvas page
   and a workspace's Canvas tab, a plane's or chart's editor and a quiz card's drawing
   answer are named in the URL (`open`: the card's id, or `<card>~<part>` for a

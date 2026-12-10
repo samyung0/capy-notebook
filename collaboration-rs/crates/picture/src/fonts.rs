@@ -28,7 +28,10 @@ macro_rules! faces {
 const FILES: &[(&str, &[u8])] = faces![
     "fustat-300-normal.ttf",
     "fustat-400-normal.ttf",
+    "fustat-500-normal.ttf",
     "fustat-600-normal.ttf",
+    "fustat-700-normal.ttf",
+    "fustat-800-normal.ttf",
     "comic-neue-300-normal.ttf",
     "comic-neue-300-italic.ttf",
     "comic-neue-400-normal.ttf",
@@ -126,6 +129,26 @@ const SYSTEM: &[(&str, &[Declared])] = &[
     ("Times New Roman", LIBERATION_SERIF),
 ];
 
+/// A note's faces (`kinds::note`): the app's "Fustat Variable" (its range
+/// is 200 to 800) pinned at the weights a note's text takes, and Liberation
+/// Mono, the open face in inline code's stack (plan §4).
+const FUSTAT_VARIABLE: &[Declared] = &[
+    (false, 500, "fustat-500-normal.ttf"),
+    (false, 600, "fustat-600-normal.ttf"),
+    (false, 700, "fustat-700-normal.ttf"),
+    (false, 800, "fustat-800-normal.ttf"),
+];
+const LIBERATION_MONO: &[Declared] = &[
+    (false, 400, "LiberationMono-Regular.ttf"),
+    (true, 400, "LiberationMono-Italic.ttf"),
+    (false, 700, "LiberationMono-Bold.ttf"),
+    (true, 700, "LiberationMono-BoldItalic.ttf"),
+];
+const NOTES: &[(&str, &[Declared])] = &[
+    ("Fustat Variable", FUSTAT_VARIABLE),
+    ("Liberation Mono", LIBERATION_MONO),
+];
+
 /// Chrome's synthetic oblique (`SkFont::setSkewX(-1/4)`).
 const SYNTHETIC_SKEW: f32 = -0.25;
 
@@ -158,8 +181,8 @@ impl Fonts {
     /// Registers every embedded face.
     pub fn load() -> Result<Fonts, Refusal> {
         let mut store = FontStore::new();
-        let mut ids = Vec::with_capacity(FILES.len());
-        for (file, bytes) in FILES {
+        let mut ids = Vec::with_capacity(FILES.len() + KATEX_FILES.len());
+        for (file, bytes) in FILES.iter().chain(KATEX_FILES) {
             let id = store
                 .register_slice(bytes)
                 .map_err(|error| Refusal::Fonts(format!("{file}: {error}")))?;
@@ -187,6 +210,7 @@ impl Fonts {
         let declared = FAMILIES
             .iter()
             .chain(SYSTEM)
+            .chain(NOTES)
             .find(|(name, _)| *name == family)
             .map(|(_, declared)| *declared)
             .ok_or_else(|| Refusal::Font(family.to_owned()))?;
@@ -205,6 +229,13 @@ impl Fonts {
     }
 
     pub fn vertical(&self, face: Face, size: f64) -> Result<Vertical, Refusal> {
+        self.vertical_at(face, size, 1.0)
+    }
+
+    /// The same metrics as the page lays them out at a device scale: Chrome
+    /// rounds them in device pixels, so at 2 a half pixel is kept (a note's
+    /// DOM, `kinds::note`).
+    pub fn vertical_at(&self, face: Face, size: f64, device: f64) -> Result<Vertical, Refusal> {
         let metrics = self
             .store
             .metrics(face.id)
@@ -225,8 +256,8 @@ impl Fonts {
             )
         };
         let upem = f32::from(metrics.units_per_em);
-        let scaled = |units: i16| f32::from(units) / upem * size as f32;
-        let round = |value: f32| f64::from((value + 0.5).floor());
+        let scaled = |units: i16| f32::from(units) / upem * (size * device) as f32;
+        let round = |value: f32| f64::from((value + 0.5).floor()) / device;
         Ok(Vertical {
             ascent: round(scaled(ascent)),
             descent: round(-scaled(descent)),
@@ -274,9 +305,157 @@ fn select(declared: &[Declared], weight: u16, italic: bool) -> Option<(&'static 
         .map(|face| (face.2, synthetic))
 }
 
+// KaTeX's faces (`kinds::formula`) -------------------------------------------
+
+/// KaTeX 0.19.1's 20 faces (`katex/dist/fonts`), the TTFs beside the woff2
+/// files the page loads.
+const KATEX_FILES: &[(&str, &[u8])] = faces![
+    "KaTeX_AMS-Regular.ttf",
+    "KaTeX_Caligraphic-Bold.ttf",
+    "KaTeX_Caligraphic-Regular.ttf",
+    "KaTeX_Fraktur-Bold.ttf",
+    "KaTeX_Fraktur-Regular.ttf",
+    "KaTeX_Main-Bold.ttf",
+    "KaTeX_Main-BoldItalic.ttf",
+    "KaTeX_Main-Italic.ttf",
+    "KaTeX_Main-Regular.ttf",
+    "KaTeX_Math-BoldItalic.ttf",
+    "KaTeX_Math-Italic.ttf",
+    "KaTeX_SansSerif-Bold.ttf",
+    "KaTeX_SansSerif-Italic.ttf",
+    "KaTeX_SansSerif-Regular.ttf",
+    "KaTeX_Script-Regular.ttf",
+    "KaTeX_Size1-Regular.ttf",
+    "KaTeX_Size2-Regular.ttf",
+    "KaTeX_Size3-Regular.ttf",
+    "KaTeX_Size4-Regular.ttf",
+    "KaTeX_Typewriter-Regular.ttf",
+];
+
+/// KaTeX's families as `katex.css` declares their faces. Every file says
+/// regular and upright in its own tables, so a face is found by this
+/// declaration only, never by what the file claims.
+const KATEX: &[(&str, &[Declared])] = &[
+    ("KaTeX_AMS", &[(false, 400, "KaTeX_AMS-Regular.ttf")]),
+    (
+        "KaTeX_Caligraphic",
+        &[
+            (false, 700, "KaTeX_Caligraphic-Bold.ttf"),
+            (false, 400, "KaTeX_Caligraphic-Regular.ttf"),
+        ],
+    ),
+    (
+        "KaTeX_Fraktur",
+        &[
+            (false, 700, "KaTeX_Fraktur-Bold.ttf"),
+            (false, 400, "KaTeX_Fraktur-Regular.ttf"),
+        ],
+    ),
+    (
+        "KaTeX_Main",
+        &[
+            (false, 700, "KaTeX_Main-Bold.ttf"),
+            (true, 700, "KaTeX_Main-BoldItalic.ttf"),
+            (true, 400, "KaTeX_Main-Italic.ttf"),
+            (false, 400, "KaTeX_Main-Regular.ttf"),
+        ],
+    ),
+    (
+        "KaTeX_Math",
+        &[
+            (true, 700, "KaTeX_Math-BoldItalic.ttf"),
+            (true, 400, "KaTeX_Math-Italic.ttf"),
+        ],
+    ),
+    (
+        "KaTeX_SansSerif",
+        &[
+            (false, 700, "KaTeX_SansSerif-Bold.ttf"),
+            (true, 400, "KaTeX_SansSerif-Italic.ttf"),
+            (false, 400, "KaTeX_SansSerif-Regular.ttf"),
+        ],
+    ),
+    ("KaTeX_Script", &[(false, 400, "KaTeX_Script-Regular.ttf")]),
+    ("KaTeX_Size1", &[(false, 400, "KaTeX_Size1-Regular.ttf")]),
+    ("KaTeX_Size2", &[(false, 400, "KaTeX_Size2-Regular.ttf")]),
+    ("KaTeX_Size3", &[(false, 400, "KaTeX_Size3-Regular.ttf")]),
+    ("KaTeX_Size4", &[(false, 400, "KaTeX_Size4-Regular.ttf")]),
+    (
+        "KaTeX_Typewriter",
+        &[(false, 400, "KaTeX_Typewriter-Regular.ttf")],
+    ),
+];
+
+/// Chrome emboldens a face lighter than this when the text asks for this
+/// or heavier (`FontDescription::SyntheticBold`).
+const BOLD_THRESHOLD: u16 = 600;
+
+impl Fonts {
+    /// The face a KaTeX family draws with at a weight and style, matched as
+    /// CSS matches `katex.css`'s faces: an italic the family lacks is
+    /// Chrome's synthetic oblique; a bold it lacks, which Chrome emboldens,
+    /// is refused.
+    pub fn katex(&self, family: &str, weight: u16, italic: bool) -> Result<Face, Refusal> {
+        let declared = KATEX
+            .iter()
+            .find(|(name, _)| *name == family)
+            .map(|(_, declared)| *declared)
+            .ok_or_else(|| Refusal::Font(family.to_owned()))?;
+        let (file, synthetic) =
+            select(declared, weight, italic).ok_or_else(|| Refusal::Font(family.to_owned()))?;
+        let own = declared
+            .iter()
+            .find(|face| face.2 == file)
+            .map_or(0, |face| face.1);
+        if weight >= BOLD_THRESHOLD && own < BOLD_THRESHOLD {
+            return Err(Refusal::Unsupported(format!("bold {family}")));
+        }
+        Ok(Face {
+            id: self.file(file)?,
+            skew: if synthetic { SYNTHETIC_SKEW } else { 0.0 },
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn katex_faces_go_by_their_declarations() {
+        let fonts = Fonts::load().unwrap();
+        let file = |family, weight, italic| {
+            let face = fonts.katex(family, weight, italic).unwrap();
+            let name = fonts.ids.iter().find(|(_, id)| *id == face.id).unwrap().0;
+            (name, face.skew)
+        };
+        // The files all say regular: "sin" stays upright, x italic.
+        assert_eq!(
+            file("KaTeX_Main", 400, false),
+            ("KaTeX_Main-Regular.ttf", 0.0)
+        );
+        assert_eq!(
+            file("KaTeX_Math", 400, true),
+            ("KaTeX_Math-Italic.ttf", 0.0)
+        );
+        assert_eq!(
+            file("KaTeX_Main", 700, true),
+            ("KaTeX_Main-BoldItalic.ttf", 0.0)
+        );
+        // Upright KaTeX_Math has italic faces only; an italic AMS is slanted.
+        assert_eq!(
+            file("KaTeX_Math", 400, false),
+            ("KaTeX_Math-Italic.ttf", 0.0)
+        );
+        assert_eq!(
+            file("KaTeX_AMS", 400, true),
+            ("KaTeX_AMS-Regular.ttf", SYNTHETIC_SKEW)
+        );
+        assert_eq!(
+            fonts.katex("KaTeX_AMS", 700, false),
+            Err(Refusal::Unsupported("bold KaTeX_AMS".into()))
+        );
+    }
 
     #[test]
     fn weights_fall_as_css_matches_them() {

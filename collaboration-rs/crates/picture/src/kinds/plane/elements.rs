@@ -1,8 +1,9 @@
 //! A graph's elements as `graph/draw.ts` draws them (`drawElements`,
 //! `drawElement`, `drawPoints`), with the labels `graph/measure.ts` reads:
 //! strokes and fills in order, then points over them, then names and labels
-//! over everything. Formula rows and KaTeX formulas wait for the formula
-//! step and are refused while shown.
+//! over everything. Formulas are drawn as KaTeX lays them out
+//! (`super::super::formula`); formula rows wait for their step and are
+//! refused while shown.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -10,11 +11,12 @@ use std::f64::consts::PI;
 
 use tiny_skia::{Color, LineCap, LineJoin};
 
-use super::super::Align;
+use super::super::{Align, formula};
 use super::canvas::{Baseline, Canvas};
 use super::graph::{Element, Kind, LABEL_SIZE, Screen, ShapeLine, Vec2, arial, halo_text};
 use super::number::{fixed, js_string};
 use crate::Refusal;
+use crate::geometry::Matrix;
 
 /// A point's dot, in screen pixels.
 pub const DOT_RADIUS: f64 = 4.5;
@@ -379,8 +381,25 @@ fn draw_element(
     canvas.set_line_width(width);
     canvas.set_line_dash(if element.dash { &DASH } else { &[] });
     match &element.kind {
-        Kind::Expression | Kind::Formula => {
-            return Err(Refusal::Unsupported("formulas".into()));
+        Kind::Expression => {
+            return Err(Refusal::Unsupported("formula rows".into()));
+        }
+        Kind::Formula {
+            latex,
+            coords,
+            size,
+        } => {
+            // `formulaBox`, then the formula's steps at its scale.
+            let drawn = formula::drawing(latex, canvas.fonts, &format!("formula {}", element.id))?;
+            let [x, y] = at.s(*coords);
+            let (left, top, scale) =
+                formula::formula_box(&drawn, x, y, size.unwrap_or(formula::FORMULA_SIZE));
+            let matrix = canvas
+                .matrix
+                .translate(left, top)
+                .multiply(Matrix::scale(scale));
+            let items = formula::replay(&drawn, matrix, canvas.fonts)?;
+            canvas.items.extend(items);
         }
         Kind::Point { .. } => {}
         Kind::Line { points: [a, b] } => {

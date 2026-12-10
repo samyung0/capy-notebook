@@ -2,7 +2,9 @@
 
 Reads every @font-face of the board (src/features/blocksuite/drawingBoard.css),
 takes the exact woff2 file the browser loads from node_modules, and writes it
-as TTF under crates/picture/fonts/. A variable face is pinned at the weight
+as TTF under crates/picture/fonts/. Notes draw in the app's own "Fustat
+Variable" (@fontsource-variable/fustat, the capy style's --font-sans), at the
+weights their text takes (NOTE_WEIGHTS), from the same latin file. A variable face is pinned at the weight
 its @font-face declares, as Chrome draws it (the declared weight clamps the
 `wght` axis), so the renderer's FontStore, which reads a variable font's
 default instance only, draws the same outlines and advances. Each package's
@@ -25,6 +27,11 @@ ROOT = CRATE.parents[2]
 CSS = ROOT / "src/features/blocksuite/drawingBoard.css"
 OUT = CRATE / "fonts"
 
+# A note's text is 500, its headings 600 and 700, bold `bolder` of those: 700,
+# and 900, which the face's 200-800 range clamps to 800.
+NOTE_URL = "@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2"
+NOTE_WEIGHTS = (500, 600, 700, 800)
+
 FACE = re.compile(r"@font-face\s*{(.*?)}", re.DOTALL)
 FIELD = re.compile(r"([a-z-]+)\s*:\s*(.*?);", re.DOTALL)
 URL = re.compile(r'url\("([^"]+)"\)\s*format\("([^"]+)"\)')
@@ -41,6 +48,8 @@ def faces():
         # A static file names its own weight (Comic Neue's 700 stands in for 600).
         key = (url, weight if variable else None)
         seen[key] = (url, weight, variable)
+    for weight in NOTE_WEIGHTS:
+        seen[(NOTE_URL, weight)] = (NOTE_URL, weight, True)
     return seen.values()
 
 

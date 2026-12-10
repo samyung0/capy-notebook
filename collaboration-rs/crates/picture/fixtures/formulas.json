@@ -1,0 +1,158 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "fractions",
+      "type": "formula",
+      "index": "a1",
+      "xywh": "[80,80,119.1875,146.59375]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\frac{1+\\frac{a}{b}}{c-\\frac{x^2}{y_1}}"
+    },
+    {
+      "id": "roots",
+      "type": "formula",
+      "index": "a2",
+      "xywh": "[300,80,267.625,55.328125]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\sqrt[3]{x^2+\\sqrt{y+1}}+\\sqrt{\\frac{a}{b}}"
+    },
+    {
+      "id": "array",
+      "type": "formula",
+      "index": "a3",
+      "xywh": "[640,80,200.015625,180.796875]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\left[\\begin{array}{c|c}a&b\\\\\\hline c&d\\\\\\hdashline e&f\\end{array}\\right]"
+    },
+    {
+      "id": "boxes",
+      "type": "formula",
+      "index": "a4",
+      "xywh": "[900,80,427.03125,92.953125]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\boxed{E=mc^2}+\\colorbox{yellow}{hi}+\\fcolorbox{red}{white}{fc}"
+    },
+    {
+      "id": "cancel",
+      "type": "formula",
+      "index": "a5",
+      "xywh": "[80,320,182.4140625,80.1796875]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\cancel{x}+\\bcancel{y}+\\xcancel{z}"
+    },
+    {
+      "id": "delimiters",
+      "type": "formula",
+      "index": "a6",
+      "xywh": "[320,300,168.25,155.390625]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\left(\\begin{matrix}1\\\\2\\\\3\\\\4\\end{matrix}\\right)+\\Bigg\\{x\\Bigg\\}"
+    },
+    {
+      "id": "colours",
+      "type": "formula",
+      "index": "a7",
+      "xywh": "[560,320,239.84375,106]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\color{red}{a}+\\textcolor{blue}{b}+{\\color{#c00}\\frac{1}{2}}"
+    },
+    {
+      "id": "turned",
+      "type": "formula",
+      "index": "a8",
+      "xywh": "[900,320,318.890625,85.7109375]",
+      "rotate": 30,
+      "seed": 1,
+      "latex": "\\int_0^\\infty e^{-x^2}\\,dx=\\frac{\\sqrt{\\pi}}{2}"
+    },
+    {
+      "id": "stretched",
+      "type": "formula",
+      "index": "a9",
+      "xywh": "[80,520,349.03125,111.625]",
+      "rotate": 0,
+      "seed": 1,
+      "latex": "\\overbrace{a+b}^{2}+\\underbrace{x}_{1}+\\xrightarrow{f}+\\vec{v}+\\widehat{abc}"
+    },
+    {
+      "id": "plane",
+      "type": "plane",
+      "index": "b1",
+      "xywh": "[560,520,640,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "ppu": 40,
+      "x0": -2,
+      "y0": 9.5,
+      "elements": {
+        "$map": {
+          "A": {
+            "element": {
+              "id": "A",
+              "type": "point",
+              "coords": [2, 1],
+              "name": "A"
+            },
+            "order": "a00"
+          },
+          "B": {
+            "element": {
+              "id": "B",
+              "type": "point",
+              "coords": [8, 4],
+              "name": "B"
+            },
+            "order": "a01"
+          },
+          "AB": {
+            "element": {
+              "id": "AB",
+              "type": "segment",
+              "points": ["A", "B"]
+            },
+            "order": "a02"
+          },
+          "f": {
+            "element": {
+              "id": "f",
+              "type": "formula",
+              "coords": [5, 7],
+              "latex": "y=\\frac{x^2}{2}+\\sqrt{x}"
+            },
+            "order": "a03"
+          },
+          "g": {
+            "element": {
+              "id": "g",
+              "type": "formula",
+              "coords": [11, 2],
+              "latex": "\\vec{AB}",
+              "size": 30
+            },
+            "order": "a04"
+          },
+          "h": {
+            "element": {
+              "id": "h",
+              "type": "formula",
+              "coords": [11, 6],
+              "latex": "\\text{hidden}",
+              "hidden": true
+            },
+            "order": "a05"
+          }
+        }
+      }
+    }
+  ]
+}

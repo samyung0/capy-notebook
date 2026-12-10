@@ -1,12 +1,15 @@
 //! Text as a board's canvas measures and breaks it: a canvas font's widths
 //! (`measureText`, shaped with rustybuzz on the browser's own font files),
 //! its line metrics, and BlockSuite's wrap (`affine/gfx/text/src/
-//! element-renderer/utils.ts`), ported line for line.
+//! element-renderer/utils.ts`), ported line for line. Notes' lines break as
+//! Chrome breaks a page's text, by ICU's rules ([line_breaks]).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use ooxml_text::{ShapeDirection, shape_with_direction};
+use icu_segmenter::options::{LineBreakOptions, LineBreakStrictness};
+use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
+use ooxml_text::{ShapeDirection, ShapeFeature, shape_with_direction};
 use unicode_bidi::{BidiClass, bidi_class};
 
 use crate::Refusal;
@@ -115,6 +118,43 @@ impl<'a> Font<'a> {
             x += glyph.x_advance;
         }
         Ok((glyphs, f64::from(x)))
+    }
+
+    /// `text` shaped once as the page shapes a run, untouched, with
+    /// `features`: each glyph with the byte offset its cluster starts at and
+    /// its advance. A note's lines are measured and placed from these
+    /// (`kinds::note`).
+    pub fn clusters(
+        &self,
+        text: &str,
+        features: &[ShapeFeature],
+    ) -> Result<Vec<(usize, PlacedGlyph, f64)>, Refusal> {
+        self.check(text)?;
+        let shaped = shape_with_direction(
+            self.fonts.store(),
+            self.face.id,
+            text,
+            self.size as f32,
+            features,
+            ShapeDirection::Ltr,
+        )
+        .map_err(|error| Refusal::Fonts(error.to_string()))?;
+        shaped
+            .into_iter()
+            .map(|glyph| {
+                let id = u16::try_from(glyph.glyph_id)
+                    .map_err(|_| Refusal::Fonts(format!("glyph {}", glyph.glyph_id)))?;
+                Ok((
+                    glyph.cluster as usize,
+                    PlacedGlyph {
+                        id,
+                        x: glyph.x_offset,
+                        y: -glyph.y_offset,
+                    },
+                    f64::from(glyph.x_advance),
+                ))
+            })
+            .collect()
     }
 
     /// Every character drawn by a face in the chain (or invisible), and none
@@ -249,6 +289,30 @@ impl<'a> Font<'a> {
         }
         Ok(lines.join("\n"))
     }
+}
+
+/// Where a page's line may break in `text`, as Chrome takes it from ICU for
+/// `line-break: auto` (UAX #14 with CJ as ID, so before small kana: ICU4X's
+/// normal rules), plus `white-space: break-spaces`'s opportunity after every
+/// space: byte offsets past 0, the end included.
+pub fn line_breaks(text: &str) -> Vec<usize> {
+    let mut options = LineBreakOptions::default();
+    options.strictness = Some(LineBreakStrictness::Normal);
+    let rules = LineSegmenter::new_for_non_complex_scripts(options);
+    let mut breaks: Vec<usize> = rules.segment_str(text).filter(|&at| at > 0).collect();
+    breaks.extend(text.match_indices(' ').map(|(at, _)| at + 1));
+    breaks.sort_unstable();
+    breaks.dedup();
+    breaks
+}
+
+/// The grapheme cluster boundaries of `text` past 0: where `overflow-wrap:
+/// anywhere` (`word-break: break-word`) breaks a word no line holds.
+pub fn graphemes(text: &str) -> Vec<usize> {
+    GraphemeClusterSegmenter::new()
+        .segment_str(text)
+        .filter(|&at| at > 0)
+        .collect()
 }
 
 /// `normalizeText`: tabs as eight spaces, every newline as `\n`.
@@ -394,6 +458,38 @@ mod tests {
         assert_eq!(font.wrap("alpha beta", word + 2.0).unwrap(), "alpha\nbeta");
         let broken = font.wrap("abcdefghij", word).unwrap();
         assert!(broken.contains('\n') && broken.replace('\n', "") == "abcdefghij");
+    }
+
+    /// The pieces Chrome's lines hold at 1px wide (`line-break: auto`): no
+    /// break before closing punctuation or 々, nor after an opening bracket;
+    /// one before small kana and ー; spaces each end a piece.
+    #[test]
+    fn note_lines_break_as_chrome_around_cjk_punctuation() {
+        let pieces = |text: &str| {
+            let mut start = 0;
+            line_breaks(text)
+                .into_iter()
+                .map(|end| {
+                    let piece = &text[start..end];
+                    start = end;
+                    piece.to_owned()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pieces("中文，测试。下一句"),
+            ["中", "文，", "测", "试。", "下", "一", "句"]
+        );
+        assert_eq!(
+            pieces("「引用」です、ァィゥ々ーカ"),
+            ["「引", "用」", "で", "す、", "ァ", "ィ", "ゥ々", "ー", "カ"]
+        );
+        assert_eq!(
+            pieces("数字123と（括弧）。"),
+            ["数", "字", "123", "と", "（括", "弧）。"]
+        );
+        assert_eq!(pieces("Hello，世界！Ok"), ["Hello，", "世", "界！", "Ok"]);
+        assert_eq!(pieces("aaa  b"), ["aaa ", " ", "b"]);
     }
 
     #[test]

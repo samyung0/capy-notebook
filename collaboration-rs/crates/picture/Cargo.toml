@@ -19,6 +19,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 image-webp = "0.2"
 # Right-to-left text is refused (plan §5a).
 unicode-bidi = "0.3"
+# Line breaks in notes by ICU's rules, as Chrome breaks them (plan §3a):
+# pure Rust with compiled data; no dictionary scripts are drawn.
+icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }
+# Formulas: KaTeX's box tree, vendored with the parity fixes of plan §5a
+# (vendor/katex-rs/VENDORED.md). Coupled to the app's KaTeX: 0.4.0 tracks
+# KaTeX 0.19.1 (src/kinds/formula/tests.rs holds the pair).
+katex = { package = "katex-rs", path = "../../vendor/katex-rs" }
 thiserror.workspace = true
 yrs.workspace = true
 

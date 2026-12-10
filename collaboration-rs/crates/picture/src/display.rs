@@ -40,6 +40,14 @@ pub enum Item {
         pixels: Arc<Pixmap>,
         rect: Rect,
     },
+    /// Decoded pixels drawn into `rect` under `transform` (from the rect's
+    /// units to device pixels), bilinear, edges anti-aliased as a canvas
+    /// draws a turned `drawImage`: a picture in a turned note.
+    TurnedImage {
+        pixels: Arc<Pixmap>,
+        rect: Rect,
+        transform: Transform,
+    },
     /// What `items` paint, inside `rect` (device pixels) only.
     Clip {
         rect: Rect,
