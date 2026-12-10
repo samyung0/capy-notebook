@@ -1,9 +1,7 @@
 import { isApiError } from '@/api/client';
-import {
-  type CheckedEditorAsset,
-  checkEditorAssets,
-  EDITOR_ASSET_CHECK_MAX,
-  type ResolvedEditorAsset,
+import type {
+  CheckedEditorAsset,
+  ResolvedEditorAsset,
 } from '@/api/editorAssets';
 import {
   dropStoredAsset,
@@ -114,15 +112,30 @@ function check(id: string): Promise<CheckedEditorAsset> {
     queued.set(id, waiting);
     if (flushSet) return;
     flushSet = true;
-    setTimeout(flush, BATCH_MS);
+    setTimeout(() => void flush(), BATCH_MS);
   });
 }
 
-function flush() {
+/** The check's API, loaded on first use: the share renderer's server build
+ * takes this module in but never checks, and gets an empty module for that
+ * one (vite.config.ts `BROWSER_ONLY`). */
+const editorAssetsApi = () => import('@/api/editorAssets');
+
+async function flush() {
   flushSet = false;
   const asked = queued;
   queued = new Map();
   const ids = [...asked.keys()];
+  let api: Awaited<ReturnType<typeof editorAssetsApi>>;
+  try {
+    api = await editorAssetsApi();
+  } catch (error) {
+    // Its chunk didn't load (offline): no answer, as a failed request.
+    for (const waiting of asked.values())
+      for (const { reject } of waiting) reject(error);
+    return;
+  }
+  const { checkEditorAssets, EDITOR_ASSET_CHECK_MAX } = api;
   for (let at = 0; at < ids.length; at += EDITOR_ASSET_CHECK_MAX) {
     const part = ids.slice(at, at + EDITOR_ASSET_CHECK_MAX);
     checkEditorAssets(part).then(
@@ -359,6 +372,7 @@ export async function checkAssets(
   ids: string[],
   signal?: AbortSignal
 ): Promise<Map<string, ResolvedEditorAsset | null>> {
+  const { checkEditorAssets, EDITOR_ASSET_CHECK_MAX } = await editorAssetsApi();
   const answers = new Map<string, ResolvedEditorAsset | null>();
   const unique = [...new Set(ids)];
   for (let at = 0; at < unique.length; at += EDITOR_ASSET_CHECK_MAX) {
