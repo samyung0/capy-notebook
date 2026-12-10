@@ -1,0 +1,966 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "cuboid",
+      "type": "solid",
+      "index": "a1",
+      "xywh": "[60,60,300,250]",
+      "rotate": 0,
+      "seed": 1,
+      "form": [
+        {
+          "id": "b0",
+          "kind": "cuboid",
+          "w": 6,
+          "d": 4,
+          "h": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "d1": {
+            "element": {
+              "id": "d1",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 0,
+                "part": 0
+              },
+              "to": {
+                "corner": 6,
+                "part": 0
+              }
+            },
+            "order": "a00"
+          },
+          "w": {
+            "element": {
+              "id": "w",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "part": 0,
+                "edge": [0, 1]
+              },
+              "text": "6 cm"
+            },
+            "order": "a01"
+          },
+          "h": {
+            "element": {
+              "id": "h",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "part": 0,
+                "edge": [1, 5]
+              },
+              "text": "3 cm"
+            },
+            "order": "a02"
+          },
+          "g": {
+            "element": {
+              "id": "g",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "angle",
+              "at": [
+                {
+                  "corner": 6,
+                  "part": 0
+                },
+                {
+                  "corner": 0,
+                  "part": 0
+                },
+                {
+                  "corner": 2,
+                  "part": 0
+                }
+              ],
+              "text": "θ"
+            },
+            "order": "a03"
+          }
+        }
+      }
+    },
+    {
+      "id": "pyramid",
+      "type": "solid",
+      "index": "a2",
+      "xywh": "[420,60,300,250]",
+      "rotate": 0,
+      "seed": 2,
+      "form": [
+        {
+          "id": "p0",
+          "kind": "pyramid",
+          "w": 5,
+          "h": 6
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "s1": {
+            "element": {
+              "id": "s1",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 4,
+                "part": 0
+              },
+              "to": {
+                "face": 0,
+                "part": 0,
+                "u": 0.5,
+                "v": 0.5
+              }
+            },
+            "order": "a00"
+          },
+          "l1": {
+            "element": {
+              "id": "l1",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "segment": "s1"
+              },
+              "text": "h"
+            },
+            "order": "a01"
+          },
+          "l2": {
+            "element": {
+              "id": "l2",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "part": 0,
+                "edge": [0, 1]
+              },
+              "text": "5"
+            },
+            "order": "a02"
+          },
+          "a1": {
+            "element": {
+              "id": "a1",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "angle",
+              "at": [
+                {
+                  "corner": 4,
+                  "part": 0
+                },
+                {
+                  "corner": 0,
+                  "part": 0
+                },
+                {
+                  "corner": 1,
+                  "part": 0
+                }
+              ],
+              "text": "α"
+            },
+            "order": "a03"
+          },
+          "pt": {
+            "element": {
+              "id": "pt",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "point",
+              "at": {
+                "face": 2,
+                "part": 0,
+                "u": 0.3,
+                "v": 0.3
+              },
+              "text": "P"
+            },
+            "order": "a04"
+          },
+          "lf": {
+            "element": {
+              "id": "lf",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "lineFace",
+              "face": {
+                "face": 0,
+                "part": 0
+              },
+              "line": [
+                {
+                  "corner": 4,
+                  "part": 0
+                },
+                {
+                  "corner": 2,
+                  "part": 0
+                }
+              ],
+              "text": "β"
+            },
+            "order": "a05"
+          },
+          "name-p0-pyramid-0": {
+            "element": {
+              "id": "name-p0-pyramid-0",
+              "on": [
+                {
+                  "id": "p0",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "name",
+              "at": {
+                "corner": 0,
+                "part": 0
+              },
+              "text": "Q"
+            },
+            "order": "a06"
+          }
+        }
+      }
+    },
+    {
+      "id": "cylinder-cone",
+      "type": "solid",
+      "index": "a3",
+      "xywh": "[780,40,280,320]",
+      "rotate": 0,
+      "seed": 3,
+      "form": [
+        {
+          "id": "c0",
+          "kind": "cylinder",
+          "r": 2.5,
+          "h": 6
+        },
+        {
+          "id": "k1",
+          "kind": "cone",
+          "h": 4
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "ch": {
+            "element": {
+              "id": "ch",
+              "on": [
+                {
+                  "id": "k1",
+                  "kind": "cone"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 0,
+                "part": 0
+              },
+              "to": {
+                "face": 0,
+                "part": 0,
+                "u": 0,
+                "v": 0
+              }
+            },
+            "order": "a00"
+          },
+          "cr": {
+            "element": {
+              "id": "cr",
+              "on": [
+                {
+                  "id": "c0",
+                  "kind": "cylinder"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "face": 0,
+                "part": 0,
+                "u": 0,
+                "v": 0
+              },
+              "to": {
+                "face": 0,
+                "part": 0,
+                "u": 1,
+                "v": 0
+              }
+            },
+            "order": "a01"
+          },
+          "rl": {
+            "element": {
+              "id": "rl",
+              "on": [
+                {
+                  "id": "c0",
+                  "kind": "cylinder"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "segment": "cr"
+              },
+              "text": "r"
+            },
+            "order": "a02"
+          },
+          "ls": {
+            "element": {
+              "id": "ls",
+              "on": [
+                {
+                  "id": "c0",
+                  "kind": "cylinder"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "part": 0,
+                "side": "left"
+              },
+              "text": "6"
+            },
+            "order": "a03"
+          },
+          "cb": {
+            "element": {
+              "id": "cb",
+              "on": [
+                {
+                  "id": "c0",
+                  "kind": "cylinder"
+                },
+                {
+                  "id": "k1",
+                  "kind": "cone"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "face": 0,
+                "part": 0,
+                "u": 0,
+                "v": 0
+              },
+              "to": {
+                "corner": 0,
+                "part": 1
+              }
+            },
+            "order": "a04"
+          }
+        }
+      }
+    },
+    {
+      "id": "sphere",
+      "type": "solid",
+      "index": "a4",
+      "xywh": "[1120,60,240,240]",
+      "rotate": 0,
+      "seed": 4,
+      "form": [
+        {
+          "id": "s0",
+          "kind": "sphere",
+          "r": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 15,
+      "yaw": 0,
+      "marks": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "hemisphere",
+      "type": "solid",
+      "index": "a5",
+      "xywh": "[1420,80,300,220]",
+      "rotate": 0,
+      "seed": 5,
+      "form": [
+        {
+          "id": "h0",
+          "kind": "hemisphere",
+          "r": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "hc": {
+            "element": {
+              "id": "hc",
+              "on": [
+                {
+                  "id": "h0",
+                  "kind": "hemisphere"
+                }
+              ],
+              "type": "point",
+              "at": {
+                "face": 0,
+                "part": 0,
+                "u": 0,
+                "v": 0
+              },
+              "text": "O"
+            },
+            "order": "a00"
+          },
+          "hr": {
+            "element": {
+              "id": "hr",
+              "on": [
+                {
+                  "id": "h0",
+                  "kind": "hemisphere"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "face": 0,
+                "part": 0,
+                "u": 0,
+                "v": 0
+              },
+              "to": {
+                "face": 0,
+                "part": 0,
+                "u": 0,
+                "v": 1
+              }
+            },
+            "order": "a01"
+          },
+          "hl": {
+            "element": {
+              "id": "hl",
+              "on": [
+                {
+                  "id": "h0",
+                  "kind": "hemisphere"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "segment": "hr"
+              },
+              "text": "r"
+            },
+            "order": "a02"
+          }
+        }
+      }
+    },
+    {
+      "id": "prism-turned",
+      "type": "solid",
+      "index": "a6",
+      "xywh": "[60,430,320,240]",
+      "rotate": 20,
+      "seed": 6,
+      "form": [
+        {
+          "id": "r0",
+          "kind": "prism",
+          "w": 5,
+          "h": 4,
+          "l": 7
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 30,
+      "yaw": 50,
+      "marks": {
+        "$map": {
+          "rl": {
+            "element": {
+              "id": "rl",
+              "on": [
+                {
+                  "id": "r0",
+                  "kind": "prism"
+                }
+              ],
+              "type": "length",
+              "at": {
+                "part": 0,
+                "edge": [0, 1]
+              },
+              "text": "5"
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "frustum-hidden",
+      "type": "solid",
+      "index": "a7",
+      "xywh": "[460,420,300,260]",
+      "rotate": 0,
+      "seed": 7,
+      "form": [
+        {
+          "id": "f0",
+          "kind": "frustum",
+          "r": 4,
+          "t": 2.5,
+          "h": 5
+        }
+      ],
+      "hiddenEdges": "hidden",
+      "pitch": 35,
+      "yaw": 20,
+      "marks": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "cube-shown",
+      "type": "solid",
+      "index": "a8",
+      "xywh": "[820,420,260,260]",
+      "rotate": 0,
+      "seed": 8,
+      "form": [
+        {
+          "id": "q0",
+          "kind": "cube",
+          "a": 4
+        }
+      ],
+      "hiddenEdges": "shown",
+      "pitch": 24,
+      "yaw": -34,
+      "marks": {
+        "$map": {
+          "fa": {
+            "element": {
+              "id": "fa",
+              "on": [
+                {
+                  "id": "q0",
+                  "kind": "cube"
+                }
+              ],
+              "type": "faceAngle",
+              "faces": [
+                {
+                  "face": 1,
+                  "part": 0
+                },
+                {
+                  "face": 2,
+                  "part": 0
+                }
+              ],
+              "text": "90°"
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "cuboid-pyramid",
+      "type": "solid",
+      "index": "a9",
+      "xywh": "[1140,400,300,320]",
+      "rotate": 0,
+      "seed": 9,
+      "form": [
+        {
+          "id": "b0",
+          "kind": "cuboid",
+          "w": 6,
+          "d": 4,
+          "h": 3
+        },
+        {
+          "id": "t1",
+          "kind": "pyramid",
+          "h": 4
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 20,
+      "yaw": 30,
+      "marks": {
+        "$map": {
+          "name-t1-pyramid-0": {
+            "element": {
+              "id": "name-t1-pyramid-0",
+              "on": [
+                {
+                  "id": "t1",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "name",
+              "at": {
+                "corner": 0,
+                "part": 0
+              },
+              "text": "E′"
+            },
+            "order": "a00"
+          },
+          "bf": {
+            "element": {
+              "id": "bf",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                },
+                {
+                  "id": "t1",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "faceAngle",
+              "faces": [
+                {
+                  "face": 1,
+                  "part": 1
+                },
+                {
+                  "face": 2,
+                  "part": 0
+                }
+              ],
+              "text": "φ"
+            },
+            "order": "a01"
+          },
+          "bh": {
+            "element": {
+              "id": "bh",
+              "on": [
+                {
+                  "id": "t1",
+                  "kind": "pyramid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 4,
+                "part": 0
+              },
+              "to": {
+                "face": 0,
+                "part": 0,
+                "u": 0.5,
+                "v": 0.5
+              }
+            },
+            "order": "a02"
+          }
+        }
+      }
+    },
+    {
+      "id": "two-cuboids",
+      "type": "solid",
+      "index": "aa",
+      "xywh": "[1500,420,300,300]",
+      "rotate": 0,
+      "seed": 10,
+      "form": [
+        {
+          "id": "b0",
+          "kind": "cuboid",
+          "w": 6,
+          "d": 4,
+          "h": 3
+        },
+        {
+          "id": "u1",
+          "kind": "cuboid",
+          "h": 2
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": -20,
+      "yaw": 140,
+      "marks": {
+        "$map": {
+          "ts": {
+            "element": {
+              "id": "ts",
+              "on": [
+                {
+                  "id": "b0",
+                  "kind": "cuboid"
+                },
+                {
+                  "id": "u1",
+                  "kind": "cuboid"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 0,
+                "part": 0
+              },
+              "to": {
+                "corner": 6,
+                "part": 1
+              }
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "small",
+      "type": "solid",
+      "index": "ab",
+      "xywh": "[60,760,100,80]",
+      "rotate": 0,
+      "seed": 11,
+      "form": [
+        {
+          "id": "c0",
+          "kind": "cylinder",
+          "r": 2,
+          "h": 3
+        },
+        {
+          "id": "h1",
+          "kind": "hemisphere"
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 15,
+      "yaw": 70,
+      "marks": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "cone",
+      "type": "solid",
+      "index": "ac",
+      "xywh": "[240,760,300,260]",
+      "rotate": 0,
+      "seed": 12,
+      "form": [
+        {
+          "id": "k0",
+          "kind": "cone",
+          "r": 3,
+          "h": 6
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 5,
+      "yaw": 10,
+      "marks": {
+        "$map": {
+          "kf": {
+            "element": {
+              "id": "kf",
+              "on": [
+                {
+                  "id": "k0",
+                  "kind": "cone"
+                }
+              ],
+              "type": "lineFace",
+              "face": {
+                "face": 0,
+                "part": 0
+              },
+              "line": [
+                {
+                  "face": 0,
+                  "part": 0,
+                  "u": 1,
+                  "v": 0
+                },
+                {
+                  "corner": 0,
+                  "part": 0
+                }
+              ],
+              "text": "ψ"
+            },
+            "order": "a00"
+          },
+          "kh": {
+            "element": {
+              "id": "kh",
+              "on": [
+                {
+                  "id": "k0",
+                  "kind": "cone"
+                }
+              ],
+              "type": "segment",
+              "from": {
+                "corner": 0,
+                "part": 0
+              },
+              "to": {
+                "face": 0,
+                "part": 0,
+                "u": 0,
+                "v": 0
+              }
+            },
+            "order": "a01"
+          },
+          "kp": {
+            "element": {
+              "id": "kp",
+              "on": [
+                {
+                  "id": "k0",
+                  "kind": "cone"
+                }
+              ],
+              "type": "point",
+              "at": {
+                "face": 0,
+                "part": 0,
+                "u": -0.6,
+                "v": 0.6
+              },
+              "text": "R"
+            },
+            "order": "a02"
+          }
+        }
+      }
+    },
+    {
+      "id": "frustum-cone",
+      "type": "solid",
+      "index": "ad",
+      "xywh": "[620,740,300,300]",
+      "rotate": 0,
+      "seed": 13,
+      "form": [
+        {
+          "id": "f0",
+          "kind": "frustum",
+          "r": 4,
+          "t": 2.5,
+          "h": 5
+        },
+        {
+          "id": "k1",
+          "kind": "cone",
+          "h": 3
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": -10,
+      "yaw": -150,
+      "marks": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "cube-top",
+      "type": "solid",
+      "index": "ae",
+      "xywh": "[1000,780,200,200]",
+      "rotate": 0,
+      "seed": 14,
+      "form": [
+        {
+          "id": "q0",
+          "kind": "cube",
+          "a": 4
+        }
+      ],
+      "hiddenEdges": "dashed",
+      "pitch": 89.9,
+      "yaw": 0,
+      "marks": {
+        "$map": {}
+      }
+    }
+  ]
+}

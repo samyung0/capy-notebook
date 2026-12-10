@@ -11,7 +11,6 @@
 //! | kind | module to add |
 //! |---|---|
 //! | `formula`, and formulas on planes (katex-rs) | `formula` |
-//! | `solid` | `solid` |
 //! | `affine:note` and its blocks | `note` |
 
 mod chart;
@@ -22,6 +21,7 @@ mod marks;
 mod plane;
 mod rough;
 mod shape;
+mod solid;
 mod stroke;
 mod text;
 
@@ -184,7 +184,7 @@ fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         "plane" => plane::draw(item, ctx),
         "chart" => chart::draw(item, ctx),
         "formula" => Err(Refusal::Unsupported("formulas".into())),
-        "solid" => Err(Refusal::Unsupported("solids".into())),
+        "solid" => solid::draw(item, ctx),
         other => Err(Refusal::Unsupported(format!("{other} elements"))),
     }
 }

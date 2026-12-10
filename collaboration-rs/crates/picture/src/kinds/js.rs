@@ -7,19 +7,25 @@
 /// root scaled back. Rust's `hypot` rounds differently in the last bit,
 /// which breaks the editor's ties between equal distances.
 pub fn hypot(a: f64, b: f64) -> f64 {
-    if a.is_infinite() || b.is_infinite() {
+    hypot_of(&[a, b])
+}
+
+/// `Math.hypot(...values)` as V8 computes it, for any count (a solid's
+/// lengths take three).
+pub fn hypot_of(values: &[f64]) -> f64 {
+    if values.iter().any(|v| v.is_infinite()) {
         return f64::INFINITY;
     }
-    if a.is_nan() || b.is_nan() {
+    if values.iter().any(|v| v.is_nan()) {
         return f64::NAN;
     }
-    let max = a.abs().max(b.abs());
+    let max = values.iter().fold(0f64, |max, v| max.max(v.abs()));
     if max == 0.0 {
         return 0.0;
     }
     let mut sum = 0.0;
     let mut compensation = 0.0;
-    for value in [a.abs(), b.abs()] {
+    for value in values.iter().map(|v| v.abs()) {
         let n = value / max;
         let summand = n * n - compensation;
         let preliminary = sum + summand;

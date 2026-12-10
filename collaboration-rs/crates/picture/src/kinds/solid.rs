@@ -1,0 +1,281 @@
+//! Solid cards (`boardSolid.ts` `solidRenderer`, `solid/paint.ts`
+//! `paintFigure`): the solid's figure at the stored turn, filling the card,
+//! in the card's box turned about its middle, painted in the light paper's
+//! ink (`cardPaper`, `EXPORT_PAPER` as Done images it): edges 2, hidden
+//! edges 1.4 dashed 6 5, added segments 1.6, angle arcs and right angles
+//! 1.4, placed points' dots 3.5 and ready-made centres' 3; names 14 px and
+//! lengths 13 px in Liberation Sans for Arial, angle labels 17 px in
+//! Liberation Serif italic for Times New Roman (plan §4). Labels are plain
+//! text: a solid holds no formulas.
+//!
+//! The submodules are `solid/form.ts` (`form`), `mesh.ts` (`mesh`) and
+//! `figure.ts` (`figure`).
+
+mod figure;
+mod form;
+mod mesh;
+
+use std::f64::consts::PI;
+
+use tiny_skia::{Color, LineCap, LineJoin};
+
+use super::plane::canvas::{Baseline, Canvas};
+use super::plane::graph::export_paper;
+use super::plane::keyed;
+use super::{Align, Ctx, Props};
+use crate::board::{Item, Value};
+use crate::text::Font;
+use crate::{Refusal, display};
+use figure::{Figure, Look, MarkKind, Turn, card_figure};
+use mesh::V2;
+
+/// `DEFAULT_TURN`, which a new card writes.
+const DEFAULT_TURN: Turn = Turn {
+    pitch: 24.0,
+    yaw: -34.0,
+};
+
+const EDGE: f64 = 2.0;
+const HIDDEN: f64 = 1.4;
+const SEGMENT: f64 = 1.6;
+const ARC: f64 = 1.4;
+const DASH: [f64; 2] = [6.0, 5.0];
+const POINT_DOT: f64 = 3.5;
+const CENTRE_DOT: f64 = 3.0;
+
+/// `solidRenderer`, with the card's stored props as the model reads them.
+pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
+    let p = Props(item);
+    let [x, y, w, h] = p.xywh()?;
+    let rotate = p.number("rotate", 0.0)?;
+    let what = format!("solid {}", item.id);
+    let form = match p.raw("form") {
+        Some(Value::Plain(form)) => form::read_form(Some(form), &what)?,
+        _ => return Err(Refusal::Board(format!("{what}: form"))),
+    };
+    let look = match p.string("hiddenEdges", "dashed")? {
+        "dashed" => Look::Dashed,
+        "hidden" => Look::Hidden,
+        "shown" => Look::Shown,
+        _ => return Err(Refusal::Board(format!("{what}: hiddenEdges"))),
+    };
+    let turn = Turn {
+        pitch: p.number("pitch", DEFAULT_TURN.pitch)?,
+        yaw: p.number("yaw", DEFAULT_TURN.yaw)?,
+    };
+    let marks = keyed(p.raw("marks"), &format!("{what} marks"), false)?
+        .into_iter()
+        .map(|mark| form::read_mark(mark, &format!("{what} mark")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let solid = mesh::build(&form);
+    let figure = card_figure(&solid, &form, turn, look, &marks, w, h);
+    // Turned round its middle, as a plane card is.
+    let matrix = ctx
+        .frame
+        .origin(x, y)
+        .translate(w / 2.0, h / 2.0)
+        .rotate(rotate)
+        .translate(-w / 2.0, -h / 2.0);
+    let mut canvas = Canvas::new(ctx.fonts, matrix);
+    let paper = export_paper();
+    paint(&mut canvas, &figure, paper.ink, paper.number)?;
+    Ok(canvas.items)
+}
+
+/// `stroke` in `paintFigure`: the lines as one path at `width`, dashed or
+/// whole.
+fn stroke(c: &mut Canvas, lines: &[Vec<V2>], width: f64, dashed: bool) {
+    if lines.is_empty() {
+        return;
+    }
+    c.set_line_width(width);
+    c.set_line_dash(if dashed { &DASH } else { &[] });
+    c.begin_path();
+    // `trace`.
+    for line in lines {
+        c.move_to(line[0][0], line[0][1]);
+        for point in &line[1..] {
+            c.line_to(point[0], point[1]);
+        }
+    }
+    c.stroke();
+}
+
+/// `paintFigure`.
+fn paint(c: &mut Canvas, figure: &Figure, ink: Option<Color>, quiet: Color) -> Result<(), Refusal> {
+    c.pen.stroke = ink;
+    c.pen.cap = LineCap::Round;
+    c.pen.join = LineJoin::Round;
+    // `markLines`: the marks' lines, dashed or whole.
+    let mark_lines = |dashed: bool| -> Vec<Vec<V2>> {
+        figure
+            .marks
+            .iter()
+            .flat_map(|mark| &mark.lines)
+            .filter(|one| one.dashed == dashed)
+            .map(|one| one.line.to_vec())
+            .collect()
+    };
+    stroke(c, &figure.hidden, HIDDEN, true);
+    stroke(c, &mark_lines(true), HIDDEN, true);
+    stroke(c, &figure.edges, EDGE, false);
+    if let Some((at, r)) = figure.circle {
+        c.set_line_width(EDGE);
+        c.set_line_dash(&[]);
+        c.begin_path();
+        c.arc(at[0], at[1], r, 0.0, PI * 2.0, false)?;
+        c.stroke();
+    }
+    stroke(c, &mark_lines(false), SEGMENT, false);
+    // `markArcs`: the marks' arcs and right angles.
+    let arcs: Vec<Vec<V2>> = figure
+        .marks
+        .iter()
+        .flat_map(|mark| mark.arc.iter().chain(&mark.squares).cloned())
+        .collect();
+    stroke(c, &arcs, ARC, false);
+    c.pen.fill = ink;
+    // `dotsOf`: every dot and its size.
+    let dots = figure.dots.iter().map(|&at| (at, CENTRE_DOT)).chain(
+        figure
+            .marks
+            .iter()
+            .filter_map(|mark| mark.dot.map(|at| (at, POINT_DOT))),
+    );
+    for ([x, y], r) in dots {
+        c.begin_path();
+        c.arc(x, y, r, 0.0, PI * 2.0, false)?;
+        c.fill();
+    }
+    let name = Font::new(c.fonts, "Arial", "400", false, 14.0)?;
+    for label in &figure.names {
+        c.fill_text(
+            &name,
+            &label.text,
+            label.at[0],
+            label.at[1],
+            Align::Center,
+            Baseline::Middle,
+        )?;
+    }
+    let length = Font::new(c.fonts, "Arial", "400", false, 13.0)?;
+    let angle = Font::new(c.fonts, "Times New Roman", "400", true, 17.0)?;
+    for mark in &figure.marks {
+        let Some(label) = &mark.label else { continue };
+        let (font, fill) = match mark.kind {
+            MarkKind::Angle | MarkKind::LineFace | MarkKind::FaceAngle => (&angle, ink),
+            _ => (&length, Some(quiet)),
+        };
+        c.pen.fill = fill;
+        c.fill_text(
+            font,
+            &label.text,
+            label.at[0],
+            label.at[1],
+            Align::Center,
+            Baseline::Middle,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tiny_skia::Point;
+
+    use super::super::plane::tests::{drawn, item};
+    use super::*;
+
+    const CUBOID: &str = r#"[{"id":"b0","kind":"cuboid","w":6,"d":4,"h":3}]"#;
+
+    fn card(form: &str, extra: &str) -> Item {
+        item(
+            "solid",
+            &format!(r#"{{"xywh":"[0,0,300,250]","form":{form}{extra}}}"#),
+        )
+    }
+
+    #[test]
+    fn a_card_paints_hidden_edges_then_edges_then_names() {
+        let items = drawn(&card(CUBOID, "")).unwrap();
+        let strokes: Vec<(f32, bool, LineCap)> = items
+            .iter()
+            .filter_map(|item| match item {
+                display::Item::Stroke { stroke, color, .. } => {
+                    assert_eq!(*color, Color::BLACK);
+                    Some((stroke.width, stroke.dash.is_some(), stroke.line_cap))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            strokes,
+            [(1.4, true, LineCap::Round), (2.0, false, LineCap::Round)]
+        );
+        let sizes: Vec<f32> = items
+            .iter()
+            .filter_map(|item| match item {
+                display::Item::Glyphs(run) => Some(run.size),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sizes, [14.0; 8]);
+    }
+
+    #[test]
+    fn labels_take_their_fonts_and_inks() {
+        let on = r#"[{"id":"p0","kind":"pyramid"}]"#;
+        let marks = format!(
+            r#","marks":{{"$map":{{
+                "a":{{"order":"a0","element":{{"id":"a","on":{on},"type":"angle","text":"θ",
+                    "at":[{{"part":0,"corner":4}},{{"part":0,"corner":0}},{{"part":0,"corner":1}}]}}}},
+                "l":{{"order":"a1","element":{{"id":"l","on":{on},"type":"length","text":"5",
+                    "at":{{"part":0,"edge":[0,1]}}}}}}}}}}"#
+        );
+        let items = drawn(&card(
+            r#"[{"id":"p0","kind":"pyramid","w":5,"h":6}]"#,
+            &marks,
+        ))
+        .unwrap();
+        let runs: Vec<(f32, Color)> = items
+            .iter()
+            .filter_map(|item| match item {
+                display::Item::Glyphs(run) => Some((run.size, run.color)),
+                _ => None,
+            })
+            .collect();
+        let (names, labels) = runs.split_at(5);
+        assert!(names.iter().all(|&(size, _)| size == 14.0));
+        let quiet = Color::from_rgba8(0x55, 0x55, 0x5b, 255);
+        // In the marks' order: the angle's, then the length's.
+        assert_eq!(labels, [(17.0, Color::BLACK), (13.0, quiet)]);
+    }
+
+    #[test]
+    fn a_turned_card_turns_about_its_middle() {
+        let transform = |rotate: f64| {
+            let items = drawn(&card(CUBOID, &format!(r#","rotate":{rotate}"#))).unwrap();
+            match &items[0] {
+                display::Item::Stroke { transform, .. } => *transform,
+                _ => panic!("hidden edges first"),
+            }
+        };
+        let middle = |t: tiny_skia::Transform| {
+            let mut p = [Point::from_xy(150.0, 125.0)];
+            t.map_points(&mut p);
+            p[0]
+        };
+        let (upright, turned) = (transform(0.0), transform(30.0));
+        assert!(middle(upright).distance(middle(turned)) < 1e-3);
+        assert!(turned.kx != 0.0 && turned.ky != 0.0);
+    }
+
+    #[test]
+    fn what_the_editor_would_not_draw_is_refused() {
+        let refused = |item: &Item| matches!(drawn(item), Err(Refusal::Board(_)));
+        assert!(refused(&item("solid", r#"{"xywh":"[0,0,300,250]"}"#)));
+        assert!(refused(&card(CUBOID, r#","hiddenEdges":"dotted""#)));
+        let mark = r#","marks":{"$map":{"m":{"order":"a0","element":{"id":"m","type":"segment","on":[]}}}}"#;
+        assert!(refused(&card(CUBOID, mark)));
+    }
+}
