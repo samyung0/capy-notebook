@@ -182,9 +182,15 @@ only sizes differing:
   collab's source store. Disk to check before it is set: the prod host had
   31 GB free on 2026-11-01 (and 21 GB of Docker build cache that can go);
   UAT's disk is not checked yet.
-- **Later embeds** (KLIPY GIFs and stickers, the animated emoji, which are
-  links rather than assets) take the same path, keyed by URL, when question
-  canvases get them.
+- **Later embeds** take the same path when question canvases get them: the
+  animated emoji (our own files). Not KLIPY's GIFs and stickers: KLIPY's
+  integration rules (docs.klipy.com/integration-requirements, read
+  2026-12-10) forbid storing, caching or proxying its media and require media
+  to load from the user's device ("API requests and media loads must originate
+  from the user's mobile app, desktop app, or web browser") unless KLIPY
+  approves otherwise in writing, and they say nothing about a frame kept in a
+  stored picture or sent to the grader. KLIPY cards stay on workspace canvases
+  only (board catalog), where the list card draws them as a grey box.
 
 ## 3. Element kinds and how close each gets to Done
 
