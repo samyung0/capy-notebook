@@ -1,0 +1,90 @@
+{
+  "budget": 0,
+  "area": [400, 300],
+  "elements": [
+    {
+      "id": "inside",
+      "type": "shape",
+      "index": "a1",
+      "seed": 1001,
+      "xywh": "[500,400,300,200]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false
+    },
+    {
+      "id": "across",
+      "type": "shape",
+      "index": "a2",
+      "seed": 1002,
+      "xywh": "[300,250,300,200]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#3cbc36",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "diamond"
+    },
+    {
+      "id": "outside",
+      "type": "shape",
+      "index": "a3",
+      "seed": 1003,
+      "xywh": "[0,0,200,200]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "polygon",
+      "corners": []
+    },
+    {
+      "id": "edge",
+      "type": "text",
+      "index": "a4",
+      "seed": 3004,
+      "xywh": "[2100,1450,400,40]",
+      "text": {
+        "$text": "Past the bottom right edge"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    }
+  ]
+}

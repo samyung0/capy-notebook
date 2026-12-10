@@ -1,0 +1,94 @@
+//! Pictures (`affine:image` blocks), drawn as Done draws them
+//! (`drawingBoard.ts` `blockImage`): the decoded file stretched over the
+//! block's box, unturned, a GIF's first frame, a JPEG turned upright by its
+//! EXIF orientation as an `<img>` is.
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
+use tiny_skia::{IntSize, Pixmap, Rect};
+
+use super::{Ctx, Props};
+use crate::board::Item;
+use crate::{Refusal, display};
+
+/// The largest side and decoded size a picture may have: a file of 1 MiB
+/// can unpack far past what a board shows.
+const SIDE_MAX: u32 = 8192;
+const DECODED_MAX: u64 = 256 * 1024 * 1024;
+
+pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
+    let p = Props(item);
+    let [x, y, w, h] = p.xywh()?;
+    let source = p.string("sourceId", "")?;
+    let bytes = ctx
+        .images
+        .image(source)
+        .ok_or_else(|| Refusal::MissingImage(source.to_owned()))?;
+    let pixels = decode(bytes).map_err(|reason| Refusal::Image {
+        id: source.to_owned(),
+        reason,
+    })?;
+    let frame = ctx.frame;
+    let rect = Rect::from_xywh(
+        ((x - frame.bound[0]) * frame.scale) as f32,
+        ((y - frame.bound[1]) * frame.scale) as f32,
+        (w * frame.scale) as f32,
+        (h * frame.scale) as f32,
+    );
+    Ok(rect
+        .map(|rect| display::Item::Image {
+            pixels: Arc::new(pixels),
+            rect,
+        })
+        .into_iter()
+        .collect())
+}
+
+/// A PNG, JPEG, GIF (its first frame) or WebP as premultiplied pixels.
+pub fn decode(bytes: &[u8]) -> Result<Pixmap, String> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(SIDE_MAX);
+    limits.max_image_height = Some(SIDE_MAX);
+    limits.max_alloc = Some(DECODED_MAX);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|error| error.to_string())?;
+    let orientation = decoder.orientation().map_err(|error| error.to_string())?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|error| error.to_string())?;
+    image.apply_orientation(orientation);
+    let rgba = image.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    let mut data = rgba.into_raw();
+    for pixel in data.as_chunks_mut::<4>().0 {
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel[..3] {
+            // Rounded as tiny-skia premultiplies.
+            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+        }
+    }
+    let size = IntSize::from_wh(width, height).ok_or("a picture with no pixels")?;
+    Pixmap::from_vec(data, size).ok_or_else(|| "pixels that don't fit their size".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_a_png_premultiplied() {
+        let mut png = Vec::new();
+        let pixels =
+            image::RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]).unwrap();
+        pixels
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let decoded = decode(&png).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (2, 1));
+        assert_eq!(decoded.data(), &[255, 0, 0, 255, 0, 0, 128, 128]);
+        assert!(decode(b"not a picture").is_err());
+    }
+}

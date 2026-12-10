@@ -1,0 +1,283 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "plain",
+      "type": "text",
+      "index": "a1",
+      "seed": 3001,
+      "xywh": "[100,80,600,31]",
+      "text": {
+        "$text": "A plain line of text on the board"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "wrapped",
+      "type": "text",
+      "index": "a2",
+      "seed": 3002,
+      "xywh": "[100,160,260,120]",
+      "text": {
+        "$text": "Words wrap at the box, and a hyphen-ated word breaks after its hyphen"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "center"
+    },
+    {
+      "id": "long",
+      "type": "text",
+      "index": "a3",
+      "seed": 3003,
+      "xywh": "[420,160,180,120]",
+      "text": {
+        "$text": "Supercalifragilisticexpialidocious word"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 20,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "comic",
+      "type": "text",
+      "index": "a4",
+      "seed": 3004,
+      "xywh": "[700,80,400,40]",
+      "text": {
+        "$text": "Comic Neue italic"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:ComicNeue",
+      "fontSize": 24,
+      "fontStyle": "italic",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "lora",
+      "type": "text",
+      "index": "a5",
+      "seed": 3005,
+      "xywh": "[700,140,400,40]",
+      "text": {
+        "$text": "Lora semibold"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Lora",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "600",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "mono",
+      "type": "text",
+      "index": "a6",
+      "seed": 3006,
+      "xywh": "[700,200,400,40]",
+      "text": {
+        "$text": "JetBrains Mono light"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:JetBrainsMono",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "300",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "slant",
+      "type": "text",
+      "index": "a7",
+      "seed": 3007,
+      "xywh": "[700,260,400,40]",
+      "text": {
+        "$text": "Poppins: Fustat slanted"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Poppins",
+      "fontSize": 24,
+      "fontStyle": "italic",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "kalam",
+      "type": "text",
+      "index": "a8",
+      "seed": 3008,
+      "xywh": "[700,320,400,40]",
+      "text": {
+        "$text": "Kalam bold: Comic Neue 700"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Kalam",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "700",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "runs",
+      "type": "text",
+      "index": "a9",
+      "seed": 3009,
+      "xywh": "[1200,80,500,40]",
+      "text": {
+        "$text": [
+          ["Two runs ", {}],
+          [
+            "side by side",
+            {
+              "bold": true
+            }
+          ]
+        ]
+      },
+      "color": "#1c70a5",
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "right"
+    },
+    {
+      "id": "lines",
+      "type": "text",
+      "index": "a10",
+      "seed": 3010,
+      "xywh": "[1200,160,500,120]",
+      "text": {
+        "$text": "First line\nSecond line\n\nAfter a blank"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 18,
+      "fontStyle": "normal",
+      "fontWeight": "500",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "turned",
+      "type": "text",
+      "index": "a11",
+      "seed": 3011,
+      "xywh": "[1200,420,400,40]",
+      "text": {
+        "$text": "Turned fifteen degrees"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 28,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 15,
+      "textAlign": "left"
+    },
+    {
+      "id": "small",
+      "type": "text",
+      "index": "a12",
+      "seed": 3012,
+      "xywh": "[100,420,300,20]",
+      "text": {
+        "$text": "Small eight pixel text keeps its shape"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 8,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "big",
+      "type": "text",
+      "index": "a13",
+      "seed": 3013,
+      "xywh": "[100,500,1400,130]",
+      "text": {
+        "$text": "Big 96"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 96,
+      "fontStyle": "normal",
+      "fontWeight": "600",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    }
+  ]
+}

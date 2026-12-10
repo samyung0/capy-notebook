@@ -1,0 +1,65 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "under",
+      "type": "shape",
+      "index": "a1",
+      "seed": 1001,
+      "xywh": "[150,150,400,300]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#e96cab",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false
+    },
+    {
+      "id": "over",
+      "type": "shape",
+      "index": "a3",
+      "seed": 1003,
+      "xywh": "[500,380,300,200]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfffcc",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "ellipse"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "pic",
+      "flavour": "affine:image",
+      "parent": "surface",
+      "props": {
+        "xywh": "[300,250,480,360]",
+        "index": "a2",
+        "sourceId": "checks",
+        "rotate": 0,
+        "width": 8,
+        "height": 6,
+        "size": 96
+      }
+    }
+  ],
+  "images": {
+    "checks": "checks.png"
+  }
+}

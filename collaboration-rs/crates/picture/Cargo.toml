@@ -1,0 +1,29 @@
+[package]
+name = "picture"
+description = "A question canvas's picture drawn as the browser's Done draws it (todo-canvas-picture-renderer.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Fonts, shaping and glyph outlines: BetterOffice's, as the Office engines use
+# them (already in the lock through docx-edit and pptx-edit).
+ooxml-text = { package = "betteroffice-ooxml-text", path = "../../../vendor/betteroffice/crates/ooxml-text" }
+# Glyph outlines to tiny-skia paths and their cache.
+ooxml-raster = { package = "betteroffice-ooxml-raster", path = "../../../vendor/betteroffice/crates/ooxml-raster" }
+tiny-skia = "0.12"
+# Pictures on the board: PNG, JPEG, GIF (first frame) and WebP, pure Rust.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# The lossless WebP the picture is stored as.
+image-webp = "0.2"
+# Right-to-left text is refused (plan §5a).
+unicode-bidi = "0.3"
+thiserror.workspace = true
+yrs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 # Question canvas pictures drawn in Rust (plan, 2026-12-10)
 
-**Status: plan only, nothing built.** Scope settled by Epo on 2026-12-10
+**Status: building (Epo, 2026-12-10, "sure").** Scope settled by Epo on 2026-12-10
 (server only, a one-to-one port), and every pick and question answered the
 same day (§11). The whole plan lands together, board-render's removal
 included. Pictures:
@@ -483,7 +483,9 @@ Built in this order on this branch, and landed together (Epo, 2026-12-10):
 board-render leaves in the same landing that brings the renderer.
 
 1. **Thumbnails to stored pictures** (§6): questions and samples, then answers
-   and practice drawings with what is kept.
+   and practice drawings with what is kept. **Done** (3d4ff7ded); the
+   `list_attempts` description still says a practice drawing has no picture
+   (an MCP text, for Epo).
 2. **The browser side of §5a**: the KaTeX nesting patch, plane rows and labels
    refusing parse errors, the character table with the Noto Sans board faces
    and the toast at Done, GIFs' first frame in `toImage`; the formula fixes:

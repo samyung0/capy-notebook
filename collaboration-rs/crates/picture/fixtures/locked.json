@@ -1,0 +1,162 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "part",
+      "type": "shape",
+      "index": "a1",
+      "seed": 1001,
+      "xywh": "[200,200,500,300]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "lockedBySelf": true,
+      "text": {
+        "$text": "A question part"
+      },
+      "fontSize": 28
+    },
+    {
+      "id": "grouped-text",
+      "type": "text",
+      "index": "a2",
+      "seed": 3002,
+      "xywh": "[800,220,400,40]",
+      "text": {
+        "$text": "Grouped and locked"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "grouped-shape",
+      "type": "shape",
+      "index": "a3",
+      "seed": 1003,
+      "xywh": "[800,300,300,200]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#3cbc36",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "ellipse"
+    },
+    {
+      "id": "group",
+      "type": "group",
+      "index": "a4",
+      "seed": 4004,
+      "lockedBySelf": true,
+      "children": {
+        "$map": {
+          "grouped-text": true,
+          "grouped-shape": true
+        }
+      },
+      "title": {
+        "$text": "Group"
+      }
+    },
+    {
+      "id": "answer",
+      "type": "brush",
+      "index": "a5",
+      "seed": 2005,
+      "xywh": "[244,264.0002938034789,792,71.92455579464274]",
+      "rotate": 0,
+      "lineWidth": 6,
+      "points": {
+        "$points": [
+          [6, 35.9997061965211],
+          [26, 50.38247235464719],
+          [46, 61.243835740758],
+          [66, 65.92455579464274],
+          [86, 63.278629001291556],
+          [106, 53.95387051963979],
+          [126, 40.23330643831712],
+          [146, 25.47620936583251],
+          [166, 13.295631337283254],
+          [186, 6.673802666568193],
+          [206, 7.231977956626949],
+          [226, 14.833496429409344],
+          [246, 27.617241250553327],
+          [266, 42.45330583915557],
+          [286, 55.70930415808478],
+          [306, 64.13970549976327],
+          [326, 65.68045359522256],
+          [346, 59.95431957522581],
+          [366, 48.3632607537738],
+          [386, 33.745172582666825],
+          [406, 19.67907286984001],
+          [426, 9.608833397370997],
+          [446, 6.0],
+          [466, 9.736140955868247],
+          [486, 19.902518656508054],
+          [506, 34.01004927598508],
+          [526, 48.604717301320335],
+          [546, 60.11323899306973],
+          [566, 65.71792686736721],
+          [586, 64.0465578622616],
+          [606, 55.50834140123461],
+          [626, 42.193730654655],
+          [646, 27.362606696569145],
+          [666, 14.64614592544741],
+          [686, 7.1577814401344],
+          [706, 6.7309260324763756],
+          [726, 13.470088793370817],
+          [746, 25.725287642432725],
+          [766, 40.49602248640967],
+          [786, 54.16590228810914]
+        ]
+      },
+      "color": "#fb7081"
+    },
+    {
+      "id": "own",
+      "type": "shape",
+      "index": "a6",
+      "seed": 1006,
+      "xywh": "[600,600,300,160]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#ff8c38",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false
+    }
+  ]
+}
