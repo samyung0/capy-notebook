@@ -1,10 +1,9 @@
 # Question canvas pictures drawn in Rust (plan, 2026-12-10)
 
 **Status: plan only, nothing built.** Scope settled by Epo on 2026-12-10
-(server only, a one-to-one port). Open before any code (§11): P1 previews,
-P5 the faces a viewer's computer supplies (Chinese, Japanese and Korean;
-emoji), P7 saving before the picture, the order of work, and whether step 1
-lands on its own. Pictures:
+(server only, a one-to-one port) and every pick answered the same day (§11).
+Open before any code: the order of work and whether step 1 lands on its own,
+the publish wait's time limit (§7) and three §5a choices. Pictures:
 https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC
 
 Asked by Epo through the coordinator "Canvas geometry: angles, arcs and 3D
@@ -39,6 +38,22 @@ Facts below were checked against the code on `claude/epic-robinson-d80644`
 - **A one-to-one port of the editor's drawing** (2026-12-10), no cheaper
   variants: the connector router, the seeded hand-drawn outlines and laid-out
   notes are requirements.
+- **Every canvas thumbnail is a stored picture** (2026-12-10, "dont load the
+  whole canvas board code just for a thumbnail"): §6.
+- **Server fonts live on the server**: the Noto faces and colour emoji are in
+  the collab image only; browsers get nothing new (§4).
+- **No "picture pending" state**: every agent write redraws, and publishing
+  an assignment draws any canvas still missing its picture, holding the
+  request until done or timed out (§7).
+- **Pasted images (P8) are moot**: Epo answered to send them along with a
+  disk cache of about 15–20 GB, but a question canvas cannot hold pictures (the board
+  refuses a paste, "A canvas can't hold pictures", `DrawingBoardScreen.tsx:181`,
+  `:279-283`; collab refuses image ops, `board_agent/write.rs:440-444`). The
+  10 × 1 MiB picture limits belong to students' answer boards, which keep
+  Done's picture. So nothing is sent along and no cache is built (§2).
+- **No fallbacks** (2026-12-10): whatever the renderer could not draw is
+  refused when it is written, by the same rule in the browser and in collab
+  (§5a).
 
 ## 1. What is there today
 
@@ -50,8 +65,7 @@ order that touches the frame. Canvas elements go through BlockSuite's canvas
 renderer; notes through html2canvas; formula cards wait for KaTeX laid out in
 the DOM; locked items are drawn together as one sheet at 0.25 alpha under all
 the board's other work (`drawingBoard.ts:1255-1265`; on a teacher's question
-board nothing is locked unless an agent op sets `locked`). Image blocks are
-drawn from their blobs. The PNG is encoded as WebP at quality 0.75 (JPEG
+board nothing is locked unless an agent op sets `locked`). The PNG is encoded as WebP at quality 0.75 (JPEG
 where the browser has no WebP encoder), stepping down to 0.4 to fit 300 KiB;
 past that it fails rather than shrink (`fitImage.ts:300-311`).
 
@@ -62,9 +76,7 @@ collab to apply the ops under the question board's rules
 board-render for the picture (`boardrender.Client`, Chromium running the
 app's `mountDrawingBoard(...).toImage()`), then stores both as the quiz's or
 bank question's assets. A refused op or a failed picture saves nothing. At
-most 6 drawn canvases a call, 60 s budget. Only the board goes to the render
-service, with no image blobs, so today's agent pictures leave a person's
-pasted images out (`drawn.go:150`, `src/boardRender/main.ts:37-41`).
+most 6 drawn canvases a call, 60 s budget.
 
 **Previews drawn live** with `drawBoardPreview` (`boardPreview.ts`), a
 deliberate sketch: connectors centre to centre, notes as plain lines,
@@ -127,20 +139,24 @@ pure-Rust `image-webp` writes lossless WebP, which suits line drawings
 (estimate: smaller than the browser's lossy 0.75 for boards that are mostly
 lines and flat fills; a dense plane grid is the case to measure). Over 300 KiB
 the write is refused naming the size, as the browser fails past quality 0.4.
-If the corpus (§9) shows lossless often passing 300 KiB, lossy WebP through
-libwebp (C) is the fallback choice.
+If the corpus (§9) shows lossless often passing 300 KiB, the encoder becomes
+lossy WebP through libwebp (C), a choice for Epo then.
 
 **Where it is called:** inside collab's `POST /internal/boards/question`,
 which answers the board and its picture together. Go keeps storing both and
 loses the `Renderer` interface and the board-render client; one request
-instead of two. A kept board that holds image blocks (a person pasted them;
-agents add none) needs their bytes: Go sends the kept board's images with the
-request, read from the bucket as it reads the board. Done draws them, so the
-port does too (board-render leaves them out today). A picture is estimated at well under 100 ms (resvg drew the
+instead of two. A picture is estimated at well under 100 ms (resvg drew the
 sample board's preview SVG in 55–65 ms on the Mac with fonts loaded once; to
 measure). Fonts load once at start.
 
 No WebAssembly build (decided): the browser's picture stays BlockSuite's.
+
+**Images**: a question canvas holds none (the board refuses a paste; collab
+refuses image ops on question boards), so the request carries only the
+board. An image block on a question board is refused like any other
+undrawable content (§5a). Students' answer boards hold pictures (at most 10,
+each at most 1 MiB, checked in Go, `drawings.go` `checkedPictures`), but they
+keep the picture their Done made and never reach the renderer.
 
 ## 3. Element kinds and how close each gets to Done
 
@@ -149,11 +165,10 @@ The question board holds these kinds (`board_catalog.rs`): canvas elements
 diamond, triangle, right triangle, parallelogram, trapezium, pentagon,
 hexagon, polygon of 3–12 corners; marks), `connector`, `text`, `group`, and
 the cards `plane`, `chart` (bar, pie), `formula` and `solid`; blocks
-`affine:note` with `affine:paragraph` (text, quote, h1–h6), `affine:list`
-(bulleted, numbered, todo, toggle) and images inside notes, and
-`affine:image`. Agents add no images, but a board a person drew may hold
-pasted images, and an agent may change that board: the renderer draws
-everything on it, not only what the agent wrote. Hidden elements and notes in
+`affine:note` with `affine:paragraph` (text, quote, h1–h6) and `affine:list`
+(bulleted, numbered, todo, toggle). No images: the board refuses a paste and
+collab refuses image ops. An agent may change a board a person drew, so the
+renderer draws everything on it, not only what the agent wrote. Hidden elements and notes in
 `displayMode: 'doc'` are skipped, as the browser skips them.
 
 Lines are TypeScript today; Rust sizes are estimates.
@@ -169,8 +184,7 @@ Lines are TypeScript today; Rust sizes are estimates.
 | Connector | ends, mode, endpoint styles, stroke, label, `rough`, `roughness`, `seed` | **the route** (`path` is `@local`): straight, curve, orthogonal through A* (~1,250 + 299 lines, geometry ~1,500); hand-drawn when `rough` is set | ~1,800 Rust | the same route, given the same end shapes |
 | Text, text in shapes and connectors | runs, font, size, `hasMaxWidth` | **wraps** (canvas `measureText`, line height measured in the DOM, ~650 lines) | ~600 Rust | same breaks with the same font files (line height is a constant to read off the app) |
 | Group | children, title | nothing drawn | none | exact |
-| Note | xywh, background, style, paragraph and list children | **the whole layout** (Lit blocks in the DOM, html2canvas), and so its height | headings, quotes, bullets, numbers, checkboxes, toggles, images, inline bold, italic, underline, strike, code and colour, with the same fonts and spacing (~1,000 Rust) | close; line breaks may differ slightly |
-| Image | the asset | decode | `image` decoders (PNG, JPEG, WebP, GIF first frame) | exact |
+| Note | xywh, background, style, paragraph and list children | **the whole layout** (Lit blocks in the DOM, html2canvas), and so its height | headings, quotes, bullets, numbers, checkboxes, toggles, inline bold, italic, underline, strike, code and colour, with the same fonts and spacing (~1,000 Rust) | close; line breaks may differ slightly |
 | Formula card | `latex` | **KaTeX layout** in the DOM | katex-rs + walker, §5 | 45/49/52 of 58 trial formulas within 0.2/0.5/1 px; everyday 17/17 within 0.2 px |
 | Plane card | elements, `ppu`, origin, fit, polar | grid, ticks, axis labels, curves (`graph/draw.ts` 893 + fit/view/model ~700); formulas in it need §5 | ~1,600 Rust | exact geometry; labels in Liberation Sans for Arial |
 | Chart card | kind, bars, spokes, labels, axis max and step | axes, labels (`boardChart.ts` 491, `boardData.ts` 175) | ~500 Rust | exact; labels in Liberation Sans |
@@ -200,7 +214,7 @@ what it does about each.
 - **Faces the viewer's computer supplies.** Done's picture itself differs from
   one person's computer to the next here, so there is no single picture to
   match and the server has to pick a face: Chinese, Japanese and Korean
-  (pick P5 a), emoji (pick P5 b), inline code in notes (Liberation Mono, which
+  (Noto Sans TC first), emoji (Noto Color Emoji), inline code in notes (Liberation Mono, which
   is in the browser's own list) and plane, chart and solid labels (Liberation
   Sans and Serif: Arial's and Times's widths, so every label sits in the same
   place; the letters differ slightly). The page shows each.
@@ -238,13 +252,16 @@ included, and the Rust font crate embeds them (`include_bytes!`).
 | Inline code in notes | the stack `"SFMono-Regular", Menlo, Consolas, "PT Mono", "Liberation Mono", …` (`attribute-renderer.ts:21`): the viewer's system monospace | Liberation Mono, the open face in that same stack (§3a) |
 | Plane, chart and solid labels | the viewer's system Arial and Times New Roman | Liberation Sans and Serif, which share their metrics (§3a) |
 | KaTeX | `katex/dist/fonts`, 20 faces (TTF ships with the package) | the same TTFs, each registered with explicit family, weight and style (their files all say regular/upright, which drew "sin" in italic in the trial) |
-| CJK | system fonts (only Latin subsets are declared) | pick P5 a |
-| Emoji | the viewer's colour emoji (Apple Color Emoji, Segoe UI Emoji) | pick P5 b |
+| CJK | system fonts (only Latin subsets are declared) | Noto Sans TC, then SC, JP, KR, loaded on first use |
+| Emoji | the viewer's colour emoji (Apple Color Emoji, Segoe UI Emoji) | Noto Color Emoji (COLRv1) |
 
 Latin faces come to about 4 MB (estimate). `ooxml-text`'s `FontStore` picks
-fallback by cmap coverage but always uses a variable font's default instance
+the face for each character by cmap coverage but always uses a variable font's default instance
 (`font_store.rs:866`), so it needs an extension to pass the weight to rustybuzz
-and skrifa. The Liberation faces are copied in as plain TTF files rather than
+and skrifa. Every server face lives in the collab image only; browsers load
+nothing new. Painting COLRv1 colour glyphs is about 500 lines (skrifa reads
+them; tiny-skia has linear and radial gradients but no sweep gradient, which
+needs a small fill of its own). The Liberation faces are copied in as plain TTF files rather than
 through BetterOffice's font packs, whose files are zstd-compressed and bring
 in a C library.
 
@@ -258,12 +275,11 @@ host (2026-12-10): 58 formulas gave HTML identical to JS KaTeX 0.19.0 (35
 byte for byte, 23 attribute order only), the same 4 refused, 0 panics on
 3,011 hostile inputs, 39 µs a formula, +2.0 MB, 26 crates, clean build 14.6 s.
 
-- **Fallback**: a formula katex-rs refuses (bad LaTeX, or nesting past 32
-  groups, which JS KaTeX mostly draws) is drawn as its LaTeX text scaled to
-  fit the card and clipped (page §11 shows it). The refusal is not an error
-  of the write: the agent's board is still saved.
-- **Known misses** to finish in the walker: array `|` separators, top-level
-  `\\`, CJK in `\text` (the CJK face, P5), `\char` outside the fonts.
+- **No fallback**: a formula the renderer cannot draw never reaches a board
+  (§5a).
+- **Known misses** to finish in the walker (drawing, not refusals): array `|`
+  separators, top-level `\\`, CJK in `\text` (the CJK face), `\char` outside
+  the KaTeX fonts (drawn from the board's faces, under §5a's character rule).
 - **Today's browser path** draws no `\boxed` sides, array verticals,
   `\colorbox` fills or `\cancel` strokes (`formula.ts:129-148`, `:172`): a
   separate fix in TypeScript, so both renderers draw them.
@@ -275,27 +291,107 @@ byte for byte, 23 attribute order only), the same 4 refused, 0 panics on
   test that reads `pnpm-lock.yaml` and `collaboration-rs/Cargo.lock` fails
   unless every KaTeX entry is the version a checked-in table pairs with the
   katex-rs in the lock (`katex-rs 0.4.x ↔ katex 0.19.1`). Upgrading either
-  alone then fails CI until the table and the other side move with it. katex-rs has
-  no licence file in its package (metadata says MIT): ask its author or
-  vendor it with the licence text before shipping.
+  alone then fails CI until the table and the other side move with it.
+- **katex-rs is vendored** (`collaboration-rs/vendor/katex-rs`): its package has
+  no licence file (metadata says MIT) and no repository link, and the parity
+  fixes of §5a go into it.
 
-## 6. Previews that switch to the stored picture
+## 5a. What a board may hold: one rule on both sides (no fallbacks)
+
+Epo, 2026-12-10: no fallbacks. Anything the renderer could not draw is refused
+when it is written: in the browser when a person saves (Done, the formula
+card, the plane editor), in collab when an agent writes. Both sides apply the
+same rule, so a board that was saved can always be drawn, and an agent's later
+edit of a person's board never meets something it cannot draw.
+
+| What | The rule | Browser | Collab (agent writes) |
+|---|---|---|---|
+| LaTeX (formula cards, plane rows and labels) | at most 2,000 characters; KaTeX parses it with the board's options (`KATEX_OPTIONS`); groups nest at most 32 deep, counted as katex-rs counts them | the formula card already refuses a parse error and the length (`boardFormula.ts:262-275`); plane rows and labels draw a parse error in red today (`formula.ts:92`) and refuse it instead; the 32-level guard is added to the app's KaTeX (below) | parse with katex-rs at write; today only the length is checked (`upTo:LATEX_MAX`) |
+| Characters | only characters a server face covers, from a coverage table generated from the font files as `board.generated.ts` is | Done and the editors refuse, naming the character | the op is refused, naming it |
+| Images | none on a question canvas | the board refuses a paste (as today) | image ops are refused (as today) |
+| The finished picture | at most 300 KiB encoded | Done fails past quality 0.4, as today | refused, naming the size; the one refusal that cannot be checked ahead, as the encoders differ |
+| Element kinds, counts, sizes, geometry | the shared board catalog, unchanged | as today | as today |
+
+**The 32-level guard.** katex-rs refuses a formula whose groups nest past 32
+(`MAX_GROUP_DEPTH` in its `nesting.rs`: one level for each `parse_expression`
+and each function's argument parse, so brace groups, `\left…\right` and
+environment bodies, sub- and superscripts, `\frac` and `\sqrt` arguments, and
+stacked accents count). JS KaTeX has no such limit and draws most of those.
+katex-rs is a function-for-function port of KaTeX's parser, so the same guard
+added to the app's KaTeX as a pnpm patch on the same functions refuses exactly
+the same formulas. The patch applies to all KaTeX in the app (notes, chat),
+where it only touches formulas nested past 32 levels.
+
+**Parity.** In the trial's 3,011 hostile inputs the two refused the same ones
+except the 32-level guard (95 inputs) and nine garbage inputs: seven katex-rs
+draws and KaTeX refuses (such as `\expandafter\Braket`, `a \char\\+c`), one
+the reverse (a malformed `\rule`), one drawn differently. These are fixed in
+the vendored katex-rs. A CI test runs the corpus through both (KaTeX in Node,
+patched, against a checked-in result file; katex-rs in a Rust test) and fails
+on any difference in what is refused; new cases join the corpus.
+
+**Characters.** The board's own faces cover Latin only (Fustat's Latin subset
+is the one declared), so Greek letters such as α and θ are drawn today in
+whatever face the viewer's computer has. The plan declares Noto Sans's Greek,
+Cyrillic and symbol subsets as board faces in the browser too (small woff2
+files fetched only when a board uses those characters), so both draw them in
+the same face. Chinese, Japanese and Korean and emoji stay server faces
+(Epo, P5). Scripts that need right-to-left or complex line layout (Arabic,
+Hebrew, the Indic scripts, Thai) are refused on both sides until the layout
+handles them (Epo to confirm). The refusal in the browser is new text (Epo
+to confirm the wording): "Capy can't draw ء on a canvas yet; remove it to
+save."
+
+## 6. Every canvas thumbnail shows a stored picture
+
+Epo picked P1 b: wherever a canvas thumbnail is shown, it is a stored picture,
+never the board drawn live.
 
 | Where | Picture to show | Cost |
 |---|---|---|
 | Question canvas in `CanvasFrame` (taking, review, results, shared quizzes, editor's open card) | the question's stored `image` | none; drops a board fetch |
-| Drawn sample answers | the sample's stored `image` | none |
-| A student's answer drawing | the picture made at their Done (in the tab before it uploads, then the stored marking image) | the marking image fades the question's items to 0.25, so the preview would too |
-| Files › Canvas, marked drawings | the stored marking image | assignments keep it with the attempt (Epo 2026-12-02); practice drawings drop it once marked (Epo 2026-11-06, "not a picture, we draw like in materials"), so these would need it kept and charged |
+| Drawn sample answers (`DrawnSample`) | the sample's stored `image` | none |
+| A student's answer drawing (`CanvasAnswer`, results, Approve, the report) | the picture made at their Done: in the tab before it uploads, then the stored marking image | the marking image fades the question's items to 0.25, so the thumbnail does too |
+| Files › Canvas, marked drawings (`CanvasTab`) | the stored marking image | assignments keep it already (Epo 2026-12-02, charged to no one); a practice check now keeps it for good instead of only while it waits on marking, charged to the person attempting as their practice drawing is (`drawings_storage_after`), reversing "no picture of a drawing is shown" (Epo 2026-11-06) |
 
-Pick P1 says which switch. The first two are free and recommended now; they
-land before any Rust.
+`DrawingPreview.tsx` then goes, and with it the board fetch and Yjs decode
+behind each thumbnail. `drawBoardPreview` (the light sketch, not BlockSuite)
+stays where workspace canvas cards are captured (`useCanvasCardCapture`), on
+the dev page, in the mocks, and in the MCP viewer: the viewer has no stored
+picture to show, since `view_canvas` returns only the board, the viewer may
+load nothing from R2, and a workspace canvas's card is drawn only by a person
+editing it, so after an agent's edit it is missing or out of date. Giving the
+viewer a picture waits for Rust-drawn workspace cards (later). The question
+and sample switches are free and land before any Rust; the answer and
+practice ones change what is kept (docs and the storage tests with them).
 
-## 7. `save_questions`' `draw` until the renderer lands
+## 7. Pictures always exist: `draw` until the renderer lands, and publishing
 
-Removing board-render (§8) leaves `draw` with nothing to draw its picture.
+There is no "picture pending" state (Epo, P7): every agent write draws its
+picture in the same request, as a person's Done does.
 
-- **D1 (recommended): refuse `draw`** with "Drawing on question canvases is
+**Publishing an assignment** also draws any canvas still missing its picture
+(Epo 2026-12-10). Assignments are published in more than one place:
+`freezeAssignment` (publish and republish, which the MCP's
+`set_assignment_state` reaches too) and every graded quiz made published at
+creation (`makeGradedQuizTx` → `publishAssignmentTx`: quiz create, generate,
+extraction, bank to graded quiz, copy to graded quiz, and the MCP's
+`save_assignment`, which makes it published unless `draft` is set). One Go
+helper runs before each of them, outside the transaction: each canvas part
+whose picture is missing starts a draw in the background (reading its board
+from R2), and the request waits until every one finishes or a time limit
+passes. Past the limit the publish is refused ("Capy is still drawing this
+assignment's canvas pictures; publish again in a moment") while the draws
+carry on, so publishing again finds them done. Proposed limit: 60 s, the
+`draw` budget (Epo to confirm). Every save path already requires a canvas's
+board and picture together (`questions.go:669-685`, the live quiz room, and
+copies), so "missing" means the picture's file is gone from the bucket, which
+nothing checks today; the helper checks that the file is there.
+
+**Until the renderer lands**, removing board-render (§8) leaves `draw` with
+nothing to draw with:
+
+- **D1 (Epo's pick: no pending state): refuse `draw`** with "Drawing on question canvases is
   paused while Capy's picture renderer is rebuilt; send the canvas empty, as
   `{"type": "canvas"}`" until §10 step 7 turns it back on. Empty canvas blocks,
   kept drawings and everything else keep working. Changes MCP texts: the
@@ -304,12 +400,8 @@ Removing board-render (§8) leaves `draw` with nothing to draw its picture.
   with `guide.go`'s `DrawingsMax` and `guide_test.go`, and
   `pipeline/pipeline/generated/agent_tools.json` regenerated (Epo is told
   before these change).
-- **D2: save the board without its picture** and draw it later. Every
-  validator refuses a board without its picture today, the grader reads the
-  picture, and previews (§6) would have none, so it needs a "picture pending"
-  state across TS, Go and Rust. Not recommended.
-- **D3: keep board-render until then.** Contradicts the decision; listed only
-  to rule out.
+- Not D2 (save now, draw later: a pending state) and not D3 (keep
+  board-render).
 
 ## 8. Removing board-render
 
@@ -340,7 +432,7 @@ Nothing of it has reached main or UAT, so no host needs cleaning.
   `collaboration-rs/crates/server/fixtures/pictures/`, one or more per kind and
   style, the coordinator's sample board, a person-drawn board with an image,
   and the edge cases (rotated shapes, dashed strokes, every connector mode and
-  endpoint, notes with every block kind, refused formulas). A Playwright script
+  endpoint, notes with every block kind). A Playwright script
   (local tooling and CI only, never a server) opens each in the app and saves
   Done's PNG beside it. They are regenerated by hand when the board's look
   changes on purpose.
@@ -349,7 +441,10 @@ Nothing of it has reached main or UAT, so no host needs cleaning.
   kind (0 for geometry, small for text and formulas); a failure writes a diff
   image. This is the measure of "the gap is small".
 - **Formulas**: the walker's positions against the 62-formula browser truth
-  from the trial, within 0.5 px, and the hostile corpus with no panic.
+  from the trial, within 0.5 px; the hostile corpus with no panic; and the
+  parity test of §5a (the same formulas refused on both sides).
+- **Coverage**: the generated character table matches the font files, and
+  every character it admits draws a real glyph.
 - **Budgets**: a picture under 300 KiB and under a time limit on the corpus;
   the katex version pair test (§5).
 
@@ -359,9 +454,13 @@ Each step lands alone unless it says otherwise.
 
 1. **Remove board-render and refuse `draw`** (§7 D1, §8). Small; can land with
    this branch. MCP text changes, told to Epo first.
-2. **Previews to stored pictures** (§6, the picks of P1). Browser only.
-3. **Formula fixes in the browser**: `\boxed`, array verticals, `\colorbox`,
-   `\cancel`. TypeScript only.
+2. **Thumbnails to stored pictures** (§6): questions and samples first
+   (browser only), then answers and practice drawings with what is kept.
+3. **The browser side of §5a**: the KaTeX nesting patch, plane rows and labels
+   refusing parse errors, the character table with the Noto Sans board faces
+   and the refusal at Done; and the formula
+   fixes: `\boxed`, array verticals, `\colorbox`, `\cancel`. Lands before any
+   Rust, so boards saved from then on are drawable.
 4. **The renderer's frame**: display list, tiny-skia painter, fonts (the woff2
    conversion script, Liberation, KaTeX faces, the `FontStore` weight
    extension), palette, locked sheet, WebP with the size refusal, General
@@ -369,10 +468,10 @@ Each step lands alone unless it says otherwise.
    corpus and the compare test. Not called by anything yet.
 5. **The rest of the kinds**, one change each: shape marks, charts, solids,
    planes, connectors (the router), hand-drawn shapes and connectors, notes.
-6. **Formulas**: katex-rs, the walker, the fallback, every KaTeX pin to
-   0.19.1 and the version pair test.
-7. **Wire it up**: `POST /internal/boards/question` answers the picture (and Go
-   sends a kept board's images), Go stores it, `draw` is turned back on
+6. **Formulas**: the vendored katex-rs with its parity fixes, the walker,
+   every KaTeX pin to 0.19.1, the version pair test and the parity test.
+7. **Wire it up**: `POST /internal/boards/question` answers the picture, Go
+   stores it, the publish helper draws missing pictures, `draw` is turned back on
    (MCP texts back, told to Epo first), docs, a check on UAT with real agent
    drawings. Needs 4–6.
 
@@ -381,39 +480,28 @@ most of it ports of code that exists in TypeScript.
 
 ## 11. Picks for Epo
 
-Settled on 2026-12-10: P2, P3 and P4 are the one-to-one ports (the router,
-the seeded hand-drawn outlines, laid-out notes), and P6 is no WebAssembly.
-The one-to-one rule also settles P8: a person's pasted images are drawn, as
-Done draws them. Open: P1, P5, P7, the order of work (§10) and whether step 1
-(remove board-render, refuse `draw`) lands on its own now.
+All answered on 2026-12-10:
 
-Pictures for P1, P5 and the formula fallback:
-https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC (private to the account;
-sources and crops in `artifacts/2026-12-10-canvas-renderer-plan/` of the
-epic-robinson worktree, not committed)
+- **P1 b**: every canvas thumbnail is a stored picture (§6).
+- **P2, P3, P4**: the one-to-one ports (router, hand-drawn outlines, note
+  layout).
+- **P5**: Noto Sans TC, then SC, JP and KR; Noto Color Emoji; all on the server
+  only (§4).
+- **P6**: no WebAssembly build.
+- **P7**: no pending state; publishing draws missing pictures, waiting up to a
+  limit (§7).
+- **P8**: moot; a question canvas holds no pictures, so no cache (§2).
 
-- **P1. Which previews switch now?** Recommended: the question canvas and
-  drawn samples (free). Student answers would show the faded question items;
-  Files › Canvas drawings would need practice marking images kept and charged.
-- **P2, P3, P4** (settled): port the router, the hand-drawn outlines and the
-  note layout.
-- **P5. Faces the viewer's computer supplies** (§3a).
-  - a) Chinese, Japanese and Korean. Recommended: Noto Sans TC first, then SC,
-    JP and KR, as font files in the collab image loaded on first use (the
-    faces BetterOffice packs, taken as plain files). The browser uses the
-    viewer's system face (PingFang, Microsoft JhengHei), so these glyphs look
-    a little different in agent pictures.
-  - b) Emoji. Recommended: Noto Color Emoji (COLRv1, a few MB, estimate):
-    colour like Done, about 500 lines to paint colour glyphs (skrifa reads
-    them; tiny-skia has linear and radial gradients but no sweep gradient,
-    which needs a small fill of its own). Cheaper: Noto Emoji, one colour in
-    the text's colour, no new code. Without either, an emoji draws as a blank
-    box, as in BetterOffice.
-- **P6** (settled): no WebAssembly build.
-- **P7. May an agent's drawing be saved before its picture exists?**
-  Recommended: no (§7 D1 until the renderer lands, then it is drawn in the same
-  request).
-- **P8** (settled by the one-to-one rule): pasted images are drawn.
-- **Order of work** (§10): as listed, each step landing alone. And step 1
-  (remove board-render, refuse `draw`, MCP texts changed) can land now with
-  this branch, before any Rust.
+Still open:
+
+- **Order of work** (§10), each step landing alone, and whether step 1 (remove
+  board-render, refuse `draw`, MCP texts changed) lands now with this branch,
+  before any Rust.
+- **The publish wait**: 60 s, and refusing the publish past it (§7)?
+- **§5a**: patching the app's KaTeX with the 32-level guard (all uses);
+  refusing right-to-left and Indic scripts until the layout handles them;
+  the browser's refusal wording.
+
+Pictures: https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC (private to the
+account; sources and crops in `artifacts/2026-12-10-canvas-renderer-plan/` of
+the epic-robinson worktree, not committed).
