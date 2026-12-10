@@ -65,8 +65,27 @@ and after, in the standalone build of the player:
 | Kuramoto fireflies | 18.5 MB | 1 MB/s | 19.5 s | 1.6 s |
 
 The slow links are the bench's own server (`SLOW=<KB a second>`, first byte after 300 ms). In
-the app a read link's 0.7–1.1 s comes before these. Not yet measured in the deployed app: the
-`uat` target needs this build on UAT.
+the app a read link's 0.7–1.1 s comes before these.
+
+**In the deployed app** (UAT at f8f369a4e, 2026-12-11 01:50 local, `uat-open-after.jsonl`, three
+opens each; before = section 1's runs):
+
+| Film | First picture before | First picture after | After the first bytes, before | After the first bytes, after |
+| --- | --- | --- | --- | --- |
+| Near 10 MiB, drawn 1080p60 | 4.6–10.9 s | 5.9, 2.1, 1.9 s | 3.3–7.8 s | 0.6–1.3 s |
+| Menger slice, drawn 2.6 MB | 10.2–10.3 s | 1.0–1.2 s | 6.9–8.7 s | 0.23–0.24 s |
+| Circle area, drawn 1.0 MB | 7.2–17.4 s | 1.0–1.2 s | 5.5–16.1 s | 0.23–0.25 s |
+| Catenoid, video 1.4 MB | 5.9–8.0 s | 0.8–1.1 s | 4.5–6.2 s | 0.09–0.11 s |
+
+This is not a like-for-like comparison: the bucket answered far faster on this run. The video
+film, whose code did not change, took 75–83 ms to download where it took 4.4–6.1 s the day
+before, so most of the drop in this table is the link, not the change. What the run does show
+of the change: a drawn film's first picture now comes 0.2–1.3 s after its first bytes whatever
+its size, with the engine loading from the first bytes on (it used to start after the last),
+and the films play at 60 draws a second (Menger's first open froze once for 4.1 s at the
+same point as section 2's once-a-browser freeze, which it most likely is). The first open in a fresh page is slower (5.9 s for the first film: 1.6 s for
+the link, 2.4 s before the request starts, 1.1 s of engine). A like-for-like figure needs a run
+at an hour when the bucket is slow again.
 
 On a link slower than the film (100 KB/s against the 1080p60 film's 288 KB a second), Play
 advances about a film second every three, holding the last frame between; a seek to the middle
