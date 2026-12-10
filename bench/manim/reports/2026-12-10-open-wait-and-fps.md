@@ -122,22 +122,30 @@ Bytes by part across the 48 drawn exports (477 MB): meshes 64%, point clouds 10%
 10%, records 9%, paths 6%. In the 2D explainer scenes (Derivative, Euler identity, Times tables,
 Linear maps) records are 88–99% of the file.
 
-Size experiments (`scripts/variant.py`: the exporter run with a changed coding, sizes only, the
-results are not films a reader takes):
+Size experiments (`scripts/variant.py`: the exporter run with a changed coding) on the 40
+scenes under 30 MiB, 172.4 MB as exported today:
 
-| Change | Needs | Ten scenes, 54.5 MB | Range |
-| --- | --- | --- | --- |
-| zstd level 19 instead of 9 | The exporter's setting only; readers unchanged | −23% | 0 to −39% |
-| Residuals zigzagged and stored as byte planes | A new coding in the format and both readers | −25% | −39% to +14% |
-| Both | | −32% | −45% to +10% |
+| Change | Needs | All 40 | Median scene | Range | The 12 scenes that are mostly records |
+| --- | --- | --- | --- | --- | --- |
+| zstd level 19 instead of 9 | The exporter's setting only; readers unchanged | −27% | −19% | −57% to +3% | −7% |
+| Level 19, residuals zigzagged and stored as byte planes | A new coding in the format and both readers | −35% | −27% | −73% to +49% | −9% |
+| Level 19, records' floats as integers on a 1/65,536 grid | A change to how records are stored, and both readers | −29% | −25% | −59% to −2% | −33% |
+| All three | | −37% | −35% | −74% to +49% | −44% |
 
-- The byte planes lose on small record-heavy films (Euler identity +9%, Linear maps +14%), so
-  they would have to be one more coding an array may pick, as the format already picks the
-  smallest of four.
-- **Records on a fixed grid.** Records are stored exactly (float32 bit patterns, differenced). With
-  their floats rounded to 1/65,536 and differenced as integers, five 2D scenes came out 10–30%
-  smaller, and 23–40% with level 19. Fidelity was not checked: some of the 68 floats may not
-  bear rounding, and `check.py` should say before this is believed.
+- **Level 19** is the only one that touches nothing else: its films pass `cmv-manimgx validate` and
+  play in the current player (Hopf fibration, Euler identity checked). It costs export time:
+  encoding all 40 took 313 s against 108 s (their renders take 352 s), a median 2.6 s a scene
+  against 1.5 s, at worst Kuramoto fireflies' 33 s against 3 s. One scene came out 3% larger
+  (Lagrange points). Films over 10 MiB: 7 before, 4 after.
+- **Byte planes** lose on 7 scenes (small record-heavy ones by 2–10%, Lozenge cubes by 49%), so
+  they would be one more coding an array may pick, as the format already picks the smallest of
+  four. Picking per scene the smaller of with and without gives −36% (−39% with the grid).
+- **Records on a grid.** Records are stored exactly today (float32 bit patterns, differenced).
+  What rounding them does to the picture, checked with `check.py` on 16 scenes (`round`: the
+  rounded values stored as the format stores them): the worst of 30 sampled frames stays at
+  50 dB or more in every scene (50.0–69.6 dB; with exact records 50.9–76.1 dB), typically
+  5–15 dB under the exact film, with under 0.1% of pixels more than 8/255 off (Surface plots
+  0.36%). A video film is 28–42 dB. Checked at 1280×720 only.
 
 Left to the player instead of stored (not measured here):
 
