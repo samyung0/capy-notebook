@@ -12,6 +12,10 @@ export type BoardImages = {
   /** The file for an id the board doesn't hold: a stored image. `foreign` marks
    * one stored for another board, which this board then stores as its own. */
   load?: (id: string) => Promise<{ file: Blob; foreign?: boolean } | null>;
+  /** Keeps a loaded image in the 5-minute access recheck while the board
+   * shows it; `onGone` runs if its read has been refused since
+   * (assetLoader.ts). Returns the release. */
+  watch?: (id: string, onGone: () => void) => () => void;
   /** A new image, or a stored one, the page refused: said to the person. */
   onRefused?: (error: unknown) => void;
   /** Whether an id is one this board's images are stored under: such an image is

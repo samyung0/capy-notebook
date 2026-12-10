@@ -12,13 +12,19 @@ import { FilmIntake } from './intake';
 import { muxMp4, nalUnits } from './mp4';
 import { TakeWriter } from './take';
 
-export type FilmRequest = { url: string };
+/** A film to read: downloaded from `url`, handed back whole at the end when
+ * the page keeps it (`keep`), or this device's copy (`bytes`). */
+export type FilmRequest =
+  | { bytes?: undefined; keep: boolean; url: string }
+  | { bytes: ArrayBuffer; keep?: undefined; url?: undefined };
 
 export type FilmReply =
   | { meta: FilmMeta; type: 'meta' }
   | { mp4: ArrayBuffer; type: 'video' }
   | { bytes: ArrayBuffer; done: boolean; type: 'take' }
-  | { message: string; type: 'error' };
+  | { message: string; type: 'error' }
+  /** The whole file, downloaded, for the page to keep (sourceCache.ts). */
+  | { bytes: ArrayBuffer; type: 'file' };
 
 /** zstd level of the take's arrays: ManimGX's writer uses 3; 1 is as small
  * on the example films, and faster. */
@@ -138,19 +144,14 @@ function video(film: Film) {
 
 self.addEventListener('message', async (event: MessageEvent<FilmRequest>) => {
   try {
-    const response = await fetch(event.data.url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    if (!response.body) throw new Error('the film has no body to read');
+    const request = event.data;
     const intake = new FilmIntake();
     let draw: ((c: number) => Promise<void>) | undefined;
     let told = false;
-    const reader = response.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      intake.push(value);
+    const take = async (part: Uint8Array) => {
+      intake.push(part);
       const film = intake.film;
-      if (!film) continue;
+      if (!film) return;
       if (!told) {
         told = true;
         post({ meta: film.meta, type: 'meta' });
@@ -159,9 +160,26 @@ self.addEventListener('message', async (event: MessageEvent<FilmRequest>) => {
       // a chunk is converted before more is read: what arrives meanwhile
       // waits in the browser
       if (draw) for (const c of intake.take()) await draw(c);
+    };
+    if (request.url === undefined) await take(new Uint8Array(request.bytes));
+    else {
+      const response = await fetch(request.url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.body) throw new Error('the film has no body to read');
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await take(value);
+      }
     }
     const film = intake.end();
     if (film.meta.form === 'video') video(film);
+    // After the MP4 is made from them: handing them over empties them here.
+    if (request.keep)
+      post({ bytes: film.bytes.buffer as ArrayBuffer, type: 'file' }, [
+        film.bytes.buffer as ArrayBuffer,
+      ]);
   } catch (error) {
     post({
       message: error instanceof Error ? error.message : String(error),

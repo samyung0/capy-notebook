@@ -1,5 +1,9 @@
-import { isApiError } from '@/api/client';
-import { assetLink } from '@/features/materials/resolvedAssetLinks';
+import {
+  AssetGone,
+  holdAsset,
+  type LoadedAsset,
+  loadAsset,
+} from '@/features/materials/assetLoader';
 import { fromBase64, toBase64 } from './base64';
 import type { BoardImages } from './boardImages';
 
@@ -17,39 +21,52 @@ export const gzipBoard = (doc: string) =>
 export const boardFile = (packed: ArrayBuffer, name: string) =>
   new File([packed], name, { type: 'application/gzip' });
 
-/** Boards fetched in this page, by asset id, base64. */
+/** Boards this tab holds apart from the loader, by asset id, base64: one
+ * uploaded here (shown from the document in hand), and a shared page's, read
+ * from its own asset route. */
 const fetched = new Map<string, Promise<string>>();
 
 /** A board just uploaded as `assetId`: shown from the document in hand. */
 export const rememberBoardAsset = (assetId: string, doc: string) =>
   fetched.set(assetId, Promise.resolve(doc));
 
+/** Boards read through the loader, by the file it gave: the file is the same
+ * object while a view holds it, so it is inflated once, and checked each time. */
+const inflated = new WeakMap<Blob, Promise<string>>();
+
+const inflate = async (packed: Blob) =>
+  toBase64(
+    new Uint8Array(
+      await new Response(
+        packed.stream().pipeThrough(new DecompressionStream('gzip'))
+      ).arrayBuffer()
+    )
+  );
+
 /** A board asset's document, base64, as `mountDrawingBoard` takes it: from
  * `url` where the page names one (a shared page's asset route), else through
- * the signed-in resolve. A failure is fetched again on the next ask, not
- * retried here. */
+ * the loader (assetLoader.ts), checked as any asset is. A failure is fetched
+ * again on the next ask, not retried here. */
 export function boardFromAsset(assetId: string, url?: string): Promise<string> {
-  let board = fetched.get(assetId);
-  if (!board) {
-    board = (
-      url
-        ? fetch(url)
-        : assetLink(assetId, new AbortController().signal, false).then((link) =>
-            fetch(link.url)
-          )
-    ).then(async (response) => {
-      if (!response.ok || !response.body)
-        throw new Error(`board asset fetch failed: ${response.status}`);
-      const inflated = response.body.pipeThrough(
-        new DecompressionStream('gzip')
-      );
-      return toBase64(
-        new Uint8Array(await new Response(inflated).arrayBuffer())
-      );
+  const held = fetched.get(assetId);
+  if (held) return held;
+  if (!url)
+    return loadAsset(assetId).then(({ blob }) => {
+      if (!blob) throw new Error('board asset without a file');
+      let doc = inflated.get(blob);
+      if (!doc) {
+        doc = inflate(blob);
+        inflated.set(blob, doc);
+      }
+      return doc;
     });
-    board.catch(() => fetched.delete(assetId));
-    fetched.set(assetId, board);
-  }
+  const board = fetch(url).then(async (response) => {
+    if (!response.ok)
+      throw new Error(`board asset fetch failed: ${response.status}`);
+    return inflate(await response.blob());
+  });
+  board.catch(() => fetched.delete(assetId));
+  fetched.set(assetId, board);
   return board;
 }
 
@@ -68,29 +85,22 @@ export function assetImages(
   onRefused: (error: unknown) => void
 ): BoardImages {
   const own = new Set(listed);
-  const signal = () => new AbortController().signal;
   return {
     load: async (id) => {
-      let link: Awaited<ReturnType<typeof assetLink>>;
+      let asset: LoadedAsset;
       try {
-        link = await assetLink(id, signal(), false);
+        asset = await loadAsset(id);
       } catch (error) {
         // No such asset for this reader: a hash never uploaded (a peer's image
         // still going up), a deleted image, or one of this canvas's the pruner
         // trashed. Asked again by the next view of it.
-        if (!(isApiError(error) && error.status === 404)) throw error;
-        return null;
+        if (error instanceof AssetGone) return null;
+        throw error;
       }
-      if (link.purpose !== 'image') return null;
-      let response = await fetch(link.url);
-      // The link in hand may have lapsed: one more, asked afresh.
-      if (!response.ok)
-        response = await fetch((await assetLink(id, signal(), true)).url);
-      if (!response.ok)
-        throw new Error(`image asset fetch failed: ${response.status}`);
+      if (asset.purpose !== 'image' || !asset.blob) return null;
       return {
-        file: await response.blob(),
-        foreign: link.materialId !== materialId,
+        file: asset.blob,
+        foreign: asset.materialId !== materialId,
       };
     },
     onRefused,
@@ -103,5 +113,6 @@ export function assetImages(
       return { bytes: asset.sizeBytes, id: asset.assetId };
     },
     stored: (id) => own.has(id),
+    watch: (id, onGone) => holdAsset(id, undefined, onGone),
   };
 }

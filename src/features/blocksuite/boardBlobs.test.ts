@@ -4,6 +4,31 @@ import { BoardBlobSource } from './boardBlobs';
 const png = (name = 'a.png') => new File(['x'], name, { type: 'image/png' });
 
 describe('BoardBlobSource', () => {
+  it('drops an image whose read is refused while shown, asking it again', async () => {
+    let refuse = () => undefined as void;
+    const release = vi.fn();
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({ file: png() })
+      .mockResolvedValueOnce(null);
+    const source = new BoardBlobSource({
+      load,
+      watch: (_id, onGone) => {
+        refuse = onGone;
+        return release;
+      },
+    });
+    const lost = vi.fn();
+    source.onLost = lost;
+    expect(await source.get('asset_1')).toBeInstanceOf(Blob);
+    refuse();
+    expect(lost).toHaveBeenCalledWith('asset_1');
+    expect(release).toHaveBeenCalledOnce();
+    // Its block asks again, and gets nothing now.
+    expect(await source.get('asset_1')).toBeNull();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('stores a new image before its block can land, and says where it went', async () => {
     let stored: (to: { bytes: number; id: string }) => void = () => undefined;
     const store = vi.fn(

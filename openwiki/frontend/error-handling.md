@@ -332,7 +332,8 @@ not offline use: without a service worker the app itself does not load offline.
   does nothing. Undo and Redo answered in the tab outlive a seed. A failed
   refetch's kept data is stored like any other (every persisted query).
 - Never stored in this cache: file, note, quiz and card bodies (a device keeps
-  those apart, as [device copies](plate-editor.md#device-copies)), collaboration tokens,
+  those apart, as [device copies](plate-editor.md#device-copies), and keeps
+  editor assets in their own store, `assetStore.ts`), collaboration tokens,
   presigned links, review sessions,
   answer keys (quiz and bank edit views), ingest slots, workspace stats, upload
   policy, billing, usage, account deletion preflight, searches, members and

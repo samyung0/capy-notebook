@@ -144,8 +144,28 @@ export async function uploadEditorAsset(
 export const deleteEditorAsset = (assetId: string) =>
   api.del<void>(`/editor-assets/${encodeURIComponent(assetId)}`);
 
-// Resolve at render/download time. Nothing persists the URL; a tab's views share
-// it in memory until it expires (`resolvedAssetLinks.ts`).
+/** One asset's answer to `check`: readable with a fresh link, or not (missing,
+ * not ready, trashed for this reader, or refused). */
+export type CheckedEditorAsset =
+  | ({ readable: true } & ResolvedEditorAsset)
+  | { assetId: string; readable: false };
+
+/** The most ids one `check` takes. */
+export const EDITOR_ASSET_CHECK_MAX = 200;
+
+/** Whether the caller may read each asset, with a fresh link for each it may,
+ * in the order asked (duplicates dropped): many at once, as a canvas opens or
+ * the 5-minute recheck runs (assetLoader.ts). */
+export function checkEditorAssets(ids: string[], signal?: AbortSignal) {
+  return api.post<{ assets: CheckedEditorAsset[] }>(
+    '/editor-assets/check',
+    { ids },
+    { signal }
+  );
+}
+
+// One asset's link, for opening the original in a tab; the views load through
+// `checkEditorAssets` (assetLoader.ts).
 export function resolveEditorAsset(assetId: string, signal?: AbortSignal) {
   return api.get<ResolvedEditorAsset>(
     `/editor-assets/${encodeURIComponent(assetId)}/resolve`,

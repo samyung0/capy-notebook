@@ -471,59 +471,193 @@ func editorAssetObjectKey(assetID, ext string) string {
 	return "editor-assets/" + assetID + "/" + store.ObjectKeyID("blob") + ext
 }
 
-func (a *api) resolveEditorAsset(w http.ResponseWriter, r *http.Request) {
-	asset, err := a.s.GetEditorAsset(r.Context(), chi.URLParam(r, "assetId"))
-	if err != nil || asset.Status != "ready" {
-		a.fail(w, store.ErrNotFound)
+// maxEditorAssetCheck is the most distinct asset ids one check takes.
+const maxEditorAssetCheck = 200
+
+// editorAssetLink is a readable asset's answer: a fresh signed link and what
+// the asset is.
+type editorAssetLink struct {
+	URL         string    `json:"url"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+	Name        string    `json:"name"`
+	Purpose     string    `json:"purpose"`
+	ContentType string    `json:"contentType"`
+	SizeBytes   int64     `json:"sizeBytes"`
+	MaterialID  string    `json:"materialId"`
+}
+
+// checkedEditorAsset is one asset's answer to check: readable with its link,
+// or {assetId, readable: false} for whatever resolve answers 404.
+type checkedEditorAsset struct {
+	AssetID  string `json:"assetId"`
+	Readable bool   `json:"readable"`
+	*editorAssetLink
+}
+
+// checkEditorAssetAccess answers POST /api/editor-assets/check: per distinct id,
+// in request order, whether the caller may read the asset, with a fresh link
+// for each one they may. The browser checks a page's images and audio in one
+// call instead of one resolve each.
+func (a *api) checkEditorAssetAccess(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := decode(r, &req); err != nil {
+		answerError(w, r, huma.Error400BadRequest("the body is {\"ids\": [asset ids]}"))
 		return
 	}
-	// A trashed asset stays hidden until its material's save restores it, but
-	// for the editors of the quiz it belongs to, until it is purged (Epo
-	// 2026-11-24): a canvas their tab kept comes back after a reload.
-	if asset.Trashed {
-		editor, err := a.s.EditsAssetQuiz(r.Context(), uid(r), asset)
-		if err != nil {
-			a.fail(w, err)
-			return
+	ids := make([]string, 0, len(req.IDs))
+	seen := make(map[string]bool, len(req.IDs))
+	for _, id := range req.IDs {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
 		}
-		if !editor {
-			a.fail(w, store.ErrNotFound)
-			return
-		}
 	}
-	readable, err := a.s.EditorAssetReadable(r.Context(), uid(r), asset)
-	// A material opened from the Trash shows its images and audio.
-	if err == nil && !readable && asset.MaterialID != "" {
-		readable, err = a.s.MaterialInTrashFor(r.Context(), uid(r), asset.MaterialID)
-	}
-	if err != nil {
-		a.fail(w, err)
+	if len(ids) == 0 || len(ids) > maxEditorAssetCheck {
+		answerError(w, r, huma.Error400BadRequest(fmt.Sprintf("name 1 to %d distinct asset ids", maxEditorAssetCheck)))
 		return
 	}
-	if !readable {
-		a.fail(w, store.ErrNotFound)
-		return
-	}
-	if a.blob == nil {
-		a.fail(w, errors.New("blob store not configured"))
-		return
-	}
-	objectPath, err := a.s.EditorAssetObjectPath(r.Context(), asset.ID)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	signed, err := a.blob.PresignGetWithExpiry(r.Context(), objectPath)
+	checked, err := a.checkEditorAssets(r.Context(), uid(r), ids)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"assetId": asset.ID, "url": signed.URL, "expiresAt": signed.ExpiresAt,
-		"name": asset.Name, "purpose": asset.Purpose, "contentType": asset.ContentType,
-		"sizeBytes": asset.SizeBytes, "materialId": asset.MaterialID,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"assets": checked})
+}
+
+// resolveEditorAsset is check for one id, answering 404 for an asset the
+// caller may not read. The MCP server reads assets through it.
+func (a *api) resolveEditorAsset(w http.ResponseWriter, r *http.Request) {
+	checked, err := a.checkEditorAssets(r.Context(), uid(r), []string{chi.URLParam(r, "assetId")})
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if !checked[0].Readable {
+		a.fail(w, store.ErrNotFound)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, struct {
+		AssetID string `json:"assetId"`
+		*editorAssetLink
+	}{checked[0].AssetID, checked[0].editorAssetLink})
+}
+
+// checkEditorAssets answers each of the distinct ids, in order: readable, with
+// a fresh link, by resolve's rule (editorAssetReadable), or not. The rows are
+// read in one query, and a live asset of a material is readable as its
+// material is, read for all of them in one more (ReadableMaterialIDs, the
+// rule of EditorAssetReadable's material branch); the rest are asked one by
+// one.
+func (a *api) checkEditorAssets(ctx context.Context, userID string, ids []string) ([]checkedEditorAsset, error) {
+	assets, err := a.s.GetEditorAssets(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	var materialIDs []string
+	for _, asset := range assets {
+		if asset.Status == "ready" && !asset.Trashed && asset.MaterialID != "" {
+			materialIDs = append(materialIDs, asset.MaterialID)
+		}
+	}
+	readableMaterials := map[string]bool{}
+	if len(materialIDs) > 0 {
+		readable, err := a.s.ReadableMaterialIDs(ctx, userID, materialIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range readable {
+			readableMaterials[id] = true
+		}
+	}
+	known := &materialAnswers{readable: readableMaterials, quizEditor: map[string]bool{}, trashReader: map[string]bool{}}
+	checked := make([]checkedEditorAsset, 0, len(ids))
+	for _, id := range ids {
+		answer := checkedEditorAsset{AssetID: id}
+		asset, ok := assets[id]
+		if ok && asset.Status == "ready" {
+			if answer.Readable, err = a.editorAssetReadable(ctx, userID, asset, known); err != nil {
+				return nil, err
+			}
+		}
+		if answer.Readable {
+			if a.blob == nil {
+				return nil, errors.New("blob store not configured")
+			}
+			signed, err := a.blob.PresignGetWithExpiry(ctx, asset.ObjectPath)
+			if err != nil {
+				return nil, err
+			}
+			answer.editorAssetLink = &editorAssetLink{
+				URL: signed.URL, ExpiresAt: signed.ExpiresAt, Name: asset.Name, Purpose: asset.Purpose,
+				ContentType: asset.ContentType, SizeBytes: asset.SizeBytes, MaterialID: asset.MaterialID,
+			}
+		}
+		checked = append(checked, answer)
+	}
+	return checked, nil
+}
+
+// materialAnswers is what one check learned per material, so many assets of
+// one material cost its queries once: whether the caller may read it (live
+// materials, read for the whole batch up front), edits it as a quiz, and may
+// read it from the Trash.
+type materialAnswers struct {
+	readable    map[string]bool
+	quizEditor  map[string]bool
+	trashReader map[string]bool
+}
+
+// remembered answers ask for materialID once per check.
+func remembered(answers map[string]bool, materialID string, ask func() (bool, error)) (bool, error) {
+	if answer, ok := answers[materialID]; ok {
+		return answer, nil
+	}
+	answer, err := ask()
+	if err == nil {
+		answers[materialID] = answer
+	}
+	return answer, err
+}
+
+// editorAssetReadable is resolve's rule for a ready asset. known holds the
+// live materials the caller may read, which answer for a live asset of a
+// material, and the answers asked so far in this check.
+func (a *api) editorAssetReadable(
+	ctx context.Context,
+	userID string,
+	asset store.EditorAsset,
+	known *materialAnswers,
+) (bool, error) {
+	// A trashed asset stays hidden until its material's save restores it, but
+	// for the editors of the quiz it belongs to, until it is purged (Epo
+	// 2026-11-24): a canvas their tab kept comes back after a reload.
+	if asset.Trashed {
+		editor, err := remembered(known.quizEditor, asset.MaterialID, func() (bool, error) {
+			return a.s.EditsAssetQuiz(ctx, userID, asset)
+		})
+		if err != nil || !editor {
+			return false, err
+		}
+	}
+	var readable bool
+	var err error
+	if asset.MaterialID != "" && !asset.Trashed {
+		readable = known.readable[asset.MaterialID]
+	} else {
+		readable, err = a.s.EditorAssetReadable(ctx, userID, asset)
+	}
+	// A material opened from the Trash shows its images and audio.
+	if err == nil && !readable && asset.MaterialID != "" {
+		readable, err = remembered(known.trashReader, asset.MaterialID, func() (bool, error) {
+			return a.s.MaterialInTrashFor(ctx, userID, asset.MaterialID)
+		})
+	}
+	return readable, err
 }
 
 func editorAssetSignatureAllowed(purpose, ext string, data []byte) bool {

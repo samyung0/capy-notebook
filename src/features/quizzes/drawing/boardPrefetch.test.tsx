@@ -28,10 +28,11 @@ vi.mock('./DrawingBoardScreen', () => ({
   ),
 }));
 const link = vi.hoisted(() => ({
-  resolve: (_url: { url: string }) => undefined as void,
+  resolve: (_asset: { blob: Blob }) => undefined as void,
 }));
-vi.mock('@/features/materials/resolvedAssetLinks', () => ({
-  assetLink: () =>
+vi.mock('@/features/materials/assetLoader', () => ({
+  holdAsset: () => () => undefined,
+  loadAsset: () =>
     new Promise((resolve) => {
       link.resolve = resolve;
     }),
@@ -129,10 +130,6 @@ it('a sample field holds the board only once its sample board is fetched', async
       .stream()
       .pipeThrough(new CompressionStream('gzip'))
   ).arrayBuffer();
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => new Response(gzipped))
-  );
   const root = mount();
   await act(async () =>
     root.render(
@@ -148,7 +145,7 @@ it('a sample field holds the board only once its sample board is fetched', async
   await runIdle();
   expect(document.querySelector('[data-board]')).toBeNull();
 
-  await act(async () => link.resolve({ url: 'https://assets.invalid/board' }));
+  await act(async () => link.resolve({ blob: new Blob([gzipped]) }));
   // Fetched and inflated, the sample shows (unreadable here) and the board waits
   // for idle time.
   for (let i = 0; i < 50 && idle.size === 0; i++)

@@ -79,8 +79,10 @@ One Office file at a time rarely races; 40 canvas images at open would.
   marks use in memory and the index is written with the next write.
 - **Files** (films) stay in `sourceCache.ts` keyed by SHA-256, as Office
   bytes are (`sourceBytes`, `sourceOpen.ts:112`): a file id's bytes can
-  change (Office edits, exports, conversions), its SHA-256 cannot. Its
-  writes move under the same lock.
+  change (Office edits, exports, conversions), its SHA-256 cannot. Built
+  without a lock there: a film is written once, after its download, and the
+  device copies written as a page goes can't wait on one; a write lost to a
+  race is only a download next time.
 - Both belong to the signed-in account and go at sign-out or when another
   account signs in (`claimSourceCache` claims both), and both leave offline
   drafts their reserve; a refused draft write evicts from either.
@@ -137,10 +139,10 @@ when access was last confirmed.
   the page stops the worker only once it has both, and stores the bytes
   after the hash check. A video film's bytes are posted after muxing, which
   reads them. No second download.
-- **Film identity**: `FilmEmbed.tsx:57`, `SlideFilm.tsx:147` and
-  `SlideFilmPicker.tsx:111` key `FilmView` by link, and its effect runs on a
-  new link: they key by file id, and `resumeAt` too (`FilmView.tsx:44`), so
-  a new link neither restarts the film nor loses its place.
+- **Film identity**: `resumeAt` is keyed by file id (`FilmView.tsx:44`), so
+  a film shown again with a new link opens where it was. The views stay
+  keyed by link: a new link only comes with a retry or a new mount, and it
+  reads the device copy.
 
 ## Considered
 
@@ -159,6 +161,31 @@ read by URL. Moving them onto bytes costs pdf.js its range loading (a cold
 open paints later) and a copy per document (pdf.js takes the array it is
 given). The one cheap fix, a student's PDF opened twice
 (`PaperPane.tsx:237`), can go alone.
+
+## Built (2026-12-10)
+
+Steps 1–4 on `claude/asset-loader`. Where the build differs from the text
+above: a gone answer takes today's failed path in `MediaAssetView` (the
+material's removed list is checked again, and the view reads as removed once
+it is listed), and the source store has no lock (above). The check also
+needed a rate-limit fix: every path ending in `/check` was an AI grading
+route, so `/api/editor-assets/check` is kept in the default class. Step 5
+waits for a UAT deploy.
+
+The reviewer's fixes (2026-12-11):
+- the stored details' header is URI-encoded: a name past Latin-1 (a macOS
+  screenshot's, CJK) threw, and such files were never kept;
+- a store write checks it is still the account that started the download;
+- a canvas image refused while shown drops its asked file and its
+  BlockSuite URL, so it draws as missing instead of keeping the old picture;
+- a fresh load after a failed show downloads again, never the file in hand;
+- one `blob:` URL per file for all its views, revoked 10 s after no view
+  holds that file (no skeleton frame on a remount);
+- the gateway asks a material's quiz-editor and Trash answers once per check;
+- a board read through the loader is inflated once per file, and a kept
+  question canvas is checked without downloading its picture.
+Left as is: a film read from the device is hashed again before it plays, as
+Office bytes are (`readCachedSource`).
 
 ## Steps
 

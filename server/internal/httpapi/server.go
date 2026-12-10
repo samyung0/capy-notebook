@@ -321,6 +321,7 @@ func New(s *store.Store, b blob.Store, pipe *pipeline.Client, rdb *redis.Client,
 	r.Delete("/api/sources/uploads/{uploadId}", a.cancelSourceUpload)
 	r.Post("/api/sources/batches/{batchId}/removed", a.removeUnsentSource)
 	r.Get("/api/editor-assets/{assetId}/resolve", a.resolveEditorAsset)
+	r.Post("/api/editor-assets/check", a.checkEditorAssetAccess)
 	r.Post("/api/workspaces/{id}/chat/stream", a.chatStream)
 	r.Post("/api/chat/stream", a.accountChatStream)
 	r.Get("/api/conversations/{id}/messages/{messageId}/stream", a.resumeTurn)

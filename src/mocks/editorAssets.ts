@@ -172,29 +172,48 @@ export const editorAssetHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.get('/api/editor-assets/:id/resolve', async ({ params }) => {
-    const id = String(params.id);
-    const board = mockBoardAssets.get(id);
-    if (board !== undefined)
-      return HttpResponse.json({
-        assetId: id,
-        contentType: 'application/gzip',
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        name: 'sample.board',
-        purpose: 'board',
-        sizeBytes: board.length,
-        url: await boardUrl(board),
-      });
-    const asset = assets[id];
-    if (!asset) return new HttpResponse(null, { status: 404 });
-    return HttpResponse.json({
-      assetId: id,
-      contentType: uploads.get(id)?.contentType ?? 'image/svg+xml',
-      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      materialId: uploads.get(id)?.materialId,
-      name: asset.name,
-      purpose: uploads.get(id)?.purpose ?? 'image',
-      sizeBytes: asset.url.length,
-      url: asset.url,
-    });
+    const resolved = await resolveMockAsset(String(params.id));
+    return resolved
+      ? HttpResponse.json(resolved)
+      : new HttpResponse(null, { status: 404 });
+  }),
+  http.post('/api/editor-assets/check', async ({ request }) => {
+    const { ids } = (await request.json()) as { ids: string[] };
+    const assets = await Promise.all(
+      [...new Set(ids)].map(async (assetId) => {
+        const resolved = await resolveMockAsset(assetId);
+        return resolved
+          ? { ...resolved, readable: true }
+          : { assetId, readable: false };
+      })
+    );
+    return HttpResponse.json({ assets });
   }),
 ];
+
+/** An asset as `resolve` answers it, or null where it 404s. */
+async function resolveMockAsset(id: string) {
+  const board = mockBoardAssets.get(id);
+  if (board !== undefined)
+    return {
+      assetId: id,
+      contentType: 'application/gzip',
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      name: 'sample.board',
+      purpose: 'board',
+      sizeBytes: board.length,
+      url: await boardUrl(board),
+    };
+  const asset = assets[id];
+  if (!asset) return null;
+  return {
+    assetId: id,
+    contentType: uploads.get(id)?.contentType ?? 'image/svg+xml',
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    materialId: uploads.get(id)?.materialId,
+    name: asset.name,
+    purpose: uploads.get(id)?.purpose ?? 'image',
+    sizeBytes: asset.url.length,
+    url: asset.url,
+  };
+}

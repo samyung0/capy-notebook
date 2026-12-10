@@ -15,8 +15,11 @@ const { document, window } = parseHTML(
 );
 Object.assign(globalThis, { document, IS_REACT_ACT_ENVIRONMENT: true, window });
 
-const resolveEditorAsset = vi.hoisted(() => vi.fn());
-vi.mock('@/api/editorAssets', () => ({ resolveEditorAsset }));
+const checkEditorAssets = vi.hoisted(() => vi.fn());
+vi.mock('@/api/editorAssets', () => ({
+  checkEditorAssets,
+  EDITOR_ASSET_CHECK_MAX: 200,
+}));
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MediaAssetView, RemovedAssetsContext } = await import(
@@ -70,7 +73,9 @@ it('shows media its uploader deleted as removed', () => {
 // An image deleted while its note is open fails to resolve: the material's
 // list is checked again, and the image reads as removed once it is listed.
 it('checks the list again when an image fails to load', async () => {
-  resolveEditorAsset.mockRejectedValue(new Error('not found'));
+  checkEditorAssets.mockResolvedValue({
+    assets: [{ assetId: 'asset_new', readable: false }],
+  });
   const recheck = vi.fn();
   const root = createRoot(document.getElementById('root') as never);
   const show = (ids: string[]) =>
@@ -94,12 +99,22 @@ it('checks the list again when an image fails to load', async () => {
 // toolbar shows once the clip is pressed (a tap where nothing hovers) until a
 // press elsewhere (Epo 2026-12-06).
 it('shows an audio clip with its caption, and its toolbar once pressed', async () => {
-  const { forgetAssetLinks } = await import('./resolvedAssetLinks');
-  forgetAssetLinks();
-  resolveEditorAsset.mockReset();
-  resolveEditorAsset.mockResolvedValue({
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    url: 'https://bucket/tone.wav',
+  const { forgetAssets } = await import('./assetLoader');
+  forgetAssets();
+  checkEditorAssets.mockReset();
+  checkEditorAssets.mockResolvedValue({
+    assets: [
+      {
+        assetId: 'asset_tone',
+        contentType: 'audio/wav',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        name: 'tone.wav',
+        purpose: 'audio',
+        readable: true,
+        sizeBytes: 3,
+        url: 'https://bucket/tone.wav',
+      },
+    ],
   });
   const root = createRoot(document.getElementById('root') as never);
   await act(async () =>
@@ -113,6 +128,8 @@ it('shows an audio clip with its caption, and its toolbar once pressed', async (
     )
   );
   const figure = () => document.getElementById('root')!;
+  // The check goes out a few milliseconds on, with any other ids asked.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   await act(() =>
     vi.waitFor(() => expect(figure().querySelector('audio')).not.toBeNull())
   );
@@ -132,37 +149,21 @@ it('shows an audio clip with its caption, and its toolbar once pressed', async (
   await act(async () => root.unmount());
 });
 
-it('asks once for a link it still holds, and again once it failed', async () => {
-  const { assetLink, forgetAssetLinks } = await import('./resolvedAssetLinks');
-  forgetAssetLinks();
-  resolveEditorAsset.mockReset();
-  resolveEditorAsset.mockResolvedValue({
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    url: 'https://bucket/a',
-  });
-  const { signal } = new AbortController();
-  await assetLink('asset_a', signal, false);
-  await assetLink('asset_a', signal, false);
-  expect(resolveEditorAsset).toHaveBeenCalledTimes(1);
-  await assetLink('asset_a', signal, true);
-  expect(resolveEditorAsset).toHaveBeenCalledTimes(2);
-});
-
-// A link asked offline whose failure lands once the connection is back, its
+// A check asked offline whose failure lands once the connection is back, its
 // `online` event gone before it: asked again at once, not left failed until
 // the next reconnect. The second, asked online, fails and stays failed.
-it('asks again at once for a link that failed offline once the connection is back', async () => {
-  const { forgetAssetLinks } = await import('./resolvedAssetLinks');
-  forgetAssetLinks();
-  resolveEditorAsset.mockReset();
+it('asks again at once for a check that failed offline once the connection is back', async () => {
+  const { forgetAssets } = await import('./assetLoader');
+  forgetAssets();
+  checkEditorAssets.mockReset();
   let fail = (_error: Error) => undefined as void;
-  resolveEditorAsset.mockImplementationOnce(
+  checkEditorAssets.mockImplementationOnce(
     () =>
       new Promise((_resolve, reject) => {
         fail = reject;
       })
   );
-  resolveEditorAsset.mockRejectedValue(new TypeError('Failed to fetch'));
+  checkEditorAssets.mockRejectedValue(new TypeError('Failed to fetch'));
   const browser = { onLine: false };
   vi.stubGlobal('navigator', browser);
   const root = createRoot(document.getElementById('root') as never);
@@ -173,15 +174,15 @@ it('asks again at once for a link that failed offline once the connection is bac
       )
     );
     await act(() =>
-      vi.waitFor(() => expect(resolveEditorAsset).toHaveBeenCalledOnce())
+      vi.waitFor(() => expect(checkEditorAssets).toHaveBeenCalledOnce())
     );
     browser.onLine = true;
     await act(async () => fail(new TypeError('Failed to fetch')));
     await act(() =>
-      vi.waitFor(() => expect(resolveEditorAsset).toHaveBeenCalledTimes(2))
+      vi.waitFor(() => expect(checkEditorAssets).toHaveBeenCalledTimes(2))
     );
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(resolveEditorAsset).toHaveBeenCalledTimes(2);
+    expect(checkEditorAssets).toHaveBeenCalledTimes(2);
     expect(document.getElementById('root')?.textContent).toContain(
       m.material_asset_failed()
     );

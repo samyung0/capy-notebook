@@ -131,6 +131,16 @@ only has to cover its start.
 - A file that ends short of its index, or runs past it, fails the film as a
   failed fetch does.
 
+**Kept on the device** (Epo 2026-12-10, `todo-asset-loader.md`). A film whose
+link names its SHA-256 is kept beside Office bytes (`sourceCache.ts`): the page
+reads that copy first and hands the worker its bytes, which it reads as one
+arrival. Otherwise the worker streams the download as above and, once its
+last take or its video is made, hands the whole file back (`file`); the page
+lets the worker go only then, and keeps the file once it hashes to its
+SHA-256. The `/links` call stays the film's access check. Where a film was is
+kept by its file id, not its link, so a film shown again with a new link
+opens where it was.
+
 Measured (`bench/manim/reports/2026-12-10-open-wait-and-fps.md`): a 10 MB
 drawn film's first picture, read straight from UAT's bucket, at 1.2–1.7 s
 against 3.0–5.7 s for the whole download; on a 200 KB/s link 2.0 s against

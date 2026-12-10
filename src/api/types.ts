@@ -322,7 +322,9 @@ export type TrashItem = Omit<GenTrashItem, 'preview'> & {
 /** A file the viewer has resolved through GET /files/{id}/links: `url` is a
  * short-lived presigned read, the only URL the browser ever holds for file
  * bytes; `previewUrl` is a presence marker for PDF sources. */
-export type ViewableFile = SourceFile & { url: string };
+/** A file as a view shows it: its link, and its SHA-256 where the link names
+ * one (a device copy's key, sourceCache.ts). */
+export type ViewableFile = SourceFile & { sha?: string; url: string };
 
 export type SearchResult = GenSearchResult;
 

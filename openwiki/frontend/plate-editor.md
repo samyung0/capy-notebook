@@ -621,9 +621,10 @@ skeleton while its asset resolves (`MediaAssetView`), so nothing flashes in
 between (Epo, 2026-10-10). Slate mounts every block, so a node resolves its
 link only as its block nears the note's scroll area (`useNearScreen` with that
 area as its root, as embeds join their rooms; a link the tab holds shows at
-once), and views of one asset asking
-together share one `resolve` request (`resolvedAssetLinks.ts`, Epo
-2026-12-01: a note with 150 images sent 150 at open). An upload superseded by a newer one of the same
+once), and the ids asked within a few milliseconds go in one `check`
+(`assetLoader.ts`, Epo 2026-12-01: a note with 150 images sent 150 resolves at
+open; 2026-12-10: checked per file, kept on the device, rechecked every 5
+minutes while shown, [authorization](../authorization-permissions-lifecycles.md)). An upload superseded by a newer one of the same
 block (its effect run again) leaves the block's state to that one. A refused
 upload leaves the empty placeholder (pick again, or delete it) with the
 storage notice or the error under it; an audio placeholder keeps the name,
@@ -3572,8 +3573,8 @@ The editor stays mounted, joined and undoable behind it (its mounts hidden and `
 `NotePreview` portals into a host under the editor's save strips, so the strips and their
 actions stay reachable (Review leaves Preview first), and it reads none of the editor's
 contexts. It draws `PaintedNote` from the editor's own value, so it reads no note body,
-opens offline and shows text not yet saved; images use the links the editor already holds
-(`resolvedAssetLinks.ts`). It
+opens offline and shows text not yet saved; images use the files the editor already holds
+(`assetLoader.ts`). It
 redraws at most every 250 ms from the editor's value changes (`subscribeNoteValue`), which
 a collaborator's typing runs through too, and only changed blocks draw again. A room swap
 hands it the next editor without moving the reader.

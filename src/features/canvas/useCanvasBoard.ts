@@ -470,7 +470,7 @@ export function useCanvasBoard(
           board = mountDrawingBoard(host, {
             board: 'workspace',
             // A reader stores nothing: another canvas's image stays as it is.
-            images: tools ? images : { load: images.load },
+            images: tools ? images : { load: images.load, watch: images.watch },
             kept: keptView(id),
             locked: locked.current,
             onEditor: (cardId) => {

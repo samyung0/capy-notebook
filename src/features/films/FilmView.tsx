@@ -11,6 +11,7 @@ import { userToast } from '@/components/ui/userToast';
 import { FileError, FileLoading } from '@/features/files/FileStates';
 import { CannotShow } from '@/features/materials/CannotShow';
 import { m } from '@/i18n';
+import { cacheSource, hashesTo, readCachedSource } from '@/lib/sourceCache';
 import type { FilmMeta } from './cmv';
 import { type Chapter, type FilmControl, videoControl } from './control';
 import { DrawnPlayer } from './drawnPlayer';
@@ -40,7 +41,7 @@ function toastNoWebGpu() {
 }
 
 /** Where each film was when its player let go (a film block scrolled away),
- * by link: it opens there again, paused. */
+ * by file: it opens there again, paused, whatever link it comes back with. */
 const resumeAt = new Map<string, number>();
 
 type State =
@@ -62,10 +63,12 @@ export default function FilmView({
   contain = false,
   embedded = false,
   fresh = false,
+  id,
   name,
   onClose,
   onPlayer,
   onRetry,
+  sha,
   url,
 }: {
   contain?: boolean;
@@ -73,12 +76,17 @@ export default function FilmView({
   /** Open on its first frame, not where it rests elsewhere on the page
    * (Insert › Manim film's still; Epo 2026-11-30, "use first frame"). */
   fresh?: boolean;
+  /** The film's file id: where it was is kept by it. */
+  id: string;
   name: string;
   onClose?: () => void;
   /** Given a drawn film's player once it is up, and null as it goes: the
    * films preview's inspect hook (bench/manim/scripts/preview). */
   onPlayer?: (player: DrawnPlayer | null) => void;
   onRetry: () => void;
+  /** The file's SHA-256, which its device copy is kept under
+   * (sourceCache.ts); a film without one is only downloaded. */
+  sha?: string;
   url: string;
 }) {
   const [state, setState] = useState<State>({ phase: 'loading' });
@@ -116,6 +124,13 @@ export default function FilmView({
     });
     let src: string | undefined;
     let meta: FilmMeta | undefined;
+    // its last take or its video is in, and whether the worker still owes
+    // the downloaded file: it is let go once both are settled
+    let finished = false;
+    let owed = false;
+    const settle = () => {
+      if (finished && !owed) worker.terminate();
+    };
     // the effect ended or the film failed: a late WebGPU answer changes nothing
     let over = false;
     takes.current = [];
@@ -143,7 +158,8 @@ export default function FilmView({
       } else if (reply.type === 'video' && meta) {
         src = URL.createObjectURL(new Blob([reply.mp4], { type: 'video/mp4' }));
         setState({ meta, phase: 'video', src });
-        worker.terminate();
+        finished = true;
+        settle();
       } else if (reply.type === 'take') {
         const bytes = new Uint8Array(reply.bytes);
         takes.current.push(bytes);
@@ -151,7 +167,18 @@ export default function FilmView({
         player.current?.feed(bytes, reply.done);
         // Its last: the worker's decoded arrays (hundreds of MB on a 3D
         // film) are let go now, not when the film is.
-        if (reply.done) worker.terminate();
+        if (reply.done) {
+          finished = true;
+          settle();
+        }
+      } else if (reply.type === 'file') {
+        owed = false;
+        settle();
+        const bytes = new Uint8Array(reply.bytes);
+        if (sha)
+          void hashesTo(sha, bytes).then((ok) => {
+            if (ok) void cacheSource(sha, bytes, undefined, true);
+          });
       } else {
         over = true;
         setState({ phase: 'failed' });
@@ -161,13 +188,24 @@ export default function FilmView({
       over = true;
       setState({ phase: 'failed' });
     });
-    worker.postMessage({ url } satisfies FilmRequest);
+    // This device's copy when it has one, else the download, kept once whole.
+    void (sha ? readCachedSource(sha) : Promise.resolve(null)).then((copy) => {
+      if (over) return;
+      if (copy) {
+        worker.postMessage({ bytes: copy.buffer } satisfies FilmRequest, [
+          copy.buffer,
+        ]);
+        return;
+      }
+      owed = !!sha;
+      worker.postMessage({ keep: owed, url } satisfies FilmRequest);
+    });
     return () => {
       over = true;
       worker.terminate();
       if (src) URL.revokeObjectURL(src);
     };
-  }, [url]);
+  }, [sha, url]);
 
   const drawn = state.phase === 'drawn';
   const meta = drawn ? state.meta : null;
@@ -189,7 +227,7 @@ export default function FilmView({
             box.current,
             canvas.current,
             filmWidth,
-            resume.get(url) ?? 0,
+            resume.get(id) ?? 0,
             {
               onChange: changed,
               onDrawn: () => setPoster(null),
@@ -229,12 +267,12 @@ export default function FilmView({
       if (player.current) {
         playerChanged(null);
         paper.current = player.current.theme;
-        resume.set(url, player.current.destroy());
+        resume.set(id, player.current.destroy());
       }
       player.current = null;
       release?.();
     };
-  }, [meta, filmWidth, resting, url]);
+  }, [meta, filmWidth, resting, id]);
 
   // a drawn film's controls: its player, or while that isn't up (loading, or
   // resting) where it will be
@@ -264,17 +302,17 @@ export default function FilmView({
         if (player.current) player.current.rate = r;
       },
       get time() {
-        return player.current?.time ?? resume.get(url) ?? 0;
+        return player.current?.time ?? resume.get(id) ?? 0;
       },
       set time(t) {
         if (player.current) player.current.time = t;
         else {
-          resume.set(url, t);
+          resume.set(id, t);
           wake();
         }
       },
     };
-  }, [meta, url]);
+  }, [meta, id]);
   const videoFilm = useMemo(() => video && videoControl(video), [video]);
 
   if (embedded && state.phase === 'failed')
@@ -310,7 +348,7 @@ export default function FilmView({
         onClick={() => toggle.current?.()}
         onError={() => setState({ phase: 'failed' })}
         onLoadedMetadata={(event) => {
-          event.currentTarget.currentTime = resume.get(url) ?? 0;
+          event.currentTarget.currentTime = resume.get(id) ?? 0;
           changed(); // its duration
         }}
         onSeeked={changed}
@@ -318,7 +356,7 @@ export default function FilmView({
           setVideo(element);
           if (!element) return;
           return () => {
-            resume.set(url, element.currentTime);
+            resume.set(id, element.currentTime);
           };
         }}
         src={state.src}

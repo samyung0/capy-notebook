@@ -22,6 +22,7 @@ func TestClassifySplitsEditorFromChat(t *testing.T) {
 		"/api/learning/history":                              classDefault,
 		"/api/review/check":                                  classAI,
 		"/api/bank/questions/q_1/check":                      classAI,
+		"/api/editor-assets/check":                           classDefault,
 		"/api/public/quizzes/mat_1.sig/grade":                classDefault,
 		"/api/workspaces/ws_1/ai/copilot":                    classEditor,
 		"/api/workspaces/ws_1/sources/uploads":               classDefault,

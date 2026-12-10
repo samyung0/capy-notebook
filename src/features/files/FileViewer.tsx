@@ -378,7 +378,7 @@ function FileViewerContent({
     <ResolvedFileView
       annotationsReadOnly={trashed || frozen || !!links.storageFull}
       canEdit={canEdit}
-      file={{ ...file, url: links.url }}
+      file={{ ...file, sha: links.sourceSHA256, url: links.url }}
       imageZoom={imageZoom}
       onImageZoomChange={onImageZoomChange}
       onRetryLinks={() => refetchLinks()}
@@ -612,9 +612,11 @@ function ResolvedFileView({
     return lazyView(
       <div className="contents" ref={filmRoot}>
         <FilmView
+          id={file.id}
           key={`${file.url}:${previewAttempt}`}
           name={file.name}
           onRetry={retryPreview}
+          sha={file.sha}
           url={file.url}
         />
       </div>

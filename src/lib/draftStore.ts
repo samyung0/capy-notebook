@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { splitUpdate } from '@/features/collaboration/pieces';
+import { evictOldestAsset } from './assetStore';
 import type { EditDraft } from './editDrafts';
 import { evictOldestSource } from './sourceCache';
 
@@ -497,7 +498,10 @@ async function runFreeingQuota(
     } catch (error) {
       const quota =
         error instanceof DOMException && error.name === 'QuotaExceededError';
-      if (!(quota && (await evictOldestSource()))) throw error;
+      if (
+        !(quota && ((await evictOldestSource()) || (await evictOldestAsset())))
+      )
+        throw error;
     }
   }
 }
