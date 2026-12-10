@@ -490,9 +490,12 @@ marks with its own model (`set_marks`). What an MCP write sets going is
 charged as it is in the app: processing a file an agent uploads, re-runs
 (`retry_processing`) or copies or moves into a workspace of another
 embedding space (`copy_item`, `update_item`) is File processing (surface
-`ingest`, refused when the user's credits are used up), and an assignment
-an agent sets to AI marking (`save_assignment`) is marked by Capy on the
-class's credits when members submit.
+`ingest`, refused when the user's credits are used up). Setting an
+assignment to AI marking (`save_assignment`, `ai` or `ai_approve`) is only a
+setting and spends nothing (Epo 2026-12-10): each submission is then marked
+on the credits of the member who submits it (`AnswerToMark.PayerID`, Epo
+2026-11-08), and staff who press Grade with AI or Regrade pay for that run
+themselves (`markingRequest.payerOf`).
 
 **Results** carry `structuredContent`, checked against an output schema the
 SDK infers from the tool's Go output type, and the same JSON as text. A
