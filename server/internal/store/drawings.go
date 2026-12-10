@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -270,6 +272,77 @@ func (s *Store) DrawingPictures(ctx context.Context, drawingID string) ([]Drawin
 		var p DrawingPicture
 		return p, row.Scan(&p.SourceID, &p.Object.Key, &p.Object.Bytes, &p.Object.Type)
 	})
+}
+
+// DrawingQuestionPictures are the pictures on the canvas a drawing was drawn
+// on, by their ids on its board (Epo 2026-12-10, "im fine with pointing to
+// teachers photos"): an answer's board points to its question's pictures
+// instead of holding copies, so whoever reads the drawing loads them from the
+// question, uncharged to the drawer. An assignment's come from its frozen
+// questions, a practice drawing's from its attempt's copy of the question.
+// One whose asset is gone is left out: the board shows it as missing.
+func (s *Store) DrawingQuestionPictures(ctx context.Context, d Drawing) ([]DrawingPicture, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(a.questions, t.questions) FROM attempts t
+		LEFT JOIN assignments a ON a.id=t.assignment_id WHERE t.id=$1`, d.AttemptID).Scan(&raw)
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var qs []map[string]any
+	if json.Unmarshal(raw, &qs) != nil {
+		return nil, nil
+	}
+	pictures := drawingCanvasPictures(qs, d.PartID)
+	if len(pictures) == 0 {
+		return nil, nil
+	}
+	assets := make([]string, 0, len(pictures))
+	for _, asset := range pictures {
+		assets = append(assets, asset)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, object_path, size_bytes, content_type FROM editor_assets
+		WHERE id = ANY($1) AND status='ready'`, assets)
+	if err != nil {
+		return nil, err
+	}
+	objects := map[string]DrawingObject{}
+	var id string
+	var object DrawingObject
+	if _, err := pgx.ForEachRow(rows, []any{&id, &object.Key, &object.Bytes, &object.Type}, func() error {
+		objects[id] = object
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	out := []DrawingPicture{}
+	for _, source := range slices.Sorted(maps.Keys(pictures)) {
+		if object, ok := objects[pictures[source]]; ok {
+			out = append(out, DrawingPicture{SourceID: source, Object: object})
+		}
+	}
+	return out, nil
+}
+
+// drawingCanvasPictures are the pictures of the canvas partID answers in:
+// its own, or the group's or stem's its shared parts answer in.
+func drawingCanvasPictures(qs []map[string]any, partID string) map[string]string {
+	for _, q := range qs {
+		parts, _ := q["parts"].([]any)
+		for i, raw := range parts {
+			if p, _ := raw.(map[string]any); p["id"] != partID {
+				continue
+			}
+			canvas, ok := questions.PartAnswerCanvas(q, i)
+			if !ok {
+				return nil
+			}
+			return questions.CanvasPictures(canvas.Block)
+		}
+	}
+	return nil
 }
 
 // AttemptDrawings are an attempt's drawings by part id.

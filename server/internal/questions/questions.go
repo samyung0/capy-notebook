@@ -1884,10 +1884,12 @@ func drawnCanvas(raw any) (board, image string, ok bool) {
 }
 
 // RewriteAssetIDs maps image assets through idMap and removes images whose
-// asset has no replacement; a drawn canvas missing a replacement for any of
-// its assets (its board, its picture, a picture on its board) is left empty,
-// as a drawn sample answer goes whole. It returns false when a part is left
-// without content, because that question can no longer be stored.
+// asset has no replacement, as a drawn sample answer goes whole; a drawn
+// canvas keeps every asset it names, its board, its picture and the pictures
+// on its board, mapped where idMap has a copy and named as it was where it has
+// none (Epo 2026-12-10: a reference that cannot be resolved never empties
+// what holds it). It returns false when a part is left without content,
+// because that question can no longer be stored.
 func RewriteAssetIDs(q map[string]any, idMap map[string]string) bool {
 	rewrite := func(raw any) []any {
 		blocks, _ := raw.([]any)
@@ -1900,25 +1902,23 @@ func RewriteAssetIDs(q map[string]any, idMap map[string]string) bool {
 				block.(map[string]any)["image"].(map[string]any)["assetId"] = idMap[id]
 			}
 			if board, image, ok := drawnCanvas(block); ok {
-				b := block.(map[string]any)
-				pictures := CanvasPictures(b)
-				missing := idMap[board] == "" || idMap[image] == ""
-				for _, asset := range pictures {
-					missing = missing || idMap[asset] == ""
-				}
-				if missing {
-					delete(b, "board")
-					delete(b, "image")
-					delete(b, "pictures")
-				} else {
-					b["board"], b["image"] = idMap[board], idMap[image]
-					if pictures != nil {
-						moved := make(map[string]any, len(pictures))
-						for id, asset := range pictures {
-							moved[id] = idMap[asset]
-						}
-						b["pictures"] = moved
+				// An asset with no copy (gone, or not the copier's to copy)
+				// stays named: the canvas keeps its reference and shows what
+				// it cannot load as missing (Epo 2026-12-10).
+				moved := func(asset string) string {
+					if copied := idMap[asset]; copied != "" {
+						return copied
 					}
+					return asset
+				}
+				b := block.(map[string]any)
+				b["board"], b["image"] = moved(board), moved(image)
+				if pictures := CanvasPictures(b); pictures != nil {
+					next := make(map[string]any, len(pictures))
+					for id, asset := range pictures {
+						next[id] = moved(asset)
+					}
+					b["pictures"] = next
 				}
 			}
 			kept = append(kept, block)

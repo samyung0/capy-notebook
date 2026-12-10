@@ -1193,8 +1193,11 @@ gets nothing new.
   it. After the edit the block's `pictures` names every picture the board
   holds (`boardPictures`): a kept one by the asset the block's sent
   `pictures` gave, a new one by its own id; a picture the board holds that
-  neither names is refused naming it. The agent-facing texts still say a
-  question's canvas holds no image until Epo signs new ones off.
+  neither names is refused naming it. An asset that is gone is kept as
+  named, drawn as missing (Epo 2026-12-10), here and in the retrieval
+  service's own-asset check (`_quiz_assets`, `existing_asset_ids`). The
+  `question-canvases` guide says so (Epo approved the texts 2026-12-10):
+  images and notes' images on the board, `pictures` in the saved block.
 - **The answer area** (Q2 A) is the page block's `prop:area`, (0, 0) when
   none is stored, 1920 × 1200 (`area.rs`). Every record a call writes must lie
   inside it: its box as turned, a shape's marks' reach and a connector's

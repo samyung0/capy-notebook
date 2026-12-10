@@ -24,25 +24,38 @@ export const BOARD_IMAGE_MAX = BOARD_CATALOG.limits.BOARD_IMAGE_MAX;
 export const BOARD_IMAGES_MAX = BOARD_CATALOG.limits.BOARD_IMAGES_MAX;
 
 /** The pictures of each part's last Done, until a store takes them or the
- * page goes: a practice check may send them again (Check again). */
-const pictures = new Map<string, DrawingPicture[]>();
+ * page goes: a practice check may send them again (Check again). `missing`
+ * are the ones on its board whose files could not be read at Done, which
+ * stay there shown as missing (Epo 2026-12-10). */
+const pictures = new Map<
+  string,
+  { held: DrawingPicture[]; missing: string[] }
+>();
 
 /** Keeps a Done's pictures under `key` (the canvas's draft key, or any other
  * that is the board's alone), replacing the last Done's, and answers what the
  * value names them by: nothing when the board holds none. */
-export function holdDrawingPictures(key: string, held: DrawingPicture[]) {
-  if (!held.length) {
+export function holdDrawingPictures(
+  key: string,
+  held: DrawingPicture[],
+  missing: string[] = []
+) {
+  if (!(held.length || missing.length)) {
     pictures.delete(key);
     return;
   }
-  pictures.set(key, held);
+  pictures.set(key, { held, missing });
   return key;
 }
 
 /** The pictures a value names, to show its board: none once they are gone
  * from the page's memory (a shared page's attempt read back after a reload). */
 export const heldDrawingPictures = (value: DrawingValue) =>
-  (value.pictures && pictures.get(value.pictures)) || [];
+  (value.pictures && pictures.get(value.pictures)?.held) || [];
+
+/** The pictures on a value's board whose files Done could not read. */
+export const missingDrawingPictures = (value: DrawingValue) =>
+  (value.pictures && pictures.get(value.pictures)?.missing) || [];
 
 /** Lets go of a value's pictures once the server holds them (an assignment's
  * Done): from then they are read from the stored drawing. */
@@ -117,7 +130,7 @@ const DATA_URL_PREFIX = /^data:[^;,]+;base64,/;
  * where the drawing is stored, the board's pictures, all in base64. */
 export async function drawingUpload(value: DrawingValue, withPictures = true) {
   const held =
-    withPictures && value.pictures ? pictures.get(value.pictures) : [];
+    withPictures && value.pictures ? pictures.get(value.pictures)?.held : [];
   // Sent without them, the stored board would hold empty frames for good.
   if (!held) throw new Error("this drawing's pictures are no longer held");
   const sent = await Promise.all(

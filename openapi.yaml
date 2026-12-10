@@ -3411,7 +3411,7 @@ components:
         partId:
           type: string
         pictures:
-          description: The pictures on the board, each by the id its image block names, as links that last as the board's does
+          description: "The pictures on the board, each by the id its image block names, as links that last as the board's does: its own, and its question's canvas's it points to"
           items:
             $ref: "#/components/schemas/DrawingPictureLink"
           type: array

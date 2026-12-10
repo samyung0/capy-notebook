@@ -136,7 +136,8 @@ func TestSaveQuestionsDrawsAQuizCanvas(t *testing.T) {
 // canvas picture's size, refused before collab sees it otherwise, and the
 // block sent on names every picture the board holds: a kept one by the asset
 // its sent pictures gave, a new one by itself. A picture the board holds that
-// the block's pictures lost is refused.
+// the block's pictures lost is refused. An asset that is gone is kept as
+// named, for the board to show as missing (Epo 2026-12-10).
 func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/materials/mat_q", func(w http.ResponseWriter, _ *http.Request) {
@@ -194,6 +195,16 @@ func TestSaveQuestionsPutsPicturesOnAQuizCanvas(t *testing.T) {
 	sent, _ := args["questions"].([]any)
 	if got := partCanvas(sent[0]).(map[string]any)["pictures"]; !reflect.DeepEqual(got,
 		map[string]any{"hash_kept": "asset_old", "asset_pic": "asset_pic"}) {
+		t.Fatalf("pictures sent %v", got)
+	}
+	st.board.Records[0] = json.RawMessage(`{"id":"i1","type":"image","asset":"asset_gone"}`)
+	if res := save("asset_gone", kept); res.IsError {
+		t.Fatal(resultText(res))
+	}
+	args, _ = pipe.bodies[1]["args"].(map[string]any)
+	sent, _ = args["questions"].([]any)
+	if got := partCanvas(sent[0]).(map[string]any)["pictures"]; !reflect.DeepEqual(got,
+		map[string]any{"hash_kept": "asset_old", "asset_gone": "asset_gone"}) {
 		t.Fatalf("pictures sent %v", got)
 	}
 }

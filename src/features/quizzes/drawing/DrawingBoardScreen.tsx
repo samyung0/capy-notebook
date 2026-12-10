@@ -137,10 +137,13 @@ export default function DrawingBoardScreen({
    * keeps it open with nothing lost. */
   store?: (value: DrawingValue | null) => Promise<string | null>;
   /** The opened board's pictures: the ones the page holds (a Done not sent
-   * yet), and where a stored drawing's are fetched from. */
+   * yet), where a stored drawing's are fetched from, and the ones it points
+   * to instead of holding (`pointed`: its question canvas's, on a board
+   * copied from it), which Done never sends (Epo 2026-12-10). */
   pictures?: {
     held?: DrawingPicture[];
     load?: (id: string) => Promise<Blob | null>;
+    pointed?: readonly string[];
   };
   pinned: PinnedQuestion;
   /** A Canvas part's question board: without `saved` the board opens as a
@@ -395,17 +398,24 @@ export default function DrawingBoardScreen({
       await flushDraft.current();
       let value: DrawingValue | null = null;
       if (saved) {
-        const files = await current.imageFiles();
-        // A question's canvas keeps every picture its board shows: one whose
-        // file could not be read just now is not dropped from it.
-        if (canvas && files.length < current.images().length)
-          throw new Error('drawing board: a picture could not be read');
+        // The board's own pictures: the question's it points to stay the
+        // question's, never sent or charged with the answer (Epo 2026-12-10).
+        const pointed = new Set(opened.current?.pointed);
+        const files = (await current.imageFiles()).filter(
+          ({ id }) => !pointed.has(id)
+        );
+        // One whose file could not be read stays on the board, shown as
+        // missing (Epo 2026-12-10); a canvas keeps naming its asset.
+        const read = new Set(files.map(({ id }) => id));
+        const missing = current
+          .images()
+          .flatMap(({ id }) => (read.has(id) || pointed.has(id) ? [] : [id]));
         value = {
           board: saved.doc,
           image: await readAsDataUrl(await current.toImage()),
           // Kept in the page's memory under the canvas's draft key (or this
           // screen's), for the store or the check that sends them.
-          pictures: holdDrawingPictures(draft ?? screen, files),
+          pictures: holdDrawingPictures(draft ?? screen, files, missing),
         };
         if (store) value.drawing = (await store(value)) ?? undefined;
         if (value.drawing) releaseDrawingPictures(value);

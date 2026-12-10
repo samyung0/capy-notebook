@@ -193,7 +193,7 @@ type drawingOutput struct {
 		BoardURL string               `json:"boardUrl" doc:"The board's saved document, gzipped; the link is the same all hour and lasts two"`
 		ImageURL *string              `json:"imageUrl,omitempty" doc:"The drawing's picture, the marking image its Done made, which every thumbnail of it shows; a link that lasts as the board's does, absent for a drawing kept without one"`
 		Bytes    int64                `json:"bytes"`
-		Pictures []drawingPictureLink `json:"pictures" nullable:"false" doc:"The pictures on the board, each by the id its image block names, as links that last as the board's does"`
+		Pictures []drawingPictureLink `json:"pictures" nullable:"false" doc:"The pictures on the board, each by the id its image block names, as links that last as the board's does: its own, and its question's canvas's it points to"`
 	}
 }
 
@@ -220,12 +220,26 @@ func (a *api) getDrawing(ctx context.Context, in *drawingIDInput) (*drawingOutpu
 		return nil, hErr(err)
 	}
 	out.Body.Pictures = []drawingPictureLink{}
-	if d.PictureBytes == 0 {
-		return out, nil
+	var pictures []store.DrawingPicture
+	if d.PictureBytes > 0 {
+		if pictures, err = a.s.DrawingPictures(ctx, d.ID); err != nil {
+			return nil, hErr(err)
+		}
 	}
-	pictures, err := a.s.DrawingPictures(ctx, d.ID)
+	// The question's pictures its board points to (Epo 2026-12-10), behind
+	// the drawing's own under the same id.
+	question, err := a.s.DrawingQuestionPictures(ctx, d)
 	if err != nil {
 		return nil, hErr(err)
+	}
+	own := map[string]bool{}
+	for _, picture := range pictures {
+		own[picture.SourceID] = true
+	}
+	for _, picture := range question {
+		if !own[picture.SourceID] {
+			pictures = append(pictures, picture)
+		}
 	}
 	for _, picture := range pictures {
 		link, err := a.blob.PresignStableGet(ctx, picture.Object.Key)

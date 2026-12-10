@@ -1457,7 +1457,12 @@ Details live in [study-progress.md](study-progress.md).
   refused naming it (`ErrCanvasPicture`, 422). An agent's `save_questions`
   checks the images its canvas ops name before collab sees them, as a
   workspace canvas's agent writes do: the quiz's own image; for a bank
-  question one the user can open, which the write copies in.
+  question one the user can open, which the write copies in. A picture
+  whose asset is gone never fails a save (Epo 2026-12-10): it stays named
+  and shows as missing; one that exists and is someone else's is refused.
+  A student's drawing points to its question canvas's pictures:
+  `GET /api/drawings/{id}` answers their links to whoever may read the
+  drawing (its drawer, the assignment's staff), from the attempt's question.
 
 Sources: [study routes](../server/internal/httpapi/huma_study.go) and
 [study store](../server/internal/store/study.go).

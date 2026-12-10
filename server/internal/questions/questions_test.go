@@ -761,8 +761,9 @@ func TestRepairFigureFollowsTheSharedFixtures(t *testing.T) {
 }
 
 // A drawn canvas's and a drawn sample answer's boards and images are the
-// quiz's assets: listed with its images, copied with them, and dropped as a
-// pair when either has no copy, the canvas staying empty.
+// quiz's assets: listed with its images and copied with them. A sample goes
+// as a pair when either has no copy; a canvas keeps the one without a copy
+// named as it was (Epo 2026-12-10).
 func TestDrawnCanvasAndSampleAssets(t *testing.T) {
 	question := func() map[string]any {
 		return map[string]any{"parts": []any{map[string]any{
@@ -782,19 +783,16 @@ func TestDrawnCanvasAndSampleAssets(t *testing.T) {
 		t.Fatalf("copied = %v", AssetIDs(q))
 	}
 	q = question()
-	if !RewriteAssetIDs(q, map[string]string{"c_board": "d_board", "a_board": "b_board"}) || len(AssetIDs(q)) != 0 {
-		t.Fatalf("a half-copied canvas or sample stayed: %v", q)
-	}
-	canvas := q["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[1]
-	if !reflect.DeepEqual(canvas, map[string]any{"type": "canvas"}) {
-		t.Fatalf("the canvas is %v", canvas)
+	if !RewriteAssetIDs(q, map[string]string{"c_board": "d_board", "a_board": "b_board"}) ||
+		!slices.Equal(AssetIDs(q), []string{"d_board", "c_image"}) {
+		t.Fatalf("a half-copied canvas or sample = %v", AssetIDs(q))
 	}
 }
 
 // The pictures on a drawn canvas's board are the question's assets too (Epo
 // 2026-12-10, P8): listed with its board and picture, copied with them while
-// the ids on the board stay, and a copy missing any of them leaves the canvas
-// empty, as a missing board or picture does.
+// the ids on the board stay, and one without a copy stays named, shown as
+// missing, the canvas kept (Epo 2026-12-10).
 func TestCanvasPictureAssets(t *testing.T) {
 	question := func() map[string]any {
 		return map[string]any{"parts": []any{map[string]any{
@@ -823,8 +821,8 @@ func TestCanvasPictureAssets(t *testing.T) {
 	q = question()
 	delete(copies, "p_2")
 	RewriteAssetIDs(q, copies)
-	if canvas := q["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[0]; !reflect.DeepEqual(canvas,
-		map[string]any{"type": "canvas"}) {
+	want["pictures"] = map[string]any{"hash_a": "q_1", "hash_b": "p_2"}
+	if canvas := q["parts"].([]any)[0].(map[string]any)["blocks"].([]any)[0]; !reflect.DeepEqual(canvas, want) {
 		t.Fatalf("a canvas missing a picture's copy is %v", canvas)
 	}
 }

@@ -212,7 +212,9 @@ func (t *tools) drawCanvases(ctx context.Context, c *call, drawings []*drawing, 
 // opPictures checks the image assets a drawing's ops name, as the
 // workspace canvas's agent writes check theirs: each an image the question
 // may use, ready, within a canvas picture's bytes, a PNG, JPEG, GIF or WebP.
-// It answers the ones named.
+// One that is gone is kept as named, shown as missing (Epo 2026-12-10: a
+// save never fails on a reference it cannot resolve). It answers the ones
+// named.
 func (t *tools) opPictures(ctx context.Context, d *drawing, rules drawRules) (map[string]bool, error) {
 	named := map[string]bool{}
 	for _, op := range d.ops {
@@ -221,11 +223,15 @@ func (t *tools) opPictures(ctx context.Context, d *drawing, rules drawRules) (ma
 				continue
 			}
 			asset, err := t.store.GetEditorAsset(ctx, id)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
+			if errors.Is(err, store.ErrNotFound) {
+				named[id] = true
+				continue
+			}
+			if err != nil {
 				return nil, err
 			}
 			switch {
-			case err != nil, asset.Purpose != "image", asset.Status != "ready", !rules.picture(ctx, d.question, asset):
+			case asset.Purpose != "image", asset.Status != "ready", !rules.picture(ctx, d.question, asset):
 				return nil, refusal(fmt.Sprintf("%s: asset %q %s; nothing was saved", d.where(), id, rules.refused))
 			case asset.SizeBytes > fieldlimits.BoardPictureBytes:
 				return nil, refusal(fmt.Sprintf("%s: picture %s is %d bytes, over a canvas picture's %d: upload a smaller one; nothing was saved",

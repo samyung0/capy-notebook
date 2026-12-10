@@ -1053,6 +1053,17 @@ def _question_assets(question: dict[str, Any]) -> list[str]:
     return ids
 
 
+def _canvas_pictures(question: dict[str, Any]) -> list[str]:
+    """The assets of the pictures on a question's drawn canvases."""
+    ids: list[str] = []
+    for blocks in _blocks(question):
+        for block in blocks:
+            pictures = block.get("pictures") if isinstance(block, dict) else None
+            if isinstance(pictures, dict) and block.get("type") == "canvas":
+                ids += [v for v in pictures.values() if isinstance(v, str) and v]
+    return ids
+
+
 async def _quiz_assets(quiz_id: str | None, sent: list[dict[str, Any]]) -> None:
     """Every asset the questions name is one of the quiz's own; a new quiz
     has none yet."""
@@ -1067,6 +1078,13 @@ async def _quiz_assets(quiz_id: str | None, sent: list[dict[str, Any]]) -> None:
         )
     held = await store.material_asset_ids(quiz_id, named)
     missing = [a for a in named if a not in held]
+    # A canvas picture whose asset is gone stays named, shown as missing
+    # (Epo 2026-12-10: a save never fails on a reference it cannot resolve);
+    # one that is someone else's is still refused.
+    pictures = {a for q in sent for a in _canvas_pictures(q)}
+    if missing and pictures & set(missing):
+        found = await store.existing_asset_ids([a for a in missing if a in pictures])
+        missing = [a for a in missing if a not in pictures or a in found]
     if missing:
         raise Refused(
             f"Not an image of quiz {quiz_id}: {', '.join(missing)}. Upload each with "

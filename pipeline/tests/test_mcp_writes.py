@@ -632,6 +632,41 @@ def test_save_questions_images_must_be_the_quizs_own(http, monkeypatch):
     assert asked == [("m_q", ["ea_other"]), ("m_q", ["ea_own"])]
 
 
+def test_a_gone_canvas_picture_stays_named(http, monkeypatch):
+    """Epo 2026-12-10: a canvas picture whose asset is gone is saved as
+    named, shown as missing; one that is someone else's is refused."""
+
+    def drawn(picture: str) -> dict[str, Any]:
+        canvas = {
+            "type": "canvas",
+            "board": "ea_board",
+            "image": "ea_pic",
+            "pictures": {"hash_a": picture},
+        }
+        return _question("", "Draw it", stem=[canvas])
+
+    async def material_asset_ids(material_id: str, ids: list[str]) -> set[str]:
+        return {"ea_board", "ea_pic"}
+
+    async def existing_asset_ids(ids: list[str]) -> set[str]:
+        return {"ea_other"} & set(ids)
+
+    monkeypatch.setattr(store, "material_asset_ids", material_asset_ids)
+    monkeypatch.setattr(store, "existing_asset_ids", existing_asset_ids)
+    writes = Writes(_receipt("m_q", "quiz", "Osmosis"))
+    _fakes(monkeypatch, Gateway([_row("m_q", "quiz")], {"m_q": _quiz()}), writes)
+    status, body = _post(
+        http, "save_questions", {"quiz_id": "m_q", "questions": [drawn("ea_other")]}
+    )
+    assert status == 422 and "Not an image of quiz m_q: ea_other" in body["message"]
+    assert (
+        _post(
+            http, "save_questions", {"quiz_id": "m_q", "questions": [drawn("ea_gone")]}
+        )[0]
+        == 200
+    )
+
+
 def test_question_assets_are_those_go_names():
     question = {
         "stem": [

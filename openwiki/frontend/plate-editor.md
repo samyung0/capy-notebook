@@ -6999,6 +6999,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   1.4.1 threw on the `color(srgb …)` Chrome computes for a note's `color-mix()` fill. A
   note scrolled out of view is shown for the capture: BlockSuite
   hides it with no size, which html2canvas drew as nothing and the capture threw on. A
+  picture whose file cannot load (`imageFiles` and the capture take a failed load as
+  none) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
+  of `rgba(0, 0, 0, 0.12)` one device pixel wide inside its edge, and "Image not
+  available" in `#5c5c5c`, Fustat at 500 and 14 units, centred and squeezed to the
+  box's width (Epo 2026-12-10, a save never fails on a missing picture; the server's
+  renderer draws the same box, `picture/src/kinds/image.rs`). The board itself shows
+  BlockSuite's image fallback card there. A
   picture is drawn from its file's first frame (`decodeImage` through
   `createImageBitmap`), an animated GIF's or WebP's too, whatever frame the page shows,
   as the server's picture renderer draws it (Epo 2026-12-10, plan §5a); an SVG (a
@@ -8094,12 +8101,18 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
     or bank question with the board and its picture (`drawnUpload`, `UploadDrawnSample`
     with the block's `kept` pictures, whose assets a picture still on the board keeps:
     an object is never overwritten), and the block names them in `pictures`, each id on
-    the board to its asset (question-bank.md, Canvas parts). A picture whose file
-    could not be read just then keeps Done from storing anything (the capture toast),
-    so none is dropped from the block. Opened again, and on every board copied from the
-    canvas (a student's answer, a drawn sample, Open canvas), its pictures load from
-    those assets (`useCanvasPictures`, through a shared page's asset route there); a
-    student's Done then sends them with the answer's own, as its board holds them. A
+    the board to its asset (question-bank.md, Canvas parts). A save never fails on a
+    picture it cannot load (Epo 2026-12-10): one whose file could not be read (its
+    asset deleted or gone, a load that failed) stays on the board, Done holds it as
+    missing beside the files (`missingDrawingPictures`), and the block keeps the asset
+    `kept` names for it. Opened again,
+    and on every board copied from the canvas (a student's answer, a drawn sample, Open
+    canvas), its pictures load from those assets (`useCanvasPictures`, through a shared
+    page's asset route there). A student's board points to them (`pictures.pointed`,
+    Epo 2026-12-10): Done leaves them out of what it holds and sends, so only the
+    student's own go with the answer, while the count of ten takes every picture on the
+    board; a stored drawing's reader gets them with its own from `GET
+    /api/drawings/{id}`. A
     drawn sample answer's board takes none of its own (Epo 2026-11-10: the sample
     format names no pictures): `DrawnSampleField` opens the board with `noPictures`, so
     its Misc has the charts and no Image tile (`BoardImages.none`, `markBoard`) and a

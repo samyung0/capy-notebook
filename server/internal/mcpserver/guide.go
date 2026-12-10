@@ -153,15 +153,14 @@ func canvasGuideData(c boardcatalog.Catalog) map[string]any {
 }
 
 // questionKinds are the record types a question's canvas holds and the
-// workspace canvas's types it refuses, as the board catalog boards them
-// (the question board's writer refuses an image record too: an image goes in
-// the question's text). Freehand strokes are people's alone on both.
+// workspace canvas's types it refuses, as the board catalog boards them.
+// Freehand strokes are people's alone on both.
 func questionKinds(c boardcatalog.Catalog) (held, refused string) {
 	var in, out []string
 	sort := func(kind string, boards []string) {
 		switch {
 		case kind == "brush" || kind == "highlighter" || !slices.Contains(boards, boardcatalog.Workspace):
-		case slices.Contains(boards, boardcatalog.Question) && kind != "image":
+		case slices.Contains(boards, boardcatalog.Question):
 			in = append(in, kind)
 		default:
 			out = append(out, kind)

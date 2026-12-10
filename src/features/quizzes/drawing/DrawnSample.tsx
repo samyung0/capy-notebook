@@ -22,14 +22,19 @@ import {
 } from './CanvasFrame';
 import type { PinnedQuestion } from './DrawingBoardScreen';
 import type { PictureState } from './drawingBoards';
-import { type DrawingValue, heldDrawingPictures } from './drawingValue';
+import {
+  type DrawingValue,
+  heldDrawingPictures,
+  missingDrawingPictures,
+} from './drawingValue';
 
 /** Stores a drawn board, a sample answer's or a canvas's, as the quiz's or
  * bank question's own assets and returns them. A canvas's (`kept`, the
  * pictures its block held as the board opened) brings the pictures on its
  * board too (Epo 2026-12-10, P8): one `kept` names keeps its asset, an object
- * never overwritten; any other goes up as a new image. A sample answer's
- * board holds only its canvas's, which stay the canvas's. */
+ * never overwritten, even when its file could not be read (shown as
+ * missing); any other goes up as a new image. A sample answer's board holds
+ * only its canvas's, which stay the canvas's. */
 export type UploadDrawnSample = (
   value: DrawingValue,
   canvas?: { kept: Record<string, string> | undefined }
@@ -66,14 +71,14 @@ export function drawnUpload(put: PutDrawnFile): UploadDrawnSample {
 
 /** The pictures on a canvas's board as its block names them: each id on the
  * board to its image asset, `kept`'s where it names one, else a new upload;
- * none when the board holds none. */
+ * a missing one keeps the asset `kept` names for it (Epo 2026-12-10). None
+ * when the board holds none. */
 async function canvasPictureUploads(
   value: DrawingValue,
   kept: Record<string, string> | undefined,
   put: PutDrawnFile
 ) {
   const held = heldDrawingPictures(value);
-  if (!held.length) return;
   const stored = await Promise.all(
     held.map(async ({ file, id }) => {
       const asset = kept?.[id];
@@ -82,7 +87,12 @@ async function canvasPictureUploads(
       return [id, (await put(named, 'image')).assetId] as const;
     })
   );
-  return Object.fromEntries(stored);
+  const missing = missingDrawingPictures(value).flatMap((id) => {
+    const asset = kept?.[id];
+    return asset ? [[id, asset] as const] : [];
+  });
+  const pictures = [...stored, ...missing];
+  return pictures.length ? Object.fromEntries(pictures) : undefined;
 }
 
 /** A quiz's drawn boards, the quiz's own assets. */

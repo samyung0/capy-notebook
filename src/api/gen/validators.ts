@@ -3065,7 +3065,7 @@ export const GetDrawingResponse = zod.object({
   "pictures": zod.array(zod.object({
   "sourceId": zod.string(),
   "url": zod.string()
-})).describe('The pictures on the board, each by the id its image block names, as links that last as the board\'s does')
+})).describe('The pictures on the board, each by the id its image block names, as links that last as the board\'s does: its own, and its question\'s canvas\'s it points to')
 })
 
 

@@ -465,8 +465,16 @@ function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** An image block whose file cannot load, in a downloaded image: a light box
- * at its place saying so (Epo 2026-11-20, Q43). */
+/** The placeholder's words' face: the app's Fustat at 500, the face the
+ * server's picture renderer draws them in. */
+const missingFont = (scale: number) =>
+  `500 ${14 * scale}px "Fustat Variable", sans-serif`;
+
+/** An image block whose file cannot load (deleted, gone, not readable), in
+ * a downloaded image and in Done's: a light box at its place saying so (Epo
+ * 2026-11-20, Q43; 2026-12-10, a board never fails on a picture it cannot
+ * load). The server's picture renderer draws the same box
+ * (`collaboration-rs/crates/picture/src/kinds/image.rs`); change both. */
 function missingImage(
   ctx: CanvasRenderingContext2D,
   [x, y, w, h]: readonly [number, number, number, number],
@@ -479,7 +487,7 @@ function missingImage(
   ctx.lineWidth = scale;
   ctx.strokeRect(x + scale / 2, y + scale / 2, w - scale, h - scale);
   ctx.fillStyle = '#5c5c5c';
-  ctx.font = `500 ${14 * scale}px system-ui, sans-serif`;
+  ctx.font = missingFont(scale);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(m.drawing_board_image_unavailable(), x + w / 2, y + h / 2, w);
@@ -1148,11 +1156,13 @@ export function mountDrawingBoard(
     shown();
   });
 
-  /** A pasted image from its file; a note card by html2canvas, as it's DOM. */
+  /** A pasted image from its file, none when it cannot load; a note card by
+   * html2canvas, as it's DOM. */
   const blockImage = async (block: GfxBlockElementModel) => {
     if (block instanceof ImageBlockModel) {
       const { sourceId } = block.props;
-      const blob = sourceId && (await store.blobSync.get(sourceId));
+      const blob =
+        sourceId && (await store.blobSync.get(sourceId).catch(() => null));
       return blob ? decodeImage(blob) : null;
     }
     const view = std.view.getBlock(block.id);
@@ -1179,9 +1189,9 @@ export function mountDrawingBoard(
 
   /** The board drawn layer by layer on white, framed as `framing` says: a
    * question board's answer area exactly, what crosses its edge cut there. A
-   * download's longest side is at most DOWNLOAD_SIDE_MAX pixels and an image
-   * whose file cannot load is a box saying so (Q43). The marking image's is
-   * IMAGE_SIDE_MAX, leaves that image out, and fades the question's parts. */
+   * download's longest side is at most DOWNLOAD_SIDE_MAX pixels, the marking
+   * image's IMAGE_SIDE_MAX, which fades the question's parts. In both, an
+   * image whose file cannot load is a box saying so (Q43, Epo 2026-12-10). */
   const drawImage = async (use: 'download' | 'marking') => {
     await formulasDrawn(gfx);
     const renderer = surfaceOf(gfx)?.renderer;
@@ -1249,8 +1259,11 @@ export function mountDrawingBoard(
           if (image) {
             ctx.drawImage(image, ...place);
             if (image instanceof ImageBitmap) image.close();
-          } else if (use === 'download' && block instanceof ImageBlockModel)
+          } else if (block instanceof ImageBlockModel) {
+            // Its face may not be loaded where nothing on the page uses it.
+            await document.fonts.load(missingFont(scale)).catch(() => []);
             missingImage(ctx, place, scale);
+          }
         }
       }
     };
@@ -1331,12 +1344,15 @@ export function mountDrawingBoard(
     image: () => lightImage('download'),
     /** The same with every file the board can get, asking for the ones it
      * doesn't hold yet (a stored drawing's, not shown so far): what Done sends.
-     * An image whose file is nowhere is left out, and stays an empty frame. */
+     * An image whose file is nowhere, or failed to load, is left out: the
+     * board keeps it, shown as missing (Epo 2026-12-10). */
     imageFiles: async () => {
       const ids = [
         ...new Set(imageBlocks().flatMap(({ props }) => props.sourceId ?? [])),
       ];
-      const files = await Promise.all(ids.map((id) => blobs.get(id)));
+      const files = await Promise.all(
+        ids.map((id) => blobs.get(id).catch(() => null))
+      );
       return ids.flatMap((id, i) => {
         const file = files[i];
         return file ? [{ file, id }] : [];

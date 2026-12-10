@@ -9,7 +9,7 @@ save_questions takes `draw` on a canvas block: the ops edit_canvas takes (add, e
 - `{"type": "canvas", "draw": [...]}` draws on a new board.
 - `{"type": "canvas", "board": "...", "image": "...", "draw": [...]}` changes the drawing the block has: keep its board and image as fetch shows them, and name its records by the ids and seen its board reads give (below). A block without draw keeps its drawing as it is.
 
-Capy applies the ops, draws the picture students and the grader see, and stores both with the question; the saved question names them as `{"type": "canvas", "board", "image"}`, with new ids each time. A refused op or a picture that could not be drawn saves nothing, and the refusal says why.
+Capy applies the ops, draws the picture students and the grader see, and stores both with the question; the saved question names them as `{"type": "canvas", "board", "image", "pictures"}`, with new ids each time; `pictures` names each picture on the board by its id there. When you change a drawing, keep its `pictures` as fetch shows them. A refused op or a picture that could not be drawn saves nothing, and the refusal says why.
 
 A quiz takes drawings once it exists: create it with its canvas blocks empty, then save the questions again with quiz_id and draw. In a bank, draw changes a replaced question's own canvas, or draws a new one.
 
@@ -21,7 +21,7 @@ The area is also where students answer, so leave them room: keep the figure to o
 
 ## What it holds
 
-A question's canvas holds {{.QuestionHeld}} records. It holds no {{.QuestionRefused}}: put an image in the question's text as an image block. A note there holds text, not images.
+A question's canvas holds {{.QuestionHeld}} records. It holds no {{.QuestionRefused}}. An image (or a note's image block) names an image asset: the quiz's own, uploaded with create_upload_link and the quiz's id (for a bank question, any image you can open); PNG, JPEG, GIF or WebP, at most 1 MiB, at most 10 on a canvas.
 
 ## Reading it back
 

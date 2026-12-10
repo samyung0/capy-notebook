@@ -309,8 +309,13 @@ own sizes. Every save reads each named picture's row, never its file, and
 refuses the question naming the first that is not an image of its own, is
 over 1 MiB or another type (`checkCanvasPicturesTx`, `ErrCanvasPicture`, 422):
 a quiz's content save and its live room's projection (the quiz's images) and
-a bank question's write (its images after adoption); a row gone (purged) shows
-as missing, as an image block's does. A canvas part answers on one canvas, which
+a bank question's write (its images after adoption). A save never fails on a
+reference it cannot resolve (Epo 2026-12-10, "dont fail the save simply
+becuase the asset cannot be resolved"): a picture whose asset is gone
+(deleted, purged, out of the bucket) is kept as named, in Go, the retrieval
+service's own-asset check and MCP's draw alike, and every board shows it as
+missing (a placeholder, below). The cap stays 10 on every board, since the
+server resolves each picture when it draws one. A canvas part answers on one canvas, which
 `partAnswerCanvas` (`questions/types.ts`, authored or learner questions) and
 Go's `questions.PartAnswerCanvas` return with where it sits (the stem, the
 group by id or the part) and its index there: the first of its own blocks, or,
@@ -353,8 +358,8 @@ included, count, copy, remap and freeze with the quiz's others, as a drawn
 sample's do (`questionAssetIds`, `replaceAssetIds`, Go `AssetIDs` and
 `RewriteAssetIDs`, Rust `asset_ids`): every copy (quiz, bank, graded quiz,
 assignment) makes a new row over the same object, charged as the question's
-other images are; a copy missing any of them drops the board, picture and
-pictures together, leaving `{type: 'canvas'}`. Learner snapshots keep it. Marking (Epo 2026-11-23)
+other images are; a copy keeps every one of them, one without a copy (gone, or not the
+copier's to copy) named as it was and shown as missing (Epo 2026-12-10). Learner snapshots keep it. Marking (Epo 2026-11-23)
 grades a canvas part on its answered image, after its drawn sample's, and the
 canvas it answers in is no figure of its: its own, the first of its blocks
 (`questions.QuestionBlocks`), or, shared, the stem's or group's
@@ -563,9 +568,16 @@ the normal answer slot shows nothing else. Answer in Canvas opens the board full
 ahead out of sight per page): the question pinned at the top left, folded to
 one line under a top bar on phones, its canvas left out, and Done at the top
 right, both hidden while a card (a plane, a chart) is open full screen with
-its own Done. The board is the canvas's copy, its pictures loaded from the
-canvas's `pictures` (P8) and sent with the answer's own on Done as the board
-holds them (a student's board takes pictures under the same rule), its dashed answer area labelled
+its own Done. The board is the canvas's copy. It points to the canvas's
+pictures rather than copying them (Epo 2026-12-10, "im fine with pointing to
+teachers photos"): they load from the canvas's `pictures` (P8), Done never
+sends them (`pointed`), so they are neither stored nor charged with the
+answer, and `GET /api/drawings/{id}` answers them beside the drawing's own,
+read from the attempt's question (`DrawingQuestionPictures`: an assignment's
+frozen questions, a practice attempt's copy), for every reader of the
+drawing. A student's own pictures follow the same rule, the board's ten
+counting the question's. A picture the question later dropped, or whose file
+is gone, shows as missing. Its dashed answer area labelled
 "Answer area" (`answerArea`), opened fitted to it, on phones too; the area's
 frame is on the page only, never in the saved board, and not shown read only.
 As it changes (800 ms after the last change, and at once on Done or when the
@@ -738,7 +750,7 @@ before the student's drawing. Its board takes no pictures of its own (Epo
 2026-11-10): the sample names only its board and image, so a picture's file
 would have no reference to keep it. The pictures of the canvas it was copied
 from load from that canvas's `pictures` (P8); a sample whose canvas later
-dropped one shows an empty frame there on its board, its stored picture
+dropped one shows it as missing on its board, its stored picture
 unchanged.
 
 In an assignment, Done on an emptied board deletes the part's stored drawing

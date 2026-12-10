@@ -1,8 +1,9 @@
 import { expect, it, vi } from 'vitest';
 
 /* A question's canvas brings the pictures on its board with Done (Epo
-   2026-12-10, P8): one its block kept keeps its asset, a new one goes up as
-   an image of the quiz or bank question, and a sample answer uploads none. */
+   2026-12-10, P8): one its block kept keeps its asset, its file read or not
+   (shown as missing), a new one goes up as an image of the quiz or bank
+   question, and a sample answer uploads none. */
 
 vi.mock('@/features/blocksuite/boardAsset', () => ({
   boardFile: (packed: ArrayBuffer, name: string) => new File([packed], name),
@@ -26,18 +27,30 @@ it("keeps a canvas's kept pictures and uploads its new ones as images", async ()
   const value = {
     board: 'AA==',
     image: 'data:image/png;base64,eA==',
-    pictures: holdDrawingPictures('canvas', [
-      { file: kept, id: 'hash_kept' },
-      { file: pasted, id: 'hash_new' },
-    ]),
+    pictures: holdDrawingPictures(
+      'canvas',
+      [
+        { file: kept, id: 'hash_kept' },
+        { file: pasted, id: 'hash_new' },
+      ],
+      ['hash_unread']
+    ),
   };
   const stored = await drawnUpload(put)(value, {
-    kept: { hash_gone: 'asset_gone', hash_kept: 'asset_kept' },
+    kept: {
+      hash_gone: 'asset_gone',
+      hash_kept: 'asset_kept',
+      hash_unread: 'asset_unread',
+    },
   });
   expect(stored).toEqual({
     board: 'asset_board_sample.ydoc.gz',
     image: 'asset_image_sample-answer',
-    pictures: { hash_kept: 'asset_kept', hash_new: 'asset_image_picture' },
+    pictures: {
+      hash_kept: 'asset_kept',
+      hash_new: 'asset_image_picture',
+      hash_unread: 'asset_unread',
+    },
   });
   const sent = put.mock.calls.find(([file]) => file.name === 'picture');
   expect(sent?.[0].type).toBe('image/gif');

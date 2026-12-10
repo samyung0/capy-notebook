@@ -116,9 +116,11 @@ export function CanvasAnswer({
   const ahead = useBoardAhead(taking && ready);
   // The board's code, or a board it opens, could not load.
   const failed = useCodeFailed(boardCode) || (answered ? answerLost : lost);
-  // A picture on the board: the stored drawing's, else the canvas's (P8),
-  // which a board copied from it holds under the same ids.
-  const questionPicture = useCanvasPictures(canvasPictures(canvas));
+  // A picture on the board: the stored drawing's (its question's among them),
+  // else the canvas's (P8), which a board copied from it points to under the
+  // same ids, never sending them with the answer (Epo 2026-12-10).
+  const canvasPictured = canvasPictures(canvas);
+  const questionPicture = useCanvasPictures(canvasPictured);
   const loadPicture = async (id: string) =>
     (storedId && (await fetchDrawingPicture(storedId, id))) ||
     questionPicture(id);
@@ -188,6 +190,7 @@ export function CanvasAnswer({
                 ? heldDrawingPictures(value)
                 : undefined,
               load: loadPicture,
+              pointed: canvasPictured && Object.keys(canvasPictured),
             }}
             pinned={pinned}
             question={(taking && question) || undefined}
