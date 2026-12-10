@@ -15,12 +15,7 @@ import type { IconName } from '@/components/ui/Icon';
 import { useSlowedLine } from '@/features/collaboration/SlowedOpen';
 import { m } from '@/i18n';
 import { useOnlineStatus } from '@/lib/online';
-import {
-  failedNotIndexedMessage,
-  fileIsIngesting,
-  notIndexedMessage,
-  officeFormatOf,
-} from './fileUtils';
+import { failedNotIndexedMessage } from './fileUtils';
 
 export function FileLoading({
   message = m.files_loading_preview(),
@@ -163,21 +158,20 @@ export function SourceReplacedBanner({ paused }: { paused?: boolean }) {
   );
 }
 
-/** Shown under the file header when ingest did not write retrieval chunks;
- * an Office file says so only when it failed (Epo 2026-12-08). */
+/** Shown under the file header only when processing failed and left no
+ * retrieval chunks; a ready file without an index shows nothing (Epo
+ * 2026-12-10). */
 export function FileNotIndexedBanner({
   file,
 }: {
-  file: Pick<SourceFile, 'indexed' | 'indexLimit' | 'name' | 'status'>;
+  file: Pick<SourceFile, 'indexed' | 'name' | 'status'>;
 }) {
-  if (fileIsIngesting(file.status) || file.indexed) return null;
-  const failed = file.status === 'failed';
-  if (!failed && officeFormatOf(file)) return null;
+  if (file.status !== 'failed' || file.indexed) return null;
   return (
     <FileBanner
-      message={failed ? failedNotIndexedMessage(file) : notIndexedMessage(file)}
+      message={failedNotIndexedMessage(file)}
       testId="file-not-indexed"
-      tone={failed ? 'error' : 'neutral'}
+      tone="error"
     />
   );
 }
