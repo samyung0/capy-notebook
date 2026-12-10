@@ -642,9 +642,12 @@ What it measures:
   long animation frame within 5 s) and the blocking time in that window.
 - **Inputs, on the typical and the large board at `CPU_RATE`:** typing 30 keys
   in a note card (100 ms apart), a pen stroke of 40 moves (32 ms apart), 20
-  wheel pans and 20 Ctrl+wheel zooms (100 ms apart). Each input is timed from
-  its first event to the first task after its next frame, as Office times
-  keys; the p50, p90 and maximum are reported.
+  wheel pans and 20 Ctrl+wheel zooms (100 ms apart), then (2026-12-08) a
+  shape in view dragged by its middle and a drag-pan with Space held, 60
+  moves each (16 ms apart, a 60 Hz mouse). Each input is timed from its first
+  event to the first task after its next frame, as Office times keys; the
+  p50, p90 and maximum are reported. The large board's 200 strokes make it
+  the stroke-heavy case.
 - **Draw, as a drawing question runs it (fix 4), on the typical board at
   `CPU_RATE`:** three fresh contexts load the module without mounting
   (`/dev/drawing?unmounted`), mount the board with its answer area out of sight
@@ -655,15 +658,46 @@ What it measures:
 - **The dense board at `CPU_RATE`:** its cold open (three, as the others),
   and, each on a fresh page at the open's fit (every element in view), 30 keys
   typed into a canvas label, a note card and a formula card on the first
-  answer (`startTyping` in `canvasBoards.ts`), and 40 moves (32 ms apart)
-  dragging the first point of a plane card in the plane's editor.
+  answer (`startTyping` in `canvasBoards.ts`), 40 moves (32 ms apart)
+  dragging the first point of a plane card in the plane's editor, and
+  (2026-12-08) the first answer's plane card dragged by its middle and a
+  drag-pan, 60 moves each (16 ms apart).
 - **Bytes:** the JS and CSS each cold open requested, raw and gzipped from the
   build, with the five largest chunks.
 
 Gated: the blank and typical cold opens, the typical board's four input
 p90s, the cold hidden mount's longest frame, Draw's first frame and the dense
 board's five figures (`denseOpenMs`, `denseLabelP90Ms`, `denseNoteP90Ms`,
-`denseFormulaP90Ms`, `densePlaneDragP90Ms`).
+`denseFormulaP90Ms`, `densePlaneDragP90Ms`) and the three drag-pans
+(`dragPanP90Ms`, `largeDragPanP90Ms`, `denseDragPanP90Ms`). The drag-pans are
+the medians of three `canvas` runs on 5ae020ed3 (2026-12-09), 48111919656,
+48111940992 and 48111959032: typical 30/26/32, large 17/14/16 and dense
+37/32/38 ms, so the budgets are 40, 30 and 50 ms. The element drags
+(`largeShapeDragP90Ms`, `denseCardDragP90Ms`) are reported as `uncalibrated`.
+Most of their moves take 5-9 ms and a few at the drag's start 60-100 ms (the
+toolbar), so the p90 lands on that edge and swung on the same code: 59/13/13
+and 17/11/26 ms. A 30 ms budget would fail one run in three.
+
+Why the drags were added (2026-12-08): pans and drags lagged on UAT canvases,
+and the bench timed only wheel pans on the 40-stroke typical board (p90 39 ms
+against its 60 ms budget). Every pan, zoom or drag frame draws every element
+in view again. A profile of UAT canvases from the Mac at 4x CPU found frames
+at about 30 fps and drag starts and ends of 130-470 ms, the time in the
+redraw: each pen stroke parsing its path again (about half the frame on a
+200-stroke board), plane cards drawing their graph from scratch (27% of the
+dense board's) and formula cards replaying their glyphs (20%), plus Sentry
+Replay's buffer recording each moved card in sampled sessions (300-500 ms a
+gesture). The fixes: vendored local change 90 keeps each stroke's `Path2D`,
+plane and formula cards are copied from a bitmap while nothing they show
+changes ([`cardBitmap.ts`](../src/features/blocksuite/cardBitmap.ts)), and
+Replay leaves the board's BlockSuite part out (`src/lib/observability.ts`). On
+the M1 at 4x against origin/main, the dense board's drag-pan p90 went from 44
+to 10 ms, the large board's wheel pan from 42 to 28 and its zoom from 51 to 38;
+opens and typing were unchanged. On UAT at 4x from the Mac, before and after
+the deploy, a drag-pan went from frames p90 33-35 ms to 18 ms (60 fps) on both
+boards and each move's delay p50 from 42-50 ms to 24-25 ms; element drags halved
+their delay. Findings, the UAT runs and the bench runs:
+[report](../bench/editor/reports/2026-12-08-canvas-pan-drag.md).
 
 The dense board's figures come from three `canvas`-only Performance runs on
 0ec9f8134 (2026-11-24), 45296309908, 45296327983 and 45296345446, dispatched

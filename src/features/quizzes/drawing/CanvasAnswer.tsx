@@ -144,6 +144,7 @@ export function CanvasAnswer({
       {(open || ahead) && ready && (taking || review) && !failed && (
         <Suspense fallback={null}>
           <DrawingBoardScreen
+            answering={taking}
             draft={
               taking && scope ? drawingDraftKey(scope, canvasName) : undefined
             }

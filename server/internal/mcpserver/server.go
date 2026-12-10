@@ -160,7 +160,7 @@ func New(opts Options) http.Handler {
 	for _, read := range []bool{false, true} {
 		for _, write := range []bool{false, true} {
 			s := newServer()
-			s.AddReceivingMiddleware(perCall(opts.Config.metadataURL(), opts.Limiter, catalog))
+			s.AddReceivingMiddleware(perCall(opts.Config.metadataURL(), opts.Limiter, catalog), withoutApps)
 			for _, tool := range catalog {
 				if (!slices.Contains(tool.scopes, ScopeRead) || read) && (!slices.Contains(tool.scopes, ScopeWrite) || write) {
 					tool.add(s)
@@ -212,8 +212,10 @@ func background(ctx context.Context, f func()) {
 }
 
 func newServer() *mcp.Server {
-	return mcp.NewServer(&mcp.Implementation{Name: "capy-notebook", Title: "Capy Notebook", Version: "0.1.0"},
-		&mcp.ServerOptions{Instructions: instructions})
+	s := mcp.NewServer(&mcp.Implementation{Name: "capy-notebook", Title: "Capy Notebook", Version: "0.1.0"},
+		&mcp.ServerOptions{Instructions: instructions, Capabilities: serverCapabilities()})
+	addViewers(s)
+	return s
 }
 
 // methodKey carries the method of a POST's one message, as the SDK decodes

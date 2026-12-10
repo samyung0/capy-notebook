@@ -23,15 +23,18 @@ import { CPU_RATE, percentile, reportMetrics, throttleCpu } from './metrics';
  * The drawing board (BlockSuite's edgeless editor, `/dev/drawing`) in a production
  * build (Q686 A): a blank board's cold open at 1x, then at CPU_RATE (4x by default)
  * a typical board's and a large one's cold opens, and on each panning, zooming, a
- * pen stroke and typing in a note card, each input's delay to its painted frame;
- * and Draw as a drawing question runs it (fix 4): the typical board mounted hidden
- * in a page that has the module, then shown. Then the dense board (eight answers,
- * `DENSE`): its cold open and, at its open's fit, typing a canvas label, a note
- * card and a formula card, and dragging a plane card's point in the plane's
- * editor (2026-11-23). Gated: the blank and typical cold opens, the typical
- * board's inputs, the hidden mount's longest frame, Draw's first frame and the
- * dense board's figures (`MEDIANS`). Reported only: warm
- * opens and mounts, the large board and the bytes each open downloads.
+ * pen stroke, typing in a note card, a shape's drag and a drag-pan with Space
+ * held, each input's delay to its painted frame; and Draw as a drawing question
+ * runs it (fix 4): the typical board mounted hidden in a page that has the
+ * module, then shown. Then the dense board (eight answers, `DENSE`): its cold
+ * open and, at its open's fit, typing a canvas label, a note card and a formula
+ * card, dragging a plane card's point in the plane's editor (2026-11-23), and
+ * a plane card's drag and a drag-pan (2026-12-08). Gated: the blank and typical
+ * cold opens, the typical board's inputs, the hidden mount's longest frame,
+ * Draw's first frame, the dense board's figures and the three drag-pans
+ * (`MEDIANS`). Reported only: the shape's and the plane card's drags, warm
+ * opens and mounts, the large board's other figures and the bytes each open
+ * downloads.
  *
  * The boards are made in the page through BlockSuite's own API and saved, so they
  * always match the board's current format: strokes, shapes, formulas and note
@@ -51,6 +54,9 @@ const WHEELS = 20;
 const WHEEL_CADENCE_MS = 100;
 const PEN_MOVES = 40;
 const PEN_CADENCE_MS = 32;
+/** A drag-pan's or an element drag's moves, at a 60 Hz mouse's pace. */
+const DRAG_MOVES = 60;
+const DRAG_CADENCE_MS = 16;
 const KEYS = 30;
 const KEY_CADENCE_MS = 100;
 
@@ -77,15 +83,29 @@ type Timings = {
   denseNoteP90Ms: number;
   denseFormulaP90Ms: number;
   densePlaneDragP90Ms: number;
+  /** Drag-pans with Space held and element drags, each move to its frame
+   * (2026-12-08): every element in view is drawn again at each move. On the
+   * typical board, the large one (200 strokes: a shape's drag too) and the
+   * dense one (a plane card's drag too). */
+  dragPanP90Ms: number;
+  largeDragPanP90Ms: number;
+  largeShapeDragP90Ms: number;
+  denseDragPanP90Ms: number;
+  denseCardDragP90Ms: number;
 };
 
 /** Figures timed from an input to its frame; the rest are opens and frames. */
 const INPUTS = new Set<keyof Timings>([
+  'denseCardDragP90Ms',
+  'denseDragPanP90Ms',
   'denseFormulaP90Ms',
   'denseLabelP90Ms',
   'denseNoteP90Ms',
   'densePlaneDragP90Ms',
+  'dragPanP90Ms',
   'drawShownMs',
+  'largeDragPanP90Ms',
+  'largeShapeDragP90Ms',
   'panP90Ms',
   'penP90Ms',
   'typingP90Ms',
@@ -113,16 +133,27 @@ const INPUTS = new Set<keyof Timings>([
  * little between runners. So an open is calibrated on runs of the slower
  * runner (the dense open on one so far: take the median once three are in),
  * an input on all three; each result names its runner (`runner`).
+ *
+ * The drag-pans are the medians of three runs on 5ae020ed3 (2026-12-09):
+ * 48111919656, 48111940992 and 48111959032. Typical 30/26/32, large 17/14/16
+ * and dense 37/32/38 ms. The element drags stay report-only. Most of their
+ * moves take 5-9 ms and a few at the drag's start 60-100 ms (the toolbar), so
+ * the p90 lands on that edge and swung across the three runs on the same
+ * code: the large board's shape drag 59/13/13 ms, the dense board's plane card
+ * 17/11/26 ms. A 30 ms budget would fail one run in three.
  */
 const MEDIANS: Partial<Timings> = {
   blankOpenMs: 807,
+  denseDragPanP90Ms: 37,
   denseFormulaP90Ms: 50,
   denseLabelP90Ms: 23,
   denseNoteP90Ms: 23,
   denseOpenMs: 3610,
   densePlaneDragP90Ms: 12,
+  dragPanP90Ms: 30,
   drawShownMs: 61,
   hiddenMountLongestMs: 728,
+  largeDragPanP90Ms: 16,
   openMs: 2921,
   panP90Ms: 43,
   penP90Ms: 33,
@@ -318,6 +349,11 @@ async function installInputProbe(
 ) {
   await page.evaluate(
     ({ follows, starts }) => {
+      // The last probe's listeners stop: each would add a frame callback per
+      // event to what this one times.
+      window.__benchProbe?.abort();
+      const probe = new AbortController();
+      window.__benchProbe = probe;
       const inputs = { at: [] as number[], presents: [] as number[] };
       window.__benchInputs = inputs;
       const afterFrame = () => {
@@ -337,12 +373,13 @@ async function installInputProbe(
             inputs.at.push(performance.now());
             afterFrame();
           },
-          { capture: true, passive: true }
+          { capture: true, passive: true, signal: probe.signal }
         );
       for (const type of follows)
         window.addEventListener(type, afterFrame, {
           capture: true,
           passive: true,
+          signal: probe.signal,
         });
     },
     { follows, starts }
@@ -387,7 +424,86 @@ const noteLine = (page: Page) =>
     return [line.left + 20, line.top + line.height / 2] as const;
   });
 
-/** Typing, a pen stroke, pans and zooms on one page holding the saved board. */
+/** The board's viewport centre, to see a pan land. */
+const viewCentre = (page: Page) =>
+  page.evaluate(() => {
+    const { viewport } = (
+      document.querySelector('affine-edgeless-root') as Root & {
+        gfx: { viewport: { centerX: number; centerY: number } };
+      }
+    ).gfx;
+    return [viewport.centerX, viewport.centerY];
+  });
+
+/** Pans with Space held and the mouse dragged from the canvas's middle,
+ * DRAG_MOVES moves up and to the left. */
+async function dragPan(page: Page) {
+  const before = await viewCentre(page);
+  await page.mouse.move(640, 400);
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(100);
+  await page.mouse.down();
+  await installInputProbe(page, ['pointermove'], []);
+  for (let i = 1; i <= DRAG_MOVES; i++) {
+    await page.mouse.move(640 - i * 6, 400 - i * 3);
+    await page.waitForTimeout(DRAG_CADENCE_MS);
+  }
+  const delays = await inputDelays(page);
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  expect(await viewCentre(page)).not.toEqual(before);
+  return delays;
+}
+
+/** The first canvas element of `type` whose middle is in view. */
+const inView = (page: Page, type: string) =>
+  page.evaluate((type) => {
+    const { gfx } = document.querySelector('affine-edgeless-root') as Root & {
+      gfx: {
+        viewport: {
+          viewportBounds: { containsPoint(point: [number, number]): boolean };
+        };
+      };
+    };
+    const element = (
+      gfx.layer.canvasElements as { id: string; type: string; xywh: string }[]
+    ).find((each) => {
+      if (each.type !== type) return false;
+      const [x, y, w, h] = JSON.parse(each.xywh) as number[];
+      return gfx.viewport.viewportBounds.containsPoint([x + w / 2, y + h / 2]);
+    });
+    if (!element) throw new Error(`no ${type} in view`);
+    return element.id;
+  }, type);
+
+/** Drags the element `id` by its middle, DRAG_MOVES moves down and right. */
+const dragElement = (id: string) => async (page: Page) => {
+  const where = () =>
+    page.evaluate((id) => {
+      const root = document.querySelector('affine-edgeless-root') as Root & {
+        gfx: { getElementById(id: string): { xywh: string } | null };
+      };
+      return root.gfx.getElementById(id)?.xywh;
+    }, id);
+  const before = await where();
+  const [x, y] = await screenOf(page, id);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(50);
+  await installInputProbe(page, ['pointermove'], []);
+  for (let i = 1; i <= DRAG_MOVES; i++) {
+    await page.mouse.move(x + i * 3, y + i * 1.5);
+    await page.waitForTimeout(DRAG_CADENCE_MS);
+  }
+  const delays = await inputDelays(page);
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  expect(await where()).not.toEqual(before);
+  return delays;
+};
+
+/** Typing, a pen stroke, pans and zooms, a drag-pan and a shape's drag on one
+ * page holding the saved board. */
 async function interactions(browser: Browser, saved: string, errors: string[]) {
   const context = await browser.newContext({
     viewport: { height: 800, width: 1280 },
@@ -458,9 +574,12 @@ async function interactions(browser: Browser, saved: string, errors: string[]) {
   }
   await page.keyboard.up('Control');
   const zoom = await inputDelays(page);
+  // The shape first: the drag-pan can take the typical board's out of view.
+  const shapeDrag = await dragElement(await inView(page, 'shape'))(page);
+  const dragPanned = await dragPan(page);
   await context.close();
 
-  return { pan, pen, typing, zoom };
+  return { dragPan: dragPanned, pan, pen, shapeDrag, typing, zoom };
 }
 
 /** The longest long animation frame since the last call; 0 when none. */
@@ -664,6 +783,8 @@ async function onDense(
   const fresh = <T>(run: (page: Page) => Promise<T>) =>
     onFreshPage(browser, doc, errors, run);
   return {
+    cardDrag: await fresh(dragElement(dense.targets.plane)),
+    dragPan: await fresh(dragPan),
     formula: await fresh(typeOn('formula', dense.targets)),
     label: await fresh(typeOn('label', dense.targets)),
     note: await fresh(typeOn('note', dense.targets)),
@@ -708,13 +829,18 @@ test('the drawing board opens and responds within its budgets', async ({
 
   const timings: Timings = {
     blankOpenMs: blankOpen.cold.paintedMs,
+    denseCardDragP90Ms: onDenseBoard.cardDrag.p90Ms,
+    denseDragPanP90Ms: onDenseBoard.dragPan.p90Ms,
     denseFormulaP90Ms: onDenseBoard.formula.p90Ms,
     denseLabelP90Ms: onDenseBoard.label.p90Ms,
     denseNoteP90Ms: onDenseBoard.note.p90Ms,
     denseOpenMs: denseOpen.cold.paintedMs,
     densePlaneDragP90Ms: onDenseBoard.planeDrag.p90Ms,
+    dragPanP90Ms: onTypical.dragPan.p90Ms,
     drawShownMs: draw.shownMs,
     hiddenMountLongestMs: draw.hiddenMountLongestMs,
+    largeDragPanP90Ms: onLarge.dragPan.p90Ms,
+    largeShapeDragP90Ms: onLarge.shapeDrag.p90Ms,
     openMs: typicalOpen.cold.paintedMs,
     panP90Ms: onTypical.pan.p90Ms,
     penP90Ms: onTypical.pen.p90Ms,

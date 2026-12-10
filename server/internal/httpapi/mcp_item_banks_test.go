@@ -267,7 +267,7 @@ func TestMCPItemBankSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	if text, isErr := callMCPTool(t, s, "save_bank", map[string]any{"bank_id": mine, "name": "Renamed"}, nil); !isErr ||
-		!strings.Contains(text, "the default bank cannot be renamed or deleted") {
+		text != "Bank "+mine+" is the user's My bank, which keeps its name, so nothing was changed." {
 		t.Fatalf("rename My bank = %s", text)
 	}
 	if text, isErr := callMCPTool(t, f.writeSession(t, f.editor), "save_bank", map[string]any{"bank_id": bankID, "name": "Mine"}, nil); !isErr ||
@@ -422,14 +422,17 @@ func TestMCPItemBankSaveQuestions(t *testing.T) {
 	}
 
 	// Checked before the first write: a format error, a tag with a comma.
+	// The refusal names the question by its id.
 	bad := mcpBankQuestion("Bad")
+	bad["id"] = "bad"
 	delete(bad, "parts")
 	comma := mcpBankQuestion("Comma")
+	comma["id"] = "comma"
 	comma["tags"] = []any{"a, b"}
-	for _, second := range []map[string]any{bad, comma} {
+	for second, named := range map[*map[string]any]string{&bad: "invalid question: question bad: ", &comma: "question comma: "} {
 		before := count()
 		if text, isErr := callMCPTool(t, s, "save_questions", map[string]any{"bank_id": bank.ID,
-			"questions": []any{mcpBankQuestion("Fine"), second}}, nil); !isErr || !strings.HasPrefix(text, "question 2: ") || count() != before {
+			"questions": []any{mcpBankQuestion("Fine"), *second}}, nil); !isErr || !strings.HasPrefix(text, named) || count() != before {
 			t.Fatalf("a bad second question = %s, %d questions (was %d)", text, count(), before)
 		}
 	}
@@ -455,7 +458,7 @@ func TestMCPItemBankSaveQuestions(t *testing.T) {
 	}
 	text, isErr := callMCPTool(t, s, "save_questions", map[string]any{"bank_id": bank.ID,
 		"questions": []any{mcpBankQuestion("Last"), mcpBankQuestion("Over")}}, nil)
-	if !isErr || !strings.HasPrefix(text, "saved bq_") || !strings.Contains(text, "question 2 was refused") ||
+	if !isErr || !strings.HasPrefix(text, "saved bq_") || !strings.Contains(text, "questions[1] was refused") ||
 		!strings.Contains(text, "bank_question_limit") || count() != 100 {
 		t.Fatalf("over the plan = %s, %d questions", text, count())
 	}
@@ -512,7 +515,7 @@ func TestBankInsertDiscardsCopiesBeforeTheEdit(t *testing.T) {
 	before := used()
 	copied := f.seedImage(t, quiz.ID, f.user)
 	copies := store.BankQuizCopies{Questions: []map[string]any{{"id": "q1", "layout": "bogus"}}, AssetIDs: []string{copied}}
-	err := (&api{s: f.st}).insertBankCopies(auth.WithUserID(ctx, f.user), quiz.ID, copies)
+	err := (&api{s: f.st}).insertBankCopies(auth.WithUserID(ctx, f.user), quiz, copies)
 	if err == nil || !strings.Contains(err.Error(), "invalid question") {
 		t.Fatalf("insert = %v", err)
 	}
@@ -585,13 +588,24 @@ func TestMCPItemBankCopy(t *testing.T) {
 			AssetID    string `json:"asset_id"`
 		} `json:"images_dropped"`
 	}
+	// Each copy's text, by the ids a copy returned.
+	texts := func(bankID string, copies []string) []string {
+		out := make([]string, len(copies))
+		for i, id := range copies {
+			_ = f.st.Pool().QueryRow(ctx, `SELECT question->'parts'->0->'blocks'->0->>'text' FROM item_bank_questions
+				WHERE id=$1 AND bank_id=$2`, id, bankID).Scan(&out[i])
+		}
+		return out
+	}
 	var out copyOut
+	// The copies' ids come in the order asked, though the bank copies newest first.
 	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": ids[:2], "target_bank_id": target.ID}, &out)
-	if out.Copied != 2 || out.TargetBankID != target.ID || out.Moved || out.ImagesDropped != nil {
+	if out.Copied != 2 || out.TargetBankID != target.ID || out.Moved || out.ImagesDropped != nil ||
+		!slices.Equal(texts(target.ID, out.QuestionIDs), []string{"Question 0", "Question 1"}) {
 		t.Fatalf("copy to a bank = %+v", out)
 	}
 	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": ids[2:], "target_bank_id": target.ID, "move": true}, &out)
-	if out.Copied != 1 || !out.Moved {
+	if out.Copied != 1 || !out.Moved || !slices.Equal(texts(target.ID, out.QuestionIDs), []string{"Question 2"}) {
 		t.Fatalf("move = %+v", out)
 	}
 
@@ -614,11 +628,20 @@ func TestMCPItemBankCopy(t *testing.T) {
 		t.Fatalf("a viewer's move = %s", text)
 	}
 
-	// Into a quiz: appended at its end through its rooms, the image a quiz asset.
+	// Into a quiz: appended at its end through its rooms, in order (the first
+	// after the quiz's last question, each next after the one before; a room
+	// puts an insert with no anchor first), the image a quiz asset.
 	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "question_ids": ids[:2], "quiz_id": quiz.ID}, &out)
-	if out.Copied != 2 || out.QuizID != quiz.ID || out.WorkspaceID != f.ws.ID || len(out.QuestionIDs) != 2 || len(sent.Commands) != 2 ||
-		sent.Commands[0]["type"] != "insert_child" || sent.Commands[0]["afterNodeId"] != nil {
+	if out.Copied != 2 || out.QuizID != quiz.ID || out.WorkspaceID != f.ws.ID || len(out.QuestionIDs) != 2 || len(sent.Commands) != 2 {
 		t.Fatalf("into a quiz = %+v, sent %v", out, sent.Commands)
+	}
+	after := "q_mcp_1"
+	for i, command := range sent.Commands {
+		node, _ := command["node"].(map[string]any)
+		if command["type"] != "insert_child" || command["afterNodeId"] != after || node["id"] != out.QuestionIDs[i] {
+			t.Fatalf("insert %d = %v, want after %s", i, command, after)
+		}
+		after = out.QuestionIDs[i]
 	}
 	var quizImages int
 	if err := f.st.Pool().QueryRow(ctx, `SELECT count(*) FROM editor_assets WHERE material_id=$1 AND id<>$2`, quiz.ID, image).Scan(&quizImages); err != nil || quizImages != 1 {
@@ -646,10 +669,14 @@ func TestMCPItemBankCopy(t *testing.T) {
 	if err != nil || !out.Created || made.TopicID == nil || *made.TopicID != f.topic.ID || !made.Hidden {
 		t.Fatalf("a new quiz = %+v, %+v, %v", out, made, err)
 	}
+	if held, err := quizQuestionIDs(made.Content); err != nil || len(out.QuestionIDs) != 1 || !slices.Equal(out.QuestionIDs, held) {
+		t.Fatalf("a new quiz's ids = %v, it holds %v (%v)", out.QuestionIDs, held, err)
+	}
 
-	// A duplicate copies every question.
+	// A duplicate copies every question, its ids newest first.
 	callMCPTool(t, s, "copy_bank_questions", map[string]any{"bank_id": source.ID, "duplicate": true}, &out)
-	if out.Bank == nil || out.Bank.Name != "Source copy" || out.Copied != 2 {
+	if out.Bank == nil || out.Bank.Name != "Source copy" || out.Copied != 2 ||
+		!slices.Equal(texts(out.Bank.ID, out.QuestionIDs), []string{"Question 1", "Question 0"}) {
 		t.Fatalf("duplicate = %+v", out)
 	}
 

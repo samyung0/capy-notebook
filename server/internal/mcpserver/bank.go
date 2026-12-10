@@ -435,6 +435,9 @@ func (t *tools) saveBank(ctx context.Context, c *call, in saveBankIn) (saveBankO
 		if bank.Role != store.BankOwner {
 			return saveBankOut{}, refusal("The user can read bank " + in.BankID + " but only its owner can rename or describe it.")
 		}
+		if in.Name != nil && bank.IsDefault {
+			return saveBankOut{}, refusal("Bank " + in.BankID + " is the user's My bank, which keeps its name, so nothing was changed.")
+		}
 		body := map[string]any{}
 		if in.Name != nil {
 			body["name"] = *in.Name
@@ -565,9 +568,9 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 	picked := make([]bankQuestion, len(raw))
 	var named, assets []string
 	for i, item := range raw {
-		q, err := checkBankQuestion(item)
+		q, err := checkBankQuestion(item, i)
 		if err != nil {
-			return nil, refusal(fmt.Sprintf("question %d: %v; nothing was saved", i+1, err))
+			return nil, refusal(fmt.Sprintf("%v; nothing was saved", err))
 		}
 		picked[i] = q
 		if id, _ := q.question["id"].(string); strings.HasPrefix(id, "bq_") && !strings.Contains(id, ",") {
@@ -609,7 +612,7 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 		if err := t.send(ctx, c, method, path, nil, map[string]any{"question": q.question, "tags": tags}, &saved); err != nil {
 			switch {
 			case !refused(err):
-				said := fmt.Sprintf("whether question %d was saved is not known", i+1)
+				said := fmt.Sprintf("whether questions[%d] was saved is not known", i)
 				if len(out.Questions) > 0 {
 					said = "saved " + out.saved() + "; " + said
 				}
@@ -618,8 +621,8 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 				}
 				return nil, failed(err, said+"; "+bankNow)
 			case len(out.Questions) > 0:
-				return nil, refusal(fmt.Sprintf("saved %s; question %d was refused, so it and the rest were not saved: %v",
-					out.saved(), i+1, err))
+				return nil, refusal(fmt.Sprintf("saved %s; questions[%d] was refused, so it and the rest were not saved: %v",
+					out.saved(), i, err))
 			}
 			return nil, err
 		}
@@ -633,11 +636,18 @@ func (t *tools) saveBankQuestions(ctx context.Context, c *call, bankID string, a
 // checkBankQuestion is one question of a bank write as the route checks it,
 // before anything is written: its tags (a list of text, cleaned as the route
 // cleans them, store.CleanBankTags) and the browse_bank row's dates taken out,
-// then the question format without the topics a bank drops.
-func checkBankQuestion(item any) (bankQuestion, error) {
+// then the question format without the topics a bank drops. A refusal names
+// the question once, as questions.Validate does: by its id, or else by its
+// place in the write (i).
+func checkBankQuestion(item any, i int) (bankQuestion, error) {
 	src, ok := item.(map[string]any)
 	if !ok {
-		return bankQuestion{}, errors.New("a question is an object")
+		return bankQuestion{}, fmt.Errorf("questions[%d]: a question is an object", i)
+	}
+	id, _ := src["id"].(string)
+	whose := fmt.Sprintf("questions[%d]: ", i)
+	if id != "" {
+		whose = "question " + id + ": "
 	}
 	q := bankQuestion{question: map[string]any{}, tags: []string{}}
 	for k, v := range src {
@@ -646,21 +656,21 @@ func checkBankQuestion(item any) (bankQuestion, error) {
 	if raw, sent := q.question["tags"]; sent {
 		list, ok := raw.([]any)
 		if !ok {
-			return bankQuestion{}, errors.New("tags is a list of text")
+			return bankQuestion{}, errors.New(whose + "tags is a list of text")
 		}
 		texts := make([]string, len(list))
-		for i, tag := range list {
-			if texts[i], ok = tag.(string); !ok {
-				return bankQuestion{}, errors.New("tags is a list of text")
+		for n, tag := range list {
+			if texts[n], ok = tag.(string); !ok {
+				return bankQuestion{}, errors.New(whose + "tags is a list of text")
 			}
 			// The route's TagValue bound, checked here so no write lands first.
-			if utf8.RuneCountInString(texts[i]) > fieldlimits.TagValue {
-				return bankQuestion{}, fmt.Errorf("a tag is at most %d characters", fieldlimits.TagValue)
+			if utf8.RuneCountInString(texts[n]) > fieldlimits.TagValue {
+				return bankQuestion{}, fmt.Errorf("%sa tag is at most %d characters", whose, fieldlimits.TagValue)
 			}
 		}
 		tags, err := store.CleanBankTags(texts)
 		if err != nil {
-			return bankQuestion{}, err
+			return bankQuestion{}, errors.New(whose + err.Error())
 		}
 		q.tags, q.tagsSent = tags, true
 	}
@@ -668,6 +678,10 @@ func checkBankQuestion(item any) (bankQuestion, error) {
 		delete(q.question, key)
 	}
 	if err := questions.Validate(q.question, questions.Policy{}); err != nil {
+		if id == "" {
+			// Validate names a question by its id; this one has none.
+			return bankQuestion{}, errors.New(whose + err.Error())
+		}
 		return bankQuestion{}, err
 	}
 	return q, nil
@@ -743,7 +757,7 @@ type copyBankOut struct {
 	WorkspaceID   string         `json:"workspace_id,omitempty"`
 	TopicID       string         `json:"topic_id,omitempty"`
 	Created       bool           `json:"created,omitempty" jsonschema:"A new quiz was made, hidden from members until shown"`
-	QuestionIDs   []string       `json:"question_ids,omitempty" jsonschema:"With quiz_id: the copies' ids in the quiz, as added"`
+	QuestionIDs   []string       `json:"question_ids" jsonschema:"The copies' ids, in the order of question_ids; a duplicate's newest first, as browse_bank lists the new bank"`
 	Bank          *bankRow       `json:"bank,omitempty" jsonschema:"With duplicate: the new bank"`
 	ImagesDropped []imageDropped `json:"images_dropped,omitempty" jsonschema:"Images left out, by the bank question copied"`
 }
@@ -783,6 +797,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 	case in.Duplicate:
 		var made struct {
 			store.ItemBank
+			QuestionIDs   []string             `json:"questionIds"`
 			DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 		}
 		body := map[string]any{}
@@ -794,7 +809,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 		}
 		c.wrote("duplicate_bank", "", bankItem(made.ID))
 		row := t.bankRowOf(made.ItemBank)
-		return copyBankOut{Copied: made.Count, Bank: &row, ImagesDropped: droppedImages(made.DroppedAssets)}, nil
+		return copyBankOut{Copied: made.Count, Bank: &row, QuestionIDs: made.QuestionIDs, ImagesDropped: droppedImages(made.DroppedAssets)}, nil
 	}
 	body := map[string]any{"workspaceId": in.WorkspaceID, "questionIds": in.QuestionIDs, "title": in.QuizName}
 	if in.TopicID != "" {
@@ -802,6 +817,7 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 	}
 	var made struct {
 		apimodel.Material
+		QuestionIDs   []string             `json:"questionIds"`
 		DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 	}
 	if err := t.send(ctx, c, http.MethodPost, pathOf("item-banks", in.BankID, "quizzes"), nil, body, &made); err != nil {
@@ -809,8 +825,8 @@ func (t *tools) copyBankQuestions(ctx context.Context, c *call, in copyBankIn) (
 	}
 	c.wrote("copy_bank_questions", made.WorkspaceID, store.MCPItem{Kind: store.MCPItemMaterial, ID: made.ID})
 	return copyBankOut{
-		Copied: len(in.QuestionIDs), QuizID: made.ID, WorkspaceID: made.WorkspaceID, TopicID: in.TopicID, Created: true,
-		ImagesDropped: droppedImages(made.DroppedAssets),
+		Copied: len(made.QuestionIDs), QuizID: made.ID, WorkspaceID: made.WorkspaceID, TopicID: in.TopicID, Created: true,
+		QuestionIDs: made.QuestionIDs, ImagesDropped: droppedImages(made.DroppedAssets),
 	}, nil
 }
 
@@ -833,7 +849,7 @@ func (t *tools) copyToBank(ctx context.Context, c *call, in copyBankIn) (copyBan
 		return copyBankOut{}, refusal("The user can read bank " + in.BankID + " but not move questions out of it.")
 	}
 	var copied struct {
-		Count         int                  `json:"count"`
+		QuestionIDs   []string             `json:"questionIds"`
 		DroppedAssets []store.DroppedAsset `json:"droppedAssets"`
 	}
 	body := map[string]any{"targetBankId": in.TargetBankID, "questionIds": in.QuestionIDs, "move": in.Move}
@@ -841,8 +857,8 @@ func (t *tools) copyToBank(ctx context.Context, c *call, in copyBankIn) (copyBan
 		return copyBankOut{}, failed(err, "whether the questions were copied is not known; browse_bank shows both banks as they are now")
 	}
 	c.wrote("copy_to_bank", "", bankItem(in.TargetBankID))
-	return copyBankOut{Copied: copied.Count, TargetBankID: in.TargetBankID, Moved: in.Move,
-		ImagesDropped: droppedImages(copied.DroppedAssets)}, nil
+	return copyBankOut{Copied: len(copied.QuestionIDs), TargetBankID: in.TargetBankID, Moved: in.Move,
+		QuestionIDs: copied.QuestionIDs, ImagesDropped: droppedImages(copied.DroppedAssets)}, nil
 }
 
 // copyIntoQuiz adds copies of the picks to the end of a quiz through its live

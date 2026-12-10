@@ -664,7 +664,7 @@ pub(crate) async fn live_source(app: &Shared, room: &str) -> Option<Vec<u8>> {
 /// The client ids bound to a loaded room's live channels (r2 N7): a
 /// session's id is unrecorded until its first write, and a scratch id avoids
 /// it too. An unloaded room has none.
-async fn live_ids(app: &Shared, room: &str) -> HashSet<u64> {
+pub(crate) async fn live_ids(app: &Shared, room: &str) -> HashSet<u64> {
     let Some(handle) = app.rooms.get(room) else {
         return HashSet::new();
     };
@@ -870,7 +870,7 @@ impl Scratch {
 
 /// The client ids assigned to users in a material's documents (Q213): a
 /// server edit's scratch id avoids them (Q226).
-async fn assigned_ids<C: deadpool_postgres::GenericClient>(
+pub(crate) async fn assigned_ids<C: deadpool_postgres::GenericClient>(
     client: &C,
     material_id: &str,
 ) -> Result<HashSet<u64>, DocumentError> {
@@ -1553,7 +1553,16 @@ async fn material_stored(
         crate::children::queue(app, room, &actor, row);
     }
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    match projection::project(app, material_id, version, &content, computed.asset_ids).await {
+    match projection::project(
+        app,
+        material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        Some(&actor),
+    )
+    .await
+    {
         Ok(()) => {
             if let Ok(client) = app.db.get().await {
                 let _ = client
@@ -1749,7 +1758,7 @@ async fn stored_step<C: deadpool_postgres::GenericClient>(
 /// another request's reversing the same step). The caller holds the lock
 /// from here to the room's answer, so a retry waits for the first request's
 /// answer and no store commits the receipt in between.
-async fn known(
+pub(crate) async fn known(
     app: &Shared,
     tx: &deadpool_postgres::Transaction<'_>,
     room: &str,
@@ -1798,7 +1807,7 @@ async fn known_now(
 
 /// A room-path refusal from the compute: a request racing one that landed
 /// meanwhile answers with that one's receipt instead (Q432).
-async fn refused_unless_known(
+pub(crate) async fn refused_unless_known(
     app: &Shared,
     room: &str,
     operation: &Operation,
@@ -1884,7 +1893,7 @@ fn still_loaded(app: &Shared, room: &str) -> Result<Option<Value>, DocumentError
 /// Hands an agent edit to its loaded room and waits for the answer (Q402).
 /// None when the room unloaded before it took the edit (nothing admitted):
 /// the caller writes it directly.
-async fn admit(
+pub(crate) async fn admit(
     app: &Shared,
     room: &str,
     load: Option<&str>,
@@ -2444,6 +2453,7 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
     assigned.extend(live_ids(app, &room).await);
     assigned.extend(live_ids(app, &keys_room).await);
+    let actor = command.actor_user_id.clone();
     let computed = tokio::task::spawn_blocking(move || -> Result<Option<Computed>, String> {
         replace_on(base, rows, live, kind, &command, quiz, &assigned)
     })
@@ -2479,7 +2489,15 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
     drop(pooled);
     send_writes(app, &room, &keys_room, computed.writes, &versions).await;
     let content = json!({ "schemaVersion": 1, "value": computed.value });
-    projection::project(app, &material_id, version, &content, computed.asset_ids).await?;
+    projection::project(
+        app,
+        &material_id,
+        version,
+        &content,
+        computed.asset_ids,
+        Some(&actor),
+    )
+    .await?;
     if let Some(handle) = app.rooms.get(&room) {
         let _ = handle
             .tx
@@ -3233,7 +3251,7 @@ mod tests {
         assert!(
             matches!(&refusal, Some(DocumentError::Edit { code, message, .. })
                 if code == "invalid_input"
-                    && message == &format!("an answer list holds at most {cap}")),
+                    && message == &format!("part q1-p: an answer list: at most {cap}")),
             "{refusal:?}"
         );
         assert!(replace(cap + 2, cap + 2).is_ok());

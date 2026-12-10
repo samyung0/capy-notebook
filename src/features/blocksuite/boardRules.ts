@@ -3,23 +3,19 @@ import { BOARD_CATALOG } from '@/api/board.generated';
 import { mergedCap } from '@/api/mergedCap';
 import { YOUTUBE_ID } from '@/features/materials/youtubeUrl';
 import { graphElementSchema } from '@/features/questions/validation';
-import {
-  AXIS_MAX,
-  BARS_MAX,
-  ELEMENTS_MAX,
-  isColour,
-  isTextSize,
-  LABEL_LENGTH_MAX,
-  LABELS_MAX,
-  LATEX_MAX,
-  SPOKES_MAX,
-} from './boardData';
+import { PITCH_MAX } from '@/features/solid/figure';
+import { isSolidForm, isSolidMark } from '@/features/solid/form';
+import { AXIS_MAX, isColour, isTextSize, LABEL_LENGTH_MAX } from './boardData';
 import { isKlipyMedia, isListedEmoji, isWebAddress } from './boardPictureData';
+import { isPolygonCorners } from './polygonShape';
+import { isMarksFrame, isShapeMark } from './shapeMarks';
 import { isStrokePoints } from './strokePoints';
 
 /* The board's rules (Epo 2026-11-22, "sure A then"): what each stored canvas
  * element and block may hold, key by key, read from its Y map as stored (never
- * `toJSON()`), so a string where a text belongs is told apart. Every board is
+ * `toJSON()`), so a string where a text belongs is told apart. The keys come from
+ * the board catalog (server/internal/boardcatalog), which collab's board writer
+ * reads too; each value name's rule is here (`NAMED`). Every board is
  * read through them as it opens and as peers write to it (boardLoad.ts); the
  * canvas room checks no content (Epo 2026-11-22). boardRules.corpus.test.ts runs
  * them over what BlockSuite's own code writes. Relations two people's honest
@@ -61,49 +57,14 @@ export function holds(board: BoardKind) {
 
 export type Fields = Record<string, unknown>;
 
-/** BlockSuite's enums the rules read, as its own (`@blocksuite/affine/model`;
- * boardRules.corpus.test.ts holds them equal), kept here so the preview reads a
- * board without loading BlockSuite. */
-export const ENUMS = {
-  connectorMode: [0, 1, 2],
-  fontStyle: ['italic', 'normal'],
-  fontWeight: ['700', '300', '500', '400', '600'],
-  labelAnchor: ['bottom', 'center', 'top'],
-  layoutType: [2, 1, 0],
-  listType: ['bulleted', 'numbered', 'todo', 'toggle'],
-  mindmapStyle: [4, 1, 3, 2],
-  noteDisplayMode: ['both', 'doc', 'edgeless'],
-  noteShadow: [
-    '--affine-note-shadow-box',
-    '--affine-note-shadow-film',
-    '--affine-note-shadow-float',
-    '',
-    '--affine-note-shadow-paper',
-    '--affine-note-shadow-sticker',
-  ],
-  paragraphType: ['text', 'quote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-  pointStyle: ['Arrow', 'Circle', 'Diamond', 'None', 'Triangle'],
-  shapeStyle: ['General', 'Scribbled'],
-  shapeType: [
-    'rect',
-    'ellipse',
-    'diamond',
-    'triangle',
-    'rightTriangle',
-    'parallelogram',
-    'trapezium',
-    'pentagon',
-    'hexagon',
-  ],
-  strokeStyle: ['dash', 'none', 'solid'],
-  textAlign: ['center', 'left', 'right'],
-  textResizing: [0, 1],
-  textVerticalAlign: ['bottom', 'center', 'top'],
-} as const satisfies Record<string, readonly (string | number)[]>;
+/** BlockSuite's enums the rules read, from the board catalog
+ * (boardRules.corpus.test.ts holds them equal to `@blocksuite/affine/model`'s), so
+ * the preview reads a board without loading BlockSuite. */
+export const ENUMS = BOARD_CATALOG.enums;
 
 /** An element's or block's id, and a key of the lists keyed by id. */
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
-const isId = (value: unknown) =>
+export const isId = (value: unknown) =>
   typeof value === 'string' && ID.test(value) && value !== '__proto__';
 
 /** A Yjs plain value (Any), as stored: no `__proto__` key anywhere (Yjs's Any
@@ -316,23 +277,33 @@ const nested = (fields: Record<string, Field>): Rule => {
 };
 
 /** A keyed list: a map of item id to the item and its order key (Epo 2026-11-16,
- * D10: a plane's elements; 2026-11-22: a chart's bars, labels and lines), up to
- * twice its `cap`, each item as `fits` takes it. */
-const keyed = (cap: number, fits: (item: Fields) => boolean): Rule => {
+ * D10: a plane's elements; 2026-11-22: a chart's bars, labels and lines;
+ * 2026-12-06: a shape's and a solid's marks), up to twice its `cap` in each
+ * `group`, each item as `fits` takes it. */
+const keyed = (
+  cap: number,
+  fits: (item: Fields) => boolean,
+  group: (item: Fields) => unknown = () => null
+): Rule => {
   const entry = (value: Stored, id: string) =>
     value.kind === 'plain' &&
     isObject(value.value) &&
     isString(value.value.order) &&
     isObject(value.value.element) &&
     value.value.element.id === id &&
-    fits(value.value.element);
+    fits(value.value.element)
+      ? value.value.element
+      : null;
   return (value) => {
     if (value.kind !== 'map') return false;
-    let count = 0;
+    const counts = new Map<unknown, number>();
     for (const [key, item] of entries(value.value)) {
-      count += 1;
-      if (count > mergedCap(cap) || !isId(key) || !entry(item, key))
-        return false;
+      const element = isId(key) && entry(item, key);
+      if (!element) return false;
+      const at = group(element);
+      const count = (counts.get(at) ?? 0) + 1;
+      if (count > mergedCap(cap)) return false;
+      counts.set(at, count);
     }
     return true;
   };
@@ -359,158 +330,7 @@ const colour = plain(isColour);
 const number = plain(finite);
 const boolean = plain(isBoolean);
 const string = plain(isString);
-const place = plain(isPlace);
 const enumOf = (values: readonly unknown[]) => plain(oneOf(values));
-const positive = plain((value) => finite(value) && value > 0);
-
-/** Every element's keys: its type (which picks its table) and its id (its key). */
-const ELEMENT = {
-  comments: opt(plain(isBooleans)),
-  hidden: opt(boolean),
-  id: req(sameId),
-  index: opt(string),
-  lockedBySelf: opt(boolean),
-  seed: opt(number),
-  type: req(string),
-};
-const element = (fields: Record<string, Field>) =>
-  table({ ...ELEMENT, ...fields });
-const STROKE = element({
-  color: opt(colour),
-  lineWidth: opt(number),
-  // A stroke always has its points: the model reads them on every frame.
-  points: req(strokePoints),
-  rotate: opt(number),
-  xywh: req(place),
-});
-
-/** Each canvas element type's stored keys (BlockSuite's `@field`s, ours on the
- * cards). A connector's place comes from its ends, and a group's and a mind map's
- * from what they hold, so they store none. */
-const ELEMENTS: Record<string, Table> = {
-  brush: STROKE,
-  chart: element({
-    axisMax: req(
-      plain((value) => finite(value) && value > 0 && value <= AXIS_MAX)
-    ),
-    axisStep: req(positive),
-    bars: req(keyed(BARS_MAX, barFits)),
-    kind: req(enumOf(['bar', 'pie'])),
-    labels: req(keyed(LABELS_MAX, pieLabelFits)),
-    rotate: opt(number),
-    spokes: req(keyed(SPOKES_MAX, spokeFits)),
-    xywh: req(place),
-  }),
-  connector: element({
-    frontEndpointStyle: opt(enumOf(ENUMS.pointStyle)),
-    labelConstraints: opt(plain(isLabelConstraints)),
-    labelDisplay: opt(boolean),
-    labelOffset: opt(plain(isLabelOffset)),
-    labelStyle: opt(plain(isLabelStyle)),
-    labelXYWH: opt(plain(isBox)),
-    mode: req(enumOf(ENUMS.connectorMode)),
-    rearEndpointStyle: opt(enumOf(ENUMS.pointStyle)),
-    rough: opt(boolean),
-    roughness: opt(number),
-    source: req(plain(isConnection)),
-    stroke: opt(colour),
-    strokeStyle: opt(enumOf(ENUMS.strokeStyle)),
-    strokeWidth: opt(number),
-    target: req(plain(isConnection)),
-    text: opt(text),
-  }),
-  formula: element({
-    latex: req(plain(upTo(LATEX_MAX))),
-    rotate: opt(number),
-    xywh: req(place),
-  }),
-  group: element({
-    children: req(mapOf(plain((value) => value === true))),
-    title: req(text),
-  }),
-  highlighter: STROKE,
-  mindmap: element({
-    children: req(
-      mapOf(
-        plain(
-          (node) =>
-            isObject(node) &&
-            isString(node.index) &&
-            (node.parent === undefined || isString(node.parent)) &&
-            (node.collapsed === undefined || isBoolean(node.collapsed))
-        )
-      )
-    ),
-    layoutType: req(enumOf(ENUMS.layoutType)),
-    style: req(enumOf(ENUMS.mindmapStyle)),
-  }),
-  plane: element({
-    elements: req(keyed(ELEMENTS_MAX, planeElementFits)),
-    fit: opt(boolean),
-    polar: opt(boolean),
-    ppu: req(positive),
-    rotate: opt(number),
-    x0: req(number),
-    xywh: req(place),
-    y0: req(number),
-  }),
-  shape: element({
-    color: opt(colour),
-    fillColor: opt(colour),
-    filled: opt(boolean),
-    fontFamily: opt(string),
-    fontSize: opt(number),
-    fontStyle: opt(enumOf(ENUMS.fontStyle)),
-    fontWeight: opt(enumOf(ENUMS.fontWeight)),
-    maxWidth: opt(plain((value) => value === false || finite(value))),
-    padding: opt(plain(isPair)),
-    radius: opt(number),
-    rotate: opt(number),
-    roughness: opt(number),
-    shadow: opt(plain(isShadow)),
-    shapeStyle: opt(enumOf(ENUMS.shapeStyle)),
-    // The renderer and the hit test pick by it; BlockSuite always stores it.
-    shapeType: req(enumOf(ENUMS.shapeType)),
-    strokeColor: opt(colour),
-    strokeStyle: opt(enumOf(ENUMS.strokeStyle)),
-    strokeWidth: opt(number),
-    text: opt(text),
-    textAlign: opt(enumOf(ENUMS.textAlign)),
-    textHorizontalAlign: opt(enumOf(ENUMS.textAlign)),
-    textResizing: opt(enumOf(ENUMS.textResizing)),
-    textVerticalAlign: opt(enumOf(ENUMS.textVerticalAlign)),
-    xywh: req(place),
-  }),
-  text: element({
-    color: opt(colour),
-    fontFamily: opt(string),
-    fontSize: opt(number),
-    fontStyle: opt(enumOf(ENUMS.fontStyle)),
-    fontWeight: opt(enumOf(ENUMS.fontWeight)),
-    hasMaxWidth: opt(boolean),
-    rotate: opt(number),
-    text: req(text),
-    textAlign: opt(enumOf(ENUMS.textAlign)),
-    xywh: req(place),
-  }),
-};
-
-/** A stored canvas element under its key `id`, as the board's rules take it: a
- * type the board holds, and only that type's keys, each within its limits. */
-export function elementFits(
-  id: string,
-  element: Y.Map<unknown>,
-  board: BoardKind
-) {
-  const type = plainAt(element, 'type');
-  return (
-    isString(type) &&
-    holds(board).elements.has(type) &&
-    Object.hasOwn(ELEMENTS, type) &&
-    isId(id) &&
-    tableFits(element, ELEMENTS[type], id)
-  );
-}
 
 /** A picture: an emoji by its code points, or a GIF by its KLIPY link. */
 function pictureFits(props: Fields) {
@@ -546,66 +366,6 @@ function materialFits(props: Fields) {
   );
 }
 
-/** Each capy card's own props, which its renderer reads together. */
-const CARDS = {
-  'affine:embed-capy-link': { fits: linkFits, keys: ['url', 'videoId'] },
-  'affine:embed-capy-material': {
-    fits: materialFits,
-    keys: ['kind', 'materialId', 'title'],
-  },
-  'affine:embed-capy-picture': {
-    fits: pictureFits,
-    keys: ['kind', 'label', 'ref'],
-  },
-} as const;
-type CardFlavour = keyof typeof CARDS;
-const isCard = (flavour: string): flavour is CardFlavour =>
-  Object.hasOwn(CARDS, flavour);
-
-/** A capy card's own props (no `prop:` prefix) as its renderer expects them, with a
- * place and a turn: the paste of the workspace canvas's copied cards asks this of
- * a clipboard's plain props. */
-export function embedFits(flavour: string, props: Fields) {
-  return (
-    isCard(flavour) &&
-    CARDS[flavour].fits(props) &&
-    finite(props.rotate) &&
-    isPlace(props.xywh)
-  );
-}
-
-/** Props whose BlockSuite default is `undefined`. Loading fills only an absent
- * prop, so any other prop holding `undefined` stays so, and is no value. */
-const UNSET_PROPS = new Set([
-  'comments',
-  'meta:createdAt',
-  'meta:createdBy',
-  'meta:updatedAt',
-  'meta:updatedBy',
-  'textAlign',
-]);
-/** Every block's keys, and its props (`prop:` + the name). */
-const block = (
-  props: Record<string, Field>,
-  whole?: (map: Y.Map<unknown>) => boolean
-) =>
-  table(
-    {
-      'sys:children': req(
-        (value) => value.kind === 'array' && childIds(value.value)
-      ),
-      'sys:flavour': req(string),
-      'sys:id': opt(sameId),
-      'sys:version': opt(number),
-      ...Object.fromEntries(
-        Object.entries(props).map(([key, field]) => [
-          `prop:${key}`,
-          { ...field, unset: UNSET_PROPS.has(key) },
-        ])
-      ),
-    },
-    whole
-  );
 /** A block's children: ids, each a plain value. */
 function childIds(array: Y.Array<unknown>) {
   for (let item = array._start; item; item = item.right) {
@@ -615,36 +375,7 @@ function childIds(array: Y.Array<unknown>) {
   }
   return true;
 }
-const comments = opt(mapOf(boolean));
-/** Who wrote a paragraph, list or image and when, which their schemas declare. */
-const META = {
-  'meta:createdAt': opt(number),
-  'meta:createdBy': opt(string),
-  'meta:updatedAt': opt(number),
-  'meta:updatedBy': opt(string),
-};
-/** A card's place and order. */
-const CARD = {
-  index: opt(string),
-  lockedBySelf: opt(boolean),
-  rotate: req(number),
-  xywh: req(place),
-};
-const card = (flavour: CardFlavour) => {
-  const { fits, keys } = CARDS[flavour];
-  return block(
-    {
-      ...CARD,
-      ...Object.fromEntries(keys.map((key) => [key, req(string)])),
-    },
-    (map) =>
-      fits(
-        Object.fromEntries(
-          keys.map((key) => [key, plainAt(map, `prop:${key}`)])
-        )
-      )
-  );
-};
+
 const NOTE_COLOURS = ['dark', 'light', 'normal'];
 /** A note's background: a colour, or a map of its colours' strings that is one
  * by the same rule. */
@@ -660,88 +391,232 @@ const background: Rule = (value, id) => {
   return isColour(held);
 };
 
-/** Each flavour's stored keys. Loading writes a missing default prop, so props
- * may be absent unless a card's renderer needs them (`undefined` only as
- * `UNSET_PROPS` says). */
-const BLOCKS: Record<string, Table> = {
-  'affine:embed-capy-link': card('affine:embed-capy-link'),
-  'affine:embed-capy-material': card('affine:embed-capy-material'),
-  'affine:embed-capy-picture': card('affine:embed-capy-picture'),
-  'affine:image': block({
-    ...META,
-    caption: opt(string),
-    comments,
-    height: opt(number),
-    index: opt(string),
-    lockedBySelf: opt(boolean),
-    rotate: opt(number),
-    size: opt(number),
-    sourceId: opt(string),
-    textAlign: opt(enumOf(ENUMS.textAlign)),
-    width: opt(number),
-    xywh: opt(place),
-  }),
-  'affine:list': block({
-    ...META,
-    checked: opt(boolean),
-    collapsed: opt(boolean),
-    comments,
-    order: opt(plain((value) => value === null || finite(value))),
-    text: opt(text),
-    textAlign: opt(enumOf(ENUMS.textAlign)),
-    type: opt(enumOf(ENUMS.listType)),
-  }),
-  'affine:note': block({
-    background: opt(background),
-    comments,
-    displayMode: opt(enumOf(ENUMS.noteDisplayMode)),
-    edgeless: opt(
+/** A stored key as the board catalog lists it (server/internal/boardcatalog): its
+ * name, whether it must be there and may hold `undefined`, and its value's name. */
+type Kind = (typeof BOARD_CATALOG)['elements' | 'blocks'][number];
+type CatalogKey = Kind['keys'][number];
+type Value = CatalogKey['value'];
+type Limit = keyof typeof BOARD_CATALOG.limits;
+type CardValue = Extract<Value, `card:${string}`>;
+type Named = Exclude<
+  Value,
+  CardValue | `enum:${string}` | `keyed:${string}` | `upTo:${string}`
+>;
+type ItemOf<V> = V extends `keyed:${string}:${infer Item}` ? Item : never;
+
+/** Each value name's rule, by the names the catalog's keys use: a name added
+ * there fails the type check until it has one here. */
+const NAMED: Record<Named, Rule> = {
+  axisMax: plain((value) => finite(value) && value > 0 && value <= AXIS_MAX),
+  background,
+  boolean,
+  booleanMap: mapOf(boolean),
+  booleans: plain(isBooleans),
+  box: plain(isBox),
+  children: (value) => value.kind === 'array' && childIds(value.value),
+  colour,
+  connection: plain(isConnection),
+  edgeless: nested({
+    collapse: opt(boolean),
+    collapsedHeight: opt(number),
+    scale: opt(number),
+    style: req(
       nested({
-        collapse: opt(boolean),
-        collapsedHeight: opt(number),
-        scale: opt(number),
-        style: req(
-          nested({
-            borderRadius: opt(number),
-            borderSize: opt(number),
-            borderStyle: opt(enumOf(ENUMS.strokeStyle)),
-            shadowType: opt(enumOf(ENUMS.noteShadow)),
-          })
-        ),
+        borderRadius: opt(number),
+        borderSize: opt(number),
+        borderStyle: opt(enumOf(ENUMS.strokeStyle)),
+        shadowType: opt(enumOf(ENUMS.noteShadow)),
       })
     ),
-    hidden: opt(boolean),
-    index: opt(string),
-    lockedBySelf: opt(boolean),
-    rotate: opt(number),
-    xywh: req(place),
   }),
-  'affine:page': block({ title: opt(text) }),
-  'affine:paragraph': block({
-    ...META,
-    collapsed: opt(boolean),
-    comments,
-    text: opt(text),
-    textAlign: opt(enumOf(ENUMS.textAlign)),
-    type: opt(enumOf(ENUMS.paragraphType)),
-  }),
+  groupChildren: mapOf(plain((value) => value === true)),
+  id: sameId,
+  labelConstraints: plain(isLabelConstraints),
+  labelOffset: plain(isLabelOffset),
+  labelStyle: plain(isLabelStyle),
+  listOrder: plain((value) => value === null || finite(value)),
+  // The box a dragged `polygon`'s marks are shared on (vendored local change 88).
+  marksFrame: plain(isMarksFrame),
+  maxWidth: plain((value) => value === false || finite(value)),
+  mindmapChildren: mapOf(
+    plain(
+      (node) =>
+        isObject(node) &&
+        isString(node.index) &&
+        (node.parent === undefined || isString(node.parent)) &&
+        (node.collapsed === undefined || isBoolean(node.collapsed))
+    )
+  ),
+  number,
+  pair: plain(isPair),
+  // A solid's tilt (Epo 2026-12-05, R1).
+  pitch: plain((value) => finite(value) && Math.abs(value) <= PITCH_MAX),
+  place: plain(isPlace),
+  // A `polygon` shape's own corners (vendored local change 88).
+  polygonCorners: plain(isPolygonCorners),
+  positive: plain((value) => finite(value) && value > 0),
+  shadow: plain(isShadow),
+  // A solid's parts stacked face to face, each with its id and sizes (Epo
+  // 2026-12-06, C1 and parts by id).
+  solidForm: plain((value) => isSolidForm(value, isId)),
+  string,
+  strokePoints,
   // The canvas's holder: BlockSuite's boxed map of element id to element.
-  'affine:surface': block({
-    elements: req((value) => {
-      if (value.kind !== 'map') return false;
-      const keys = [...entries(value.value)];
-      return (
-        keys.length === 2 &&
-        keys.every(([key, entry]) =>
-          key === 'type'
-            ? entry.kind === 'plain' &&
-              entry.value === '$blocksuite:internal:native$'
-            : key === 'value' && entry.kind === 'map'
-        )
-      );
-    }),
-  }),
+  surfaceElements: (value) => {
+    if (value.kind !== 'map') return false;
+    const keys = [...entries(value.value)];
+    return (
+      keys.length === 2 &&
+      keys.every(([key, entry]) =>
+        key === 'type'
+          ? entry.kind === 'plain' &&
+            entry.value === '$blocksuite:internal:native$'
+          : key === 'value' && entry.kind === 'map'
+      )
+    );
+  },
+  text,
 };
+
+/** Each keyed list's item rule. */
+const ITEMS: Record<ItemOf<Value>, (item: Fields) => boolean> = {
+  bar: barFits,
+  graphElement: planeElementFits,
+  pieLabel: pieLabelFits,
+  // A circle's or flat polygon's marks (Epo 2026-12-06, N1).
+  shapeMark: isShapeMark,
+  // A solid's marks, naming parts and segments by id.
+  solidMark: (mark) => isSolidMark(mark, isId),
+  spoke: spokeFits,
+};
+
+/** What a keyed list's items are counted in: a shape's marks on each shape type
+ * they were made on, every other list's as one. */
+const GROUPS: Partial<Record<keyof typeof ITEMS, (item: Fields) => unknown>> = {
+  shapeMark: ({ shape }) => shape,
+};
+
+/** Each capy card's check over its own props (no `prop:` prefix), which its
+ * renderer reads together. Each of them is a string. */
+const CARDS: Record<CardValue, (props: Fields) => boolean> = {
+  'card:link': linkFits,
+  'card:material': materialFits,
+  'card:picture': pictureFits,
+};
+const isCardValue = (value: Value): value is CardValue =>
+  Object.hasOwn(CARDS, value);
+
+/** The value names this file has a rule for; an enum, limit or item the catalog
+ * names and lacks fails the type check where its keys are read. */
+type Known =
+  | Named
+  | CardValue
+  | `enum:${keyof typeof ENUMS}`
+  | `keyed:${Limit}:${keyof typeof ITEMS}`
+  | `upTo:${Limit}`;
+function ruleOf(value: Known): Rule {
+  const [kind, name, item] = value.split(':');
+  switch (kind) {
+    case 'card':
+      return string;
+    case 'enum':
+      return enumOf(ENUMS[name as keyof typeof ENUMS]);
+    case 'keyed':
+      return keyed(
+        BOARD_CATALOG.limits[name as Limit],
+        ITEMS[item as keyof typeof ITEMS],
+        GROUPS[item as keyof typeof ITEMS]
+      );
+    case 'upTo':
+      return plain(upTo(BOARD_CATALOG.limits[name as Limit]));
+    default:
+      return NAMED[value as Named];
+  }
+}
+
+/** A kind's card value: its own props hold it, the same on each. */
+const cardOf = (keys: readonly CatalogKey[]) =>
+  keys.map(({ value }) => value).find(isCardValue);
+
+/** A kind's table from its catalog keys; a card also checks its own props
+ * together. */
+function tableOf(keys: readonly CatalogKey[]): Table {
+  const fields: Record<string, Field> = Object.fromEntries(
+    keys.map(({ name, required, unset, value }) => [
+      name,
+      { fits: ruleOf(value), required, unset },
+    ])
+  );
+  const card = cardOf(keys);
+  if (!card) return table(fields);
+  const fits = CARDS[card];
+  const own = keys
+    .filter(({ value }) => value === card)
+    .map(({ name }) => name);
+  return table(fields, (map) =>
+    fits(
+      Object.fromEntries(
+        own.map((name) => [name.slice('prop:'.length), plainAt(map, name)])
+      )
+    )
+  );
+}
+
+/** What an element type checks across its keys: a `polygon` shape draws from
+ * its corners, so it has them (vendored local change 88). */
+const WHOLE: Partial<Record<string, (map: Y.Map<unknown>) => boolean>> = {
+  shape: (shape) =>
+    plainAt(shape, 'shapeType') !== 'polygon' ||
+    isPolygonCorners(plainAt(shape, 'corners')),
+};
+
+/** Each canvas element type's stored keys. */
+const ELEMENTS: Record<string, Table> = Object.fromEntries(
+  BOARD_CATALOG.elements.map(({ keys, type }) => [
+    type,
+    table(tableOf(keys).fields, WHOLE[type]),
+  ])
+);
+
+/** A stored canvas element under its key `id`, as the board's rules take it: a
+ * type the board holds, and only that type's keys, each within its limits. */
+export function elementFits(
+  id: string,
+  element: Y.Map<unknown>,
+  board: BoardKind
+) {
+  const type = plainAt(element, 'type');
+  return (
+    isString(type) &&
+    holds(board).elements.has(type) &&
+    Object.hasOwn(ELEMENTS, type) &&
+    isId(id) &&
+    tableFits(element, ELEMENTS[type], id) &&
+    (ELEMENTS[type].whole?.(element) ?? true)
+  );
+}
+
+/** Each capy card flavour's check. */
+const CARD_FLAVOURS = new Map<string, (props: Fields) => boolean>(
+  BOARD_CATALOG.blocks.flatMap(({ flavour, keys }) => {
+    const card = cardOf(keys);
+    return card ? [[flavour, CARDS[card]] as const] : [];
+  })
+);
+
+/** A capy card's own props (no `prop:` prefix) as its renderer expects them, with a
+ * place and a turn: the paste of the workspace canvas's copied cards asks this of
+ * a clipboard's plain props. */
+export function embedFits(flavour: string, props: Fields) {
+  const fits = CARD_FLAVOURS.get(flavour);
+  if (!fits) return false;
+  return fits(props) && finite(props.rotate) && isPlace(props.xywh);
+}
+
+/** Each flavour's stored keys (its props as `prop:` + the name). */
+const BLOCKS: Record<string, Table> = Object.fromEntries(
+  BOARD_CATALOG.blocks.map(({ flavour, keys }) => [flavour, tableOf(keys)])
+);
 
 /** The props the board catalog gives only some boards' blocks (its `props`), each
  * value's rule. */

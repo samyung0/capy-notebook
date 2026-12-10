@@ -1036,6 +1036,19 @@ func checkAssignmentForm(ctx context.Context, tx pgx.Tx, wsID, actorID string, f
 		if err != nil {
 			return err
 		}
+		if !found && f.MaterialID != "" {
+			// A canvas sits in no workspace (migration 0164) and the app
+			// attaches none; MCP's list_files lists the caller's own and those
+			// shared with the class, so only those are named as canvases.
+			var canvas bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM materials WHERE id=$1 AND kind='canvas'
+				AND (owner_user_id=$2 OR (canvas_workspace_id=$3 AND canvas_shared)))`, f.MaterialID, actorID, wsID).Scan(&canvas); err != nil {
+				return err
+			}
+			if canvas {
+				return assignmentInput("a canvas can't be attached to an assignment")
+			}
+		}
 		if !found {
 			return assignmentInput("a file is not in this workspace")
 		}
@@ -1394,8 +1407,13 @@ func (s *Store) publishAssignmentTx(ctx context.Context, tx pgx.Tx, id, wsID, ac
 	if err := s.gateStorageTx(ctx, tx, actorID, max(size-replaced, 0)); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE assignments SET draft=false, posted_at=$2, questions=$3, question_count=$4, total_marks=$5,
-		frozen_by=$6, frozen_bytes=$7 WHERE id=$1`,
+	// Posted no earlier than its quiz's last save, or it reads as changed
+	// (QuizChanged) from the start: a quiz written in this transaction (made
+	// with it, a copy) takes the database's clock at the transaction's
+	// start, later than a now the handler took before it.
+	_, err = tx.Exec(ctx, `UPDATE assignments SET draft=false,
+		posted_at=GREATEST($2, (SELECT max(updated_at) FROM materials WHERE assignment_id=$1)),
+		questions=$3, question_count=$4, total_marks=$5, frozen_by=$6, frozen_bytes=$7 WHERE id=$1`,
 		id, now, frozen, len(qs), marks, actorID, size)
 	return err
 }
@@ -1450,9 +1468,9 @@ func (s *Store) copyFrozenAssetsTx(ctx context.Context, tx pgx.Tx, assignmentID,
 	for oldID, newID := range copies {
 		if _, err := tx.Exec(ctx, `INSERT INTO editor_assets
 			(id, workspace_id, material_id, assignment_id, user_id, created_by, name, purpose, object_path, content_type, size_bytes,
-			 status, etag, created_at, completed_at, thumbnail_key)
+			 status, etag, created_at, completed_at, thumbnail_key, thumbnail_bytes)
 			SELECT $1::text, $6::text, NULL::text, $5::text, $2::text, $2::text, name, purpose, object_path, content_type, size_bytes,
-				'ready', etag, $3::timestamptz, $3::timestamptz, thumbnail_key
+				'ready', etag, $3::timestamptz, $3::timestamptz, thumbnail_key, thumbnail_bytes
 			FROM editor_assets WHERE id=$4`, newID, actorID, now, oldID, assignmentID, wsID); err != nil {
 			return nil, err
 		}
@@ -1997,7 +2015,8 @@ func (s *Store) SetAssignmentClosed(ctx context.Context, actorID, id string, clo
 // ReleaseAssignmentGrades shows members their grades on an assignment whose
 // Show grades is manual (Epo 2026-11-08, mock T5). Marks decided later show as
 // they land. Once it has also closed, the sweep rates what was submitted,
-// unless its answers are Do not show (releaseAssignment).
+// unless its answers are Do not show (releaseAssignment). A draft, or one whose
+// grades show automatically, is refused; released already, nothing changes.
 func (s *Store) ReleaseAssignmentGrades(ctx context.Context, actorID, id string, now time.Time) (Assignment, []Notification, error) {
 	wsID, err := assignmentWorkspace(ctx, s.pool, id)
 	if err != nil {
@@ -2008,14 +2027,25 @@ func (s *Store) ReleaseAssignmentGrades(ctx context.Context, actorID, id string,
 		if err := s.lockAssignmentStaffTx(ctx, tx, wsID, actorID); err != nil {
 			return err
 		}
-		var title string
-		err := tx.QueryRow(ctx, `UPDATE assignments SET grades_released_at=$2
-			WHERE id=$1 AND NOT draft AND grades_shown='manual' AND grades_released_at IS NULL
-			RETURNING title`, id, now).Scan(&title)
-		if isNoRows(err) {
+		var draft, manual, released bool
+		if err := tx.QueryRow(ctx, `SELECT draft, grades_shown=$2, grades_released_at IS NOT NULL
+			FROM assignments WHERE id=$1 FOR UPDATE`, id, GradesManual).Scan(&draft, &manual, &released); err != nil {
+			if isNoRows(err) {
+				return ErrNotFound
+			}
+			return err
+		}
+		switch {
+		case draft:
+			return assignmentInput("a draft has no grades to release: publish it first")
+		case !manual:
+			return assignmentInput("its grades show on their own: only grades shown manually are released")
+		case released:
 			return nil
 		}
-		if err != nil {
+		var title string
+		if err := tx.QueryRow(ctx, `UPDATE assignments SET grades_released_at=$2 WHERE id=$1 RETURNING title`,
+			id, now).Scan(&title); err != nil {
 			return err
 		}
 		// The bell tells each member who handed something in (T, Epo 2026-11-08),

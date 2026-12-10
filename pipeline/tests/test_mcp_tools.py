@@ -799,3 +799,50 @@ def _mcp_call() -> mcp.Call:
         operations=frozenset({"source.read", "material.read"}),
         app_url=APP,
     )
+
+
+# ----------------------------------------------------------- save_questions
+
+
+async def test_save_questions_refusal_names_parts_as_sent(monkeypatch):
+    """Capy gives added questions and parts ids of its own; a refusal naming
+    one names it as the call sent it, with where it sits."""
+
+    async def refuse(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        part = payload["questions"][1]["parts"][0]["id"]
+        raise mcp.Refused(
+            f"invalid question: part {part}: a boolean answer has no markscheme"
+        )
+
+    monkeypatch.setattr(mcp, "_write", refuse)
+    question = {
+        "id": "x",
+        "stem": [],
+        "parts": [{"id": "a", "blocks": [], "answer": {"type": "boolean"}}],
+    }
+    with pytest.raises(mcp.Refused) as refused:
+        await mcp._save_questions(
+            {"workspace_id": "ws_1", "title": "Q", "questions": [question, question]},
+            _mcp_call(),
+        )
+    assert str(refused.value) == (
+        'invalid question: part "a" (questions[1].parts[0]): '
+        "a boolean answer has no markscheme"
+    )
+
+
+async def test_save_questions_refusal_names_questions_as_sent(monkeypatch):
+    """A refusal about a whole added question names it by where it sits."""
+
+    async def refuse(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        question = payload["questions"][1]["id"]
+        raise mcp.Refused(f"question {question}: a question's parts: at most 7")
+
+    monkeypatch.setattr(mcp, "_write", refuse)
+    question = {"stem": [], "parts": [{"id": "a", "blocks": []}]}
+    with pytest.raises(mcp.Refused) as refused:
+        await mcp._save_questions(
+            {"workspace_id": "ws_1", "title": "Q", "questions": [question, question]},
+            _mcp_call(),
+        )
+    assert str(refused.value) == "questions[1]: a question's parts: at most 7"

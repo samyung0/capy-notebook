@@ -7,9 +7,9 @@ report covers what each change does, what the production builds show, whether
 the prefetch reaches the frame on UAT, and how a cold Capy deep link compares
 with Google Slides on the same link.
 
-**Not measured yet:** the end-to-end open on UAT. This Mac has no compiled
-BetterOffice engines, so a local build can't open a deck. That waits for the
-deploy, with `scripts/pptx-open.cjs` as before.
+The end-to-end open on UAT, before and after the deploy, is the last section
+([On UAT](#on-uat-before-and-after-2026-12-08)). This Mac has no compiled
+BetterOffice engines, so a local build can't open a deck.
 
 ## The changes
 
@@ -86,7 +86,9 @@ The prefetch list (`#office-prefetch` in the branch's `index.html`):
   stylesheet and the two Latin faces), plus the engine, 861 KB on UAT.
 
 So a workspace holding a deck costs about 1.2 MB once per deploy per device.
-A workspace with only DOCX or XLSX files costs 88 KB.
+A workspace with only DOCX or XLSX files costs 88 KB. The build that reached
+UAT listed the XLSX editor's engine too (1.8 MB more), a defect fixed since
+([On UAT](#on-uat-before-and-after-2026-12-08)).
 
 ## The prefetch reaches the frame (UAT)
 
@@ -155,7 +157,8 @@ needs no engine download and no API round trips before the first slide.
    one link.
 6. **About 0.1 s: layout and paint.**
 
-What the five changes take off, before the UAT measurement confirms it:
+What the five changes were expected to take off (measured in the next
+section):
 
 - Stage 3 loses the editors (about half its bytes).
 - Stages 4 and 5 start once the file's row names a deck, early in stage 3,
@@ -164,7 +167,132 @@ What the five changes take off, before the UAT measurement confirms it:
 - The faces halve and the frame's boot loses a quarter.
 
 The click path (3.4 s on UAT) keeps only the frame's HTML, layout and the
-app's own reads: an estimated 1 to 1.5 s. The deep link keeps stages 1 and
+app's own reads: an estimated 1 to 1.5 s, measured at 1.2 to 1.7 s. The deep link keeps stages 1 and
 2, the app's cold start (5.6–7.2 s here), which is now most of what stands
 between Capy and Google's first text. That is the cold-load work, not the
 deck's.
+
+## On UAT, before and after (2026-12-08)
+
+The same probe as the first report (`scripts/pptx-open.cjs`): five rounds,
+each a click and a deep link to `lecture.pptx` (four faces) and
+`lesson.pptx` (two), each open in a fresh browser context, interleaved.
+
+- Before: UAT at `5a622796b`, with the cold-load changes already on it.
+- After: `b621b5751`, these five changes plus the `serde_json` bump.
+
+Medians, the five runs' range in brackets. The raw runs are in `uat/`, with
+the app's requests cut to their address, times and bytes.
+
+| Ready, ms | Before | After |
+| --- | --- | --- |
+| Click, lecture | 4092 (2146–4259) | 1719 (1610–2493) |
+| Click, lesson | 2270 (1948–3997) | 1239 (1157–1377) |
+| Deep link, lecture | 4897 (4396–6311) | 5373 (4876–6597) |
+| Deep link, lesson | 5131 (4736–7585) | 5119 (4102–6556) |
+
+### The click path halves
+
+- **From the cache.** The frame's script, its engine and the two faces
+  came from the cache in every run, with 0 bytes over the network. The frame
+  downloaded 1779 KB for `lecture.pptx` before; after, 215 KB, its two italic
+  faces.
+- **Earlier and steadier.** The frame's script runs 0.7 to 0.8 s after the
+  click, against 1.5 to 2.9 s. The spread between runs falls from 2 s to
+  under 1 s. Before, the slow runs waited 2.3 s between the frame being added
+  and its script running.
+- **Fewer bytes.** The app downloads 98 KB on the click instead of 345 KB,
+  with no note or quiz editors.
+- **One loader.** "Loading preview" stays in one place from the click until
+  the slide (`uat/click-lecture-after.jpg`).
+
+What the click path still waits for:
+
+1. **The file's row and link** (`/api/files/<id>/open`): 0.35 s.
+2. **The file's bytes:** 313 KB from the environment's R2 bucket, which is in
+   the EU (`….eu.r2.cloudflarestorage.com`). It takes 0.85 to 1.0 s, and it
+   is now the longest step.
+3. **For `lecture.pptx` only, its italic faces:** 0.2 to 0.3 s. The viewer
+   asks for them once it has read the deck.
+
+The slide paints about 50 ms after the bytes for `lesson.pptx` and about
+300 ms after for `lecture.pptx`.
+
+### The deep link doesn't move
+
+The first 2 to 3 s are the app's cold start: a white page, the boot loader,
+then "Loading workspace" (`uat/deep-lecture-after.jpg`). When the file's
+link comes back, at about 3.1 s, the link has to carry all of this at once
+for the next 2 s:
+
+- the deck's files, which the prefetch starts as the route learns the file
+  is a deck;
+- the file's 313 KB;
+- the drawing board's 617 KB, from the shell's idle canvas prefetch
+  (`prefetchCanvas`, which happens to fire then);
+- the XLSX editor's 1.8 MB engine, through a defect in change 3.
+
+The frame asks for its files while those fetches are still running. Chrome
+answers it from the cache only once each fetch finishes. In the second
+`lecture.pptx` run, the frame's script waited until 5.0 s, when the XLSX
+engine and a face finished together.
+
+**The defect.** The list took every WASM file the deck viewer imports
+statically. `prewarm.ts`, which the viewer imports, names the XLSX editor's
+engine (`?url`), so the list carried 1.8 MB that no deck fetches. A
+workspace holding a deck cost about 3 MB per deploy per device on UAT, not
+1.2 MB. Fixed in `6ebb19282`: the list names the deck's engine
+(`pptx_view_wasm_bg`), as it names the faces. The test now puts the XLSX
+engine in the viewer's imports. The next section measures it on UAT.
+
+### After the fix (`6ebb19282`, 2026-12-08)
+
+UAT's deck list has 16 files, with no XLSX engine (it had 17).
+
+**A straight rerun can't be compared.** The same five rounds came out slower
+everywhere, the click and the cold start included. The connection was slower
+than the day before:
+
+- `main.js` (165 KB): 0.59 → 1.0 s;
+- Clerk's script: 1.2 → 2.0 s;
+- the drawing board (617 KB): 0.66 → 2.1 s.
+
+Each run made the same requests (387 and 388 a run). Those runs are in
+`uat/fix-*.json`.
+
+**So the fix was measured against the old list on the same connection.**
+Five interleaved pairs of deep links per deck, alternating which went first:
+
+- "old" adds the XLSX engine to the prefetch (`pptx-open.cjs --extra-fetch`).
+  The page fetches it as the prefetch does (credentialed, no-cors), the
+  moment the prefetch asks for the viewer's engine.
+- "new" is UAT as deployed.
+
+The cold start before the open varied from 2.3 to 9.3 s between runs, and
+the fix doesn't touch it. The table counts from the start of the file's open
+(the app's `open` mark) to the slide (`ready`). The runs are in
+`uat/ab-*.json`.
+
+| Open to slide, ms | Old list | New list |
+| --- | --- | --- |
+| Deep link, lecture | 5947 (4685–10844) | 4347 (3157–7304) |
+| Deep link, lesson | 4602 (4130–7052) | 3243 (2957–6110) |
+
+- **1.4 to 1.6 s sooner** at the median. Paired run by run, the new list was
+  ahead in 8 of the 10 pairs, by a median of 0.9 s for `lecture.pptx` and
+  1.4 s for `lesson.pptx`.
+- **The viewer's engine arrives sooner.** From the open to the end of the
+  viewer's engine: 4.2 → 2.7 s for `lecture.pptx`, 4.0 → 3.1 s for
+  `lesson.pptx`. With 1.8 MB less on the link, its 861 KB finishes earlier.
+
+**What the deep link still waits for.** The frame's script now runs as the
+deck's prefetch finishes. In 15 of the 20 runs after the fix, it ran within
+0.3 s of the viewer's engine (861 KB) finishing, before or after. That
+prefetch shares the link with:
+
+- the file's 313 KB, from the R2 bucket in the EU;
+- the drawing board's 617 KB and the workspace page's 94 KB, from the idle
+  canvas prefetch. It started within 0.25 s of the deck's prefetch in 17 of
+  the 20 runs.
+
+The board and the engine each took a median of about 1.9 s on this link.

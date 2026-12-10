@@ -223,6 +223,7 @@ export function CanvasTab({
                   key={canvas.id}
                   link={canvasLink(canvas)}
                   meta={relativeTime(canvas.updatedAt)}
+                  thumbnail={{ thumbnailUrl: canvas.thumbnailUrl }}
                   title={canvas.title}
                   view={view}
                   workspace={canvas.workspaceName}

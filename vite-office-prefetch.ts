@@ -4,6 +4,10 @@ import type { OfficePrefetchList } from './src/features/files/officeRuntimePrefe
 /** The module a deck's frame opens it with (runtimeChunks['pptx:view']),
  * which imports the viewer's engine. */
 const DECK_VIEWER = '/src/office-runtime/PptxViewer.tsx';
+/** The viewer's engine (BetterOffice's `pptx/src/wasm/viewer.ts`). Named,
+ * because the closure holds other engines it never fetches: `prewarm.ts`,
+ * which the viewer imports, names the XLSX editor's. */
+const DECK_ENGINE = /\/pptx_view_wasm_bg-[\w-]+\.wasm$/;
 /** The faces every deck's viewer loads (pptxFonts.ts, `pptxDeckFaces([])`). */
 const DECK_FACES = /\/CapySansLatin-(?:Regular|Bold)-[\w-]+\.ttf$/;
 
@@ -47,7 +51,7 @@ export function officePrefetchList(
   const deck = closure(bundle, viewer);
   const assets = deck.flatMap((chunk) =>
     [...(chunk.viteMetadata?.importedAssets ?? [])].filter(
-      (file) => file.endsWith('.wasm') || DECK_FACES.test(`/${file}`)
+      (file) => DECK_ENGINE.test(`/${file}`) || DECK_FACES.test(`/${file}`)
     )
   );
   return {

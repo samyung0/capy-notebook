@@ -1,0 +1,5562 @@
+{
+  "about": "Ruled points settled as the editor settles them (src/features/graph/settleParity.test.ts writes this with CAPY_WRITE_SETTLE_CASES=1); collab's board_agent::settle tests read it. `moved` holds what settling changed, by id.",
+  "planes": [
+    {
+      "name": "midpoint and crossing",
+      "elements": [
+        { "coords": [0, 0], "id": "A", "type": "point" },
+        { "coords": [8, 0], "id": "B", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "center": "A", "id": "c", "radius": 2, "type": "circle" },
+        {
+          "coords": [2, 0],
+          "id": "M",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.5 }
+        },
+        {
+          "coords": [2, 0],
+          "id": "X",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "c"] }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [4, 0],
+          "id": "M",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.5 }
+        }
+      ]
+    },
+    {
+      "name": "equal length and angle",
+      "elements": [
+        { "coords": [0, 0], "id": "A", "type": "point" },
+        { "coords": [4, 0], "id": "B", "type": "point" },
+        { "coords": [0, 3], "id": "C", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "right", "points": ["B", "A", "C"], "type": "angle" },
+        {
+          "coords": [0, 0],
+          "id": "E",
+          "type": "point",
+          "rule": { "from": "C", "kind": "equal", "of": ["A", "B"], "turn": 0 }
+        },
+        {
+          "coords": [0, 0],
+          "id": "F",
+          "type": "point",
+          "rule": {
+            "at": "B",
+            "far": 2,
+            "from": "A",
+            "kind": "angle",
+            "of": "right"
+          }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [4, 3],
+          "id": "E",
+          "type": "point",
+          "rule": { "from": "C", "kind": "equal", "of": ["A", "B"], "turn": 0 }
+        },
+        {
+          "coords": [4, -2],
+          "id": "F",
+          "type": "point",
+          "rule": {
+            "at": "B",
+            "far": 2,
+            "from": "A",
+            "kind": "angle",
+            "of": "right"
+          }
+        }
+      ]
+    },
+    {
+      "name": "element gone",
+      "elements": [
+        { "coords": [0, 0], "id": "A", "type": "point" },
+        {
+          "coords": [1, 1],
+          "id": "M",
+          "type": "point",
+          "rule": { "kind": "on", "of": "gone", "t": 0.5 }
+        }
+      ],
+      "moved": [{ "coords": [1, 1], "id": "M", "type": "point" }]
+    },
+    {
+      "name": "crossing past an end",
+      "elements": [
+        { "coords": [3, 0], "id": "A", "type": "point" },
+        { "coords": [8, 0], "id": "B", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "coords": [4, 0], "id": "K", "type": "point" },
+        { "center": "K", "id": "k", "radius": 2, "type": "circle" },
+        {
+          "coords": [6, 0],
+          "id": "X",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "k"] }
+        },
+        {
+          "coords": [2, 0],
+          "id": "Y",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "k"] }
+        }
+      ],
+      "moved": []
+    },
+    {
+      "name": "arc narrowed",
+      "elements": [
+        { "coords": [0, 0], "id": "O", "type": "point" },
+        { "coords": [2, 0], "id": "S", "type": "point" },
+        { "coords": [1.7320508075688772, 1], "id": "E", "type": "point" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        {
+          "coords": [1, 1],
+          "id": "P",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 45 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [1.7321, 1],
+          "id": "P",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 45 }
+        }
+      ]
+    },
+    {
+      "name": "chain",
+      "elements": [
+        { "coords": [0, 0], "id": "A", "type": "point" },
+        { "coords": [4, 0], "id": "B", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        {
+          "coords": [0, 0],
+          "id": "D",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1 }
+        },
+        { "id": "AD", "points": ["A", "D"], "type": "segment" },
+        {
+          "coords": [0, 0],
+          "id": "E",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AD", "t": 0.5 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [4, 0],
+          "id": "D",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1 }
+        },
+        {
+          "coords": [2, 0],
+          "id": "E",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AD", "t": 0.5 }
+        }
+      ]
+    },
+    {
+      "name": "generated 1",
+      "elements": [
+        { "coords": [5.13, -5.33], "id": "A", "type": "point" },
+        { "coords": [-6.77, -6.4], "id": "B", "type": "point" },
+        { "coords": [-2.55, -6.26], "id": "C", "type": "point" },
+        { "coords": [4.64, -0.77], "id": "D", "type": "point" },
+        { "coords": [3.77, -2.59], "id": "O", "type": "point" },
+        { "coords": [-1.52, -1.72], "id": "S", "type": "point" },
+        { "coords": [0.01, -3.17], "id": "E", "type": "point" },
+        { "coords": [-3.68, -4.09], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 2.29, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 1.93, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "sector",
+          "clockwise": true
+        },
+        {
+          "id": "ang",
+          "points": ["B", "A", "C"],
+          "type": "angle",
+          "reflex": true
+        },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-3.3, -3.03],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.17 }
+        },
+        {
+          "coords": [-2.44, 3.45],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.25 }
+        },
+        {
+          "coords": [5.21, -0.69],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 236.38 }
+        },
+        {
+          "coords": [5.22, -6.89],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 64.92 }
+        },
+        {
+          "coords": [-4.15, -4.58],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.19 }
+        },
+        {
+          "coords": [-3.88, -1.39],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [0.43, -5.82],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [6.13, -0.54],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [5.98, -0.81],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-5.77, -4.73],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [1.68, 6.78],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [6.21, 6.63],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [2.9, 6.28],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 140.8
+          }
+        },
+        {
+          "coords": [-1.29, -7.78],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 1.12,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-5.56, 3.06],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.31 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-8.793, -6.5819],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.17 }
+        },
+        {
+          "coords": [2.155, -5.5975],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.25 }
+        },
+        {
+          "coords": [2.5021, -4.4969],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 236.38 }
+        },
+        {
+          "coords": [6.0425, 2.2656],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 64.92 }
+        },
+        {
+          "coords": [6.0061, 0.2731],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.19 }
+        },
+        {
+          "coords": [-2.1946, -5.9886],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [1.5453, -3.133],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-0.9854, -5.0653],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-3.528, -6.014],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-11.809, 1.2915],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 140.8
+          }
+        },
+        {
+          "coords": [3.7712, -1.4768],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 1.12,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-9.728, -4.1411],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.31 }
+        }
+      ]
+    },
+    {
+      "name": "generated 2",
+      "elements": [
+        { "coords": [-6.98, -7.08], "id": "A", "type": "point" },
+        { "coords": [-7.83, -1.17], "id": "B", "type": "point" },
+        { "coords": [-7.41, -3.3], "id": "C", "type": "point" },
+        { "coords": [-0.63, -5.66], "id": "D", "type": "point" },
+        { "coords": [-1.79, -0.52], "id": "O", "type": "point" },
+        { "coords": [2.6, 1.93], "id": "S", "type": "point" },
+        { "coords": [0.68, 0.73], "id": "E", "type": "point" },
+        { "coords": [-6.06, -5.89], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 5.46, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 1.07, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [2.16, -3.14],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.47 }
+        },
+        {
+          "coords": [3.95, -0.45],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.11 }
+        },
+        {
+          "coords": [-3.83, 1.42],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -30.12 }
+        },
+        {
+          "coords": [-5.77, -2.66],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 326.42 }
+        },
+        {
+          "coords": [1.25, 0.71],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.02 }
+        },
+        {
+          "coords": [-2.14, 1.3],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-3.39, 5.83],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.2, 7.44],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [5.81, 3.99],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [7.28, 1.31],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [3.41, 7.21],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [5.28, -6.74],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [4.71, -5.05],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 84.98
+          }
+        },
+        {
+          "coords": [-0.8, 1.12],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [7.35, -3.23],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.84 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-8.2295, 1.6077],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.47 }
+        },
+        {
+          "coords": [-7.0735, -6.4299],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.11 }
+        },
+        {
+          "coords": [2.9328, -3.2599],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -30.12 }
+        },
+        {
+          "coords": [2.3984, -3.3007],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 326.42 }
+        },
+        {
+          "coords": [-7.2744, -3.3472],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.02 }
+        },
+        {
+          "coords": [-7.5296, -3.2584],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-6.2175, -3.7151],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-7.126, -5.797],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-1.093, -5.4988],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-7.1205, -6.0322],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-6.8875, 2.6479],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 84.98
+          }
+        },
+        {
+          "coords": [-4.4449, -4.4573],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-7.1022, 2.4815],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.84 }
+        }
+      ]
+    },
+    {
+      "name": "generated 3",
+      "elements": [
+        { "coords": [6.97, 4.17], "id": "A", "type": "point" },
+        { "coords": [1.59, 4.3], "id": "B", "type": "point" },
+        { "coords": [0.46, -7.31], "id": "C", "type": "point" },
+        { "coords": [6.55, -5.37], "id": "D", "type": "point" },
+        { "coords": [3.96, 0.37], "id": "O", "type": "point" },
+        { "coords": [-2.15, 4.64], "id": "S", "type": "point" },
+        { "coords": [-1.87, 4.64], "id": "E", "type": "point" },
+        { "coords": [-0.91, -3.37], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 1.76, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 5.62, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [3.96, -5.85],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.48 }
+        },
+        {
+          "coords": [5.16, -0.47],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.97 }
+        },
+        {
+          "coords": [0.89, -5.85],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 44.64 }
+        },
+        {
+          "coords": [7.33, -6.62],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 1.11 }
+        },
+        {
+          "coords": [-5.41, 5.57],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.44 }
+        },
+        {
+          "coords": [-5.88, 5.02],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-1.47, 6.6],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.09, -3.43],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-7.03, 1.47],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-1.94, -7.43],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [3.87, -4.57],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-7.81, -7.4],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [2.58, 1.88],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 44.97
+          }
+        },
+        {
+          "coords": [-5.55, 3.87],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.69,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-4.31, -3.43],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.29 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [9.5524, 4.1076],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.48 }
+        },
+        {
+          "coords": [1.7514, 4.2961],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.97 }
+        },
+        {
+          "coords": [5.2123, 1.6067],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 44.64 }
+        },
+        {
+          "coords": [11.4128, 0.5144],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 1.11 }
+        },
+        {
+          "coords": [9.2296, -4.5164],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.44 }
+        },
+        {
+          "coords": [4.3343, -1.3497],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [1.3445, 1.778],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [1.9958, -6.8208],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [5.7026, 0.6167],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [4.5122, -4.8478],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [4.2673, -3.5066],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 44.97
+          }
+        },
+        {
+          "coords": [3.1853, -2.1027],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.69,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [8.0197, 1.8995],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.29 }
+        }
+      ]
+    },
+    {
+      "name": "generated 4",
+      "elements": [
+        { "coords": [1, -2.87], "id": "A", "type": "point" },
+        { "coords": [7.17, 7.12], "id": "B", "type": "point" },
+        { "coords": [1.52, -1.38], "id": "C", "type": "point" },
+        { "coords": [7.97, -5.32], "id": "D", "type": "point" },
+        { "coords": [-5.78, 2.21], "id": "O", "type": "point" },
+        { "coords": [1.78, -0.74], "id": "S", "type": "point" },
+        { "coords": [-4.06, 0.67], "id": "E", "type": "point" },
+        { "coords": [-7.13, -7.49], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 1.36, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 2.08, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "arc",
+          "clockwise": true
+        },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [7.8, -1.58],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.45 }
+        },
+        {
+          "coords": [5.34, 5.9],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.9 }
+        },
+        {
+          "coords": [-3.85, -7.9],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 348.34 }
+        },
+        {
+          "coords": [0.95, -7.85],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 19.19 }
+        },
+        {
+          "coords": [7.51, -5.7],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.36 }
+        },
+        {
+          "coords": [-5.51, -3.37],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [7.73, 5.85],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-0.05, -2.2],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-5.89, 4.25],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [0.96, -7.58],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [3.61, 3.73],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [1.96, 4.18],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [5.39, 2.11],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 245.65
+          }
+        },
+        {
+          "coords": [-2.87, -7.13],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.6,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [3.07, -0.02],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.24 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [9.9465, 11.6155],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.45 }
+        },
+        {
+          "coords": [2.085, -0.53],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.9 }
+        },
+        {
+          "coords": [-4.4481, 1.9351],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 348.34 }
+        },
+        {
+          "coords": [1.78, -0.74],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 19.19 }
+        },
+        {
+          "coords": [10.292, -6.7384],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.36 }
+        },
+        {
+          "coords": [1.8106, -1.5575],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-4.4206, 2.2488],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.503, -1.3696],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-5.0257, 3.3417],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-5.7258, -9.0245],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-3.3212, -12.0773],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 245.65
+          }
+        },
+        {
+          "coords": [3.6195, -3.8256],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.6,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [6.7623, 5.9292],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.24 }
+        }
+      ]
+    },
+    {
+      "name": "generated 5",
+      "elements": [
+        { "coords": [-5.92, 4.79], "id": "A", "type": "point" },
+        { "coords": [4.84, -2.88], "id": "B", "type": "point" },
+        { "coords": [6.21, 5.42], "id": "C", "type": "point" },
+        { "coords": [7.98, 7.12], "id": "D", "type": "point" },
+        { "coords": [5.03, -2.75], "id": "O", "type": "point" },
+        { "coords": [0.88, -7.69], "id": "S", "type": "point" },
+        { "coords": [3.26, 6.27], "id": "E", "type": "point" },
+        { "coords": [2.81, 7.27], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 4.94, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 5.37, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        {
+          "id": "ang",
+          "points": ["B", "A", "C"],
+          "type": "angle",
+          "reflex": true
+        },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-5.11, -4.12],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.43 }
+        },
+        {
+          "coords": [-2.08, -3.81],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.06 }
+        },
+        {
+          "coords": [-7.85, 6.77],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 364.3 }
+        },
+        {
+          "coords": [-1.1, 1.3],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 356.09 }
+        },
+        {
+          "coords": [-5.04, -3.55],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.32 }
+        },
+        {
+          "coords": [-1.66, -6.01],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-5.48, -3.8],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [5.68, 5.7],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-1.6, -4.05],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-5.27, 1.87],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [5.46, 5.44],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-1.9, -0.1],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-2.2, 6.88],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 170.94
+          }
+        },
+        {
+          "coords": [-4.14, 2.63],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.37,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-1.54, -0.81],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.78 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-1.2932, 1.4919],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.43 }
+        },
+        {
+          "coords": [4.9222, -2.382],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.06 }
+        },
+        {
+          "coords": [9.9561, -2.3796],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 364.3 }
+        },
+        {
+          "coords": [11.4668, -3.1899],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 356.09 }
+        },
+        {
+          "coords": [6.7764, 5.964],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.32 }
+        },
+        {
+          "coords": [0.666, 0.0953],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [4.4464, 2.1554],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-2.0524, 4.9909],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [1.555, 0.7611],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-1.4295, 10.566],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-6.839, 7.5008],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 170.94
+          }
+        },
+        {
+          "coords": [7.5284, 3.7804],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.37,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-5.6189, 6.1788],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.78 }
+        }
+      ]
+    },
+    {
+      "name": "generated 6",
+      "elements": [
+        { "coords": [6.5, 4.3], "id": "A", "type": "point" },
+        { "coords": [-4.79, -2.9], "id": "B", "type": "point" },
+        { "coords": [-7.55, -0.1], "id": "C", "type": "point" },
+        { "coords": [1.07, -3.96], "id": "D", "type": "point" },
+        { "coords": [5.79, -5.11], "id": "O", "type": "point" },
+        { "coords": [2.28, 3.09], "id": "S", "type": "point" },
+        { "coords": [1.97, -3.63], "id": "E", "type": "point" },
+        { "coords": [1.33, -3.99], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 4.36, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 1.2, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-7.98, 4.14],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.45 }
+        },
+        {
+          "coords": [2.38, -5.72],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.02 }
+        },
+        {
+          "coords": [-3.82, 3.45],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 161.17 }
+        },
+        {
+          "coords": [-2, 3.39],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 24.83 }
+        },
+        {
+          "coords": [5.32, 7.94],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.25 }
+        },
+        {
+          "coords": [-7.95, 1.28],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [5.31, -2.44],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [5.88, -3.19],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [6.88, -4.24],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [2.41, -7.61],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [1.59, -1.32],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [3.78, -5.83],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [7.43, -6.42],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 96.93
+          }
+        },
+        {
+          "coords": [-3.55, -1.74],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 2.13,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [0.25, -0.86],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.2 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [1.4195, 1.06],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.45 }
+        },
+        {
+          "coords": [-4.8452, -2.844],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.02 }
+        },
+        {
+          "coords": [1.6633, -3.7028],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 161.17 }
+        },
+        {
+          "coords": [2.28, 3.09],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 24.83 }
+        },
+        {
+          "coords": [-18.325, 4.725],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.25 }
+        },
+        {
+          "coords": [-3.3491, -1.9811],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [1.5331, -4.1674],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.9837, -2.9837],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [1.533, -6.0521],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [2.4185, -4.4951],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-9.1656, 13.1926],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 96.93
+          }
+        },
+        {
+          "coords": [-1.0339, -3.6274],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 2.13,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-0.6975, 3.4865],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.2 }
+        }
+      ]
+    },
+    {
+      "name": "generated 7",
+      "elements": [
+        { "coords": [5.69, 7.4], "id": "A", "type": "point" },
+        { "coords": [5.21, 2.82], "id": "B", "type": "point" },
+        { "coords": [4.48, 4.72], "id": "C", "type": "point" },
+        { "coords": [-5.42, -4.48], "id": "D", "type": "point" },
+        { "coords": [-0.96, -7.85], "id": "O", "type": "point" },
+        { "coords": [5.8, 0.48], "id": "S", "type": "point" },
+        { "coords": [-1.56, 2.99], "id": "E", "type": "point" },
+        { "coords": [5.99, 4.39], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 4.63, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 5.13, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "sector",
+          "clockwise": true
+        },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [2.16, 1.2],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.66 }
+        },
+        {
+          "coords": [-4.37, -3.64],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.19 }
+        },
+        {
+          "coords": [6.9, 5.45],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 19.43 }
+        },
+        {
+          "coords": [-4.57, 1.32],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 1.4 }
+        },
+        {
+          "coords": [-0.42, 3.8],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.18 }
+        },
+        {
+          "coords": [3.2, -6.72],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-2.44, 5.49],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [4.46, -1.78],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-3.64, -6.78],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [4.85, -6.87],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [6.39, -6.88],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-4.87, 6.15],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [2.77, -2.41],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 240.44
+          }
+        },
+        {
+          "coords": [2.45, -2.41],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.33,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [6.84, 4.31],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.27 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [5.3732, 4.3772],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.66 }
+        },
+        {
+          "coords": [5.0713, 3.181],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.19 }
+        },
+        {
+          "coords": [3.4063, -6.3098],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 19.43 }
+        },
+        {
+          "coords": [9.7646, -7.5879],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 1.4 }
+        },
+        {
+          "coords": [2.698, 3.064],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.18 }
+        },
+        {
+          "coords": [5.5094, 5.6766],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-5.5837, -7.6081],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [2.2082, 0.7143],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 240.44
+          }
+        },
+        {
+          "coords": [-2.3919, -3.0946],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.33,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [4.5187, 3.3882],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.27 }
+        }
+      ]
+    },
+    {
+      "name": "generated 8",
+      "elements": [
+        { "coords": [-2.69, -6.57], "id": "A", "type": "point" },
+        { "coords": [5.62, 7.53], "id": "B", "type": "point" },
+        { "coords": [6.94, 2.26], "id": "C", "type": "point" },
+        { "coords": [3.53, -7.05], "id": "D", "type": "point" },
+        { "coords": [-3.01, -2.84], "id": "O", "type": "point" },
+        { "coords": [3.24, -6.45], "id": "S", "type": "point" },
+        { "coords": [-5.53, -7.93], "id": "E", "type": "point" },
+        { "coords": [-3.79, 4.34], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 4.34, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 2.78, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [2.12, -3.58],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.06 }
+        },
+        {
+          "coords": [-4.77, -6.46],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.07 }
+        },
+        {
+          "coords": [-4.94, -4.36],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 114.7 }
+        },
+        {
+          "coords": [-5.57, 7.65],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 274.47 }
+        },
+        {
+          "coords": [1.52, -1.78],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.03 }
+        },
+        {
+          "coords": [7.37, 0.82],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-1.68, -5.57],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [5.85, 3.39],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [2.46, 0.92],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-1.06, 4.28],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [6.38, -2.25],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-4.72, 0.08],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-6.97, 3.52],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 323.74
+          }
+        },
+        {
+          "coords": [-3.83, 2.1],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.79,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [2.27, -4.88],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.38 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [6.1186, 8.376],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.06 }
+        },
+        {
+          "coords": [6.2659, 1.6419],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.07 }
+        },
+        {
+          "coords": [-4.8235, 1.1029],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 114.7 }
+        },
+        {
+          "coords": [-6.2124, -9.3083],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 274.47 }
+        },
+        {
+          "coords": [6.8377, 1.9807],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.03 }
+        },
+        {
+          "coords": [0.9757, -1.1225],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-6.3949, 3.369],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [20.1371, -7.42],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 323.74
+          }
+        },
+        {
+          "coords": [3.5734, -6.2612],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.79,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [11.4456, 2.3735],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.38 }
+        }
+      ]
+    },
+    {
+      "name": "generated 9",
+      "elements": [
+        { "coords": [-0.27, -1.88], "id": "A", "type": "point" },
+        { "coords": [-2.89, -5.2], "id": "B", "type": "point" },
+        { "coords": [-6.42, -5.72], "id": "C", "type": "point" },
+        { "coords": [1.64, -4.25], "id": "D", "type": "point" },
+        { "coords": [2.44, 2.22], "id": "O", "type": "point" },
+        { "coords": [4.51, 1.82], "id": "S", "type": "point" },
+        { "coords": [1.69, -0.61], "id": "E", "type": "point" },
+        { "coords": [7.71, -5.98], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 5.66, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 3.99, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        {
+          "id": "ang",
+          "points": ["B", "A", "C"],
+          "type": "angle",
+          "reflex": true
+        },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [6.48, -0.86],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.99 }
+        },
+        {
+          "coords": [-2.03, 6.88],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.57 }
+        },
+        {
+          "coords": [-3.35, 6.52],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 11.63 }
+        },
+        {
+          "coords": [-6.42, -6.69],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 234.67 }
+        },
+        {
+          "coords": [6.56, -4.23],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.02 }
+        },
+        {
+          "coords": [5.93, 1.75],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-7.82, 5.23],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-1.67, 3.71],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-2.27, -7.65],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [5.99, 6.29],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-4.74, 7.41],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [0.12, -7.66],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-1.79, -1.94],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 211.44
+          }
+        },
+        {
+          "coords": [-7.86, 7.36],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.72,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [3.14, 0.4],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.2 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-2.8638, -5.1668],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.99 }
+        },
+        {
+          "coords": [-2.9145, -3.5312],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.57 }
+        },
+        {
+          "coords": [7.9838, 3.361],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 11.63 }
+        },
+        {
+          "coords": [1.2208, 0.5],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 234.67 }
+        },
+        {
+          "coords": [1.8012, -4.2206],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.02 }
+        },
+        {
+          "coords": [-2.7759, -5.0554],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [4.6244, -3.0015],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [7.7648, -1.9904],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-10.0284, -7.926],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 211.44
+          }
+        },
+        {
+          "coords": [-2.4445, -6.6155],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.72,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-4.2967, -5.7186],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.2 }
+        }
+      ]
+    },
+    {
+      "name": "generated 10",
+      "elements": [
+        { "coords": [-0.04, 7.62], "id": "A", "type": "point" },
+        { "coords": [0.8, 6.03], "id": "B", "type": "point" },
+        { "coords": [-7.15, 4.79], "id": "C", "type": "point" },
+        { "coords": [7.97, -5.65], "id": "D", "type": "point" },
+        { "coords": [-2.72, 6.75], "id": "O", "type": "point" },
+        { "coords": [-1.82, -3.96], "id": "S", "type": "point" },
+        { "coords": [-4.63, 0.78], "id": "E", "type": "point" },
+        { "coords": [6.31, 3.68], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 4.79, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 5.18, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "arc",
+          "clockwise": true
+        },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-1.09, -6.83],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.37 }
+        },
+        {
+          "coords": [3.83, 5.27],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.9 }
+        },
+        {
+          "coords": [0.89, -5.49],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -61.83 }
+        },
+        {
+          "coords": [2.82, 3.34],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 227.35 }
+        },
+        {
+          "coords": [6.39, -6.66],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.5 }
+        },
+        {
+          "coords": [-4.79, -1.24],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-6.17, -5.96],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [6.03, -5.16],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [2.03, -4.58],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [5.32, -7.67],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-5.27, -3.33],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [5.78, -5.6],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-2.93, -4.2],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 314.68
+          }
+        },
+        {
+          "coords": [2.8, 3.45],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 1.02,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [4.01, 7.57],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.7 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [0.2708, 7.0317],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.37 }
+        },
+        {
+          "coords": [-6.355, 4.914],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.9 }
+        },
+        {
+          "coords": [-0.4587, 2.5274],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -61.83 }
+        },
+        {
+          "coords": [-5.995, -3.4866],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 227.35 }
+        },
+        {
+          "coords": [0.41, -0.43],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.5 }
+        },
+        {
+          "coords": [-3.0699, 1.9728],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.135, 3.9069],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [1.6643, 8.6793],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [5.2275, 8.7456],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-5.8856, 3.5114],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 314.68
+          }
+        },
+        {
+          "coords": [7.4836, -6.5466],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 1.02,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-4.0387, 4.5675],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.7 }
+        }
+      ]
+    },
+    {
+      "name": "generated 11",
+      "elements": [
+        { "coords": [5.49, 4.51], "id": "A", "type": "point" },
+        { "coords": [-6.96, 6.67], "id": "B", "type": "point" },
+        { "coords": [7.38, 7.1], "id": "C", "type": "point" },
+        { "coords": [-5.13, 5.34], "id": "D", "type": "point" },
+        { "coords": [0.64, 3.53], "id": "O", "type": "point" },
+        { "coords": [-4.38, 1.65], "id": "S", "type": "point" },
+        { "coords": [-2.39, 1.49], "id": "E", "type": "point" },
+        { "coords": [-2.81, -3.62], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 5.38, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 2.41, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-6.71, 5.7],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.26 }
+        },
+        {
+          "coords": [-2.3, -4.97],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.68 }
+        },
+        {
+          "coords": [4.01, 0.07],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 41.27 }
+        },
+        {
+          "coords": [-0.62, 1.47],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 259.74 }
+        },
+        {
+          "coords": [6, -4.76],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.93 }
+        },
+        {
+          "coords": [7.72, -1.49],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [7.29, -7.55],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-1.61, 0.89],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [7.18, 7.86],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [7.57, -4.22],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-6.76, -0.92],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [1.4, -7.53],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [4.45, -0.08],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 28.6
+          }
+        },
+        {
+          "coords": [-0.82, 4.84],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.32,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-6.04, -2.01],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.58 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [8.727, 3.9484],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.26 }
+        },
+        {
+          "coords": [-2.976, 5.9788],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.68 }
+        },
+        {
+          "coords": [4.6837, 7.0787],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 41.27 }
+        },
+        {
+          "coords": [-3.8066, 0.5362],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 259.74 }
+        },
+        {
+          "coords": [31.5243, 10.4968],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.93 }
+        },
+        {
+          "coords": [-1.9073, 5.7934],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [4.9445, 6.7574],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-4.6622, 2.6186],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-0.8031, -4.9544],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [18.4742, 13.1487],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 28.6
+          }
+        },
+        {
+          "coords": [-6.4842, 1.2377],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.32,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [14.3804, 9.2846],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.58 }
+        }
+      ]
+    },
+    {
+      "name": "generated 12",
+      "elements": [
+        { "coords": [7.52, -4.65], "id": "A", "type": "point" },
+        { "coords": [4.3, -6.82], "id": "B", "type": "point" },
+        { "coords": [1.83, -5.27], "id": "C", "type": "point" },
+        { "coords": [-0.75, -3.31], "id": "D", "type": "point" },
+        { "coords": [-2.95, 0.13], "id": "O", "type": "point" },
+        { "coords": [6.96, -3.99], "id": "S", "type": "point" },
+        { "coords": [1.3, 7], "id": "E", "type": "point" },
+        { "coords": [7.6, -5.93], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 1.49, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 5.05, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [2.8, -6.52],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.27 }
+        },
+        {
+          "coords": [4.47, 6.29],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.71 }
+        },
+        {
+          "coords": [3.67, -7.31],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 171.64 }
+        },
+        {
+          "coords": [-3.81, -5.09],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 60.99 }
+        },
+        {
+          "coords": [2.53, 5.66],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.08 }
+        },
+        {
+          "coords": [0.59, -4.85],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [7.8, -1.43],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-4.72, -2.55],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [2.69, 5.62],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-0.55, 7.91],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-4.05, -5.9],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-2.02, 7.99],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-4.59, -2.09],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 66.03
+          }
+        },
+        {
+          "coords": [0.49, -2.64],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.28,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [7.6, 0.79],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.97 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [8.3894, -4.0641],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.27 }
+        },
+        {
+          "coords": [5.8699, -4.8298],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.71 }
+        },
+        {
+          "coords": [-4.4242, 0.3466],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 171.64 }
+        },
+        {
+          "coords": [2.6963, 9.257],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 60.99 }
+        },
+        {
+          "coords": [4.6164, -7.3868],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.08 }
+        },
+        {
+          "coords": [-3.4146, -1.2857],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [2.6052, -5.1855],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-1.4884, 0.4194],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [3.4075, -1.7219],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 66.03
+          }
+        },
+        {
+          "coords": [3.4717, -4.0139],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.28,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [3.557, -1.7922],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.97 }
+        }
+      ]
+    },
+    {
+      "name": "generated 13",
+      "elements": [
+        { "coords": [2.77, -7.32], "id": "A", "type": "point" },
+        { "coords": [-7.13, -5.36], "id": "B", "type": "point" },
+        { "coords": [4.61, -1.62], "id": "C", "type": "point" },
+        { "coords": [2.22, -2.46], "id": "D", "type": "point" },
+        { "coords": [-7.9, -5.78], "id": "O", "type": "point" },
+        { "coords": [1.95, 0.61], "id": "S", "type": "point" },
+        { "coords": [1.82, -7.54], "id": "E", "type": "point" },
+        { "coords": [-1.45, -3.64], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 1.22, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 3.63, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "sector",
+          "clockwise": true
+        },
+        {
+          "id": "ang",
+          "points": ["B", "A", "C"],
+          "type": "angle",
+          "reflex": true
+        },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [2.88, -6.07],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.42 }
+        },
+        {
+          "coords": [-6.15, 2.27],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.34 }
+        },
+        {
+          "coords": [-7.37, -4.66],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 75.78 }
+        },
+        {
+          "coords": [4.31, 1.05],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 287.62 }
+        },
+        {
+          "coords": [-3.75, -0.12],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -0.38 }
+        },
+        {
+          "coords": [-7.75, 3.97],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-5.63, 5.74],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [7.93, -5.81],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-6.17, 2.11],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [3.47, 0.48],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [7.64, -0.9],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [7.63, -4.75],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [5.37, 6.83],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 254.39
+          }
+        },
+        {
+          "coords": [-3.96, 3.07],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [0.59, -0.75],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.73 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [6.928, -8.1432],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.42 }
+        },
+        {
+          "coords": [3.9844, -3.558],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.34 }
+        },
+        {
+          "coords": [-7.6003, -4.5974],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 75.78 }
+        },
+        {
+          "coords": [3.6533, -7.872],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 287.62 }
+        },
+        {
+          "coords": [5.5182, -1.3008],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -0.38 }
+        },
+        {
+          "coords": [-6.4271, -5.4992],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-6.6944, -5.5931],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-4.9337, -4.6603],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [3.249, -2.0983],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-8.145, -4.5849],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-1.4928, -7.2697],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [1.8943, -11.3399],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 254.39
+          }
+        },
+        {
+          "coords": [0.463, 1.1334],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [3.2534, -10.4768],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.73 }
+        }
+      ]
+    },
+    {
+      "name": "generated 14",
+      "elements": [
+        { "coords": [-6.33, 0.94], "id": "A", "type": "point" },
+        { "coords": [1.22, -1.45], "id": "B", "type": "point" },
+        { "coords": [-7.88, 7.96], "id": "C", "type": "point" },
+        { "coords": [0.26, 7.84], "id": "D", "type": "point" },
+        { "coords": [-5.84, -0.59], "id": "O", "type": "point" },
+        { "coords": [0.21, 4.45], "id": "S", "type": "point" },
+        { "coords": [6.94, 6.89], "id": "E", "type": "point" },
+        { "coords": [1.32, 2.98], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 1.72, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 4.27, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-4.51, 3.3],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.03 }
+        },
+        {
+          "coords": [0.63, 1.05],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 0.97 }
+        },
+        {
+          "coords": [-3.19, -6.04],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -51.09 }
+        },
+        {
+          "coords": [0.15, -3.42],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 316.63 }
+        },
+        {
+          "coords": [-4.9, 2.55],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.31 }
+        },
+        {
+          "coords": [6.63, -3.64],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-7.68, 3.24],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-4.92, 6.89],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-5.92, -7.22],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [5.31, 0.58],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [6.4, 6.77],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-6.43, 7.32],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [4.7, -4.18],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 48.46
+          }
+        },
+        {
+          "coords": [5.82, -7.86],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.2,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [3.17, 2.4],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.19 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [1.4465, -1.5217],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.03 }
+        },
+        {
+          "coords": [0.9935, -1.3783],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 0.97 }
+        },
+        {
+          "coords": [-4.7597, -1.9284],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -51.09 }
+        },
+        {
+          "coords": [-0.1159, -5.9973],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 316.63 }
+        },
+        {
+          "coords": [-18.5434, 8.1172],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.31 }
+        },
+        {
+          "coords": [-0.32, -0.9625],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-7.0476, 0.6348],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-1.8316, 5.861],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-2.6284, 13.8875],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 48.46
+          }
+        },
+        {
+          "coords": [2.3072, 4.1727],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.2,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [0.6723, 1.406],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.19 }
+        }
+      ]
+    },
+    {
+      "name": "generated 15",
+      "elements": [
+        { "coords": [7.88, 4.56], "id": "A", "type": "point" },
+        { "coords": [-1.21, -0.87], "id": "B", "type": "point" },
+        { "coords": [5.35, -0.44], "id": "C", "type": "point" },
+        { "coords": [2.43, -2.81], "id": "D", "type": "point" },
+        { "coords": [0.9, 3.81], "id": "O", "type": "point" },
+        { "coords": [-1.1, -4.66], "id": "S", "type": "point" },
+        { "coords": [-3.55, -5.75], "id": "E", "type": "point" },
+        { "coords": [-2.11, -7.98], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 4.3, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 1.31, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-1.86, -7.99],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.03 }
+        },
+        {
+          "coords": [-6.9, 4.29],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.72 }
+        },
+        {
+          "coords": [7.08, 4.35],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 74.17 }
+        },
+        {
+          "coords": [-0.61, -0.48],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 303.38 }
+        },
+        {
+          "coords": [0.3, 7.39],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.62 }
+        },
+        {
+          "coords": [3.72, 6.22],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-0.98, 6.35],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-1.07, 4.75],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-5.76, -4.36],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-7.38, -7.29],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [4.84, 1.75],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [6.86, 1.28],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-5.49, 1.24],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 38.16
+          }
+        },
+        {
+          "coords": [-7.93, 7.62],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.49,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [3.83, 0.14],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.99 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [7.6073, 4.3971],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.03 }
+        },
+        {
+          "coords": [7.1716, 3.16],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.72 }
+        },
+        {
+          "coords": [2.073, 7.9469],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 74.17 }
+        },
+        {
+          "coords": [5.6883, -3.4573],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 303.38 }
+        },
+        {
+          "coords": [0.6196, -4.2794],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.62 }
+        },
+        {
+          "coords": [-0.0696, -4.8387],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [4.7566, 1.9083],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-1.0221, -8.7098],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [13.6755, 6.1021],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 38.16
+          }
+        },
+        {
+          "coords": [5.8958, -2.3994],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.49,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [13.6148, 6.0851],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.99 }
+        }
+      ]
+    },
+    {
+      "name": "generated 16",
+      "elements": [
+        { "coords": [-1.64, 4.31], "id": "A", "type": "point" },
+        { "coords": [-7.95, 2.28], "id": "B", "type": "point" },
+        { "coords": [-7.24, -0.99], "id": "C", "type": "point" },
+        { "coords": [2.61, -4.66], "id": "D", "type": "point" },
+        { "coords": [-7.03, -7.31], "id": "O", "type": "point" },
+        { "coords": [3.83, 6.84], "id": "S", "type": "point" },
+        { "coords": [-0.41, -7.99], "id": "E", "type": "point" },
+        { "coords": [-4.95, -0.75], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 1.18, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 4.47, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "arc",
+          "clockwise": true
+        },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [0.44, 5.4],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.2 }
+        },
+        {
+          "coords": [6.7, -7.01],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": -0.59 }
+        },
+        {
+          "coords": [-4.85, 2.69],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 13.98 }
+        },
+        {
+          "coords": [-5.22, -3.46],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 167.82 }
+        },
+        {
+          "coords": [5.33, -2.91],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.44 }
+        },
+        {
+          "coords": [1.26, -3.35],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-2, -1.23],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [3.99, -5.51],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-0.69, -2.66],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [3.92, -4.79],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [0.95, 1.4],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-4.61, 5.45],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-7.68, 1.36],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 40.43
+          }
+        },
+        {
+          "coords": [6.6, -6.08],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 2.81,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [7.9, 1.81],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.57 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-0.378, 4.716],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.2 }
+        },
+        {
+          "coords": [-4.944, 1.183],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": -0.59 }
+        },
+        {
+          "coords": [-5.885, -7.0249],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 13.98 }
+        },
+        {
+          "coords": [3.83, 6.84],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 167.82 }
+        },
+        {
+          "coords": [-21.424, 4.2948],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.44 }
+        },
+        {
+          "coords": [-2.829, 3.1847],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [10.8026, -7.7125],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-7.2063, -6.1432],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-0.622, 0.3676],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-2.1944, 3.3087],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 40.43
+          }
+        },
+        {
+          "coords": [-0.1886, -4.9125],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 2.81,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-1.4133, 3.9138],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.57 }
+        }
+      ]
+    },
+    {
+      "name": "generated 17",
+      "elements": [
+        { "coords": [-5.91, -2.06], "id": "A", "type": "point" },
+        { "coords": [-6.89, 3.16], "id": "B", "type": "point" },
+        { "coords": [-0.25, 3.88], "id": "C", "type": "point" },
+        { "coords": [-6.92, 5.42], "id": "D", "type": "point" },
+        { "coords": [-7.23, 0.53], "id": "O", "type": "point" },
+        { "coords": [6.56, -1.9], "id": "S", "type": "point" },
+        { "coords": [5.67, -1.32], "id": "E", "type": "point" },
+        { "coords": [4.93, -3.45], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 3.5, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 2.62, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        {
+          "id": "ang",
+          "points": ["B", "A", "C"],
+          "type": "angle",
+          "reflex": true
+        },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [5.13, -4.99],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.23 }
+        },
+        {
+          "coords": [-3.92, 7.55],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.24 }
+        },
+        {
+          "coords": [-7.54, -0.08],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 278.91 }
+        },
+        {
+          "coords": [-1.61, 1.51],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 221.38 }
+        },
+        {
+          "coords": [-2.71, -5.41],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.12 }
+        },
+        {
+          "coords": [2.02, 5.29],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-6.16, -7.45],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.7, -0.43],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [1.17, -3.25],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-0.94, 7.3],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [7.46, 6.63],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [7.02, -0.95],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-1.3, -3.45],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 164.22
+          }
+        },
+        {
+          "coords": [5.09, 4.5],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.54,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-1.73, 3.78],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.32 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-7.1154, 4.3606],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.23 }
+        },
+        {
+          "coords": [-5.2964, 3.3328],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 1.24 }
+        },
+        {
+          "coords": [-6.6879, -2.9278],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 278.91 }
+        },
+        {
+          "coords": [6.56, -1.9],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 221.38 }
+        },
+        {
+          "coords": [-1.0504, 4.0648],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.12 }
+        },
+        {
+          "coords": [-9.5163, 3.1801],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [4.6305, -0.8472],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-5.361, 5.3243],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 164.22
+          }
+        },
+        {
+          "coords": [-6.514, 5.776],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.54,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-6.554, 4.669],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.32 }
+        }
+      ]
+    },
+    {
+      "name": "generated 18",
+      "elements": [
+        { "coords": [-4.95, -2.47], "id": "A", "type": "point" },
+        { "coords": [2.41, -6.7], "id": "B", "type": "point" },
+        { "coords": [0.69, 6.41], "id": "C", "type": "point" },
+        { "coords": [-7.93, 2.21], "id": "D", "type": "point" },
+        { "coords": [-2.36, 7.23], "id": "O", "type": "point" },
+        { "coords": [1.03, 6.02], "id": "S", "type": "point" },
+        { "coords": [-1.73, 0.41], "id": "E", "type": "point" },
+        { "coords": [3.17, -0.18], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 5.42, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 2.53, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [3.38, -6.07],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.31 }
+        },
+        {
+          "coords": [-1.44, 0.15],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.47 }
+        },
+        {
+          "coords": [4.79, -3.44],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 156.38 }
+        },
+        {
+          "coords": [6.83, 1.34],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 312.33 }
+        },
+        {
+          "coords": [4.24, 4.83],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.6 }
+        },
+        {
+          "coords": [-6.08, -5.12],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [1.54, -3.28],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-3.76, -0.76],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [6.61, -3.86],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [4.46, -3.07],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-2.02, 0.59],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [1.2, -3.45],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [3.59, -6.17],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 102.7
+          }
+        },
+        {
+          "coords": [-3.73, 1.64],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.57,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-1.22, 0.51],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.69 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [4.6916, -8.0113],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.31 }
+        },
+        {
+          "coords": [-1.9608, 2.2364],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.47 }
+        },
+        {
+          "coords": [-7.3259, 9.4016],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 156.38 }
+        },
+        {
+          "coords": [1.03, 6.02],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 312.33 }
+        },
+        {
+          "coords": [14.482, 13.13],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.6 }
+        },
+        {
+          "coords": [-5.9539, 3.1728],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.8367, -2.3302],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [1.1933, 6.6552],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-2.7627, 1.825],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [1.7847, 1.937],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-1.1763, 14.6913],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 102.7
+          }
+        },
+        {
+          "coords": [-8.1568, 2.7329],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.57,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [0.6427, 7.6535],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.69 }
+        }
+      ]
+    },
+    {
+      "name": "generated 19",
+      "elements": [
+        { "coords": [6.3, -5.99], "id": "A", "type": "point" },
+        { "coords": [-0.76, -4.49], "id": "B", "type": "point" },
+        { "coords": [4.35, 2.4], "id": "C", "type": "point" },
+        { "coords": [6.98, 3.84], "id": "D", "type": "point" },
+        { "coords": [-6.89, -2.28], "id": "O", "type": "point" },
+        { "coords": [-4.01, 3.88], "id": "S", "type": "point" },
+        { "coords": [-6.83, 6.8], "id": "E", "type": "point" },
+        { "coords": [-0.79, -6.71], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 3.14, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 3.06, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "sector",
+          "clockwise": true
+        },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-1.02, 4.35],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.45 }
+        },
+        {
+          "coords": [-6.63, -7.96],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 0.11 }
+        },
+        {
+          "coords": [-3.65, -1.09],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 116.16 }
+        },
+        {
+          "coords": [7.52, -0.86],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 342.67 }
+        },
+        {
+          "coords": [-5.35, 0.4],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.88 }
+        },
+        {
+          "coords": [3.75, -2.08],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [6.59, -0.59],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-3.62, -3.58],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-3.15, 4.8],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [6.38, -5.84],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [1.27, -3.82],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [7.14, -4.69],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [6.25, 6.64],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 181.27
+          }
+        },
+        {
+          "coords": [6.54, 3.52],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.09,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [1.35, 2.21],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.4 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-3.937, -3.815],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.45 }
+        },
+        {
+          "coords": [5.5234, -5.825],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 0.11 }
+        },
+        {
+          "coords": [-8.2744, 0.5384],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 116.16 }
+        },
+        {
+          "coords": [-0.3987, -4.3055],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 342.67 }
+        },
+        {
+          "coords": [6.6644, 3.6672],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 0.88 }
+        },
+        {
+          "coords": [-3.7592, -2.04],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-0.1822, -3.711],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-0.4133, -0.2081],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-7.5351, 0.793],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [0.7964, -9.3267],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-2.8658, 2.24],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 181.27
+          }
+        },
+        {
+          "coords": [3.6803, 6.2567],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 4.09,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-3.5085, -1.393],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.4 }
+        }
+      ]
+    },
+    {
+      "name": "generated 20",
+      "elements": [
+        { "coords": [-4.43, -6.79], "id": "A", "type": "point" },
+        { "coords": [-7.78, -3.45], "id": "B", "type": "point" },
+        { "coords": [-7.97, -0.06], "id": "C", "type": "point" },
+        { "coords": [2.29, -2.69], "id": "D", "type": "point" },
+        { "coords": [-1.48, -1.28], "id": "O", "type": "point" },
+        { "coords": [-3.83, -7.31], "id": "S", "type": "point" },
+        { "coords": [-6.16, 2.94], "id": "E", "type": "point" },
+        { "coords": [7.78, -0.95], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 2.77, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 3.78, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [6.11, -7.21],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.05 }
+        },
+        {
+          "coords": [-4.45, 7.87],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": -0.53 }
+        },
+        {
+          "coords": [-6.53, -0.76],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -8.67 }
+        },
+        {
+          "coords": [0.29, -7.87],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 244.46 }
+        },
+        {
+          "coords": [1.62, -5.19],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.1 }
+        },
+        {
+          "coords": [6.39, -4.03],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-0.53, -1.59],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [6.3, 1.28],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [6.19, 5.41],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [0.52, -1.44],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [4.14, 4.29],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [1.45, 7.23],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [7.42, 1.57],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 127.53
+          }
+        },
+        {
+          "coords": [0.21, 4.47],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.89,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-6.07, 4.57],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.64 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-4.5975, -6.623],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.05 }
+        },
+        {
+          "coords": [-6.3062, -3.2231],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": -0.53 }
+        },
+        {
+          "coords": [1.2583, -1.6976],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -8.67 }
+        },
+        {
+          "coords": [-3.83, -7.31],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 244.46 }
+        },
+        {
+          "coords": [3.316, -2.953],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.1 }
+        },
+        {
+          "coords": [1.0641, -2.3757],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [4.6685, -3.2997],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [1.0095, -0.0654],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [5.2615, 1.8688],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-10.8517, 3.6915],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 127.53
+          }
+        },
+        {
+          "coords": [1.4012, -2.736],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.89,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-8.6002, -0.0217],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.64 }
+        }
+      ]
+    },
+    {
+      "name": "generated 21",
+      "elements": [
+        { "coords": [4.5, 7.62], "id": "A", "type": "point" },
+        { "coords": [6.57, 0.58], "id": "B", "type": "point" },
+        { "coords": [5.23, -6.46], "id": "C", "type": "point" },
+        { "coords": [1.55, -1.14], "id": "D", "type": "point" },
+        { "coords": [-5.54, 4.53], "id": "O", "type": "point" },
+        { "coords": [7.72, -2.43], "id": "S", "type": "point" },
+        { "coords": [1.32, -2.63], "id": "E", "type": "point" },
+        { "coords": [-7.23, -4.04], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 5.21, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 5.35, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        {
+          "id": "ang",
+          "points": ["B", "A", "C"],
+          "type": "angle",
+          "reflex": true
+        },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [6.61, -3.21],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.24 }
+        },
+        {
+          "coords": [-5.5, 6.93],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 0.26 }
+        },
+        {
+          "coords": [-1.34, 5.52],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 90.36 }
+        },
+        {
+          "coords": [2.67, 4.97],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 273.18 }
+        },
+        {
+          "coords": [-4.69, 4.71],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -0.67 }
+        },
+        {
+          "coords": [1.29, -0.43],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [0.06, 6.71],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [1.46, -6.05],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-1.63, 1.31],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [2.65, 2.66],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-1.99, -0.12],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [4.32, -2.95],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-2.96, 6.51],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 330.9
+          }
+        },
+        {
+          "coords": [-2.09, 3.18],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.85,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [2.57, 2.44],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.62 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [4.0032, 9.3096],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": -0.24 }
+        },
+        {
+          "coords": [5.0382, 5.7896],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 0.26 }
+        },
+        {
+          "coords": [-5.5727, 9.7399],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 90.36 }
+        },
+        {
+          "coords": [-4.7093, -10.4226],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 273.18 }
+        },
+        {
+          "coords": [7.6956, -10.0244],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -0.67 }
+        },
+        {
+          "coords": [-0.8306, 2.3016],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-3.4581, -0.2459],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-0.5401, 5.9947],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-2.4337, -6.4103],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [11.6418, -10.0287],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 330.9
+          }
+        },
+        {
+          "coords": [2.1826, -1.7078],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.85,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [8.7391, -2.6801],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.62 }
+        }
+      ]
+    },
+    {
+      "name": "generated 22",
+      "elements": [
+        { "coords": [-5.89, 0.34], "id": "A", "type": "point" },
+        { "coords": [-7.43, -7.05], "id": "B", "type": "point" },
+        { "coords": [0.78, -5.64], "id": "C", "type": "point" },
+        { "coords": [-6.67, -4.38], "id": "D", "type": "point" },
+        { "coords": [7.4, -5.98], "id": "O", "type": "point" },
+        { "coords": [5.9, -2.12], "id": "S", "type": "point" },
+        { "coords": [7.74, -5.42], "id": "E", "type": "point" },
+        { "coords": [2.24, 6.02], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 4.87, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 1.78, "type": "circle" },
+        {
+          "center": "O",
+          "id": "arc",
+          "points": ["S", "E"],
+          "type": "arc",
+          "clockwise": true
+        },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-1.42, 1.96],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.21 }
+        },
+        {
+          "coords": [-3.67, 6.37],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.05 }
+        },
+        {
+          "coords": [2.25, 6.11],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 57.43 }
+        },
+        {
+          "coords": [4.54, -3.43],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 302.3 }
+        },
+        {
+          "coords": [-0.53, 0.88],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.22 }
+        },
+        {
+          "coords": [7.91, 6.32],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [5.73, -2.96],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [5.12, 3.88],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-2.41, 0.31],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-0.48, -2.14],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [5.63, 6.93],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-8, -5.16],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-7.31, 0.82],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 186.09
+          }
+        },
+        {
+          "coords": [4.71, -6.46],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.64,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-4.6, 2.15],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.55 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-7.7534, -8.6019],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 1.21 }
+        },
+        {
+          "coords": [0.4465, -5.341],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 2.05 }
+        },
+        {
+          "coords": [10.0217, -1.8759],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 57.43 }
+        },
+        {
+          "coords": [9.5492, -2.4401],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 302.3 }
+        },
+        {
+          "coords": [-8.309, -4.1028],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": 1.22 }
+        },
+        {
+          "coords": [-6.8667, -4.3467],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [2.5302, -5.936],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [5.2192, -10.3344],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [0.9752, 7.2725],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-6.7262, -6.4409],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 186.09
+          }
+        },
+        {
+          "coords": [-4.3446, -1.5796],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 3.64,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-7.1884, -7.4133],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.55 }
+        }
+      ]
+    },
+    {
+      "name": "generated 23",
+      "elements": [
+        { "coords": [-7.58, 1.55], "id": "A", "type": "point" },
+        { "coords": [-6.47, -7.57], "id": "B", "type": "point" },
+        { "coords": [-3.32, -3.53], "id": "C", "type": "point" },
+        { "coords": [0.09, 0.01], "id": "D", "type": "point" },
+        { "coords": [6.27, 2.68], "id": "O", "type": "point" },
+        { "coords": [-7.73, 7.01], "id": "S", "type": "point" },
+        { "coords": [-6.16, -7.05], "id": "E", "type": "point" },
+        { "coords": [3.2, -0.15], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 2.67, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 3.54, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "sector" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [7, -7.44],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.75 }
+        },
+        {
+          "coords": [-0.6, -0.41],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.69 }
+        },
+        {
+          "coords": [0.65, 7.01],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -84.53 }
+        },
+        {
+          "coords": [0.95, 0.62],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 133.21 }
+        },
+        {
+          "coords": [7.86, 2.45],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.15 }
+        },
+        {
+          "coords": [0.17, 7.94],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-2.71, -2.37],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [-3, 0.38],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [1.15, 2.14],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-3.99, 2.06],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [2.3, -2.32],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [7.88, 2.54],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-3.96, -7.6],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 315.06
+          }
+        },
+        {
+          "coords": [-6.4, -2.6],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.99,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [1.87, -4.7],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.25 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [-6.7475, -5.29],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.75 }
+        },
+        {
+          "coords": [-6.8141, -4.7428],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.69 }
+        },
+        {
+          "coords": [6.5245, 0.0222],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": -84.53 }
+        },
+        {
+          "coords": [-7.73, 7.01],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 133.21 }
+        },
+        {
+          "coords": [-7.2415, -7.601],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -1.15 }
+        },
+        {
+          "coords": [-6.5532, -6.8865],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [3.9728, 4.0409],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [3.6871, 3.3563],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-5.6069, -5.9041],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [6.27, 0.01],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [2.5873, 3.3366],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [3.1832, -10.0196],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 315.06
+          }
+        },
+        {
+          "coords": [-0.8745, -0.2132],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 0.99,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang",
+            "clockwise": true
+          }
+        },
+        {
+          "coords": [-4.2648, -6.4724],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.25 }
+        }
+      ]
+    },
+    {
+      "name": "generated 24",
+      "elements": [
+        { "coords": [2.84, -1.64], "id": "A", "type": "point" },
+        { "coords": [1.29, -4.24], "id": "B", "type": "point" },
+        { "coords": [-1.73, 7.6], "id": "C", "type": "point" },
+        { "coords": [-2.35, 0.63], "id": "D", "type": "point" },
+        { "coords": [-7.63, -0.29], "id": "O", "type": "point" },
+        { "coords": [-3.71, -4.97], "id": "S", "type": "point" },
+        { "coords": [-6.4, -4.72], "id": "E", "type": "point" },
+        { "coords": [-3.35, -0.47], "id": "K", "type": "point" },
+        { "id": "AB", "points": ["A", "B"], "type": "segment" },
+        { "id": "CD", "points": ["C", "D"], "type": "line" },
+        { "id": "tri", "points": ["A", "B", "C"], "type": "polygon" },
+        { "center": "O", "id": "c", "radius": 3.2, "type": "circle" },
+        { "center": "K", "id": "k", "radius": 2.82, "type": "circle" },
+        { "center": "O", "id": "arc", "points": ["S", "E"], "type": "arc" },
+        { "id": "ang", "points": ["B", "A", "C"], "type": "angle" },
+        { "id": "link", "points": ["on1", "eq"], "type": "segment" },
+        {
+          "coords": [-7.17, -4.04],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.29 }
+        },
+        {
+          "coords": [5.34, 1.61],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.31 }
+        },
+        {
+          "coords": [-6.46, -0.72],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 207.85 }
+        },
+        {
+          "coords": [6.95, -2.52],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 67.55 }
+        },
+        {
+          "coords": [-7.49, 3.79],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -0.03 }
+        },
+        {
+          "coords": [7.49, -5.79],
+          "id": "x1",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["AB", "CD"] }
+        },
+        {
+          "coords": [-2.1, -6.86],
+          "id": "x2",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["CD", "c"] }
+        },
+        {
+          "coords": [3.68, -1.13],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [1.26, 2.96],
+          "id": "x4",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["tri", "k"] }
+        },
+        {
+          "coords": [-7.21, -2.02],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-3.05, -1.43],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [7.67, 0.38],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [5.03, -3.54],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 223.9
+          }
+        },
+        {
+          "coords": [0.74, 3.93],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 1.12,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-3.18, 7.38],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.72 }
+        }
+      ],
+      "moved": [
+        {
+          "coords": [2.3905, -2.394],
+          "id": "on1",
+          "type": "point",
+          "rule": { "kind": "on", "of": "AB", "t": 0.29 }
+        },
+        {
+          "coords": [2.3595, -2.446],
+          "id": "on2",
+          "type": "point",
+          "rule": { "kind": "on", "of": "tri", "t": 3.31 }
+        },
+        {
+          "coords": [-10.4594, -1.7849],
+          "id": "on3",
+          "type": "point",
+          "rule": { "kind": "on", "of": "c", "t": 207.85 }
+        },
+        {
+          "coords": [-5.2987, 5.3522],
+          "id": "on4",
+          "type": "point",
+          "rule": { "kind": "on", "of": "arc", "t": 67.55 }
+        },
+        {
+          "coords": [-1.7114, 7.8091],
+          "id": "on5",
+          "type": "point",
+          "rule": { "kind": "on", "of": "CD", "t": -0.03 }
+        },
+        {
+          "coords": [-5.3117, -2.4958],
+          "id": "x3",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["c", "k"] }
+        },
+        {
+          "coords": [-2.7592, -3.9702],
+          "id": "x5",
+          "type": "point",
+          "rule": { "kind": "cross", "of": ["arc", "CD"] }
+        },
+        {
+          "coords": [-6.1884, 2.5669],
+          "id": "t0",
+          "type": "point",
+          "rule": { "from": "D", "kind": "touch", "of": "c", "pick": 0 }
+        },
+        {
+          "coords": [-2.5779, -3.1823],
+          "id": "t1",
+          "type": "point",
+          "rule": { "from": "A", "kind": "touch", "of": "k", "pick": 1 }
+        },
+        {
+          "coords": [-3.9111, 5.5011],
+          "id": "eq",
+          "type": "point",
+          "rule": {
+            "from": "C",
+            "kind": "equal",
+            "of": ["A", "B"],
+            "turn": 223.9
+          }
+        },
+        {
+          "coords": [-3.3407, 0.1077],
+          "id": "an",
+          "type": "point",
+          "rule": {
+            "at": "D",
+            "far": 1.12,
+            "from": "C",
+            "kind": "angle",
+            "of": "ang"
+          }
+        },
+        {
+          "coords": [-2.1467, 3.2905],
+          "id": "ch",
+          "type": "point",
+          "rule": { "kind": "on", "of": "link", "t": 0.72 }
+        }
+      ]
+    }
+  ],
+  "shapes": [
+    {
+      "name": "triangle cevian midpoint",
+      "shape": { "h": 84, "shapeType": "triangle", "strokeWidth": 4, "w": 104 },
+      "marks": [
+        {
+          "at": 2,
+          "id": "triangle-2",
+          "name": "C",
+          "shape": "triangle",
+          "type": "point"
+        },
+        {
+          "at": 0.5,
+          "id": "M",
+          "name": "M",
+          "shape": "triangle",
+          "type": "point"
+        },
+        {
+          "id": "CM",
+          "points": ["triangle-2", "M"],
+          "shape": "triangle",
+          "type": "segment"
+        },
+        {
+          "at": [0.3, 0.3],
+          "id": "P",
+          "name": "P",
+          "rule": { "kind": "on", "of": "CM", "t": 0.5 },
+          "shape": "triangle",
+          "type": "point"
+        },
+        {
+          "at": [0.1, 0.1],
+          "id": "Q",
+          "rule": { "kind": "on", "of": "triangle-outline", "t": 1.25 },
+          "shape": "triangle",
+          "type": "point"
+        }
+      ],
+      "moved": [
+        {
+          "id": "P",
+          "name": "P",
+          "type": "point",
+          "at": [0, 0],
+          "rule": { "kind": "on", "of": "CM", "t": 0.5 },
+          "shape": "triangle"
+        },
+        { "id": "Q", "type": "point", "at": 1.25, "shape": "triangle" }
+      ]
+    },
+    {
+      "name": "circle tangents",
+      "shape": { "h": 84, "shapeType": "ellipse", "strokeWidth": 4, "w": 124 },
+      "marks": [
+        {
+          "at": [1.2, 0.2],
+          "id": "E",
+          "name": "E",
+          "shape": "ellipse",
+          "type": "point"
+        },
+        {
+          "at": [0, 0],
+          "id": "T",
+          "rule": {
+            "from": "E",
+            "kind": "touch",
+            "of": "ellipse-outline",
+            "pick": 0
+          },
+          "shape": "ellipse",
+          "type": "point"
+        },
+        {
+          "at": [0, 0],
+          "id": "U",
+          "rule": {
+            "from": "E",
+            "kind": "touch",
+            "of": "ellipse-outline",
+            "pick": 1
+          },
+          "shape": "ellipse",
+          "type": "point"
+        },
+        {
+          "id": "ET",
+          "points": ["E", "T"],
+          "shape": "ellipse",
+          "type": "segment"
+        },
+        { "at": 30, "id": "A", "shape": "ellipse", "type": "point" },
+        {
+          "center": "ellipse-o",
+          "id": "r",
+          "radius": 0.25,
+          "shape": "ellipse",
+          "type": "circle"
+        },
+        {
+          "at": [0.5, 0.5],
+          "id": "V",
+          "rule": { "kind": "on", "of": "r", "t": 45 },
+          "shape": "ellipse",
+          "type": "point"
+        },
+        {
+          "at": [0, 0],
+          "id": "W",
+          "rule": { "kind": "cross", "of": ["ET", "r"] },
+          "shape": "ellipse",
+          "type": "point"
+        }
+      ],
+      "moved": [
+        {
+          "id": "T",
+          "type": "point",
+          "at": [0.127767, 0.4834],
+          "rule": {
+            "from": "E",
+            "kind": "touch",
+            "of": "ellipse-outline",
+            "pick": 0
+          },
+          "shape": "ellipse"
+        },
+        {
+          "id": "U",
+          "type": "point",
+          "at": [0.277639, -0.415833],
+          "rule": {
+            "from": "E",
+            "kind": "touch",
+            "of": "ellipse-outline",
+            "pick": 1
+          },
+          "shape": "ellipse"
+        },
+        {
+          "id": "V",
+          "type": "point",
+          "at": [0.176777, 0.176777],
+          "rule": { "kind": "on", "of": "r", "t": 45 },
+          "shape": "ellipse"
+        }
+      ]
+    },
+    {
+      "name": "regular hexagon diagonals",
+      "shape": {
+        "corners": [
+          [0.25, 1],
+          [0.75, 1],
+          [1, 0.5],
+          [0.75, 0],
+          [0.25, 0],
+          [0, 0.5]
+        ],
+        "h": 100,
+        "shapeType": "polygon",
+        "strokeWidth": 4,
+        "w": 115
+      },
+      "marks": [
+        {
+          "at": 0,
+          "id": "polygon-0",
+          "name": "A",
+          "shape": "polygon",
+          "type": "point"
+        },
+        {
+          "id": "d1",
+          "points": ["polygon-0", "polygon-3"],
+          "shape": "polygon",
+          "type": "segment"
+        },
+        {
+          "id": "d2",
+          "points": ["polygon-1", "polygon-4"],
+          "shape": "polygon",
+          "type": "segment"
+        },
+        {
+          "at": [0.2, 0.2],
+          "id": "P",
+          "name": "P",
+          "rule": { "kind": "cross", "of": ["d1", "d2"] },
+          "shape": "polygon",
+          "type": "point"
+        }
+      ],
+      "moved": [
+        {
+          "id": "P",
+          "name": "P",
+          "type": "point",
+          "at": [0, 0],
+          "rule": { "kind": "cross", "of": ["d1", "d2"] },
+          "shape": "polygon"
+        }
+      ]
+    },
+    {
+      "name": "dragged triangle on its marks frame",
+      "shape": {
+        "corners": [[0, 1], [1, 0.8], [0.4, 0]],
+        "from": "triangle",
+        "h": 110,
+        "marksFrame": [0.1, -0.05, 1.2, 0.9],
+        "shapeType": "polygon",
+        "strokeWidth": 2,
+        "w": 150
+      },
+      "marks": [
+        { "at": 1.5, "id": "N", "shape": "triangle", "type": "point" },
+        {
+          "at": [0.05, 0.4],
+          "id": "G",
+          "rule": {
+            "from": "triangle-2",
+            "kind": "equal",
+            "of": ["triangle-0", "triangle-1"],
+            "turn": 200
+          },
+          "shape": "triangle",
+          "type": "point"
+        },
+        {
+          "id": "ang",
+          "points": ["triangle-1", "triangle-0", "triangle-2"],
+          "shape": "triangle",
+          "type": "angle"
+        },
+        {
+          "at": [0, 0],
+          "id": "H",
+          "rule": {
+            "at": "triangle-1",
+            "clockwise": true,
+            "far": 30,
+            "from": "triangle-0",
+            "kind": "angle",
+            "of": "ang"
+          },
+          "shape": "triangle",
+          "type": "point"
+        },
+        {
+          "at": [0.2, 0.2],
+          "id": "R",
+          "rule": { "kind": "on", "of": "gone", "t": 0.5 },
+          "shape": "rect",
+          "type": "point"
+        }
+      ],
+      "moved": [
+        {
+          "id": "G",
+          "type": "point",
+          "at": [-0.95804, 0.084823],
+          "rule": {
+            "from": "triangle-2",
+            "kind": "equal",
+            "of": ["triangle-0", "triangle-1"],
+            "turn": 200
+          },
+          "shape": "triangle"
+        },
+        {
+          "id": "H",
+          "type": "point",
+          "at": [0.213191, -0.060819],
+          "rule": {
+            "at": "triangle-1",
+            "clockwise": true,
+            "far": 30,
+            "from": "triangle-0",
+            "kind": "angle",
+            "of": "ang"
+          },
+          "shape": "triangle"
+        }
+      ]
+    },
+    {
+      "name": "rounded rectangle takes no marks",
+      "shape": {
+        "h": 100,
+        "radius": 8,
+        "shapeType": "rect",
+        "strokeWidth": 4,
+        "w": 100
+      },
+      "marks": [
+        {
+          "at": [0.4, 0.4],
+          "id": "P",
+          "rule": { "kind": "on", "of": "rect-outline", "t": 0.5 },
+          "shape": "rect",
+          "type": "point"
+        }
+      ],
+      "moved": []
+    }
+  ]
+}

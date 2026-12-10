@@ -1341,6 +1341,11 @@ and [material mode end-to-end coverage](../e2e/sharing/material-modes.spec.ts#L2
   "(copy)"). `POST /api/workspaces/{id}/clone` takes the create body and the copy
   uses those values; tags travel by value, since their ids are the source
   owner's.
+- A material's own tags (`PATCH /api/materials/{id}/metadata` `tags`, at most
+  5) are set by whoever may change its metadata, from that editor's own
+  `material` tag catalog, and shown under the title, on Explore and public
+  pages only: study and search ignore them. A clone or copy does not carry
+  them.
 - A material whose stored content the current rules refuse (a later rule
   tightening, e.g. a void element holding text), or that is over the
   material size caps, is not copied (Epo 2026-10-20): a single material clone
@@ -1515,16 +1520,17 @@ Sources: [item bank routes](../server/internal/httpapi/huma_item_banks.go) and
 
 ### Covers
 
-Workspaces, item banks, quizzes and flashcard sets take cover art, a style or
-an uploaded image (Epo 2026-12-05; thumbnails.md Cover images; storage in
-backend-storage-quota.md Cover images). No other material takes one (422).
+Workspaces, item banks, notes, quizzes and flashcard sets take cover art, a
+style or an uploaded image (Epo 2026-12-05, notes 2026-12-08; thumbnails.md
+Cover images; storage in backend-storage-quota.md Cover images). No other
+material takes one (422).
 
 - **Who sets it**: whoever edits the item's details, through its details
   patch (`cover` sets it, `clearCover: true` removes it, both at once is 422):
   a workspace's owner and editor members (`PATCH /api/workspaces/{id}`), a
-  bank's owner (`PATCH /api/item-banks/{bankId}`), a quiz's or set's owners
-  and effective editors (`PATCH /api/quizzes/{id}/metadata`,
-  `PATCH /api/flashcards/{id}/metadata`). The item's cover-uploads route
+  bank's owner (`PATCH /api/item-banks/{bankId}`), a note's, quiz's or set's
+  owners and effective editors (`PATCH /api/materials/{id}/metadata`,
+  `PATCH /api/quizzes/{id}/metadata`, `PATCH /api/flashcards/{id}/metadata`). The item's cover-uploads route
   admits the same people, and an image cover must name a finished cover upload
   of the same item (422 otherwise), so no item shows another's image; saving
   the cover it already has passes even once that image is gone. Others get
@@ -3066,7 +3072,8 @@ room token (`AssertOfficeEditable`), refuses every source-room join and writer
 recheck (`CheckSourceAccess`, so a token issued before the switch is refused
 too), room saves (`SaveSourceCheckpoint`), edit-driven processing
 (`RequestSourceRefresh`, the room service's automatic requests included),
-Blank DOCX/XLSX and edit thumbnail captures, as forbidden (read as not found);
+Blank DOCX/XLSX, as forbidden (read as not found); an editor's viewer still
+posts a missing or old card (thumbnails.md, Viewer captures, Epo 2026-12-08);
 every session it serves reads (`access: read`), and `/api/me` says
 `filesEditable: false`, which the browser follows. Chat's file edits are in
 [agentic-retrieval](agentic-retrieval.md#tools). Uploads, View, Download, PDF

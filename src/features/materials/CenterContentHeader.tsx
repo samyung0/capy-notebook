@@ -380,7 +380,6 @@ export function Header({
   menuBar,
   menuShown,
   oneColumn,
-  phoneItems = [],
   presence,
   trashed = false,
 }: {
@@ -390,9 +389,6 @@ export function Header({
   /** Deleted while its page shows its unsent edits (Q39): ⋮'s downloads,
    * made from what the page shows (Epo 2026-11-20). */
   deletedDownloads?: MenuItem[];
-  /** The open file's buttons a phone has no room for, first in ⋮ there
-   * (Preview, Epo 2026-11-16; `usePhoneMenuItem`). */
-  phoneItems?: MenuItem[];
   standalone?: boolean;
   fileControls?: ReactNode;
   /** Office files: buttons the runtime adds before the mode toggle (Present). */
@@ -503,8 +499,9 @@ export function Header({
   const right = (
     <>
       <RoomPresence store={presence} />
-      {/* A live item's Undo and Redo portal here in Edit (live-items D5). */}
-      {(item.kind === 'material' || office) && fileActions}
+      {/* A live item's Undo and Redo portal here in Edit (live-items D5);
+          an Office file's buttons (Present) sit on its menu row. */}
+      {item.kind === 'material' && fileActions}
       {item.kind === 'file' && fileControls}
       {showImageZoom && (
         <>
@@ -556,7 +553,6 @@ export function Header({
         display="menu"
         key={`${item.kind}:${item.id}`}
         leadingItems={[
-          ...(sm ? [] : phoneItems),
           ...(oneColumn?.addItems ?? []),
           ...(sm
             ? [
@@ -620,84 +616,25 @@ export function Header({
       {status}
     </div>
   );
-  // Office files: the top row carries the file, its ⋮ and its status, the
-  // second the runtime's menu bar once it loaded (one row until then), both
-  // 24px under a 4px gap; the mode toggle sits centred on both, or on the top
-  // row below sm, where the menu bar takes the full width. The menu bar's
-  // slot stays mounted while hidden: the runtime portals into it.
-  if (office)
-    return (
-      <div
-        className={cn(
-          WEBKIT ? 'group/header' : '@container/header',
-          'grid shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 border-divider border-b',
-          menuShown
-            ? 'h-15 grid-rows-[24px_24px] gap-y-1 pt-1.5'
-            : 'h-12 items-center sm:h-15',
-          // Workspace buttons at the left edge (24px here, the right's are
-          // full size) sit as far in as the right's.
-          leading ? 'pr-3 pl-4' : 'pr-2 pl-4'
-        )}
-        data-layout="office"
-        data-rows={menuShown ? 2 : 1}
-        data-testid="content-header"
-        ref={measureHeader}
-      >
-        <div
-          className={cn(
-            'flex min-w-0 items-center gap-2',
-            // The workspace chrome at the row's height; the workspace picker
-            // (a dropdown trigger) as a slimmer pill. The save status grows
-            // with its label where it shows one, or its icon spills under ⋮.
-            '[&_[data-slot=button]:not([data-variant])]:w-6 [&_[data-slot=button]]:h-6 [&_[role=status]]:size-6 @2xl/header:[&_[role=status]]:w-auto group-data-wide/header:[&_[role=status]]:w-auto',
-            '[&_[data-slot=dropdown-menu-trigger]]:h-6 [&_[data-slot=dropdown-menu-trigger]]:gap-1.5 [&_[data-slot=dropdown-menu-trigger]]:px-2'
-          )}
-        >
-          {leading}
-          <div
-            className={cn(
-              'flex min-w-0 items-center gap-2',
-              // After workspace buttons the file icon keeps the right side's
-              // 19px ink gap.
-              leading ? 'ml-0.5' : '-ml-2 sm:-ml-0.5 lg:ml-2'
-            )}
-          >
-            {name}
-            {statusRow}
-          </div>
-        </div>
-        <div
-          className={cn(
-            'col-span-2 row-start-2 flex min-w-0 items-center sm:col-span-1',
-            !menuShown && 'hidden'
-          )}
-        >
-          {menuBar}
-        </div>
-        <div
-          className={cn(
-            'col-start-2 row-start-1 flex items-center gap-0 max-sm:[&_[data-slot=button]]:size-7.5 max-sm:[&_[data-slot=dropdown-menu-trigger]]:size-7.5',
-            menuShown && 'sm:row-span-2'
-          )}
-        >
-          {right}
-          {menu}
-        </div>
-      </div>
-    );
-  return (
+  // One 44px row for every file (Epo 2026-12-08, compact header): the file,
+  // its status, its own buttons and ⋮. An Office file's menu bar and Present
+  // are a short row under it once the menus arrived (one row until then, Epo
+  // 2026-10-20); the menu bar's slot stays mounted while hidden, as the
+  // runtime portals into it.
+  const top = (
     <div
       className={cn(
         WEBKIT ? 'group/header' : '@container/header',
         // A tall page under it must not squeeze it (the Files view did).
-        'flex h-12 shrink-0 items-center gap-1 border-divider border-b sm:h-15',
+        'flex h-11 shrink-0 items-center gap-1',
+        !office && 'border-divider border-b',
         // Workspace buttons at the left edge sit as far in as the right's.
         leading ? 'px-3' : 'pr-2 pl-2 sm:pl-4',
         // The title pill's padding already spaces it from the back button.
         !(leading && oneColumn) && 'sm:gap-2'
       )}
       data-center-header=""
-      data-testid="content-header"
+      data-testid={office ? undefined : 'content-header'}
       ref={measureHeader}
     >
       {leading}
@@ -724,6 +661,27 @@ export function Header({
       <div className="ml-auto flex items-center gap-0">
         {right}
         {menu}
+      </div>
+    </div>
+  );
+  if (!office) return top;
+  return (
+    <div
+      className="shrink-0 border-divider border-b"
+      data-layout="office"
+      data-rows={menuShown ? 2 : 1}
+      data-testid="content-header"
+    >
+      {top}
+      <div
+        className={cn(
+          'flex h-7.5 items-center gap-2 border-divider border-t pr-2 pl-2 sm:pl-3',
+          !menuShown && 'hidden'
+        )}
+      >
+        {menuBar}
+        <span className="flex-1" />
+        {fileActions}
       </div>
     </div>
   );

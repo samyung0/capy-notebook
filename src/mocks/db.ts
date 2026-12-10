@@ -2612,8 +2612,11 @@ export function makeMaterial(draft: MaterialDraft): Material {
     audioMaxBytes: PLAN_LIMITS.free.sourceFileMaxBytes,
     imageMaxBytes: PLAN_LIMITS.free.imageMaxBytes,
     isOwner: true,
+    // The seeds were last edited by the signed-in mock user.
+    lastEditedBy: 'Kate Malone',
     position: nextContentPosition(draft.workspaceId, draft.topicId),
     revision: 1,
+    tags: [],
     updatedAt: draft.createdAt,
     ...draft,
     contentBytes: materialContentBytes(draft.content),
@@ -3769,8 +3772,31 @@ const demoCovers: [string, CoverConfig][] = [
   ['pub_dk_5', { color: '#7866cf', pattern: 'xEquals', style: 'hero' }],
   ['qz_shared', { color: '#eb6834', pattern: 'hexagons', style: 'geo' }],
   ['dk_shared', demoImageCover('own', '#7c1d3f', 0.5, 0.45)],
+  // A quiz and a set in Biology 101 whose pages show a banner; its other
+  // items have none (Epo 2026-12-08, "some materials have no banner some do").
+  ['qz_1', { color: '#7c6be0', kind: 'math', style: 'doodles' }],
+  ['dk_1', { color: '#1b9e6f', pattern: 'hexagons', style: 'geo' }],
 ];
 for (const [id, cover] of demoCovers) materialCovers.set(id, cover);
+
+// Tags on a quiz and a set (Edit details, Epo 2026-12-08), from the mock
+// user's material tag list.
+tagCatalog.push(
+  { id: 'tag_m_cells', kind: 'material', value: 'cell biology' },
+  { id: 'tag_m_resp', kind: 'material', value: 'respiration' },
+  { id: 'tag_m_rev', kind: 'material', value: 'revision' }
+);
+for (const [id, tags] of [
+  ['qz_1', ['tag_m_cells', 'tag_m_resp']],
+  ['dk_1', ['tag_m_cells', 'tag_m_rev']],
+] as const) {
+  const material = materials.find((item) => item.id === id);
+  if (material)
+    material.tags = tags.map((tag) => {
+      const entry = tagCatalog.find((item) => item.id === tag)!;
+      return { id: entry.id, value: entry.value };
+    });
+}
 
 /* ---------------- editor matrix fixtures (e2e/editor) ---------------- */
 if (import.meta.env.VITE_E2E_EDITOR_SEED === 'true') {

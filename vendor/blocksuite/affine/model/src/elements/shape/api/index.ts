@@ -1,9 +1,14 @@
-import { POLYGON_SHAPES, type ShapeType } from '../../../consts/shape.js';
+import { POLYGON_SHAPES, ShapeType } from '../../../consts/shape.js';
 import { diamond } from './diamond.js';
 import { ellipse } from './ellipse.js';
 import { polygon } from './polygon.js';
 import { rect } from './rect.js';
 import { triangle } from './triangle.js';
+
+export { tracePolygon } from './polygon.js';
+
+/** Capy (local change 46): a named polygon, its corners fixed. */
+const named = (type: ShapeType) => polygon(() => POLYGON_SHAPES[type]!);
 
 export const shapeMethods: Record<ShapeType, typeof rect> = {
   rect,
@@ -11,9 +16,13 @@ export const shapeMethods: Record<ShapeType, typeof rect> = {
   ellipse,
   diamond,
   // Capy (local change 46)
-  rightTriangle: polygon(POLYGON_SHAPES.rightTriangle!),
-  parallelogram: polygon(POLYGON_SHAPES.parallelogram!),
-  trapezium: polygon(POLYGON_SHAPES.trapezium!),
-  pentagon: polygon(POLYGON_SHAPES.pentagon!),
-  hexagon: polygon(POLYGON_SHAPES.hexagon!),
+  rightTriangle: named(ShapeType.RightTriangle),
+  parallelogram: named(ShapeType.Parallelogram),
+  trapezium: named(ShapeType.Trapezium),
+  pentagon: named(ShapeType.Pentagon),
+  hexagon: named(ShapeType.Hexagon),
+  // Capy (local change 88): its own corners, none when it holds no list.
+  polygon: polygon(({ corners }) =>
+    Array.isArray(corners) ? (corners as [number, number][]) : []
+  ),
 };

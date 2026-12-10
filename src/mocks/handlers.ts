@@ -11,6 +11,7 @@ import type {
   AssignmentFormReq,
   CloneFileReq,
   CloneMaterialReq,
+  CoverConfig,
   CreateBlankFileReq,
   CreateWorkspaceReq,
   CreditSettings,
@@ -104,6 +105,7 @@ import {
 import {
   coverUploadHandlers,
   coverWrite,
+  materialCover,
   signedCover,
   writeMaterialCover,
 } from './covers';
@@ -1020,6 +1022,12 @@ export const generateHandler = (own: boolean) =>
     });
   });
 
+/** Go's `takesThumbnailCapture`: Office files that open in an editor, PDFs,
+ * images and films. */
+const mockTakesCapture = (f: { kind: string; name: string }) =>
+  ['pdf', 'image', 'film'].includes(f.kind) ||
+  /\.(docx|xlsx|pptx)$/i.test(f.name);
+
 /** Go's refusal of a file edit while files are view-only: ErrForbidden, which
  * reads as not found. */
 const viewOnlyAnswer = () => new HttpResponse(null, { status: 404 });
@@ -1031,7 +1039,6 @@ export const handlers = [
         http.post('/api/files/:id/collaboration-token', viewOnlyAnswer),
         http.get('/api/files/:id/source-session', viewOnlyAnswer),
         http.post('/api/files/:id/process-changes', viewOnlyAnswer),
-        http.post('/api/files/:id/thumbnail', viewOnlyAnswer),
         http.post('/api/workspaces/:id/files/blank', viewOnlyAnswer),
         http.post('/api/files/blank', viewOnlyAnswer),
       ]),
@@ -2675,7 +2682,14 @@ export const handlers = [
   ),
   http.get('/api/files/:id', async ({ params }) => {
     const f = db.files.find((x) => x.id === params.id);
-    if (f) return HttpResponse.json(f);
+    // As Go: a ready file a browser draws, with no card yet (the mock keeps
+    // no card sizes, so every card it has counts as current).
+    if (f)
+      return HttpResponse.json({
+        ...f,
+        thumbnailNeeded:
+          f.status === 'ready' && !f.thumbnailUrl && mockTakesCapture(f),
+      });
     const trashed = trashedEntry(params.id);
     return trashed?.file
       ? HttpResponse.json({ ...trashed.file, trash: trashed.trash })
@@ -2706,7 +2720,8 @@ export const handlers = [
     }
     return HttpResponse.json(f);
   }),
-  // A browser capture of an edited Office file: the cards show it from here.
+  // A browser capture of a file's page 1 or first frame: the cards show it
+  // from here.
   http.post('/api/files/:id/thumbnail', async ({ params, request }) => {
     const f = db.files.find((x) => x.id === params.id);
     if (!f) return new HttpResponse(null, { status: 404 });
@@ -3011,7 +3026,11 @@ export const handlers = [
           },
           trash: trashed.trash,
         }
-      : { ...db.learnerMaterial(mt), sharePath: db.mockSharePath(mt) };
+      : {
+          ...db.learnerMaterial(mt),
+          ...materialCover(mt.id),
+          sharePath: db.mockSharePath(mt),
+        };
     return HttpResponse.json(
       new URL(request.url).searchParams.get('noContent') === 'true'
         ? { ...read, content: { ...read.content, value: [] } }
@@ -3073,8 +3092,17 @@ export const handlers = [
       topicId?: string;
       scopeTopics?: string[];
       scopeFileNames?: string[];
+      clearCover?: boolean;
+      cover?: CoverConfig;
+      tags?: TagInput[];
     };
     if (body.title != null) mt.title = body.title;
+    // Tags from the editor's own list; a rename or new tags is their edit.
+    if (body.tags !== undefined) mt.tags = resolveTags('material', body.tags);
+    if (body.title != null || body.tags !== undefined)
+      mt.lastEditedBy = 'Kate Malone';
+    // A note's, quiz's or set's banner (Edit details).
+    if (body.cover || body.clearCover) writeMaterialCover(mt.id, body);
     // Empty-string sentinel unfiles; a real id files it; omitted leaves it.
     if (body.topicId != null)
       mt.topicId = body.topicId === '' ? null : body.topicId;

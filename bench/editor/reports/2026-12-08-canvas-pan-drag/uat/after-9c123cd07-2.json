@@ -1,0 +1,450 @@
+{
+ "cpu": 4,
+ "headed": false,
+ "boards": {
+  "large": {
+   "info": {
+    "blocks": 30,
+    "elements": 240,
+    "zoom": 0.296
+   },
+   "spacePan": {
+    "acks": {
+     "max": 40,
+     "n": 60,
+     "p50": 24,
+     "p90": 34.6,
+     "p99": 40
+    },
+    "chunks": [],
+    "frames": {
+     "max": 67.1,
+     "n": 112,
+     "p50": 16.7,
+     "p90": 18.2,
+     "p99": 18.7
+    },
+    "longAt": [
+     [
+      17,
+      67
+     ]
+    ],
+    "idleMs": 0,
+    "loafCount": 1,
+    "loafTop": [
+     {
+      "dur": 85,
+      "render": 58,
+      "scripts": [
+       {
+        "dur": 8,
+        "fn": "r",
+        "inv": "#document.onkeydown",
+        "src": "main-CBwVcwJT.js",
+        "type": "event-listener"
+       },
+       {
+        "dur": 18,
+        "fn": "r",
+        "inv": "#document.onkeydown",
+        "src": "main-CBwVcwJT.js",
+        "type": "event-listener"
+       }
+      ],
+      "style": 0
+     }
+    ],
+    "moves": 60,
+    "over33": 1,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1630
+   },
+   "wheelPan": {
+    "acks": {
+     "max": 36.3,
+     "n": 60,
+     "p50": 33.3,
+     "p90": 35,
+     "p99": 36.3
+    },
+    "chunks": [],
+    "frames": {
+     "max": 18.7,
+     "n": 138,
+     "p50": 16.7,
+     "p90": 18,
+     "p99": 18.6
+    },
+    "longAt": [],
+    "idleMs": 0,
+    "loafCount": 0,
+    "loafTop": [],
+    "moves": 60,
+    "over33": 0,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 2015
+   },
+   "zoom": {
+    "acks": {
+     "max": 35.9,
+     "n": 40,
+     "p50": 33.2,
+     "p90": 35.4,
+     "p99": 35.9
+    },
+    "chunks": [],
+    "frames": {
+     "max": 18.6,
+     "n": 99,
+     "p50": 16.7,
+     "p90": 17.8,
+     "p99": 18.6
+    },
+    "longAt": [],
+    "idleMs": 0,
+    "loafCount": 0,
+    "loafTop": [],
+    "moves": 40,
+    "over33": 0,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1354
+   },
+   "drag:shape": {
+    "acks": {
+     "max": 47.9,
+     "n": 60,
+     "p50": 17.3,
+     "p90": 25.4,
+     "p99": 47.9
+    },
+    "chunks": [],
+    "frames": {
+     "max": 135.1,
+     "n": 90,
+     "p50": 16.7,
+     "p90": 18.1,
+     "p99": 135.1
+    },
+    "longAt": [
+     [
+      1233,
+      135
+     ]
+    ],
+    "idleMs": 0,
+    "loafCount": 1,
+    "loafTop": [
+     {
+      "dur": 138,
+      "render": 23,
+      "scripts": [
+       {
+        "dur": 11,
+        "fn": "r",
+        "inv": "EDITOR-HOST.onpointerup",
+        "src": "main-CBwVcwJT.js",
+        "type": "event-listener"
+       },
+       {
+        "dur": 97,
+        "fn": "r",
+        "inv": "#document.onpointerup",
+        "src": "main-CBwVcwJT.js",
+        "type": "event-listener"
+       },
+       {
+        "dur": 6,
+        "fn": "r",
+        "inv": "FrameRequestCallback",
+        "src": "main-CBwVcwJT.js",
+        "type": "user-callback"
+       }
+      ],
+      "style": 14
+     }
+    ],
+    "moves": 60,
+    "over33": 1,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1346
+   },
+   "drag:affine:note": {
+    "acks": {
+     "max": 31.6,
+     "n": 60,
+     "p50": 16.6,
+     "p90": 20.8,
+     "p99": 31.6
+    },
+    "chunks": [],
+    "frames": {
+     "max": 34.8,
+     "n": 87,
+     "p50": 16.7,
+     "p90": 18,
+     "p99": 34.8
+    },
+    "longAt": [
+     [
+      1132,
+      35
+     ]
+    ],
+    "idleMs": 0,
+    "loafCount": 0,
+    "loafTop": [],
+    "moves": 60,
+    "over33": 1,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1183
+   },
+   "drag:plane": "none in view"
+  },
+  "dense": {
+   "info": {
+    "blocks": 32,
+    "elements": 201,
+    "zoom": 0.138
+   },
+   "spacePan": {
+    "acks": {
+     "max": 47.6,
+     "n": 60,
+     "p50": 25.2,
+     "p90": 40.4,
+     "p99": 47.6
+    },
+    "chunks": [],
+    "frames": {
+     "max": 18.6,
+     "n": 123,
+     "p50": 16.7,
+     "p90": 18.2,
+     "p99": 18.6
+    },
+    "longAt": [],
+    "idleMs": 0,
+    "loafCount": 0,
+    "loafTop": [],
+    "moves": 60,
+    "over33": 0,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1756
+   },
+   "wheelPan": {
+    "acks": {
+     "max": 36.5,
+     "n": 60,
+     "p50": 33.3,
+     "p90": 35.4,
+     "p99": 36.5
+    },
+    "chunks": [],
+    "frames": {
+     "max": 18.6,
+     "n": 138,
+     "p50": 16.7,
+     "p90": 17.8,
+     "p99": 18.6
+    },
+    "longAt": [],
+    "idleMs": 0,
+    "loafCount": 0,
+    "loafTop": [],
+    "moves": 60,
+    "over33": 0,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 2011
+   },
+   "zoom": {
+    "acks": {
+     "max": 50.2,
+     "n": 40,
+     "p50": 33.4,
+     "p90": 35.1,
+     "p99": 50.2
+    },
+    "chunks": [],
+    "frames": {
+     "max": 35.1,
+     "n": 99,
+     "p50": 16.7,
+     "p90": 18.3,
+     "p99": 35.1
+    },
+    "longAt": [
+     [
+      1266,
+      35
+     ]
+    ],
+    "idleMs": 0,
+    "loafCount": 0,
+    "loafTop": [],
+    "moves": 40,
+    "over33": 1,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1381
+   },
+   "drag:shape": {
+    "acks": {
+     "max": 61.8,
+     "n": 60,
+     "p50": 16.9,
+     "p90": 18.9,
+     "p99": 61.8
+    },
+    "chunks": [],
+    "frames": {
+     "max": 33.4,
+     "n": 86,
+     "p50": 16.7,
+     "p90": 17.5,
+     "p99": 33.4
+    },
+    "longAt": [],
+    "idleMs": 0,
+    "loafCount": 1,
+    "loafTop": [
+     {
+      "dur": 59,
+      "render": 32,
+      "scripts": [
+       {
+        "dur": 11,
+        "fn": "r",
+        "inv": "#document.onpointermove",
+        "src": "main-CBwVcwJT.js",
+        "type": "event-listener"
+       },
+       {
+        "dur": 28,
+        "fn": "r",
+        "inv": "FrameRequestCallback",
+        "src": "main-CBwVcwJT.js",
+        "type": "user-callback"
+       }
+      ],
+      "style": 1
+     }
+    ],
+    "moves": 60,
+    "over33": 0,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1170
+   },
+   "drag:affine:note": {
+    "acks": {
+     "max": 41.8,
+     "n": 60,
+     "p50": 31,
+     "p90": 35.2,
+     "p99": 41.8
+    },
+    "chunks": [],
+    "frames": {
+     "max": 101.7,
+     "n": 123,
+     "p50": 16.7,
+     "p90": 18.1,
+     "p99": 18.7
+    },
+    "longAt": [
+     [
+      1765,
+      102
+     ]
+    ],
+    "idleMs": 0,
+    "loafCount": 1,
+    "loafTop": [
+     {
+      "dur": 102,
+      "render": 20,
+      "scripts": [
+       {
+        "dur": 10,
+        "fn": "r",
+        "inv": "EDITOR-HOST.onpointerup",
+        "src": "main-CBwVcwJT.js",
+        "type": "event-listener"
+       },
+       {
+        "dur": 64,
+        "fn": "r",
+        "inv": "#document.onpointerup",
+        "src": "main-CBwVcwJT.js",
+        "type": "event-listener"
+       }
+      ],
+      "style": 13
+     }
+    ],
+    "moves": 60,
+    "over33": 1,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1856
+   },
+   "drag:plane": {
+    "acks": {
+     "max": 34.5,
+     "n": 60,
+     "p50": 17.6,
+     "p90": 32.5,
+     "p99": 34.5
+    },
+    "chunks": [],
+    "frames": {
+     "max": 33.4,
+     "n": 98,
+     "p50": 16.7,
+     "p90": 18.1,
+     "p99": 33.4
+    },
+    "longAt": [],
+    "idleMs": 0,
+    "loafCount": 0,
+    "loafTop": [],
+    "moves": 60,
+    "over33": 1,
+    "other": {},
+    "profileMs": 0,
+    "top": [],
+    "totals": {},
+    "wallMs": 1364
+   }
+  }
+ },
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+}

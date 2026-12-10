@@ -1,12 +1,12 @@
 // Capy (local change 46): draws the board's polygons (POLYGON_SHAPES) as
-// diamond.ts draws a diamond.
+// diamond.ts draws a diamond; local change 88 a `polygon` from its own corners.
 import type {
   CanvasRenderer,
   RoughCanvas,
 } from '@blocksuite/affine-block-surface';
 import {
+  cornersOf,
   type LocalShapeElementModel,
-  POLYGON_SHAPES,
   type ShapeElementModel,
 } from '@blocksuite/affine-model';
 
@@ -50,7 +50,7 @@ export function polygon(
     drawGeneralShape(ctx, model, renderer, filled, fillColor, strokeColor);
   } else {
     rc.polygon(
-      (POLYGON_SHAPES[model.shapeType] ?? []).map(([fx, fy]) => [
+      (cornersOf(model) ?? []).map(([fx, fy]) => [
         fx * renderWidth,
         fy * renderHeight,
       ]),

@@ -1,7 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { PaneLoading } from '@/components/ui/feedback';
 import type { PlaneEditing, PlaneOpener } from '@/features/graph/planeEditing';
-import { GraphEditor, type PlaneMode } from './GraphEditor';
+import { GraphEditor, graphEditorCode } from '@/features/materials/blockCode';
+import { m } from '@/i18n';
+import { preloadWhenIdle } from '@/lib/whenIdle';
+import type { PlaneMode } from './GraphEditor';
 
 /**
  * The page's side of a board's plane cards (Epo 2026-11-17: one graph
@@ -15,6 +26,14 @@ export function usePlaneEditor() {
   const camera = useRef<PlaneEditing['camera'] | null>(null);
   const leaving = useRef<(() => void) | null>(null);
   const close = useRef(() => undefined as void);
+  // The editor's code loads once the page is idle, so a plane opens at once.
+  useEffect(
+    () =>
+      preloadWhenIdle(() => {
+        graphEditorCode.preload().catch(() => undefined);
+      }),
+    []
+  );
   const openPlane = useCallback<PlaneOpener>((next) => {
     camera.current = next.camera;
     let open = true;
@@ -53,6 +72,7 @@ export function usePlaneEditor() {
         onCamera: (next) => {
           camera.current = next;
         },
+        shape: editing.shape,
       },
     [editing]
   );
@@ -68,11 +88,14 @@ export function usePlaneEditor() {
             close.current();
         }}
       >
-        <GraphEditor
-          binding={editing.binding}
-          onDone={() => close.current()}
-          plane={plane}
-        />
+        <Suspense fallback={<PaneLoading message={m.common_loading()} />}>
+          <GraphEditor
+            binding={editing.binding}
+            measures={editing.measures}
+            onDone={() => close.current()}
+            plane={plane}
+          />
+        </Suspense>
       </div>,
       editing.root
     );

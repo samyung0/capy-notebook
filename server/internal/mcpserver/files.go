@@ -34,16 +34,16 @@ type listFilesOut struct {
 	NextCursor string `json:"next_cursor,omitempty" jsonschema:"Pass as cursor for the next page; absent on the last"`
 }
 
-// item is one list_files row: a file, a note, quiz or flashcard set, an
-// answer file left after its assignment closed, or an image or audio clip in
-// a note or quiz. Thumbnails and share links stay out: they are links a
+// item is one list_files row: a file, a note, quiz, flashcard set or canvas,
+// an answer file left after its assignment closed, or an image or audio clip
+// in a note or quiz. Thumbnails and share links stay out: they are links a
 // transcript would keep.
 type item struct {
-	Type          string     `json:"type" jsonschema:"file, material (a note, quiz or flashcard set), submission (an answer file left after its assignment closed) or embed (an image or audio clip in a note or quiz)"`
+	Type          string     `json:"type" jsonschema:"file, material (a note, quiz, flashcard set or canvas), submission (an answer file left after its assignment closed) or embed (an image or audio clip in a note, quiz or canvas)"`
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
-	Kind          string     `json:"kind" jsonschema:"A file's kind (pdf, docx, md...), a material's (note, quiz, flashcards) or an embed's (image, audio)"`
-	WorkspaceID   string     `json:"workspace_id,omitempty" jsonschema:"Absent outside workspaces"`
+	Kind          string     `json:"kind" jsonschema:"A file's kind (pdf, docx, md...), a material's (note, quiz, flashcards, canvas) or an embed's (image, audio)"`
+	WorkspaceID   string     `json:"workspace_id,omitempty" jsonschema:"Absent outside workspaces; a canvas's is the workspace it was drawn in"`
 	WorkspaceName string     `json:"workspace_name,omitempty"`
 	TopicID       string     `json:"topic_id,omitempty"`
 	Status        string     `json:"status,omitempty" jsonschema:"A file's processing: pending, processing, ready or failed"`
@@ -61,8 +61,9 @@ type item struct {
 	CanRestore    *bool      `json:"can_restore,omitempty"`
 }
 
-// listFiles reads GET /api/items, with the topicId filter, or GET /api/trash
-// when trashed (§5).
+// listFiles reads GET /api/items, with the topicId filter and the canvases
+// the Files page lists on their own page (todo-canvas-mcp.md §6.5), or GET
+// /api/trash when trashed (§5).
 func (t *tools) listFiles(ctx context.Context, c *call, in listFilesIn) (listFilesOut, error) {
 	out := listFilesOut{Items: []item{}}
 	query := map[string][]string{}
@@ -105,6 +106,7 @@ func (t *tools) listFiles(ctx context.Context, c *call, in listFilesIn) (listFil
 	set("scope", in.Scope)
 	set("sort", in.Sort)
 	set("dir", in.Order)
+	set("canvases", "true")
 	var page store.ItemPage
 	if err := t.get(ctx, c, "/api/items", query, &page); err != nil {
 		return out, err

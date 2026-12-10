@@ -1516,6 +1516,102 @@ anything is saved or not, 5 fine":
    as unknown.
 5. The two untested paths are tested (bc96ff56e).
 
+### 9.3 UAT test fixes (2026-12-08)
+
+The "MCP tools UAT testing" session tested the tools on UAT at 640b8713c and
+sent four findings, at Epo's ask:
+
+1. **Fixed.** `copy_bank_questions` with `quiz_id` put the copies at the start
+   of the quiz, a batch in reverse order. A room puts an insert with no anchor
+   first. The route now anchors the first copy after the quiz's last stored
+   question and each next one after the one before (`bankAppendCommands`, as
+   the exam bank's `/api/bank/copy` and the retrieval service's `save_questions` do). The app's
+   From the bank dialog never sends `insert`, so it was not affected.
+2. **Fixed.** A quiz command's refused question said "invalid question:"
+   twice. This came from the shared command check, so the chat's edits read it
+   twice too.
+3. **Fixed.** Renaming My bank answered with the route's "status 422:"
+   prefix. `save_bank` now refuses it before the route, in its own words.
+4. **Built (Epo 2026-12-08, "Yes, all targets").** Only `quiz_id` returned the
+   copies' ids. A new quiz, a bank copy and a move returned none, and a moved
+   question gets a new id. Now every target returns `question_ids`, in the
+   order of `question_ids`; a duplicate's are newest first, as browse_bank
+   lists the new bank. The routes answer `questionIds`. A move still makes new
+   ids. The output field's description changed to say this; the tool's
+   description is unchanged.
+
+### 9.4 UAT test fixes, quiz questions (2026-12-08)
+
+The same session wrote a quiz of every answer kind and block from the MCP
+texts alone, and sent these at Epo's ask. Every kind and block round-tripped
+through fetch; what fell short was the texts:
+
+1. **Canvas was documented wrong.** save_questions said a canvas answer
+   "needs no more", but a part also needs an empty canvas block to draw in,
+   so a call following the text was refused, the rest of its questions with
+   it. The description and the quizzes guide (new "Drawn answers") now give
+   the block `{type: "canvas"}`:
+   - one in each stem, group or part;
+   - none in a solution;
+   - `shared: true` to answer in the stem's or the group's canvas;
+   - the question's canvas cap;
+   - none in a bank question yet.
+
+   Go's refusals now name the block to add. The app's own copy and the
+   Rust notes crate, which mirrors it, are unchanged. Agents sending drawn
+   canvas content went to the Canvas MCP session.
+2. **Groups** (`groups`, a part's `group`) are now in the description and
+   the guide, since the validator takes them and fetch shows them.
+3. **Refusal wording.**
+   - The doubled "invalid question:" on the quiz path is 3d611299d's fix.
+   - A refusal naming the `q_`/`p_` ids save_questions gave added questions
+     and parts names them as sent, with where they sit, in the retrieval
+     service.
+   - The quiz room's count caps read "a question's parts: at most 7" (all
+     counts, in `items::quiz`) instead of "… holds at most 7". Text caps keep
+     "holds at most N characters".
+
+### 9.5 Positions in refusals (Epo 2026-12-08, "Yes, add positions")
+
+The recheck at a0bf5322e passed points 1–5. Point 6 was right as written,
+but "a bank question holds no canvas yet" is false: item banks validate with
+`questions.Policy{}`, and only the old /qb exam bank (`Policy.Bank`) refuses
+canvases. The Canvas MCP branch (594fd2567) drops the line from both texts,
+so it is not changed here.
+
+Some refusals named no part ("missing solution", "marking items must add up
+to the part's marks", the canvas-block refusal, "a question's parts: at most
+7"), so an agent sending several parts had to guess. Now every refusal of a
+question names its part, or else the question:
+
+- Go's `questions.Validate` gives `invalid question: part <id>: …` for a
+  part's checks and `invalid question: question <id>: …` for the rest. The
+  closed-part markscheme refusal drops its own part prefix.
+- The quiz room's caps (`items::quiz` `Measure::refusal`) give
+  `question <id>: …` or `part <id>: …` from where the cap sits. The held
+  places' keys carry the same words.
+- A new quiz's check (`materialdoc.QuizDocument`) drops its `questions[i]:`
+  for a question with an id, since the check names it.
+- The retrieval service reads `question q_…` as `questions[i]`, as it
+  already reads a part's `p_…` as `"a" (questions[i].parts[j])`.
+
+### 9.6 Refusal wording (Epo 2026-12-08, "Yes, fix them")
+
+The recheck at d518b2851 passed all six points and found three wording
+nits:
+
+- The quiz room's section caps said "a section's canvases" (and blocks),
+  a word the guide never uses, and a stem's or group's named only the
+  question. They now say `the part's`, `the solution's`, `the stem's` or
+  `group <id>'s` (`check_blocks` takes the name).
+- A bank write named a question twice (`question 1: invalid question:
+  question lvl: …`). It now names it once: `questions.Validate`'s id, the
+  tag refusals by id too, and a question with no id by place as
+  `questions[i]`, the quiz path's style. The partway lines say
+  `questions[i]` in place of `question N` (counted from 1).
+- `invalid identity or layout` is now `invalid id`, `invalid layout` or
+  `invalid labels`.
+
 ## 10. Check with the MCP session
 
 The "MCP feature planning and review" session read the draft against

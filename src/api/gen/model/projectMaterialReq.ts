@@ -12,6 +12,7 @@ export interface ProjectMaterialReq {
   /** @nullable */
   assetIds?: string[] | null;
   content: Envelope;
+  editedBy?: string;
   /** @minimum 1 */
   yjsVersion: number;
 }

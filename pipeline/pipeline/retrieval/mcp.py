@@ -384,7 +384,7 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     """One item's content (§5 row 4): a file's text as indexed, a note's
     blocks as the inspect route has them now, a quiz's or set's items in the
     stored format (keys only for its editors, which the route decides). The
-    gateway reads Plate JSON, comments and annotations itself."""
+    gateway reads Plate JSON, comments, annotations and canvases itself."""
     if args.get("format") == "plate" or args.get("part") not in (None, "content"):
         raise Refused("The gateway reads format plate, comments and annotations.")
     rid = str(args["id"])
@@ -394,15 +394,13 @@ async def _fetch(args: dict[str, Any], c: Call) -> dict[str, Any]:
     row = await _item(c, rid)
     if block_id and (
         row["kind"] == "source_file"
-        or row.get("materialKind") in ("quiz", "flashcards", "canvas")
+        or row.get("materialKind") in ("quiz", "flashcards")
     ):
         raise Refused("block_id reads one block of a note.")
     if block_id:
         out = await _fetch_block(c, row, str(block_id), args.get("cursor"))
     elif row["kind"] == "source_file":
         out = await _fetch_file(c, row, start)
-    elif row.get("materialKind") == "canvas":
-        raise Refused("Canvases cannot be read yet.")
     elif row.get("materialKind") in ("quiz", "flashcards"):
         out = await _fetch_items(c, row, start)
     else:
@@ -1103,10 +1101,32 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
     sent = [dict(q) for q in args["questions"]]
     new_id = _new_ids(c, "q_")
     new_part = _new_ids(c, "p_")
+    # Capy's ids for added questions and parts, each named as it was sent, so
+    # a refusal names what the agent wrote rather than ids it never saw.
+    as_sent: dict[str, str] = {}
 
-    def added(question: dict[str, Any]) -> dict[str, Any]:
-        parts = [{**p, "id": new_part()} for p in question.get("parts") or []]
-        return {**question, "id": new_id(), "parts": parts}
+    def added(question: dict[str, Any], i: int) -> dict[str, Any]:
+        parts = []
+        for j, part in enumerate(question.get("parts") or []):
+            fresh = new_part()
+            where, sid = f"questions[{i}].parts[{j}]", part.get("id")
+            as_sent[fresh] = (
+                f'"{sid}" ({where})' if isinstance(sid, str) and sid else where
+            )
+            parts.append({**part, "id": fresh})
+        fresh = new_id()
+        # "question q_…: …" reads "questions[1]: …"; first, as it holds the id.
+        as_sent[f"question {fresh}"] = as_sent[fresh] = f"questions[{i}]"
+        return {**question, "id": fresh, "parts": parts}
+
+    async def write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await _write(path, payload)
+        except Refused as refused:
+            message = str(refused)
+            for fresh, name in as_sent.items():
+                message = message.replace(fresh, name)
+            raise Refused(message, status=refused.status, code=refused.code) from None
 
     quiz_id = args.get("quiz_id")
     if not quiz_id:
@@ -1115,9 +1135,9 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         place = _destination(args, "a quiz")
         title = _title(args, "a quiz")
         await _quiz_assets(None, sent)
-        written = [added(q) for q in sent]
+        written = [added(q, i) for i, q in enumerate(sent)]
         c.aim = _wrote("create_material", place.get("workspaceId", ""), "")
-        body = await _write(
+        body = await write(
             "/api/internal/materials",
             {
                 **_actor(c),
@@ -1154,7 +1174,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
             )
             shown.append(_shown(question, replaced=True))
             continue
-        fresh = added(question)
+        fresh = added(question, i)
         commands.append(
             {"type": "add_question", "question": fresh, "after_question_id": anchor}
         )
@@ -1162,7 +1182,7 @@ async def _save_questions(args: dict[str, Any], c: Call) -> dict[str, Any]:
         shown.append(_shown(fresh, replaced=False))
     await _quiz_assets(quiz_id, sent)
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", quiz_id)
-    body = await _write(
+    body = await write(
         "/api/internal/documents/edit",
         {
             **_actor(c),
@@ -1394,7 +1414,7 @@ async def _edit_document(args: dict[str, Any], c: Call) -> dict[str, Any]:
     rid = str(args["id"])
     row = await _item(c, rid, ("material",))
     if row.get("materialKind") == "canvas":
-        raise Refused("Canvases cannot be edited yet.")
+        raise Refused("Canvases are edited with edit_canvas.")
     commands = await _expected(c, row, [dict(x) for x in args["commands"]])
     c.aim = _wrote("edit_document", row.get("workspaceId") or "", rid)
     body = await _write(

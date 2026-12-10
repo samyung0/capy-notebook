@@ -61,10 +61,9 @@ function canvas(width: number, height: number) {
 }
 
 /**
- * The top-left of a sheet a list-card capture shows, in sheet px, drawn at a
- * quarter scale (about the scale the ingest render prints a page at): the
- * cards' 16:11 panel and no more, since cards crop pages from the top and
- * painting cells is the capture's main cost.
+ * The top-left of a sheet a list-card capture shows, in sheet px, drawn at
+ * 0.6 (480 px wide): the cards' 16:11 panel and no more, since cards crop
+ * pages from the top and painting cells is the capture's main cost.
  */
 export const THUMBNAIL_AREA = { height: 550, width: 800, x: 0, y: 0 };
 

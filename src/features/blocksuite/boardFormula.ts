@@ -38,6 +38,7 @@ import {
 import { refusesAdds } from './boardFull';
 import type { PlaneElementModel } from './boardPlane';
 import { type FormulaStart, setFormulaOpener } from './boardTools';
+import { drawCard } from './cardBitmap';
 
 export class FormulaElementModel extends GfxPrimitiveElementModel<{
   index: string;
@@ -110,13 +111,16 @@ const formulaRenderer: ElementRenderer<FormulaElementModel> = (
       .rotateSelf(model.rotate)
       .translateSelf(-w / 2, -h / 2)
   );
-  // Black ink, so on a dark board it's turned light, its colours about kept. The
-  // marking image is drawn light.
-  if (renderer.getColorScheme() === ColorScheme.Dark)
-    ctx.filter = 'invert(1) hue-rotate(180deg)';
-  ctx.scale(w / drawn.w, h / drawn.h);
-  replay(ctx, drawn);
-  ctx.filter = 'none';
+  const dark = renderer.getColorScheme() === ColorScheme.Dark;
+  // Copied from its bitmap while none of these change (cardBitmap.ts).
+  drawCard(renderer, model, ctx, w, h, [drawn, w, h, dark], (target) => {
+    // Black ink, so on a dark board it's turned light, its colours about kept.
+    // The marking image is drawn light.
+    if (dark) target.filter = 'invert(1) hue-rotate(180deg)';
+    target.scale(w / drawn.w, h / drawn.h);
+    replay(target, drawn);
+    target.filter = 'none';
+  });
 };
 
 class FormulaElementView extends GfxElementModelView<FormulaElementModel> {

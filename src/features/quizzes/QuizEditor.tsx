@@ -32,6 +32,7 @@ import {
   useReportPresence,
 } from '@/features/collaboration/presence';
 import { FileActionsTarget } from '@/features/files/fileModeContext';
+import { ItemActionRow } from '@/features/materials/ItemActions';
 import type { ReadOnlyCode } from '@/features/notes/collaborationEvents';
 import type { NoteEditorStatus } from '@/features/notes/editorMode';
 import { duplicateQuestion } from '@/features/questions/questionEdits';
@@ -233,19 +234,27 @@ function QuizEditorBody({
   );
 }
 
-/** A quiz's title with Practice at its pane's top right, as a set's
- * (`PaintedCards`; Epo 2026-11-16): the page's h1. */
+/** A quiz's title, the page's h1, under the quiet row of Practice and
+ * Preview, as a note's and a set's (board Quiz, Epo 2026-12-08). */
 export function QuizPaneTitle({
   action,
+  banner,
+  meta,
   title,
 }: {
   action: ReactNode;
+  /** The quiz's cover, above the row (MaterialBanner). */
+  banner?: ReactNode;
+  /** The line and tags under the title (MaterialMeta, Epo 2026-12-08). */
+  meta?: ReactNode;
   title: string;
 }) {
   return (
-    <div className="flex items-center gap-4">
-      <h1 className="t-large-card-title min-w-0 flex-1">{title}</h1>
-      {action}
+    <div className="flex flex-col">
+      {banner}
+      <ItemActionRow className="mb-2">{action}</ItemActionRow>
+      <h1 className="t-large-card-title min-w-0">{title}</h1>
+      {meta}
     </div>
   );
 }
@@ -386,6 +395,8 @@ export function QuizEditor({
   quizId,
   title,
   action,
+  banner,
+  meta,
   practice,
   copy,
   onPresenceChange,
@@ -413,10 +424,13 @@ export function QuizEditor({
   /** A question a link opens at, e.g. from a review summary. */
   target?: string;
   title: string;
-  /** Beside Undo and Redo in the header. */
+  /** Preview, after Practice in the row above the title. */
   action?: ReactNode;
-  /** Practice, at the questions' top right beside the title, as a set's
-   * (Epo 2026-11-16). */
+  /** The quiz's cover, above that row. */
+  /** The line and tags under the title (MaterialMeta). */
+  meta?: ReactNode;
+  banner?: ReactNode;
+  /** Practice, first in the row above the title. */
   practice?: ReactNode;
   /** Under the question list, or at the end of the column. */
   sources?: ReactNode;
@@ -473,21 +487,29 @@ export function QuizEditor({
 
   // Its room refused this person: the page stays as it is, read-only.
   const refused = rooms.status === 'unavailable';
-  const head = practice && <QuizPaneTitle action={practice} title={title} />;
+  const head = (practice || action) && (
+    <QuizPaneTitle
+      action={
+        <>
+          {practice}
+          {action}
+        </>
+      }
+      banner={banner}
+      meta={meta}
+      title={title}
+    />
+  );
   return (
     <>
       {/* The header names it for the eye; the page's one h1 stays its title. */}
       {!head && <h1 className="sr-only">{title}</h1>}
       {headerActions &&
+        rooms.undo &&
+        !refused &&
+        !itemEditingStopped(rooms) &&
         createPortal(
-          <>
-            {rooms.undo && !refused && !itemEditingStopped(rooms) && (
-              <UndoButtons header manager={rooms.undo} />
-            )}
-            {/* 4px past Redo's own 7px inset: about the 10px between the
-                header's buttons (Epo 2026-11-16). */}
-            {action && <span className="sm:ml-1">{action}</span>}
-          </>,
+          <UndoButtons header manager={rooms.undo} />,
           headerActions
         )}
       {rooms.recovery ? (

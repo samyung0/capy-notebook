@@ -29,6 +29,8 @@ export interface CanvasBody {
   shared: boolean;
   /** The canvas is view-only because its payer (its creator) is at its storage limit; self when that is the caller. Editors only */
   storageFull?: StorageFullBy;
+  /** The caller may edit the canvas and its card is missing or older than its saved board: the open board draws it and posts it to /api/canvases/{id}/thumbnail */
+  thumbnailNeeded?: boolean;
   title: string;
   /** The canvas is in the Trash, opened read-only from it with every capability off; its board is GET /api/canvases/{id}/board */
   trash?: Trashed;

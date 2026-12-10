@@ -103,14 +103,16 @@ func TestFilesViewOnlyRefusesEveryFileEditRoute(t *testing.T) {
 		t.Fatalf("standalone blank = %d %s, want refused", rec.Code, rec.Body.String())
 	}
 
+	// A card capture is no edit: an editor's open draws one while files are
+	// view-only too (Epo 2026-12-08), so it reaches the WebP check.
 	req := httptest.NewRequest(http.MethodPost, "/api/files/"+docx+"/thumbnail", bytes.NewReader([]byte("RIFF")))
 	req.Header.Set("Content-Type", "image/webp")
 	req.Header.Set(auth.HeaderE2EUserID, fx.editor)
 	req.Header.Set(auth.HeaderE2ESecret, "e2e-test-secret")
 	rec = httptest.NewRecorder()
 	fx.h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("thumbnail = %d %s, want refused", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("thumbnail = %d %s, want the WebP check", rec.Code, rec.Body.String())
 	}
 }
 

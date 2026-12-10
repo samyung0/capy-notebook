@@ -1421,7 +1421,11 @@ no Edit assignment. Under it, on its own line, "Last published {date}" (never th
 quiz file's name, which members do not know), led by "Unpublished changes" in the
 warning colour while the quiz was saved after the last publish
 (`manage.quizChanged`: the quiz's `updated_at`, which only a changed projection
-moves, past `posted_at`; Epo 2026-11-14), then "· Last edited {date}", that
+moves, past `posted_at`; Epo 2026-11-14). Publishing stamps `posted_at` no
+earlier than the quiz's `updated_at`: a quiz written in the same transaction
+(made with its graded quiz, or copied) takes the database's clock at the
+transaction's start, later than the handler's `now`, and read as changed from
+the start (UAT test 2026-12-09). Then "· Last edited {date}", that
 same `updated_at` read with the assignment (`manage.quizUpdatedAt`, Epo
 2026-11-16; a draft's note carries it too). The assignment's own settings keep
 no edit time, and nothing records who edited. A quiz in the trash has no Republish
@@ -1899,7 +1903,8 @@ read it as unreleased (`gradesHidden` on the attempt, no mark on their
 graded (Epo 2026-11-25: no mark so far; also after a Manual release).
 Manual holds them until an owner or editor presses Release grades in the report
 header (`POST /api/assignments/{id}/release-grades`), which confirms with how
-many answers still wait for approval. Until then a member's `gradesHidden`
+many answers still wait for approval. The route refuses a draft and one whose
+grades show automatically; grades released already change nothing. Until then a member's `gradesHidden`
 results carry their answers and the questions without marks, outcomes,
 comments or keys (each question drawn whole with the answer given and its worth, as the marked results draw it, Epo 2026-11-25), their row reads Submitted,
 and the Submitted page says who releases it. Answers never show before grades.

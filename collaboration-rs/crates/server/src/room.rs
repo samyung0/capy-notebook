@@ -103,6 +103,10 @@ pub type MemberKey = (u64, u64);
 /// [RoomCmd::Snapshot].
 pub struct IsBoard;
 
+/// A board's updates in order and the mark they were read at: a loaded
+/// room's (`board::Board::mark`), or a stored board's (`board_agent`).
+pub type MarkedBoard = (Vec<Vec<u8>>, String);
+
 /// Messages to a room task.
 pub enum RoomCmd {
     Join {
@@ -187,6 +191,14 @@ pub enum RoomCmd {
     /// a detailed read's live note content (Q417).
     /// A board holds no note content and says so.
     LiveNote(oneshot::Sender<Result<Option<Vec<u8>>, IsBoard>>),
+    /// A board room's whole board as updates in order, as a joiner holding
+    /// nothing receives it (`board::Board::join`), with its mark
+    /// (`board::Board::mark`), for an agent's board read or edit
+    /// (`board_agent`); a document room has none.
+    BoardState(oneshot::Sender<Result<MarkedBoard, String>>),
+    /// A board room's mark alone (`board::Board::mark`): whether a board read
+    /// built before still holds. None in a document room.
+    BoardMark(oneshot::Sender<Option<String>>),
     /// A server edit committed beside the room's stores.
     ServiceEdit(Box<ServiceEdit>),
     /// A children pass for an update this room holds (`children.rs`).
@@ -708,6 +720,9 @@ struct Note {
     /// A board took an update naming an asset (`model::names_asset`): it
     /// projects after its next store, whatever the cadence.
     project_soon: bool,
+    /// The member whose update the room took last, sent with the next
+    /// projection for the page's "Last edited by" (Epo 2026-12-08).
+    last_editor: Option<String>,
     /// A board's editor assets as its last projection read them
     /// (`projection::Checked`), which `model::names_asset` checks updates
     /// against; none until one has.
@@ -1390,6 +1405,7 @@ async fn load(app: &Shared, name: &RoomName, actor: &str) -> Result<Loaded, Load
                 projecting: false,
                 projected_at: Instant::now(),
                 project_soon: false,
+                last_editor: None,
                 board_assets: None,
                 recheck: false,
                 catch_up_asked: false,
@@ -2117,6 +2133,32 @@ impl Room {
                     State::Doc(_) => Ok(None),
                 };
                 let _ = reply.send(state);
+            }
+            RoomCmd::BoardState(reply) => {
+                let state = match &self.state {
+                    // Nothing diffed for a joiner holding nothing: the base,
+                    // the rows and the recent updates as held, the markers.
+                    State::Board(board) => board
+                        .join(&StateVector::default())
+                        .map(|join| {
+                            let updates = join
+                                .updates
+                                .into_iter()
+                                .chain([join.step2])
+                                .map(std::borrow::Cow::into_owned)
+                                .collect();
+                            (updates, board.mark())
+                        })
+                        .map_err(|error| error.to_string()),
+                    State::Doc(_) => Err("not a board room".to_owned()),
+                };
+                let _ = reply.send(state);
+            }
+            RoomCmd::BoardMark(reply) => {
+                let _ = reply.send(match &self.state {
+                    State::Board(board) => Some(board.mark()),
+                    State::Doc(_) => None,
+                });
             }
             RoomCmd::ServiceEdit(edit) => self.service_edit(*edit),
             RoomCmd::Items(parts) => self.follow_items(&parts),
@@ -4868,6 +4910,7 @@ impl Room {
         if let Kindly::Note(note) = &mut self.kind {
             note.growth.grew(growth);
             note.project_soon |= names_asset;
+            note.last_editor = Some(context.user_id.clone());
         }
         if context.token_id != AGENT_TOKEN
             && let Some(rows) =
@@ -5278,6 +5321,9 @@ impl Room {
         }
         self.ack(writer);
         if !content.is_empty() {
+            if let Kindly::Note(note) = &mut self.kind {
+                note.last_editor = Some(context.user_id.clone());
+            }
             self.content_changed();
             // What the room's collection took out still reaches an editor
             // whose Undo can bring it back (Q549); stored state and joiners
@@ -6987,8 +7033,11 @@ impl Room {
         note.recheck = false;
         note.catch_up_asked = false;
         let (app, material_id) = (self.app.clone(), note.material_id.clone());
+        let edited_by = note.last_editor.clone();
         tokio::spawn(async move {
-            let checked = projection::project_durable(&app, &material_id, catch_up).await;
+            let checked =
+                projection::project_durable(&app, &material_id, catch_up, edited_by.as_deref())
+                    .await;
             let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
         });
     }
@@ -7031,6 +7080,7 @@ impl Room {
         let version = note.stored_version;
         let material_id = note.material_id.clone();
         let app = self.app.clone();
+        let edited_by = note.last_editor.clone();
         let doc = match doc {
             Some(doc) if !note.model.quiz() => doc,
             _ => {
@@ -7042,7 +7092,9 @@ impl Room {
                 };
                 // The idle projection and an on-demand one catch Go up.
                 tokio::spawn(async move {
-                    let checked = projection::project_durable(&app, &material_id, true).await;
+                    let checked =
+                        projection::project_durable(&app, &material_id, true, edited_by.as_deref())
+                            .await;
                     let _ = handle.tx.send(RoomCmd::Projected(checked)).await;
                 });
                 return;
@@ -7062,7 +7114,15 @@ impl Room {
         tokio::spawn(async move {
             let result = match content {
                 Ok(content) => {
-                    projection::project(&app, &material_id, version, &content, None).await
+                    projection::project(
+                        &app,
+                        &material_id,
+                        version,
+                        &content,
+                        None,
+                        edited_by.as_deref(),
+                    )
+                    .await
                 }
                 Err(error) => Err(error),
             };
@@ -7184,6 +7244,7 @@ impl Room {
         // None for a board, which projects from its durable rows.
         let doc = self.document();
         let (model, doc_kind) = (note.model, note.doc);
+        let edited_by = note.last_editor.clone();
         let (material_id, schema, stored, projected) = (
             note.material_id.clone(),
             note.schema,
@@ -7243,7 +7304,10 @@ impl Room {
                 // changed or Go's version lags (`projection::project_durable`),
                 // which keeps the canvas's charge to its board at unload.
                 folding.await;
-                if let Err(error) = projection::project_durable(&app, &material_id, true).await {
+                if let Err(error) =
+                    projection::project_durable(&app, &material_id, true, edited_by.as_deref())
+                        .await
+                {
                     failed(error);
                 }
             } else {
@@ -7253,12 +7317,24 @@ impl Room {
                     if stored > projected
                         && let Err(error) = match doc {
                             Some(doc) if !model.quiz() => {
-                                projection::project_doc(&app, &material_id, stored, doc, model)
-                                    .await
-                            }
-                            _ => projection::project_durable(&app, &material_id, true)
+                                projection::project_doc(
+                                    &app,
+                                    &material_id,
+                                    stored,
+                                    doc,
+                                    model,
+                                    edited_by.as_deref(),
+                                )
                                 .await
-                                .map(|_| ()),
+                            }
+                            _ => projection::project_durable(
+                                &app,
+                                &material_id,
+                                true,
+                                edited_by.as_deref(),
+                            )
+                            .await
+                            .map(|_| ()),
                         }
                     {
                         failed(error);

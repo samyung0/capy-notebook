@@ -1,4 +1,5 @@
 import type * as Y from 'yjs';
+import { joinLastStep } from '@/features/collaboration/undo';
 import { LOCAL_EDIT } from '@/features/collaboration/yText';
 import {
   addChartItem as addChartItemIn,
@@ -8,7 +9,6 @@ import {
   type FigureType,
   isFigureType,
   type LiveFigure,
-  moveElement,
   readFigure,
   removeChartItem as removeChartItemIn,
   setBoardField,
@@ -91,10 +91,12 @@ function located(docs: QuizDocs, at: FigureAt) {
 function edit(
   docs: QuizDocs,
   at: FigureAt,
-  write: (entry: YMap, type: FigureType) => void
+  write: (entry: YMap, type: FigureType) => void,
+  join = false
 ): boolean {
   const found = located(docs, at);
   if (!found) return false;
+  if (join) joinLastStep(found.doc);
   found.doc.transact(() => write(found.entry, found.type), LOCAL_EDIT);
   return true;
 }
@@ -145,13 +147,14 @@ export function setGraphBoard<K extends keyof GraphBlock['board']>(
 }
 
 /** Sets a graph element by its id: a changed one keeps its place, a new one
- * goes last. */
+ * goes last; with `join` in the undo step before. */
 export function setGraphElement(
   docs: QuizDocs,
   at: FigureAt,
-  element: GraphElement
+  element: GraphElement,
+  join = false
 ): boolean {
-  return edit(docs, at, (entry) => setElement(entry, element));
+  return edit(docs, at, (entry) => setElement(entry, element), join);
 }
 
 export function deleteGraphElement(
@@ -160,16 +163,6 @@ export function deleteGraphElement(
   id: string
 ): boolean {
   return edit(docs, at, (entry) => deleteElement(entry, id));
-}
-
-/** Moves a graph element to `index` in the drawing order. */
-export function moveGraphElement(
-  docs: QuizDocs,
-  at: FigureAt,
-  id: string,
-  index: number
-): boolean {
-  return edit(docs, at, (entry) => moveElement(entry, id, index));
 }
 
 /** Adds a series or label named `name` at `index`; its values start empty.

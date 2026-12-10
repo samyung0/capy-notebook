@@ -3628,6 +3628,71 @@ export const getTrashedCanvasBoard = async (id: string, options?: RequestInit): 
 
 
 
+export type captureCanvasThumbnailResponse204 = {
+  data: void
+  status: 204
+}
+
+export type captureCanvasThumbnailResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type captureCanvasThumbnailResponseSuccess = (captureCanvasThumbnailResponse204) & {
+  headers: Headers;
+};
+export type captureCanvasThumbnailResponseError = (captureCanvasThumbnailResponseDefault) & {
+  headers: Headers;
+};
+
+export type captureCanvasThumbnailResponse = (captureCanvasThumbnailResponseSuccess | captureCanvasThumbnailResponseError)
+
+export const getCaptureCanvasThumbnailUrl = (id: string,) => {
+
+
+
+
+  return `/api/canvases/${id}/thumbnail`
+}
+
+/**
+ * @summary Store a browser drawing of a canvas's board as its thumbnail
+ */
+export const captureCanvasThumbnail = async (id: string,
+    captureCanvasThumbnailBody: Blob, options?: RequestInit): Promise<captureCanvasThumbnailResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+const res = await fetch(getCaptureCanvasThumbnailUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'image/webp', ...getHeaders(options?.headers) },
+    body: captureCanvasThumbnailBody
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: captureCanvasThumbnailResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as captureCanvasThumbnailResponse
+}
+
+
+
 export type undoEditOperationResponse200 = {
   data: AgentOperation
   status: 200
@@ -6325,7 +6390,7 @@ export const getCaptureFileThumbnailUrl = (id: string,) => {
 }
 
 /**
- * @summary Store a browser capture of an edited Office file as its thumbnail
+ * @summary Store a browser capture of a file's page 1 or first frame as its thumbnail
  */
 export const captureFileThumbnail = async (id: string,
     captureFileThumbnailBody: Blob, options?: RequestInit): Promise<captureFileThumbnailResponse> => {

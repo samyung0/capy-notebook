@@ -29,11 +29,15 @@ test('note block captions stop silently at 300 characters, and a Mermaid source 
   await replaceWithLong();
   await expect(caption).toHaveValue(kept);
 
-  // The interactive block's caption, in its source dialog.
+  // The interactive block's caption, in its source dialog. Its toolbar takes
+  // no clicks until the block is hovered, and its iframe, which fills the
+  // block, keeps the hover from the page; so View source is opened from the
+  // keyboard, which also shows the toolbar.
   await page
     .getByRole('button', { exact: true, name: m.html_embed_view_source() })
     .first()
-    .click();
+    .focus();
+  await page.keyboard.press('Enter');
   const source = page.getByRole('dialog');
   await source.getByLabel(m.html_embed_caption()).click();
   await replaceWithLong();

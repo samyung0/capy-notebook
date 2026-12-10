@@ -1277,7 +1277,8 @@ func normalizeMaterialCommands(kind string, raw []json.RawMessage, insertMarkdow
 				}
 				node, err := materialdoc.QuizQuestionNode(question)
 				if err != nil {
-					return nil, refusal(agenttools.ErrInvalidInput, "invalid question: %v", err)
+					// The check's own words already say "invalid question".
+					return nil, refusal(agenttools.ErrInvalidInput, "%v", err)
 				}
 				if c.Type == "replace_question" {
 					normalized = map[string]any{"type": "replace_child", "parentType": "quiz", "nodeId": c.QuestionID, "node": node}

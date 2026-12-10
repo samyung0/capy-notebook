@@ -26,9 +26,11 @@ const chunk = (
 
 describe("the Office frame's files the build lists", () => {
   it("has the frame's boot, then a deck viewer's code, engine and faces past it", () => {
+    // The viewer imports a boot module that names the XLSX editor's engine.
     const bundle = Object.fromEntries(
       [
         chunk('assets/officeRuntime-a.js', ['/w/office-runtime.html'], {
+          assets: ['assets/xlsx_wasm_bg-x.wasm'],
           css: ['assets/officeRuntime-a.css'],
           imports: ['assets/react-b.js'],
           name: 'officeRuntime',
@@ -45,7 +47,7 @@ describe("the Office frame's files the build lists", () => {
               'assets/CapySansLatin-Italic-g.ttf',
               'assets/LiberationSans-Regular-h.ttf',
             ],
-            imports: ['assets/react-b.js'],
+            imports: ['assets/officeRuntime-a.js', 'assets/react-b.js'],
           }
         ),
       ].map((each) => [each.fileName, each])

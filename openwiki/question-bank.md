@@ -305,7 +305,16 @@ stem's. Every other canvas is only looked at, a shared part's own too (a
 merge can leave one). A canvas part needs that canvas: its own ("A canvas
 part needs its canvas."), or one above for a shared part ("A canvas part
 answered in the canvas above needs one in the opening text or its group.",
-`question_validation_canvas_shared`); a part turned into a canvas part keeps
+`question_validation_canvas_shared`; Go's own refusals, which an agent's write
+reads, also name the block to add, `{"type": "canvas"}`, MCP testing
+2026-12-08). Every one of Go's question refusals names its part (`invalid
+question: part b: missing solution`) or else its question (`question q1: …`),
+as the live quiz room's caps do (`question q1: a question's parts: at most 7`,
+`items::quiz` `Measure::refusal`; a section's caps say which section,
+`the part's canvases`, `the stem's canvases`, `group g1's canvases`), so a
+writer sending several finds it (Epo 2026-12-08, "Yes, add positions" and
+"Yes, fix them"; a bank write names the question once, by id or else as
+`questions[i]`); a part turned into a canvas part keeps
 its canvas, else gets an empty one (`withAnswer`). The TS, Go and Rust
 validators and the live quiz room refuse a canvas in a solution, a board
 without its picture, a `shared` other than `true`, a list's third, and in the
@@ -1521,7 +1530,11 @@ who pays for copies is in
   the caller reads, questions and images, into a new bank of theirs named
   "<name> copy"; `POST …/questions/copy` (`targetBankId`, `questionIds`,
   `move`) copies picks into a bank the caller edits, and `move` deletes them
-  from the source, which the caller must edit too.
+  from the source, which the caller must edit too. A copy and a move get new
+  ids, so `…/questions/copy` answers the copies' `questionIds` in the order of
+  `questionIds`, `…/duplicate` the new bank's newest first, and `…/quizzes` the
+  new quiz's in the order picked (Epo 2026-12-08, for MCP's
+  `copy_bank_questions`).
 - **A bank's questions** (`GET …/questions?q=&tags=&ascending=&cursor=`) page
   newest first, or oldest with `ascending`, and return `total`, the filtered
   count. `ids` (comma-separated, at most 150, else 422) instead reads those of
@@ -1661,8 +1674,10 @@ quiz page's Questions tab has it too (it is `QuizEditor`).
 
 With `insert: true` (an MCP agent's copy, `copy_bank_questions` `quiz_id`)
 the route also appends the copies to the quiz's end itself, through the
-document authority (`EditDocument` with `add_question` commands and no
-`after_question_id`, `insertBankCopies`). It checks the quiz owner's account
+document authority (`EditDocument` with `add_question` commands, the first
+after the quiz's last stored question and each next after the one before, as
+the exam bank's `/api/bank/copy` writes them: `bankAppendCommands`,
+`insertBankCopies`; a room puts an insert with no anchor first). It checks the quiz owner's account
 (`editErr`, with `HideOtherAccountLock`) and `StorageFullErr` before copying
 any image, and when the authority refuses the edit (the whole quiz past its
 bounds, a 409) it deletes the image copies it just made

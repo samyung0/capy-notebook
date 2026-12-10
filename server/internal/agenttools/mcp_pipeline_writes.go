@@ -1,6 +1,10 @@
 package agenttools
 
-import "github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+import (
+	"strconv"
+
+	"github.com/samyung0/capy-notebook/server/internal/fieldlimits"
+)
 
 // The pipeline writes (todo-mcp.md §5 rows 11–14): create_note rides on
 // create_material and edit_document on its chat definition, each with an MCP
@@ -204,23 +208,31 @@ func mcpPipelineWriteDefinitions() []Definition {
 				"the quiz's replaces that question in place, and every other question is added with a new id, " +
 				"after after_question_id or at the end. edit_document removes questions. Questions are in the " +
 				"stored format fetch returns for a quiz: {id, stem: blocks, parts: 1 to 7 parts, layout: " +
-				"paper or split, labels: letters or numbers}; a new question's id is Capy's (give any, or one " +
-				"of the quiz's to replace it). The stem is text shared by every part, often empty; each " +
-				"part's blocks hold its own question. layout paper is the usual one (split is the app's Split " +
+				"paper or split, labels: letters or numbers, groups (optional)}; a new question's id is Capy's " +
+				"(give any, or one of the quiz's to replace it). The stem is text shared by every part, often " +
+				"empty; each part's blocks hold its own question. groups: [{id, blocks}] is text shared by " +
+				"some parts only (such as the data parts b(i) and b(ii) use): each such part names the " +
+				"group's id in group, a group's parts sit next to each other, and a group has at least one " +
+				"part and no answer or marks. layout paper is the usual one (split is the app's Split " +
 				"view). A part: {id (give any for an added question, whose parts get Capy's ids; a " +
 				"replaced question (in a quiz) keeps the part ids sent, which no other question of the quiz " +
 				"may use), blocks (at least one), answer, " +
-				"marks (whole, 1 to 20), solution: blocks}; an open or canvas part adds markscheme: [{text, " +
+				"marks (whole, 1 to 20), solution: blocks, group (optional)}; an open or canvas part adds markscheme: [{text, " +
 				"marks (whole)}], adding up to its marks, and no other part has one. Blocks: {type: \"text\", " +
 				"text} with $LaTeX$, **bold**, *italic* and __underline__; {type: \"table\", header: true or " +
 				"false, rows: [[cell]]}; {type: \"image\", image: {assetId}, width, height (pixels), " +
 				"description}; a chart, plot or graph block is the JSON a note's ```chart, ```plot or ```graph " +
-				"fence holds (get_guide's notes topic). An answer is {type, …}: " +
+				"fence holds (get_guide's notes topic); {type: \"canvas\"} is an empty canvas to draw in, at most " +
+				"one in the stem, a group or a part (none in a solution) and " + strconv.Itoa(fieldlimits.QuestionCanvases) +
+				" in a question. An answer is " +
+				"{type, …}: " +
 				"mcq {options (2 or more), correct: [option indexes from 0], multiple: true for checkboxes}; " +
 				"boolean {correct}; short {accepted: [answers], unit for a quantity}; open {accepted: [] or " +
 				"[one sample answer]}; matching {options, pairs: [{left, right: option index}]}; ordering " +
 				"{items, in the right order}; gaps {accepted: one list per gap, the part's text numbering " +
-				"them (1) ______, (2) ______}; canvas (drawn; it needs no more). An image block names an " +
+				"them (1) ______, (2) ______}; canvas {} (answered by drawing in a canvas block among the " +
+				"part's own blocks) or {shared: true} (drawn in the canvas block of the stem, or of the " +
+				"part's group); a bank question holds no canvas yet. An image block names an " +
 				"image of this quiz (create_upload_link with the quiz's material_id uploads one), so a new " +
 				"quiz takes its images in a second call. Returns the quiz's id and each question's id and " +
 				"part ids in the order sent. With bank_id instead (a bank the user edits, from browse_bank; " +

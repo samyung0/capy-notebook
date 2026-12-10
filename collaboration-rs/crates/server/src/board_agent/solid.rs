@@ -1,0 +1,441 @@
+//! A solid's stored form and marks as the board's rules check them
+//! (`solid/form.ts` `isSolidForm`, `isSolidMark`): parts stacked face to
+//! face, each with its id and exactly its sizes, and marks naming the parts
+//! they stand on by id with the kind each was made on. Which corners and
+//! faces a part has is the drawing's to read.
+
+use std::collections::{HashMap, HashSet};
+
+use yrs::Any;
+
+use super::records::Held;
+use super::rules::{finite, is_id, js_length};
+use crate::board_catalog::limits::{
+    SOLID_PARTS_MAX, SOLID_SIZE_MAX, SOLID_SIZE_MIN, SOLID_TEXT_MAX,
+};
+
+/// Each kind's sizes on its own (`SIZE_KEYS`); none for a kind no solid is.
+fn size_keys(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "cone" | "cylinder" => &["r", "h"],
+        "cube" => &["a"],
+        "cuboid" => &["w", "d", "h"],
+        "frustum" => &["r", "t", "h"],
+        "hemisphere" | "sphere" => &["r"],
+        "prism" => &["w", "h", "l"],
+        "pyramid" => &["w", "h"],
+        _ => return None,
+    })
+}
+
+/// A stacked part's own sizes (`TOP_SIZE_KEYS`).
+fn top_size_keys(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "hemisphere" => &[],
+        _ => &["h"],
+    }
+}
+
+/// What stacks on the one below (`fitsOn`): on a square top a pyramid or
+/// cuboid, on a round one a cone or hemisphere.
+fn fits_on(below: &str, kind: &str) -> bool {
+    match below {
+        "cube" | "cuboid" => matches!(kind, "pyramid" | "cuboid"),
+        "cylinder" | "frustum" => matches!(kind, "cone" | "hemisphere"),
+        _ => false,
+    }
+}
+
+fn is_solid_kind(kind: &str) -> bool {
+    size_keys(kind).is_some()
+}
+
+type Fields = HashMap<String, Any>;
+
+fn object(value: &Any) -> Option<&Fields> {
+    match value {
+        Any::Map(map) => Some(map),
+        _ => None,
+    }
+}
+
+fn text(value: Option<&Any>) -> Option<&str> {
+    match value {
+        Some(Any::String(text)) => Some(text),
+        _ => None,
+    }
+}
+
+/// Exactly these keys (`keysAre`).
+fn keys_are(value: &Fields, keys: &[&str]) -> bool {
+    value.len() == keys.len() && keys.iter().all(|key| value.contains_key(*key))
+}
+
+fn is_size(value: Option<&Any>) -> bool {
+    value
+        .and_then(finite)
+        .is_some_and(|size| (SOLID_SIZE_MIN as f64..=SOLID_SIZE_MAX as f64).contains(&size))
+}
+
+fn holds(part: &Fields, sizes: &[&str]) -> bool {
+    let keys: Vec<&str> = ["id", "kind"]
+        .into_iter()
+        .chain(sizes.iter().copied())
+        .collect();
+    keys_are(part, &keys) && sizes.iter().all(|key| is_size(part.get(*key)))
+}
+
+/// Ids in the board's format, none twice (`areIds`).
+fn are_ids<'a>(ids: impl IntoIterator<Item = Option<&'a str>>) -> bool {
+    let mut seen = HashSet::new();
+    ids.into_iter()
+        .all(|id| id.is_some_and(|id| is_id(id) && seen.insert(id)))
+}
+
+/// A stored form (`isSolidForm`): a stack of parts, each with its own id,
+/// the bottom one with exactly its sizes, each above it with exactly its
+/// own height, each one a top below it takes.
+pub fn is_solid_form(value: &Any) -> bool {
+    let Any::Array(parts) = value else {
+        return false;
+    };
+    let Some(parts) = parts.iter().map(object).collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    let kinds: Vec<Option<&str>> = parts.iter().map(|part| text(part.get("kind"))).collect();
+    let stack = (1..=SOLID_PARTS_MAX as usize).contains(&kinds.len())
+        && kinds[0].is_some_and(is_solid_kind)
+        && kinds.windows(2).all(|pair| match pair {
+            [Some(below), Some(kind)] => fits_on(below, kind),
+            _ => false,
+        });
+    if !(stack && are_ids(parts.iter().map(|part| text(part.get("id"))))) {
+        return false;
+    }
+    let base = kinds[0].and_then(size_keys).unwrap_or_default();
+    holds(parts[0], base)
+        && parts[1..]
+            .iter()
+            .zip(&kinds[1..])
+            .all(|(part, kind)| holds(part, top_size_keys(kind.unwrap_or_default())))
+}
+
+/// The most parts a mark stands on: an angle's three points.
+const MARK_PARTS_MAX: usize = 3;
+/// The most corners and flat faces a part has (a cuboid's).
+const CORNERS_MAX: f64 = 8.0;
+const FACES_MAX: f64 = 6.0;
+
+/// A whole number from 0 up to `below` (`isIndex`).
+fn index(value: Option<&Any>, below: f64) -> Option<f64> {
+    value
+        .and_then(finite)
+        .filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n < below)
+}
+
+fn is_index(value: Option<&Any>, below: f64) -> bool {
+    index(value, below).is_some()
+}
+
+fn is_share(value: Option<&Any>, least: f64) -> bool {
+    value
+        .and_then(finite)
+        .is_some_and(|n| (least..=1.0).contains(&n))
+}
+
+fn is_corner_pair(value: Option<&Any>) -> bool {
+    match value {
+        Some(Any::Array(pair)) => {
+            let corners: Vec<Option<f64>> = pair
+                .iter()
+                .map(|corner| index(Some(corner), CORNERS_MAX))
+                .collect();
+            matches!(corners.as_slice(), [Some(a), Some(b)] if a != b)
+        }
+        _ => false,
+    }
+}
+
+fn is_text(value: Option<&Any>) -> bool {
+    text(value).is_some_and(|text| js_length(text) as i64 <= SOLID_TEXT_MAX)
+}
+
+/// The ref checks of a mark whose `on` holds `parts` parts (`refChecks`).
+struct Refs {
+    parts: f64,
+}
+
+impl Refs {
+    fn part(&self, value: &Fields) -> bool {
+        is_index(value.get("part"), self.parts)
+    }
+
+    fn corner(&self, value: Option<&Any>) -> bool {
+        value
+            .and_then(object)
+            .is_some_and(|value| self.corner_at(value))
+    }
+
+    fn corner_at(&self, value: &Fields) -> bool {
+        keys_are(value, &["corner", "part"])
+            && self.part(value)
+            && is_index(value.get("corner"), CORNERS_MAX)
+    }
+
+    fn face(&self, value: Option<&Any>) -> bool {
+        value.and_then(object).is_some_and(|value| {
+            keys_are(value, &["face", "part"])
+                && self.part(value)
+                && is_index(value.get("face"), FACES_MAX)
+        })
+    }
+
+    fn point(&self, value: Option<&Any>) -> bool {
+        let Some(value) = value.and_then(object) else {
+            return false;
+        };
+        if value.contains_key("corner") {
+            return self.corner_at(value);
+        }
+        if value.contains_key("edge") {
+            return keys_are(value, &["edge", "part", "t"])
+                && self.part(value)
+                && is_corner_pair(value.get("edge"))
+                && is_share(value.get("t"), 0.0);
+        }
+        keys_are(value, &["face", "part", "u", "v"])
+            && self.part(value)
+            && is_index(value.get("face"), FACES_MAX)
+            && is_share(value.get("u"), -1.0)
+            && is_share(value.get("v"), -1.0)
+    }
+
+    fn length_at(&self, value: Option<&Any>) -> bool {
+        let Some(value) = value.and_then(object) else {
+            return false;
+        };
+        if value.contains_key("segment") {
+            return keys_are(value, &["segment"]) && text(value.get("segment")).is_some_and(is_id);
+        }
+        if value.contains_key("side") {
+            return keys_are(value, &["part", "side"])
+                && self.part(value)
+                && matches!(text(value.get("side")), Some("left" | "right"));
+        }
+        keys_are(value, &["edge", "part"]) && self.part(value) && is_corner_pair(value.get("edge"))
+    }
+
+    fn list(value: Option<&Any>, n: usize, fits: impl Fn(Option<&Any>) -> bool) -> bool {
+        matches!(value, Some(Any::Array(items)) if items.len() == n && items.iter().all(|item| fits(Some(item))))
+    }
+}
+
+/// A part a mark stands on, by id with a kind (`isMarkPart`).
+fn mark_part(value: &Any) -> Option<(&str, &str)> {
+    let part = object(value)?;
+    let (id, kind) = (text(part.get("id"))?, text(part.get("kind"))?);
+    (keys_are(part, &["id", "kind"]) && is_id(id) && is_solid_kind(kind)).then_some((id, kind))
+}
+
+/// A stored mark (`isSolidMark`), by its type's keys and its refs' ranges:
+/// `on` up to three parts, each named once.
+pub fn is_solid_mark(mark: &Any) -> bool {
+    let Some(mark) = object(mark) else {
+        return false;
+    };
+    let Some(Any::Array(on)) = mark.get("on") else {
+        return false;
+    };
+    let Some(parts) = on.iter().map(mark_part).collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    if !((1..=MARK_PARTS_MAX).contains(&parts.len())
+        && are_ids(parts.iter().map(|(id, _)| Some(*id))))
+    {
+        return false;
+    }
+    let refs = Refs {
+        parts: parts.len() as f64,
+    };
+    let keys = |rest: &[&str]| {
+        let all: Vec<&str> = ["id", "on"]
+            .into_iter()
+            .chain(rest.iter().copied())
+            .collect();
+        keys_are(mark, &all)
+    };
+    let at = mark.get("at");
+    let named = || is_text(mark.get("text"));
+    match text(mark.get("type")) {
+        Some("name") => {
+            keys(&["at", "text", "type"])
+                && refs.corner(at)
+                && parts.len() == 1
+                && at
+                    .and_then(object)
+                    .and_then(|at| index(at.get("corner"), CORNERS_MAX))
+                    .is_some_and(|corner| {
+                        let (id, kind) = parts[0];
+                        text(mark.get("id")) == Some(&format!("name-{id}-{kind}-{}", corner as i64))
+                    })
+                && named()
+        }
+        Some("point") => keys(&["at", "text", "type"]) && refs.point(at) && named(),
+        Some("segment") => {
+            keys(&["from", "to", "type"])
+                && refs.point(mark.get("from"))
+                && refs.point(mark.get("to"))
+        }
+        Some("angle") => {
+            keys(&["at", "text", "type"]) && Refs::list(at, 3, |p| refs.point(p)) && named()
+        }
+        Some("lineFace") => {
+            keys(&["face", "line", "text", "type"])
+                && Refs::list(mark.get("line"), 2, |p| refs.point(p))
+                && refs.face(mark.get("face"))
+                && named()
+        }
+        Some("faceAngle") => {
+            keys(&["faces", "text", "type"])
+                && Refs::list(mark.get("faces"), 2, |f| refs.face(f))
+                && named()
+        }
+        Some("length") => keys(&["at", "text", "type"]) && refs.length_at(at) && named(),
+        _ => false,
+    }
+}
+
+/// How many of a solid's marks are drawn (`placedMarks`): those whose parts
+/// all stand in its form with the kinds they were made on.
+pub fn marks_in_view(form: Option<&Held>, marks: Option<&Held>) -> usize {
+    let kinds: HashMap<&str, &str> = match form {
+        Some(Held::Plain(Any::Array(parts))) => parts
+            .iter()
+            .filter_map(|part| {
+                let part = object(part)?;
+                Some((text(part.get("id"))?, text(part.get("kind"))?))
+            })
+            .collect(),
+        _ => HashMap::new(),
+    };
+    super::records::keyed_items(marks.unwrap_or(&Held::Other))
+        .iter()
+        .filter(|(_, _, mark)| {
+            matches!(object(mark).and_then(|mark| mark.get("on")), Some(Any::Array(on))
+            if on.iter().all(|part| {
+                let part = object(part);
+                let (id, kind) = (
+                    part.and_then(|part| text(part.get("id"))),
+                    part.and_then(|part| text(part.get("kind"))),
+                );
+                id.and_then(|id| kinds.get(id)).is_some_and(|held| Some(*held) == kind)
+            }))
+        })
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn any(value: Value) -> Any {
+        notes::figure_map::json_any(&value)
+    }
+
+    #[test]
+    fn a_form_is_a_stack_of_parts_with_exactly_their_sizes() {
+        let form = |value: Value| is_solid_form(&any(value));
+        assert!(form(
+            json!([{ "id": "p1", "kind": "cuboid", "w": 6, "d": 4, "h": 3 }])
+        ));
+        assert!(form(json!([
+            { "id": "p1", "kind": "cylinder", "r": 2.5, "h": 6 },
+            { "id": "p2", "kind": "cone", "h": 4 },
+        ])));
+        assert!(form(json!([
+            { "id": "p1", "kind": "cube", "a": 4 },
+            { "id": "p2", "kind": "cuboid", "h": 3 },
+            { "id": "p3", "kind": "pyramid", "h": 2 },
+        ])));
+        assert!(form(json!([
+            { "id": "p1", "kind": "frustum", "r": 4, "t": 2.5, "h": 5 },
+            { "id": "p2", "kind": "hemisphere" },
+        ])));
+        // A cone on a cube, a part on a cone, a size out of range, a size
+        // too many, one id twice, no parts, five parts.
+        assert!(!form(
+            json!([{ "id": "p1", "kind": "cube", "a": 4 }, { "id": "p2", "kind": "cone", "h": 4 }])
+        ));
+        assert!(!form(
+            json!([{ "id": "p1", "kind": "cone", "r": 3, "h": 6 }, { "id": "p2", "kind": "cone", "h": 4 }])
+        ));
+        assert!(!form(json!([{ "id": "p1", "kind": "cube", "a": 21 }])));
+        assert!(!form(
+            json!([{ "id": "p1", "kind": "cube", "a": 4, "h": 2 }])
+        ));
+        assert!(!form(
+            json!([{ "id": "p1", "kind": "cube", "a": 4 }, { "id": "p1", "kind": "cuboid", "h": 3 }])
+        ));
+        assert!(!form(json!([])));
+        let tall: Vec<Value> = std::iter::once(json!({ "id": "p0", "kind": "cube", "a": 4 }))
+            .chain((1..5).map(|i| json!({ "id": format!("p{i}"), "kind": "cuboid", "h": 1 })))
+            .collect();
+        assert!(!form(json!(tall)));
+    }
+
+    #[test]
+    fn a_mark_holds_its_types_keys_and_refs_in_range() {
+        let mark = |value: Value| is_solid_mark(&any(value));
+        let on = json!([{ "id": "p1", "kind": "cuboid" }]);
+        assert!(mark(
+            json!({ "id": "name-p1-cuboid-3", "on": on, "type": "name", "at": { "part": 0, "corner": 3 }, "text": "D" })
+        ));
+        assert!(!mark(
+            json!({ "id": "name-p1-cuboid-2", "on": on, "type": "name", "at": { "part": 0, "corner": 3 }, "text": "D" })
+        ));
+        assert!(mark(
+            json!({ "id": "P", "on": on, "type": "point", "at": { "part": 0, "edge": [0, 6], "t": 0.5 }, "text": "M" })
+        ));
+        assert!(!mark(
+            json!({ "id": "P", "on": on, "type": "point", "at": { "part": 0, "edge": [6, 6], "t": 0.5 }, "text": "M" })
+        ));
+        assert!(mark(
+            json!({ "id": "P", "on": on, "type": "point", "at": { "part": 0, "face": 1, "u": -1, "v": 0.5 }, "text": "" })
+        ));
+        assert!(!mark(
+            json!({ "id": "P", "on": on, "type": "point", "at": { "part": 1, "corner": 0 }, "text": "" })
+        ));
+        assert!(mark(
+            json!({ "id": "AG", "on": on, "type": "segment", "from": { "part": 0, "corner": 0 }, "to": { "part": 0, "corner": 6 } })
+        ));
+        assert!(mark(
+            json!({ "id": "a", "on": on, "type": "angle", "at": [{ "part": 0, "corner": 6 }, { "part": 0, "corner": 0 }, { "part": 0, "corner": 2 }], "text": "θ" })
+        ));
+        assert!(mark(
+            json!({ "id": "lf", "on": on, "type": "lineFace", "line": [{ "part": 0, "corner": 0 }, { "part": 0, "corner": 6 }], "face": { "part": 0, "face": 0 }, "text": "θ" })
+        ));
+        assert!(mark(
+            json!({ "id": "ff", "on": on, "type": "faceAngle", "faces": [{ "part": 0, "face": 0 }, { "part": 0, "face": 2 }], "text": "" })
+        ));
+        assert!(mark(
+            json!({ "id": "l", "on": on, "type": "length", "at": { "segment": "AG" }, "text": "5 cm" })
+        ));
+        assert!(mark(
+            json!({ "id": "l", "on": on, "type": "length", "at": { "part": 0, "side": "left" }, "text": "5 cm" })
+        ));
+        assert!(!mark(
+            json!({ "id": "l", "on": on, "type": "length", "at": { "part": 0, "edge": [0, 1] }, "text": "seventeen letters" })
+        ));
+        assert!(!mark(
+            json!({ "id": "l", "on": on, "type": "length", "at": { "part": 0, "edge": [0, 1] }, "text": "x", "extra": 1 })
+        ));
+        assert!(!mark(
+            json!({ "id": "P", "on": [], "type": "point", "at": { "part": 0, "corner": 0 }, "text": "" })
+        ));
+        assert!(!mark(
+            json!({ "id": "P", "on": [{ "id": "p1", "kind": "cuboid" }, { "id": "p1", "kind": "cube" }], "type": "point", "at": { "part": 0, "corner": 0 }, "text": "" })
+        ));
+    }
+}

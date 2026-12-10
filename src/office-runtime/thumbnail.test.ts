@@ -57,7 +57,7 @@ describe('a capture as Go takes it', () => {
 describe('a DOCX capture', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('draws page 1 down to 200 px wide and no later page', async () => {
+  it('draws page 1 down to 480 px wide and no later page', async () => {
     const drawn: number[][] = [];
     vi.stubGlobal(
       'OffscreenCanvas',
@@ -99,8 +99,11 @@ describe('a DOCX capture', () => {
     };
     const page = await pageThumbnail((each) => renderPages(3, each));
     expect(rastered).toBe(1);
-    expect(page).toMatchObject({ height: 259, width: 200 });
-    expect(drawn).toEqual([[0, 0, 200, (1056 * 200) / 816]]);
+    expect(page).toMatchObject({ height: 621, width: 480 });
+    const [box] = drawn;
+    expect(box?.slice(0, 3)).toEqual([0, 0, 480]);
+    expect(box?.[3]).toBeCloseTo((1056 * 480) / 816);
+    expect(drawn).toHaveLength(1);
     expect(await pageThumbnail((each) => renderPages(0, each))).toBeNull();
   });
 

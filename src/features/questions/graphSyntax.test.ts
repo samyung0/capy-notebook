@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { m } from '@/i18n';
 import {
   buildElements,
   type GraphRow,
@@ -313,6 +314,85 @@ describe('reconcileRows', () => {
       reconcile(rows, [point('b', 1)], ['a']).map((row) => row.key)
     ).toEqual(['a', 'b']);
   });
+
+  it('renames its rows when a co-editor’s new points take their names', () => {
+    const segment = (id: string, points: [string, string]): GraphElement => ({
+      id,
+      points,
+      type: 'segment',
+    });
+    const ours = [
+      { ...point('x', 4), name: 'A' },
+      { ...point('y', 5), name: 'B' },
+      segment('s', ['x', 'y']),
+    ];
+    const rows = rowsFromElements(ours);
+    const merged = [point('a', 0), point('b', 1), segment('t', ['a', 'b'])];
+    merged.push(...ours);
+    const next = reconcile(rows, merged);
+    expect(next.map((row) => row.kind === 'expression' && row.latex)).toEqual(
+      rowsFromElements(merged).map(
+        (row) => row.kind === 'expression' && row.latex
+      )
+    );
+    expect(buildElements(next)).toEqual({
+      elements: merged,
+      errors: new Map(),
+    });
+  });
+
+  it('keeps a restyle waiting for its frame on its own point when a co-editor’s point takes the name', () => {
+    const a: GraphElement = {
+      coords: [1, 1],
+      id: 'a',
+      name: 'A',
+      type: 'point',
+    };
+    const circle: GraphElement = {
+      center: 'a',
+      id: 'c',
+      radius: 2,
+      type: 'circle',
+    };
+    // Dashed here, not written yet; the co-editor's A sorts first.
+    const rows = rowsFromElements([a, { ...circle, dash: true }]);
+    const peer: GraphElement = {
+      coords: [5, 5],
+      id: 'p',
+      name: 'A',
+      type: 'point',
+    };
+    const next = reconcile(rows, [peer, a, circle], ['c']);
+    expect(buildElements(next)).toEqual({
+      elements: [peer, a, { ...circle, dash: true }],
+      errors: new Map(),
+    });
+  });
+
+  it('follows a co-editor’s rename in the rows that use the point', () => {
+    const elements: GraphElement[] = [
+      point('a', 0),
+      point('b', 1),
+      { id: 's', points: ['a', 'b'], type: 'segment' },
+    ];
+    const rows = rowsFromElements(elements);
+    const renamed = [{ ...point('a', 0), name: 'Q' }, ...elements.slice(1)];
+    const next = reconcile(rows, renamed);
+    expect(next[2].kind === 'expression' && next[2].latex).toBe(
+      '\\operatorname{segment}\\left(Q,B\\right)'
+    );
+    expect(buildElements(next).elements).toEqual(renamed);
+  });
+});
+
+it('says a row stands on a deleted point', () => {
+  const rows = rowsFromElements([
+    { coords: [0, 0], id: 'b', name: 'B', type: 'point' },
+    { id: 's', points: ['gone', 'b'], type: 'segment' },
+  ]);
+  expect(buildElements(rows).errors.get('s')).toBe(
+    m.question_ui_graph_row_point_deleted()
+  );
 });
 
 describe('scientific numbers', () => {
@@ -388,6 +468,92 @@ describe('rows after a tool', () => {
       points: ['A', 'p'],
       type: 'segment',
     });
+  });
+
+  it("keeps a caught point's rule through its row and back, until the row is retyped", () => {
+    const caught: GraphElement = {
+      coords: [2.5, 2.5],
+      id: 'M',
+      name: 'M',
+      rule: { kind: 'on', of: 's', t: 0.5 },
+      type: 'point',
+    };
+    const next = rowsAfterEdit(rows, elements, [...elements, caught]);
+    expect(buildElements(next).elements.at(-1)).toEqual(caught);
+    // Opened again: the stored rule comes back from its row.
+    expect(
+      buildElements(rowsFromElements(buildElements(next).elements)).elements.at(
+        -1
+      )
+    ).toEqual(caught);
+    // Retyped, as the editor retypes a row: the point is typed free.
+    const retyped = next.map((row) =>
+      row.key === 'M' && row.kind === 'expression'
+        ? { ...row, latex: 'M=(1,1)', ...readRow('M=(1,1)') }
+        : row
+    );
+    expect(buildElements(retyped).elements.at(-1)).toEqual({
+      coords: [1, 1],
+      id: 'M',
+      name: 'M',
+      type: 'point',
+    });
+  });
+
+  // Epo 2026-12-05: the geometry tools and the bar over a mark write rows.
+  it('writes a construction as its command, naming an unnamed point it stands on', () => {
+    const withLoose = [...rows, typed('q', '(5,5)')];
+    const loose = buildElements(withLoose).elements;
+    const fresh: GraphElement[] = [
+      { coords: [3, -1], id: 'c', name: 'C', type: 'point' },
+      { id: 'g', points: ['A', 'c'], type: 'segment' },
+      { id: 'n', measure: true, points: ['A', 'q', 'B'], type: 'angle' },
+    ];
+    const next = rowsAfterEdit(withLoose, loose, [...loose, ...fresh]);
+    expect(next.slice(3)).toMatchObject([
+      { latex: 'P_{1}=\\left(5,5\\right)', style: { label: '' } },
+      { latex: 'C=\\left(3,-1\\right)' },
+      { latex: '\\operatorname{segment}\\left(A,C\\right)' },
+      {
+        latex: '\\operatorname{angle}\\left(A,P_{1},B\\right)',
+        style: { measure: true },
+      },
+    ]);
+    expect(buildElements(next).elements).toEqual([...loose, ...fresh]);
+  });
+
+  it('retypes what stands on a point renamed from the bar', () => {
+    const renamed = elements.map((element) =>
+      element.id === 'A' && element.type === 'point'
+        ? { ...element, name: 'D' }
+        : element
+    );
+    const next = rowsAfterEdit(rows, elements, renamed);
+    expect(next.map((row) => row.kind === 'expression' && row.latex)).toEqual([
+      'D=\\left(1,2\\right)',
+      'B=(4,3)',
+      '\\operatorname{segment}\\left(D,B\\right)',
+    ]);
+    expect(buildElements(next).elements).toEqual(renamed);
+  });
+
+  it('keeps a new point apart from one renamed from the bar to a name no row takes', () => {
+    const renamed = elements.map((element) =>
+      element.id === 'A' && element.type === 'point'
+        ? { ...element, name: "A'" }
+        : element
+    );
+    const shown = buildElements(rowsAfterEdit(rows, elements, renamed));
+    const fresh: GraphElement[] = [
+      { coords: [8, 4], id: 'c', name: 'A', type: 'point' },
+      { id: 'g', points: ['B', 'c'], type: 'segment' },
+    ];
+    const next = rowsAfterEdit(
+      rowsAfterEdit(rows, elements, renamed),
+      shown.elements,
+      [...shown.elements, ...fresh]
+    );
+    expect(buildElements(next).elements).toEqual([...shown.elements, ...fresh]);
   });
 
   it("lists a free mark as the plane does, a line's two points typed in place", () => {

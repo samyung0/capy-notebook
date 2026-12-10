@@ -13,6 +13,7 @@ import { UndoButtons } from '@/features/collaboration/LiveItemControls';
 import { useLendUndo } from '@/features/collaboration/undo';
 import { FileActionsTarget } from '@/features/files/fileModeContext';
 import type { FlashcardContent } from '@/features/materials/blocks';
+import { ItemActionRow } from '@/features/materials/ItemActions';
 import { m } from '@/i18n';
 import { cn } from '@/lib/cn';
 import { CardDialog } from './CardDialog';
@@ -36,19 +37,23 @@ const scrollToCard = (node: HTMLLIElement | null) =>
 export function PaintedCards({
   action,
   cards,
+  meta,
   openCardId,
   title,
 }: {
   action?: ReactNode;
+  /** The line and tags under the title (MaterialMeta). */
+  meta?: ReactNode;
   cards: FlashcardContent[];
   openCardId?: string;
   title: string;
 }) {
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-4">
-        <h1 className="t-large-card-title min-w-0 flex-1">{title}</h1>
-        {action}
+      <div className="flex flex-col">
+        {action && <ItemActionRow className="mb-2">{action}</ItemActionRow>}
+        <h1 className="t-large-card-title min-w-0">{title}</h1>
+        {meta}
       </div>
       <CardGrid>
         {cards.map((card, index) => (
@@ -71,6 +76,7 @@ export function FlashcardsEditor({
   setId,
   title,
   action,
+  meta,
   onEmpty,
   openCardId,
   showTitle = true,
@@ -81,8 +87,10 @@ export function FlashcardsEditor({
   status: ItemRoomStatus;
   setId: string;
   title: string;
-  /** Sits right of the title. */
+  /** The quiet row above the title. */
   action?: ReactNode;
+  /** The line and tags under the title (MaterialMeta). */
+  meta?: ReactNode;
   /** Inside a note: removing the last card removes the embed block. A set
    * of its own keeps at least one card. */
   onEmpty?: () => void;
@@ -174,25 +182,31 @@ export function FlashcardsEditor({
       {showUndo &&
         headerActions &&
         createPortal(<UndoButtons header manager={undo} />, headerActions)}
-      {(showTitle || (showUndo && !headerActions)) && (
-        // Lined up with the set's View grid, so Study holds still across modes.
-        <div
-          className={cn(
-            'items-center',
-            action ? 'gap-4' : 'gap-2',
-            // With only Undo and Redo in it, phones have nothing to show.
-            showTitle || action ? 'flex' : 'hidden sm:flex'
-          )}
-        >
-          {showTitle && (
-            <h1 className="t-large-card-title min-w-0 flex-1">{title}</h1>
-          )}
-          {action}
-          {showUndo && !headerActions && (
-            <div className="ml-auto">
-              <UndoButtons manager={undo} />
+      {(showTitle || action || (showUndo && !headerActions)) && (
+        // Lined up with the set's View grid, so Study holds still across
+        // modes: Practice in the quiet row above the title (board
+        // Flashcards, Epo 2026-12-08).
+        <div className="flex flex-col">
+          {action && <ItemActionRow className="mb-2">{action}</ItemActionRow>}
+          {(showTitle || (showUndo && !headerActions)) && (
+            <div
+              className={cn(
+                'items-center gap-2',
+                // With only Undo and Redo in it, phones have nothing to show.
+                showTitle ? 'flex' : 'hidden sm:flex'
+              )}
+            >
+              {showTitle && (
+                <h1 className="t-large-card-title min-w-0 flex-1">{title}</h1>
+              )}
+              {showUndo && !headerActions && (
+                <div className="ml-auto">
+                  <UndoButtons manager={undo} />
+                </div>
+              )}
             </div>
           )}
+          {showTitle && meta}
         </div>
       )}
       {compact ? (

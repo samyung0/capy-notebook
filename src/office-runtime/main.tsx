@@ -1116,6 +1116,7 @@ function OfficeRuntime() {
             onPainted={reportPainted}
             onPositioner={reportPositioner}
             onRenderer={reportRenderer}
+            onThumbnailer={reportThumbnailer}
             onZoomChange={reportZoom}
           />
         ) : file.format === 'xlsx' ? (
@@ -1130,6 +1131,7 @@ function OfficeRuntime() {
             onMenus={reportMenus}
             onPositioner={reportPositioner}
             onRenderer={reportRenderer}
+            onThumbnailer={reportThumbnailer}
             onZoomChange={reportZoom}
           />
         ) : (
@@ -1147,6 +1149,7 @@ function OfficeRuntime() {
             onPositioner={reportPositioner}
             onPresentingChange={reportPresenting}
             onRenderer={reportRenderer}
+            onThumbnailer={reportThumbnailer}
             onZoomChange={reportZoom}
             presentationFullscreen={presentationFullscreen}
           />
