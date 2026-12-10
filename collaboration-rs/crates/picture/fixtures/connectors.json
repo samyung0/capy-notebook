@@ -1,0 +1,442 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "a",
+      "type": "shape",
+      "index": "a001",
+      "seed": 2001,
+      "xywh": "[100,100,200,100]",
+      "shapeType": "rect",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": true,
+      "radius": 0,
+      "roughness": 1.4
+    },
+    {
+      "id": "b",
+      "type": "shape",
+      "index": "a002",
+      "seed": 2002,
+      "xywh": "[500,300,100,100]",
+      "shapeType": "rect",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": false,
+      "radius": 0,
+      "roughness": 1.4
+    },
+    {
+      "id": "c",
+      "type": "shape",
+      "index": "a003",
+      "seed": 2003,
+      "xywh": "[300,520,160,80]",
+      "shapeType": "rect",
+      "shapeStyle": "General",
+      "rotate": 30,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": true,
+      "radius": 0,
+      "roughness": 1.4
+    },
+    {
+      "id": "d",
+      "type": "shape",
+      "index": "a004",
+      "seed": 2004,
+      "xywh": "[700,80,160,100]",
+      "shapeType": "ellipse",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#b55309",
+      "fillColor": "#ffe5a3",
+      "filled": true,
+      "radius": 0,
+      "roughness": 1.4
+    },
+    {
+      "id": "e",
+      "type": "shape",
+      "index": "a005",
+      "seed": 2005,
+      "xywh": "[120,400,100,60]",
+      "shapeType": "diamond",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#84cfff",
+      "filled": true,
+      "radius": 0,
+      "roughness": 1.4
+    },
+    {
+      "id": "t",
+      "type": "text",
+      "index": "a006",
+      "xywh": "[1000,520,120,40]",
+      "text": {
+        "$text": "Text"
+      },
+      "fontSize": 24,
+      "color": "#000000",
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "textAlign": "left",
+      "rotate": 0
+    },
+    {
+      "id": "straight",
+      "type": "connector",
+      "index": "a007",
+      "seed": 3007,
+      "mode": 0,
+      "source": {
+        "id": "a"
+      },
+      "target": {
+        "id": "b"
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true
+    },
+    {
+      "id": "elbow",
+      "type": "connector",
+      "index": "a008",
+      "seed": 3008,
+      "mode": 1,
+      "source": {
+        "id": "a",
+        "position": [0.5, 1]
+      },
+      "target": {
+        "id": "e",
+        "position": [0.5, 0]
+      },
+      "stroke": "#d44f0b",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "Triangle",
+      "rearEndpointStyle": "Diamond",
+      "labelDisplay": true
+    },
+    {
+      "id": "curve",
+      "type": "connector",
+      "index": "a009",
+      "seed": 3009,
+      "mode": 2,
+      "source": {
+        "id": "a"
+      },
+      "target": {
+        "id": "d"
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "Circle",
+      "rearEndpointStyle": "Circle",
+      "labelDisplay": true
+    },
+    {
+      "id": "turned",
+      "type": "connector",
+      "index": "a010",
+      "seed": 3010,
+      "mode": 2,
+      "source": {
+        "id": "c",
+        "position": [1, 0.5]
+      },
+      "target": {
+        "id": "b"
+      },
+      "stroke": "#929292",
+      "strokeWidth": 2,
+      "strokeStyle": "dash",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true
+    },
+    {
+      "id": "elbowTurned",
+      "type": "connector",
+      "index": "a011",
+      "seed": 3011,
+      "mode": 1,
+      "source": {
+        "id": "c"
+      },
+      "target": {
+        "id": "d"
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Triangle",
+      "labelDisplay": true,
+      "text": {
+        "$text": "Elbow"
+      },
+      "labelXYWH": [0, 0, 52, 24],
+      "labelOffset": {
+        "distance": 0.5,
+        "anchor": "center"
+      },
+      "labelStyle": {
+        "color": "#000000",
+        "fontFamily": "blocksuite:surface:Inter",
+        "fontSize": 16,
+        "fontStyle": "normal",
+        "fontWeight": "400",
+        "textAlign": "center"
+      }
+    },
+    {
+      "id": "free",
+      "type": "connector",
+      "index": "a012",
+      "seed": 3012,
+      "mode": 2,
+      "source": {
+        "position": [1000, 120]
+      },
+      "target": {
+        "position": [1300, 260]
+      },
+      "stroke": "#3b8e3b",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true,
+      "text": {
+        "$text": "Free curve\nof two lines"
+      },
+      "labelXYWH": [0, 0, 96, 48],
+      "labelOffset": {
+        "distance": 0.3,
+        "anchor": "center"
+      },
+      "labelStyle": {
+        "color": "#000000",
+        "fontFamily": "blocksuite:surface:Inter",
+        "fontSize": 14,
+        "fontStyle": "normal",
+        "fontWeight": "400",
+        "textAlign": "center"
+      }
+    },
+    {
+      "id": "toText",
+      "type": "connector",
+      "index": "a013",
+      "seed": 3013,
+      "mode": 0,
+      "source": {
+        "id": "b"
+      },
+      "target": {
+        "id": "t"
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "Diamond",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true,
+      "text": {
+        "$text": "Yes"
+      },
+      "labelXYWH": [0, 0, 34, 24],
+      "labelOffset": {
+        "distance": 0.5,
+        "anchor": "center"
+      },
+      "labelStyle": {
+        "color": "#000000",
+        "fontFamily": "blocksuite:surface:Inter",
+        "fontSize": 16,
+        "fontStyle": "normal",
+        "fontWeight": "400",
+        "textAlign": "center"
+      }
+    },
+    {
+      "id": "hiddenLabel",
+      "type": "connector",
+      "index": "a014",
+      "seed": 3014,
+      "mode": 0,
+      "source": {
+        "position": [1000, 700]
+      },
+      "target": {
+        "position": [1300, 700]
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": false,
+      "text": {
+        "$text": "Gone"
+      },
+      "labelXYWH": [0, 0, 40, 24],
+      "labelOffset": {
+        "distance": 0.5,
+        "anchor": "center"
+      },
+      "labelStyle": {
+        "color": "#000000",
+        "fontFamily": "blocksuite:surface:Inter",
+        "fontSize": 16,
+        "fontStyle": "normal",
+        "fontWeight": "400",
+        "textAlign": "center"
+      }
+    },
+    {
+      "id": "missing",
+      "type": "connector",
+      "index": "a015",
+      "seed": 3015,
+      "mode": 0,
+      "source": {
+        "id": "nobody"
+      },
+      "target": {
+        "position": [10, 10]
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": false,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true
+    },
+    {
+      "id": "roughStraight",
+      "type": "connector",
+      "index": "a016",
+      "seed": 3016,
+      "mode": 0,
+      "source": {
+        "position": [1400, 120]
+      },
+      "target": {
+        "position": [1800, 200]
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": true,
+      "roughness": 1.4,
+      "frontEndpointStyle": "Triangle",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true
+    },
+    {
+      "id": "roughElbow",
+      "type": "connector",
+      "index": "a017",
+      "seed": 3017,
+      "mode": 1,
+      "source": {
+        "position": [1400, 320]
+      },
+      "target": {
+        "position": [1800, 520]
+      },
+      "stroke": "#6e52db",
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "rough": true,
+      "roughness": 1.4,
+      "frontEndpointStyle": "Circle",
+      "rearEndpointStyle": "Diamond",
+      "labelDisplay": true
+    },
+    {
+      "id": "roughCurve",
+      "type": "connector",
+      "index": "a018",
+      "seed": 3018,
+      "mode": 2,
+      "source": {
+        "id": "e",
+        "position": [0, 0.5]
+      },
+      "target": {
+        "position": [400, 900]
+      },
+      "stroke": "#929292",
+      "strokeWidth": 4,
+      "strokeStyle": "dash",
+      "rough": true,
+      "roughness": 1.4,
+      "frontEndpointStyle": "None",
+      "rearEndpointStyle": "Arrow",
+      "labelDisplay": true,
+      "text": {
+        "$text": "Rough"
+      },
+      "labelXYWH": [0, 0, 48, 24],
+      "labelOffset": {
+        "distance": 0.5,
+        "anchor": "center"
+      },
+      "labelStyle": {
+        "color": "#000000",
+        "fontFamily": "blocksuite:surface:Inter",
+        "fontSize": 16,
+        "fontStyle": "normal",
+        "fontWeight": "400",
+        "textAlign": "center"
+      }
+    }
+  ]
+}

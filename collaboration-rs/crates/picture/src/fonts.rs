@@ -105,6 +105,27 @@ const FAMILIES: &[(&str, &[Declared])] = &[
     ("blocksuite:surface:JetBrainsMono", JETBRAINS_MONO),
 ];
 
+const LIBERATION_SANS: &[Declared] = &[
+    (false, 400, "LiberationSans-Regular.ttf"),
+    (true, 400, "LiberationSans-Italic.ttf"),
+    (false, 700, "LiberationSans-Bold.ttf"),
+    (true, 700, "LiberationSans-BoldItalic.ttf"),
+];
+const LIBERATION_SERIF: &[Declared] = &[
+    (false, 400, "LiberationSerif-Regular.ttf"),
+    (true, 400, "LiberationSerif-Italic.ttf"),
+    (false, 700, "LiberationSerif-Bold.ttf"),
+    (true, 700, "LiberationSerif-BoldItalic.ttf"),
+];
+
+/// The system families the cards' canvas fonts name (`12px Arial,
+/// sans-serif` on planes, charts and shape marks), as their
+/// metric-compatible Liberation faces (plan §3a).
+const SYSTEM: &[(&str, &[Declared])] = &[
+    ("Arial", LIBERATION_SANS),
+    ("Times New Roman", LIBERATION_SERIF),
+];
+
 /// Chrome's synthetic oblique (`SkFont::setSkewX(-1/4)`).
 const SYNTHETIC_SKEW: f32 = -0.25;
 
@@ -160,10 +181,12 @@ impl Fonts {
     }
 
     /// The face a canvas font `style weight family` draws with (`family` as
-    /// BlockSuite stores it, `blocksuite:surface:Inter`).
+    /// BlockSuite stores it, `blocksuite:surface:Inter`, or a [SYSTEM]
+    /// family).
     pub fn face(&self, family: &str, weight: u16, italic: bool) -> Result<Face, Refusal> {
         let declared = FAMILIES
             .iter()
+            .chain(SYSTEM)
             .find(|(name, _)| *name == family)
             .map(|(_, declared)| *declared)
             .ok_or_else(|| Refusal::Font(family.to_owned()))?;

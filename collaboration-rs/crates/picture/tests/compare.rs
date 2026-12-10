@@ -340,8 +340,11 @@ fn the_neighbour_tolerance_forgives_a_shifted_edge() {
 fn kinds_not_drawn_yet_are_refused_by_name() {
     let fonts = Fonts::load().expect("fonts");
     let fixture = serde_json::json!({ "elements": [
-        { "id": "c", "type": "connector", "index": "a1", "xywh": "[0,0,10,10]" }
+        { "id": "m", "type": "mindmap", "index": "a1", "xywh": "[0,0,10,10]" }
     ] });
     let refusal = picture::draw(&board(&fixture), &HashMap::new(), &fonts).unwrap_err();
-    assert_eq!(refusal, picture::Refusal::Unsupported("connectors".into()));
+    assert_eq!(
+        refusal,
+        picture::Refusal::Unsupported("mindmap elements".into())
+    );
 }

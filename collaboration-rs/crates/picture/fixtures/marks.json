@@ -1,0 +1,519 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "tri",
+      "type": "shape",
+      "index": "a1",
+      "seed": 1,
+      "xywh": "[100,120,360,260]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#fcd34d",
+      "filled": true,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "triangle",
+      "marks": {
+        "$map": {
+          "triangle-0": {
+            "element": {
+              "id": "triangle-0",
+              "type": "point",
+              "at": 0,
+              "name": "A",
+              "dotless": true,
+              "shape": "triangle"
+            },
+            "order": "a00"
+          },
+          "triangle-1": {
+            "element": {
+              "id": "triangle-1",
+              "type": "point",
+              "at": 1,
+              "name": "B",
+              "dotless": true,
+              "shape": "triangle"
+            },
+            "order": "a01"
+          },
+          "triangle-2": {
+            "element": {
+              "id": "triangle-2",
+              "type": "point",
+              "at": 2,
+              "name": "C",
+              "dotless": true,
+              "shape": "triangle"
+            },
+            "order": "a02"
+          },
+          "a": {
+            "element": {
+              "id": "a",
+              "type": "angle",
+              "points": ["triangle-2", "triangle-0", "triangle-1"],
+              "measure": true,
+              "shape": "triangle"
+            },
+            "order": "a03"
+          },
+          "b": {
+            "element": {
+              "id": "b",
+              "type": "angle",
+              "points": ["triangle-0", "triangle-1", "triangle-2"],
+              "measure": true,
+              "shape": "triangle"
+            },
+            "order": "a04"
+          },
+          "c": {
+            "element": {
+              "id": "c",
+              "type": "angle",
+              "points": ["triangle-1", "triangle-2", "triangle-0"],
+              "arcs": 2,
+              "shape": "triangle"
+            },
+            "order": "a05"
+          },
+          "s1": {
+            "element": {
+              "id": "s1",
+              "type": "segment",
+              "points": ["triangle-2", "triangle-0"],
+              "ticks": 1,
+              "shape": "triangle"
+            },
+            "order": "a06"
+          },
+          "s2": {
+            "element": {
+              "id": "s2",
+              "type": "segment",
+              "points": ["triangle-1", "triangle-2"],
+              "ticks": 1,
+              "shape": "triangle"
+            },
+            "order": "a07"
+          },
+          "s3": {
+            "element": {
+              "id": "s3",
+              "type": "segment",
+              "points": ["triangle-0", "triangle-1"],
+              "label": "8 cm",
+              "shape": "triangle"
+            },
+            "order": "a08"
+          },
+          "h": {
+            "element": {
+              "id": "h",
+              "type": "point",
+              "at": [0, -0.5],
+              "name": "H",
+              "shape": "triangle"
+            },
+            "order": "a09"
+          },
+          "alt": {
+            "element": {
+              "id": "alt",
+              "type": "segment",
+              "points": ["triangle-2", "h"],
+              "dash": true,
+              "shape": "triangle"
+            },
+            "order": "a10"
+          },
+          "t": {
+            "element": {
+              "id": "t",
+              "type": "text",
+              "coords": [0, 0.75],
+              "text": "isosceles",
+              "shape": "triangle"
+            },
+            "order": "a11"
+          },
+          "other": {
+            "element": {
+              "id": "other",
+              "type": "point",
+              "at": 45,
+              "name": "X",
+              "shape": "ellipse"
+            },
+            "order": "a12"
+          }
+        }
+      },
+      "text": {
+        "$text": "ABC"
+      },
+      "fontSize": 20,
+      "color": "#000000",
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "textAlign": "center",
+      "textVerticalAlign": "bottom"
+    },
+    {
+      "id": "circ",
+      "type": "shape",
+      "index": "a2",
+      "seed": 1,
+      "xywh": "[600,120,300,260]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": {
+        "dark": "#ffffff",
+        "light": "#b55309"
+      },
+      "fillColor": "#ffffff",
+      "filled": false,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "ellipse",
+      "marks": {
+        "$map": {
+          "ellipse-o": {
+            "element": {
+              "id": "ellipse-o",
+              "type": "point",
+              "at": "centre",
+              "name": "O",
+              "shape": "ellipse"
+            },
+            "order": "a00"
+          },
+          "p": {
+            "element": {
+              "id": "p",
+              "type": "point",
+              "at": 30,
+              "name": "P",
+              "shape": "ellipse"
+            },
+            "order": "a01"
+          },
+          "q": {
+            "element": {
+              "id": "q",
+              "type": "point",
+              "at": 150,
+              "name": "Q",
+              "shape": "ellipse"
+            },
+            "order": "a02"
+          },
+          "op": {
+            "element": {
+              "id": "op",
+              "type": "segment",
+              "points": ["ellipse-o", "p"],
+              "measure": true,
+              "shape": "ellipse"
+            },
+            "order": "a03"
+          },
+          "arc": {
+            "element": {
+              "id": "arc",
+              "type": "arc",
+              "center": "ellipse-o",
+              "points": ["p", "q"],
+              "shape": "ellipse"
+            },
+            "order": "a04"
+          },
+          "sec": {
+            "element": {
+              "id": "sec",
+              "type": "sector",
+              "center": "ellipse-o",
+              "points": ["q", "p"],
+              "shade": true,
+              "shape": "ellipse"
+            },
+            "order": "a05"
+          },
+          "inner": {
+            "element": {
+              "id": "inner",
+              "type": "circle",
+              "center": "ellipse-o",
+              "radius": 0.2,
+              "dash": true,
+              "shape": "ellipse"
+            },
+            "order": "a06"
+          },
+          "pq": {
+            "element": {
+              "id": "pq",
+              "type": "angle",
+              "points": ["p", "ellipse-o", "q"],
+              "measure": true,
+              "shape": "ellipse"
+            },
+            "order": "a07"
+          }
+        }
+      }
+    },
+    {
+      "id": "rect",
+      "type": "shape",
+      "index": "a3",
+      "seed": 1,
+      "xywh": "[1000,120,320,200]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "dash",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#ffffff",
+      "filled": false,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "rect",
+      "marks": {
+        "$map": {
+          "r": {
+            "element": {
+              "id": "r",
+              "type": "angle",
+              "points": ["rect-0", "rect-1", "rect-2"],
+              "shape": "rect"
+            },
+            "order": "a00"
+          },
+          "r1": {
+            "element": {
+              "id": "r1",
+              "type": "segment",
+              "points": ["rect-0", "rect-1"],
+              "ticks": 3,
+              "shape": "rect"
+            },
+            "order": "a01"
+          },
+          "r2": {
+            "element": {
+              "id": "r2",
+              "type": "segment",
+              "points": ["rect-2", "rect-3"],
+              "ticks": 3,
+              "shape": "rect"
+            },
+            "order": "a02"
+          }
+        }
+      }
+    },
+    {
+      "id": "dragged",
+      "type": "shape",
+      "index": "a4",
+      "seed": 1,
+      "xywh": "[100,560,300,240]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#ffffff",
+      "filled": false,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "polygon",
+      "marks": {
+        "$map": {
+          "rightTriangle-0": {
+            "element": {
+              "id": "rightTriangle-0",
+              "type": "point",
+              "at": 0,
+              "name": "P",
+              "shape": "rightTriangle"
+            },
+            "order": "a00"
+          },
+          "rightTriangle-2": {
+            "element": {
+              "id": "rightTriangle-2",
+              "type": "point",
+              "at": 2,
+              "name": "R",
+              "shape": "rightTriangle"
+            },
+            "order": "a01"
+          },
+          "ra": {
+            "element": {
+              "id": "ra",
+              "type": "angle",
+              "points": [
+                "rightTriangle-1",
+                "rightTriangle-0",
+                "rightTriangle-2"
+              ],
+              "measure": true,
+              "shape": "rightTriangle"
+            },
+            "order": "a02"
+          },
+          "lab": {
+            "element": {
+              "id": "lab",
+              "type": "text",
+              "coords": [0.2, 0.1],
+              "text": "from a right triangle",
+              "shape": "rightTriangle"
+            },
+            "order": "a03"
+          }
+        }
+      },
+      "from": "rightTriangle",
+      "corners": [[0, 1], [1, 1], [0.2, 0]],
+      "marksFrame": [0.05, 0, 1.1, 1]
+    },
+    {
+      "id": "hex",
+      "type": "shape",
+      "index": "a5",
+      "seed": 1,
+      "xywh": "[600,560,260,200]",
+      "shapeStyle": "General",
+      "rotate": 20,
+      "strokeWidth": 6,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#ffffff",
+      "filled": false,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "hexagon",
+      "marks": {
+        "$map": {
+          "hexagon-0": {
+            "element": {
+              "id": "hexagon-0",
+              "type": "point",
+              "at": 0,
+              "name": "A",
+              "shape": "hexagon"
+            },
+            "order": "a00"
+          },
+          "hexagon-3": {
+            "element": {
+              "id": "hexagon-3",
+              "type": "point",
+              "at": 3,
+              "name": "D",
+              "shape": "hexagon"
+            },
+            "order": "a01"
+          },
+          "ad": {
+            "element": {
+              "id": "ad",
+              "type": "segment",
+              "points": ["hexagon-0", "hexagon-3"],
+              "measure": true,
+              "shape": "hexagon"
+            },
+            "order": "a02"
+          },
+          "far": {
+            "element": {
+              "id": "far",
+              "type": "point",
+              "at": [0.9, 0.9],
+              "name": "Z",
+              "shape": "hexagon"
+            },
+            "order": "a03"
+          },
+          "poly": {
+            "element": {
+              "id": "poly",
+              "type": "polygon",
+              "points": ["hexagon-0", "hexagon-3", "far"],
+              "shade": true,
+              "shape": "hexagon"
+            },
+            "order": "a04"
+          }
+        }
+      }
+    },
+    {
+      "id": "loose",
+      "type": "shape",
+      "index": "a6",
+      "seed": 1,
+      "xywh": "[1950,700,200,150]",
+      "shapeStyle": "General",
+      "rotate": 0,
+      "strokeWidth": 4,
+      "strokeStyle": "solid",
+      "strokeColor": "#1c70a5",
+      "fillColor": "#ffffff",
+      "filled": false,
+      "radius": 0,
+      "shadow": null,
+      "roughness": 1.4,
+      "padding": [10, 20],
+      "textResizing": 1,
+      "maxWidth": false,
+      "shapeType": "pentagon",
+      "marks": {
+        "$map": {
+          "z": {
+            "element": {
+              "id": "z",
+              "type": "point",
+              "at": [-1.6, 0],
+              "name": "far left",
+              "shape": "pentagon"
+            },
+            "order": "a00"
+          }
+        }
+      }
+    }
+  ]
+}

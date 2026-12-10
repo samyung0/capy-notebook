@@ -1,0 +1,217 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "bars",
+      "type": "chart",
+      "index": "a1",
+      "xywh": "[60,60,640,400]",
+      "rotate": 0,
+      "seed": 1,
+      "kind": "bar",
+      "axisMax": 50,
+      "axisStep": 10,
+      "bars": {
+        "$map": {
+          "b1": {
+            "element": {
+              "id": "b1",
+              "label": "Mon",
+              "value": 12,
+              "fill": "#84cfff"
+            },
+            "order": "a00"
+          },
+          "b2": {
+            "element": {
+              "id": "b2",
+              "label": "Tue",
+              "value": 35.5,
+              "fill": {
+                "dark": "#000000",
+                "light": "#fcd34d"
+              }
+            },
+            "order": "a01"
+          },
+          "b3": {
+            "element": {
+              "id": "b3",
+              "label": "Wed",
+              "value": 0,
+              "fill": "#e96cab"
+            },
+            "order": "a02"
+          },
+          "b4": {
+            "element": {
+              "id": "b4",
+              "label": "Thu",
+              "value": 64,
+              "fill": "#6fcf97"
+            },
+            "order": "a03"
+          },
+          "b5": {
+            "element": {
+              "id": "b5",
+              "label": "Fri",
+              "value": 48,
+              "fill": "transparent"
+            },
+            "order": "a04"
+          }
+        }
+      },
+      "labels": {
+        "$map": {}
+      },
+      "spokes": {
+        "$map": {}
+      }
+    },
+    {
+      "id": "pie",
+      "type": "chart",
+      "index": "a2",
+      "xywh": "[760,60,420,380]",
+      "rotate": 0,
+      "seed": 1,
+      "kind": "pie",
+      "axisMax": 10,
+      "axisStep": 2,
+      "bars": {
+        "$map": {}
+      },
+      "labels": {
+        "$map": {
+          "l1": {
+            "element": {
+              "id": "l1",
+              "angle": 45,
+              "reach": 0.6,
+              "text": "25%"
+            },
+            "order": "a00"
+          },
+          "l2": {
+            "element": {
+              "id": "l2",
+              "angle": 145,
+              "reach": 0.6,
+              "text": "Rest",
+              "size": 16
+            },
+            "order": "a01"
+          },
+          "l3": {
+            "element": {
+              "id": "l3",
+              "angle": 325,
+              "reach": 1.2,
+              "text": "Out",
+              "size": 10
+            },
+            "order": "a02"
+          }
+        }
+      },
+      "spokes": {
+        "$map": {
+          "first": {
+            "element": {
+              "id": "first",
+              "angle": 0,
+              "fill": "#84cfff"
+            },
+            "order": "a00"
+          },
+          "s2": {
+            "element": {
+              "id": "s2",
+              "angle": 90
+            },
+            "order": "a01"
+          },
+          "s3": {
+            "element": {
+              "id": "s3",
+              "angle": 200,
+              "fill": "#fcd34d"
+            },
+            "order": "a02"
+          },
+          "s4": {
+            "element": {
+              "id": "s4",
+              "angle": 290,
+              "fill": {
+                "normal": "#e96cab"
+              }
+            },
+            "order": "a03"
+          }
+        }
+      }
+    },
+    {
+      "id": "whole",
+      "type": "chart",
+      "index": "a3",
+      "xywh": "[1240,60,300,300]",
+      "rotate": 0,
+      "seed": 1,
+      "kind": "pie",
+      "axisMax": 10,
+      "axisStep": 2,
+      "bars": {
+        "$map": {}
+      },
+      "labels": {
+        "$map": {}
+      },
+      "spokes": {
+        "$map": {
+          "first": {
+            "element": {
+              "id": "first",
+              "angle": 30,
+              "fill": "#6fcf97"
+            },
+            "order": "a00"
+          }
+        }
+      }
+    },
+    {
+      "id": "small",
+      "type": "chart",
+      "index": "a4",
+      "xywh": "[60,560,360,260]",
+      "rotate": 0,
+      "seed": 1,
+      "kind": "bar",
+      "axisMax": 1000000.0,
+      "axisStep": 250000,
+      "bars": {
+        "$map": {
+          "b1": {
+            "element": {
+              "id": "b1",
+              "label": "A",
+              "value": 400000,
+              "fill": "#84cfff"
+            },
+            "order": "a00"
+          }
+        }
+      },
+      "labels": {
+        "$map": {}
+      },
+      "spokes": {
+        "$map": {}
+      }
+    }
+  ]
+}

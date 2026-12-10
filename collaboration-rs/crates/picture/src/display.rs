@@ -45,6 +45,12 @@ pub enum Item {
         rect: Rect,
         items: Vec<Item>,
     },
+    /// What `items` paint, inside `path` (device pixels) only, anti-aliased
+    /// as a canvas's `clip()`: a card turned off a right angle.
+    ClipPath {
+        path: Path,
+        items: Vec<Item>,
+    },
     /// `items` painted on a sheet of their own, then laid on at `alpha`: a
     /// canvas layer of Done's, and the question's faded parts.
     Layer {

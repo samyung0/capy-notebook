@@ -10,16 +10,17 @@
 //!
 //! | kind | module to add |
 //! |---|---|
-//! | `connector` (the router; hand-drawn with `rough`) | `connector` |
-//! | shape `marks` | `shape_marks` |
-//! | `shapeStyle: Scribbled` (seeded rough) | `rough` |
-//! | `plane` | `plane` |
-//! | `chart` | `chart` |
-//! | `formula` (katex-rs) | `formula` |
+//! | `formula`, and formulas on planes (katex-rs) | `formula` |
 //! | `solid` | `solid` |
 //! | `affine:note` and its blocks | `note` |
 
+mod chart;
+mod connector;
 mod image;
+mod js;
+mod marks;
+mod plane;
+mod rough;
 mod shape;
 mod stroke;
 mod text;
@@ -71,6 +72,9 @@ pub struct Ctx<'a> {
     pub frame: Frame,
     pub fonts: &'a Fonts,
     pub images: &'a dyn ImageSource,
+    /// The whole board, for what one item reads of others (a connector's
+    /// ends).
+    pub read: &'a Read,
 }
 
 /// The board's display list.
@@ -79,6 +83,7 @@ pub fn build(read: &Read, images: &dyn ImageSource, fonts: &Fonts) -> Result<Dis
         frame: Frame::of(read.area),
         fonts,
         images,
+        read,
     };
     // The parts' sheet; an empty one changes no pixel, so it is left out.
     let parts = layers(read, &ctx, |item| item.locked)?;
@@ -106,7 +111,7 @@ fn layers(
     draws: impl Fn(&Item) -> bool,
 ) -> Result<Vec<display::Item>, Refusal> {
     let seen = |item: &Item| -> Result<bool, Refusal> {
-        Ok(match bound(item)? {
+        Ok(match bound(item, read)? {
             Some(bound) => overlaps(ctx.frame.bound, bound),
             None => false,
         })
@@ -125,7 +130,7 @@ fn layers(
                     if props.boolean("hidden", false)? {
                         continue;
                     }
-                    if !bound(item)?.is_some_and(|bound| intersects(bound, ctx.frame.bound)) {
+                    if !bound(item, read)?.is_some_and(|bound| intersects(bound, ctx.frame.bound)) {
                         continue;
                     }
                     sheet.extend(element(item, ctx)?);
@@ -150,16 +155,23 @@ fn layers(
 }
 
 /// An item's `elementBound`: its box turned with it. A group's comes from
-/// what it holds and draws nothing, so it has none here.
-fn bound(item: &Item) -> Result<Option<[f64; 4]>, Refusal> {
+/// what it holds and draws nothing, so it has none here; a connector's is
+/// its route's with its label, none without a route.
+fn bound(item: &Item, read: &Read) -> Result<Option<[f64; 4]>, Refusal> {
     if item.kind == "group" {
         return Ok(None);
     }
+    if item.kind == "connector" {
+        return connector::element_bound(item, read);
+    }
     let props = Props(item);
-    Ok(Some(turned_bound(
-        props.xywh()?,
-        props.number("rotate", 0.0)?,
-    )))
+    // A shape's figure reaches as far as its marks (`figureOf`).
+    let figure = if item.kind == "shape" {
+        marks::figure(&props)?
+    } else {
+        props.xywh()?
+    };
+    Ok(Some(turned_bound(figure, props.number("rotate", 0.0)?)))
 }
 
 fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
@@ -168,13 +180,20 @@ fn element(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
         "brush" | "highlighter" => stroke::draw(item, ctx),
         "text" => text::draw(item, ctx),
         "group" => Ok(Vec::new()),
-        "connector" => Err(Refusal::Unsupported("connectors".into())),
-        "plane" => Err(Refusal::Unsupported("planes".into())),
-        "chart" => Err(Refusal::Unsupported("charts".into())),
+        "connector" => connector::draw(item, ctx),
+        "plane" => plane::draw(item, ctx),
+        "chart" => chart::draw(item, ctx),
         "formula" => Err(Refusal::Unsupported("formulas".into())),
         "solid" => Err(Refusal::Unsupported("solids".into())),
         other => Err(Refusal::Unsupported(format!("{other} elements"))),
     }
+}
+
+/// A connector end's element as the router reads it: its box and turn.
+/// From `xywh` for now; a note will give its laid-out height here.
+pub fn joined_bound(item: &Item) -> Result<([f64; 4], f64), Refusal> {
+    let props = Props(item);
+    Ok((props.xywh()?, props.number("rotate", 0.0)?))
 }
 
 fn block(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {

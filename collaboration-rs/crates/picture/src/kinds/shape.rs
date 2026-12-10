@@ -26,7 +26,7 @@ const SHAPE_COLOUR: &str = "#fcd34d";
 const SHAPE_TEXT: &str = "#000000";
 
 /// `POLYGON_SHAPES`: each polygon type's corners as fractions of its box.
-fn corners_of(shape_type: &str) -> Option<&'static [[f64; 2]]> {
+pub(super) fn corners_of(shape_type: &str) -> Option<&'static [[f64; 2]]> {
     Some(match shape_type {
         "rightTriangle" => &[[0.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         "parallelogram" => &[[0.25, 0.0], [1.0, 0.0], [0.75, 1.0], [0.0, 1.0]],
@@ -52,12 +52,7 @@ fn corners_of(shape_type: &str) -> Option<&'static [[f64; 2]]> {
 
 pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let p = Props(item);
-    if p.string("shapeStyle", "General")? != "General" {
-        return Err(Refusal::Unsupported("hand-drawn shapes".into()));
-    }
-    if matches!(p.raw("marks"), Some(Value::Map(marks)) if !marks.is_empty()) {
-        return Err(Refusal::Unsupported("shape marks".into()));
-    }
+    let style = p.string("shapeStyle", "General")?;
     let shape_type = p.string("shapeType", "rect")?;
     let [x, y, w, h] = p.xywh()?;
     let rotate = p.number("rotate", 0.0)?;
@@ -88,7 +83,20 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let mut out = Vec::new();
     // Skia turns conics into quads within a quarter of a device pixel.
     let tolerance = (0.25 / ctx.frame.scale) as f32;
-    if let Some(path) = outline(&p, shape_type, w, h, stroke_width, tolerance)? {
+    if style != "General" {
+        // Hand-drawn: rough.js from the shape's seed, no shadow.
+        let filled = p.boolean("filled", false)?.then_some(fill);
+        out.extend(super::rough::shape(
+            &p,
+            shape_type,
+            style,
+            (rw, rh),
+            filled,
+            stroke_colour,
+            SHAPE_COLOUR,
+            inner,
+        )?);
+    } else if let Some(path) = outline(&p, shape_type, w, h, stroke_width, tolerance)? {
         let transform = inner.transform();
         // A canvas ignores a line width that is not above zero, keeping 1.
         let width = if stroke_width > 0.0 {
@@ -160,6 +168,9 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     } else {
         inner
     };
+    // The board's marks, over the shape and under its text (local change
+    // 87), from the matrix the renderer got.
+    out.extend(super::marks::draw(&p, ctx, m0)?);
     out.extend(text(&p, ctx, w, h, text_matrix)?);
     Ok(out)
 }

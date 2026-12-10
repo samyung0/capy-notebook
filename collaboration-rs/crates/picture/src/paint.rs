@@ -82,20 +82,11 @@ fn items(
                 pixmap.fill_rect(*rect, &paint, Transform::identity(), mask);
             }
             Item::Clip { rect, items: inner } => {
-                let mut clip = Mask::new(pixmap.width(), pixmap.height())
-                    .ok_or_else(|| Refusal::Encode("a clip".into()))?;
-                clip.fill_path(
-                    &PathBuilder::from_rect(*rect),
-                    FillRule::Winding,
-                    true,
-                    Transform::identity(),
-                );
-                if let Some(outer) = mask {
-                    // Inside both: the outer clip's coverage times this one's.
-                    for (pixel, outer) in clip.data_mut().iter_mut().zip(outer.data()) {
-                        *pixel = ((u16::from(*pixel) * u16::from(*outer) + 127) / 255) as u8;
-                    }
-                }
+                let clip = clip_mask(pixmap, &PathBuilder::from_rect(*rect), mask)?;
+                items(pixmap, inner, fonts, glyphs, Some(&clip))?;
+            }
+            Item::ClipPath { path, items: inner } => {
+                let clip = clip_mask(pixmap, path, mask)?;
                 items(pixmap, inner, fonts, glyphs, Some(&clip))?;
             }
             Item::Layer {
@@ -162,4 +153,18 @@ fn glyph_run(
         pixmap.fill_path(path, &paint, FillRule::Winding, transform, mask);
     }
     Ok(())
+}
+
+/// The coverage inside `path` (device pixels), and inside the outer clip too:
+/// the outer clip's coverage times this one's.
+fn clip_mask(pixmap: &Pixmap, path: &Path, outer: Option<&Mask>) -> Result<Mask, Refusal> {
+    let mut clip = Mask::new(pixmap.width(), pixmap.height())
+        .ok_or_else(|| Refusal::Encode("a clip".into()))?;
+    clip.fill_path(path, FillRule::Winding, true, Transform::identity());
+    if let Some(outer) = outer {
+        for (pixel, outer) in clip.data_mut().iter_mut().zip(outer.data()) {
+            *pixel = ((u16::from(*pixel) * u16::from(*outer) + 127) / 255) as u8;
+        }
+    }
+    Ok(clip)
 }

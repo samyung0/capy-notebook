@@ -1,0 +1,506 @@
+{
+  "budget": 0,
+  "elements": [
+    {
+      "id": "cartesian",
+      "type": "plane",
+      "index": "a1",
+      "xywh": "[60,60,640,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "A": {
+            "element": {
+              "id": "A",
+              "type": "point",
+              "coords": [2, 1],
+              "name": "A"
+            },
+            "order": "a00"
+          },
+          "B": {
+            "element": {
+              "id": "B",
+              "type": "point",
+              "coords": [8, 1],
+              "name": "B"
+            },
+            "order": "a01"
+          },
+          "C": {
+            "element": {
+              "id": "C",
+              "type": "point",
+              "coords": [5, 6],
+              "name": "C"
+            },
+            "order": "a02"
+          },
+          "D": {
+            "element": {
+              "id": "D",
+              "type": "point",
+              "coords": [11, 5],
+              "name": "D",
+              "dotless": true
+            },
+            "order": "a03"
+          },
+          "E": {
+            "element": {
+              "id": "E",
+              "type": "point",
+              "coords": [11, 2],
+              "hidden": true
+            },
+            "order": "a04"
+          },
+          "G": {
+            "element": {
+              "id": "G",
+              "type": "point",
+              "coords": [12.5, 8]
+            },
+            "order": "a05"
+          },
+          "H": {
+            "element": {
+              "id": "H",
+              "type": "point",
+              "coords": [12.5, 5.5],
+              "name": "H"
+            },
+            "order": "a06"
+          },
+          "I": {
+            "element": {
+              "id": "I",
+              "type": "point",
+              "coords": [10, 5.5]
+            },
+            "order": "a07"
+          },
+          "J": {
+            "element": {
+              "id": "J",
+              "type": "point",
+              "coords": [0, -2]
+            },
+            "order": "a08"
+          },
+          "K": {
+            "element": {
+              "id": "K",
+              "type": "point",
+              "coords": [2, -2]
+            },
+            "order": "a09"
+          },
+          "L": {
+            "element": {
+              "id": "L",
+              "type": "point",
+              "coords": [0, 0]
+            },
+            "order": "a10"
+          },
+          "M": {
+            "element": {
+              "id": "M",
+              "type": "point",
+              "coords": [7, -2]
+            },
+            "order": "a11"
+          },
+          "N": {
+            "element": {
+              "id": "N",
+              "type": "point",
+              "coords": [9, -2]
+            },
+            "order": "a12"
+          },
+          "P": {
+            "element": {
+              "id": "P",
+              "type": "point",
+              "coords": [7, 0]
+            },
+            "order": "a13"
+          },
+          "abc": {
+            "element": {
+              "id": "abc",
+              "type": "polygon",
+              "points": ["A", "B", "C"],
+              "shade": true
+            },
+            "order": "a14"
+          },
+          "ab": {
+            "element": {
+              "id": "ab",
+              "type": "segment",
+              "points": ["A", "B"],
+              "ticks": 1,
+              "measure": true
+            },
+            "order": "a15"
+          },
+          "bc": {
+            "element": {
+              "id": "bc",
+              "type": "segment",
+              "points": ["B", "C"],
+              "label": "a"
+            },
+            "order": "a16"
+          },
+          "ca": {
+            "element": {
+              "id": "ca",
+              "type": "segment",
+              "points": ["C", "A"],
+              "ticks": 2
+            },
+            "order": "a17"
+          },
+          "cab": {
+            "element": {
+              "id": "cab",
+              "type": "angle",
+              "points": ["C", "A", "B"],
+              "measure": true
+            },
+            "order": "a18"
+          },
+          "abc2": {
+            "element": {
+              "id": "abc2",
+              "type": "angle",
+              "points": ["A", "B", "C"],
+              "arcs": 2
+            },
+            "order": "a19"
+          },
+          "ghi": {
+            "element": {
+              "id": "ghi",
+              "type": "angle",
+              "points": ["G", "H", "I"],
+              "measure": true
+            },
+            "order": "a20"
+          },
+          "de": {
+            "element": {
+              "id": "de",
+              "type": "line",
+              "points": ["D", "E"],
+              "dash": true
+            },
+            "order": "a21"
+          },
+          "circle": {
+            "element": {
+              "id": "circle",
+              "type": "circle",
+              "center": "D",
+              "radius": 1.5
+            },
+            "order": "a22"
+          },
+          "arc": {
+            "element": {
+              "id": "arc",
+              "type": "arc",
+              "center": "J",
+              "points": ["K", "L"]
+            },
+            "order": "a23"
+          },
+          "kjl": {
+            "element": {
+              "id": "kjl",
+              "type": "angle",
+              "points": ["K", "J", "L"],
+              "reflex": true,
+              "label": "r"
+            },
+            "order": "a24"
+          },
+          "sector": {
+            "element": {
+              "id": "sector",
+              "type": "sector",
+              "center": "M",
+              "points": ["N", "P"],
+              "shade": true
+            },
+            "order": "a25"
+          },
+          "vector": {
+            "element": {
+              "id": "vector",
+              "type": "segment",
+              "points": ["I", "H"],
+              "arrow": true,
+              "dash": true
+            },
+            "order": "a26"
+          },
+          "stroke": {
+            "element": {
+              "id": "stroke",
+              "type": "polyline",
+              "coords": [[-1, 8], [2, 8.5], [4, 7.5]],
+              "arrow": true
+            },
+            "order": "a27"
+          },
+          "bend": {
+            "element": {
+              "id": "bend",
+              "type": "curve",
+              "coords": [[5, 8.5], [7, 7.5], [9, 8.5], [10, 7.6]]
+            },
+            "order": "a28"
+          },
+          "handled": {
+            "element": {
+              "id": "handled",
+              "type": "curve",
+              "coords": [[10.5, 8.6], [13.5, 8.6]],
+              "handles": [
+                [[10.5, 8.6], [11.5, 9.6]],
+                [[12.5, 7.4], [13.5, 8.6]]
+              ]
+            },
+            "order": "a29"
+          },
+          "oval": {
+            "element": {
+              "id": "oval",
+              "type": "ellipse",
+              "center": [12.5, -1.5],
+              "radii": [1.2, 0.8],
+              "dash": true
+            },
+            "order": "a30"
+          },
+          "title": {
+            "element": {
+              "id": "title",
+              "type": "text",
+              "coords": [5, 3.2],
+              "text": "Triangle ABC",
+              "size": 18
+            },
+            "order": "a31"
+          },
+          "long": {
+            "element": {
+              "id": "long",
+              "type": "text",
+              "coords": [4, -1.2],
+              "text": "A label long enough to wrap onto a second line at two hundred pixels"
+            },
+            "order": "a32"
+          },
+          "hidden": {
+            "element": {
+              "id": "hidden",
+              "type": "segment",
+              "points": ["A", "C"],
+              "hidden": true
+            },
+            "order": "a33"
+          },
+          "formula": {
+            "element": {
+              "id": "formula",
+              "type": "formula",
+              "coords": [0, 0],
+              "latex": "x^2",
+              "hidden": true
+            },
+            "order": "a34"
+          }
+        }
+      },
+      "ppu": 40,
+      "x0": -2,
+      "y0": 9.5
+    },
+    {
+      "id": "polar",
+      "type": "plane",
+      "index": "a2",
+      "xywh": "[760,60,480,480]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": true,
+      "elements": {
+        "$map": {
+          "O": {
+            "element": {
+              "id": "O",
+              "type": "point",
+              "coords": [0, 0],
+              "name": "O"
+            },
+            "order": "a00"
+          },
+          "Q": {
+            "element": {
+              "id": "Q",
+              "type": "point",
+              "coords": [4, 0],
+              "name": "Q"
+            },
+            "order": "a01"
+          },
+          "R": {
+            "element": {
+              "id": "R",
+              "type": "point",
+              "coords": [3, 2.5],
+              "name": "R"
+            },
+            "order": "a02"
+          },
+          "or": {
+            "element": {
+              "id": "or",
+              "type": "segment",
+              "points": ["O", "R"],
+              "measure": true
+            },
+            "order": "a03"
+          },
+          "oq": {
+            "element": {
+              "id": "oq",
+              "type": "segment",
+              "points": ["O", "Q"]
+            },
+            "order": "a04"
+          },
+          "qor": {
+            "element": {
+              "id": "qor",
+              "type": "angle",
+              "points": ["Q", "O", "R"],
+              "measure": true
+            },
+            "order": "a05"
+          },
+          "ring": {
+            "element": {
+              "id": "ring",
+              "type": "circle",
+              "center": "O",
+              "radius": 2.5,
+              "dash": true
+            },
+            "order": "a06"
+          }
+        }
+      },
+      "ppu": 40,
+      "x0": -6,
+      "y0": 6
+    },
+    {
+      "id": "wide",
+      "type": "plane",
+      "index": "a3",
+      "xywh": "[1300,60,300,400]",
+      "rotate": 90,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "W": {
+            "element": {
+              "id": "W",
+              "type": "point",
+              "coords": [400, 300],
+              "name": "W"
+            },
+            "order": "a00"
+          }
+        }
+      },
+      "ppu": 0.15,
+      "x0": -600,
+      "y0": 1500
+    },
+    {
+      "id": "edge",
+      "type": "plane",
+      "index": "a4",
+      "xywh": "[1300,560,300,260]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "F": {
+            "element": {
+              "id": "F",
+              "type": "point",
+              "coords": [-5, 2],
+              "name": "F"
+            },
+            "order": "a00"
+          },
+          "lbl": {
+            "element": {
+              "id": "lbl",
+              "type": "text",
+              "coords": [-8, 4],
+              "text": "numbers on the right edge"
+            },
+            "order": "a01"
+          }
+        }
+      },
+      "ppu": 20,
+      "x0": -20,
+      "y0": 6
+    },
+    {
+      "id": "fine",
+      "type": "plane",
+      "index": "a5",
+      "xywh": "[60,620,420,300]",
+      "rotate": 0,
+      "seed": 1,
+      "fit": false,
+      "polar": false,
+      "elements": {
+        "$map": {
+          "S": {
+            "element": {
+              "id": "S",
+              "type": "point",
+              "coords": [0.0012, 0.0005],
+              "name": "S"
+            },
+            "order": "a00"
+          }
+        }
+      },
+      "ppu": 200000,
+      "x0": -0.0005,
+      "y0": 0.001
+    }
+  ]
+}
