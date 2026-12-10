@@ -2871,9 +2871,6 @@ importers:
       remark-math:
         specifier: 6.0.0
         version: 6.0.0(supports-color@10.2.2)
-      shiki:
-        specifier: 3.19.0
-        version: 3.19.0
       yjs:
         specifier: 13.6.31
         version: 13.6.31(patch_hash=4642066ca5ccdec3328e1b29853231fb914861ce4a7a984dde9116d334f78497)

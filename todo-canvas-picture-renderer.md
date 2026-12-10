@@ -537,3 +537,47 @@ All answered on 2026-12-10:
 Pictures: https://claude.ai/artifact/Soo1Shicghd7kjQPTZeasC (private to the
 account; sources and crops in `artifacts/2026-12-10-canvas-renderer-plan/` of
 the epic-robinson worktree, not committed).
+
+## 12. Canvas embed policy and films on question canvases (Epo, 2026-12-10)
+
+Decided (human/question-bank.md, 2026-12-10): teachers may place ManimGX films
+on question canvases (quiz and bank questions) and workspace canvases, never on
+answer boards; a film counts as one of a board's 10 pictures; every stored
+picture and thumbnail draws a film as its first frame; a film on a question
+canvas is the question's own asset over the same stored file (kept, copied and
+charged with the question); a KLIPY GIF draws nothing on any stored picture.
+
+**One policy per kind, in the board catalog.** `boardcatalog.go` already says
+which boards take each kind and is generated into TS and Rust. Each element and
+block gains what today is scattered over the browser's capture, the list card
+(`drawBoardPreview`), the renderer, collab's write rules and Go's save checks:
+
+- `assets`: what it pulls in (none, a picture file, a film) and whether it
+  counts toward the board's 10;
+- `picture`: how Done's picture and the server draw it (itself, its stored first
+  frame, nothing);
+- `card`: how a workspace canvas's list card draws it (its sketch, its stored
+  first frame, a titled card, nothing).
+
+Each layer reads its row instead of a case of its own; a new embed is a row and
+its drawing.
+
+**Films.**
+
+- The film card (`affine:embed-capy-material`, kind `film`) joins question
+  boards; quizzes and flashcards stay workspace-only. On a question board it
+  names the question's own film asset, listed with the question's assets
+  (`questions.AssetIDs`) so it is adopted, copied, charged and frozen with it.
+- Its first frame is the film's stored card image (`thumbs/`, made today only
+  when an editor opens the film, [thumbnails.md](openwiki/thumbnails.md)
+  Viewer captures). Done and the server both draw that image, so they match.
+  Placing a film on a board, where its player already runs, posts the card if
+  the film has none. Still missing: the placeholder, and a warning to whatever
+  added the film (an MCP edit's response, a toast at the teacher's Done).
+- The workspace canvas's list card draws a film's first frame instead of its
+  titled card.
+- MCP: agents may place films on question canvases; the texts change, told to
+  Epo first.
+- **Needs a mock first:** where a teacher picks a film on a question canvas
+  (Misc's "From the workspace" group shows only Film there) and which films a
+  bank question, which has no workspace, can pick from.

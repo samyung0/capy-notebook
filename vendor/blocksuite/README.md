@@ -1378,6 +1378,12 @@ Outside this directory, for BlockSuite:
     measured once and kept, so Done's picture is the same every time and the
     Rust renderer (`collaboration-rs/crates/picture`), which measures each
     size, matches it.
+92. No shiki in inline LaTeX (`affine/inlines/latex` `latex-node/latex-editor-menu.ts`
+    and `latex-editor-unit.ts`, marked `Capy (local change 92)`; Epo 2026-12-10,
+    "remove shiki immediately"). Upstream coloured the LaTeX source in the inline
+    formula's editor with shiki, a highlighter of several MB plus its grammars, to
+    paint command names one colour; the source is plain text now and the package
+    no longer depends on shiki. The code block (`affine/blocks/code`) keeps it.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and
