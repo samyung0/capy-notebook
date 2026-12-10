@@ -195,6 +195,12 @@ export class DrawnPlayer implements FilmControl {
   /** The tagged object the keyboard holds (Tab picks it). */
   selected: number | undefined;
   private touchAction = '';
+  /** Where its viewer asked to be, in a second that has not arrived yet
+   * (the film plays as it downloads), and whether to play on from there:
+   * the picture stays as it is until that second is in. */
+  private wanted: { play: boolean; time: number; until?: number } | undefined;
+  /** The whole film has arrived. */
+  private whole = false;
   private onDrawn: (() => void) | undefined;
   /** The film's own width: the canvas never draws more pixels than it was
    * exported at (a Retina or full-screen canvas would cost several times the
@@ -245,7 +251,7 @@ export class DrawnPlayer implements FilmControl {
     this.wire();
     this.rest = setInterval(() => {
       // what the viewer arranged stays: a moved film never rests
-      if (this.player.playing || this.moved) this.active = performance.now();
+      if (this.playing || this.moved) this.active = performance.now();
       else if (performance.now() - this.active > REST_MS) this.onRest();
     }, 5000);
   }
@@ -261,10 +267,21 @@ export class DrawnPlayer implements FilmControl {
     this.player.resize(w, h, w / Math.max(1, cssWidth));
   }
 
-  feed(bytes: Uint8Array) {
+  /** Takes the film's next second, `last` with its final one. */
+  feed(bytes: Uint8Array, last: boolean) {
     if (this.failed) return;
     try {
       this.player.feed(bytes);
+      if (last) this.whole = true;
+      const wanted = this.wanted;
+      if (wanted && (this.whole || this.player.duration >= wanted.time)) {
+        this.wanted = undefined;
+        this.player.time = wanted.time;
+        if (wanted.play) {
+          this.player.holdAt(wanted.until);
+          this.player.play();
+        }
+      }
     } catch (error) {
       this.fail(error);
       return;
@@ -288,8 +305,9 @@ export class DrawnPlayer implements FilmControl {
     return this.player.duration;
   }
 
+  /** Playing, or about to once the second asked for arrives. */
   get playing() {
-    return this.player.playing;
+    return this.wanted?.play ?? this.player.playing;
   }
 
   get rate() {
@@ -302,14 +320,21 @@ export class DrawnPlayer implements FilmControl {
   }
 
   get time() {
-    return this.player.time;
+    return this.wanted?.time ?? this.player.time;
   }
 
-  /** Seeks; the viewer's poses go. */
+  /** Seeks; the viewer's poses go. A time that has not arrived yet is kept
+   * (`wanted`) and gone to when it has. */
   set time(t: number) {
     this.active = performance.now();
     this.letGo();
-    this.player.time = t;
+    if (this.whole || t <= this.player.duration) {
+      this.wanted = undefined;
+      this.player.time = t;
+    } else {
+      this.wanted = { play: false, time: t };
+      this.player.pause();
+    }
     this.after();
   }
 
@@ -318,14 +343,20 @@ export class DrawnPlayer implements FilmControl {
     if (this.failed) return;
     this.letGo();
     this.selected = undefined;
-    this.player.holdAt(until);
-    this.player.play();
+    if (this.wanted) {
+      this.wanted.play = true;
+      this.wanted.until = until;
+    } else {
+      this.player.holdAt(until);
+      this.player.play();
+    }
     this.active = performance.now();
     this.after();
   }
 
   pause() {
     if (this.failed) return;
+    if (this.wanted) this.wanted.play = false;
     this.player.pause();
     this.after();
   }
@@ -833,6 +864,7 @@ export class DrawnPlayer implements FilmControl {
   private hold() {
     this.version++;
     this.active = performance.now();
+    if (this.wanted) this.wanted.play = false;
     this.player.pause();
     this.touched = true;
   }
@@ -847,7 +879,7 @@ export class DrawnPlayer implements FilmControl {
     cancelAnimationFrame(this.liveFrame);
     for (const { layer } of this.fractals.values()) layer.destroy();
     this.player.pause();
-    const { time } = this.player;
+    const { time } = this;
     this.player.free();
     return time;
   }

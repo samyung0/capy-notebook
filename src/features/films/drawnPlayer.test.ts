@@ -47,7 +47,10 @@ function fakeEngine() {
               const answer = answers[key];
               return typeof answer === 'function' ? answer(...args) : 0;
             },
-      set: () => true,
+      set: (_, key: string, value: unknown) => {
+        calls.push([`set ${key}`, [value]]);
+        return true;
+      },
     }
   );
   // a constructor returning an object makes `new` give that object
@@ -60,6 +63,7 @@ function fakeEngine() {
     },
   } as unknown as Engine;
   return {
+    answers,
     calls,
     engine,
     failEmptyMesh: () => {
@@ -160,5 +164,54 @@ describe('DrawnPlayer live objects', () => {
     player.slide(0, 0.25);
     flush();
     expect(triangles()).toEqual([96, 0, 0, 96]);
+  });
+});
+
+describe('DrawnPlayer while the film arrives', () => {
+  beforeEach(() => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps a seek past what has arrived and goes there, playing on, once it has', () => {
+    const fake = fakeEngine();
+    fake.answers.duration = 2;
+    const player = drawnPlayer(fake.engine);
+    player.feed(new Uint8Array(1), false);
+    player.time = 6;
+    // not gone to yet: the engine is paused where it was
+    expect(fake.named('set time')).toHaveLength(0);
+    expect(fake.named('pause')).toHaveLength(1);
+    expect(player.time).toBe(6);
+    expect(player.playing).toBe(false);
+    player.play(8);
+    expect(fake.named('play')).toHaveLength(0);
+    expect(player.playing).toBe(true);
+
+    fake.answers.duration = 5;
+    player.feed(new Uint8Array(1), false);
+    expect(fake.named('set time')).toHaveLength(0);
+
+    fake.answers.duration = 7;
+    player.feed(new Uint8Array(1), false);
+    expect(fake.named('set time')).toEqual([['set time', [6]]]);
+    expect(fake.named('holdAt').at(-1)).toEqual(['holdAt', [8]]);
+    expect(fake.named('play')).toHaveLength(1);
+  });
+
+  it('seeks at once within what has arrived, and anywhere once the film is whole', () => {
+    const fake = fakeEngine();
+    fake.answers.duration = 2;
+    const player = drawnPlayer(fake.engine);
+    player.feed(new Uint8Array(1), false);
+    player.time = 1.5;
+    expect(fake.named('set time')).toEqual([['set time', [1.5]]]);
+    player.feed(new Uint8Array(1), true);
+    // a film's length runs a hair past its last frame's start
+    player.time = 2.02;
+    expect(fake.named('set time').at(-1)).toEqual(['set time', [2.02]]);
   });
 });

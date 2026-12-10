@@ -90,6 +90,8 @@ export default function FilmView({
   // a drawn film's take, kept for its life: a film that rests (its player
   // and engine gone) wakes from it without converting the film again
   const takes = useRef<Uint8Array[]>([]);
+  // its last second has arrived (it plays as it downloads)
+  const whole = useRef(false);
   const player = useRef<DrawnPlayer | null>(null);
   // its last picture while it rests and until it is drawn again
   const [poster, setPoster] = useState<string | null>(null);
@@ -117,6 +119,7 @@ export default function FilmView({
     // the effect ended or the film failed: a late WebGPU answer changes nothing
     let over = false;
     takes.current = [];
+    whole.current = false;
     paper.current = false;
     setState({ phase: 'loading' });
     setPoster(null);
@@ -144,7 +147,8 @@ export default function FilmView({
       } else if (reply.type === 'take') {
         const bytes = new Uint8Array(reply.bytes);
         takes.current.push(bytes);
-        player.current?.feed(bytes);
+        whole.current = reply.done;
+        player.current?.feed(bytes, reply.done);
         // Its last: the worker's decoded arrays (hundreds of MB on a 3D
         // film) are let go now, not when the film is.
         if (reply.done) worker.terminate();
@@ -205,7 +209,12 @@ export default function FilmView({
           setState({ phase: 'failed' });
           return;
         }
-        for (const bytes of takes.current) player.current.feed(bytes);
+        takes.current.forEach((bytes, i) => {
+          player.current?.feed(
+            bytes,
+            whole.current && i === takes.current.length - 1
+          );
+        });
         if (wantPlay.current) toggle.current?.();
         wantPlay.current = false;
         playerChanged(player.current);

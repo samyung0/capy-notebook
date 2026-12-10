@@ -1,11 +1,14 @@
 /**
- * Reads a film off the main thread: a video film becomes an MP4 file for the
- * page's <video>; a drawn film becomes ManimGX take messages, posted a chunk
- * at a time so the player starts before the whole film is read. An image
- * track's frames are decoded with WebCodecs, a chunk at a time.
+ * Reads a film off the main thread, as its bytes arrive (intake.ts): its
+ * header first, so the page can ready its player while the rest downloads.
+ * A drawn film becomes ManimGX take messages, posted a chunk (a second of
+ * film) at a time as each arrives, so it plays from its first second on; an
+ * image track's frames are decoded with WebCodecs, a chunk at a time. A
+ * video film becomes an MP4 file for the page's <video> once it is all here.
  */
 import { compress, init } from '@bokuweb/zstd-wasm';
-import { Film, type FilmMeta } from './cmv';
+import type { Film, FilmMeta } from './cmv';
+import { FilmIntake } from './intake';
 import { muxMp4, nalUnits } from './mp4';
 import { TakeWriter } from './take';
 
@@ -69,7 +72,8 @@ async function decode(
   return frames;
 }
 
-async function drawn(film: Film) {
+/** What turns a drawn film's chunks, in order, into take messages. */
+async function drawer(film: Film) {
   // the browser build finds its wasm next to itself (vite.config.ts keeps
   // it out of the dependency pre-bundle)
   await init();
@@ -84,7 +88,7 @@ async function drawn(film: Film) {
       return frame;
     }
   );
-  for (let c = 0; c < film.chunks.length; c++) {
+  return async (c: number) => {
     shown = new Map();
     for (const segment of film.segments(c)) {
       const track = film.meta.tracks[segment.track];
@@ -113,7 +117,7 @@ async function drawn(film: Film) {
       },
       [bytes.buffer as ArrayBuffer]
     );
-  }
+  };
 }
 
 function video(film: Film) {
@@ -136,10 +140,28 @@ self.addEventListener('message', async (event: MessageEvent<FilmRequest>) => {
   try {
     const response = await fetch(event.data.url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const film = new Film(new Uint8Array(await response.arrayBuffer()));
-    post({ meta: film.meta, type: 'meta' });
+    if (!response.body) throw new Error('the film has no body to read');
+    const intake = new FilmIntake();
+    let draw: ((c: number) => Promise<void>) | undefined;
+    let told = false;
+    const reader = response.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      intake.push(value);
+      const film = intake.film;
+      if (!film) continue;
+      if (!told) {
+        told = true;
+        post({ meta: film.meta, type: 'meta' });
+        if (film.meta.form === 'drawn') draw = await drawer(film);
+      }
+      // a chunk is converted before more is read: what arrives meanwhile
+      // waits in the browser
+      if (draw) for (const c of intake.take()) await draw(c);
+    }
+    const film = intake.end();
     if (film.meta.form === 'video') video(film);
-    else await drawn(film);
   } catch (error) {
     post({
       message: error instanceof Error ? error.message : String(error),
