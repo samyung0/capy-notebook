@@ -1,0 +1,182 @@
+diff --git a/dist/katex.js b/dist/katex.js
+index be69a3d0dfcfe9404351811215378109a0e0d6fa..72bef72860c54ad52716da98a18d17e4af1852af 100644
+--- a/dist/katex.js
++++ b/dist/katex.js
+@@ -107,6 +107,29 @@ class ParseError extends Error {
+   }
+ }
+ /* harmony default export */ var src_ParseError = (ParseError);
++
++// Capy patch: katex-rs's group nesting guard (src/nesting.rs of katex-rs
++// 0.4.0, which the canvas renderer parses formulas with). parseExpression,
++// parseFunction and each buildGroup take one level while they run, and
++// stacked combining accents count against what is left, so KaTeX refuses
++// exactly the formulas katex-rs refuses for nesting past 32 groups.
++var MAX_GROUP_DEPTH = 32;
++var groupDepth = 0;
++var nestingError = function () {
++  return new src_ParseError("Maximum nesting depth (" + MAX_GROUP_DEPTH + ") exceeded");
++};
++var nested = function (run) {
++  var depth = groupDepth;
++  if (depth >= MAX_GROUP_DEPTH) {
++    throw nestingError();
++  }
++  groupDepth = depth + 1;
++  try {
++    return run();
++  } finally {
++    groupDepth = depth;
++  }
++};
+ ;// ./src/utils.ts
+ /**
+  * This file contains a list of utility functions which are useful in other
+@@ -5947,6 +5970,10 @@ const buildGroup = function (group, options, baseOptions) {
+   if (!group) {
+     return makeSpan();
+   }
++  // Capy patch: one level (katex-rs build_html build_group).
++  return nested(() => buildGroupBody(group, options, baseOptions));
++};
++const buildGroupBody = function (group, options, baseOptions) {
+   if (_htmlGroupBuilders[group.type]) {
+     // TODO(ts): groupBuilders is Record<string, HtmlBuilder<any>>;
+     // a type-safe registry would need a mapped type keyed by NodeType.
+@@ -6503,6 +6530,10 @@ const buildMathML_buildGroup = function (group, options) {
+   if (!group) {
+     return new MathNode("mrow");
+   }
++  // Capy patch: one level (katex-rs build_mathml build_group).
++  return nested(() => buildMathML_buildGroupBody(group, options));
++};
++const buildMathML_buildGroupBody = function (group, options) {
+   if (_mathmlGroupBuilders[group.type]) {
+     // TODO(ts): MathMLBuilder returns MathDomNode but all concrete
+     // builders return MathNode. Widening the return type here would
+@@ -16718,6 +16749,10 @@ class Parser {
+    *                     expression.
+    */
+   parseExpression(breakOnInfix, breakOnTokenText) {
++    // Capy patch: one level (katex-rs parse_expression).
++    return nested(() => this.parseExpressionBody(breakOnInfix, breakOnTokenText));
++  }
++  parseExpressionBody(breakOnInfix, breakOnTokenText) {
+     const body = [];
+     // Keep adding atoms to the body until we can't parse any more atoms (either
+     // we reached the end, a }, or a \right)
+@@ -17020,6 +17055,10 @@ class Parser {
+     if (!funcData) {
+       return null;
+     }
++    // Capy patch: one level once a function is found (katex-rs parse_function).
++    return nested(() => this.parseFunctionBody(token, func, funcData, breakOnTokenText, name));
++  }
++  parseFunctionBody(token, func, funcData, breakOnTokenText, name) {
+     this.consume(); // consume command token
+ 
+     if (name && name !== "atom" && !funcData.allowedInArgument) {
+@@ -17562,7 +17601,12 @@ class Parser {
+     this.consume();
+     // Transform combining characters into accents
+     if (match) {
++      // Capy patch: each combining accent is one more level (katex-rs parse_symbol).
++      const remaining = MAX_GROUP_DEPTH - groupDepth;
+       for (let i = 0; i < match[0].length; i++) {
++        if (i >= remaining) {
++          throw nestingError();
++        }
+         const accent = match[0][i];
+         if (!unicodeAccents[accent]) {
+           throw new src_ParseError("Unknown accent ' " + accent + "'", nucleus);
+diff --git a/dist/katex.mjs b/dist/katex.mjs
+index ac5976d08a3fd2ebde7143e3bf90bc222b77cd0f..9001176b0b3581cd1b7291190ffe2853cb16101e 100644
+--- a/dist/katex.mjs
++++ b/dist/katex.mjs
+@@ -60,6 +60,29 @@ class ParseError extends Error {
+   }
+ }
+ 
++// Capy patch: katex-rs's group nesting guard (src/nesting.rs of katex-rs
++// 0.4.0, which the canvas renderer parses formulas with). parseExpression,
++// parseFunction and each buildGroup take one level while they run, and
++// stacked combining accents count against what is left, so KaTeX refuses
++// exactly the formulas katex-rs refuses for nesting past 32 groups.
++var MAX_GROUP_DEPTH = 32;
++var groupDepth = 0;
++var nestingError = function () {
++  return new ParseError("Maximum nesting depth (" + MAX_GROUP_DEPTH + ") exceeded");
++};
++var nested = function (run) {
++  var depth = groupDepth;
++  if (depth >= MAX_GROUP_DEPTH) {
++    throw nestingError();
++  }
++  groupDepth = depth + 1;
++  try {
++    return run();
++  } finally {
++    groupDepth = depth;
++  }
++};
++
+ /**
+  * This file contains a list of utility functions which are useful in other
+  * files.
+@@ -5616,6 +5639,10 @@ var buildGroup$1 = function buildGroup(group, options, baseOptions) {
+   if (!group) {
+     return makeSpan();
+   }
++  // Capy patch: one level (katex-rs build_html build_group).
++  return nested(() => buildGroupBody$1(group, options, baseOptions));
++};
++var buildGroupBody$1 = function (group, options, baseOptions) {
+   if (_htmlGroupBuilders[group.type]) {
+     // TODO(ts): groupBuilders is Record<string, HtmlBuilder<any>>;
+     // a type-safe registry would need a mapped type keyed by NodeType.
+@@ -6123,6 +6150,10 @@ var buildGroup = function buildGroup(group, options) {
+   if (!group) {
+     return new MathNode("mrow");
+   }
++  // Capy patch: one level (katex-rs build_mathml build_group).
++  return nested(() => buildGroupBody(group, options));
++};
++var buildGroupBody = function (group, options) {
+   if (_mathmlGroupBuilders[group.type]) {
+     // TODO(ts): MathMLBuilder returns MathDomNode but all concrete
+     // builders return MathNode. Widening the return type here would
+@@ -15434,6 +15465,10 @@ class Parser {
+    *                     expression.
+    */
+   parseExpression(breakOnInfix, breakOnTokenText) {
++    // Capy patch: one level (katex-rs parse_expression).
++    return nested(() => this.parseExpressionBody(breakOnInfix, breakOnTokenText));
++  }
++  parseExpressionBody(breakOnInfix, breakOnTokenText) {
+     var body = [];
+     // Keep adding atoms to the body until we can't parse any more atoms (either
+     // we reached the end, a }, or a \right)
+@@ -15723,6 +15758,10 @@ class Parser {
+     if (!funcData) {
+       return null;
+     }
++    // Capy patch: one level once a function is found (katex-rs parse_function).
++    return nested(() => this.parseFunctionBody(token, func, funcData, breakOnTokenText, name));
++  }
++  parseFunctionBody(token, func, funcData, breakOnTokenText, name) {
+     this.consume(); // consume command token
+     if (name && name !== "atom" && !funcData.allowedInArgument) {
+       throw new ParseError("Got function '" + func + "' with no arguments" + (name ? " as " + name : ""), token);
+@@ -16249,7 +16288,12 @@ class Parser {
+     this.consume();
+     // Transform combining characters into accents
+     if (match) {
++      // Capy patch: each combining accent is one more level (katex-rs parse_symbol).
++      var remaining = MAX_GROUP_DEPTH - groupDepth;
+       for (var i = 0; i < match[0].length; i++) {
++        if (i >= remaining) {
++          throw nestingError();
++        }
+         var accent = match[0][i];
+         if (!unicodeAccents[accent]) {
+           throw new ParseError("Unknown accent ' " + accent + "'", nucleus);

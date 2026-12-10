@@ -8249,11 +8249,30 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   never need). It lays the formula out in a
   hidden host and where its glyphs, rules and stretched SVGs sit (clipped as KaTeX clips
   them) is kept as drawing steps, which the canvas renderer replays at the card's size
-  each frame, so a formula stays sharp at any size and zoom. Resizing keeps its shape
-  (`lockRatio`, as AFFiNE's images). Tested in Chromium only. Size and expansion limits
-  are set on KaTeX, and a saved answer holding more than 2,000 characters draws
-  nothing. Laid-out formulas stay until the board closes. Saving answers still needs
-  limits on the server.
+  each frame, so a formula stays sharp at any size and zoom. The steps take each box's
+  background (`\colorbox`, `\fcolorbox`) and all four borders (`\boxed` and `\fbox`
+  sides, array column rules; `\hdashline` and an array's `:` as dashes three times
+  their thickness), a `\cancel` stroke as a line, and a stretched sign in its colour
+  (`boxSteps`, `dashes`, `lineStep` in `src/features/graph/formula.ts`). Resizing keeps its shape
+  (`lockRatio`, as AFFiNE's images). Tested in Chromium only. KaTeX reads every board
+  formula with `formulaOptions()` (`src/features/graph/katexOptions.ts`: the size and
+  expansion limits, MathLive's macros, `throwOnError`): one KaTeX refuses is refused at
+  the formula card's and the graph editor's Save ("This formula can't be read") and,
+  should one reach a board, never drawn as KaTeX's red error but left undrawn, refused
+  again without a new layout (Epo 2026-12-10, no fallbacks). A saved answer holding
+  more than 2,000 characters draws nothing. Laid-out formulas stay until the board
+  closes. Saving answers still needs limits on the server.
+- **KaTeX's version and nesting guard** (Epo 2026-12-09/10): the app's KaTeX (0.19.1)
+  moves only with the collab renderer's katex-rs (0.4.0 tracks 0.19.1), and a pnpm
+  patch (`patches/katex@0.19.1.patch`, in `dist/katex.mjs` and `dist/katex.js`) gives
+  every KaTeX in the app katex-rs's 32-level guard: `parseExpression`, `parseFunction`
+  and each `buildGroup` take a level while they run and stacked combining accents count
+  against what is left, past which KaTeX throws `Maximum nesting depth (32) exceeded`
+  as katex-rs does (31 braces inside a formula draw, 32 don't; a power is two levels
+  once drawn, so 15 nested powers draw and 16 don't). Notes and chat refuse those
+  formulas too. The parity corpus (`collaboration-rs/crates/picture/fixtures/katex`:
+  3,011 hostile inputs and 62 real formulas) and KaTeX's answers to it (`results.json`,
+  `pnpm run gen:katex-parity`) are what the picture crate holds katex-rs to.
 - **Full-screen views in the URL** (Epo 2026-11-13): on the account's Canvas page
   and a workspace's Canvas tab, a plane's or chart's editor and a quiz card's drawing
   answer are named in the URL (`open`: the card's id, or `<card>~<part>` for a

@@ -1,24 +1,13 @@
 /** A formula laid out by KaTeX, kept as drawing steps any canvas replays: the board's
  * formula cards and formulas on a graph. KaTeX loads on first use. */
 import { QUESTION_GRAPH_LATEX_MAX } from '@/api/limits.generated';
+import { formulaOptions } from './katexOptions';
 import { FORMULA_SIZE } from './model';
 
 const FONT_SIZE = 24;
 const VIEWBOX_GAPS = /[\s,]+/;
-/** What MathLive writes that KaTeX has no command for. */
-export const KATEX_OPTIONS = {
-  macros: {
-    '\\differentialD': '\\mathrm{d}',
-    '\\exponentialE': '\\mathrm{e}',
-    '\\imaginaryI': '\\mathrm{i}',
-    '\\placeholder': '\\square',
-  },
-  // A formula asks for no more than this many ems, or expansions, whoever wrote it.
-  maxExpand: 500,
-  maxSize: 12,
-  output: 'html',
-  trust: false,
-} as const;
+/** A background no one set, as getComputedStyle writes it. */
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
 /** KaTeX and its stylesheet, loaded once a board holds a formula or the formula editor
  * opens: most boards have none (84 KB gzipped). */
@@ -49,6 +38,15 @@ type Step =
     }
   | { color: string; h: number; kind: 'rule'; w: number; x: number; y: number }
   | {
+      color: string;
+      kind: 'line';
+      width: number;
+      x1: number;
+      x2: number;
+      y1: number;
+      y2: number;
+    }
+  | {
       clip: { h: number; w: number; x: number; y: number } | null;
       h: number;
       image: HTMLImageElement;
@@ -57,7 +55,7 @@ type Step =
       x: number;
       y: number;
     };
-/** A formula as glyphs, rules and stretched shapes, replayed at whatever size its card
+/** A formula as glyphs, rules, strokes and stretched shapes, replayed at whatever size its card
  * has, so it stays sharp when the card grows or the board zooms in. */
 export type Drawn = { h: number; steps: Step[]; w: number };
 
@@ -74,6 +72,115 @@ export const shapes = new WeakMap<object, Shape>();
 
 const drawings = new Map<string, Promise<Drawn>>();
 const ready = new Map<string, Drawn>();
+/** Formulas KaTeX refused: refused again at once, never laid out again. */
+const refused = new Set<string>();
+
+type Box = { h: number; w: number; x: number; y: number };
+type Side = 'Bottom' | 'Left' | 'Right' | 'Top';
+/** The computed styles an element's own box draws from. */
+export type BoxStyle = Pick<
+  CSSStyleDeclaration,
+  'backgroundColor' | `border${Side}${'Color' | 'Style' | 'Width'}`
+>;
+
+/** Where a dashed border's dashes fall along its `length`: dashes three times
+ * its thickness, the gaps about as long, stretched so the side begins and ends
+ * with a dash. A side too short for two dashes is one. */
+export function dashes(length: number, thickness: number): [number, number][] {
+  const dash = thickness * 3;
+  const count = Math.round((length + dash) / (2 * dash));
+  if (count < 2) return [[0, length]];
+  const gap = (length - count * dash) / (count - 1);
+  return Array.from({ length: count }, (_, i) => [i * (dash + gap), dash]);
+}
+
+/** What an element's own box draws under its children, as the browser paints
+ * KaTeX's HTML: its background (\colorbox, \fcolorbox), then its borders:
+ * fraction and \overline bars, \hline, \boxed and \fbox outlines, array
+ * rules, \angl; dashed ones (\hdashline, an array's `:`) as dashes. `at` is
+ * the element's border box. */
+export function boxSteps(style: BoxStyle, at: Box): Step[] {
+  const steps: Step[] = [];
+  if (style.backgroundColor !== TRANSPARENT)
+    steps.push({ color: style.backgroundColor, kind: 'rule', ...at });
+  const width = (side: Side) =>
+    ['none', 'hidden'].includes(style[`border${side}Style`])
+      ? 0
+      : Number.parseFloat(style[`border${side}Width`]) || 0;
+  const [top, right, bottom, left] = (
+    ['Top', 'Right', 'Bottom', 'Left'] as const
+  ).map(width);
+  // Top and bottom run the box's width, the sides between them.
+  const edges = [
+    { across: true, h: top, side: 'Top', w: at.w, x: at.x, y: at.y },
+    {
+      across: true,
+      h: bottom,
+      side: 'Bottom',
+      w: at.w,
+      x: at.x,
+      y: at.y + at.h - bottom,
+    },
+    {
+      across: false,
+      h: at.h - top - bottom,
+      side: 'Left',
+      w: left,
+      x: at.x,
+      y: at.y + top,
+    },
+    {
+      across: false,
+      h: at.h - top - bottom,
+      side: 'Right',
+      w: right,
+      x: at.x + at.w - right,
+      y: at.y + top,
+    },
+  ] as const;
+  for (const { across, side, ...edge } of edges) {
+    if (edge.w <= 0 || edge.h <= 0) continue;
+    const color = style[`border${side}Color`];
+    if (style[`border${side}Style`] !== 'dashed') {
+      steps.push({ color, kind: 'rule', ...edge });
+      continue;
+    }
+    for (const [start, length] of dashes(
+      across ? edge.w : edge.h,
+      across ? edge.h : edge.w
+    ))
+      steps.push(
+        across
+          ? { ...edge, color, kind: 'rule', w: length, x: edge.x + start }
+          : { ...edge, color, h: length, kind: 'rule', y: edge.y + start }
+      );
+  }
+  return steps;
+}
+
+/** One stroke of \cancel, \bcancel or \xcancel: KaTeX's SVG line, its ends
+ * in pixels or percent of the SVG's box `at`. */
+export function lineStep(
+  ends: Record<'x1' | 'x2' | 'y1' | 'y2', string>,
+  width: number,
+  color: string,
+  at: Box
+): Step {
+  const along = (value: string, start: number, size: number) =>
+    start +
+    (value.endsWith('%')
+      ? (Number.parseFloat(value) / 100) * size
+      : Number.parseFloat(value));
+  return {
+    color,
+    kind: 'line',
+    width,
+    x1: along(ends.x1, at.x, at.w),
+    x2: along(ends.x2, at.x, at.w),
+    y1: along(ends.y1, at.y, at.h),
+    y2: along(ends.y2, at.y, at.h),
+  };
+}
 
 /** KaTeX lays a formula out in HTML, which BlockSuite's export (html2canvas) can't
  * read, so where its glyphs, rules and stretched SVGs sit is kept as steps the board
@@ -85,12 +192,7 @@ async function layOut(latex: string): Promise<Drawn> {
   const katex = await loadKatex();
   document.body.append(host);
   try {
-    // Its own macros, or a \\gdef in one formula would change the others.
-    katex.render(latex, host, {
-      ...KATEX_OPTIONS,
-      macros: { ...KATEX_OPTIONS.macros },
-      throwOnError: false,
-    });
+    katex.render(latex, host, formulaOptions());
     await document.fonts.ready;
     const box = host.getBoundingClientRect();
     const measure = document.createElement('canvas').getContext('2d');
@@ -120,42 +222,49 @@ async function layOut(latex: string): Promise<Drawn> {
         return;
       }
       if (!(node instanceof Element)) return;
+      const at = node.getBoundingClientRect();
+      const local = {
+        h: at.height,
+        w: at.width,
+        x: at.left - box.x,
+        y: at.top - box.y,
+      };
       if (node instanceof SVGElement) {
-        stretched.push(node);
+        // KaTeX draws a \cancel's strokes as SVG lines, corner to corner.
+        const lines = node.querySelectorAll('line');
+        if (!lines.length) stretched.push(node);
+        for (const line of lines) {
+          const { color, strokeWidth } = getComputedStyle(line);
+          steps.push(
+            lineStep(
+              {
+                // SVG's own defaults for a missing end.
+                x1: line.getAttribute('x1') ?? '0',
+                x2: line.getAttribute('x2') ?? '0',
+                y1: line.getAttribute('y1') ?? '0',
+                y2: line.getAttribute('y2') ?? '0',
+              },
+              Number.parseFloat(strokeWidth),
+              color,
+              local
+            )
+          );
+        }
         return;
       }
-      const style = getComputedStyle(node);
-      const at = node.getBoundingClientRect();
-      const bottom = Number.parseFloat(style.borderBottomWidth);
-      if (bottom > 0 && style.borderBottomStyle !== 'none')
-        steps.push({
-          color: style.borderBottomColor,
-          h: bottom,
-          kind: 'rule',
-          w: at.width,
-          x: at.left - box.x,
-          y: at.bottom - bottom - box.y,
-        });
-      const top = Number.parseFloat(style.borderTopWidth);
-      if (top > 0 && style.borderTopStyle !== 'none')
-        steps.push({
-          color: style.borderTopColor,
-          h: top,
-          kind: 'rule',
-          w: at.width,
-          x: at.left - box.x,
-          y: at.top - box.y,
-        });
+      steps.push(...boxSteps(getComputedStyle(node), local));
       for (const child of node.childNodes) walk(child);
     };
     walk(host);
     for (const shape of stretched) {
       const at = shape.getBoundingClientRect();
+      // The picture sees none of KaTeX's styles: its colour is set on it.
+      const { color } = getComputedStyle(shape);
       const copy = shape.cloneNode(true) as SVGElement;
       copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       copy.setAttribute('width', `${at.width}`);
       copy.setAttribute('height', `${at.height}`);
-      copy.setAttribute('fill', '#000');
+      copy.setAttribute('fill', color);
       const image = new Image();
       image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
       await image.decode();
@@ -168,7 +277,7 @@ async function layOut(latex: string): Promise<Drawn> {
         shapes.set(image, {
           // SVG's own default when KaTeX sets none.
           aspect: shape.getAttribute('preserveAspectRatio') ?? 'xMidYMid meet',
-          color: getComputedStyle(shape).color,
+          color,
           paths: [...shape.querySelectorAll('path')].flatMap((path) => {
             const d = path.getAttribute('d');
             return d ? [d] : [];
@@ -214,13 +323,23 @@ export type ReplayContext = Pick<
   | 'drawImage'
   | 'fillRect'
   | 'fillText'
+  | 'lineTo'
+  | 'moveTo'
   | 'rect'
   | 'restore'
   | 'save'
+  | 'setLineDash'
+  | 'stroke'
 > &
   Pick<
     CanvasRenderingContext2D,
-    'fillStyle' | 'font' | 'textAlign' | 'textBaseline'
+    | 'fillStyle'
+    | 'font'
+    | 'lineCap'
+    | 'lineWidth'
+    | 'strokeStyle'
+    | 'textAlign'
+    | 'textBaseline'
   >;
 
 /** Draws a laid-out formula from the context's origin at its laid-out size. */
@@ -235,6 +354,15 @@ export function replay(ctx: ReplayContext, { steps }: Drawn) {
     } else if (step.kind === 'rule') {
       ctx.fillStyle = step.color;
       ctx.fillRect(step.x, step.y, step.w, step.h);
+    } else if (step.kind === 'line') {
+      ctx.strokeStyle = step.color;
+      ctx.lineWidth = step.width;
+      ctx.lineCap = 'butt';
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(step.x1, step.y1);
+      ctx.lineTo(step.x2, step.y2);
+      ctx.stroke();
     } else {
       ctx.save();
       if (step.clip) {
@@ -255,6 +383,7 @@ export const laidOut = (latex: string) => ready.get(latex);
 export function forgetFormulas() {
   ready.clear();
   drawings.clear();
+  refused.clear();
 }
 
 export function drawing(latex: string) {
@@ -265,9 +394,11 @@ export function drawing(latex: string) {
         ready.set(latex, drawn);
         return drawn;
       },
-      (error) => {
-        // Not kept, so the next draw tries again.
-        drawings.delete(latex);
+      (error: unknown) => {
+        // KaTeX refuses a formula every time; anything else is tried again.
+        if (error instanceof Error && error.name === 'ParseError')
+          refused.add(latex);
+        else drawings.delete(latex);
         throw error;
       }
     );
@@ -276,10 +407,15 @@ export function drawing(latex: string) {
   return pending;
 }
 
+/** Whether KaTeX refused `latex` (`drawing` rejected it with its ParseError). */
+export const formulaRefused = (latex: string) => refused.has(latex);
+
 /** Whether `latex` draws once laid out and isn't yet: what shows it draws
  * again then (`formulaAt`'s `refresh`). */
 export const formulaPending = (latex: string) =>
-  latex.length <= QUESTION_GRAPH_LATEX_MAX && !laidOut(latex);
+  latex.length <= QUESTION_GRAPH_LATEX_MAX &&
+  !laidOut(latex) &&
+  !refused.has(latex);
 
 /** A formula laid out, or nothing yet: it's laid out and `refresh` draws again. One
  * KaTeX can't read stays undrawn, and so does one past the longest a graph or a

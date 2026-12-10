@@ -6,7 +6,7 @@
  * rectangles and its stretched signs as KaTeX's own paths. */
 import type { DrawContext } from './draw';
 import { drawGraph } from './draw';
-import { drawing, shapes } from './formula';
+import { drawing, formulaRefused, shapes } from './formula';
 import type { Face, Outlines } from './glyphOutlines';
 import type { SizedGraph, Vec } from './model';
 import { EXPORT_PAPER } from './paper';
@@ -704,9 +704,17 @@ export async function exportGraphSvg(graph: SizedGraph): Promise<string> {
     element.type === 'formula' && !element.hidden ? [element.latex] : []
   );
   if (!latex.length) return graphSvg(graph);
-  const laid = await Promise.all(latex.map(drawing));
-  const faces = laid.flatMap(({ steps }) =>
-    steps.flatMap((step) => {
+  // One KaTeX refuses is left out, as the board leaves it undrawn.
+  const laid = await Promise.all(
+    latex.map((each) =>
+      drawing(each).catch((error: unknown) => {
+        if (formulaRefused(each)) return null;
+        throw error;
+      })
+    )
+  );
+  const faces = laid.flatMap((drawn) =>
+    (drawn?.steps ?? []).flatMap((step) => {
       const font = step.kind === 'text' ? fontFace(step.font) : null;
       return font ? [font.face] : [];
     })

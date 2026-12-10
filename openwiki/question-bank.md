@@ -1360,8 +1360,9 @@ the first name no point in the graph has, A … Z, then A_1 … Z_1, A_2 …
 (`freePointName`, Epo 2026-11-17), so `segment(A, B)` can use it; on the plane
 too, where it draws beside the point), Line, Vector,
 Curve (Finish, or the last point clicked again; at most 100 points), Ellipse
-(not on polar paper), Label (with the plane's symbol row), Formula (a card with
-KaTeX's check) and Erase. The tools are `graphTools` in
+(not on polar paper), Label (with the plane's symbol row), Formula (a card whose
+Save refuses what KaTeX refuses, its 32-level nesting guard too; a refused formula is
+never drawn as KaTeX's red error, plate-editor's Formulas) and Erase. The tools are `graphTools` in
 `src/features/graph/tools.ts`, shared with the plane; points and marks snap to
 the grid's small step (polar paper: rings and spokes), labels and formulas to a
 tenth of it. Each tool write becomes rows (`rowsAfterEdit`): a moved named point
@@ -1413,7 +1414,7 @@ bounds in `fieldlimits.go`; the board catalog reads the formula card's LaTeX
 and the text sizes from them. The graph dialog has no rows for free marks yet:
 it keeps each one in its place (a `mark` row) and a segment's arrow and a
 label's size as they are. In the note export (`exportGraphSvg`) a formula
-waits for KaTeX's layout and its faces, read lazily from KaTeX's own TTFs
+(one KaTeX refuses left out, as the board leaves it) waits for KaTeX's layout and its faces, read lazily from KaTeX's own TTFs
 with opentype.js (`glyphOutlines.ts`, out of the share Worker's build), and
 each glyph is written as its outline, so the SVG in its `<img>` needs no
 fonts; a graph without one takes the synchronous `graphSvg`. Implicit curves and inequalities are planned (the central todo list). Question charts sit

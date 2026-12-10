@@ -30,7 +30,6 @@ import { LATEX_MAX } from './boardData';
 import {
   type Drawn,
   drawing,
-  KATEX_OPTIONS,
   laidOut,
   loadKatex,
   replay,
@@ -265,10 +264,7 @@ export async function openFormulaCard(
     }
     let drawn: Drawn;
     try {
-      (await loadKatex()).renderToString(typed, {
-        ...KATEX_OPTIONS,
-        throwOnError: true,
-      });
+      // Refused when KaTeX can't read it (its 32-level nesting guard too).
       drawn = await drawing(typed);
     } catch {
       fail(m.drawing_board_formula_error());

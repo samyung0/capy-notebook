@@ -64,6 +64,14 @@ patchedDependencies:
   # match. Skipped up front, as that match would reject it; ~26k nodes on a
   # near-limit note (same report).
   "@platejs/core@53.3.11": patches/@platejs__core@53.3.11.patch
+  # Capy patch (Epo 2026-12-10, "katex patch: yes"): katex-rs's 32-level group
+  # guard, so every KaTeX in the app refuses what the collab renderer refuses
+  # ("Maximum nesting depth (32) exceeded"): parseExpression, parseFunction and
+  # each buildGroup take a level, stacked combining accents count against what
+  # is left. In dist/katex.mjs (the app, Vitest, collab's Markdown bundle) and
+  # dist/katex.js (require). KaTeX's version moves only with katex-rs's
+  # (todo-canvas-picture-renderer.md §5).
+  "katex@0.19.1": patches/katex@0.19.1.patch
 
 # Security overrides, only where no parent release carries the fix:
 # - geopattern 1.2.3 (its last release) pins extend ~1.2.1, which allows
@@ -103,7 +111,7 @@ overrides:
   "geopattern>extend": 3.0.2
   "xmlbuilder2>js-yaml": 3.15.2
   "argparse@<2": 2.0.1
-  "katex@<0.18.2": 0.19.0
+  "katex@<0.18.2": 0.19.1
   "dompurify@<3.5.1": 3.5.1
   "fast-uri@<3.1.9": 3.1.9
   "seroval@<1.6.11": 1.6.12

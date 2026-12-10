@@ -33,7 +33,7 @@ import { EraserTrail } from '@/features/blocksuite/boardEraser';
 import type { UndoTarget } from '@/features/collaboration/undo';
 import { drawGraph } from '@/features/graph/draw';
 import { fitPressed, fitWindow } from '@/features/graph/fit';
-import { drawing, KATEX_OPTIONS, loadKatex } from '@/features/graph/formula';
+import { drawing } from '@/features/graph/formula';
 import { attachGestures } from '@/features/graph/gestures';
 import { pointsById } from '@/features/graph/marks';
 import {
@@ -1658,7 +1658,8 @@ function GraphStage({
 }
 
 /** A formula typed for the graph, as the board's formula card: Save keeps
- * the card open until KaTeX can draw it; an empty one takes the formula away. */
+ * the card open until KaTeX can draw it (one it refuses, its 32-level nesting
+ * guard too, stays to fix); an empty one takes the formula away. */
 function FormulaCard({
   latex,
   onCancel,
@@ -1681,10 +1682,6 @@ function FormulaCard({
       return;
     }
     try {
-      (await loadKatex()).renderToString(value, {
-        ...KATEX_OPTIONS,
-        throwOnError: true,
-      });
       await drawing(value);
     } catch {
       setError(m.drawing_board_formula_error());

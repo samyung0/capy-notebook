@@ -1,0 +1,312 @@
+[
+  {
+    "set": "everyday",
+    "name": "nestedfrac",
+    "tex": "\\frac{1+\\frac{a}{b}}{c-\\frac{x^2}{y_1}}"
+  },
+  {
+    "set": "everyday",
+    "name": "sqrtindex",
+    "tex": "\\sqrt[3]{x^2+\\sqrt{y+1}}"
+  },
+  {
+    "set": "everyday",
+    "name": "sum",
+    "tex": "\\displaystyle\\sum_{i=1}^{n} i^2=\\frac{n(n+1)(2n+1)}{6}"
+  },
+  {
+    "set": "everyday",
+    "name": "suminline",
+    "tex": "\\sum_{i=1}^{n} a_i \\prod_{k} b_k"
+  },
+  {
+    "set": "everyday",
+    "name": "integral",
+    "tex": "\\int_{0}^{\\infty} e^{-x^2}\\,\\differentialD x=\\frac{\\sqrt{\\pi}}{2}"
+  },
+  {
+    "set": "everyday",
+    "name": "matrix",
+    "tex": "\\begin{pmatrix}1 & 0 & -22\\\\ a & b+c & 3\\\\ x^2 & y & z\\end{pmatrix}"
+  },
+  {
+    "set": "everyday",
+    "name": "cases",
+    "tex": "f(x)=\\begin{cases}x^2 & \\text{if } x\\ge 0\\\\ -x & \\text{otherwise}\\end{cases}"
+  },
+  {
+    "set": "everyday",
+    "name": "aligned",
+    "tex": "\\begin{aligned}a&=b+c\\\\ &=d-e+f\\end{aligned}"
+  },
+  {
+    "set": "everyday",
+    "name": "accents",
+    "tex": "\\hat{x}+\\vec{v}+\\bar{y}+\\tilde{n}+\\overline{AB}+\\dot{q}+\\widehat{abc}"
+  },
+  {
+    "set": "everyday",
+    "name": "text",
+    "tex": "\\text{speed} = \\frac{\\text{distance travelled}}{\\text{time}}\\ \\mathrm{m\\,s^{-1}}"
+  },
+  {
+    "set": "everyday",
+    "name": "long",
+    "tex": "x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a},\\quad \\sin^2\\theta+\\cos^2\\theta=1,\\quad e^{\\imaginaryI\\pi}+1=0,\\quad \\lim_{x\\to 0}\\frac{\\sin x}{x}=1"
+  },
+  {
+    "set": "everyday",
+    "name": "placeholder",
+    "tex": "\\frac{\\placeholder{}}{\\placeholder{}}+\\exponentialE^{\\placeholder{}}"
+  },
+  {
+    "set": "everyday",
+    "name": "leftright",
+    "tex": "\\left(\\frac{a}{b}\\right)^{2}+\\left|\\frac{x}{y}\\right|+\\left\\{\\begin{matrix}1\\\\2\\\\3\\\\4\\end{matrix}\\right\\}"
+  },
+  {
+    "set": "everyday",
+    "name": "braces",
+    "tex": "\\underbrace{a+b+c}_{3}+\\overbrace{x+y}^{2}+\\overrightarrow{AB}+\\boxed{E=mc^2}+\\cancel{x}"
+  },
+  {
+    "set": "everyday",
+    "name": "color",
+    "tex": "\\textcolor{red}{a^2}+{\\color{blue}b^2}=\\mathbf{c}^2+\\mathbb{R}+\\mathcal{L}+\\operatorname{lcm}(a,b)"
+  },
+  {
+    "set": "everyday",
+    "name": "chem",
+    "tex": "\\mathrm{H_2O} \\rightarrow \\mathrm{H^+} + \\mathrm{OH^-},\\ 10^{-3}\\,\\mathrm{mol\\,dm^{-3}}"
+  },
+  {
+    "set": "everyday",
+    "name": "binom",
+    "tex": "\\binom{n}{k}=\\frac{n!}{k!(n-k)!}\\ne\\tfrac12\\cdot\\dfrac{3}{4}"
+  },
+  {
+    "set": "everyday",
+    "name": "error",
+    "tex": "\\frac{1}{"
+  },
+  {
+    "set": "stress",
+    "name": "f01",
+    "tex": "\\overline{x+y}+\\underline{abc}+\\stackrel{?}{=}+\\overset{a}{b}+\\underset{c}{d}"
+  },
+  {
+    "set": "stress",
+    "name": "f02",
+    "tex": "\\xrightarrow{\\text{heat}}+\\xleftarrow[under]{over}+\\xRightarrow{abc}+\\xlongequal{x}"
+  },
+  {
+    "set": "stress",
+    "name": "f03",
+    "tex": "\\xrightleftharpoons{k_1}+\\xhookrightarrow{f}+\\xmapsto{g}+\\xtwoheadrightarrow{h}"
+  },
+  {
+    "set": "stress",
+    "name": "f04",
+    "tex": "\\phantom{abc}x\\smash{\\frac{a}{b}}y\\rlap{12}z\\llap{34}w\\mathclap{567}v\\raisebox{0.5em}{up}"
+  },
+  {
+    "set": "stress",
+    "name": "f05",
+    "tex": "\\rule{2em}{0.5em}\\,\\rule[-0.3em]{1em}{1em}a\\kern1em b\\hspace{2em}c\\mkern18mu d\\!e\\,f\\:g\\;h\\quad i\\qquad j"
+  },
+  {
+    "set": "stress",
+    "name": "f06",
+    "tex": "\\tfrac{1}{2}+\\cfrac{1}{1+\\cfrac{1}{x}}+\\genfrac{[}{]}{2pt}{0}{a}{b}+\\dbinom{n}{k}+{a \\over b}+{n \\choose k}+{a \\atop b}"
+  },
+  {
+    "set": "stress",
+    "name": "f07",
+    "tex": "\\begin{array}{|c|lr|}\\hline a & bb & ccc\\\\ \\hline dddd & e & f\\\\ \\hdashline g & h & i\\end{array}"
+  },
+  {
+    "set": "stress",
+    "name": "f08",
+    "tex": "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}+\\begin{bmatrix}1&2\\\\3&4\\end{bmatrix}+\\begin{Bmatrix}x\\\\y\\end{Bmatrix}+\\begin{Vmatrix}p\\\\q\\end{Vmatrix}+\\bigl(\\begin{smallmatrix}a&b\\\\c&d\\end{smallmatrix}\\bigr)"
+  },
+  {
+    "set": "stress",
+    "name": "f09",
+    "tex": "\\begin{gathered}a+b=c\\\\ x=y\\end{gathered}\\quad\\begin{alignedat}{2}x&=1&\\quad y&=2\\\\ xx&=11&\\quad yy&=22\\end{alignedat}"
+  },
+  {
+    "set": "stress",
+    "name": "f10",
+    "tex": "\\sum_{\\substack{0<i<m\\\\0<j<n}}P(i,j)+\\lim\\limits_{x\\to\\infty}f(x)+\\int\\limits_a^b g+\\oint_C+\\iint_D+\\iiint_V"
+  },
+  {
+    "set": "stress",
+    "name": "f11",
+    "tex": "\\big(\\Big(\\bigg(\\Bigg(x\\Bigg)\\bigg)\\Big)\\big)+\\big[\\Big\\{\\bigg\\langle\\Bigg|y\\Bigg\\|\\bigg\\rangle\\Big\\}\\big]"
+  },
+  {
+    "set": "stress",
+    "name": "f12",
+    "tex": "\\left\\langle\\frac{a}{b}\\right\\rangle+\\left\\lfloor\\frac{x}{2}\\right\\rfloor+\\left\\lceil\\frac{y}{3}\\right\\rceil+\\left\\|\\frac{v}{w}\\right\\|+\\left.\\frac{df}{dx}\\right|_{x=0}"
+  },
+  {
+    "set": "stress",
+    "name": "f13",
+    "tex": "\\left(\\begin{matrix}1\\\\2\\\\3\\\\4\\\\5\\\\6\\\\7\\end{matrix}\\right)+\\left[\\begin{matrix}1\\\\2\\\\3\\\\4\\\\5\\\\6\\\\7\\end{matrix}\\right]+\\left\\langle a\\,\\middle|\\,\\frac{b}{c}\\right\\rangle"
+  },
+  {
+    "set": "stress",
+    "name": "f14",
+    "tex": "\\sqrt{\\frac{a^{2^{2}}}{b_{1_{2}}}}+\\sqrt{\\begin{matrix}1\\\\2\\\\3\\\\4\\end{matrix}}+\\sqrt[n]{\\sqrt[m]{x}}+\\sqrt{x}\\sqrt{X^2}\\sqrt{\\dfrac{1}{2}}"
+  },
+  {
+    "set": "stress",
+    "name": "f15",
+    "tex": "\\widetilde{abc}+\\widehat{xyzw}+\\overleftarrow{AB}+\\overleftrightarrow{CD}+\\underleftarrow{EF}+\\underrightarrow{GH}+\\overgroup{IJK}+\\undergroup{LMN}+\\utilde{OP}"
+  },
+  {
+    "set": "stress",
+    "name": "f16",
+    "tex": "\\cancel{abc}+\\bcancel{d}+\\xcancel{e}+\\sout{fgh}+\\fbox{box}+\\colorbox{yellow}{hi}+\\fcolorbox{red}{white}{fc}"
+  },
+  {
+    "set": "stress",
+    "name": "f17",
+    "tex": "\\textbf{bold}\\ \\textit{italic}\\ \\texttt{mono}\\ \\textsf{sans}\\ \\mathfrak{F}\\mathscr{S}\\mathtt{t}\\boldsymbol{\\alpha+\\beta}\\pmb{x}\\bm{y}\\mathsf{A}\\mathit{diff}"
+  },
+  {
+    "set": "stress",
+    "name": "f18",
+    "tex": "\\operatorname*{arg\\,max}_{x}f(x)+\\min_{y}g+\\sup_{z}h+\\gcd(a,b)+a\\bmod b+c\\pmod{n}+\\sin\\theta\\cos\\phi\\tan\\psi\\log_2 x\\ln y\\exp z"
+  },
+  {
+    "set": "stress",
+    "name": "f19",
+    "tex": "{\\displaystyle\\frac{a}{b}}{\\textstyle\\frac{a}{b}}{\\scriptstyle\\frac{a}{b}}{\\scriptscriptstyle\\frac{a}{b}}+\\Huge A\\tiny b\\normalsize c\\large d\\small e"
+  },
+  {
+    "set": "stress",
+    "name": "f20",
+    "tex": "a\\dots b\\cdots c\\vdots d\\ddots e\\ldots f' g'' h^{\\prime} 90^\\circ 50\\% \\$5 \\& \\# \\_ \\{ \\}"
+  },
+  {
+    "set": "stress",
+    "name": "f21",
+    "tex": "\\alpha\\beta\\gamma\\delta\\epsilon\\varepsilon\\zeta\\eta\\theta\\vartheta\\iota\\kappa\\lambda\\mu\\nu\\xi\\pi\\varpi\\rho\\varrho\\sigma\\tau\\upsilon\\phi\\varphi\\chi\\psi\\omega\\Gamma\\Delta\\Theta\\Lambda\\Xi\\Pi\\Sigma\\Upsilon\\Phi\\Psi\\Omega"
+  },
+  {
+    "set": "stress",
+    "name": "f22",
+    "tex": "\\le\\ge\\ne\\approx\\equiv\\sim\\simeq\\cong\\propto\\in\\notin\\subset\\subseteq\\supset\\cup\\cap\\setminus\\emptyset\\forall\\exists\\neg\\land\\lor\\Rightarrow\\Leftrightarrow\\to\\mapsto\\infty\\partial\\nabla\\pm\\mp\\times\\div\\cdot\\ast\\star\\circ\\bullet\\oplus\\otimes\\perp\\parallel\\angle\\triangle"
+  },
+  {
+    "set": "stress",
+    "name": "f23",
+    "tex": "\\mathring{a}\\ddot{b}\\check{c}\\breve{d}\\acute{e}\\grave{f}\\dot{g}\\bar{h}\\vec{i}\\hat{j}\\tilde{k}\\hat{A}\\vec{F}\\bar{X}\\dot{\\omega}\\ddot{\\theta}\\hat{\\imath}\\vec{\\jmath}"
+  },
+  {
+    "set": "stress",
+    "name": "f24",
+    "tex": "x^{a^{b^{c}}}_{d_{e_{f}}}+{}^{14}_{6}\\mathrm{C}+x_i^2+f^{(n)}(x)+a^{\\frac{1}{2}}+e^{-\\frac{x^2}{2\\sigma^2}}+T_{\\mu\\nu}^{\\phantom{\\mu\\nu}\\rho}"
+  },
+  {
+    "set": "stress",
+    "name": "f25",
+    "tex": "\\text{caf\\'e na\\\"ive } \\text{é ü ñ} \\text{ and } x \\text{ is } \\textcolor{blue}{\\text{blue}} \\text{ fi ff fl AV To}"
+  },
+  {
+    "set": "stress",
+    "name": "f26",
+    "tex": "\\mathrm{AV\\,To\\,fi\\,ff}\\quad\\mathit{AV\\,To\\,fi\\,ff}\\quad AVTofiff \\quad \\mathbf{AV\\,To}"
+  },
+  {
+    "set": "stress",
+    "name": "f27",
+    "tex": "\\vec{a}\\cdot\\vec{b}=|\\vec{a}||\\vec{b}|\\cos\\theta,\\quad \\overrightarrow{AB}=\\begin{pmatrix}3\\\\-4\\end{pmatrix},\\quad \\lvert x\\rvert,\\ \\lVert v\\rVert"
+  },
+  {
+    "set": "stress",
+    "name": "f28",
+    "tex": "\\frac{\\differentialD y}{\\differentialD x}=\\lim_{h\\to0}\\frac{f(x+h)-f(x)}{h}\\qquad\\int_{-\\infty}^{\\infty}\\exponentialE^{-x^{2}}\\,\\differentialD x=\\sqrt{\\pi}"
+  },
+  {
+    "set": "stress",
+    "name": "f29",
+    "tex": "\\left(\\frac{\\placeholder{}}{\\placeholder{}}\\right)^{\\placeholder{}}\\sqrt[\\placeholder{}]{\\placeholder{}}\\int_{\\placeholder{}}^{\\placeholder{}}\\placeholder{}"
+  },
+  {
+    "set": "stress",
+    "name": "f30",
+    "tex": "\\mathbb{N}\\subset\\mathbb{Z}\\subset\\mathbb{Q}\\subset\\mathbb{R}\\subset\\mathbb{C},\\ \\mathcal{O}(n\\log n),\\ \\mathbf{A}\\mathbf{x}=\\lambda\\mathbf{x}"
+  },
+  {
+    "set": "stress",
+    "name": "f31",
+    "tex": "\\overbrace{a+\\underbrace{b+c}_{1.0}+d}^{2.0}+\\boxed{\\frac{a}{b}}+\\underbrace{x}_{\\text{long label under}}"
+  },
+  {
+    "set": "stress",
+    "name": "f32",
+    "tex": "\\not=\\ \\not\\in\\ \\not\\subset\\quad a\\mathbin{\\#}b\\quad\\mathrel{\\mathop:}=\\quad\\mathop{\\mathrm{Res}}_{z=0}\\quad\\vcenter{\\hbox{x}}\\quad\\mathstrut\\vphantom{\\frac11}\\hphantom{xx}|"
+  },
+  {
+    "set": "stress",
+    "name": "f33",
+    "tex": "P(A\\mid B)=\\frac{P(B\\mid A)\\,P(A)}{P(B)}\\qquad\\bar{x}=\\frac{1}{n}\\sum_{i=1}^{n}x_i\\qquad s^2=\\frac{\\sum(x_i-\\bar{x})^2}{n-1}"
+  },
+  {
+    "set": "stress",
+    "name": "f34",
+    "tex": "\\begin{cases}\\dfrac{a}{b} & x<0\\\\[2ex] \\sqrt{x} & x\\ge0\\end{cases}\\qquad\\begin{rcases}a\\\\b\\end{rcases}\\Rightarrow c\\qquad\\begin{dcases}\\frac12\\\\ \\frac34\\end{dcases}"
+  },
+  {
+    "set": "stress",
+    "name": "f35",
+    "tex": "a \\\\ b+c \\newline d"
+  },
+  {
+    "set": "stress",
+    "name": "f36",
+    "tex": "\\text{中文 text かな} + x"
+  },
+  {
+    "set": "stress",
+    "name": "f37",
+    "tex": "\\angl{n}+a_{\\angl{n}}+\\overlinesegment{AB}+\\underbar{x}+\\oiint+\\oiiint+\\Braket{a|b}+\\bra{\\phi}\\ket{\\psi}"
+  },
+  {
+    "set": "stress",
+    "name": "f38",
+    "tex": "\\begin{CD}A @>a>> B\\\\ @VbVV @AAcA\\\\ C @= D\\end{CD}"
+  },
+  {
+    "set": "stress",
+    "name": "f39",
+    "tex": "\\ce{H2O}"
+  },
+  {
+    "set": "stress",
+    "name": "f40",
+    "tex": "\\href{https://example.com}{link}+\\includegraphics{a.png}"
+  },
+  {
+    "set": "stress",
+    "name": "f41",
+    "tex": "\\tag{1} x=y"
+  },
+  {
+    "set": "stress",
+    "name": "f42",
+    "tex": "\\def\\foo#1{#1^2}\\foo{x}+\\foo{\\foo{y}}"
+  },
+  {
+    "set": "stress",
+    "name": "f43",
+    "tex": "\\displaystyle\\prod_{k=1}^{n}\\left(1+\\frac{1}{k}\\right)=n+1\\qquad\\coprod\\bigcup_{i}\\bigcap_{j}\\bigoplus\\bigotimes\\bigvee\\bigwedge"
+  },
+  {
+    "set": "stress",
+    "name": "f44",
+    "tex": "\\verb|a_b|+\\mathtt{code}+\\char\"263a+\\unicode{x263a}"
+  }
+]
