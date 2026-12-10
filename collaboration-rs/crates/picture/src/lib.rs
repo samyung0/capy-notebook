@@ -15,11 +15,13 @@
 //! The crate is pure: no threads, files or network. Fonts load once
 //! ([Fonts::load]); a board's pictures come in through [ImageSource].
 
+mod bitmap;
 pub mod board;
 mod characters;
 mod colour;
 mod colr;
 mod conic;
+mod dash;
 pub mod display;
 mod encode;
 mod fonts;

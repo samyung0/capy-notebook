@@ -12,9 +12,7 @@ mod route;
 
 use std::f64::consts::PI;
 
-use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, PathBuilder, Point as SkPoint, Stroke, StrokeDash,
-};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, PathBuilder, Point as SkPoint, Stroke};
 use yrs::Any;
 
 use self::gfx::{Bezier, Bound, Point, V, add, mul, rot};
@@ -23,6 +21,7 @@ use super::rough::{self, FillStyle, Paint, generator};
 use super::{Align, Ctx, Props, fill_text};
 use crate::board::{Item, Read, Value};
 use crate::conic::conic_to;
+use crate::display::Dash;
 use crate::geometry::{Matrix, intersects};
 use crate::text::{Font, wrapped_lines};
 use crate::{Refusal, colour, display};
@@ -352,22 +351,19 @@ fn plain_line(
     vec![display::Item::Stroke {
         path,
         color,
-        stroke: round_stroke(stroke_width, dash),
+        stroke: round_stroke(stroke_width),
+        dash: dash.then(|| Dash::new(vec![12.0, 12.0])),
         transform: matrix.transform(),
     }]
 }
 
-fn round_stroke(width: f64, dash: bool) -> Stroke {
+fn round_stroke(width: f64) -> Stroke {
     Stroke {
         width: if width > 0.0 { width as f32 } else { 1.0 },
         miter_limit: 10.0,
         line_cap: LineCap::Round,
         line_join: LineJoin::Round,
-        dash: if dash {
-            StrokeDash::new(vec![12.0, 12.0], 0.0)
-        } else {
-            None
-        },
+        dash: None,
     }
 }
 
@@ -518,7 +514,8 @@ fn endpoint(
         out.push(display::Item::Stroke {
             path,
             color,
-            stroke: round_stroke(stroke_width, false),
+            stroke: round_stroke(stroke_width),
+            dash: None,
             transform,
         });
         out
@@ -639,7 +636,8 @@ fn circle(
         display::Item::Stroke {
             path,
             color,
-            stroke: round_stroke(stroke_width, false),
+            stroke: round_stroke(stroke_width),
+            dash: None,
             transform,
         },
     ]

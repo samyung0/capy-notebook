@@ -201,9 +201,14 @@ mod tests {
         let strokes: Vec<(f32, bool, LineCap)> = items
             .iter()
             .filter_map(|item| match item {
-                display::Item::Stroke { stroke, color, .. } => {
+                display::Item::Stroke {
+                    stroke,
+                    color,
+                    dash,
+                    ..
+                } => {
                     assert_eq!(*color, Color::BLACK);
-                    Some((stroke.width, stroke.dash.is_some(), stroke.line_cap))
+                    Some((stroke.width, dash.is_some(), stroke.line_cap))
                 }
                 _ => None,
             })

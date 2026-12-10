@@ -248,6 +248,7 @@ pub fn replay(drawn: &Drawn, matrix: Matrix, fonts: &Fonts) -> Result<Vec<displa
                             line_join: LineJoin::Miter,
                             dash: None,
                         },
+                        dash: None,
                         transform,
                     });
                 }

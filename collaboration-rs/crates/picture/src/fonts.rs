@@ -11,8 +11,9 @@
 //! notes' code stack.
 //!
 //! A character a text's face lacks is looked for along its [chain]: Noto
-//! Sans's Greek and Cyrillic and Noto Sans Math, which the board's CSS
-//! declares beside each board face (embedded, as the browser's files), then
+//! Sans's Greek, Cyrillic and Latin Extended and Noto Sans Math, which the
+//! board's CSS declares beside each board face (embedded, as the browser's
+//! files), then
 //! the server's own faces, Noto Sans TC, SC, JP and KR and Noto Color Emoji,
 //! which live in the collab image only (`scripts/fonts.py server`) and are
 //! read from their folder the first time a character needs one. What a
@@ -72,6 +73,17 @@ const FILES: &[(&str, &[u8])] = faces![
     "noto-sans-cyrillic-600-normal.ttf",
     "noto-sans-cyrillic-600-italic.ttf",
     "noto-sans-math-400-normal.ttf",
+    "noto-sans-latin-ext-300-normal.ttf",
+    "noto-sans-latin-ext-300-italic.ttf",
+    "noto-sans-latin-ext-400-normal.ttf",
+    "noto-sans-latin-ext-400-italic.ttf",
+    "noto-sans-latin-ext-600-normal.ttf",
+    "noto-sans-latin-ext-600-italic.ttf",
+    "fustat-latin-ext-400-normal.ttf",
+    "fustat-latin-ext-500-normal.ttf",
+    "fustat-latin-ext-600-normal.ttf",
+    "fustat-latin-ext-700-normal.ttf",
+    "fustat-latin-ext-800-normal.ttf",
     "LiberationSans-Regular.ttf",
     "LiberationSans-Bold.ttf",
     "LiberationSans-Italic.ttf",
@@ -132,11 +144,11 @@ const FAMILIES: &[(&str, &[Declared])] = &[
     ("blocksuite:surface:JetBrainsMono", JETBRAINS_MONO),
 ];
 
-/// Noto Sans's Greek and Cyrillic (`@fontsource-variable/noto-sans`, its
-/// subset files pinned at each weight a board face declares) and Noto Sans
-/// Math: `drawingBoard.css` declares the three beside every board face, at
-/// its style and weight, for the characters their unicode-range names (the
-/// files keep only those).
+/// Noto Sans's Greek, Cyrillic and Latin Extended
+/// (`@fontsource-variable/noto-sans`, its subset files pinned at each weight
+/// a board face declares) and Noto Sans Math: `drawingBoard.css` declares the
+/// four beside every board face, at its style and weight, for the characters
+/// their unicode-range names (the files keep only those).
 const NOTO_GREEK: &[Declared] = &[
     (false, 300, "noto-sans-greek-300-normal.ttf"),
     (true, 300, "noto-sans-greek-300-italic.ttf"),
@@ -154,9 +166,17 @@ const NOTO_CYRILLIC: &[Declared] = &[
     (true, 600, "noto-sans-cyrillic-600-italic.ttf"),
 ];
 const NOTO_MATH: &[Declared] = &[(false, 400, "noto-sans-math-400-normal.ttf")];
+const NOTO_LATIN_EXT: &[Declared] = &[
+    (false, 300, "noto-sans-latin-ext-300-normal.ttf"),
+    (true, 300, "noto-sans-latin-ext-300-italic.ttf"),
+    (false, 400, "noto-sans-latin-ext-400-normal.ttf"),
+    (true, 400, "noto-sans-latin-ext-400-italic.ttf"),
+    (false, 600, "noto-sans-latin-ext-600-normal.ttf"),
+    (true, 600, "noto-sans-latin-ext-600-italic.ttf"),
+];
 /// In the order the CSS declares them beside a face; a later rule is tried
 /// first.
-const NOTO: &[&[Declared]] = &[NOTO_GREEK, NOTO_CYRILLIC, NOTO_MATH];
+const NOTO: &[&[Declared]] = &[NOTO_GREEK, NOTO_CYRILLIC, NOTO_MATH, NOTO_LATIN_EXT];
 
 const LIBERATION_SANS: &[Declared] = &[
     (false, 400, "LiberationSans-Regular.ttf"),
@@ -181,14 +201,24 @@ const SYSTEM: &[(&str, &[Declared])] = &[
 
 /// A note's faces (`kinds::note`): the app's "Fustat Variable" (its range
 /// is 200 to 800) pinned at the weights a note's text, its footnote numbers
-/// and its missing-picture card take, and Liberation Mono, the open face in
-/// inline code's stack (plan §4).
+/// and its missing-picture card take, then its Latin Extended file
+/// ([FUSTAT_VARIABLE_EXT]), and Liberation Mono, the open face in inline
+/// code's stack (plan §4).
 const FUSTAT_VARIABLE: &[Declared] = &[
     (false, 400, "fustat-400-normal.ttf"),
     (false, 500, "fustat-500-normal.ttf"),
     (false, 600, "fustat-600-normal.ttf"),
     (false, 700, "fustat-700-normal.ttf"),
     (false, 800, "fustat-800-normal.ttf"),
+];
+/// "Fustat Variable"'s Latin Extended file, which its package declares before
+/// the latin one (tried after it), for accented letters; kept to its range.
+const FUSTAT_VARIABLE_EXT: &[Declared] = &[
+    (false, 400, "fustat-latin-ext-400-normal.ttf"),
+    (false, 500, "fustat-latin-ext-500-normal.ttf"),
+    (false, 600, "fustat-latin-ext-600-normal.ttf"),
+    (false, 700, "fustat-latin-ext-700-normal.ttf"),
+    (false, 800, "fustat-latin-ext-800-normal.ttf"),
 ];
 const LIBERATION_MONO: &[Declared] = &[
     (false, 400, "LiberationMono-Regular.ttf"),
@@ -418,6 +448,9 @@ impl Fonts {
             .declared(declared, weight, italic)
             .map_err(|_| Refusal::Font(family.to_owned()))?;
         let mut chain = vec![face];
+        if std::ptr::eq(declared, FUSTAT_VARIABLE) {
+            chain.push(self.declared(FUSTAT_VARIABLE_EXT, weight, italic)?);
+        }
         chain.extend(self.tail(weight, italic)?);
         Ok((face, chain))
     }
@@ -696,7 +729,7 @@ mod tests {
 
     impl Fonts {
         /// The file a face was read from.
-        fn name(&self, id: FaceId) -> &'static str {
+        pub(crate) fn name(&self, id: FaceId) -> &'static str {
             match usize::from(id.store).checked_sub(1) {
                 Some(index) => SERVER[index],
                 None => self.ids.iter().find(|(_, own)| *own == id.id).unwrap().0,
@@ -802,6 +835,7 @@ mod tests {
         assert_eq!(
             names("blocksuite:surface:Inter", 700, true),
             [
+                ("noto-sans-latin-ext-600-normal.ttf", slant),
                 ("noto-sans-math-400-normal.ttf", slant),
                 ("noto-sans-cyrillic-600-normal.ttf", slant),
                 ("noto-sans-greek-600-normal.ttf", slant),
@@ -814,8 +848,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            names("blocksuite:surface:Lora", 400, true)[..4],
+            names("blocksuite:surface:Lora", 400, true)[..5],
             [
+                ("noto-sans-latin-ext-400-italic.ttf", 0.0),
                 ("noto-sans-math-400-normal.ttf", 0.0),
                 ("noto-sans-cyrillic-400-italic.ttf", 0.0),
                 ("noto-sans-greek-400-italic.ttf", 0.0),
@@ -823,12 +858,14 @@ mod tests {
             ]
         );
         assert_eq!(
-            names("Fustat Variable", 500, false)[..5],
+            names("Fustat Variable", 500, false)[..7],
             [
                 ("fustat-500-normal.ttf", 0.0),
+                ("fustat-latin-ext-500-normal.ttf", 0.0),
                 ("noto-sans-greek-400-normal.ttf", 0.0),
                 ("noto-sans-cyrillic-400-normal.ttf", 0.0),
                 ("noto-sans-math-400-normal.ttf", 0.0),
+                ("noto-sans-latin-ext-400-normal.ttf", 0.0),
                 ("noto-sans-tc-400.ttf", 0.0),
             ]
         );
@@ -836,7 +873,7 @@ mod tests {
 
     /// The faces here are the ones `drawingBoard.css` declares, named as
     /// `scripts/fonts.py` names their converted files; beside each board
-    /// face, the three Noto faces at its style and weight, whose files hold
+    /// face, the four Noto faces at its style and weight, whose files hold
     /// only what their unicode-range names.
     #[test]
     fn faces_match_the_board_css() {
@@ -859,7 +896,11 @@ mod tests {
             let url = field("src").unwrap();
             let url = url.split('"').nth(1).unwrap();
             let stem = url.rsplit('/').next().unwrap().trim_end_matches(".woff2");
-            let stem = stem.replace("-latin-", "-");
+            let stem = if stem.contains("-latin-ext-") {
+                stem.to_owned()
+            } else {
+                stem.replace("-latin-", "-")
+            };
             let style = if italic { "italic" } else { "normal" };
             let file = format!("{}.ttf", stem.replace("-wght-", &format!("-{weight}-")));
             match field("unicode-range") {
@@ -901,7 +942,7 @@ mod tests {
             .iter()
             .flat_map(|(family, italic, weight, _)| {
                 let style = if *italic { "italic" } else { "normal" };
-                ["greek", "cyrillic"]
+                ["greek", "cyrillic", "latin-ext"]
                     .map(|set| format!("noto-sans-{set}-{weight}-{style}.ttf"))
                     .into_iter()
                     .chain(["noto-sans-math-400-normal.ttf".to_owned()])
@@ -935,16 +976,30 @@ mod tests {
         let fonts = Fonts::load().unwrap();
         let mut starts: Option<std::collections::BTreeSet<u32>> = None;
         let mut falls = std::collections::BTreeSet::new();
-        for (file, bytes) in FILES {
-            if file.starts_with("noto-sans-") {
-                falls.extend(coverage(bytes));
-            } else {
-                let own = coverage(bytes);
-                starts = Some(match starts {
+        // A Noto set holds what all its files hold, as a text in any style
+        // falls back to one of them.
+        for noto in NOTO {
+            let mut held: Option<std::collections::BTreeSet<u32>> = None;
+            for (_, _, file) in *noto {
+                let own = coverage(fonts.bytes(fonts.file(file).unwrap()).unwrap());
+                held = Some(match held {
                     Some(held) => held.intersection(&own).copied().collect(),
                     None => own,
                 });
             }
+            falls.extend(held.unwrap());
+        }
+        for (file, bytes) in FILES {
+            // A note's Latin Extended adds nothing: every board face lacks
+            // what it holds, which the Noto Latin Extended face has.
+            if file.starts_with("noto-sans-") || file.starts_with("fustat-latin-ext-") {
+                continue;
+            }
+            let own = coverage(bytes);
+            starts = Some(match starts {
+                Some(held) => held.intersection(&own).copied().collect(),
+                None => own,
+            });
         }
         for file in SERVER {
             falls.extend(coverage(fonts.bytes(fonts.file(file).unwrap()).unwrap()));

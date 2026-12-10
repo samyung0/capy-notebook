@@ -68,6 +68,11 @@ export function measureTextInDOM(
   div.style.fontFamily = wrapFontFamily(fontFamily);
   div.style.fontWeight = fontWeight;
   div.style.fontSize = `${fontSize}px`;
+  // Capy (local change 94): the font's own line spacing, not the page's
+  // line-height, which the div inherits from the body (the app's styles set
+  // 1.45 or 1.5): a shape's text then sits where its editor shows it, and
+  // Done draws the same picture in every style.
+  div.style.lineHeight = 'normal';
 
   div.style.pointerEvents = 'none';
 
@@ -85,6 +90,16 @@ export function measureTextInDOM(
   textMeasureCache.set(cacheKey, result);
 
   return result;
+}
+
+/** Capy (local change 93): forgets every text measurement, the line heights
+ * and font metrics above and `charWidth`'s widths. A board measured before its
+ * faces finished loading kept the fallback face's sizes for good; it calls this
+ * once they have loaded, then draws again. */
+export function clearTextMeasurements() {
+  textMeasureCache.clear();
+  metricsCache.clear();
+  charWidth.clear();
 }
 
 export function getFontString({
@@ -387,8 +402,11 @@ export const charWidth = (() => {
   const getCache = (font: string) => {
     return cachedCharWidth.get(font);
   };
+  // Capy (local change 93): see clearTextMeasurements.
+  const clear = () => cachedCharWidth.clear();
   return {
     calculate,
+    clear,
     getCache,
   };
 })();

@@ -1,18 +1,19 @@
 //! The display list painted with tiny-skia, as a canvas paints: paths
-//! anti-aliased, glyphs as filled outlines, images unsmoothed at their edges
-//! and bilinear inside, layers on sheets of their own laid on at their alpha.
+//! anti-aliased, glyphs as filled outlines, images as Chrome's `drawImage`
+//! samples them ([bitmap]), layers on sheets of their own laid on at their
+//! alpha.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use tiny_skia::{
-    BlendMode, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pattern, Pixmap,
-    PixmapPaint, SpreadMode, Transform,
+    BlendMode, FillRule, FilterQuality, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
+    Stroke, Transform,
 };
 
 use crate::display::{DisplayList, GlyphRun, Item};
 use crate::fonts::FaceId;
-use crate::{Fonts, Refusal, colr};
+use crate::{Fonts, Refusal, bitmap, colr, dash};
 
 /// Glyph outlines by face and id; None for a blank glyph.
 type Glyphs = HashMap<(FaceId, u16), Option<Path>>;
@@ -55,56 +56,45 @@ fn items(
                 path,
                 color,
                 stroke,
+                dash: None,
                 transform,
             } => pixmap.stroke_path(path, &solid(*color), stroke, *transform, mask),
+            Item::Stroke {
+                path,
+                color,
+                stroke,
+                dash: Some(dash),
+                transform,
+            } => {
+                // The path Skia's dasher measures (a rect's sides apart).
+                let size = (pixmap.width(), pixmap.height());
+                let culled = dash::culled(path, dash, stroke, *transform, size);
+                let dashed = Stroke {
+                    dash: dash.stroke_dash(),
+                    ..stroke.clone()
+                };
+                let path = culled.as_ref().unwrap_or(path);
+                pixmap.stroke_path(path, &solid(*color), &dashed, *transform, mask);
+            }
             Item::Glyphs(run) => glyph_run(pixmap, run, fonts, glyphs, mask)?,
             Item::Image { pixels, rect } => {
-                let to_rect = Transform::from_row(
-                    rect.width() / pixels.width() as f32,
-                    0.0,
-                    0.0,
-                    rect.height() / pixels.height() as f32,
-                    rect.x(),
-                    rect.y(),
-                );
-                let paint = Paint {
-                    shader: Pattern::new(
-                        pixels.as_ref().as_ref(),
-                        SpreadMode::Pad,
-                        FilterQuality::Bilinear,
-                        1.0,
-                        to_rect,
-                    ),
-                    anti_alias: false,
-                    ..Paint::default()
-                };
-                pixmap.fill_rect(*rect, &paint, Transform::identity(), mask);
+                bitmap::draw(pixmap, pixels, *rect, Transform::identity(), false, mask);
             }
             Item::TurnedImage {
                 pixels,
                 rect,
                 transform,
+            } => bitmap::draw(pixmap, pixels, *rect, *transform, true, mask),
+            Item::Capture {
+                width,
+                height,
+                rect,
+                items: inner,
             } => {
-                let to_rect = Transform::from_row(
-                    rect.width() / pixels.width() as f32,
-                    0.0,
-                    0.0,
-                    rect.height() / pixels.height() as f32,
-                    rect.x(),
-                    rect.y(),
-                );
-                let paint = Paint {
-                    shader: Pattern::new(
-                        pixels.as_ref().as_ref(),
-                        SpreadMode::Pad,
-                        FilterQuality::Bilinear,
-                        1.0,
-                        to_rect,
-                    ),
-                    anti_alias: true,
-                    ..Paint::default()
-                };
-                pixmap.fill_rect(*rect, &paint, *transform, mask);
+                let mut copy = sheet(*width, *height)?;
+                copy.fill(tiny_skia::Color::WHITE);
+                items(&mut copy, inner, fonts, glyphs, None)?;
+                bitmap::draw(pixmap, &copy, *rect, Transform::identity(), false, mask);
             }
             Item::Clip { rect, items: inner } => {
                 let clip = clip_mask(pixmap, &PathBuilder::from_rect(*rect), mask)?;
@@ -199,4 +189,45 @@ fn clip_mask(pixmap: &Pixmap, path: &Path, outer: Option<&Mask>) -> Result<Mask,
         }
     }
     Ok(clip)
+}
+
+#[cfg(test)]
+mod tests {
+    use tiny_skia::{Color, Rect};
+
+    use super::*;
+    use crate::display::DisplayList;
+
+    /// A note's copy is white where nothing is drawn (html2canvas's canvas)
+    /// and is shrunk onto the picture as `drawImage` shrinks it: a black
+    /// half on the copy at 2× stays a black half at 1×.
+    #[test]
+    fn a_capture_is_white_and_shrunk_into_its_place() {
+        let half = PathBuilder::from_rect(Rect::from_xywh(0.0, 0.0, 4.0, 8.0).unwrap());
+        let list = DisplayList {
+            width: 8,
+            height: 8,
+            background: Color::from_rgba8(255, 0, 0, 255),
+            items: vec![Item::Capture {
+                width: 8,
+                height: 8,
+                rect: Rect::from_xywh(2.0, 2.0, 4.0, 4.0).unwrap(),
+                items: vec![Item::Fill {
+                    path: half,
+                    color: Color::BLACK,
+                    rule: FillRule::Winding,
+                    transform: Transform::identity(),
+                }],
+            }],
+        };
+        let pixmap = paint(&list, &Fonts::load().unwrap()).unwrap();
+        let at = |x, y| {
+            let p = pixmap.pixel(x, y).unwrap();
+            (p.red(), p.green(), p.blue())
+        };
+        assert_eq!(at(0, 0), (255, 0, 0));
+        assert_eq!(at(2, 3), (0, 0, 0));
+        assert_eq!(at(3, 3), (0, 0, 0));
+        assert_eq!(at(5, 3), (255, 255, 255));
+    }
 }

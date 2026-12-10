@@ -117,9 +117,9 @@ try {
   });
   page.on('pageerror', (error) => console.error(`page: ${error.message}`));
   for (const name of names) {
-    // A fresh page with every face loaded before the board mounts: BlockSuite
-    // keeps the first line height it measures for a face, the fallback's when
-    // the face is still loading, and every board after would inherit it.
+    // A fresh page with every face loaded before the board mounts, so its
+    // first draw already measures the faces, not their fallbacks (a board
+    // measures again when a face loads, local change 93).
     await page.goto(`${base}/dev/drawing?unmounted`);
     await page.waitForFunction(() => '__mount' in window, null, {
       timeout: 180_000,

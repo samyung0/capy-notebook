@@ -6999,6 +6999,14 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   1.4.1 threw on the `color(srgb …)` Chrome computes for a note's `color-mix()` fill. A
   note scrolled out of view is shown for the capture: BlockSuite
   hides it with no size, which html2canvas drew as nothing and the capture threw on. A
+  note shown in the page only (`displayMode: 'doc'`) is left out (`inPicture`,
+  `boardDone.ts`): the canvas never shows it, and its copy had no height, which
+  `drawImage` threw on; the server's renderer leaves it out too. Text is measured
+  again once the board's faces finish loading (`remeasureOnFonts`, local change 93:
+  BlockSuite kept what it measured with the fallback face), and at the face's own
+  line spacing (local change 94: the measuring element took the body's
+  `line-height`, so a shape's text sat lower than in its editor and differed per
+  style), so the picture is the same whenever Done is pressed. A
   picture whose file cannot load (`imageFiles` and the capture take a failed load as
   none) is `missingImage`, the box Download as image draws (Q43): `#f4f4f4`, a hairline
   of `rgba(0, 0, 0, 0.12)` one device pixel wide inside its edge, and "Image not
@@ -8325,10 +8333,13 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   `collaboration-rs/crates/picture/scripts/fonts.py table` from the font files) is
   every character all the faces a text starts in draw, or one a fallback face draws,
   less right-to-left text and bidi controls, the complex scripts (Indic, Thai) and
-  private use; tab, line breaks and invisible characters are kept. Greek, Cyrillic
-  and symbols come from Noto Sans subsets that `drawingBoard.css` declares under
-  every board face, each with its `unicode-range`, so the browser fetches one only
-  when a text uses it; the server draws the same files. Chinese, Japanese, Korean and
+  private use; tab, line breaks and invisible characters are kept. Greek, Cyrillic,
+  symbols and accented Latin (Latin Extended: Polish, Turkish, Hungarian, currency
+  signs) come from Noto Sans subsets that `drawingBoard.css` declares under every
+  board face, each with its `unicode-range` (Latin Extended's leaves out what the
+  faces' Latin files and the maths face draw), so the browser fetches one only when
+  a text uses it; the server draws the same files. A note's accented Latin is
+  Fustat's own Latin Extended file, as the app's stylesheet loads it. Chinese, Japanese, Korean and
   colour emoji the browser draws in the device's faces, the server in Noto Sans TC,
   SC, JP, KR (400 and 600) and Noto Color Emoji (COLRv1, painted with its
   gradients and layers), which live in the collab image only (`fonts.py server`,

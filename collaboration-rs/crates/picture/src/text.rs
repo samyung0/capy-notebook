@@ -63,9 +63,8 @@ impl<'a> Font<'a> {
         })
     }
 
-    /// BlockSuite measures each family and weight once, at the size it first
-    /// meets, and scales that; this measures at the size drawn (as if each
-    /// size were met first), with Chrome's rounding at that size.
+    /// As BlockSuite measures them at the size drawn (local change 91), at
+    /// the font's own line spacing (94), with Chrome's rounding at that size.
     pub fn metrics(&self) -> Result<LineMetrics, Refusal> {
         let Vertical {
             ascent,
@@ -559,8 +558,8 @@ mod tests {
                 .position(|face| face.id == glyph.face.id)
                 .unwrap()
         };
-        // Math, Cyrillic, Greek, Fustat, TC, SC, JP, KR, emoji.
-        assert_eq!(glyphs.iter().map(link).collect::<Vec<_>>(), [3, 2, 4, 8]);
+        // Latin Extended, Math, Cyrillic, Greek, Fustat, TC, SC, JP, KR, emoji.
+        assert_eq!(glyphs.iter().map(link).collect::<Vec<_>>(), [4, 3, 5, 9]);
         assert!(glyphs.iter().all(|glyph| glyph.id != 0));
         assert!(fonts.is_colour(glyphs[3].face.id));
         // The ideograph's em and the emoji's own advance.
@@ -568,6 +567,31 @@ mod tests {
         assert_eq!(font.width("\u{5D0}"), Err(Refusal::Character('\u{5D0}')));
         assert_eq!(font.width("a\u{E01}"), Err(Refusal::Character('\u{E01}')));
         assert!(font.width("a\u{200B}b").is_ok());
+    }
+
+    /// Accented Latin a board face lacks draws in Noto Sans Latin Extended,
+    /// declared beside it; a note's in Fustat's own Latin Extended file,
+    /// as the app's stylesheet draws it.
+    #[test]
+    fn accented_latin_falls_back_to_latin_extended() {
+        let fonts = Fonts::load().unwrap();
+        let file = |family: &str, weight: &str| {
+            let font = Font::new(&fonts, family, weight, false, 16.0).unwrap();
+            let (glyphs, _) = font.shape("ał").unwrap();
+            assert!(glyphs.iter().all(|glyph| glyph.id != 0));
+            glyphs
+                .iter()
+                .map(|glyph| fonts.name(glyph.face.id))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            file("blocksuite:surface:Lora", "600"),
+            ["lora-600-normal.ttf", "noto-sans-latin-ext-600-normal.ttf"]
+        );
+        assert_eq!(
+            file("Fustat Variable", "500"),
+            ["fustat-500-normal.ttf", "fustat-latin-ext-500-normal.ttf"]
+        );
     }
 
     /// A text with no spaces wraps as BlockSuite breaks a word no line holds:

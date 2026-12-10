@@ -1,5 +1,5 @@
 {
-  "budget": 0,
+  "budget": 10200,
   "elements": [
     {
       "id": "greek",
@@ -240,6 +240,48 @@
       "rotate": 0,
       "seed": 9,
       "latex": "x^2+\\text{中文 α 😀}"
+    },
+    {
+      "id": "latin",
+      "type": "text",
+      "index": "b5",
+      "seed": 7061,
+      "xywh": "[80,510,700,31]",
+      "text": {
+        "$text": "Latin Extended: Zażółć gęślą jaźń; Çağrı, şükür; Őrült ₹ ₺"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Inter",
+      "fontSize": 24,
+      "fontStyle": "normal",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
+    },
+    {
+      "id": "latin-italic",
+      "type": "text",
+      "index": "b6",
+      "seed": 7062,
+      "xywh": "[80,560,700,31]",
+      "text": {
+        "$text": "Italic: ąęł ğş őű"
+      },
+      "color": {
+        "dark": "#ffffff",
+        "light": "#000000"
+      },
+      "fontFamily": "blocksuite:surface:Lora",
+      "fontSize": 24,
+      "fontStyle": "italic",
+      "fontWeight": "400",
+      "hasMaxWidth": false,
+      "rotate": 0,
+      "textAlign": "left"
     }
   ],
   "blocks": [
@@ -279,6 +321,84 @@
         "type": "text",
         "text": {
           "$text": "筆記裡的中文與日本語、한국어，Greek αβγ，Кириллица，emoji 😀🎉 and ≤ ≥ ∞."
+        }
+      }
+    },
+    {
+      "id": "latin-note",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[80,610,420,60]",
+        "index": "b7",
+        "displayMode": "edgeless",
+        "background": {
+          "$map": {
+            "light": "#ffffff",
+            "dark": "#252525"
+          }
+        },
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p2",
+      "flavour": "affine:paragraph",
+      "parent": "latin-note",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Zażółć gęślą jaźń, Çağrı ş ő."
+        }
+      }
+    },
+    {
+      "id": "page-only",
+      "flavour": "affine:note",
+      "parent": "page",
+      "props": {
+        "xywh": "[560,610,300,60]",
+        "index": "b8",
+        "displayMode": "doc",
+        "background": {
+          "$map": {
+            "light": "#ffffff",
+            "dark": "#252525"
+          }
+        },
+        "edgeless": {
+          "$map": {
+            "style": {
+              "$map": {
+                "borderRadius": 8,
+                "borderSize": 4,
+                "borderStyle": "none",
+                "shadowType": "--affine-note-shadow-box"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p3",
+      "flavour": "affine:paragraph",
+      "parent": "page-only",
+      "props": {
+        "type": "text",
+        "text": {
+          "$text": "Shown in the page only."
         }
       }
     }

@@ -11,7 +11,7 @@
 pub mod generator;
 pub mod path;
 
-use tiny_skia::{Color, FillRule, LineCap, LineJoin, Path, PathBuilder, Stroke, StrokeDash};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, Path, PathBuilder, Stroke};
 use yrs::Any;
 
 pub use generator::{Drawable, FillStyle, Options, P};
@@ -20,6 +20,7 @@ use path::Segment;
 
 use super::{Props, js};
 use crate::board::Value;
+use crate::display::Dash;
 use crate::geometry::Matrix;
 use crate::{Refusal, display};
 
@@ -137,12 +138,9 @@ pub fn paint(drawable: &Drawable, paint: &Paint) -> Vec<display::Item> {
                             miter_limit: 10.0,
                             line_cap: LineCap::Butt,
                             line_join: LineJoin::Miter,
-                            dash: if paint.dash {
-                                StrokeDash::new(vec![12.0, 12.0], 0.0)
-                            } else {
-                                None
-                            },
+                            dash: None,
                         },
+                        dash: paint.dash.then(|| Dash::new(vec![12.0, 12.0])),
                         transform,
                     });
                 }
@@ -173,6 +171,7 @@ pub fn paint(drawable: &Drawable, paint: &Paint) -> Vec<display::Item> {
                             line_join: LineJoin::Miter,
                             dash: None,
                         },
+                        dash: None,
                         transform,
                     });
                 }

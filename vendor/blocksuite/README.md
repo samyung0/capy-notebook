@@ -1384,6 +1384,24 @@ Outside this directory, for BlockSuite:
     formula's editor with shiki, a highlighter of several MB plus its grammars, to
     paint command names one colour; the source is plain text now and the package
     no longer depends on shiki. The code block (`affine/blocks/code`) keeps it.
+93. Text measurements can be forgotten (`affine/gfx/text`
+    `element-renderer/utils.ts`, `clearTextMeasurements` and `charWidth.clear`,
+    marked `Capy (local change 93)`; 2026-12-10, so Done matches the server's
+    picture renderer, plan §9). The caches of 91 and `charWidth` keep whatever was measured
+    first, and text measured before the board's faces finished loading kept the
+    fallback face's heights and widths for good, so Done's picture depended on
+    when it was taken. The board calls it when `document.fonts` reports a load
+    (`remeasureOnFonts` in `src/features/blocksuite/boardDone.ts`), then draws
+    again. Pinned by "measures text again once faces load" in
+    `src/features/blocksuite/drawingBoard.test.ts`.
+94. Text is measured at the font's own line spacing (`affine/gfx/text`
+    `element-renderer/utils.ts`, `measureTextInDOM`, marked
+    `Capy (local change 94)`; 2026-12-10, so Done matches the server's picture
+    renderer, plan §9). Upstream's measuring `div` took the page's `line-height`, which
+    the app's styles set on the body (1.45 or 1.5), so a shape's text sat lower
+    on the canvas than in its editor (which sets `line-height: normal`) by half
+    the extra spacing, and Done drew it differently per style. It sets
+    `line-height: normal` now. Pinned by the same test.
 
 Icons: `@blocksuite/icons/lit` is aliased in `vite.config.ts` to
 `src/features/blocksuite/blocksuiteIcons.ts`, which re-exports AFFiNE's set and

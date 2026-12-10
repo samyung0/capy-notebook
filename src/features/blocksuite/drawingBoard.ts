@@ -185,6 +185,7 @@ import {
   refreshMaterialCards,
   type WorkspaceLinks,
 } from './boardCards';
+import { inPicture, remeasureOnFonts } from './boardDone';
 import { closeBoardEditor, watchBoardEditor } from './boardEditorShell';
 import { keepToCatalog, savedCopy } from './boardKeep';
 import { checkSavedBoard } from './boardLoad';
@@ -1025,8 +1026,9 @@ export function mountDrawingBoard(
   const themeWatch = new MutationObserver(followTheme);
   themeWatch.observe(root, { attributeFilter: ['class'] });
   // Canvas labels measure and draw in the stylesheet's faces, which load when first
-  // used: the canvas draws a fallback until then, so it is drawn again once one has.
-  const redrawOnFont = () => surfaceOf(gfx)?.refresh();
+  // used: the canvas draws a fallback until then, so it is measured and drawn again
+  // once one has.
+  const redrawOnFont = remeasureOnFonts(() => surfaceOf(gfx)?.refresh());
   document.fonts.addEventListener('loadingdone', redrawOnFont);
   void document.fonts.load('24px "blocksuite:surface:Inter"');
   const symbols = tools ? mountSymbolRow(gfx) : null;
@@ -1248,7 +1250,7 @@ export function mountDrawingBoard(
           continue;
         }
         for (const block of layer.elements) {
-          if (!(draws(block) && seen(block))) continue;
+          if (!(draws(block) && seen(block) && inPicture(block))) continue;
           const { h, w, x, y } = Bound.deserialize(block.xywh);
           const place = [
             (x - bound.x) * scale,

@@ -9,13 +9,15 @@
 browser loads from node_modules, and writes it as TTF under
 crates/picture/fonts/, committed. Notes draw in the app's own "Fustat
 Variable" (@fontsource-variable/fustat, the capy style's --font-sans), at the
-weights their text takes (NOTE_WEIGHTS), from the same latin file. A variable
+weights their text takes (NOTE_WEIGHTS), from the same latin file, and its Latin
+Extended file for accented letters, kept to the range the package declares it
+for (NOTE_EXT_RANGE). A variable
 face is pinned at the weight its @font-face declares, as Chrome draws it (the
 declared weight clamps the `wght` axis), so the renderer's FontStore, which
 reads a variable font's default instance only, draws the same outlines and
-advances. A face with a unicode-range (Noto Sans's Greek and Cyrillic, Noto
-Sans Math) keeps only the characters that range names, as the browser uses it
-for those alone. Each package's licence is copied beside the faces.
+advances. A face with a unicode-range (Noto Sans's Greek, Cyrillic and Latin
+Extended, Noto Sans Math) keeps only the characters that range names, as the
+browser uses it for those alone. Each package's licence is copied beside the faces.
 
 `server DIR` writes the server's large faces, which live in the collab image
 only and never in git (Epo, P5): Noto Sans TC, SC, JP and KR, and Noto Color
@@ -62,6 +64,14 @@ OUT = CRATE / "fonts"
 # and missing-picture card 400 and 600.
 NOTE_URL = "@fontsource-variable/fustat/files/fustat-latin-wght-normal.woff2"
 NOTE_WEIGHTS = (400, 500, 600, 700, 800)
+# The package's own range for it (@fontsource-variable/fustat/index.css), whose
+# latin rule comes later and so is tried first where the two overlap.
+NOTE_EXT_URL = "@fontsource-variable/fustat/files/fustat-latin-ext-wght-normal.woff2"
+NOTE_EXT_RANGE = (
+    "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,"
+    "U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,"
+    "U+2113,U+2C60-2C7F,U+A720-A7FF"
+)
 
 FACE = re.compile(r"@font-face\s*{(.*?)}", re.DOTALL)
 FIELD = re.compile(r"([a-z-]+)\s*:\s*(.*?);", re.DOTALL)
@@ -92,13 +102,15 @@ def faces():
         seen[key] = (url, weight, variable, points)
     for weight in NOTE_WEIGHTS:
         seen[(NOTE_URL, weight)] = (NOTE_URL, weight, True, None)
+        seen[(NOTE_EXT_URL, weight)] = (NOTE_EXT_URL, weight, True, NOTE_EXT_RANGE)
     return seen.values()
 
 
 def out_name(url, weight, variable):
     """fustat-latin-wght-normal at 400: fustat-400-normal; comic-neue-latin-700-italic:
-    comic-neue-700-italic; noto-sans-greek-wght-italic at 300: noto-sans-greek-300-italic."""
-    stem = Path(url).stem.replace("-latin-", "-")
+    comic-neue-700-italic; noto-sans-greek-wght-italic at 300: noto-sans-greek-300-italic;
+    noto-sans-latin-ext-wght-normal at 300: noto-sans-latin-ext-300-normal."""
+    stem = re.sub(r"-latin-(?!ext-)", "-", Path(url).stem)
     if variable:
         stem = stem.replace("-wght-", f"-{weight}-")
     return f"{stem}.ttf"
@@ -238,8 +250,17 @@ GENERATED = (
 )
 
 # The faces a character falls back to in every text (fonts.rs NOTO and SERVER);
-# every other face in fonts/ but KaTeX's is one a text starts in.
-FALLBACK = ("noto-sans-greek-", "noto-sans-cyrillic-", "noto-sans-math-")
+# every other face in fonts/ but KaTeX's and the notes' Latin Extended is one a
+# text starts in. Those (fonts.rs FUSTAT_VARIABLE_EXT) come right after a
+# note's face, before the Noto faces, and add nothing here: every board face
+# lacks what they hold but the Noto Latin Extended face has it.
+FALLBACK = (
+    "noto-sans-greek-",
+    "noto-sans-cyrillic-",
+    "noto-sans-math-",
+    "noto-sans-latin-ext-",
+)
+SKIPPED = ("KaTeX_", "fustat-latin-ext-")
 
 # Right-to-left text, and scripts that need complex layout, are refused even
 # where a face has them (Epo 2026-12-10): bidi classes, then the Indic scripts
@@ -311,14 +332,20 @@ def ranges(points):
 
 def drawable(server_dir):
     starts, falls = [], set()
+    # A fallback set holds what all its files hold: a text in any style and
+    # weight falls back to one of them (Noto Sans Latin Extended's italic
+    # lacks the som sign, U+20C0).
+    sets = {prefix: [] for prefix in FALLBACK}
     for path in sorted(OUT.glob("*.ttf")):
-        if path.name.startswith("KaTeX_"):
+        if path.name.startswith(SKIPPED):
             continue
         cmap = set(TTFont(path).getBestCmap())
         if path.name.startswith(FALLBACK):
-            falls |= cmap
+            sets[next(p for p in FALLBACK if path.name.startswith(p))].append(cmap)
         else:
             starts.append(cmap)
+    for cmaps in sets.values():
+        falls |= set.intersection(*cmaps)
     server_faces = sorted(server_dir.glob("*.ttf"))
     if not server_faces:
         sys.exit(

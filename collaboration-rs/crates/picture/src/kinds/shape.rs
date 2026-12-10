@@ -6,9 +6,7 @@
 
 use std::f64::consts::PI;
 
-use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Path, PathBuilder, Point, Stroke, StrokeDash, Transform,
-};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, Path, PathBuilder, Point, Stroke, Transform};
 use yrs::Any;
 
 use super::{Align, Ctx, Props, fill_text};
@@ -16,7 +14,7 @@ use crate::Refusal;
 use crate::board::{Item, Value};
 use crate::colour;
 use crate::conic::conic_to;
-use crate::display;
+use crate::display::{self, Dash};
 use crate::geometry::Matrix;
 use crate::text::{Font, wrapped_lines};
 
@@ -114,16 +112,14 @@ pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
             miter_limit: 10.0,
             line_cap: LineCap::Butt,
             line_join: LineJoin::Miter,
-            dash: if dash {
-                StrokeDash::new(vec![12.0, 12.0], 0.0)
-            } else {
-                None
-            },
+            dash: None,
         };
+        let dash = dash.then(|| Dash::new(vec![12.0, 12.0]));
         let stroke_item = |color: Color, transform: Transform| display::Item::Stroke {
             path: path.clone(),
             color,
             stroke: stroke.clone(),
+            dash: dash.clone(),
             transform,
         };
         let fill_item = |color: Color, transform: Transform| display::Item::Fill {

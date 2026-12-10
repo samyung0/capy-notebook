@@ -234,7 +234,7 @@ pub fn icon(icon: &Icon, [x, y, size]: [f64; 3], color: Color, painter: &mut Pai
         Paint::Stroke(_) => {
             if let Some(mut stroke) = icon.stroke() {
                 stroke.width *= scale;
-                painter.stroke(path, color, stroke);
+                painter.stroke(path, color, stroke, None);
             }
         }
     }

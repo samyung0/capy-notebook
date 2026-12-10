@@ -1,8 +1,9 @@
 //! Notes (`affine:note`) as Done draws them: html2canvas's capture of the
-//! note's view (`blockImage`, html2canvas-pro 2.3.3), drawn into the note's
-//! box. The capture is opaque white under the note, has no shadows (Done's
-//! `onclone` drops every `box-shadow`) and no underline or strike (see
-//! `inline`).
+//! note's view (`blockImage`, html2canvas-pro 2.3.3) at the device scale
+//! (2, the reference pictures' and [inline::DEVICE_SCALE]), drawn into the
+//! note's box ([draw]). The capture is opaque white under the note, has no
+//! shadows (Done's `onclone` drops every `box-shadow`) and no underline or
+//! strike (see `inline`).
 //!
 //! The note is laid out as the page lays it out (`layout`): a card
 //! (`note-edgeless-block.ts`) is its stored width over its `edgeless.scale`
@@ -21,15 +22,16 @@ mod picture;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use tiny_skia::{Color, FillRule, Path, PathBuilder, Pixmap, Rect, Stroke, StrokeDash};
+use tiny_skia::{Color, FillRule, Path, PathBuilder, Pixmap, Rect, Stroke};
 use yrs::Any;
 
 use super::{Ctx, Props};
 use crate::board::{Item, Read, Value};
-use crate::display::{self, GlyphRun, PlacedGlyph};
+use crate::display::{self, Dash, GlyphRun, PlacedGlyph};
 use crate::geometry::Matrix;
 use crate::text::Font;
 use crate::{Fonts, ImageSource, Refusal, colour};
+use inline::DEVICE_SCALE;
 
 /// `DEFAULT_NOTE_WIDTH`: where an inline note's text wraps.
 const INLINE_WIDTH: f64 = 498.0;
@@ -160,11 +162,12 @@ impl Painter {
         });
     }
 
-    pub fn stroke(&mut self, path: Path, color: Color, stroke: Stroke) {
+    pub fn stroke(&mut self, path: Path, color: Color, stroke: Stroke, dash: Option<Dash>) {
         self.items.push(display::Item::Stroke {
             path,
             color,
             stroke,
+            dash,
             transform: tiny_skia::Transform::identity(),
         });
     }
@@ -219,11 +222,13 @@ fn transformed(item: display::Item, m: Matrix) -> Result<display::Item, Refusal>
             path,
             color,
             stroke,
+            dash,
             transform,
         } => display::Item::Stroke {
             path,
             color,
             stroke,
+            dash,
             transform: transform.post_concat(t),
         },
         display::Item::Glyphs(mut run) => {
@@ -254,8 +259,9 @@ fn transformed(item: display::Item, m: Matrix) -> Result<display::Item, Refusal>
         },
         display::Item::Clip { .. }
         | display::Item::Layer { .. }
+        | display::Item::Capture { .. }
         | display::Item::TurnedImage { .. } => {
-            unreachable!("a note's layout makes no rect clips, layers or turned pictures")
+            unreachable!("a note's layout makes no rect clips, layers, copies or turned pictures")
         }
     })
 }
@@ -366,39 +372,51 @@ pub fn measured(
     }))
 }
 
-/// The note as Done draws its capture: a white box the note's size, and in
-/// it the note turned about its middle, cut at the box.
+/// The note as Done draws it: html2canvas copies the note's element (its
+/// box in CSS pixels before its scale, turned content cut there) onto a
+/// white canvas at the device scale, that box rounded up to whole pixels,
+/// and Done draws the copy into the note's place on the board, which
+/// Chrome's `drawImage` shrinks with its 16-step bilinear ([crate::bitmap]):
+/// thin lines and stems come out darker than drawn at the picture's scale.
 pub fn draw(item: &Item, ctx: &Ctx) -> Result<Vec<display::Item>, Refusal> {
     let laid = lay_out(item, ctx.fonts, ctx.images)?;
     let style = Style::read(item)?;
     let [x, y, ..] = Props(item).xywh()?;
     let rotate = Props(item).number("rotate", 0.0)?;
     let (w, h) = (laid.width, laid.height);
-    let unturned = ctx.frame.origin(x, y).multiply(Matrix::scale(style.scale));
-    let turned = unturned
+    let place = ctx.frame.origin(x, y).multiply(Matrix::scale(style.scale));
+    let (l, t) = place.apply(0.0, 0.0);
+    let (r, b) = place.apply(w, h);
+    let Some(rect) = Rect::from_xywh(l as f32, t as f32, (r - l) as f32, (b - t) as f32) else {
+        return Ok(Vec::new());
+    };
+    let (width, height) = (capture_side(w), capture_side(h));
+    if width == 0 || height == 0 {
+        return Ok(Vec::new());
+    }
+    let turned = Matrix::scale(DEVICE_SCALE)
         .translate(w / 2.0, h / 2.0)
         .rotate(rotate)
         .translate(-w / 2.0, -h / 2.0);
-    let (l, t) = unturned.apply(0.0, 0.0);
-    let (r, b) = unturned.apply(w, h);
-    let Some(rect) = Rect::from_ltrb(l as f32, t as f32, r as f32, b as f32) else {
-        return Ok(Vec::new());
-    };
-    let mut items = vec![transformed(
-        display::Item::Fill {
-            path: PathBuilder::from_rect(
-                Rect::from_xywh(0.0, 0.0, w as f32, h as f32).expect("a box"),
-            ),
-            color: Color::WHITE,
-            rule: FillRule::Winding,
-            transform: tiny_skia::Transform::identity(),
-        },
-        unturned,
-    )?];
-    for item in laid.items {
-        items.push(transformed(item, turned)?);
-    }
-    Ok(vec![display::Item::Clip { rect, items }])
+    let items = laid
+        .items
+        .into_iter()
+        .map(|item| transformed(item, turned))
+        .collect::<Result<_, _>>()?;
+    Ok(vec![display::Item::Capture {
+        width,
+        height,
+        rect,
+        items,
+    }])
+}
+
+/// html2canvas's canvas side for a box side of `css` pixels: the element's
+/// side in layout units, rounded up to a whole pixel (`Math.ceil` of its
+/// bounds), times the device scale.
+fn capture_side(css: f64) -> u32 {
+    let laid = (css * 64.0).floor() / 64.0;
+    (laid.ceil() * DEVICE_SCALE) as u32
 }
 
 /// A point or a corner's cubic (start, two controls, end): html2canvas's
@@ -644,20 +662,33 @@ impl Curves {
         }
         painter.clipped(band, |inner| {
             if let Some(path) = edge.finish() {
-                let mut stroke = line.clone();
-                if dashed {
-                    stroke.dash = StrokeDash::new(vec![dash as f32, space as f32], 0.0);
-                }
-                inner.stroke(path, color, stroke);
+                let dash = dashed.then(|| Dash::new(vec![dash as f32, space as f32]));
+                inner.stroke(path, color, line.clone(), dash);
             }
             for (from, to) in gaps {
                 let mut pb = PathBuilder::new();
                 pb.move_to(from.0 as f32, from.1 as f32);
                 pb.line_to(to.0 as f32, to.1 as f32);
                 if let Some(path) = pb.finish() {
-                    inner.stroke(path, color, line.clone());
+                    inner.stroke(path, color, line.clone(), None);
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// html2canvas sizes its canvas from the element's bounds in layout
+    /// units (64ths), rounded up to a pixel, at the device scale.
+    #[test]
+    fn a_capture_is_the_box_rounded_up_at_the_device_scale() {
+        assert_eq!(capture_side(400.0), 800);
+        assert_eq!(capture_side(522.391), 1046);
+        // 100.01 is 100 in 64ths: no extra pixel.
+        assert_eq!(capture_side(100.01), 200);
+        assert_eq!(capture_side(0.01), 0);
     }
 }

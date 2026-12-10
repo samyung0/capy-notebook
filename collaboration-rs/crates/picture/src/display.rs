@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use tiny_skia::{Color, FillRule, Path, Pixmap, Rect, Stroke, Transform};
 
+pub use crate::dash::Dash;
 use crate::fonts::Face;
 
 #[derive(Clone, Debug)]
@@ -26,28 +27,39 @@ pub enum Item {
         rule: FillRule,
         transform: Transform,
     },
-    /// A stroke: width, cap, join, miter limit and dash in `stroke`, in the
-    /// path's own units (the transform scales them, as a canvas does).
+    /// A stroke: width, cap, join and miter limit in `stroke` (its own dash
+    /// unset), the dashes in `dash`, in the path's own units (the transform
+    /// scales them, as a canvas does).
     Stroke {
         path: Path,
         color: Color,
         stroke: Stroke,
+        dash: Option<Dash>,
         transform: Transform,
     },
     Glyphs(GlyphRun),
-    /// Decoded pixels drawn into `rect` (device pixels), unsmoothed edges as
-    /// a canvas draws an axis-aligned `drawImage`, bilinear inside.
+    /// Decoded pixels drawn into `rect` (device pixels) as a canvas draws an
+    /// axis-aligned `drawImage` ([crate::bitmap]).
     Image {
         pixels: Arc<Pixmap>,
         rect: Rect,
     },
     /// Decoded pixels drawn into `rect` under `transform` (from the rect's
-    /// units to device pixels), bilinear, edges anti-aliased as a canvas
-    /// draws a turned `drawImage`: a picture in a turned note.
+    /// units to device pixels), edges anti-aliased as a canvas draws a turned
+    /// `drawImage`: a picture in a turned note.
     TurnedImage {
         pixels: Arc<Pixmap>,
         rect: Rect,
         transform: Transform,
+    },
+    /// `items` painted on a white sheet `width` by `height` pixels (in its
+    /// own pixels), then the sheet drawn into `rect` (device pixels) as a
+    /// canvas draws an axis-aligned `drawImage`: a note's html2canvas copy.
+    Capture {
+        width: u32,
+        height: u32,
+        rect: Rect,
+        items: Vec<Item>,
     },
     /// What `items` paint, inside `rect` (device pixels) only.
     Clip {

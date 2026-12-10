@@ -3,9 +3,10 @@ import * as Y from 'yjs';
 import { SYMBOLS } from '@/features/graph/tools';
 import { refusedIn, refusedValue } from './boardCharacters';
 
-it('a canvas holds Latin, Greek, Cyrillic, symbols, CJK and emoji', () => {
+it('a canvas holds Latin, accented Latin, Greek, Cyrillic, symbols, CJK and emoji', () => {
   for (const text of [
     'Plain text, café — “quoted” 1/2',
+    'Zażółć gęślą jaźń; Çağrı, ığdır, şükür; Őrült ₹ ₺',
     'αβγ ΔΘΣΩ',
     'Привет, мир',
     '≤ ≥ ≠ ≈ ∞ √ → ⇒ ∑ ∫ ∀ ∃ ∈ ℝ',

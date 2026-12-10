@@ -9,13 +9,12 @@
 use std::f32::consts::PI;
 
 use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Path, PathBuilder, Point, Rect, Stroke, StrokeDash,
-    Transform,
+    Color, FillRule, LineCap, LineJoin, Path, PathBuilder, Point, Rect, Stroke, Transform,
 };
 
 use super::super::{Align, fill_text};
 use crate::conic::conic_to;
-use crate::display;
+use crate::display::{self, Dash};
 use crate::geometry::Matrix;
 use crate::text::Font;
 use crate::{Fonts, Refusal};
@@ -378,18 +377,19 @@ impl<'a> Canvas<'a> {
     }
 
     fn stroke_of(&self, scale: f64) -> Stroke {
-        let dash: Vec<f32> = self.pen.dash.iter().map(|d| (d * scale) as f32).collect();
         Stroke {
             width: (self.pen.line_width * scale) as f32,
             miter_limit: 10.0,
             line_cap: self.pen.cap,
             line_join: self.pen.join,
-            dash: if dash.is_empty() {
-                None
-            } else {
-                StrokeDash::new(dash, 0.0)
-            },
+            dash: None,
         }
+    }
+
+    /// `setLineDash`'s pattern at `scale`; none for an empty one.
+    fn dash_of(&self, scale: f64) -> Option<Dash> {
+        let dash: Vec<f32> = self.pen.dash.iter().map(|d| (d * scale) as f32).collect();
+        (!dash.is_empty()).then(|| Dash::new(dash))
     }
 
     pub fn fill(&mut self) {
@@ -420,6 +420,7 @@ impl<'a> Canvas<'a> {
             path,
             color,
             stroke: self.stroke_of(1.0),
+            dash: self.dash_of(1.0),
             transform: self.matrix.transform(),
         });
     }
@@ -612,6 +613,7 @@ impl<'a> Canvas<'a> {
             path,
             color,
             stroke: self.stroke_of(self.scale),
+            dash: self.dash_of(self.scale),
             transform: Transform::identity(),
         });
         Ok(())

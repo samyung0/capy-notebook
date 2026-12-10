@@ -475,7 +475,7 @@ Nothing of it has reached main or UAT, so no host needs cleaning.
   pixel by pixel after a 1 px tolerance for anti-aliasing, against a budget per
   kind (0 for geometry, small for text and formulas); a failure writes a diff
   image. This is the measure of "the gap is small".
-- **State (2026-12-10)**: built (`crates/picture/fixtures/*.done.png` by `gen:picture-references`, device scale 2); 10 of 15 fixtures within budget; failing: `marks` (anticlockwise arcs mirrored in `unit_arc`), `picture` (Chrome's bilinear in 16th steps), `notes` and `note-text` (html2canvas's 2× copy shrunk into the picture), `shapes` (Lora text 1.3 px low).
+- **State (2026-12-11)**: built (`crates/picture/fixtures/*.done.png` by `gen:picture-references`, device scale 2); all 16 fixtures within budget, `picture` at 0. Closed: images through Chrome's drawImage sampler (`bitmap.rs`: 16-step bilinear weights, floored, Skia's span chunks and edge rounding); notes drawn at 2× into their own copy and shrunk by the same sampler (html2canvas's copy); a dashed line or rect's sides each start their dashes (`dash.rs`, Skia's `cull_path`); shape text at the face's own line spacing in the browser (local change 94, the body's `line-height` had leaked into `measureTextInDOM`); text measured again once faces load (93); a `doc` note left out of Done. What is left is glyph rasterisation, Liberation for Arial and the notes' monospace, and the device's CJK and emoji faces (`scripts`).
 - **Formulas**: the walker's positions against the 62-formula browser truth
   from the trial, within 0.5 px; the hostile corpus with no panic; and the
   parity test of §5a (the same formulas refused on both sides).
