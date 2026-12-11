@@ -739,8 +739,13 @@ func (a *api) editAgentDocument(w http.ResponseWriter, r *http.Request, req inte
 			}
 		}
 		written, markdownCommands := 0, 0
-		normalized, err = normalizeMaterialCommands(string(mt.Kind), commands, func(i int, markdown string) ([]any, error) {
-			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, actor, req.Target.ID, i, markdown, figures)
+		convert := a.editMarkdown(ctx, commands)
+		normalized, err = normalizeMaterialCommands(string(mt.Kind), commands, func(i int, _ string) ([]any, error) {
+			converted, err := convert(i)
+			if err != nil {
+				return nil, err
+			}
+			blocks, fences, err := a.noteBlocksFromMarkdown(ctx, actor, req.Target.ID, i, converted, figures)
 			drafts = append(drafts, fences...)
 			written += len(blocks)
 			markdownCommands++
@@ -1036,17 +1041,43 @@ func nestedImages(node map[string]any) []store.InspectedImage {
 	return out
 }
 
-// noteBlocksFromMarkdown converts an insert_markdown command through the
-// collaboration service. Its quiz and flashcards fences come back as drafts
-// with ids derived from the tool call and command, so a retried edit finds
-// their rows instead of creating them again; the caller creates the rows
-// before the reference blocks are inserted, the order the editor uses. An MCP
-// write's `asset:<id>` images are the images of materialID, the note edited.
-func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, materialID string, command int, markdown string, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
-	converted, err := a.s.ConvertAgentMarkdown(ctx, markdown)
-	if err != nil {
-		return nil, nil, err
+// editMarkdown converts an edit's markdown commands (insert_markdown,
+// replace_block) all in one collaboration-service child, at the first one
+// asked for (Epo 2026-12-11: an edit never takes longer than one conversion),
+// so commands refused before it never reach the service. The command at i
+// gets its own answer or refusal, as when each converted alone; a refusal of
+// the whole fails the edit at its first markdown command.
+func (a *api) editMarkdown(ctx context.Context, commands []json.RawMessage) func(i int) (store.ConvertedMarkdown, error) {
+	var conversions []store.MarkdownConversion
+	source := map[int]int{}
+	return func(i int) (store.ConvertedMarkdown, error) {
+		if conversions == nil {
+			var sources []string
+			for command, raw := range commands {
+				var c rawCommand
+				if json.Unmarshal(raw, &c) == nil && (c.Type == "insert_markdown" || c.Type == "replace_block") && strings.TrimSpace(c.Markdown) != "" {
+					source[command] = len(sources)
+					sources = append(sources, c.Markdown)
+				}
+			}
+			converted, err := a.s.ConvertAgentMarkdown(ctx, sources)
+			if err != nil {
+				return store.ConvertedMarkdown{}, err
+			}
+			conversions = converted
+		}
+		answer := conversions[source[i]]
+		return answer.Converted, answer.Err
 	}
+}
+
+// noteBlocksFromMarkdown turns an insert_markdown command's conversion into
+// blocks. Its quiz and flashcards fences come back as drafts with ids derived
+// from the tool call and command, so a retried edit finds their rows instead
+// of creating them again; the caller creates the rows before the reference
+// blocks are inserted, the order the editor uses. An MCP write's
+// `asset:<id>` images are the images of materialID, the note edited.
+func (a *api) noteBlocksFromMarkdown(ctx context.Context, actor writeActor, materialID string, command int, converted store.ConvertedMarkdown, figures *agentFigures) ([]any, []store.EmbeddedDraft, error) {
 	ids := make([]string, len(converted.Embedded))
 	for i := range ids {
 		ids[i] = store.ChatMaterialID(actor.messageID, fmt.Sprintf("%s/%d/embedded/%d", actor.callID, command, i))

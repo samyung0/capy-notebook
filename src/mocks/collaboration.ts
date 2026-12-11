@@ -47,6 +47,7 @@ import {
   quizNode,
 } from '@/features/materials/document';
 import {
+  COLLABORATION_BUSY_REASON,
   COLLABORATION_FORBIDDEN_REASON,
   COLLABORATION_LATE_REASON,
   COLLABORATION_NOT_FOUND_REASON,
@@ -880,6 +881,24 @@ export function holdNoteReceipts(materialId: string, hold: boolean) {
 }
 
 const outdated = { reason: COLLABORATION_OUTDATED_REASON };
+const busy = { reason: COLLABORATION_BUSY_REASON };
+// Notes whose rooms would load past the service's memory share
+// (todo-collab-memory.md): every join is refused `collaboration-busy` until
+// cleared; kept across page loads, so a first open starts busy.
+const BUSY = 'capy.mock.collaboration.busy';
+
+function busyMaterials(): string[] {
+  return JSON.parse(sessionStorage.getItem(BUSY) ?? '[]') as string[];
+}
+
+/** The service refuses `materialId`'s room joins for memory, or stops. */
+export function setMockCollaborationBusy(materialId: string, value: boolean) {
+  const others = busyMaterials().filter((id) => id !== materialId);
+  sessionStorage.setItem(
+    BUSY,
+    JSON.stringify(value ? [...others, materialId] : others)
+  );
+}
 const refused = { reason: COLLABORATION_NOT_FOUND_REASON };
 // Set by refuseThisBuild(): a note room refuses every join until the page
 // reloads (the reloaded page is the new build).
@@ -1126,6 +1145,10 @@ class MockCollaborationProvider implements UnifiedProvider {
     if (!reachable()) return;
     if (buildRefused) {
       this.options.onAuthenticationFailed?.(outdated);
+      return;
+    }
+    if (busyMaterials().includes(this.options.materialId)) {
+      this.options.onAuthenticationFailed?.(busy);
       return;
     }
     if (

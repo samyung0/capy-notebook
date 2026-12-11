@@ -133,6 +133,7 @@ export type {
   LocaleInputBody,
   MarkedDrawing,
   MarkedDrawings,
+  MaterialCollaborationState,
   MaterialRef,
   MaterialUpdateResult,
   // Agent activity's Member and App options; MCPCallFilters below is the

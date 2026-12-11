@@ -108,6 +108,7 @@ import type {
   FlashcardSet,
   Generate200,
   GenerateReq,
+  GetMaterialCollaborationStateParams,
   GetMaterialParams,
   GetSourceUploadPolicyParams,
   GetStudyQuestionCountParams,
@@ -168,6 +169,7 @@ import type {
   Material,
   MaterialChildrenInputBody,
   MaterialChildrenOutputBody,
+  MaterialCollaborationState,
   MaterialCollaborationTokenBody,
   MaterialIndexOutputBody,
   MaterialPage,
@@ -8659,6 +8661,65 @@ const res = await fetch(getCloneMaterialUrl(id),
 
   const data: cloneMaterialResponse['data'] = body ? JSON.parse(body) : {}
   return { data, status: res.status, headers: res.headers } as cloneMaterialResponse
+}
+
+
+
+export type getMaterialCollaborationStateResponse200 = {
+  data: MaterialCollaborationState
+  status: 200
+}
+
+export type getMaterialCollaborationStateResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getMaterialCollaborationStateResponseSuccess = (getMaterialCollaborationStateResponse200) & {
+  headers: Headers;
+};
+export type getMaterialCollaborationStateResponseError = (getMaterialCollaborationStateResponseDefault) & {
+  headers: Headers;
+};
+
+export type getMaterialCollaborationStateResponse = (getMaterialCollaborationStateResponseSuccess | getMaterialCollaborationStateResponseError)
+
+export const getGetMaterialCollaborationStateUrl = (id: string,
+    params?: GetMaterialCollaborationStateParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/materials/${id}/collaboration-state?${stringifiedParams}` : `/api/materials/${id}/collaboration-state`
+}
+
+/**
+ * @summary A quiz's or flashcard set's stored Yjs state, for a writer whose room the collaboration server refused for memory
+ */
+export const getMaterialCollaborationState = async (id: string,
+    params?: GetMaterialCollaborationStateParams, options?: RequestInit): Promise<getMaterialCollaborationStateResponse> => {
+
+  const res = await fetch(getGetMaterialCollaborationStateUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: getMaterialCollaborationStateResponse['data'] = body ? JSON.parse(body) : {}
+  return { data, status: res.status, headers: res.headers } as getMaterialCollaborationStateResponse
 }
 
 

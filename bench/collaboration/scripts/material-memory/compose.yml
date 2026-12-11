@@ -29,8 +29,6 @@ services:
       MALLOC_ARENA_MAX: "2"
       MALLOC_TRIM_THRESHOLD_: "131072"
       MALLOC_MMAP_THRESHOLD_: "131072"
-      # run.py sets it empty for the run without the markdown converter.
-      COLLABORATION_MARKDOWN_BUNDLE: ${CM_MARKDOWN_BUNDLE:-/usr/local/share/capy/markdown.bundle.js}
       COLLABORATION_UPDATE_BURST: "100000000"
       COLLABORATION_UPDATES_PER_SECOND: "1000000"
       COLLABORATION_UPDATE_BURST_BYTES: "107374182400"
@@ -40,3 +38,9 @@ services:
       COLLABORATION_SOCKETS_PER_ADDRESS: "100000"
       COLLABORATION_JOINED_PER_USER: "100000"
       COLLABORATION_CONNECTIONS_PER_DOCUMENT: "100000"
+      # A memory share the run never fills: it measures rooms past what
+      # admission would let a host load (todo-collab-memory.md).
+      COLLABORATION_MEMORY_SHARE_BYTES: "68719476736"
+      COLLABORATION_MEMORY_RESERVE_BYTES: "1073741824"
+      # Required by the server; the run reads /metrics with the service secret.
+      COLLABORATION_METRICS_SECRET: bench-collaboration-metrics-secret

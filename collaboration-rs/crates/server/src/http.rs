@@ -205,10 +205,14 @@ async fn livez() -> &'static str {
     "ok"
 }
 
-/// The counters are the service's own (service secret): the collaboration host
-/// is public for WebSockets.
+/// The counters are the service's own (service secret, or the metrics-only
+/// one the ops service holds, Epo 2026-12-11): the collaboration host is
+/// public for WebSockets.
 async fn metrics(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    if !authorized(&app, &headers) {
+    let provided = headers
+        .get("x-collaboration-secret")
+        .and_then(|value| value.to_str().ok());
+    if !authorized(&app, &headers) && !auth::secret_matches(provided, &app.config.metrics_secret) {
         return json_response(
             StatusCode::UNAUTHORIZED,
             json!({ "message": "Unauthorized" }),
@@ -569,6 +573,11 @@ async fn command(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> 
             StatusCode::PAYLOAD_TOO_LARGE,
             json!({ "code": "update_too_large", "message": message }),
         ),
+        // Memory admission refused its build: nothing applied (review N4).
+        Err(message) if message == crate::edits::MEMORY_BUSY => json_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({ "code": "collaboration_busy", "message": message }),
+        ),
         // A room no command writes: permanent, and the caller's to avoid.
         Err(message) if message == crate::edits::CANVAS_REFUSED => json_response(
             StatusCode::CONFLICT,
@@ -596,9 +605,17 @@ async fn command(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> 
     }
 }
 
-/// `/internal/markdown/convert`: agent markdown through the editor's own
-/// import in V8. A refusal (a fence that does not parse, a limit) fails the
-/// agent's edit as is, never retried (Epo 2026-10-07).
+/// `/internal/markdown/convert`: one edit's agent markdown (`markdown`, its
+/// commands' sources in order) through the editor's import ported to Rust
+/// (`notes::markdown`), all in one child process (`markdown.rs`). It answers
+/// each source in order: the converted document, or `{"refused": message}`
+/// (a fence that does not parse, a limit) failing that command. A refusal
+/// of the whole (past the input limit, the deadline, the memory cap) fails
+/// the agent's edit as is, never retried (Epo 2026-10-07). One
+/// that found no free child within its wait gets memory
+/// admission's busy refusal (503 `collaboration_busy`, `edits::MEMORY_BUSY`):
+/// nothing was applied. A child that fails otherwise is reported and answers
+/// unavailable.
 async fn markdown(State(app): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
     if !authorized(&app, &headers) {
         return json_response(
@@ -615,29 +632,42 @@ async fn markdown(State(app): State<Shared>, headers: HeaderMap, body: Bytes) ->
     let Ok(request) = serde_json::from_slice::<Value>(&body) else {
         return invalid("invalid JSON");
     };
-    let Some(source) = request["markdown"].as_str().map(str::to_owned) else {
+    let Some(sources) = request["markdown"]
+        .as_array()
+        .filter(|sources| !sources.is_empty())
+        .and_then(|sources| {
+            sources
+                .iter()
+                .map(|source| source.as_str().map(str::to_owned))
+                .collect::<Option<Vec<String>>>()
+        })
+    else {
         return invalid("markdown is required");
     };
-    let converting = app.clone();
-    let converted = tokio::task::spawn_blocking(move || {
-        converting
-            .markdown
-            .as_ref()
-            .map(|converter| converter.convert(&source))
-    })
-    .await;
-    match converted {
-        Ok(Some(Ok(converted))) => json_response(
+    match app.markdown.convert(&sources).await {
+        crate::markdown::Outcome::Converted(json) => (
             StatusCode::OK,
-            serde_json::to_value(converted).unwrap_or(Value::Null),
-        ),
-        Ok(Some(Err(error))) => invalid(&error.to_string()),
-        Ok(None) => json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({ "message": "markdown conversion is not configured" }),
-        ),
-        Err(error) => {
-            crate::observe::capture(&error.to_string(), None, &[("stage", "markdown_convert")]);
+            [(header::CONTENT_TYPE, "application/json")],
+            json,
+        )
+            .into_response(),
+        crate::markdown::Outcome::Refused(message) => invalid(&message),
+        crate::markdown::Outcome::Busy => {
+            crate::observe::log(
+                crate::observe::Level::Info,
+                "markdown conversion refused: busy",
+                json!({}),
+            );
+            let (status, body) =
+                crate::edits::DocumentError::Unavailable(crate::edits::MEMORY_BUSY)
+                    .status_and_body();
+            json_response(
+                StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                body,
+            )
+        }
+        crate::markdown::Outcome::Failed(error) => {
+            crate::observe::capture(&error, None, &[("stage", "markdown_convert")]);
             json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 json!({ "message": "markdown conversion failed" }),
@@ -747,6 +777,9 @@ pub(crate) mod tests {
         assert_eq!(events[0].tags.get("trace_id"), Some(&trace));
     }
 
+    /// [offline_app]'s metrics-only secret.
+    const METRICS_SECRET: &str = "offline-metrics-secret-0123456789";
+
     /// An app whose database, Redis and gateway are never reached (lazy
     /// connections), for requests answered by their checks alone.
     pub(crate) fn offline_app() -> Shared {
@@ -761,9 +794,17 @@ pub(crate) mod tests {
                 ("COLLABORATION_ENGINE_SAVE_PROCESSES", "1"),
                 ("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "1"),
                 ("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "1"),
+                ("COLLABORATION_MARKDOWN_PROCESSES", "1"),
+                ("COLLABORATION_MARKDOWN_WAIT_MS", "1"),
+                ("COLLABORATION_MARKDOWN_DEADLINE_MS", "1"),
+                ("COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES", "1"),
                 ("COLLABORATION_SOURCE_DISK_DIR", disk.to_str().unwrap()),
                 ("COLLABORATION_SOURCE_DISK_BYTES", "1"),
                 ("COLLABORATION_PICTURE_FONTS", "unused"),
+                // The admission below's 8 GiB share and 1 GiB reserve.
+                ("COLLABORATION_MEMORY_SHARE_BYTES", "8589934592"),
+                ("COLLABORATION_MEMORY_RESERVE_BYTES", "1073741824"),
+                ("COLLABORATION_METRICS_SECRET", METRICS_SECRET),
             ]
             .map(|(key, value)| (key.to_owned(), value.to_owned()))
             .into(),
@@ -835,16 +876,44 @@ pub(crate) mod tests {
             sources,
             handoff: Default::default(),
             source_joins: Default::default(),
-            markdown: None,
             quiz_bounds: Default::default(),
             group_slots: Default::default(),
             board_work: crate::work::WorkLimit::new(
                 crate::work::BOARD_WORK,
                 crate::trim::give_back,
             ),
+            // An 8 GiB share with a 1 GiB reserve, read as empty: nothing
+            // a unit test does is refused for memory.
+            memory: std::sync::Arc::new(crate::memory::Memory::new(
+                8 << 30,
+                1 << 30,
+                Box::new(|| Ok(crate::memory::Reading::default())),
+                std::sync::Arc::new(|| {}),
+            )),
             // This checkout's faces (`pnpm run fonts:picture` fetches the
             // server's).
             picture_fonts: std::sync::Mutex::new(picture::Fonts::load().unwrap()),
+            picture_turn: std::sync::Arc::default(),
+            // A stand-in child (unit tests have no server binary;
+            // tests/markdown_child.rs runs the real one): an edit with a
+            // quiz fence has it refused, a panic fails, anything else
+            // converts to nothing.
+            markdown: crate::markdown::Converter::new(
+                "/bin/sh".into(),
+                vec![
+                    "-c".into(),
+                    r#"input=$(cat); case "$input" in
+                        *quiz*) printf '[{"refused":"fence 1 (quiz) is not YAML: x"}]' ;;
+                        *panic*) echo 'thread main panicked' >&2; exit 101 ;;
+                        *) printf '[{"document":{"schemaVersion":1,"value":[]},"embedded":[]}]' ;;
+                    esac"#
+                        .into(),
+                ],
+                1,
+                std::time::Duration::from_secs(5),
+                std::time::Duration::from_secs(10),
+                1 << 30,
+            ),
         })
     }
 
@@ -912,6 +981,70 @@ pub(crate) mod tests {
         assert_eq!(*command_body, *edit_body);
     }
 
+    /// Security regression (Epo 2026-12-11): the metrics-only secret the ops
+    /// service holds opens `/metrics`, as the service secret still does, and
+    /// no other route: every internal route answers it 401, and a room token
+    /// it signs (a JOIN's or a draft send's) does not verify. Fails if it
+    /// opens anything but the counters.
+    #[test]
+    fn the_metrics_secret_opens_the_metrics_alone() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let app = offline_app();
+            let status = |method: &str, path: &str, secret: &str| {
+                let request = Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("x-collaboration-secret", secret)
+                    .body(Body::from("{}"))
+                    .unwrap();
+                let router = router(app.clone());
+                async move { router.oneshot(request).await.unwrap().status() }
+            };
+            let secret = app.config.secret.clone();
+            assert_eq!(
+                status("GET", "/metrics", METRICS_SECRET).await,
+                StatusCode::OK
+            );
+            assert_eq!(status("GET", "/metrics", &secret).await, StatusCode::OK);
+            assert_eq!(
+                status("GET", "/metrics", "wrong").await,
+                StatusCode::UNAUTHORIZED
+            );
+            for path in [
+                "/internal/materials/m1/project",
+                "/internal/source-changes",
+                "/internal/source-changes/resolve",
+                "/internal/source-refresh/publish",
+                "/internal/documents/inspect",
+                "/internal/documents/edit",
+                "/internal/documents/undo",
+                "/internal/documents/create",
+                "/internal/boards/read",
+                "/internal/boards/edit",
+                "/internal/boards/question",
+                "/internal/materials/live",
+                "/internal/commands",
+                "/internal/markdown/convert",
+            ] {
+                assert_eq!(
+                    status("POST", path, METRICS_SECRET).await,
+                    StatusCode::UNAUTHORIZED,
+                    "{path}"
+                );
+            }
+            let room = "material:m1:schema:1";
+            let now = auth::now_seconds();
+            let claims = auth::claims_for(room, "u1", auth::Access::Write, now, 60);
+            let token = auth::mint(METRICS_SECRET, &claims);
+            assert!(auth::verify(&token, &app.config.secret, room, now).is_err());
+            let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+        });
+    }
+
     /// Sockets read through 8 KiB (REVIEW5 final N4): the upgrade sets the
     /// buffer, so an idle connection costs about the runbook's 30 KiB, not
     /// tungstenite's default 128 KiB on top.
@@ -954,6 +1087,64 @@ pub(crate) mod tests {
         assert_eq!(
             first,
             address(&[("cf-connecting-ip", "2001:db8:1:2:bbbb::9")])
+        );
+    }
+
+    /// The route answers what the conversion's child says: its answers as
+    /// is (a refused command among them), a failure as unavailable (and a
+    /// report); a command past 1 MiB is invalid input.
+    #[cfg(unix)]
+    #[test]
+    fn markdown_answers_what_the_child_says() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let answers = runtime.block_on(async {
+            let app = offline_app();
+            let secret = app.config.secret.clone();
+            let mut answers = Vec::new();
+            let past_the_limit = "a".repeat((1 << 20) + 1);
+            for markdown in [
+                vec!["# Notes"],
+                vec!["```quiz\nquestions: [\n```"],
+                vec!["panic"],
+                vec!["a", past_the_limit.as_str()],
+            ] {
+                let request = Request::post("/internal/markdown/convert")
+                    .header("x-collaboration-secret", &secret)
+                    .body(Body::from(json!({ "markdown": markdown }).to_string()))
+                    .unwrap();
+                let response = router(app.clone()).oneshot(request).await.unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                answers.push((status, serde_json::from_slice::<Value>(&bytes).unwrap()));
+            }
+            let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+            answers
+        });
+        assert_eq!(
+            answers,
+            [
+                (
+                    StatusCode::OK,
+                    json!([{"document": {"schemaVersion": 1, "value": []}, "embedded": []}])
+                ),
+                (
+                    StatusCode::OK,
+                    json!([{"refused": "fence 1 (quiz) is not YAML: x"}])
+                ),
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    json!({"message": "markdown conversion failed"})
+                ),
+                (
+                    StatusCode::BAD_REQUEST,
+                    json!({"code": "invalid_input", "message": "markdown is 1048577 bytes, over the 1048576-byte limit"})
+                ),
+            ]
         );
     }
 }

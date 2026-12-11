@@ -60,10 +60,19 @@ def parse_dotenv(text):
     return result
 
 
+# Secrets that guard a route on a public host: at least 32 characters, as the
+# gateway holds COLLABORATION_SECRET (`openssl rand -hex 32` gives 64). Checked
+# before every check, push and render.
+LONG_SECRETS = ("COLLABORATION_METRICS_SECRET",)
+
+
 def classify(values):
     unknown = sorted(values.keys() - MANIFEST.keys())
     if unknown:
         fail("unknown configuration keys: " + ", ".join(unknown))
+    for key in LONG_SECRETS:
+        if values.get(key) and len(values[key]) < 32:
+            fail(f"{key} must be at least 32 characters")
     return {key: MANIFEST[key]["kind"] for key in values}
 
 
@@ -212,9 +221,37 @@ def render(values, environment, output, revision):
     app["COLLABORATION_ENGINE_SAVE_PROCESSES"] = "0"
     app["COLLABORATION_ENGINE_BACKGROUND_PROCESSES"] = "0"
     app["COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES"] = str((4 if production else 3) << 30)
+    # Agent markdown conversions, each in a child process: at most 15 at once,
+    # each waiting up to 5 s for a slot (then busy) and running up to 10 s,
+    # 32 MiB each, on both hosts (Epo 2026-12-11, todo-markdown-rust.md).
+    app["COLLABORATION_MARKDOWN_PROCESSES"] = "15"
+    app["COLLABORATION_MARKDOWN_WAIT_MS"] = "5000"
+    app["COLLABORATION_MARKDOWN_DEADLINE_MS"] = "10000"
+    app["COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES"] = str(32 << 20)
     # The source rooms' disk store cap: production 10 GiB, UAT 5 GiB
     # (Epo 2026-10-17).
     app["COLLABORATION_SOURCE_DISK_BYTES"] = str((10 if production else 5) << 30)
+    # Collab's memory share of the host, RAM and swap, and the reserve its
+    # room loads leave to transients (todo-collab-memory.md, decisions 1 A
+    # and 3 B): production 6 GiB (2 GiB RAM + 4 GiB swap), UAT 2.5 GiB
+    # (0.6 + 1.9). The reserve is the 500 MiB whole-board work pool, one
+    # markdown child (32 MiB), 100 MiB of joins and no-room edits in flight
+    # and growth headroom of about a tenth of the share (600 and 250 MiB):
+    # 1.2 GiB (1232 MiB) and 0.86 GiB (882 MiB), Epo 2026-12-11.
+    collaboration_ram = (2048 if production else 614) << 20
+    collaboration_share = (6144 if production else 2560) << 20
+    app["COLLABORATION_MEMORY_SHARE_BYTES"] = str(collaboration_share)
+    app["COLLABORATION_MEMORY_RESERVE_BYTES"] = str(
+        (500 + 32 + 100 + (600 if production else 250)) << 20
+    )
+    # Its container (step 7, decision 4 B): RAM up to the RAM part, RAM and
+    # swap up to the share plus 10% (production 6.6 GiB, UAT 2.75 GiB; Epo
+    # 2026-12-11), so collab swaps its own pages and never another
+    # service's. Admission stops at the share, so "Server busy" comes first
+    # and the limit only catches what admission underestimated; past it the
+    # container is killed and restarted.
+    app["COLLABORATION_MEM_LIMIT"] = f"{collaboration_ram >> 20}m"
+    app["COLLABORATION_MEMSWAP_LIMIT"] = f"{(collaboration_share >> 20) * 11 // 10}m"
     # The retrieval container's memory and CPU on the shared app host:
     # production 3 GiB and 2 of its 4 vCPU, UAT 1.5 GiB and 1 of its 2
     # (Epo 2026-10-24, rate-limit audit; runbook §1.1).

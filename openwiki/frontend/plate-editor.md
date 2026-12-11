@@ -606,8 +606,8 @@ read ends as the link, or nothing for a non-web URL, with the URL forgotten,
 so no skeleton stays (REVIEW5 S1). Pasted images read and upload four at a
 time; the rest wait as skeletons (REVIEW5 N6). Nothing is fetched by a
 server: markdown images in agent-written notes become those links in the
-converter (`urlImageLink` in `markdownImport.ts`, shared by the browser's
-import and the server's V8 bundle), an image inside a link leaves its alt text
+converter (`agentImages` in `markdownConvert.ts`, which the collaboration
+service's Rust import ports), an image inside a link leaves its alt text
 there, and an element left empty by a dropped image (a quote, a cell) keeps an
 empty text, a list item an empty item (REVIEW5 S2). Without asset uploads
 (`allowExternalAssets` off) a pasted or imported image is a link. The image
@@ -1461,7 +1461,58 @@ deletes nothing, so text typed into them while the file was read stays. It
 takes the caret only if the caret has not moved.
 
 Every markdown import (a paste of text, the toolbar's Import, an agent's note)
-runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). Footnotes become
+runs the same rules (`noteMarkdownPlugin`, `markdown.ts`). An agent's note
+runs them in the collaboration service, ported to Rust (Epo 2026-12-11,
+`collaboration-rs/crates/notes/src/markdown.rs`; no V8 since): markdown-rs
+parses (its mdast is remark's, with GFM and math, without MDX; vendored with
+linear-time parsing and fixes, `collaboration-rs/vendor/markdown-rs/README.md`),
+and Plate's deserializer rules, these and `convertAgentMarkdown`'s steps are
+ported. Each conversion runs in a child process of the service's binary
+(`crates/server/src/markdown.rs`), one for all of an edit's markdown
+commands, each answered or refused on its own (Epo 2026-12-11), at most
+`COLLABORATION_MARKDOWN_PROCESSES` at once, killed at its deadline or when
+its request goes, its data capped on Linux and at nice 19, below the rooms,
+inside the Office engines' sandbox (no network, no file but its own `/proc`
+entries, no new process), with none of the service's environment but the
+allocator's tuning; a child that cannot apply its limits or sandbox
+converts nothing, and a crash, stall or blow-up fails only that edit, as a
+refusal ("Could not edit the document: markdown conversion failed;
+nothing was changed", Epo 2026-12-11): converting saves nothing, so the
+outcome is never unknown. A command's markdown past 1 MiB is refused
+before it waits (each command's limit; the child's cap guards an edit's
+total, Epo 2026-12-11). One that finds no free child within 5 s gets
+memory admission's busy refusal (503 `collaboration_busy`;
+todo-collab-memory.md)
+and nothing is applied; once started it has its full 10 s, so "stopped
+after 10 s" always means the markdown itself (Epo 2026-12-11).
+A parity corpus holds the port to the browser's import
+(`crates/notes/fixtures/markdown`: synthetic sources of every node, mark,
+fence, URL rule and emoji, hostile ones, and frozen repository pages);
+`pnpm run gen:markdown-parity` rewrites its answers and remark-emoji's
+shortcode table (`emoji_names.rs`), `markdownParity.test.ts` fails when they
+are stale and `crates/notes/tests/markdown.rs` when the port differs, so a
+change to Plate, remark or these rules is made on both sides. Only errors
+worded by another parser differ (YAML, `JSON.parse`, zod), a tab after `>`
+stays in the quote's text (the vendor README lists the junk-input edges
+left), and the port refuses some sources the browser takes: the
+pre-scan's (`prescan.rs`) upper-bound counts, taken on every line, code
+included (more than 32 lists, quotes or footnotes nested on a line,
+10,000 list items and footnotes), a parsed tree nesting past 128 (before
+the rules recurse through it), and more inline nodes than a note holds
+(before the document is built). The pre-scan's node count takes each table
+row with every cell it holds, pipes or not. The parse is linear in time;
+its memory, set by markdown-rs's 32-byte events, is 1–15 MiB for real pages
+and 180–395 MiB for the worst 1 MiB sources inside those bounds, which the
+child's 32 MiB cap refuses with "markdown conversion stopped at the 32 MiB
+memory limit; send the markdown in smaller parts" (Epo 2026-12-11: 15
+children at 32 MiB, 10 s; todo-markdown-rust.md). The cap also refuses about
+1 MiB of short-line text in one block, which the browser converts to a note
+of one or two nodes: a paragraph of 25–35 columns a line (45–60 columns
+need 28–30 MiB), a quote of 25–50 (55 needs exactly 32 MiB), a list item of
+25–35 (45 needs 31 MiB); the cost follows lines, not bytes (a 727 KB
+paragraph of 40,000 vocabulary lines needs 27 MiB). Such text is rare (a
+pasted poem, word list or log in one block), and the refusal asks for
+smaller parts. Footnotes become
 text, as no block draws them (Epo 2026-10-14): a reference `[^1]` is its label
 in superscript where it stood, and a definition `[^1]: …` its paragraphs, the
 first led by the same superscript label. A ```` ```flashcards ```` fence carries
@@ -1679,7 +1730,21 @@ read.
 `collaboration-outdated` stops the editor
 for the page load (see [Client protocol](#client-protocol-and-the-release-nudge)),
 `collaboration-unassigned-id` is not retried (see [client ids](#client-ids)),
-and anything else (an expired token,
+`collaboration-busy` (the room would load past collab's memory share,
+todo-collab-memory.md) is retried on the same backoff while the editor says
+"Server busy" at once, neutral, with the tooltip "Your edits are kept on
+this device and sync when the server has room" (in the header and in a
+dialog's labelled status, the Mermaid source dialog's and the assignment
+report's): a note edits on its saved
+copy before its first sync (or in offline mode after it), a writer's quiz or
+set edits on its device copy, or else on its stored state from
+`GET /api/materials/{id}/collaboration-state`, under its token's client id,
+offline under the busy status (`ItemRoom.editWhileBusy`; one whose room
+never loaded waits for its join), and a wait past the 30 s stays busy
+rather than turning red (`roomReconnector.busy`) while the socket is open;
+one whose socket dropped since is a lost connection and goes the offline
+way (review N7 of todo-collab-memory.md). A loaded room's join
+is never refused for memory. Anything else (an expired token,
 a room being reset, a client-id clash) is retried. A loss still unresolved after 30 s while
 online puts an editor that synced once into offline mode (before the first
 sync it turns the status red). A join, first or after a reload, has the same

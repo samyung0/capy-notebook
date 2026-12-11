@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/samyung0/capy-notebook/server/internal/obs"
 	"io"
@@ -21,9 +22,26 @@ type EditRefusal struct {
 	// text, or the material's blocks); the gateway passes them to the agent
 	// unchanged and keeps them out of the stored message.
 	Details json.RawMessage
+	// cause is ErrCollaborationBusy for a busy refusal.
+	cause error
 }
 
 func (e *EditRefusal) Error() string { return string(e.Code) + ": " + e.Message }
+
+func (e *EditRefusal) Unwrap() error { return e.cause }
+
+// ErrCollaborationBusy: the collaboration server's memory share is full
+// (todo-collab-memory.md, admission), so an edit, a board read, a picture or
+// a markdown conversion was refused before anything applied. It is an
+// EditRefusal with unavailable_target and CollaborationBusyText, which the
+// chat agent and MCP read (a person or the model may try again; nothing
+// retries by itself), and publishing's picture wait answers it as pictures
+// still drawing.
+var ErrCollaborationBusy = errors.New("collaboration server busy")
+
+// CollaborationBusyText is what the agent reads for a busy refusal (Epo
+// 2026-12-11, human/mcp.md).
+const CollaborationBusyText = "The server is busy; nothing was changed. Try again in a minute."
 
 // DocumentTarget names one editable resource for the authority.
 type DocumentTarget struct {
@@ -136,7 +154,20 @@ var limitMessages = map[string]string{
 // receipt with an Undo payload of up to 8 MiB of updates in base64.
 const collaborationAnswerLimit = 12 << 20
 
+// markdownAnswerLimit bounds a write's markdown answers: the conversion child
+// holds its whole answer under its data cap (collab's
+// COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES, 32 MiB), so no answer it can
+// produce is longer, whatever the number of commands or fences (the
+// 2026-12-11 recheck, R3).
+const markdownAnswerLimit = 32 << 20
+
 func (s *Store) postCollaboration(ctx context.Context, baseURL, secret, path string, body any, out any) error {
+	return s.postCollaborationUpTo(ctx, collaborationAnswerLimit, baseURL, secret, path, body, out)
+}
+
+// postCollaborationUpTo is postCollaboration reading at most limit bytes of the
+// answer.
+func (s *Store) postCollaborationUpTo(ctx context.Context, limit int64, baseURL, secret, path string, body any, out any) error {
 	if baseURL == "" || secret == "" {
 		return ErrAuthorityUnavailable
 	}
@@ -156,7 +187,7 @@ func (s *Store) postCollaboration(ctx context.Context, baseURL, secret, path str
 		return fmt.Errorf("%w: %v", ErrAuthorityUnavailable, err)
 	}
 	defer response.Body.Close()
-	payload, _ := io.ReadAll(io.LimitReader(response.Body, collaborationAnswerLimit))
+	payload, _ := io.ReadAll(io.LimitReader(response.Body, limit))
 	if response.StatusCode == http.StatusOK {
 		if out == nil {
 			return nil
@@ -171,6 +202,9 @@ func (s *Store) postCollaboration(ctx context.Context, baseURL, secret, path str
 	_ = json.Unmarshal(payload, &refusal)
 	if readable, ok := limitMessages[refusal.Message]; ok {
 		refusal.Message = readable
+	}
+	if response.StatusCode == http.StatusServiceUnavailable && refusal.Code == "collaboration_busy" {
+		return &EditRefusal{Code: agenttools.ErrUnavailableTarget, Message: CollaborationBusyText, cause: ErrCollaborationBusy}
 	}
 	switch response.StatusCode {
 	case http.StatusRequestEntityTooLarge:
@@ -300,13 +334,49 @@ type ConvertedMarkdown struct {
 	} `json:"embedded"`
 }
 
-// ConvertAgentMarkdown converts through the collaboration service, which runs
-// the editor's markdown import. A fence that does not parse comes back as an
-// EditRefusal naming it.
-func (s *Store) ConvertAgentMarkdown(ctx context.Context, markdown string) (ConvertedMarkdown, error) {
-	var out ConvertedMarkdown
-	err := s.postCollaboration(ctx, s.markdownURL, s.markdownSecret, "/internal/markdown/convert", map[string]string{"markdown": markdown}, &out)
-	return out, err
+// MarkdownConversion is one source's answer: its conversion, or Err, an
+// EditRefusal naming what it refuses (a fence that does not parse, a limit).
+type MarkdownConversion struct {
+	Converted ConvertedMarkdown
+	Err       error
+}
+
+// ConvertAgentMarkdown converts one write's markdown, each command's source in
+// order, through the collaboration service, which runs the editor's markdown
+// import, all in one child (Epo 2026-12-11: one slot wait, one deadline and one
+// memory cap a write). A refusal of the whole (busy, a command past the input
+// limit, the deadline, the memory cap) is the error; so is a conversion that
+// failed, as an EditRefusal: converting saves nothing, so its outcome is
+// known (the 2026-12-11 combined review).
+func (s *Store) ConvertAgentMarkdown(ctx context.Context, sources []string) ([]MarkdownConversion, error) {
+	var answers []struct {
+		ConvertedMarkdown
+		Refused *string `json:"refused"`
+	}
+	err := s.postCollaborationUpTo(ctx, markdownAnswerLimit, s.markdownURL, s.markdownSecret, "/internal/markdown/convert", map[string][]string{"markdown": sources}, &answers)
+	var refusal *EditRefusal
+	if errors.As(err, &refusal) {
+		return nil, err
+	}
+	if err == nil && len(answers) != len(sources) {
+		err = fmt.Errorf("%d markdown answers for %d sources", len(answers), len(sources))
+	}
+	if err != nil {
+		// A crashed child, an unreadable answer, the service out of reach.
+		// Collab reports its failures with the child's stderr (the recheck,
+		// R2); this logs the cause only.
+		obs.Log(ctx).Warn("markdown conversion failed", "error", err)
+		return nil, &EditRefusal{Code: agenttools.ErrUnavailableTarget, Message: "markdown conversion failed; nothing was changed"}
+	}
+	out := make([]MarkdownConversion, len(answers))
+	for i, answer := range answers {
+		if answer.Refused != nil {
+			out[i].Err = &EditRefusal{Code: agenttools.ErrInvalidInput, Message: *answer.Refused}
+		} else {
+			out[i].Converted = answer.ConvertedMarkdown
+		}
+	}
+	return out, nil
 }
 
 // EmbeddedDrafts are the converted fences as drafts with the given row ids.

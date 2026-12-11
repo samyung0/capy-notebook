@@ -3,10 +3,10 @@
 #   generate.sh <checkout> [families]
 # <checkout>: a main checkout from before the Rust cutover removed the Node
 # server (its collaboration/src is the oracle: edits, inspect, children and
-# commands last regenerated on 0dad0d1c, markdown on 81637908 (agent markdown
-# read without MDX, library figures), the other families on e2270ccc),
-# with node_modules and collaboration/node_modules installed and
-# collaboration/dist/markdown.bundle.mjs built (scripts/build-markdown.mjs).
+# commands last regenerated on 0dad0d1c, the other families on e2270ccc),
+# with node_modules and collaboration/node_modules installed. Agent markdown
+# has its own corpus, written from the editor's import
+# (fixtures/markdown, `pnpm run gen:markdown-parity`).
 # families: comma list, default all.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -33,5 +33,5 @@ JSON
 trap 'rm -f "$src/zz-corpus.ts" "$checkout/collaboration/tsconfig.corpus.json"' EXIT
 register="$(cd "$here" && node -p "require('node:url').pathToFileURL(require('node:path').resolve('raw-register.mjs')).href")"
 cd "$checkout/collaboration"
-CORPUS_OUT="$here" CORPUS_FAMILIES="${2:-projection,ops,multi,bootstrap,validation,edits,children,commands,inspect,markdown}" \
+CORPUS_OUT="$here" CORPUS_FAMILIES="${2:-projection,ops,multi,bootstrap,validation,edits,children,commands,inspect}" \
   NODE_OPTIONS="--max-old-space-size=8192 --import=$register" node_modules/.bin/tsx --tsconfig tsconfig.corpus.json src/zz-corpus.ts

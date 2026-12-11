@@ -1426,6 +1426,8 @@
   "editor_embed_preview": "Preview",
   "editor_status_saved": "Saved",
   "editor_status_offline": "Offline",
+  "editor_status_busy": "Server busy",
+  "editor_status_busy_tooltip": "Your edits are kept on this device and sync when the server has room",
   "editor_status_unavailable": "Cloud unavailable",
   "editor_status_reconnecting": "Reconnecting…",
   "editor_open_slowed": "Opening is slowed because many large files were opened recently.",

@@ -25,6 +25,7 @@ function combined(a: ItemRoomStatus, b: ItemRoomStatus): ItemRoomStatus {
   const rank: ItemRoomStatus[] = [
     'unavailable',
     'offline',
+    'busy',
     'opening',
     'syncing',
     'saved',
@@ -158,10 +159,13 @@ export function useQuizRooms(
     () => (contentUndo && keysUndo ? pairedUndo(contentUndo, keysUndo) : null),
     [contentUndo, keysUndo]
   );
+  // Refused busy, a writer's rooms edit on before their sync (`early`,
+  // todo-collab-memory.md).
   const ready =
     !!content.room &&
-    content.snapshot.synced &&
-    (!withKeys || (!!keys.room && keys.snapshot.synced));
+    (content.snapshot.synced || content.snapshot.early) &&
+    (!withKeys ||
+      (!!keys.room && (keys.snapshot.synced || keys.snapshot.early)));
   const contentRecovery = content.snapshot.recovery;
   const keysRecovery = withKeys ? keys.snapshot.recovery : null;
   const contentRoom = content.room;

@@ -1300,6 +1300,8 @@
   "editor_embed_preview": "预览",
   "editor_status_saved": "已保存",
   "editor_status_offline": "离线",
+  "editor_status_busy": "服务器繁忙",
+  "editor_status_busy_tooltip": "你的编辑保存在此设备上，服务器有空间时会同步",
   "editor_status_unavailable": "云端不可用",
   "editor_status_reconnecting": "正在重新连接…",
   "editor_open_slowed": "最近打开了很多大文件，打开速度已放慢。",

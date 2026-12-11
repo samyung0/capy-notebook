@@ -328,9 +328,14 @@ async fn replay_board(
         .take()
         .ok_or("a board's read holds no canvas")?;
     let version = durable.version;
+    let bytes = durable.base.len() + durable.rows.iter().map(Vec::len).sum::<usize>();
     let permit = app
         .board_work
-        .acquire(WorkKind::Projection, material_id)
+        .acquire(
+            WorkKind::Projection,
+            material_id,
+            WorkKind::Projection.charge(bytes as u64),
+        )
         .await;
     // The rows and their replay go before the permit, whose drop asks for
     // a trim.

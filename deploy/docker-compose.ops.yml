@@ -24,6 +24,12 @@ services:
       # Reader URL for the shared knowledge library on the ingest host.
       # Empty disables the read-only Library section.
       OPS_LIBRARY_DATABASE_URL: ${OPS_LIBRARY_DATABASE_URL:-}
+      # The collaboration server's /metrics for the Health page's memory card
+      # (todo-collab-memory.md step 6): the main stack's service on the
+      # shared `capy` network, read with the secret that opens /metrics and
+      # nothing else (Epo 2026-12-11).
+      OPS_COLLABORATION_URL: http://collaboration:1234
+      OPS_COLLABORATION_METRICS_SECRET: ${COLLABORATION_METRICS_SECRET:?set COLLABORATION_METRICS_SECRET}
       OPS_CF_ACCESS_ISSUER: ${OPS_CF_ACCESS_ISSUER:?set OPS_CF_ACCESS_ISSUER}
       OPS_CF_ACCESS_AUDIENCE: ${OPS_CF_ACCESS_AUDIENCE:?set OPS_CF_ACCESS_AUDIENCE}
       OPS_CF_ACCESS_JWKS_URL: ${OPS_CF_ACCESS_JWKS_URL:-}

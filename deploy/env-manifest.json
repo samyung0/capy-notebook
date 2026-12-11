@@ -452,6 +452,11 @@
       "kind": "variable",
       "targets": ["local"]
     },
+    "COLLABORATION_METRICS_SECRET": {
+      "kind": "secret",
+      "targets": ["app", "ops"],
+      "required_for": ["app", "ops"]
+    },
     "COLLABORATION_SECRET": {
       "kind": "secret",
       "targets": ["app"],

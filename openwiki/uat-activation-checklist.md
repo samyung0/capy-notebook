@@ -88,6 +88,24 @@ On the app host, as root (set up in
   `curl -sI https://uat-deploy.capynotebook.com` answers with the Access login
   redirect or a 403.
 
+Collaboration memory (todo-collab-memory.md): before the first deploy that
+carries it, Epo sets `COLLABORATION_METRICS_SECRET` (`openssl rand -hex 32`,
+a different value per environment) in the UAT and the production GitHub
+environments; the app, ingest and Ops renders refuse to run without it. On
+the app host,
+`docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' $(docker ps -qf name=collaboration)`
+prints `643825664 2952790016` (614 MiB of RAM, 2.75 GiB with swap: the
+2.5 GiB share plus 10%; production 2 GiB and 6.6 GiB), and Ops' Health page
+shows the Collaboration memory card with used of a 2.5 GiB share (no error,
+so Ops reads collab's `/metrics` with the metrics secret).
+`curl -s -H "X-Collaboration-Secret: $COLLABORATION_METRICS_SECRET" http://127.0.0.1:1234/metrics | grep memory`
+shows `capy_collaboration_memory_share_bytes 2684354560`,
+`capy_collaboration_memory_reserve_bytes 924844032` (882 MiB, 0.86 GiB;
+production 1232 MiB, 1.2 GiB) and a used line, and the
+same secret on an internal route
+(`curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Collaboration-Secret: $COLLABORATION_METRICS_SECRET" http://127.0.0.1:1234/internal/documents/inspect`)
+answers `401`.
+
 In Ops, DeepSeek V4.1 Flash 1017 (`openrouter` /
 `deepseek/deepseek-v4.1-flash-1017`) is at 16 in flight, UAT's share of the
 OpenRouter account (production 84; Epo 2026-11-04), and the ingest host and

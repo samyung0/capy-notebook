@@ -5,6 +5,7 @@ import {
 } from '@/api/client';
 import { reconnectDelay } from '@/features/collaboration/reconnectDelay';
 import {
+  COLLABORATION_BUSY_REASON,
   COLLABORATION_FORBIDDEN_REASON,
   COLLABORATION_LATE_REASON,
   COLLABORATION_NOT_FOUND_REASON,
@@ -22,6 +23,7 @@ export type RoomRefusal =
   | 'outdated'
   | 'late'
   | 'unassigned'
+  | 'busy'
   | 'retry';
 
 /**
@@ -30,7 +32,8 @@ export type RoomRefusal =
  * "Failed to get token" text). `outdated`: this build's client protocol is
  * refused, so only a page reload helps. `late`: the session is older than the
  * room's collection window, so its edits go through the late merge.
- * `deleted`: the token request answered that the item was deleted (410
+ * `busy`: the room would load past the server's memory share, so the editor
+ * keeps its edits on this device and joins again on its backoff. `deleted`: the token request answered that the item was deleted (410
  * `item_deleted`, Q41), so unsent edits stay to copy (Q39). Anything
  * unnamed (an expired token, a room being reset) is worth retrying with a
  * fresh token.
@@ -39,6 +42,7 @@ export function roomRefusal(reason: string, tokenError?: unknown): RoomRefusal {
   if (reason === COLLABORATION_OUTDATED_REASON) return 'outdated';
   if (reason === COLLABORATION_LATE_REASON) return 'late';
   if (reason === COLLABORATION_UNASSIGNED_ID_REASON) return 'unassigned';
+  if (reason === COLLABORATION_BUSY_REASON) return 'busy';
   // A read token on reconnect is thrown by the token function itself, so the
   // provider wraps the reason in its own text.
   if (reason.includes(COLLABORATION_READ_ONLY_REASON)) return 'readOnly';
@@ -125,15 +129,21 @@ interface ReconnectableProvider {
  */
 export function roomReconnector({
   provider,
+  onBusy,
   onStuck,
 }: {
   provider: () => ReconnectableProvider | null | undefined;
+  /** Refused busy (`busy`), at once, and again in place of `onStuck` while
+   * the refusals are busy ones and the socket stays open. */
+  onBusy: () => void;
   /** Still not connected after RECONNECT_GRACE_MS while the browser is
    * online: from the join's start (`started`) or a lost connection. */
   onStuck: () => void;
 }) {
   let attempts = 0;
   let disposed = false;
+  // The last refusal was busy: the editor says so, not that it is stuck.
+  let busy = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let stuck: ReturnType<typeof setTimeout> | undefined;
   // `from`: when the wait began, earlier than now for a note's join (its
@@ -145,8 +155,14 @@ export function roomReconnector({
         stuck = undefined;
         if (disposed) return;
         // Offline has its own status; keep waiting for the network instead.
-        if (navigator.onLine) onStuck();
-        else watch();
+        if (!navigator.onLine) watch();
+        // A busy refusal stands while the socket is open; one that dropped
+        // since is a lost connection, not a busy server (review N7).
+        else if (busy && socketOpen(provider())) onBusy();
+        else {
+          busy = false;
+          onStuck();
+        }
       },
       Math.max(0, from + RECONNECT_GRACE_MS - Date.now())
     );
@@ -164,6 +180,13 @@ export function roomReconnector({
     retry = setTimeout(() => rejoin(current), reconnectDelay(attempts++));
   };
   return {
+    /** Refused busy: retried as any refusal, and the editor says so at once
+     * rather than after RECONNECT_GRACE_MS (todo-collab-memory.md). */
+    busy() {
+      busy = true;
+      reconnect();
+      onBusy();
+    },
     /** The provider's `close`. A socket close reconnects by itself. */
     closed(socketOpen: boolean) {
       if (socketOpen) reconnect();
@@ -172,10 +195,13 @@ export function roomReconnector({
     /** Synced again. */
     connected() {
       attempts = 0;
+      busy = false;
       clearTimeout(stuck);
       stuck = undefined;
     },
-    /** The socket dropped; the websocket provider retries by itself. */
+    /** The socket dropped, or the tab shows again unsynced; the websocket
+     * provider retries by itself. A busy refusal stands until a sync, or
+     * until the watch finds the socket closed. */
     disconnected: () => watch(),
     dispose() {
       disposed = true;
@@ -183,7 +209,10 @@ export function roomReconnector({
       clearTimeout(stuck);
     },
     /** A refusal worth retrying with a fresh token. */
-    refused: reconnect,
+    refused() {
+      busy = false;
+      reconnect();
+    },
     /** Joined, and the room's answer waits on the user's open budget: the
      * room is reachable, so the wait never counts as stuck. */
     slowed() {

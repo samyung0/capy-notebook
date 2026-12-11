@@ -966,7 +966,16 @@ episode only; the next failure shows it again. A connection still lost after
 30 s puts an editor that synced once into offline mode; before the first sync
 it shows only the header's red status (a note shows the `unreachable` strip with
 Retry over what it painted, and so does a canvas, over its board or its loader;
-"Waiting for connection" is for a browser offline with nothing to show).
+"Waiting for connection" is for a browser offline with nothing to show). A
+join refused `collaboration-busy` (collab's memory share is full,
+todo-collab-memory.md) is no failure: the header says "Server busy" at once,
+neutral, its tooltip "Your edits are kept on this device and sync when the
+server has room", with no strip and no Retry, while the join retries on its
+backoff; a note edits on its saved copy meanwhile, a writer's quiz or set on
+its device copy or stored state, and one synced before goes into offline mode
+under the busy status, its offline strip showing (Epo 2026-12-11). A socket
+that drops after a busy refusal is a lost connection: past the 30 s the
+status reads offline, not "Server busy".
 
 A source save that fails slowly (an Office engine timeout or a dead worker, a
 checkpoint that moved again after the reload and merge, a network error or a

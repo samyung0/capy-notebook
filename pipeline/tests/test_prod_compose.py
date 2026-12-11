@@ -80,6 +80,50 @@ def test_collaboration_runs_without_capabilities_or_privilege_gain(
     assert "no-new-privileges:true" in service["security_opt"]
 
 
+def test_collaboration_has_its_memory_share_and_limit() -> None:
+    """todo-collab-memory.md steps 1 and 7: admission's share and reserve and
+    the container's limit (RAM part, RAM plus swap up to the share plus 10%,
+    Epo 2026-12-11) come from each environment's rendered configuration, with
+    no default; restarts stay. So does the secret that opens its /metrics
+    alone (Epo 2026-12-11)."""
+    service = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"][
+        "collaboration"
+    ]
+
+    assert service["mem_limit"] == (
+        "${COLLABORATION_MEM_LIMIT:?set COLLABORATION_MEM_LIMIT}"
+    )
+    assert service["memswap_limit"] == (
+        "${COLLABORATION_MEMSWAP_LIMIT:?set COLLABORATION_MEMSWAP_LIMIT}"
+    )
+    for name in (
+        "COLLABORATION_MEMORY_SHARE_BYTES",
+        "COLLABORATION_MEMORY_RESERVE_BYTES",
+        "COLLABORATION_METRICS_SECRET",
+    ):
+        assert service["environment"][name] == f"${{{name}:?set {name}}}"
+    assert service["restart"] == "unless-stopped"
+
+
+def test_ops_reads_collaboration_metrics_with_the_metrics_secret_alone() -> None:
+    """(security regression, Epo 2026-12-11) The ops service reads
+    collaboration's /metrics with the metrics-only secret, required, and never
+    holds the service secret that signs room tokens and opens the internal
+    routes."""
+    service = yaml.safe_load(
+        COMPOSE.with_name("docker-compose.ops.yml").read_text(encoding="utf-8")
+    )["services"]["ops"]
+    environment = service["environment"]
+
+    assert environment["OPS_COLLABORATION_METRICS_SECRET"] == (
+        "${COLLABORATION_METRICS_SECRET:?set COLLABORATION_METRICS_SECRET}"
+    )
+    assert not any(
+        "COLLABORATION_SECRET" in f"{name}={value}"
+        for name, value in environment.items()
+    )
+
+
 def test_retrieval_has_a_memory_and_cpu_limit() -> None:
     """(security regression: rate-limit audit L13) The retrieval container's
     memory and CPU come from each environment's rendered configuration, so a

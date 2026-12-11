@@ -49,6 +49,7 @@ use crate::access;
 use crate::app::Shared;
 use crate::auth::{Access, RoomName};
 use crate::edits::{DocumentError, Operation, ROOM_RESET, UPDATE_TOO_LARGE};
+use crate::memory::Path;
 use crate::note_store;
 use crate::observe::{Level, log};
 use crate::room::{AgentEdit, MarkedBoard as Marked, RoomCmd};
@@ -362,9 +363,9 @@ pub async fn read(app: &Shared, request: &ReadRequest) -> Result<Value, Document
             Some(state) => state,
             None => stored_board(app, &request.material_id).await?,
         };
-        let permit = app.board_work.acquire(WorkKind::Agent, &room).await;
+        let work = agent_work(app, &room, &state).await?;
         return tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+            let _work = work;
             let doc = replayed(&state, 0)?;
             drop(state);
             let txn = doc.transact();
@@ -400,9 +401,9 @@ async fn built_board(
         Some(state) => state,
         None => stored_board(app, material_id).await?,
     };
-    let permit = app.board_work.acquire(WorkKind::Agent, room).await;
+    let work = agent_work(app, room, &state).await?;
     let built = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
+        let _work = work;
         let doc = replayed(&state, 0)?;
         drop(state);
         records::read(&doc.transact()).map(|read| Arc::new(cache::Built::of(&read)))
@@ -614,9 +615,9 @@ pub async fn edit(app: &Shared, request: &EditRequest) -> Result<Value, Document
         }
         None => stored_board(app, &request.material_id).await?.0,
     };
-    let permit = app.board_work.acquire(WorkKind::Agent, &room).await;
+    let work = agent_work(app, &room, &state).await?;
     let edited = tokio::task::spawn_blocking(move || -> Result<write::Edited, DocumentError> {
-        let _permit = permit;
+        let _work = work;
         let doc = scratch(&state, &taken).map_err(DocumentError::Unknown)?;
         drop(state);
         Ok(write::apply(
@@ -688,6 +689,45 @@ pub async fn edit(app: &Shared, request: &EditRequest) -> Result<Value, Document
 /// What the board work permits name a question's canvas by: it has no room.
 const QUESTION_WORK: &str = "question-board";
 
+/// An agent's read or edit of a board of `state`, charged 25 times its
+/// bytes ([WorkKind::charge]).
+async fn agent_work(
+    app: &Shared,
+    room: &str,
+    state: &[Vec<u8>],
+) -> Result<(crate::work::Permit, crate::memory::Charge), DocumentError> {
+    let bytes = state.iter().map(Vec::len).sum::<usize>() as u64;
+    admitted_work(
+        app,
+        WorkKind::Agent,
+        Path::Edit,
+        room,
+        WorkKind::Agent.charge(bytes),
+    )
+    .await
+}
+
+/// The board work pool's permit for `kind` of work on `room` charged
+/// `charge` bytes, then memory's admission of it as a transient
+/// (todo-collab-memory.md, rule 3), both held until the work ends. Past
+/// collab's share it is refused busy ([crate::edits::MEMORY_BUSY]) with
+/// nothing done.
+async fn admitted_work(
+    app: &Shared,
+    kind: WorkKind,
+    path: Path,
+    room: &str,
+    charge: u64,
+) -> Result<(crate::work::Permit, crate::memory::Charge), DocumentError> {
+    let permit = app.board_work.acquire(kind, room, charge).await;
+    let charged = app
+        .memory
+        .transient(path, room, charge)
+        .await
+        .map_err(|_| DocumentError::Unavailable(crate::edits::MEMORY_BUSY))?;
+    Ok((permit, charged))
+}
+
 /// `/internal/boards/question` (Epo 2026-12-08): a quiz or bank question's
 /// canvas, worked on as its bytes alone, with no room, receipt or access
 /// check (Go admits the caller to the quiz or bank and stores the result).
@@ -721,10 +761,29 @@ async fn question(app: &Shared, request: QuestionRequest) -> Result<Value, Docum
         ),
         None => (crate::model::BOARD_FIRST_STATE.to_vec(), false),
     };
-    let permit = app.board_work.acquire(WorkKind::Agent, QUESTION_WORK).await;
+    // A draw is charged by its largest picture, decoded one at a time;
+    // without one, as an agent's work on the board.
+    let (kind, path, charge) = match draw {
+        true => {
+            let largest = images.values().map(|file| picture::pixels(file)).max();
+            let charge = crate::work::picture_charge(largest.unwrap_or(0));
+            (WorkKind::Picture, Path::Picture, charge)
+        }
+        false => (
+            WorkKind::Agent,
+            Path::Edit,
+            WorkKind::Agent.charge(state.len() as u64),
+        ),
+    };
+    // A draw waits for its turn on the faces before its charges (review N6).
+    let turn = match draw {
+        true => Some(app.picture_turn.clone().lock_owned().await),
+        false => None,
+    };
+    let work = admitted_work(app, kind, path, QUESTION_WORK, charge).await?;
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
-        let _permit = permit;
+        let _work = (turn, work);
         let painter = draw.then(|| Painter {
             images: &images,
             fonts: &app.picture_fonts,

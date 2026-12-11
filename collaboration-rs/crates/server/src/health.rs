@@ -134,6 +134,7 @@ pub async fn run(app: Shared) {
                 "lag_max_ms": max.round(),
                 "lag_p99_ms": percentile(&mut lags, 0.99).round(),
                 "material_stores": app.health.material.take(),
+                "memory": app.memory.take_stats(),
                 "office": { "background": background, "save": save },
                 "source_stores": app.health.source.take(),
                 "updates_per_s": rate(app.stats.updates.swap(0, Ordering::Relaxed)),
@@ -180,11 +181,13 @@ pub async fn metrics(app: &Shared) -> String {
             stats.oldest_closed.load(Ordering::Relaxed),
         )
         + &format!(
-            "capy_collaboration_board_work_held {}\ncapy_collaboration_board_work_queue {}\ncapy_collaboration_trim_requests_total {}\n",
+            "capy_collaboration_board_work_held {}\ncapy_collaboration_board_work_held_bytes {}\ncapy_collaboration_board_work_queue {}\ncapy_collaboration_trim_requests_total {}\n",
             app.board_work.held(),
+            app.board_work.held_bytes(),
             app.board_work.queue(),
             crate::trim::requests(),
         )
+        + &app.memory.metrics()
 }
 
 /// Resident set size from /proc (0 where there is none, as on Windows).

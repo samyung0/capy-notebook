@@ -260,6 +260,29 @@ pub(crate) async fn doc_rows(
         .collect())
 }
 
+/// A material's stored document bytes, read without its rows (memory
+/// admission, review N5): the content's base and log and its keys' (a
+/// quiz's load replays its other document too), with its kind. None before
+/// a first load stored it.
+pub async fn stored_bytes(
+    pool: &Pool,
+    material_id: &str,
+) -> Result<Option<(String, u64)>, StoreError> {
+    let client = pool.get().await?;
+    let found = client
+        .query_opt(
+            "SELECT m.kind, octet_length(d.state)::bigint + d.log_bytes
+                    + coalesce((SELECT octet_length(k.state)::bigint + k.log_bytes
+                                FROM material_yjs_keys k WHERE k.material_id=d.material_id), 0)
+                    AS bytes
+             FROM material_yjs_documents d JOIN materials m ON m.id=d.material_id
+             WHERE d.material_id=$1",
+            &[&material_id],
+        )
+        .await?;
+    Ok(found.map(|row| (row.get("kind"), row.get::<_, i64>("bytes").max(0) as u64)))
+}
+
 /// Loads a room's base and log, bootstrapping the row on first open.
 pub async fn load(
     pool: &Pool,

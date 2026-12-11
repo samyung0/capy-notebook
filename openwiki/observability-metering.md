@@ -169,7 +169,8 @@ atomic increment, nothing allocates):
 | `connections`, `rooms` | Open connections and loaded rooms at the line |
 | `log_bytes` | Bytes in the loaded rooms' update logs not yet folded |
 | `office` | The Office engine processes per lane, `save` and `background`: `processes` running, `restarts`, `crashes`, `timeouts`, `calls` finished, `busy_ms` running, `queue`/`queue_max` calls waiting, `run_p95_ms`/`run_max_ms`, `wait_p95_ms`/`wait_max_ms`, `rss_mib`; and the XLSX room replicas the save processes keep ([office files](frontend/office-files.md)): `replicas`, `replica_mib` (estimated), `replica_hits`/`replica_misses`/`replica_evictions` in the interval |
-| `board_work` | The board work limit (`work.rs`, Epo 2026-11-24: one whole-board operation at a time in the process, a canvas room's load, a board fold, the replay projection of a board base stored before its projection was (migration 0200; every other board projection takes none), the trial of a board update past a small edit or near the cap, or the answer to a joiner holding part of a board's base; no server read reaches a live board): `held` and `queue` (acquires waiting) at the line, and over the interval `calls` (permits given), `wait_max_ms` and `run_max_ms`. `/metrics` carries the two counts as the gauges `capy_collaboration_board_work_held` and `capy_collaboration_board_work_queue`; a `queue` that stays above 0 or a `wait_max_ms` in seconds means boards are waiting for each other |
+| `board_work` | The board work pool (`work.rs`; Epo 2026-11-24, weighted by memory since 2026-12-11, todo-collab-memory.md decision 3 B: whole-board work takes a charge from a 500 MiB pool in arrival order, a canvas room's load twice its stored bytes, a board fold, the replay projection of a board base stored before its projection was (migration 0200; every other board projection takes none), the trial of a board update past a small edit or near the cap, the answer to a joiner holding part of a board's base, or an agent's read or edit of a board 25 times them, and a question board's picture 40 MiB plus 12 bytes a pixel of its largest picture): `held` permits, `held_kib` charged and `queue` (acquires waiting) at the line, and over the interval `calls` (permits given), `wait_max_ms` and `run_max_ms`. `/metrics` carries them as the gauges `capy_collaboration_board_work_held`, `capy_collaboration_board_work_held_bytes` and `capy_collaboration_board_work_queue`; a `queue` that stays above 0 or a `wait_max_ms` in seconds means boards are waiting for each other |
+| `memory` | Admission by memory (`memory.rs`, todo-collab-memory.md): `rss_kib`, `swap_kib` and `used_kib` (their sum) against `share_kib` and `reserve_kib` (prod 6 GiB with a 1.2 GiB reserve, UAT 2.5 GiB with 0.86 GiB), `in_flight_kib` (loads in flight and transients running), and `refusals` since the last line by path (`join`, `drafts`, `edit`, `picture`, `markdown`). `/metrics` carries `capy_collaboration_memory_used_bytes`, `capy_collaboration_swap_bytes`, `capy_collaboration_memory_share_bytes`, `capy_collaboration_memory_reserve_bytes`, `capy_collaboration_memory_in_flight_bytes`, `capy_collaboration_memory_refusals_total{path}` and `capy_collaboration_memory_refusals_24h`, which the ops Health page's Collaboration memory card reads with `COLLABORATION_METRICS_SECRET`, a secret that opens `/metrics` and nothing else (Epo 2026-12-11) |
 
 Read it from the delay first. Every room shares the server's async runtime,
 so a lag p99 near or above about 100 ms means something holds its threads:
@@ -372,7 +373,23 @@ is expected after every bumping deploy: collaboration logs it at warn
 counts it in `capy_collaboration_outdated_refusals_total{family}` (material,
 source) and, for a draft send, `capy_collaboration_draft_refusals_total{class="outdated"}`
 on `/metrics`; the browser shows the outdated strip and reports nothing.
-That counter is how many stale tabs remain after a deploy. A source room load
+That counter is how many stale tabs remain after a deploy. A room load, a
+no-room agent edit, an agent's read, a replace-block command, an Undo's
+replay or an agent's board work refused for memory (collab's
+share full, todo-collab-memory.md) is expected too: collaboration logs
+`memory admission refused` at info, at most once a second per path, with
+the room, its estimate or charge, used, the share and the reserve; counts it
+by path in `capy_collaboration_memory_refusals_total`; and captures only a
+warning, `collaboration memory share full`, at most every 10 minutes while
+refusals happen. A markdown conversion that found no free child within
+its wait is counted on the `markdown` path too. A children pass whose room
+load is refused at the whole share is kept: it logs `children pass
+deferred: memory full` at info with its room and wait, and is queued again
+after 5 s, doubling to a minute (todo-collab-memory.md, final review I1).
+Used past the share itself (growth outran the reserve) and
+a used reading that failed are errors, each at most every 10 minutes. The
+gateway reads the 503 `collaboration_busy` as a refusal with nothing
+applied (`store.ErrCollaborationBusy`) and reports nothing. A source room load
 refused because loaded rooms' files fill the disk store (its cap,
 [office-files](frontend/office-files.md)) is expected the same way:
 collaboration logs `source room refused: disk store full` at warn with the

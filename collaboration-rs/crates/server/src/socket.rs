@@ -72,6 +72,12 @@ pub const OUTDATED_REASON: &str = "collaboration-outdated";
 /// client joins again with a new document and merges its unsent edits into
 /// it (`COLLABORATION_LATE_REASON` in src/features/notes/collaborationEvents.ts).
 pub const LATE_REASON: &str = "collaboration-late";
+/// A JOIN whose room would load past collab's memory share
+/// (todo-collab-memory.md, admission): the editor keeps its edits on the
+/// device and joins again on its backoff (`COLLABORATION_BUSY_REASON` in
+/// src/features/notes/collaborationEvents.ts). Not abuse: no timeout, not an
+/// authentication failure.
+pub const BUSY_REASON: &str = "collaboration-busy";
 /// A socket with no room joined (and none authenticating) after this long
 /// closes (Epo 2026-10-19): a client joins as soon as it opens one.
 const JOIN_DEADLINE: Duration = Duration::from_secs(10);
@@ -268,6 +274,14 @@ async fn join_room(
                 return Err(Refusal {
                     reason: LATE_REASON.into(),
                     class: Class::Late,
+                    authentication: false,
+                    ..Refusal::plain(error)
+                });
+            }
+            Ok(Err(error)) if error == BUSY_REASON => {
+                return Err(Refusal {
+                    reason: BUSY_REASON.into(),
+                    class: Class::Busy,
                     authentication: false,
                     ..Refusal::plain(error)
                 });

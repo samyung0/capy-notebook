@@ -7125,6 +7125,29 @@ export const CloneMaterialResponse = zod.object({
 
 
 /**
+ * @summary A quiz's or flashcard set's stored Yjs state, for a writer whose room the collaboration server refused for memory
+ */
+export const getMaterialCollaborationStatePathIdMax = 64;
+
+
+
+export const GetMaterialCollaborationStateParams = zod.object({
+  "id": zod.string().max(getMaterialCollaborationStatePathIdMax)
+})
+
+export const GetMaterialCollaborationStateQueryParams = zod.object({
+  "document": zod.enum(['keys']).optional().describe('A quiz\'s keys document instead of its content')
+})
+
+export const GetMaterialCollaborationStateResponse = zod.object({
+  "$schema": zod.url().optional().describe('A URL to the JSON Schema for this object.'),
+  "room": zod.string(),
+  "updates": zod.array(zod.string()),
+  "version": zod.int()
+})
+
+
+/**
  * @summary Create a short-lived material room token
  */
 export const CreateMaterialCollaborationTokenParams = zod.object({

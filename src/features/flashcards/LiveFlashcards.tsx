@@ -101,7 +101,11 @@ export function LiveFlashcards({
     }
   );
   useEffect(() => {
-    setHeld(snapshot.status === 'syncing' || snapshot.status === 'offline');
+    setHeld(
+      snapshot.status === 'syncing' ||
+        snapshot.status === 'offline' ||
+        snapshot.status === 'busy'
+    );
   }, [snapshot.status]);
   const cards = useCards(room?.doc);
   const recoveryDoc = snapshot.recovery?.doc ?? null;
@@ -158,8 +162,10 @@ export function LiveFlashcards({
       </div>
     );
   // Painted until it syncs (Epo 2026-11-04): what the device copy holds, else
-  // what the read holds, as the editor lays them out.
-  if (stored && !(room && snapshot.synced))
+  // what the read holds, as the editor lays them out. Refused busy, a
+  // writer's set edits on before it (`early`, todo-collab-memory.md).
+  const editable = snapshot.synced || snapshot.early;
+  if (stored && !(room && editable))
     return (
       <div className="flex flex-col gap-4">
         {isOutdatedBanner(snapshot.offline) && <SaveBanner state="outdated" />}
@@ -173,12 +179,11 @@ export function LiveFlashcards({
       </div>
     );
   // Refused as outdated before it synced: nothing of the room to show.
-  if (isOutdatedBanner(snapshot.offline) && !snapshot.synced)
+  if (isOutdatedBanner(snapshot.offline) && !editable)
     return <SaveBanner state="outdated" />;
   // Opened offline (or the server failed): it joins once back.
-  if (snapshot.status === 'offline' && !snapshot.synced)
-    return <QueryPausedState />;
-  if (!(room && snapshot.synced))
+  if (snapshot.status === 'offline' && !editable) return <QueryPausedState />;
+  if (!(room && editable))
     return (
       <div className="flex flex-col gap-2">
         <Skeleton className="h-40 w-full rounded-card" />

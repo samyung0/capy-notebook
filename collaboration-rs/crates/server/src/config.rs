@@ -1,9 +1,10 @@
 //! Environment configuration (the Node server's `config.ts`): the same names
 //! and local-dev values, plus the Rust server's own (projection idle, folds,
-//! the Office engine pool, the markdown bundle, the source disk store, the
-//! picture renderer's faces). The engine pool, the disk store and the faces
-//! have no default: each environment sets them (scripts/env/config.py, the
-//! compose files, the image), as Epo decided their sizes per environment.
+//! the Office engine pool, the markdown conversions, the source disk store,
+//! the picture renderer's faces). The engine pool, the markdown conversions,
+//! the disk store and the faces have no default: each environment sets them
+//! (scripts/env/config.py, the compose files, the image), as Epo decides
+//! their sizes per environment.
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -49,9 +50,14 @@ pub struct Config {
     pub engine_save_processes: u64,
     pub engine_background_processes: u64,
     pub engine_memory_limit_bytes: u64,
-    /// The agent markdown import bundle (`crates/notes/markdown`, built into
-    /// the image). Unset: markdown conversion answers 503.
-    pub markdown_bundle: Option<String>,
+    /// Agent markdown conversions (`markdown.rs`, Epo 2026-12-11): child
+    /// processes at once, how long one waits for a slot before it is busy,
+    /// each one's deadline once started and its memory cap. No default: each
+    /// environment sets them.
+    pub markdown_processes: u64,
+    pub markdown_wait: Duration,
+    pub markdown_deadline: Duration,
+    pub markdown_memory_limit_bytes: u64,
     /// The `collab_health` interval (capacity runs log more often).
     pub health_interval: Duration,
     /// The source rooms' disk store (Epo 2026-10-17): its folder, wiped at
@@ -96,6 +102,17 @@ pub struct Config {
     /// How often a writer's access is rechecked on its updates
     /// ([crate::socket::RECHECK]); the rooms tests shorten it.
     pub recheck: Duration,
+    /// Memory admission (`memory.rs`, todo-collab-memory.md): the share of
+    /// the host's RAM and swap collab may hold, and the part of it loads
+    /// leave to transients. No default: each environment sets them
+    /// (scripts/env/config.py), the reserve below the share.
+    pub memory_share_bytes: u64,
+    pub memory_reserve_bytes: u64,
+    /// The secret that opens `/metrics` and nothing else, for the ops
+    /// service's memory card (`COLLABORATION_METRICS_SECRET`, Epo
+    /// 2026-12-11). No default: each environment sets it, at least
+    /// [METRICS_SECRET_CHARS] long (`/metrics` is on the public host).
+    pub metrics_secret: String,
 }
 
 /// The slowest uplink a group of pieces must still land on: 8 KB/s (64
@@ -107,6 +124,10 @@ pub const SLOWEST_UPLINK: u64 = 8_000;
 /// The most a browser sends in one piece, of a channel's group or a draft
 /// send's (Epo 2026-10-18, `splitUpdate`).
 pub const PIECE_BYTES: usize = 2 << 20;
+
+/// The shortest metrics secret: the gateway's rule for
+/// `COLLABORATION_SECRET` (`openssl rand -hex 32` gives 64).
+pub const METRICS_SECRET_CHARS: usize = 32;
 
 /// Local-dev values aligned with deploy/docker-compose.yml and the Go API.
 pub mod dev {
@@ -266,6 +287,31 @@ impl Config {
                 )));
             }
         }
+        let metrics_secret = match env
+            .get("COLLABORATION_METRICS_SECRET")
+            .map(|value| value.trim())
+        {
+            Some(secret) if secret.chars().count() >= METRICS_SECRET_CHARS => secret.to_owned(),
+            Some(secret) if !secret.is_empty() => {
+                return Err(ConfigError(format!(
+                    "COLLABORATION_METRICS_SECRET must be at least {METRICS_SECRET_CHARS} characters"
+                )));
+            }
+            _ => {
+                return Err(ConfigError(
+                    "COLLABORATION_METRICS_SECRET is required".into(),
+                ));
+            }
+        };
+        let memory_share_bytes = required(env, "COLLABORATION_MEMORY_SHARE_BYTES")?;
+        let memory_reserve_bytes = required(env, "COLLABORATION_MEMORY_RESERVE_BYTES")?;
+        // A reserve the size of the share would refuse every room load.
+        if memory_reserve_bytes >= memory_share_bytes {
+            return Err(ConfigError(
+                "COLLABORATION_MEMORY_RESERVE_BYTES must be less than COLLABORATION_MEMORY_SHARE_BYTES"
+                    .into(),
+            ));
+        }
         // A smaller burst would refuse an update the rooms take, every time.
         if update_limits.burst_bytes < ydoc::MAX_UPDATE_BYTES as u64 {
             return Err(ConfigError(format!(
@@ -300,10 +346,16 @@ impl Config {
                 "COLLABORATION_ENGINE_BACKGROUND_PROCESSES",
             )?,
             engine_memory_limit_bytes: required(env, "COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES")?,
-            markdown_bundle: env
-                .get("COLLABORATION_MARKDOWN_BUNDLE")
-                .map(|path| path.trim().to_owned())
-                .filter(|path| !path.is_empty()),
+            markdown_processes: required(env, "COLLABORATION_MARKDOWN_PROCESSES")?,
+            markdown_wait: Duration::from_millis(required(env, "COLLABORATION_MARKDOWN_WAIT_MS")?),
+            markdown_deadline: Duration::from_millis(required(
+                env,
+                "COLLABORATION_MARKDOWN_DEADLINE_MS",
+            )?),
+            markdown_memory_limit_bytes: required(
+                env,
+                "COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES",
+            )?,
             health_interval: millis(env, "COLLAB_HEALTH_INTERVAL_MS", 60_000)?,
             source_disk_dir: match env
                 .get("COLLABORATION_SOURCE_DISK_DIR")
@@ -346,6 +398,9 @@ impl Config {
             group_slack,
             slowest_uplink: positive(env, "COLLABORATION_SLOWEST_UPLINK_BYTES", SLOWEST_UPLINK)?,
             recheck: test_window(env, "COLLABORATION_IT_RECHECK_MS", crate::socket::RECHECK)?,
+            memory_share_bytes,
+            memory_reserve_bytes,
+            metrics_secret,
         })
     }
 
@@ -360,15 +415,23 @@ impl Config {
 mod tests {
     use super::*;
 
-    /// `pairs` plus the engine pool and disk store every environment sets.
+    /// `pairs` plus the engine pool, markdown conversions and disk store
+    /// every environment sets.
     fn env(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         [
             ("COLLABORATION_ENGINE_SAVE_PROCESSES", "1"),
             ("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "1"),
             ("COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES", "3221225472"),
+            ("COLLABORATION_MARKDOWN_PROCESSES", "2"),
+            ("COLLABORATION_MARKDOWN_WAIT_MS", "1000"),
+            ("COLLABORATION_MARKDOWN_DEADLINE_MS", "5000"),
+            ("COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES", "268435456"),
             ("COLLABORATION_SOURCE_DISK_DIR", "/var/lib/capy/sources"),
             ("COLLABORATION_SOURCE_DISK_BYTES", "5368709120"),
             ("COLLABORATION_PICTURE_FONTS", "/usr/local/share/capy/fonts"),
+            ("COLLABORATION_MEMORY_SHARE_BYTES", "2684354560"),
+            ("COLLABORATION_MEMORY_RESERVE_BYTES", "924844032"),
+            ("COLLABORATION_METRICS_SECRET", METRICS),
         ]
         .iter()
         .chain(pairs)
@@ -507,6 +570,33 @@ mod tests {
     }
 
     #[test]
+    fn markdown_conversions_have_no_default() {
+        for name in [
+            "COLLABORATION_MARKDOWN_PROCESSES",
+            "COLLABORATION_MARKDOWN_WAIT_MS",
+            "COLLABORATION_MARKDOWN_DEADLINE_MS",
+            "COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES",
+        ] {
+            let mut values = env(&[]);
+            values.remove(name);
+            assert_eq!(
+                Config::load(&values).unwrap_err().to_string(),
+                format!("{name} is required")
+            );
+        }
+        let config = Config::load(&env(&[])).unwrap();
+        assert_eq!(
+            (
+                config.markdown_processes,
+                config.markdown_wait,
+                config.markdown_deadline,
+                config.markdown_memory_limit_bytes
+            ),
+            (2, Duration::from_secs(1), Duration::from_secs(5), 256 << 20)
+        );
+    }
+
+    #[test]
     fn the_source_disk_store_has_no_default() {
         for name in [
             "COLLABORATION_SOURCE_DISK_DIR",
@@ -526,6 +616,62 @@ mod tests {
             std::path::PathBuf::from("/var/lib/capy/sources")
         );
         assert_eq!(config.source_disk_bytes, 5 << 30);
+    }
+
+    /// todo-collab-memory.md step 1: the share and the reserve are
+    /// required, and the reserve stays below the share.
+    #[test]
+    fn the_memory_share_has_no_default() {
+        for name in [
+            "COLLABORATION_MEMORY_SHARE_BYTES",
+            "COLLABORATION_MEMORY_RESERVE_BYTES",
+        ] {
+            let mut values = env(&[]);
+            values.remove(name);
+            assert_eq!(
+                Config::load(&values).unwrap_err().to_string(),
+                format!("{name} is required")
+            );
+        }
+        let config = Config::load(&env(&[])).unwrap();
+        assert_eq!(
+            (config.memory_share_bytes, config.memory_reserve_bytes),
+            (2_684_354_560, 924_844_032)
+        );
+        assert_eq!(
+            Config::load(&env(&[(
+                "COLLABORATION_MEMORY_RESERVE_BYTES",
+                "2684354560"
+            )]))
+            .unwrap_err()
+            .to_string(),
+            "COLLABORATION_MEMORY_RESERVE_BYTES must be less than COLLABORATION_MEMORY_SHARE_BYTES"
+        );
+        assert!(Config::load(&env(&[("COLLABORATION_MEMORY_SHARE_BYTES", "6G")])).is_err());
+    }
+
+    /// [env]'s metrics secret, 32 characters.
+    const METRICS: &str = "metrics-secret-0123456789abcdefg";
+
+    /// The metrics-only secret is required, with no default (Epo
+    /// 2026-12-11), and at least 32 characters, as the gateway holds the
+    /// service secret (second review N11).
+    #[test]
+    fn the_metrics_secret_has_no_default() {
+        let mut values = env(&[]);
+        values.remove("COLLABORATION_METRICS_SECRET");
+        assert_eq!(
+            Config::load(&values).unwrap_err().to_string(),
+            "COLLABORATION_METRICS_SECRET is required"
+        );
+        assert!(Config::load(&env(&[("COLLABORATION_METRICS_SECRET", " ")])).is_err());
+        assert_eq!(
+            Config::load(&env(&[("COLLABORATION_METRICS_SECRET", &METRICS[1..])]))
+                .unwrap_err()
+                .to_string(),
+            "COLLABORATION_METRICS_SECRET must be at least 32 characters"
+        );
+        assert_eq!(Config::load(&env(&[])).unwrap().metrics_secret, METRICS);
     }
 
     #[test]

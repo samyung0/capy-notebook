@@ -313,28 +313,34 @@ pub struct App {
     /// Channel ids the source handoff names (one per room join).
     pub next_channel: AtomicU64,
     pub sources: Arc<sources::Sources>,
+    /// Agent markdown conversions, each in a child process (`markdown.rs`).
+    pub markdown: crate::markdown::Converter,
     /// Set once at start: it holds the room layer, which holds the app.
     pub handoff: OnceLock<Arc<sources::handoff::Handoff>>,
     /// Channels authenticating for a source room, by (connection, channel):
     /// a rebuild counts them as in the room.
     pub source_joins: Mutex<HashMap<(u64, u64), (String, Instant)>>,
-    /// The agent markdown converter, when its bundle is configured.
-    pub markdown: Option<notes::markdown::Converter>,
     /// Each quiz room's bound on its document while it or its other room is
     /// loaded (`QuizBounds`).
     pub quiz_bounds: QuizBounds,
     /// Each user's one unfinished group of pieces (`GroupSlots`).
     pub group_slots: GroupSlots,
-    /// Whole-board work at once (`work.rs`): canvas loads, folds, durable
-    /// projections and heavy-update trials.
+    /// Whole-board work's memory pool (`work.rs`): canvas loads, folds,
+    /// durable projections, heavy-update trials, agents' board work and
+    /// question boards' pictures.
     pub board_work: crate::work::WorkLimit,
+    /// Admission by memory (`memory.rs`): room loads, agents' work,
+    /// pictures and markdown children within collab's share (the markdown
+    /// converter holds it too).
+    pub memory: Arc<crate::memory::Memory>,
     /// The picture renderer's faces, loaded once at start
     /// (`COLLABORATION_PICTURE_FONTS`). `picture::Fonts` caches shapes in
-    /// cells, so draws take turns on it; they take turns anyway, as a
-    /// question board's draw holds the board work permit ([BOARD_WORK] is 1).
-    ///
-    /// [BOARD_WORK]: crate::work::BOARD_WORK
+    /// cells, so draws take turns on it.
     pub picture_fonts: Mutex<picture::Fonts>,
+    /// A draw's turn on the faces, taken before its pool and memory charges
+    /// and held until it ends: draws waiting for theirs hold neither, so
+    /// folds and loads never queue behind them (review N6).
+    pub picture_turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Each user's one unfinished group of pieces in this process, across rooms

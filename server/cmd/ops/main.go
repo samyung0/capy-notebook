@@ -145,6 +145,9 @@ func main() {
 		StaticDir:        env("OPS_STATIC_DIR", ""),
 		StuckJobMinutes:  envInt("OPS_STUCK_JOB_MINUTES", 30),
 		ClerkFrontendAPI: cfg.ClerkFrontendAPI(),
+		Collaboration: ops.CollaborationMetrics{
+			URL: cfg.CollaborationURL, Secret: cfg.CollaborationMetricsSecret, Client: &http.Client{},
+		},
 	})
 	authenticator := ops.Authenticator{
 		Operators:    ops.NewOperatorDirectory(read, ops.NewAuthStore(readPool)),

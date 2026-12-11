@@ -330,11 +330,20 @@ func TestMCPPipelineWritesMatrix(t *testing.T) {
 // the real converter returns.
 func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Markdown string `json:"markdown"`
+		Markdown []string `json:"markdown"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
+	answers := make([]map[string]any, len(in.Markdown))
+	for i, source := range in.Markdown {
+		answers[i] = mcpConvert(source)
+	}
+	writeJSON(w, http.StatusOK, answers)
+}
+
+// mcpConvert is one source's answer from mcpMarkdown.
+func mcpConvert(markdown string) map[string]any {
 	value := []map[string]any{}
-	for i, block := range strings.Split(in.Markdown, "\n\n") {
+	for i, block := range strings.Split(markdown, "\n\n") {
 		id := fmt.Sprintf("block_md%d", i)
 		node := map[string]any{"type": "p", "id": id, "children": []any{map[string]any{"text": block}}}
 		if caption, ref, ok := strings.Cut(strings.TrimPrefix(block, "!["), "](asset:"); ok && strings.HasPrefix(block, "![") {
@@ -350,7 +359,7 @@ func mcpMarkdown(w http.ResponseWriter, r *http.Request) {
 		}
 		value = append(value, node)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"document": map[string]any{"schemaVersion": 1, "value": value}, "embedded": []any{}})
+	return map[string]any{"document": map[string]any{"schemaVersion": 1, "value": value}, "embedded": []any{}}
 }
 
 // Epo 2026-12-02 ("images only and leave html-embed out"): an MCP edit

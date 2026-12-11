@@ -70,9 +70,9 @@ pub enum DocumentError {
     /// A source refusal: its status, its code by status.
     Source { status: u16, message: String },
     /// 503 `unavailable_target`: the room is being reset, or a loaded room
-    /// did not take the edit in time (Q826 A). The edit was refused before
-    /// anything applied, so the outcome is known and the caller may retry;
-    /// logged, not reported.
+    /// did not take the edit in time (Q826 A); 503 `collaboration_busy` for
+    /// [MEMORY_BUSY]. The edit was refused before anything applied, so the
+    /// outcome is known and the caller may retry; logged, not reported.
     Unavailable(&'static str),
     /// 503 `outcome_unknown` (reported).
     Unknown(String),
@@ -80,6 +80,45 @@ pub enum DocumentError {
 
 /// An edit's refusal while its room is reset or discarded ([DocumentError::Unavailable]).
 pub const ROOM_RESET: &str = "collaboration room is being reset";
+
+/// An edit, or an agent's board work, refused for memory
+/// (todo-collab-memory.md, admission): a room it loads or a no-room write's
+/// document would pass collab's share. Nothing was applied: 503
+/// `collaboration_busy`, which the gateway gives the agent as busy. Logged
+/// and counted, not reported ([DocumentError::Unavailable]).
+pub const MEMORY_BUSY: &str = "collaboration server busy; nothing was applied";
+
+/// Admits a whole document built with no room (review N4), estimated as a
+/// room load from the `bytes` it read and counted until the build ends
+/// ([crate::memory::Charge::blocking]). A no-room agent edit is a room load
+/// (rule 1); a `short` build (an agent's read, a replace-block command, an
+/// Undo or Redo's replay) is short-lived work that may use the reserve
+/// (rule 3, Epo 2026-12-11). Refused, it is counted as an agent's edit and
+/// answered [MEMORY_BUSY].
+async fn admit_build(
+    app: &Shared,
+    room: &str,
+    bytes: usize,
+    short: bool,
+) -> Result<crate::memory::Charge, DocumentError> {
+    let estimate = crate::memory::load_estimate(false, bytes as u64);
+    let admitted = match short {
+        true => {
+            app.memory
+                .transient(crate::memory::Path::Edit, room, estimate)
+                .await
+        }
+        false => app.memory.load(room, estimate).await.inspect_err(|_| {
+            app.memory.refused(crate::memory::Path::Edit);
+        }),
+    };
+    admitted.map_err(|_| DocumentError::Unavailable(MEMORY_BUSY))
+}
+
+/// A document's stored bytes: its base and rows.
+fn stored_len(base: &[u8], rows: &[Vec<u8>]) -> usize {
+    base.len() + rows.iter().map(Vec::len).sum::<usize>()
+}
 
 /// An agent edit, Undo or Redo refused while its room's saves fail (Q456),
 /// before anything applied: an edit as `saves_failing`, which the agent's
@@ -145,6 +184,10 @@ impl DocumentError {
                 };
                 (*status, json!({ "code": code, "message": message }))
             }
+            DocumentError::Unavailable(message) if *message == MEMORY_BUSY => (
+                503,
+                json!({ "code": "collaboration_busy", "message": message }),
+            ),
             DocumentError::Unavailable(message) => (
                 503,
                 json!({ "code": "unavailable_target", "message": message }),
@@ -548,7 +591,12 @@ async fn material_blocks(
             key_rows.extend(live_state(app, &keys_room).await?);
         }
     }
-    tokio::task::spawn_blocking(move || -> Result<_, DocumentError> {
+    let bytes = stored_len(&base, &rows)
+        + keys
+            .as_ref()
+            .map_or(0, |(base, rows)| stored_len(base, rows));
+    let reading = admit_build(app, &room, bytes, true).await?;
+    let blocks = reading.blocking(move || -> Result<_, DocumentError> {
         let doc = ydoc::scratch_doc();
         ydoc::replay(&doc, &base, &rows)
             .map_err(|error| DocumentError::Unknown(error.to_string()))?;
@@ -580,9 +628,12 @@ async fn material_blocks(
             }
         };
         Ok(notes::edit::inspect_material(&doc.transact())?)
-    })
-    .await
-    .map_err(|error| DocumentError::Unknown(error.to_string()))?
+    });
+    let blocks = blocks
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?;
+    crate::trim::give_back();
+    blocks
 }
 
 /// Q403, Q417: a note room's content as its projection would store it, for
@@ -1467,11 +1518,25 @@ async fn material_stored(
     let mut assigned = assigned_ids(&tx, material_id).await?;
     assigned.extend(live_ids(app, room).await);
     assigned.extend(live_ids(app, keys_room).await);
-    let computed = tokio::task::spawn_blocking(move || {
-        compute(base, rows, live, kind, change, quiz, &assigned, false)
-    })
-    .await
-    .map_err(|error| DocumentError::Unknown(error.to_string()))?;
+    let bytes = stored_len(&base, &rows)
+        + quiz
+            .as_ref()
+            .map_or(0, |quiz| stored_len(&quiz.keys.0, &quiz.keys.1));
+    let building = match admit_build(app, room, bytes, undo.is_some()).await {
+        Ok(building) => building,
+        Err(refused) => {
+            let _ = tx.rollback().await;
+            return Err(refused);
+        }
+    };
+    // The charge goes with the build, not this request: a caller that stops
+    // waiting leaves the build counted while it runs (review N3).
+    let computed = building
+        .blocking(move || compute(base, rows, live, kind, change, quiz, &assigned, false))
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?;
+    // What the build freed goes back (todo-collab-memory.md step 2).
+    crate::trim::give_back();
     let computed = match computed {
         // A note Undo past a size limit is refused as a source's is (r1 L2).
         Err(DocumentError::Quota(_)) if undo.is_some() => Err(undo_unavailable(UNDO_TOO_LARGE)),
@@ -1999,7 +2064,7 @@ async fn edit_in_room(
         if material_id.contains(IT_SLOW_REPLAY) {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         }
-        if stored_names_collected(stored, updates).await? {
+        if stored_names_collected(app, room, stored, updates).await? {
             return Err(undo_unavailable(UNDO_GONE));
         }
     }
@@ -2157,8 +2222,11 @@ async fn stored_note(
 }
 
 /// Whether an Undo's content update names a unit the stored note holds
-/// collected (`ydoc::gc::names_collected` over its base and rows).
+/// collected (`ydoc::gc::names_collected` over its base and rows), the
+/// replay admitted by memory as a build with no room is.
 async fn stored_names_collected(
+    app: &Shared,
+    room: &str,
     stored: StoredNote,
     updates: &[(note_store::Doc, Vec<u8>)],
 ) -> Result<bool, DocumentError> {
@@ -2169,15 +2237,19 @@ async fn stored_names_collected(
         return Ok(false);
     };
     let update = update.clone();
-    tokio::task::spawn_blocking(move || {
-        let doc = ydoc::scratch_doc();
-        ydoc::replay(&doc, &stored.base, &stored.rows).map_err(|error| error.to_string())?;
-        let update = ydoc::decode(&update).map_err(|error| error.to_string())?;
-        Ok::<_, String>(ydoc::gc::names_collected(&doc.transact(), &update))
-    })
-    .await
-    .map_err(|error| DocumentError::Unknown(error.to_string()))?
-    .map_err(DocumentError::Unknown)
+    let replay = admit_build(app, room, stored_len(&stored.base, &stored.rows), true).await?;
+    let collected = replay
+        .blocking(move || {
+            let doc = ydoc::scratch_doc();
+            ydoc::replay(&doc, &stored.base, &stored.rows).map_err(|error| error.to_string())?;
+            let update = ydoc::decode(&update).map_err(|error| error.to_string())?;
+            Ok::<_, String>(ydoc::gc::names_collected(&doc.transact(), &update))
+        })
+        .await
+        .map_err(|error| DocumentError::Unknown(error.to_string()))?
+        .map_err(DocumentError::Unknown);
+    crate::trim::give_back();
+    collected
 }
 
 /// Q402 for a source: an agent edit, Undo or Redo of a file whose room is
@@ -2453,12 +2525,25 @@ pub async fn replace_block(app: &Shared, command: Value) -> Result<(), String> {
         .map_err(|error| error.message().to_owned())?;
     assigned.extend(live_ids(app, &room).await);
     assigned.extend(live_ids(app, &keys_room).await);
+    let bytes = stored_len(&base, &rows)
+        + quiz
+            .as_ref()
+            .map_or(0, |quiz| stored_len(&quiz.keys.0, &quiz.keys.1));
+    let building = match admit_build(app, &room, bytes, true).await {
+        Ok(building) => building,
+        Err(_) => {
+            let _ = tx.rollback().await;
+            return Err(MEMORY_BUSY.into());
+        }
+    };
     let actor = command.actor_user_id.clone();
-    let computed = tokio::task::spawn_blocking(move || -> Result<Option<Computed>, String> {
-        replace_on(base, rows, live, kind, &command, quiz, &assigned)
-    })
-    .await
-    .map_err(|error| error.to_string())?;
+    let computed = building
+        .blocking(move || -> Result<Option<Computed>, String> {
+            replace_on(base, rows, live, kind, &command, quiz, &assigned)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    crate::trim::give_back();
     let computed = match computed {
         Ok(Some(computed)) if over_update_cap(&computed.writes) => Err(UPDATE_TOO_LARGE.into()),
         other => other,

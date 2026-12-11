@@ -1,9 +1,14 @@
-//! A server-wide limit on whole-board work (Epo 2026-11-24, bytes-room plan
-//! step 1): a canvas room's load, its folds, its durable projection, the
-//! trial of an update past a small edit and the answer to a joiner behind
-//! its base each read or build the whole board in memory, up to about ten
-//! times its stored state, so at most [BOARD_WORK] of them run at once in
-//! this process. Office and text source rooms and notes do not take it.
+//! A server-wide pool for whole-board work (Epo 2026-11-24, bytes-room plan
+//! step 1; weighted by memory since 2026-12-11, todo-collab-memory.md
+//! decision 3 B): a canvas room's load, its folds, its durable projection,
+//! the trial of an update past a small edit, the answer to a joiner behind
+//! its base, an agent's read or edit of a board and a question board's
+//! picture each build the whole board, or its pictures, in memory. Each is
+//! charged what it may hold at its peak ([WorkKind::charge],
+//! [picture_charge]) against [BOARD_WORK], and waits, in arrival order, until
+//! its charge fits beside the work running. A charge past the pool takes
+//! the whole pool, so it runs alone. Office and text source rooms and notes
+//! do not take it.
 //!
 //! A [Permit] is taken right before the work and held until the work ends, a
 //! panic included: moved into the blocking closure that does it, held across
@@ -27,8 +32,23 @@ use tokio::time::Instant;
 
 use crate::observe::{Level, log};
 
-/// Whole-board operations at once in this process (Epo 2026-11-24: one).
-pub const BOARD_WORK: usize = 1;
+const MIB: u64 = 1024 * 1024;
+
+/// The bytes whole-board work may be charged at once in this process (Epo
+/// 2026-12-11: a 500 MiB pool, decision 3 B; it was one operation at a
+/// time).
+pub const BOARD_WORK: u64 = 500 * MIB;
+
+/// What a picture draw is charged before its largest picture (the board,
+/// the canvas and the encoder; measured 2026-12-11, todo-collab-memory.md
+/// Trimmed).
+const PICTURE_BASE: u64 = 40 * MIB;
+/// What a draw holds per pixel of the picture it decodes, one at a time.
+const PICTURE_PER_PIXEL: u64 = 12;
+
+/// The pool's unit: charges are rounded up to whole KiB, so the pool's
+/// permits fit a semaphore's `u32` acquire.
+const UNIT: u64 = 1024;
 
 /// A wait this long logs a Warn while it lasts, and another once it ends;
 /// there is no timeout.
@@ -56,6 +76,8 @@ pub enum WorkKind {
     /// An agent's read or edit of a board, on a copy of the whole board
     /// (`board_agent.rs`).
     Agent,
+    /// A question board's picture ([picture_charge]).
+    Picture,
 }
 
 impl WorkKind {
@@ -68,14 +90,36 @@ impl WorkKind {
             WorkKind::Trial => "trial",
             WorkKind::Rejoin => "rejoin",
             WorkKind::Agent => "agent",
+            WorkKind::Picture => "picture",
+        }
+    }
+
+    /// What this work on a board of `bytes` stored bytes is charged (Epo
+    /// 2026-12-11): a load twice its bytes (it never decodes the base);
+    /// anything that builds the whole board 25 times (a typed set's 10 and a
+    /// fold's measured worst, 92 MiB on a 4 MB board, with room). A
+    /// picture's is [picture_charge].
+    pub fn charge(self, bytes: u64) -> u64 {
+        match self {
+            WorkKind::Load => 2 * bytes,
+            _ => 25 * bytes,
         }
     }
 }
 
-/// A limit on one kind of whole-document work, with its waits and runs.
+/// A question board's picture's charge (Epo 2026-12-11): 40 MiB, plus 12
+/// bytes a pixel of its largest picture, as pictures are decoded one at a
+/// time (`picture::pixels` reads them from the files' headers).
+pub fn picture_charge(largest_pixels: u64) -> u64 {
+    PICTURE_BASE + PICTURE_PER_PIXEL * largest_pixels
+}
+
+/// A pool of bytes for whole-board work, with its waits and runs.
 #[derive(Clone)]
 pub struct WorkLimit {
     permits: Arc<Semaphore>,
+    /// The pool in units.
+    units: u32,
     stats: Arc<Stats>,
 }
 
@@ -83,6 +127,8 @@ struct Stats {
     /// Run as each permit drops, once its work is done.
     released: fn(),
     held: AtomicUsize,
+    /// The units the permits held now were charged.
+    held_units: AtomicU64,
     queue: AtomicUsize,
     /// Since the last `collab_health` line: permits given, and the longest
     /// wait and run (`office`'s names).
@@ -91,9 +137,10 @@ struct Stats {
     run_max_ms: AtomicU64,
 }
 
-/// One unit of the limit, given back when dropped.
+/// A work's charge on the pool, given back when dropped.
 pub struct Permit {
     _permit: OwnedSemaphorePermit,
+    units: u32,
     stats: Arc<Stats>,
     since: Instant,
 }
@@ -103,6 +150,9 @@ impl Drop for Permit {
         let ran = self.since.elapsed().as_millis() as u64;
         self.stats.run_max_ms.fetch_max(ran, Ordering::Relaxed);
         self.stats.held.fetch_sub(1, Ordering::Relaxed);
+        self.stats
+            .held_units
+            .fetch_sub(u64::from(self.units), Ordering::Relaxed);
         (self.stats.released)();
     }
 }
@@ -117,14 +167,17 @@ impl Drop for Queued<'_> {
 }
 
 impl WorkLimit {
-    /// `size` permits; `released` runs as each one drops (the server's:
-    /// `trim::give_back`).
-    pub fn new(size: usize, released: fn()) -> Self {
+    /// A pool of `bytes` (the server's: [BOARD_WORK]); `released` runs as
+    /// each permit drops (the server's: `trim::give_back`).
+    pub fn new(bytes: u64, released: fn()) -> Self {
+        let units = u32::try_from(bytes.div_ceil(UNIT)).unwrap_or(u32::MAX);
         WorkLimit {
-            permits: Arc::new(Semaphore::new(size)),
+            permits: Arc::new(Semaphore::new(units as usize)),
+            units,
             stats: Arc::new(Stats {
                 released,
                 held: AtomicUsize::new(0),
+                held_units: AtomicU64::new(0),
                 queue: AtomicUsize::new(0),
                 calls: AtomicU64::new(0),
                 wait_max_ms: AtomicU64::new(0),
@@ -134,18 +187,23 @@ impl WorkLimit {
     }
 
     /// A permit for `kind` of work on `room` (a room or material, for the
-    /// logs), once one is free, in arrival order.
-    pub async fn acquire(&self, kind: WorkKind, room: &str) -> Permit {
+    /// logs) charged `bytes`, once the charge fits beside the work running,
+    /// in arrival order: a waiter whose charge does not fit yet holds back
+    /// those behind it. A charge past the pool takes the whole pool.
+    pub async fn acquire(&self, kind: WorkKind, room: &str, bytes: u64) -> Permit {
+        let units = u32::try_from(bytes.div_ceil(UNIT))
+            .unwrap_or(u32::MAX)
+            .clamp(1, self.units);
         let started = Instant::now();
         self.stats.queue.fetch_add(1, Ordering::Relaxed);
         let queued = Queued(&self.stats);
         // Kept across the warning, so the waiter keeps its place.
-        let acquire = self.permits.clone().acquire_owned();
+        let acquire = self.permits.clone().acquire_many_owned(units);
         tokio::pin!(acquire);
         let acquired = match tokio::time::timeout(SLOW_WAIT, &mut acquire).await {
             Ok(acquired) => acquired,
             Err(_) => {
-                let fields = |waited: Duration| json!({ "kind": kind.as_str(), "room": room, "waited_ms": waited.as_millis() as u64 });
+                let fields = |waited: Duration| json!({ "bytes": bytes, "kind": kind.as_str(), "room": room, "waited_ms": waited.as_millis() as u64 });
                 log(
                     Level::Warn,
                     "board work still waiting",
@@ -162,11 +220,15 @@ impl WorkLimit {
         drop(queued);
         let stats = &self.stats;
         stats.held.fetch_add(1, Ordering::Relaxed);
+        stats
+            .held_units
+            .fetch_add(u64::from(units), Ordering::Relaxed);
         stats.calls.fetch_add(1, Ordering::Relaxed);
         let waited = started.elapsed().as_millis() as u64;
         stats.wait_max_ms.fetch_max(waited, Ordering::Relaxed);
         Permit {
             _permit: permit,
+            units,
             stats: self.stats.clone(),
             since: Instant::now(),
         }
@@ -175,6 +237,11 @@ impl WorkLimit {
     /// Permits held now.
     pub fn held(&self) -> usize {
         self.stats.held.load(Ordering::Relaxed)
+    }
+
+    /// The bytes the permits held now were charged (rounded up to KiB).
+    pub fn held_bytes(&self) -> u64 {
+        self.stats.held_units.load(Ordering::Relaxed) * UNIT
     }
 
     /// Acquires waiting now.
@@ -189,6 +256,7 @@ impl WorkLimit {
         json!({
             "calls": stats.calls.swap(0, Ordering::Relaxed),
             "held": self.held(),
+            "held_kib": self.held_bytes() / 1024,
             "queue": self.queue(),
             "run_max_ms": stats.run_max_ms.swap(0, Ordering::Relaxed),
             "wait_max_ms": stats.wait_max_ms.swap(0, Ordering::Relaxed),
@@ -200,27 +268,27 @@ impl WorkLimit {
 mod tests {
     use super::*;
 
-    /// Permits released in this module's test (its trim requests).
+    /// Permits released in this module's first test (its trim requests).
     static RELEASED: AtomicUsize = AtomicUsize::new(0);
 
-    /// With a limit of one, a second and a third acquire wait for the permit
-    /// before them to drop and take it in the order they asked, however long
-    /// they wait (no timeout: past the 5 s warning too); each permit's drop
-    /// asks for a trim once. Fails if a waiter takes a permit while one is
-    /// held, out of order or after losing its place at the warning, or if a
-    /// dropped permit asks for no trim.
+    /// Waiters on a full pool take their charges in the order they asked,
+    /// however long they wait (no timeout: past the 5 s warning too), and a
+    /// waiter whose charge does not fit holds back a smaller one behind it
+    /// that would; each permit's drop asks for a trim once. Fails if a
+    /// waiter jumps the queue or loses its place at the warning, a charge
+    /// is taken while it does not fit, or a dropped permit asks for no trim.
     #[tokio::test(start_paused = true)]
-    async fn a_second_acquire_waits_for_the_first_in_arrival_order() {
-        let limit = WorkLimit::new(1, || {
+    async fn waiters_take_their_charges_in_arrival_order() {
+        let limit = WorkLimit::new(10 * MIB, || {
             RELEASED.fetch_add(1, Ordering::Relaxed);
         });
-        let first = limit.acquire(WorkKind::Load, "r1").await;
+        let first = limit.acquire(WorkKind::Load, "r1", 6 * MIB).await;
         let order = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut waiters = Vec::new();
-        for (n, kind) in [(2, WorkKind::Fold), (3, WorkKind::Projection)] {
+        for (n, kind, bytes) in [(2, WorkKind::Fold, 8 * MIB), (3, WorkKind::Projection, MIB)] {
             let (limit, order) = (limit.clone(), order.clone());
             waiters.push(tokio::spawn(async move {
-                let permit = limit.acquire(kind, &format!("r{n}")).await;
+                let permit = limit.acquire(kind, &format!("r{n}"), bytes).await;
                 order.lock().unwrap().push(n);
                 permit
             }));
@@ -228,22 +296,66 @@ mod tests {
             tokio::task::yield_now().await;
         }
         tokio::time::sleep(Duration::from_secs(60)).await;
-        assert!(order.lock().unwrap().is_empty());
+        assert!(
+            order.lock().unwrap().is_empty(),
+            "the 1 MiB jumped the queue"
+        );
         assert_eq!((limit.held(), limit.queue()), (1, 2));
+        assert_eq!(limit.held_bytes(), 6 * MIB);
         assert_eq!(RELEASED.load(Ordering::Relaxed), 0);
         drop(first);
         let second = waiters.remove(0).await.unwrap();
-        assert_eq!(RELEASED.load(Ordering::Relaxed), 1);
-        assert_eq!(*order.lock().unwrap(), [2]);
-        assert_eq!((limit.held(), limit.queue()), (1, 1));
-        drop(second);
         let third = waiters.remove(0).await.unwrap();
         assert_eq!(*order.lock().unwrap(), [2, 3]);
+        assert_eq!(RELEASED.load(Ordering::Relaxed), 1);
+        assert_eq!((limit.held(), limit.held_bytes()), (2, 9 * MIB));
         let stats = limit.take_stats();
         assert_eq!(stats["calls"], 3);
+        assert_eq!(stats["held_kib"], 9 * 1024);
         assert!(stats["wait_max_ms"].as_u64().unwrap() >= 60_000);
-        drop(third);
-        assert_eq!((limit.held(), limit.queue()), (0, 0));
+        drop((second, third));
+        assert_eq!((limit.held(), limit.queue(), limit.held_bytes()), (0, 0, 0));
         assert_eq!(RELEASED.load(Ordering::Relaxed), 3);
+    }
+
+    /// Small works run beside each other while their charges fit, and one
+    /// charged past the pool takes all of it once the pool is free, running
+    /// alone instead of waiting for good. Fails if fitting works wait for
+    /// each other, or the oversized one never runs or runs beside another.
+    #[tokio::test(start_paused = true)]
+    async fn small_works_share_the_pool_and_an_oversized_one_runs_alone() {
+        let limit = WorkLimit::new(10 * MIB, || {});
+        let a = limit.acquire(WorkKind::Trial, "a", 3 * MIB).await;
+        let b = limit.acquire(WorkKind::Rejoin, "b", 3 * MIB).await;
+        assert_eq!(limit.held(), 2);
+        let big = {
+            let limit = limit.clone();
+            tokio::spawn(async move { limit.acquire(WorkKind::Agent, "c", 40 * MIB).await })
+        };
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(limit.queue(), 1);
+        drop((a, b));
+        let big = big.await.unwrap();
+        assert_eq!((limit.held(), limit.held_bytes()), (1, 10 * MIB));
+        drop(big);
+        assert_eq!(limit.held_bytes(), 0);
+    }
+
+    /// The decided charges (Epo 2026-12-11): a load twice its board's bytes,
+    /// other board work 25 times, a picture 40 MiB plus 12 bytes a pixel.
+    #[test]
+    fn charges_as_decided() {
+        assert_eq!(WorkKind::Load.charge(4 * MIB), 8 * MIB);
+        for kind in [
+            WorkKind::Fold,
+            WorkKind::UnloadFold,
+            WorkKind::Projection,
+            WorkKind::Trial,
+            WorkKind::Rejoin,
+            WorkKind::Agent,
+        ] {
+            assert_eq!(kind.charge(4 * MIB), 100 * MIB, "{kind:?}");
+        }
+        assert_eq!(picture_charge(2400 * 2400), 40 * MIB + 12 * 2400 * 2400);
     }
 }

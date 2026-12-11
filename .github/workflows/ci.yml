@@ -204,21 +204,6 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: collaboration-rs
-      # The v8 crate's build script downloads its static library into
-      # target/debug/gn_out. rust-cache keeps the script's "already ran"
-      # record but not that folder, so a dependency bump that recompiles v8
-      # finds no library to link. Keep the library per v8 version, and make
-      # the script run again when it is still missing.
-      - id: v8
-        run: echo "version=$(awk '/^name = "v8"$/ {getline; print $3}' collaboration-rs/Cargo.lock | tr -d '"')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: collaboration-rs/target/debug/gn_out
-          key: rusty-v8-${{ runner.os }}-${{ steps.v8.outputs.version }}
-      - run: |
-          if [ ! -f collaboration-rs/target/debug/gn_out/obj/librusty_v8.a ]; then
-            rm -rf collaboration-rs/target/debug/build/v8-* collaboration-rs/target/debug/.fingerprint/v8-*
-          fi
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
@@ -236,8 +221,6 @@ jobs:
       - run: cargo fmt --manifest-path collaboration-rs/Cargo.toml -p server -p sources -p notes -p ydoc -p late-merge --check
       - run: cargo clippy --manifest-path collaboration-rs/Cargo.toml --workspace --all-targets -- -D warnings
       - run: docker compose -f deploy/docker-compose.e2e.yml -p collaboration-it up --no-build -d --wait db redis server
-      # The notes crate's markdown tests read the bundle the image ships.
-      - run: pnpm --filter @capy-notebook/notes-markdown build
       # The picture crate's tests draw with the server's faces, fetched from
       # pinned commits and cut by scripts/fonts.py (kept while it is unchanged).
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -247,6 +230,10 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - run: pnpm run fonts:picture
       - run: cargo test --manifest-path collaboration-rs/Cargo.toml --workspace -- --include-ignored --test-threads=1
+      # The vendored markdown parser is outside the workspace: its own tests
+      # (the edit map built in place, vendor/markdown-rs/README.md), in
+      # release, as collab runs it, so no check rests on debug assertions.
+      - run: cargo test --manifest-path collaboration-rs/Cargo.toml -p markdown --lib --release
       - if: always()
         run: docker compose -f deploy/docker-compose.e2e.yml -p collaboration-it down -v
 

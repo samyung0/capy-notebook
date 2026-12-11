@@ -85,6 +85,61 @@ func TestInternalEditAppendsProvenance(t *testing.T) {
 	}
 }
 
+// Epo 2026-12-11: all of an edit's markdown converts in one request to the
+// collaboration service (one child, one slot wait, one deadline), 20 commands
+// (the edit tool's most) as one; a refused source fails the edit with its
+// own message.
+func TestInternalEditConvertsAllItsMarkdownAtOnce(t *testing.T) {
+	h, st := openInternalHTTP(t)
+	var conversions atomic.Int64
+	converter := withConverter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"operationId":"op","outcome":"succeeded","kind":"edit_document"}`))
+	}))
+	authority := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/internal/markdown/convert" {
+			conversions.Add(1)
+		}
+		converter.ServeHTTP(w, r)
+	}))
+	t.Cleanup(authority.Close)
+	st.ConfigureCollaboration(authority.URL, "collab-test-secret")
+
+	msgID := seedAssistantMessage(t, st, "u_editor", "ws_e2e_private")
+	rec := doInternal(t, h, http.MethodPost, "/api/internal/materials", pipeSecret,
+		noteBody(msgID, "call_edit_batch_create", "Twenty sections", "# Sections"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	materialID := decodeReceipt(t, rec).Effect.Resource.ID
+	cleanupMaterial(t, st, materialID)
+
+	commands := make([]map[string]any, 20)
+	for i := range commands {
+		commands[i] = map[string]any{"type": "insert_markdown", "after_block_id": nil, "markdown": "Section."}
+	}
+	edit := map[string]any{
+		"workspaceId": "ws_e2e_private", "userId": "u_editor",
+		"assistantMessageId": msgID, "toolCallId": "call_edit_batch",
+		"target":   map[string]any{"kind": "material", "id": materialID},
+		"commands": commands,
+	}
+	conversions.Store(0)
+	rec = doInternal(t, h, http.MethodPost, "/api/internal/documents/edit", pipeSecret, edit)
+	if rec.Code != http.StatusOK || conversions.Load() != 1 {
+		t.Fatalf("edit status = %d, conversions = %d, body=%s", rec.Code, conversions.Load(), rec.Body.String())
+	}
+
+	commands[7]["markdown"] = "```quiz\nnot json\n```"
+	edit["toolCallId"] = "call_edit_batch_refused"
+	conversions.Store(0)
+	rec = doInternal(t, h, http.MethodPost, "/api/internal/documents/edit", pipeSecret, edit)
+	if rec.Code != http.StatusConflict || conversions.Load() != 1 ||
+		!strings.Contains(rec.Body.String(), `"message":"fence is not YAML"`) {
+		t.Fatalf("refused edit status = %d, conversions = %d, body=%s", rec.Code, conversions.Load(), rec.Body.String())
+	}
+}
+
 // Provenance is the server's record: the user-facing material routes cannot
 // add, change or clear it.
 func TestMaterialUpdateCannotTouchProvenance(t *testing.T) {

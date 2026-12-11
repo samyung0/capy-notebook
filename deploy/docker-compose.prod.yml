@@ -199,6 +199,12 @@ services:
       COLLABORATION_ENGINE_SAVE_PROCESSES: ${COLLABORATION_ENGINE_SAVE_PROCESSES:?set COLLABORATION_ENGINE_SAVE_PROCESSES}
       COLLABORATION_ENGINE_BACKGROUND_PROCESSES: ${COLLABORATION_ENGINE_BACKGROUND_PROCESSES:?set COLLABORATION_ENGINE_BACKGROUND_PROCESSES}
       COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES: ${COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES:?set COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES}
+      # Agent markdown conversions' child processes (scripts/env/config.py,
+      # Epo 2026-12-11).
+      COLLABORATION_MARKDOWN_PROCESSES: ${COLLABORATION_MARKDOWN_PROCESSES:?set COLLABORATION_MARKDOWN_PROCESSES}
+      COLLABORATION_MARKDOWN_WAIT_MS: ${COLLABORATION_MARKDOWN_WAIT_MS:?set COLLABORATION_MARKDOWN_WAIT_MS}
+      COLLABORATION_MARKDOWN_DEADLINE_MS: ${COLLABORATION_MARKDOWN_DEADLINE_MS:?set COLLABORATION_MARKDOWN_DEADLINE_MS}
+      COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES: ${COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES:?set COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES}
       # glibc keeps freed room memory spread over up to 8 arenas per core and
       # raises its mmap threshold as large blocks are freed; two arenas and
       # fixed 128 KiB thresholds return it after peers leave (~90 MiB kept
@@ -217,6 +223,13 @@ services:
       COLLABORATION_UAT_PUBLICATION_HOLD: ${COLLABORATION_UAT_PUBLICATION_HOLD:-}
       # The in-place Yjs collection at each fold: off unless exactly true.
       COLLABORATION_GC_COLLECT: ${COLLABORATION_GC_COLLECT:-}
+      # Memory admission's share of the host and its reserve
+      # (scripts/env/config.py render, todo-collab-memory.md).
+      COLLABORATION_MEMORY_SHARE_BYTES: ${COLLABORATION_MEMORY_SHARE_BYTES:?set COLLABORATION_MEMORY_SHARE_BYTES}
+      COLLABORATION_MEMORY_RESERVE_BYTES: ${COLLABORATION_MEMORY_RESERVE_BYTES:?set COLLABORATION_MEMORY_RESERVE_BYTES}
+      # Opens /metrics and nothing else, for the ops service's memory card
+      # (Epo 2026-12-11).
+      COLLABORATION_METRICS_SECRET: ${COLLABORATION_METRICS_SECRET:?set COLLABORATION_METRICS_SECRET}
     # Disk-backed, never tmpfs; created with the image folder's owner (the
     # service user) and mode 0700; the server wipes it at start.
     volumes:
@@ -257,6 +270,13 @@ services:
     # scripts/env/config.py render); UAT leaves it empty, which is unpinned.
     # The other services stay unpinned and may use all cores.
     cpuset: ${COLLABORATION_CPUSET:-}
+    # RAM up to the share's RAM part, RAM and swap up to the share plus 10%
+    # (scripts/env/config.py render, todo-collab-memory.md step 7): collab
+    # swaps its own pages, never Postgres's or the gateway's. Admission
+    # answers "Server busy" at the share, so the limit only catches what it
+    # underestimated; past the limit the container is killed and restarted.
+    mem_limit: ${COLLABORATION_MEM_LIMIT:?set COLLABORATION_MEM_LIMIT}
+    memswap_limit: ${COLLABORATION_MEMSWAP_LIMIT:?set COLLABORATION_MEMSWAP_LIMIT}
     # Shutdown flushes every room's debounced save (up to 30 s behind for a
     # source room) before exiting.
     stop_grace_period: 60s

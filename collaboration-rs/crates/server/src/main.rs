@@ -22,7 +22,9 @@ mod eviction;
 mod health;
 mod http;
 mod incidents;
+mod markdown;
 mod markers;
+mod memory;
 mod model;
 mod note_store;
 mod observe;
@@ -67,11 +69,15 @@ fn main() {
             }
             return;
         }
+        // One agent markdown conversion (markdown.rs): the source on stdin,
+        // the answer on stdout, nothing logged there. No Sentry: a failure
+        // surfaces as the server's failed conversion.
+        Some("markdown") => std::process::exit(markdown::serve()),
         // The pin bump's seed check (openwiki/deployment-runbook.md).
         Some("seed-check") => std::process::exit(seed_check(args.next())),
         Some(other) => {
             eprintln!(
-                "unknown command {other:?}; usage: capy-collaboration [engine | seed-check [manifest]]"
+                "unknown command {other:?}; usage: capy-collaboration [engine | markdown | seed-check [manifest]]"
             );
             std::process::exit(2);
         }
@@ -201,26 +207,32 @@ async fn serve(config: Config) -> Result<(), String> {
             )
         })?,
     );
-    let markdown = match &config.markdown_bundle {
-        None => None,
-        Some(path) => {
-            let bundle = std::fs::read_to_string(path)
-                .map_err(|error| format!("markdown bundle {path}: {error}"))?;
-            Some(
-                notes::markdown::Converter::new(&bundle)
-                    .map_err(|error| format!("markdown bundle {path}: {error}"))?,
-            )
-        }
-    };
     // The picture renderer's faces, once: the embedded ones, and the server's
     // checked to be in their folder (each read on first use).
     let picture_fonts = picture::Fonts::open(&config.picture_fonts)
         .map_err(|error| format!("picture fonts {}: {error}", config.picture_fonts.display()))?;
+    // Agent markdown conversions: child processes of this binary.
+    let markdown = markdown::Converter::new(
+        std::env::current_exe().map_err(|error| format!("this binary's path: {error}"))?,
+        vec!["markdown".into()],
+        usize::try_from(config.markdown_processes)
+            .map_err(|_| "COLLABORATION_MARKDOWN_PROCESSES is too large".to_owned())?,
+        config.markdown_wait,
+        config.markdown_deadline,
+        config.markdown_memory_limit_bytes,
+    );
     let publication_hold = config.uat_publication_hold;
     let allowances = crate::rate::Allowances::new(config.update_limits, std::time::Instant::now());
     let address_sockets = crate::seats::Seats::new(config.sockets_per_address);
     let joined = crate::seats::Joined::new(config.joined_per_user);
     let per_document = crate::seats::Joined::new(config.connections_per_document);
+    // Admission by memory within collab's share (todo-collab-memory.md); the
+    // markdown children are charged at their cap.
+    let memory = Arc::new(crate::memory::Memory::of_process(
+        config.memory_share_bytes,
+        config.memory_reserve_bytes,
+    ));
+    let markdown = markdown.admitted(memory.clone());
     let app = Arc::new(App {
         instance_id: format!("{}-{}", std::process::id(), uuid::Uuid::new_v4()),
         config,
@@ -247,11 +259,13 @@ async fn serve(config: Config) -> Result<(), String> {
         sources: sources.clone(),
         handoff: Default::default(),
         source_joins: Default::default(),
-        markdown,
         quiz_bounds: Default::default(),
         group_slots: Default::default(),
         board_work: crate::work::WorkLimit::new(crate::work::BOARD_WORK, crate::trim::give_back),
+        memory,
         picture_fonts: std::sync::Mutex::new(picture_fonts),
+        picture_turn: Arc::default(),
+        markdown,
     });
     let rooms: Arc<dyn sources::Rooms> = Arc::new(source_rooms::ServerRooms {
         app: Arc::downgrade(&app),
@@ -281,7 +295,11 @@ async fn serve(config: Config) -> Result<(), String> {
     log(
         Level::Info,
         "collaboration service listening",
-        json!({ "address": address }),
+        json!({
+            "address": address,
+            "memory_reserve_bytes": app.config.memory_reserve_bytes,
+            "memory_share_bytes": app.config.memory_share_bytes,
+        }),
     );
     let stopping = app.clone();
     // Upgraded sockets are not waited for: every room stores first, then the

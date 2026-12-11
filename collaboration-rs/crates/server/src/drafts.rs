@@ -100,8 +100,9 @@ pub enum Class {
     /// update over the cap): tried again at the sweep's next trigger.
     TooFast,
     /// Another group of pieces of the user's is unfinished, a channel's or a
-    /// draft send's (one at a time, Epo 2026-11-23): not abuse, so no
-    /// timeout; the sweep tries the group again 10 s later.
+    /// draft send's (one at a time, Epo 2026-11-23), or the room would load
+    /// past collab's memory share (todo-collab-memory.md, decision 6 A): not
+    /// abuse, so no timeout; the sweep tries the group again 10 s later.
     Busy,
 }
 

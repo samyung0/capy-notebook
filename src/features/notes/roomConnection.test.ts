@@ -17,6 +17,7 @@ describe('roomRefusal', () => {
     expect(roomRefusal('collaboration-forbidden')).toBe('forbidden');
     expect(roomRefusal('collaboration-outdated')).toBe('outdated');
     expect(roomRefusal('collaboration-late')).toBe('late');
+    expect(roomRefusal('collaboration-busy')).toBe('busy');
     // A client id the room holds no more never joins again (Epo
     // 2026-10-24); a clash on a fresh offer is retried.
     expect(roomRefusal('collaboration-unassigned-id')).toBe('unassigned');
@@ -85,10 +86,19 @@ describe('roomReconnector', () => {
   });
 
   function setup() {
-    const provider = { connect: vi.fn(), disconnect: vi.fn() };
+    const provider = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      socketStatus: 'connected',
+    };
+    const onBusy = vi.fn();
     const onStuck = vi.fn();
-    const reconnector = roomReconnector({ onStuck, provider: () => provider });
-    return { onStuck, provider, reconnector };
+    const reconnector = roomReconnector({
+      onBusy,
+      onStuck,
+      provider: () => provider,
+    });
+    return { onBusy, onStuck, provider, reconnector };
   }
 
   it('reconnects a room the server closed on an open socket, once', () => {
@@ -107,6 +117,7 @@ describe('roomReconnector', () => {
       socketStatus: 'connected',
     };
     const reconnector = roomReconnector({
+      onBusy: vi.fn(),
       onStuck: vi.fn(),
       provider: () => provider,
     });
@@ -223,5 +234,51 @@ describe('roomReconnector', () => {
     late.reconnector.started(Date.now() - RECONNECT_GRACE_MS - 5000);
     vi.advanceTimersByTime(0);
     expect(late.onStuck).toHaveBeenCalledTimes(1);
+  });
+
+  // todo-collab-memory.md (decision 9 A): a busy refusal says so at once,
+  // with no 30 s grace, rejoins on the backoff, and a wait past the grace
+  // stays busy rather than stuck until the room syncs.
+  it('reports a busy refusal at once and keeps rejoining', () => {
+    const { onBusy, onStuck, provider, reconnector } = setup();
+    reconnector.started();
+    reconnector.busy();
+    expect(onBusy).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    expect(provider.connect).toHaveBeenCalledTimes(1);
+    reconnector.busy();
+    vi.advanceTimersByTime(1000);
+    expect(provider.connect).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+    expect(onStuck).not.toHaveBeenCalled();
+    expect(onBusy).toHaveBeenCalledTimes(3);
+    reconnector.connected();
+    reconnector.disconnected();
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+    expect(onStuck).toHaveBeenCalledTimes(1);
+  });
+
+  // A tab shown again after a busy refusal (`disconnected`, the socket open)
+  // stays busy past the grace (second review N8).
+  it('stays busy when the tab shows again on an open socket', () => {
+    const { onBusy, onStuck, reconnector } = setup();
+    reconnector.busy();
+    reconnector.disconnected();
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+    expect(onBusy).toHaveBeenCalledTimes(2);
+    expect(onStuck).not.toHaveBeenCalled();
+  });
+
+  // Review N7: a socket that drops after a busy refusal is a lost
+  // connection: past the grace it is stuck (offline), not busy.
+  it('reports a socket dropped after a busy refusal as stuck', () => {
+    const { onBusy, onStuck, provider, reconnector } = setup();
+    reconnector.started();
+    reconnector.busy();
+    expect(onBusy).toHaveBeenCalledTimes(1);
+    provider.socketStatus = 'disconnected';
+    vi.advanceTimersByTime(RECONNECT_GRACE_MS);
+    expect(onBusy).toHaveBeenCalledTimes(1);
+    expect(onStuck).toHaveBeenCalledTimes(1);
   });
 });

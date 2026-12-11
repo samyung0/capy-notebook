@@ -205,7 +205,15 @@ class ConfigTest(unittest.TestCase):
             "COLLABORATION_ENGINE_SAVE_PROCESSES",
             "COLLABORATION_ENGINE_BACKGROUND_PROCESSES",
             "COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES",
+            "COLLABORATION_MARKDOWN_PROCESSES",
+            "COLLABORATION_MARKDOWN_WAIT_MS",
+            "COLLABORATION_MARKDOWN_DEADLINE_MS",
+            "COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES",
             "COLLABORATION_SOURCE_DISK_BYTES",
+            "COLLABORATION_MEMORY_SHARE_BYTES",
+            "COLLABORATION_MEMORY_RESERVE_BYTES",
+            "COLLABORATION_MEM_LIMIT",
+            "COLLABORATION_MEMSWAP_LIMIT",
             "RETRIEVAL_MEM_LIMIT",
             "RETRIEVAL_CPUS",
             "RETRIEVAL_TURN_SLOTS",
@@ -372,6 +380,15 @@ class ConfigTest(unittest.TestCase):
                     ),
                     pool,
                 )
+                self.assertEqual(
+                    (
+                        app["COLLABORATION_MARKDOWN_PROCESSES"],
+                        app["COLLABORATION_MARKDOWN_WAIT_MS"],
+                        app["COLLABORATION_MARKDOWN_DEADLINE_MS"],
+                        app["COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES"],
+                    ),
+                    ("15", "5000", "10000", str(32 << 20)),
+                )
 
     def test_render_caps_the_source_disk_store_per_environment(self):
         values = {
@@ -391,6 +408,51 @@ class ConfigTest(unittest.TestCase):
                     config.render(values, environment, temp, "a" * 40)
                 app = config.parse_dotenv(Path(temp, "app.env").read_text())
                 self.assertEqual(app["COLLABORATION_SOURCE_DISK_BYTES"], str(cap))
+
+    def test_the_metrics_secret_is_at_least_32_characters(self):
+        """(security regression, second review N11) The secret that opens
+        collab's /metrics on its public host is held to the gateway's rule for
+        COLLABORATION_SECRET before any check, push or render."""
+        with self.assertRaisesRegex(config.ConfigError, "at least 32 characters"):
+            config.classify({"COLLABORATION_METRICS_SECRET": "a" * 31})
+        self.assertEqual(
+            config.classify({"COLLABORATION_METRICS_SECRET": "a" * 32}),
+            {"COLLABORATION_METRICS_SECRET": "secret"},
+        )
+
+    def test_render_sizes_collaboration_memory_per_environment(self):
+        """todo-collab-memory.md steps 1 and 7: admission's share and reserve
+        (decisions 1 A and 3 B), and the container's limit, RAM up to the
+        RAM part and RAM plus swap up to the share plus 10% (Epo
+        2026-12-11)."""
+        values = {
+            key: "explicit"
+            for key, rule in config.MANIFEST.items()
+            if rule.get("required_for")
+        }
+        values.update(
+            POSTGRES_PASSWORD="secret",
+            CAPY_PRIVATE_BIND_ADDRESS="10.77.0.3",
+            CLERK_PUBLISHABLE_KEY="pk_public",
+            DEPLOYMENT_APP_URL="https://app.example.com",
+        )
+        for environment, memory in (
+            ("production", (str(6 << 30), str(1232 << 20), "2048m", "6758m")),
+            ("uat", (str(2560 << 20), str(882 << 20), "614m", "2816m")),
+        ):
+            with tempfile.TemporaryDirectory() as temp:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    config.render(values, environment, temp, "a" * 40)
+                app = config.parse_dotenv(Path(temp, "app.env").read_text())
+                self.assertEqual(
+                    (
+                        app["COLLABORATION_MEMORY_SHARE_BYTES"],
+                        app["COLLABORATION_MEMORY_RESERVE_BYTES"],
+                        app["COLLABORATION_MEM_LIMIT"],
+                        app["COLLABORATION_MEMSWAP_LIMIT"],
+                    ),
+                    memory,
+                )
 
     def test_render_limits_retrieval_per_environment(self):
         """Security regression (rate-limit audit L13, M13): the retrieval

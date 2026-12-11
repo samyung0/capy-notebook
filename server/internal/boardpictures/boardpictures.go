@@ -253,6 +253,10 @@ func (p *Pictures) DrawMissing(ctx context.Context, qs []map[string]any) error {
 		var refused *store.EditRefusal
 		var over *Refusal
 		switch {
+		// Collaboration's memory share is full: still drawing, as a slow
+		// draw is, and publishing again retries (todo-collab-memory.md).
+		case errors.Is(w.err, store.ErrCollaborationBusy):
+			return store.ErrCanvasPicturesDrawing
 		case errors.As(w.err, &refused) && refused.Code == store.PictureRefused:
 			return &store.CanvasPictureError{Question: w.question, Sample: w.sample, Reason: refused.Message}
 		case errors.As(w.err, &over):

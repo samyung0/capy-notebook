@@ -34,5 +34,7 @@ describe('noteEditorStatusLabel', () => {
     expect(noteEditorStatusLabel({ saveState: 'error' })).toBe(
       m.editor_status_unavailable()
     );
+    // Decision 9 A (todo-collab-memory.md): the memory share's refusal.
+    expect(noteEditorStatusLabel({ saveState: 'busy' })).toBe('Server busy');
   });
 });

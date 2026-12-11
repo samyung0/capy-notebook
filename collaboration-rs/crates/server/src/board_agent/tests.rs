@@ -2521,3 +2521,27 @@ fn memory_of_draws_and_edits() {
         drop(replica);
     });
 }
+
+/// Review N6: a picture draw takes its turn on the faces before its pool and
+/// memory charges, so one waiting behind another draw holds neither (a fold
+/// or load is never queued behind it), and draws once the turn is free.
+/// Fails if a waiting draw holds a charge.
+#[tokio::test]
+async fn a_draw_waiting_for_its_turn_holds_no_charge() {
+    let app = crate::http::tests::offline_app();
+    let drawing = app.picture_turn.clone().lock_owned().await;
+    let request: super::QuestionRequest =
+        serde_json::from_value(json!({ "picture": true })).unwrap();
+    let waiting = tokio::spawn({
+        let app = app.clone();
+        async move { super::question(&app, request).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!waiting.is_finished());
+    assert_eq!(app.memory.in_flight(), 0);
+    drop(drawing);
+    let answer = waiting.await.unwrap().unwrap();
+    assert!(answer["picture"].is_string(), "{answer}");
+    assert_eq!(app.memory.in_flight(), 0);
+    let _ = std::fs::remove_dir_all(&app.config.source_disk_dir);
+}

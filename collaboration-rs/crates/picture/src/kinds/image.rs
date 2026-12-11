@@ -97,6 +97,21 @@ fn missing(ctx: &Ctx, [x, y, w, h]: [f64; 4]) -> Result<Vec<display::Item>, Refu
     Ok(c.items)
 }
 
+/// The pixels a picture file decodes to, read from its header alone; 0 for
+/// one [decode] refuses for its size or cannot read, which is never
+/// decoded.
+pub fn pixels(bytes: &[u8]) -> u64 {
+    let Ok(reader) = ImageReader::new(Cursor::new(bytes)).with_guessed_format() else {
+        return 0;
+    };
+    match reader.into_dimensions() {
+        Ok((width, height)) if width <= SIDE_MAX && height <= SIDE_MAX => {
+            u64::from(width) * u64::from(height)
+        }
+        _ => 0,
+    }
+}
+
 /// A PNG, JPEG, GIF (its first frame) or WebP as premultiplied pixels.
 pub fn decode(bytes: &[u8]) -> Result<Pixmap, String> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
@@ -128,6 +143,18 @@ pub fn decode(bytes: &[u8]) -> Result<Pixmap, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture's pixels are read from its header; a file that is no
+    /// picture has none.
+    #[test]
+    fn pixels_are_read_from_the_header() {
+        let mut png = Vec::new();
+        image::RgbaImage::new(30, 20)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(pixels(&png), 600);
+        assert_eq!(pixels(b"not a picture"), 0);
+    }
 
     #[test]
     fn decodes_a_png_premultiplied() {

@@ -15,6 +15,9 @@
 //!   change to its parent-death signal or dumpability, while threads still
 //!   start.
 //!
+//! Collab's agent markdown children take the same sandbox but the
+//! parent-death signal ([`restrict`]; the 2026-12-11 combined review).
+//!
 //! A production server on a host without Landlock's scoping (ABI 6, Linux
 //! 6.12; Epo 2026-10-20) does not start ([`check_host`]); elsewhere the gap is
 //! logged once. Off Linux (Windows and macOS development) an engine gets the
@@ -109,6 +112,17 @@ pub(super) fn kill(child: &mut Child) {
 /// The engine's side, on its main thread before any other thread starts
 /// (Landlock binds the calling thread and the threads it starts later).
 pub(super) fn confine() -> std::io::Result<()> {
+    // The pool's spawner thread outlives its engines (engine/mod.rs).
+    #[cfg(target_os = "linux")]
+    nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGKILL)?;
+    restrict()
+}
+
+/// [`confine`] without the parent-death signal, which fires when the thread
+/// that started the process exits: for collab's markdown children
+/// (crates/server/src/markdown.rs), started from any tokio thread and killed
+/// by the server instead (or with its container).
+pub fn restrict() -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     linux::confine()?;
     Ok(())
@@ -146,8 +160,6 @@ mod linux {
 
     pub(super) fn confine() -> io::Result<()> {
         close_inherited()?;
-        // The pool's spawner thread outlives its engines (engine/mod.rs).
-        nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGKILL)?;
         Resource::NOFILE.set(64, 64)?;
         Resource::CORE.set(0, 0)?;
         nix::sys::prctl::set_no_new_privs()?;

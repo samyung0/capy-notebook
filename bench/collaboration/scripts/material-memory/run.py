@@ -9,7 +9,7 @@ cm-mem-server:a, built from one commit). Each case restarts the
 collaboration container, so it starts from a fresh process, then reads the
 process's memory (/proc/<pid>/smaps_rollup, status) at each step:
 
-  idle           a fresh process, with and without the markdown converter
+  idle           a fresh process
   notes          Plate notes: typical (bootstrapped), at the content cap
                  (bootstrapped), typed live to the node cap; extra clients
   note-grow      typing into the loaded typed note
@@ -21,7 +21,8 @@ process's memory (/proc/<pid>/smaps_rollup, status) at each step:
   canvas-live    a live board while its writer stays, its fold, paced drawing
   picture        question canvas draws (/internal/boards/question)
   picture-board  a drawn canvas's state sent as a question board
-  markdown       the agent markdown converter (V8)
+  markdown       the agent markdown import (a child process per conversion;
+                 the server's own memory around it)
   agent          agent edits of notes and quizzes with no room loaded, and a
                  board agent edit (which loads its room)
 
@@ -85,16 +86,15 @@ def secrets_env():
         return json.load(f)
 
 
-def compose_env(markdown=True):
+def compose_env():
     env = dict(os.environ)
     env.update(secrets_env())
-    env["CM_MARKDOWN_BUNDLE"] = "/usr/local/share/capy/markdown.bundle.js" if markdown else ""
     return env
 
 
-def compose(*args, markdown=True, **kw):
+def compose(*args, **kw):
     return run(["docker", "compose", "-p", PROJECT, "-f", f"{SRC}/deploy/docker-compose.e2e.yml",
-                "-f", f"{W}/box/compose.yml", *args], env=compose_env(markdown), **kw)
+                "-f", f"{W}/box/compose.yml", *args], env=compose_env(), **kw)
 
 
 def psql(sql):
@@ -171,10 +171,10 @@ class Case:
     """One case on a fresh collaboration process: readings against its idle
     baseline."""
 
-    def __init__(self, name, markdown=True):
+    def __init__(self, name):
         self.name = name
         guard()
-        compose("up", "-d", "--no-build", "--force-recreate", "collaboration", markdown=markdown)
+        compose("up", "-d", "--no-build", "--force-recreate", "collaboration")
         wait_healthy()
         time.sleep(10)
         self.pid = collab_pid()
@@ -468,10 +468,6 @@ def bootstrap_and_load(case, rooms, label, clients_on_one=0):
 
 def case_idle():
     Case("idle")
-    time.sleep(20)
-    Case("idle-no-markdown", markdown=False)
-    compose("up", "-d", "--no-build", "--force-recreate", "collaboration")
-    wait_healthy()
 
 
 def case_notes():
@@ -601,13 +597,15 @@ def markdown_source(paragraphs):
 
 
 def case_markdown():
-    """The agent's markdown import in collab's V8: resident and peak around a
-    100 KB and a 1 MB conversion (its input limit), and after."""
+    """The agent's markdown import: the server's resident memory and peak
+    around a 100 KB and a 1 MB conversion (its input limit), and after. Each
+    conversion runs in a child process, capped on its own
+    (COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES), which this does not read."""
     case = Case("markdown")
     for label, paragraphs in (("100 KB", 100), ("100 KB again", 100), ("1 MB", 1000), ("1 MB again", 1000)):
         source = markdown_source(paragraphs)
         case.peak()
-        status, answer, ms = post("/internal/markdown/convert", {"markdown": source[: (1 << 20) - 1]})
+        status, answer, ms = post("/internal/markdown/convert", {"markdown": [source[: (1 << 20) - 1]]})
         case.read(f"markdown {label}", status=status, ms=ms, chars=len(source),
                   answer=str(answer)[:300] if status != 200 else "ok")
         time.sleep(7)

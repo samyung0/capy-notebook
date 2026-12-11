@@ -92,11 +92,22 @@ services:
       COLLABORATION_ENGINE_SAVE_PROCESSES: "0"
       COLLABORATION_ENGINE_BACKGROUND_PROCESSES: "0"
       COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES: "3221225472"
+      # Agent markdown conversions' child processes (scripts/env/config.py,
+      # Epo 2026-12-11).
+      COLLABORATION_MARKDOWN_PROCESSES: "15"
+      COLLABORATION_MARKDOWN_WAIT_MS: "5000"
+      COLLABORATION_MARKDOWN_DEADLINE_MS: "10000"
+      COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES: "33554432"
       # The source rooms' disk store cap, UAT's (Epo 2026-10-17).
       COLLABORATION_SOURCE_DISK_BYTES: "5368709120"
       SENTRY_DSN: ${SENTRY_DSN_COLLABORATION:-}
       # Copied bank questions link their figures here (questions.ts).
       BANK_ASSETS_URL: ${BANK_ASSETS_URL:-}
+      # Memory admission's share and reserve, UAT's (todo-collab-memory.md).
+      COLLABORATION_MEMORY_SHARE_BYTES: "2684354560"
+      COLLABORATION_MEMORY_RESERVE_BYTES: "924844032"
+      # Opens /metrics and nothing else (the ops service's memory card).
+      COLLABORATION_METRICS_SECRET: ${COLLABORATION_METRICS_SECRET:-dev-collaboration-metrics-secret}
     # The disk store's folder (the image's), as on UAT and production.
     volumes:
       - capy_collaboration_sources:/var/lib/capy/sources
@@ -240,6 +251,11 @@ services:
       OPS_INGEST_PRIMARY_ENVIRONMENT: ${OPS_INGEST_PRIMARY_ENVIRONMENT:-local}
       OPS_INGEST_UAT_DATABASE_URL: ${OPS_INGEST_UAT_DATABASE_URL:-}
       OPS_INGEST_LOCAL_DATABASE_URL: ${OPS_INGEST_LOCAL_DATABASE_URL:-}
+      # The collaboration server's /metrics for the memory card, as on the
+      # app host (todo-collab-memory.md step 6), read with its metrics-only
+      # secret.
+      OPS_COLLABORATION_URL: http://collaboration:1234
+      OPS_COLLABORATION_METRICS_SECRET: ${COLLABORATION_METRICS_SECRET:-dev-collaboration-metrics-secret}
       OPS_CF_ACCESS_ISSUER: ${OPS_CF_ACCESS_ISSUER:-}
       OPS_CF_ACCESS_AUDIENCE: ${OPS_CF_ACCESS_AUDIENCE:-}
       OPS_CF_ACCESS_JWKS_URL: ${OPS_CF_ACCESS_JWKS_URL:-}

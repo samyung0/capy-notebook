@@ -128,6 +128,7 @@ import type {
   LibraryFigure,
   MarkedDrawings,
   Material,
+  MaterialCollaborationState,
   MaterialCollaborationToken,
   MaterialComment,
   MaterialDiscussion,
@@ -3426,6 +3427,17 @@ export const getMaterialCollaborationToken = (
       sawRoom(token.room);
       return token;
     });
+
+/** A quiz's or set's stored Yjs state (or a quiz's keys), for a writer whose
+ * room the collaboration server refused for memory with no device copy to
+ * edit on (todo-collab-memory.md decision 5 B). */
+export const getMaterialCollaborationState = (
+  materialId: string,
+  document?: 'keys'
+) =>
+  api.get<MaterialCollaborationState>(
+    `/materials/${materialId}/collaboration-state${document ? `?document=${document}` : ''}`
+  );
 
 /** A material's room token, as its editor asks for it. */
 export const materialTokenQuery = (materialId: string) =>

@@ -123,6 +123,14 @@ pub fn refused(text: &str) -> Option<char> {
     text.chars().find(|c| !drawable(*c))
 }
 
+/// The pixels a picture file of a board decodes to, from its header: 0 for
+/// one that is drawn as missing. A draw decodes its pictures one at a time,
+/// so its largest bounds what it holds of them (the server charges its
+/// draws by it).
+pub fn pixels(file: &[u8]) -> u64 {
+    kinds::image::pixels(file)
+}
+
 /// The board's picture, as Done stores it.
 pub fn draw(board: &yrs::Doc, images: &dyn ImageSource, fonts: &Fonts) -> Result<Picture, Refusal> {
     encode::webp(&render(board, images, fonts)?)

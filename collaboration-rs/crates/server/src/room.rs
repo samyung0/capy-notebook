@@ -302,6 +302,9 @@ pub struct ChildPass {
     pub actor: String,
     pub update: Vec<u8>,
     pub notify: Option<MemberKey>,
+    /// How often memory refused the load of the room it was queued on
+    /// ([crate::children::defer]).
+    pub deferred: u32,
 }
 
 /// A server edit committed as its own row (a command, a repair, an agent
@@ -1049,8 +1052,8 @@ const IT_REFUSE_LIVE: &str = "capy-it-refuse-live";
 #[cfg(debug_assertions)]
 const IT_PANIC_LIVE: &str = "capy-it-panic-live";
 
-/// See `load`: a board whose id holds this keeps the board work permit 3 s
-/// past taking it for its load, in debug builds only.
+/// See `load`: a board whose id holds this takes the whole board work pool
+/// for its load and keeps it 3 s past taking it, in debug builds only.
 #[cfg(debug_assertions)]
 const IT_HOLD_WORK: &str = "capy-it-hold-work";
 
@@ -1171,15 +1174,27 @@ fn decoded(bytes: &[u8]) -> Result<yrs::Update, Outcome> {
 /// Spawns a room task; its handle goes into the registry. `actor` is the
 /// first joiner (a source room loads its session as that user).
 pub fn spawn(app: &Shared, name: &RoomName, id: u64, actor: &str) -> RoomHandle {
+    spawned(app, name, id, actor, false)
+}
+
+/// [spawn] for a children pass an admitted no-room write queued: its load is
+/// short-lived work, admitted up to the whole share (rule 3), as the write
+/// was (final review I1).
+pub fn spawn_for_pass(app: &Shared, name: &RoomName, id: u64, actor: &str) -> RoomHandle {
+    spawned(app, name, id, actor, true)
+}
+
+fn spawned(app: &Shared, name: &RoomName, id: u64, actor: &str, short: bool) -> RoomHandle {
     let (tx, rx) = mpsc::channel(4096);
     let view = Arc::new(RoomView::default());
     let (app, name, actor, room_view) = (app.clone(), name.clone(), actor.to_owned(), view.clone());
     tokio::spawn(async move {
         use futures::FutureExt;
         let room = name.to_string();
-        let ran = std::panic::AssertUnwindSafe(run(app.clone(), name, id, actor, room_view, rx))
-            .catch_unwind()
-            .await;
+        let ran =
+            std::panic::AssertUnwindSafe(run(app.clone(), name, id, actor, short, room_view, rx))
+                .catch_unwind()
+                .await;
         // A panic outside the room's own steps (its load, its unload): the
         // Sentry hook reported it; the next join loads afresh.
         if ran.is_err() {
@@ -1239,11 +1254,13 @@ fn loaded_doc(base: Vec<u8>, rows: Vec<Vec<u8>>, assigned: &HashSet<u64>) -> Res
 /// failure (the load logged and counted it).
 pub const DISK_FULL: &str = "source disk store full";
 
-/// Why a room did not load: a failure (reported), or the disk store's
-/// refusal (logged and counted where it is refused).
+/// Why a room did not load: a failure (reported), the disk store's refusal
+/// (logged and counted where it is refused), or memory admission's (logged
+/// where it is refused, counted by what it refuses).
 enum LoadError {
     Failed(String),
     DiskFull,
+    Busy,
 }
 
 impl From<String> for LoadError {
@@ -1262,7 +1279,51 @@ type Loaded = (
     Option<Sessions>,
 );
 
-async fn load(app: &Shared, name: &RoomName, actor: &str) -> Result<Loaded, LoadError> {
+/// Admits a material room's load by memory (rule 1) on its stored bytes,
+/// read without its rows, before anything else is read (review N5): a
+/// refused load, which its joins and draft sends retry while the share is
+/// full, costs one small query. A quiz's estimate holds both its documents,
+/// as its load replays the other one ([peer_state], review N4). The charge
+/// counts until the load ends, when what it built is resident. None for a
+/// document never stored, admitted once its first load stored it. A `short`
+/// load (a children pass's, [spawn_for_pass]) is a transient (rule 3).
+async fn admit_stored(
+    app: &Shared,
+    name: &RoomName,
+    material_id: &str,
+    short: bool,
+) -> Result<Option<crate::memory::Charge>, LoadError> {
+    let Some((kind, bytes)) = note_store::stored_bytes(&app.db, material_id)
+        .await
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(None);
+    };
+    let board = crate::model::Model::of(&kind) == crate::model::Model::Board;
+    let (room, estimate) = (name.to_string(), crate::memory::load_estimate(board, bytes));
+    let admitted = match short {
+        true => {
+            app.memory
+                .transient(crate::memory::Path::Edit, &room, estimate)
+                .await
+        }
+        false => app.memory.load(&room, estimate).await,
+    };
+    admitted.map(Some).map_err(|_| LoadError::Busy)
+}
+
+async fn load(
+    app: &Shared,
+    name: &RoomName,
+    actor: &str,
+    short: bool,
+) -> Result<Loaded, LoadError> {
+    let admitted = match name {
+        RoomName::Material { material_id, .. } => {
+            admit_stored(app, name, material_id, short).await?
+        }
+        RoomName::Source { .. } => None,
+    };
     let client_ids = ClientIds::load(&app.db, name).await?;
     let assigned = client_ids.ids();
     match name {
@@ -1303,15 +1364,32 @@ async fn load(app: &Shared, name: &RoomName, actor: &str) -> Result<Loaded, Load
                 loaded.log_bytes,
                 loaded.window,
             );
+            let stored = (base_bytes + log_bytes).max(0) as u64;
+            let _loading = match admitted {
+                Some(charge) => charge,
+                None => admit_stored(app, name, material_id, short)
+                    .await?
+                    .ok_or_else(|| "material not found".to_owned())?,
+            };
             let collected = std::mem::take(&mut loaded.collected);
             let indexes = loaded.indexes.take();
             let material_kind = kind.clone();
             // A board's load waits for the board work limit (`work.rs`),
             // taken once the load committed, so no material lock is held
             // while it waits.
-            let permit = board_permit(app, model, WorkKind::Load, &name.to_string()).await;
+            // Debug builds only: the integration tests' holding board takes
+            // the whole pool, so other boards' work waits behind it.
+            #[cfg(debug_assertions)]
+            let charged = if material_id.contains(IT_HOLD_WORK) {
+                crate::work::BOARD_WORK
+            } else {
+                stored
+            };
+            #[cfg(not(debug_assertions))]
+            let charged = stored;
+            let permit = board_permit(app, model, WorkKind::Load, &name.to_string(), charged).await;
             // Debug builds only: the integration tests' board load holding
-            // the permit 3 s.
+            // the pool 3 s.
             #[cfg(debug_assertions)]
             if permit.is_some() && material_id.contains(IT_HOLD_WORK) {
                 log(
@@ -1563,15 +1641,17 @@ async fn run(
     name: RoomName,
     id: u64,
     actor: String,
+    short: bool,
     view: Arc<RoomView>,
     mut rx: mpsc::Receiver<RoomCmd>,
 ) {
     let room_name = name.to_string();
     let started = Instant::now();
-    let loaded = load(&app, &name, &actor).await;
+    let loaded = load(&app, &name, &actor, short).await;
     let (state, kind, durable, times, client_ids, sessions) = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {
+            let busy = matches!(error, LoadError::Busy);
             let error = match error {
                 LoadError::Failed(error) => {
                     observe::capture(
@@ -1582,19 +1662,42 @@ async fn run(
                     error
                 }
                 LoadError::DiskFull => DISK_FULL.to_owned(),
+                LoadError::Busy => crate::socket::BUSY_REASON.to_owned(),
             };
-            // Refuse every queued join and draft; the next one loads again.
+            // Refuse every queued join and draft, and, refused for memory,
+            // every agent edit, each counted by its path; the next one loads
+            // again. A children pass refused for memory is kept and queued
+            // again later (final review I1): its write is committed.
             app.rooms.remove_if(&room_name, id, || true);
             rx.close();
             while let Some(command) = rx.recv().await {
                 match command {
                     RoomCmd::Join { reply, .. } => {
+                        if busy {
+                            app.memory.refused(crate::memory::Path::Join);
+                        }
                         let _ = reply.send(Err(error.clone()));
                     }
                     RoomCmd::Draft(draft) => {
-                        let _ = draft
+                        let class = match busy {
+                            true => {
+                                app.memory.refused(crate::memory::Path::Drafts);
+                                Class::Busy
+                            }
+                            false => Class::Unavailable,
+                        };
+                        let _ = draft.reply.send(Err(Refused::new(class, error.clone())));
+                    }
+                    RoomCmd::AgentEdit(edit) if busy => {
+                        app.memory.refused(crate::memory::Path::Edit);
+                        let _ = edit
                             .reply
-                            .send(Err(Refused::new(Class::Unavailable, error.clone())));
+                            .send(Err(crate::edits::DocumentError::Unavailable(
+                                crate::edits::MEMORY_BUSY,
+                            )));
+                    }
+                    RoomCmd::ChildPass(pass) if busy => {
+                        crate::children::defer(&app, &room_name, *pass);
                     }
                     _ => {}
                 }
@@ -3312,11 +3415,12 @@ impl Room {
         if let (Some(holds), Kindly::Note(note)) = (&holds, &mut self.kind) {
             note.window = note.window.max(holds.reached.unwrap_or(through));
         }
+        let bytes = stored_bytes(&self.kind).max(0) as u64;
         tokio::spawn(async move {
             let holds = one_process(&app, &material_id, holds).await;
             // The fold gives the permit back before it returns, so none is
             // held while `Folded` waits for room in the room's queue.
-            let permit = board_permit(&app, model, WorkKind::Fold, &material_id).await;
+            let permit = board_permit(&app, model, WorkKind::Fold, &material_id, bytes).await;
             let folded = note_store::fold(
                 &app.db,
                 &material_id,
@@ -3594,12 +3698,15 @@ impl Room {
             State::Board(board) => board,
         };
         let permit = match board.behind_base(&since) {
-            true => Some(
-                self.app
-                    .board_work
-                    .acquire(WorkKind::Rejoin, &self.name)
-                    .await,
-            ),
+            true => {
+                let bytes = stored_bytes(&self.kind).max(0) as u64;
+                Some(
+                    self.app
+                        .board_work
+                        .acquire(WorkKind::Rejoin, &self.name, WorkKind::Rejoin.charge(bytes))
+                        .await,
+                )
+            }
             false => None,
         };
         let answer = tokio::task::block_in_place(|| {
@@ -4809,10 +4916,11 @@ impl Room {
         sent: usize,
         fresh: &mut board::Fresh,
     ) -> Result<(), Outcome> {
+        let bytes = stored_bytes(&self.kind).max(0) as u64;
         let permit = self
             .app
             .board_work
-            .acquire(WorkKind::Trial, &self.name)
+            .acquire(WorkKind::Trial, &self.name, WorkKind::Trial.charge(bytes))
             .await;
         if let Some(refused) = self.closed_to(context) {
             return Err(refused);
@@ -5347,6 +5455,7 @@ impl Room {
                     actor: context.user_id.clone(),
                     update: bytes.to_vec(),
                     notify: writer,
+                    deferred: 0,
                 });
                 self.next_child_pass();
             }
@@ -7246,6 +7355,7 @@ impl Room {
         // None for a board, which projects from its durable rows.
         let doc = self.document();
         let (model, doc_kind) = (note.model, note.doc);
+        let bytes = (note.base_bytes + note.log_bytes).max(0) as u64;
         let edited_by = note.last_editor.clone();
         let (material_id, schema, stored, projected) = (
             note.material_id.clone(),
@@ -7286,7 +7396,8 @@ impl Room {
                     );
                 }
                 let holds = one_process(&app, &material_id, holds).await;
-                let permit = board_permit(&app, model, WorkKind::UnloadFold, &material_id).await;
+                let permit =
+                    board_permit(&app, model, WorkKind::UnloadFold, &material_id, bytes).await;
                 if let Err(error) =
                     note_store::fold(&app.db, &material_id, schema, doc_kind, None, holds, permit)
                         .await
@@ -7351,16 +7462,19 @@ impl Room {
 }
 
 /// The board work permit (`work.rs`) for a board's `kind` of work on `room`
-/// (a room or material, for the logs); none for any other model, which does
-/// not take it.
+/// (a room or material, for the logs), charged by the board's stored
+/// `bytes`; none for any other model, which does not take it.
 async fn board_permit(
     app: &crate::app::App,
     model: crate::model::Model,
     kind: WorkKind,
     room: &str,
+    bytes: u64,
 ) -> Option<crate::work::Permit> {
     match model {
-        crate::model::Model::Board => Some(app.board_work.acquire(kind, room).await),
+        crate::model::Model::Board => {
+            Some(app.board_work.acquire(kind, room, kind.charge(bytes)).await)
+        }
         _ => None,
     }
 }

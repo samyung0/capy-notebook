@@ -364,6 +364,7 @@ export const cloneMaterialResponseCoverXMax = 1;
 export const cloneMaterialResponseCoverYMin = 0;
 export const cloneMaterialResponseCoverYMax = 1;
 export const cloneMaterialResponseTagsItemValueMax = 35;
+export const getMaterialCollaborationStatePathIdMax = 64;
 export const createMaterialCollaborationTokenBodyPreviousTokenMax = 8192;
 export const createMaterialDiscussionBodyAnchorEndMax = 4096;
 export const createMaterialDiscussionBodyAnchorQuoteMax = 1000;

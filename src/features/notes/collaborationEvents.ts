@@ -23,6 +23,11 @@ export const COLLABORATION_OUTDATED_REASON = 'collaboration-outdated';
  * (in-place GC): the editor takes the late path, merging its unsent edits
  * into a new session (`LATE_REASON` in collaboration-rs socket.rs). */
 export const COLLABORATION_LATE_REASON = 'collaboration-late';
+/** Refusal reason for a JOIN whose room would load past the collaboration
+ * service's memory share (todo-collab-memory.md): the editor keeps its edits
+ * on this device under a "Server busy" status and joins again on its backoff
+ * (`BUSY_REASON` in collaboration-rs socket.rs). */
+export const COLLABORATION_BUSY_REASON = 'collaboration-busy';
 
 /** Why a room is read-only for this writer: the room says the stored document
  * holds a block this version cannot edit (Epo 2026-10-13), or it refused this

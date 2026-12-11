@@ -74,10 +74,11 @@ of the old registry fails, and old Ops refuses the row. Deploying UAT and then
 ingest at the same commit leaves those failures for the minutes between the two.
 
 The release that brings MCP's `asset:` note images (Epo 2026-12-02,
-`openwiki/mcp.md` Pipeline writes) changes the markdown converter that the
-collaboration image bundles (`src/features/notes/markdownConvert.ts`, built by
-`collaboration-rs/crates/notes/markdown/build.mjs` at image build): deploy the
-gateway first and rebuild the collaboration service in the same release. A
+`openwiki/mcp.md` Pipeline writes) changes the agent markdown converter in the
+collaboration service (then a bundle of `src/features/notes/markdownConvert.ts`
+in its image, since 2026-12-11 its Rust port,
+`collaboration-rs/crates/notes/src/markdown.rs`): deploy the gateway first and
+rebuild the collaboration service in the same release. A
 gateway ahead of the converter takes an MCP `![x](asset:<id>)` back as a link
 paragraph, so the edit succeeds with no image; a converter ahead of the
 gateway hands a chat write's `asset:` image to an older gateway as an image
@@ -749,7 +750,38 @@ docker inspect -f '{{.HostConfig.CpusetCpus}}' $(docker ps -qf name=collaboratio
 
 It prints `2,3` in production and nothing on UAT.
 
-The collaboration service has no container memory limit (Epo 2026-10-08).
+The collaboration service has a share of the host's memory, RAM and swap
+(todo-collab-memory.md, Epo 2026-12-11): production 6 GiB (2 GiB RAM + 4 GiB
+swap), UAT 2.5 GiB (614 MiB + 1.9 GiB), with a reserve its room loads leave
+to transients (pictures, markdown children, agents' board work, and the
+document built for an agent's read, a replace-block or an Undo's replay,
+Epo 2026-12-11) of 1.2 and 0.86 GiB (1232 and 882 MiB, the sum of its parts:
+the 500 MiB board work pool, one 32 MiB markdown child, 100 MiB of joins and
+no-room edits in flight and about a tenth of the share; Epo 2026-12-11),
+rendered by `scripts/env/config.py` as
+`COLLABORATION_MEMORY_SHARE_BYTES` and `COLLABORATION_MEMORY_RESERVE_BYTES`
+(required; the server refuses to start without them). Admission keeps it
+inside: a room load, an agent's work on a board, a question picture or a
+markdown child that does not fit is refused "Server busy" (503
+`collaboration_busy`), and the editor keeps the edits on the device. Its
+container has `mem_limit` (the RAM part) and `memswap_limit` (the share plus
+10%, Epo 2026-12-11), rendered as `COLLABORATION_MEM_LIMIT` and
+`COLLABORATION_MEMSWAP_LIMIT` (`614m`/`2816m` on UAT, `2048m`/`6758m` in
+production), so collab swaps its own pages and never Postgres's or the
+gateway's. Admission stops at the share, so "Server busy" always comes
+first and the 10% catches only what admission underestimated: past the share
+Sentry hears "collaboration memory past its share" and Ops' card turns red,
+and past the limit the container is killed and `restart: unless-stopped`
+brings it back, every client rejoining (decision 4 B, replacing the
+2026-10-08 no-limit decision). Ops reads collab's `/metrics` for its Health
+page's memory card on the shared `capy` network
+(`OPS_COLLABORATION_URL=http://collaboration:1234`) with
+`COLLABORATION_METRICS_SECRET`, a secret that opens `/metrics` and nothing
+else (Epo 2026-12-11; Ops holds no `COLLABORATION_SECRET`). Collab requires
+it too, so it is set in the UAT and production GitHub environments before
+any app, ingest or Ops deploy. Change the share with the host size, in
+`scripts/env/config.py`.
+
 Its Office engines are child processes of the same binary, each with its
 own data cap (`RLIMIT_DATA`, `COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES`) and
 `oom_score_adj` 1000, so under memory pressure the kernel kills an engine
@@ -758,8 +790,23 @@ Postgres and the gateway run at `oom_score_adj` -500
 (`docker-compose.prod.yml`). Size a host for the collaboration budget:
 the engines (production 2 save + 1 background at 4 GiB each, UAT 1 + 1 at
 3 GiB, rendered by `scripts/env/config.py`; none on either host while files
-are view-only, Epo 2026-12-11), the server itself (~0.7 GiB)
-and agent markdown's V8 (~0.8 GiB, its heap capped). Production has
+are view-only, Epo 2026-12-11), the server itself (~0.7 GiB) and its agent
+markdown conversions, child processes of the same binary since V8 went
+(2026-12-11): at most `COLLABORATION_MARKDOWN_PROCESSES` at once, each capped
+by `RLIMIT_DATA` at `COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES`, at nice 19
+and at `oom_score_adj` 1000, waiting up to `COLLABORATION_MARKDOWN_WAIT_MS`
+for a slot and killed at `COLLABORATION_MARKDOWN_DEADLINE_MS` once started
+(15 at 32 MiB, a 5 s wait and 10 s on both hosts, 480 MiB when all run, Epo
+2026-12-11); a real page's conversion needs 1–15 MiB of that cap
+(todo-markdown-rust.md). Each child then takes the Office engines' sandbox
+(Landlock and seccomp; a production server already refuses to start
+without Landlock's scoping). A child that cannot apply the cap, the
+priority, the `oom_score_adj` or the sandbox converts nothing: every agent
+markdown write then fails with "markdown conversion failed; nothing was
+changed", and Sentry
+carries "markdown limits not applied: …" or "markdown sandbox not applied:
+…" (the image's `nobody` user can apply all three limits).
+Production has
 7.6 GiB of RAM and 12 GiB of swap, UAT 3.9 GB and 6 GiB, so the engine caps
 lean on swap; they bound a runaway call, not the expected footprint.
 

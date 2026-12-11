@@ -56,8 +56,19 @@ services:
       COLLABORATION_ENGINE_SAVE_PROCESSES: "0"
       COLLABORATION_ENGINE_BACKGROUND_PROCESSES: "0"
       COLLABORATION_ENGINE_MEMORY_LIMIT_BYTES: "3221225472"
+      # Agent markdown conversions' child processes (scripts/env/config.py,
+      # Epo 2026-12-11).
+      COLLABORATION_MARKDOWN_PROCESSES: "15"
+      COLLABORATION_MARKDOWN_WAIT_MS: "5000"
+      COLLABORATION_MARKDOWN_DEADLINE_MS: "10000"
+      COLLABORATION_MARKDOWN_MEMORY_LIMIT_BYTES: "33554432"
       # The source rooms' disk store cap, UAT's (the folder is the image's).
       COLLABORATION_SOURCE_DISK_BYTES: "5368709120"
+      # Memory admission's share and reserve, UAT's (todo-collab-memory.md).
+      COLLABORATION_MEMORY_SHARE_BYTES: "2684354560"
+      COLLABORATION_MEMORY_RESERVE_BYTES: "924844032"
+      # Opens /metrics and nothing else (no default in the server).
+      COLLABORATION_METRICS_SECRET: ${COLLABORATION_METRICS_SECRET:-e2e-collaboration-metrics-secret}
     ports:
       - "127.0.0.1:${E2E_COLLABORATION_PORT:-11234}:1234"
     # Every client socket, gateway call and database connection is a

@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { ApiError, qk } from '@/api/client';
 import {
+  COLLABORATION_BUSY_REASON,
   COLLABORATION_LATE_REASON,
   COLLABORATION_NOT_FOUND_REASON,
 } from '@/features/notes/collaborationEvents';
+import { RECONNECT_GRACE_MS } from '@/features/notes/roomConnection';
 import { m } from '@/i18n';
 import { BOARD_OFFLINE_MARGIN, BOARD_SIZE_SHOWN } from '@/lib/const';
 import type { RoomProviderConfig } from './roomProvider';
@@ -14,6 +16,8 @@ const providers: {
   config: RoomProviderConfig;
   connects: number;
   disconnects: number;
+  /** The shared socket's status (none: never open). */
+  socketStatus?: string;
   stateless: string[];
 }[] = [];
 vi.mock('./roomProvider', () => ({
@@ -22,11 +26,15 @@ vi.mock('./roomProvider', () => ({
       config: RoomProviderConfig;
       connects: number;
       disconnects: number;
+      socketStatus?: string;
       stateless: string[];
     };
     constructor(config: RoomProviderConfig) {
       this.record = { config, connects: 0, disconnects: 0, stateless: [] };
       providers.push(this.record);
+    }
+    get socketStatus() {
+      return this.record.socketStatus;
     }
     connect() {
       this.record.connects += 1;
@@ -42,7 +50,19 @@ vi.mock('./roomProvider', () => ({
 }));
 // The next token requests' answers: a token, or an error thrown.
 const tokens: ({ access: string; room: string } | Error)[] = [];
+// The gateway's stored state of the room (`editWhileBusy`): base64 updates.
+const stored = vi.hoisted(() => ({
+  reads: [] as (string | undefined)[],
+  room: 'material:q:schema:1',
+  updates: [] as string[],
+}));
 vi.mock('@/api/hooks', () => ({
+  getMaterialCollaborationState: vi.fn(
+    async (_id: string, document?: string) => {
+      stored.reads.push(document);
+      return { room: stored.room, updates: stored.updates, version: 3 };
+    }
+  ),
   getMaterialCollaborationToken: vi.fn(async () => {
     const next = tokens.shift() ?? {
       access: 'write',
@@ -244,6 +264,9 @@ beforeEach(() => {
   drafts.unsaved = true;
   drafts.written = false;
   shownDeleted.length = 0;
+  stored.reads = [];
+  stored.room = 'material:q:schema:1';
+  stored.updates = [];
   vi.mocked(draftMaterials).mockClear();
   vi.mocked(dropDeviceCopies).mockClear();
   vi.mocked(readDrafts).mockClear();
@@ -537,6 +560,174 @@ it('reads a keys room whose rejoin is refused as read-only, joining no more', as
   await vi.advanceTimersByTimeAsync(60_000);
   expect(room.getSnapshot()).toMatchObject({ access: 'read', offline: null });
   expect(provider.connects).toBe(2);
+  room.destroy();
+});
+
+// todo-collab-memory.md (decision 9 A): a room refused for the server's memory
+// says so at once, not after the join's 30 s, and joins again on the backoff
+// until its sync ends it.
+it('reads as busy when refused for memory and joins again', async () => {
+  const { room } = await started();
+  const [provider] = providers;
+  provider.config.onAuthenticationFailed?.({
+    reason: COLLABORATION_BUSY_REASON,
+  });
+  expect(room.getSnapshot().status).toBe('busy');
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(provider.connects).toBe(2);
+  expect(room.getSnapshot().status).toBe('busy');
+  expect(room.getSnapshot().unreachable).toBe(false);
+  await provider.config.token();
+  provider.config.onSynced?.({ state: true });
+  expect(room.getSnapshot().status).not.toBe('busy');
+  room.destroy();
+});
+
+// Review N7: a room whose socket dropped after a busy refusal reads offline
+// once the join's grace passes, not "Server busy" (the mocked provider's
+// socket is never open).
+it('reads offline when its socket drops after a busy refusal', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const { room } = await started();
+  providers[0].config.onAuthenticationFailed?.({
+    reason: COLLABORATION_BUSY_REASON,
+  });
+  expect(room.getSnapshot().status).toBe('busy');
+  await vi.advanceTimersByTimeAsync(RECONNECT_GRACE_MS);
+  expect(room.getSnapshot().status).toBe('offline');
+  room.destroy();
+});
+
+// Second review N8: a synced item refused busy stays "Server busy" when its
+// tab shows again unsynced on an open socket, as a note does, until a sync
+// or a real drop.
+it('stays busy when its tab shows again on an open socket', async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', page);
+  const { room } = await started();
+  const [provider] = providers;
+  provider.socketStatus = 'connected';
+  provider.config.onSynced?.({ state: true });
+  provider.config.onSynced?.({ state: false });
+  provider.config.onAuthenticationFailed?.({
+    reason: COLLABORATION_BUSY_REASON,
+  });
+  expect(room.getSnapshot().status).toBe('busy');
+  page.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(RECONNECT_GRACE_MS);
+  expect(room.getSnapshot().status).toBe('busy');
+  room.destroy();
+});
+
+/** A quiz document holding `text`, written under client id 7 (another
+ * session's, as the room stored it). */
+function storedQuiz(text: string) {
+  const doc = new Y.Doc();
+  doc.clientID = 7;
+  doc.getText('t').insert(0, text);
+  return doc;
+}
+
+// todo-collab-memory.md decision 5 B: a writer's quiz refused busy before
+// its first sync takes edits at once on its device copy, recorded as drafts
+// (offline under "Server busy"), and its next join carries them. Fails if
+// it stays read-only until the room has room.
+it('takes edits on its device copy when refused busy before its sync', async () => {
+  const copy = storedQuiz('saved');
+  const seeded = new Y.Doc();
+  Y.applyUpdate(seeded, Y.encodeStateAsUpdate(copy));
+  const room = new ItemRoom('q', {
+    drafts: { actorId: 'u', kind: 'quiz' },
+    onReplace: vi.fn(),
+    seed: {
+      doc: seeded,
+      room: 'material:q:schema:1',
+      row: {
+        canEditContent: true,
+        document: 'content',
+        format: 2,
+        kind: 'quiz',
+        materialId: 'q',
+        owner: 'u',
+        room: 'material:q:schema:1',
+        size: 10,
+        standalone: false,
+        title: 'Quiz',
+        version: 1,
+      },
+      version: 1,
+    },
+  });
+  await room.start();
+  const [provider] = providers;
+  provider.config.onAuthenticationFailed?.({
+    reason: COLLABORATION_BUSY_REASON,
+  });
+  await vi.waitFor(() => expect(room.getSnapshot().early).toBe(true));
+  expect(room.getSnapshot()).toMatchObject({
+    offline: 'offline',
+    status: 'busy',
+    synced: false,
+  });
+  expect(drafts.held).toEqual([false]);
+  // No read: the copy is what it edits on.
+  expect(stored.reads).toEqual([]);
+  room.doc.getText('t').insert(5, ' and typed');
+  expect(room.doc.getText('t').toString()).toBe('saved and typed');
+  await provider.config.token();
+  provider.config.onSynced?.({ state: true });
+  expect(room.getSnapshot()).toMatchObject({
+    early: false,
+    offline: null,
+    synced: true,
+  });
+  room.destroy();
+});
+
+// todo-collab-memory.md decision 5 B: with no device copy, a writer's quiz
+// refused busy reads its stored state once, for its own document (the keys
+// room its keys), and takes edits on it. One whose stored state is of
+// another room (moved meanwhile) stays as it shows.
+it('takes edits on its stored state when refused busy with no device copy', async () => {
+  const saved = storedQuiz('saved');
+  stored.updates = [
+    Buffer.from(Y.encodeStateAsUpdate(saved)).toString('base64'),
+  ];
+  tokens.push({ access: 'write', room: 'keys:q:schema:1' });
+  stored.room = 'keys:q:schema:1';
+  const keys = new ItemRoom('q', {
+    document: 'keys',
+    drafts: { actorId: 'u', kind: 'quiz' },
+    onReplace: vi.fn(),
+  });
+  await keys.start();
+  const [provider] = providers;
+  const refuse = () =>
+    provider.config.onAuthenticationFailed?.({
+      reason: COLLABORATION_BUSY_REASON,
+    });
+  refuse();
+  await vi.waitFor(() => expect(keys.getSnapshot().early).toBe(true));
+  expect(stored.reads).toEqual(['keys']);
+  expect(keys.doc.getText('t').toString()).toBe('saved');
+  expect(keys.getSnapshot().status).toBe('busy');
+  // Refused again: one read an open.
+  refuse();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(stored.reads).toEqual(['keys']);
+  keys.destroy();
+
+  providers.length = 0;
+  stored.room = 'material:q:schema:2';
+  const { room } = await started();
+  providers[0].config.onAuthenticationFailed?.({
+    reason: COLLABORATION_BUSY_REASON,
+  });
+  await vi.waitFor(() => expect(stored.reads).toHaveLength(2));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(room.getSnapshot()).toMatchObject({ early: false, status: 'busy' });
+  expect(room.doc.getText('t').toString()).toBe('');
   room.destroy();
 });
 
