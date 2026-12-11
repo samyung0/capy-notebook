@@ -385,8 +385,10 @@ Sizes: S is under half a day, M is one to two days.
 ## Decisions for Epo
 
 Decided by Epo on 2026-12-11 ("1-2 sure", "5.-9 sure", and for 4 "yes like
-ingest"): 1 A, 2 A, 4 B, 5 B, 6 A, 7 B, 8 A and 9 A. Decisions 3 and 10
-wait; the trimming they waited on is measured ([Trimmed](#trimmed-2026-12-11)).
+ingest"): 1 A, 2 A, 4 B, 5 B, 6 A, 7 B, 8 A and 9 A. Then, after the trimming
+([Trimmed](#trimmed-2026-12-11)): 3 B with a 500 MiB pool ("500MB pool lets
+do") and 10 B at 500 cards a set ("1800 is insane, lower to 500"). Open:
+a per-question text limit (10 C) and the Office engine (step 7's note).
 The options are kept as they were put.
 
 1. **The share's size.** Decided: A.
