@@ -884,6 +884,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 500,
             "type": "array"
           },
           "content": {
@@ -2208,6 +2209,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 500,
             "minItems": 1,
             "type": "array"
           },

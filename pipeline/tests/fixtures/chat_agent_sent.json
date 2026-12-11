@@ -14,10 +14,10 @@
   "tools/account/no_library": "386040de816e1600f854d3c444d7ae51466f96cbb8d7d0fbdf6e2353b7344929",
   "tools/account/read_only": "4f9c34a2b7047eab0618fd02cca3350a5006a8a23af3c2f132a505f52148e21d",
   "tools/account/writer": "620e14e2bf6926fa3da7e5698aff5a6e2b0b5466c5f78afe608ee14155e74e20",
-  "tools/account/writer_skills_read": "eeee00f99e4faa08d2f1d65c9a7d7df322375093247d8fcb207e3fce41c8cdf5",
+  "tools/account/writer_skills_read": "7a3535ba16e1664b75d978545caadadb07c2397cd89978e15d99a72ceb558fdf",
   "tools/workspace/owner": "8450c584b7b81b73f4220f853ba2ccccf6aa177a78e7cdfe48cec89449a11172",
   "tools/workspace/owner_deck_format": "26c89a9e5921096914bcd3c001d4f25910eaf82c1f1ab11e0013b5ec1c483e33",
   "tools/workspace/owner_no_library": "18569430bfe16cbae19561489fd3e99f69170b190693d15bd0bfc96d11763107",
-  "tools/workspace/owner_skills_read": "2ce7d8b1ddc2c875f5de9a967c317af8706dd075a6bb5411e890c4262126f739",
+  "tools/workspace/owner_skills_read": "420747fb7780928371959f0309e6e7c424a6f71becad025a10c980c1b9a5a172",
   "tools/workspace/viewer": "1fedd9774ef112ad4594d383e64e387fac5429c410a2903171284424ffd6e7fb"
 }

@@ -1178,6 +1178,7 @@ func Definitions() []Definition {
 				"cards": map[string]any{
 					"type":        "array",
 					"description": "flashcards only",
+					"maxItems":    fieldlimits.CardCount,
 					"items": obj(map[string]any{
 						"front": cardFront(),
 						"back":  cardBack(),

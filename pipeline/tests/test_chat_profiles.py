@@ -60,7 +60,8 @@ from pipeline.retrieval.usage_extract import NormalizedUsage
 # office_building unoffered while files are view-only, with the capture rule,
 # capture_page and the deck rules no longer naming it (Epo 2026-12-11; the
 # messages and schemas keys and skills/deck_building alone, skills/
-# office_building removed).
+# office_building removed), and create_material's cards at most 500 (Epo
+# 2026-12-11, "Yes, both"; schemas/owner and schemas/owner_office alone).
 GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
 
 # Hashes of what the in-app chat agent is sent in both chats (D17,
@@ -72,7 +73,8 @@ GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
 # phase 1 changes the shared catalog; rewrite a hash only for a change Epo
 # approved. Changed on purpose since: inspect_office_document unoffered while
 # files are view-only, and the text naming it (Epo 2026-12-11; the system and
-# tools keys alone).
+# tools keys alone), and create_material's cards at most 500 (Epo 2026-12-11,
+# "Yes, both"; tools/*_skills_read alone).
 SENT = Path(__file__).parent / "fixtures" / "chat_agent_sent.json"
 
 OWNER = frozenset(

@@ -4,7 +4,7 @@ A set holds cards. fetch shows them as JSON: each card's `id`, `front`, `back`, 
 
 ## Writing cards
 
-save_flashcards creates a set (workspace_id and title) with its cards, or, with set_id, replaces each card whose id is one of the set's and adds the rest at the end. edit_document's remove_card removes one, naming its id and its front as expected_front. A front holds at most {{.CardFront}} characters, a back {{.CardBack}}.
+save_flashcards creates a set (workspace_id and title) with its cards, or, with set_id, replaces each card whose id is one of the set's and adds the rest at the end. edit_document's remove_card removes one, naming its id and its front as expected_front. A front holds at most {{.CardFront}} characters, a back {{.CardBack}}. A set holds at most {{.CardCount}} cards.
 
 A set embedded in a note (fetch of the note shows `embedded flashcards id=...`) is changed the same way, by that id.
 

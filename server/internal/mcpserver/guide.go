@@ -41,6 +41,7 @@ var guides = func() map[string]string {
 		"Canvases":      fieldlimits.QuestionCanvases,
 		"CardFront":     fieldlimits.CardFront,
 		"CardBack":      fieldlimits.CardBack,
+		"CardCount":     fieldlimits.CardCount,
 		"TableColumns":  embeds.TableViewColumnsMax,
 		"TableOptions":  embeds.TableViewOptionsMax,
 		"TableRows":     embeds.TableViewRowsMax,

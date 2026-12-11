@@ -186,7 +186,7 @@ func mcpPipelineWriteDefinitions() []Definition {
 	cardProps["set_id"] = str("A flashcard set the user edits, from list_files (a note's embedded set " +
 		"too): add to and replace cards of it. Omit to create a set.")
 	cardProps["cards"] = map[string]any{
-		"type": "array", "minItems": 1,
+		"type": "array", "minItems": 1, "maxItems": fieldlimits.CardCount,
 		"items": obj(map[string]any{
 			"id":    str("A card's id from fetch: replace that card."),
 			"front": text("", fieldlimits.CardFront),
