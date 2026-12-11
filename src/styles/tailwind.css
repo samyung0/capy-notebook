@@ -11,6 +11,7 @@
 @import "./tokens/catppuccin.css";
 @import "tw-animate-css";
 @import "./tokens/motion.css";
+@import "./ui-lab.css";
 
 @custom-variant dark (&:is(.dark *));
 

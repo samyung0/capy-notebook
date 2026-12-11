@@ -75,6 +75,9 @@ if (getLocale() === 'zh')
 const MockScenarioPanel = USE_MSW
   ? lazy(() => import('./components/dev/MockScenarioPanel'))
   : null;
+const UiLabPanel = import.meta.env.DEV
+  ? lazy(() => import('./components/dev/UiLabPanel'))
+  : null;
 async function enableMocks() {
   if (!USE_MSW) return;
   const { startMockServer } = await import('./mocks/browser');
@@ -138,6 +141,13 @@ enableMocks().finally(() => {
                   <Suspense fallback={null}>
                     <RouterContextProvider router={router}>
                       <MockScenarioPanel />
+                    </RouterContextProvider>
+                  </Suspense>
+                )}
+                {UiLabPanel && (
+                  <Suspense fallback={null}>
+                    <RouterContextProvider router={router}>
+                      <UiLabPanel />
                     </RouterContextProvider>
                   </Suspense>
                 )}

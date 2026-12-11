@@ -157,6 +157,7 @@ function Row({
         rail && RAIL_ROW,
         active ? 'bg-action font-bold text-action-fg' : ROW_IDLE
       )}
+      data-sidebar-active={active || undefined}
       data-unread-count={unreadCount}
       onClick={onNavigate}
       preload="intent"

@@ -103,7 +103,12 @@ export function ErrorAction({
  * style and on every screen (Epo 2026-11-16, from md 4px shorter than the
  * controls on 2026-11-12). */
 export function PageButton({ className, ...props }: ButtonProps) {
-  return <Button className={cn('h-9', className)} {...props} />;
+  return (
+    <Button
+      className={cn('h-(--ui-page-btn-h,2.25rem)', className)}
+      {...props}
+    />
+  );
 }
 
 /** Icon's default 18px at every button size, the smallest icon a button carries. */

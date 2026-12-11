@@ -27,6 +27,7 @@ export function TabContent({
         !fill && (narrow ? 'max-w-5xl' : 'max-w-7xl'),
         centered && 'mx-auto'
       )}
+      data-slot={!fill && narrow ? 'tab-content-narrow' : undefined}
     >
       {children}
     </div>
@@ -68,6 +69,24 @@ export function TabHeader({
  * spaces it, so it carries no margin of its own. */
 export function SectionTitle({ title }: { title: string }) {
   return <h3 className="t-card-title">{title}</h3>;
+}
+
+/** Groups related SettingRows under an optional heading. Renders as a soft
+ * rounded card in grouped mode, hairline rows in divided mode, or flat gap-6
+ * rows in current mode (src/styles/ui-lab.css). */
+export function SettingGroup({
+  title,
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2" data-slot="setting-group">
+      {title && <SectionTitle title={title} />}
+      <div data-slot="setting-group-body">{children}</div>
+    </section>
+  );
 }
 
 /** Groups irreversible SettingRows. The red border marks the group from sm;
@@ -113,6 +132,7 @@ export function SettingRow({
         'flex flex-wrap items-center justify-between gap-x-3 sm:flex-nowrap sm:gap-6',
         hint ? 'gap-y-1' : 'gap-y-3'
       )}
+      data-slot="setting-row"
     >
       {icon ? (
         <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:items-center sm:gap-3">

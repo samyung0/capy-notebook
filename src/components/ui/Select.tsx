@@ -85,6 +85,7 @@ function SelectTrigger({
         selectTriggerVariants({ layout, size, variant }),
         className
       )}
+      data-layout={layout || undefined}
       data-loading={loading || undefined}
       data-size={size}
       data-slot="select-trigger"

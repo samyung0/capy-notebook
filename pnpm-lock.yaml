@@ -58,6 +58,9 @@ importers:
       "@fontsource-variable/fustat":
         specifier: ^5.3.0
         version: 5.3.0
+      "@fontsource-variable/google-sans-flex":
+        specifier: ^5.3.5
+        version: 5.3.5
       "@fontsource-variable/jetbrains-mono":
         specifier: ^5.3.0
         version: 5.3.0
@@ -5608,6 +5611,12 @@ packages:
         integrity: sha512-5KsDRCq4yI6Fc4MJ4d7PBw3fgK0MUsSlh6akKZALQY7tVZ4KwB5SWJeHP/QZjGRzDPZUqy/MAi16Evj5c0rlcA==,
       }
 
+  "@fontsource-variable/google-sans-flex@5.3.5":
+    resolution:
+      {
+        integrity: sha512-M+OUgwQEUT/v24G9hBqaBH0VmGjCiKZA7ecv3lMoaVXf4QXk7fjoIPmkIdWyascy/mGNCGeyAm7zqoPdzcxPIg==,
+      }
+
   "@fontsource-variable/jetbrains-mono@5.3.0":
     resolution:
       {
@@ -8795,6 +8804,7 @@ packages:
         integrity: sha512-baBcNPLLfUi9WuL+Tpri9BFaAdvugZIKelC5X0tt0Zdy+K0K+PCVSrnNmwMWU/HyaF/SEv6b6UHnXIdqanBlcg==,
       }
     engines: { node: ">= 10" }
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   "@sentry/conventions@0.16.0":
@@ -12586,6 +12596,7 @@ packages:
         integrity: sha512-Wjlyrolmm8uDpm/ogGyXZXb1Z+Ca2B8NbJwqBVg0axK9GbBeoS7yGV6vjXnYdGm6X53iehEuxxbyiKp8QmN4Vw==,
       }
     engines: { node: 18 || 20 || >=22 }
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global@4.4.0:
     resolution:
@@ -18546,6 +18557,8 @@ snapshots:
   "@foliojs-fork/restructure@2.0.2": {}
 
   "@fontsource-variable/fustat@5.3.0": {}
+
+  "@fontsource-variable/google-sans-flex@5.3.5": {}
 
   "@fontsource-variable/jetbrains-mono@5.3.0": {}
 
