@@ -170,7 +170,7 @@ material's removed list is checked again, and the view reads as removed once
 it is listed), and the source store has no lock (above). The check also
 needed a rate-limit fix: every path ending in `/check` was an AI grading
 route, so `/api/editor-assets/check` is kept in the default class. Step 5
-waits for a UAT deploy.
+is below, under "On UAT".
 
 The reviewer's fixes (2026-12-11):
 - the stored details' header is URI-encoded: a name past Latin-1 (a macOS
@@ -186,6 +186,35 @@ The reviewer's fixes (2026-12-11):
   question canvas is checked without downloading its picture.
 Left as is: a film read from the device is hashed again before it plays, as
 Office bytes are (`readCachedSource`).
+
+## On UAT (2026-12-11, b42001228)
+
+Step 5 used Playwright in Chrome with WebGPU, signed in as the UAT owner test
+account. Each item was opened in a fresh browser three times: cold, reloaded,
+and in a new tab. There were two full rounds and a third for the films.
+
+| Item | Cold: bucket downloads | Reload or new tab | Checks per load |
+| --- | --- | --- | --- |
+| Note, 2 images | 2, 104 KB | 0 | 1 |
+| Canvas, 1 image | 1, 30 KB | 0 | 1 |
+| Drawn film | 1, 1.04 MB | 0 | none (file read) |
+| Video film | 1, 1.40 MB | 0 | none (file read) |
+
+- **Before:** every load signed a new link, so each reload downloaded the
+  cold amount again. The "before" column is the cold one.
+- **Checks:** a page's images go in one batched `check`, and `resolve` is
+  not called. Films ask `/api/files/{id}` and `/links` on each load, as
+  before.
+- **Time:** the picture showed in 1.2–2.9 s on a reload, against 4.2–7.7 s
+  cold. Most of that drop is the app's own code coming from the HTTP cache.
+- **Per-file access:** a video film was placed in the note and played from
+  the device. Its file was then moved to the Trash and the note reloaded.
+  The film read "This film can't be shown", nothing was downloaded, and the
+  images still showed.
+
+Not measured: a quiz with a canvas, the 5-minute recheck on an open page,
+and offline. The scripts and raw results are in the side-session notes
+folder, under `asset-reload-probe/`.
 
 ## Steps
 
