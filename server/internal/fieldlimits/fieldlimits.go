@@ -71,7 +71,10 @@ const (
 	// QuestionCanvases caps a question's canvases (Epo 2026-11-23): its canvas
 	// blocks in the stem, groups and parts and its drawn sample answers.
 	QuestionCanvases = 4
-	QuestionText     = 12_000
+	// QuestionText bounds each of a question's texts: a text block, a table
+	// cell, an option or answer, a solution, a lead-in, the bank's figure
+	// descriptions (Epo 2026-12-11, 4,000 from 12,000).
+	QuestionText     = 4_000
 	QuestionMetadata = 1_000
 	// QuestionDescription bounds an image's or graph's description outside
 	// the bank (quizzes and notes); bank questions take QuestionText.
@@ -198,6 +201,10 @@ const (
 	// back); the collaboration server reads them from the embed catalog.
 	CardFront = 200
 	CardBack  = 1_000
+	// CardCount is the most cards a flashcard set holds, a count (Epo
+	// 2026-12-11, "lower to 500"; before it only the document caps bound a
+	// set, about 1,800 cards).
+	CardCount = 500
 	// An MCP connection's OAuth client id (a metadata document URL or the id
 	// Clerk issued), and the name and logo URL from the client's metadata
 	// (migration 0204).

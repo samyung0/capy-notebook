@@ -242,6 +242,7 @@
   "quiz_back": "返回测验",
   "flashcards_new_flashcards": "新建卡组",
   "flashcards_add_card": "添加卡片",
+  "flashcards_cards_max": "每个卡组最多有 {max} 张卡片。",
   "flashcards_card_position": "第 {position} 张，共 {total} 张",
   "flashcards_card_of_total": "第 {position} 张，共 {total} 张",
   "flashcards_edit_card": "编辑卡片",

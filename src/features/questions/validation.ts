@@ -502,8 +502,9 @@ const graphSchema = (held: Held) =>
     });
 
 /** The question schemas with each list and typed text a live room's merges
- * can pass within `held` of its cap. */
-function questionSchemas(held: Held) {
+ * can pass within `held` of its cap; an open part's sample answer within
+ * `sampleMax` (a quiz's own cap, the bank's a question text, as Go). */
+function questionSchemas(held: Held, sampleMax: number) {
   const text = textWithin(held(limits.QUESTION_TEXT_MAX));
   const list = z.array(text).min(1).max(held(limits.QUESTION_ANSWERS_MAX));
   const graph = graphSchema(held);
@@ -668,7 +669,7 @@ function questionSchemas(held: Held) {
     }),
     // At most one sample answer, and it is optional (Epo 2026-10-15).
     z.strictObject({
-      accepted: z.array(text).max(1),
+      accepted: z.array(textWithin(held(sampleMax))).max(1),
       type: z.literal('open'),
     }),
     z.strictObject({
@@ -745,8 +746,8 @@ function questionSchemas(held: Held) {
   return { block, liveFigure, question };
 }
 
-const merged = questionSchemas(mergedCap);
-const bankSchemas = questionSchemas(atCap);
+const merged = questionSchemas(mergedCap, limits.QUIZ_OPEN_ANSWER_MAX);
+const bankSchemas = questionSchemas(atCap, limits.QUESTION_TEXT_MAX);
 /** A quiz's, note's or attempt's block, its lists and typed texts up to twice
  * their caps (`questionSchemas`). */
 export const questionBlockSchema = merged.block;

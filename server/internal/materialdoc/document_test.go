@@ -1254,6 +1254,43 @@ func TestEveryBlockNoteFixtureIsValid(t *testing.T) {
 	}
 }
 
+// A new set holds at most CardCount cards; a stored one up to twice it, as
+// two people adding cards at once may pass the cap (Epo 2026-12-11, 500).
+func TestFlashcardSetsHoldTheirCardCap(t *testing.T) {
+	cards := func(n int) []Card {
+		out := make([]Card, n)
+		for i := range out {
+			out[i] = Card{ID: fmt.Sprintf("c%d", i), Front: "f", Back: "b"}
+		}
+		return out
+	}
+	if _, err := FlashcardsDocument(cards(fieldlimits.CardCount)); err != nil {
+		t.Fatalf("a set at the cap: %v", err)
+	}
+	if _, err := FlashcardsDocument(cards(fieldlimits.CardCount + 1)); !errors.Is(err, ErrInvalid) ||
+		!strings.Contains(err.Error(), "a flashcard set holds at most 500 cards") {
+		t.Fatalf("a new set past the cap: %v", err)
+	}
+	stored := func(n int) string {
+		children := make([]any, n)
+		for i, card := range cards(n) {
+			children[i] = cardNode(card)
+		}
+		raw, err := json.Marshal(artifactDocument(map[string]any{"type": "flashcards", "id": "s", "children": children}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if err := ValidateKind(stored(2*fieldlimits.CardCount), "flashcards"); err != nil {
+		t.Fatalf("a stored set at twice the cap: %v", err)
+	}
+	if err := ValidateKind(stored(2*fieldlimits.CardCount+1), "flashcards"); !errors.Is(err, ErrInvalid) ||
+		!strings.Contains(err.Error(), "a flashcard set holds at most 1000 cards") {
+		t.Fatalf("a stored set past twice the cap: %v", err)
+	}
+}
+
 // Agent and generated cards are refused with a clear message before the
 // document check: the front's and the back's caps, in runes.
 func TestValidateCardText(t *testing.T) {

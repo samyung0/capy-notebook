@@ -251,6 +251,7 @@
   "quiz_back": "Back to quizzes",
   "flashcards_new_flashcards": "New flashcards",
   "flashcards_add_card": "Add card",
+  "flashcards_cards_max": "A flashcard set holds at most {max} cards.",
   "flashcards_card_position": "{position} of {total}",
   "flashcards_card_of_total": "Card {position} of {total}",
   "flashcards_edit_card": "Edit card",

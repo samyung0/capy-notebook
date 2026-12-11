@@ -734,6 +734,26 @@ Per-material shape bounds:
 - depth **16**
 
 These bounds are independent of plan quota, and they gate **writes only**.
+
+A flashcard set also holds at most 500 cards (`fieldlimits.CardCount`,
+`CARD_COUNT_MAX` in the embed catalog; Epo 2026-12-11, "1800 is insane,
+lower to 500": before it only the bounds above held a set, about 1,800 full
+cards). Blank cards count, as the room holds them. A new set stops at 500: Go's
+`FlashcardsDocument` refuses a longer one ("a flashcard set holds at most 500
+cards"), which every new set passes through (the chat's and MCP's
+`create_material` cards, a note's ```` ```flashcards ```` fence from an agent
+or from a paste or import, `POST /api/materials/{id}/embedded`); the set
+editor's Add card toasts the same words past it (`addCardIssue`); and a server
+writer's edit (an agent's `add_card`, MCP `save_flashcards` with `set_id`, the
+content save API) is refused past it unless the set already held more
+(`notes::material::check_written`, "501 flashcards over 500"). A stored set
+holds up to twice it, 1,000, what two people adding at once may leave (Epo
+2026-11-22, "Yes, A everywhere"): Go's `validateFlashcards`, the collaboration
+store's `validate_flashcards` and the live room's admission (an update adding
+cards counts the set, `items::flashcards::admit_shapes`) refuse more, so a
+copy, paste copy or clone takes a set of up to 1,000 cards, and a workspace
+clone leaves out one past it as it does any content the current rules
+refuse.
 `materialdoc.Parse` decodes without applying them; write paths pair
 `materialdoc.Metrics` with `DocumentMetrics.LimitError` (`Marshal` does both).
 A read never refuses an over-limit document, because content can legitimately
@@ -1728,6 +1748,7 @@ direction.
 | Email (invite identifier, deletion confirm, users.email) | 254 |
 | Profile name | 60 |
 | Flashcard front / back (card editor, agent tools; the Go document check behind the content API and the collaboration store take twice, 400 / 2,000, what two people's typing at once may leave: Epo 2026-11-22) | 200 / 1,000 |
+| Cards in a flashcard set, a count (Material bytes vs plan quota, above) | 500 |
 
 User-typed values are rejected with a 422; the source details dialog refuses
 oversized file names before upload. Values the user did not type are clamped

@@ -24008,10 +24008,11 @@ async fn two_writers_growing_a_quizs_documents_at_once_stay_within_their_shared_
     );
     content.until(6).await.expect("its step 2's ack");
     keys.until(6).await.expect("its step 2's ack");
-    // Each grows its document by about 1.1 MB (31 blocks of 12,000
-    // three-byte characters): either alone fits, both do not.
-    let text = "漢".repeat(12_000);
-    let blocks: Vec<serde_json::Value> = (0..31)
+    // Each grows its document by about 1.1 MB (47 blocks of 8,000
+    // three-byte characters, twice the text cap a room takes): either alone
+    // fits, both do not.
+    let text = "漢".repeat(notes::limits::merged_cap(notes::catalog::QUESTION_TEXT_MAX));
+    let blocks: Vec<serde_json::Value> = (0..47)
         .map(|_| serde_json::json!({ "type": "text", "text": text }))
         .collect();
     let (content_before, keys_before) = (
@@ -24104,9 +24105,10 @@ async fn a_quiz_room_counts_its_other_document_as_stored_once_that_room_unloads(
     );
     content.until(6).await.expect("its step 2's ack");
     keys.until(6).await.expect("its step 2's ack");
-    // 31 blocks of 12,000 three-byte characters: about 1.1 MB each time.
-    let text = "漢".repeat(12_000);
-    let blocks: Vec<serde_json::Value> = (0..31)
+    // 47 blocks of 8,000 three-byte characters (twice the text cap a room
+    // takes): about 1.1 MB each time.
+    let text = "漢".repeat(notes::limits::merged_cap(notes::catalog::QUESTION_TEXT_MAX));
+    let blocks: Vec<serde_json::Value> = (0..47)
         .map(|_| serde_json::json!({ "type": "text", "text": text }))
         .collect();
     let grow = |content: &Doc, keys: &Doc, part: &str| {

@@ -5233,7 +5233,17 @@ content write is gone); there are no single-card endpoints. The caps
 Go's document check (`ValidateCardText`), the agent's
 `create_material` cards and card commands (refused up front, contract 19) and
 the collaboration server (`CARD_FRONT_MAX`/`CARD_BACK_MAX`, which a Go test
-reads), with a card image exactly `{assetId}`.
+reads), with a card image exactly `{assetId}`. A set holds at most 500 cards,
+blank ones counted (`fieldlimits.CardCount`, `CARD_COUNT_MAX`; Epo
+2026-12-11): Add card past it (the grid's tile or a note's compact tile) adds
+nothing and toasts "A flashcard set holds at most 500 cards."
+(`addCardIssue` in `liveSet.ts`, read from the set as it is now, as a quiz's
+add toasts its parts cap); the room admits up to twice it, as two people
+adding at once may pass it, and refuses the card past that
+(`items::flashcards::admit_shapes` sends an update adding cards to the exact
+check once the set's count plus its new cards passes twice the cap). New sets,
+agents' card commands, copies and clones: backend-storage-quota.md, Material
+bytes vs plan quota.
 Explicit quiz/flashcard study and edit opens fetch fresh content before seeding
 their view or draft; rendering references in a note does not force all their
 detail queries to refresh.

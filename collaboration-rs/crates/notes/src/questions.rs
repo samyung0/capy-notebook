@@ -1415,10 +1415,17 @@ fn answer(value: &Value, policy: &Policy) -> Result<Answer, String> {
         }
         "open" => {
             strict(map, what, &["accepted", "type"], &[])?;
-            // At most one sample answer, and it is optional (Epo 2026-10-15).
+            // At most one sample answer, and it is optional (Epo 2026-10-15):
+            // a quiz's within its own cap, the bank's a question text, as Go
+            // holds them (a question text may be shorter than a sample).
+            let max = policy.held(if policy.bank {
+                QUESTION_TEXT_MAX
+            } else {
+                QUIZ_OPEN_ANSWER_MAX
+            });
             let accepted = array(&map["accepted"], what, 0, 1)?
                 .iter()
-                .map(|item| text(item, what, policy.held(QUESTION_TEXT_MAX)))
+                .map(|item| text(item, what, max))
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(Answer {
                 open_accepted: accepted,

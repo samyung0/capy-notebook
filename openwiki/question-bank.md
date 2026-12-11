@@ -2013,6 +2013,19 @@ grade arbitrary text (see Answer keys and server grading below). The editor
 no longer warns about open parts that need a calculation checked: that check
 asked Jev, which no longer grades (Epo 2026-11-15).
 
+Each of a question's texts holds at most 4,000 characters
+(`fieldlimits.QuestionText`, `QUESTION_TEXT_MAX`; Epo 2026-12-11, from
+12,000): a text block, a table cell, an option or a matching left item, an
+accepted answer, an ordering item, a solution block, an extracted lead-in and,
+in the bank, a figure's description; a stored quiz takes twice, as two
+people's typing at once may pass it. A quiz's sample answer is held to its own
+cap below, not to a question text, on every validator (Go, the collaboration
+server's `notes::questions` and the browser's `questionSchemas`), though it is
+longer. Make a quiz cuts an extracted lead-in or solution to 4,000 without
+saying so (`_text` in `pipeline/pipeline/retrieval/extraction.py`); a longer
+text block, option or answer fails the question's check, and the model is told
+to fix and record it again.
+
 User quizzes (not the bank) are bounded so a whole quiz stays within one
 grading budget: at most 150 parts per quiz (Epo 2026-11-08, from 100), 7 per question, 5 marking items per part
 and 100 open parts per quiz, and a sample answer of at most 5,000 characters;

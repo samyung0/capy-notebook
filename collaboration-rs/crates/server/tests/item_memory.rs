@@ -187,10 +187,10 @@ fn measure_documents() {
     row("note 1,000 x 1 char", &note(1000, 1));
     row("note 30 x 300 chars (typical)", &note(30, 300));
     row(
-        "set 1,800 cards 100 + 850 chars (cap)",
-        &cards(1800, 100, 850),
+        "set 500 cards 200 + 1,000 chars (cap)",
+        &cards(500, 200, 1000),
     );
-    row("set 1,800 cards 1 + 1 char", &cards(1800, 1, 1));
+    row("set 500 cards 1 + 1 char", &cards(500, 1, 1));
     row(
         "set 600 cards 40 + 160 chars typed",
         &typed_cards(600, 40, 160),
@@ -199,9 +199,9 @@ fn measure_documents() {
         "set 50 cards 100 + 850 chars (typical)",
         &cards(50, 100, 850),
     );
-    let (content, keys) = quiz(150, 12_000);
-    row("quiz 150 x 12,000 chars (cap): content", &content);
-    row("quiz 150 x 12,000 chars (cap): keys", &keys);
+    let (content, keys) = quiz(150, 4_000);
+    row("quiz 150 x 4,000 chars (cap): content", &content);
+    row("quiz 150 x 4,000 chars (cap): keys", &keys);
     let (content, keys) = quiz(150, 1);
     row("quiz 150 x 1 char: content", &content);
     row("quiz 150 x 1 char: keys", &keys);

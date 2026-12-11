@@ -1777,7 +1777,7 @@ fn answer_keys_past_their_caps_are_refused() {
 fn texts_and_counts_past_their_caps_are_refused() {
     let questions = fixtures();
     let (question, part) = part_of(&questions, "open");
-    // A part text past twice its 12,000 characters.
+    // A part text past twice its 4,000 characters.
     let (content, _, client, _) = rooms(&questions);
     let blocks = map_in(&client, &["questions", &question, "parts", &part, "blocks"]);
     let first = first_key(&blocks, &client);
@@ -1786,11 +1786,11 @@ fn texts_and_counts_past_their_caps_are_refused() {
         &["questions", &question, "parts", &part, "blocks", &first],
         "text",
     );
-    text.insert(&mut client.transact_mut(), 0, &"x".repeat(24_001));
+    text.insert(&mut client.transact_mut(), 0, &"x".repeat(8_001));
     let mut check = validator(Kind::Quiz, &content);
     let (result, _) = admit(&mut check, &content, &diff(&client, &content));
     assert!(
-        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("24000")),
+        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("8000")),
         "{result:?}"
     );
     // An eleventh marking item in the keys, past twice the five.
@@ -2829,18 +2829,18 @@ fn group_values_past_their_caps_are_refused() {
     let group = question["groups"][0]["id"].as_str().unwrap();
     let blocks = ["questions", id, "groups", group, "blocks"];
 
-    // Text past twice its 12,000 characters.
+    // Text past twice its 4,000 characters.
     let (content, _, client, _) = rooms(&questions);
     let first = first_key(&map_in(&client, &blocks), &client);
     text_in(&client, &[&blocks[..], &[first.as_str()]].concat(), "text").insert(
         &mut client.transact_mut(),
         0,
-        &"x".repeat(24_001),
+        &"x".repeat(8_001),
     );
     let mut check = validator(Kind::Quiz, &content);
     let (result, _) = admit(&mut check, &content, &diff(&client, &content));
     assert!(
-        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("24000")),
+        matches!(result, Err(Refusal::Shape(ref m)) if m.contains("8000")),
         "{result:?}"
     );
 

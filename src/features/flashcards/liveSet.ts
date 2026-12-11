@@ -1,8 +1,10 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import * as Y from 'yjs';
 import { EMBED_CATALOG } from '@/api/embeds.generated';
+import { passesCap } from '@/api/mergedCap';
 import { LOCAL_EDIT } from '@/features/collaboration/yText';
 import type { FlashcardContent } from '@/features/materials/blocks';
+import { m } from '@/i18n';
 import { uid } from '@/lib/id';
 import { keyBetween } from '@/lib/orderKey';
 
@@ -16,6 +18,9 @@ export const CARDS_ROOT = 'cards';
 /** The server's caps (characters; maxLength counts UTF-16 units, stricter). */
 export const MAX_FRONT = EMBED_CATALOG.limits.CARD_FRONT_MAX;
 export const MAX_BACK = EMBED_CATALOG.limits.CARD_BACK_MAX;
+/** The most cards a set holds (Epo 2026-12-11), blank ones counted as the
+ * server counts them. */
+export const MAX_CARDS = EMBED_CATALOG.limits.CARD_COUNT_MAX;
 
 export const setScope = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>(CARDS_ROOT);
 
@@ -84,6 +89,16 @@ function cardMap(order: string, front = '', back = '') {
   card.set('front', new Y.Text(front));
   card.set('back', new Y.Text(back));
   return card;
+}
+
+/** Why a card cannot be added to the set as it reads now: one past
+ * MAX_CARDS does not go (its message), as two editors' adds merged at once
+ * may leave the set past it (`passesCap`). Null when it can. */
+export function addCardIssue(doc: Y.Doc): string | null {
+  const held = setScope(doc).size;
+  return passesCap(held + 1, held, MAX_CARDS)
+    ? m.flashcards_cards_max({ max: MAX_CARDS })
+    : null;
 }
 
 /** Appends a blank card; returns its id. */

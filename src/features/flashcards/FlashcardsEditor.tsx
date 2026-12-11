@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
 import { ToolbarButton } from '@/components/ui/ToolbarButton';
+import { userToast } from '@/components/ui/userToast';
 import type {
   ItemRoom,
   ItemRoomStatus,
@@ -24,7 +25,14 @@ import {
   CompactCardGrid,
   CompactCardTile,
 } from './CardView';
-import { addCard, isBlank, readCards, removeCard, useCards } from './liveSet';
+import {
+  addCard,
+  addCardIssue,
+  isBlank,
+  readCards,
+  removeCard,
+  useCards,
+} from './liveSet';
 
 /** Edits a live flashcard set as a grid of turned cards (Epo 2026-10-10): adding, editing
  * and removing a card change the set at once for everyone in it; there is
@@ -131,7 +139,12 @@ export function FlashcardsEditor({
     setEditing(null);
   }
 
-  const add = () => setEditing({ added: true, id: addCard(doc) });
+  // A card past the set's cap, read now, is not added and says so.
+  const add = () => {
+    const issue = addCardIssue(doc);
+    if (issue) userToast({ title: issue, variant: 'error' });
+    else setEditing({ added: true, id: addCard(doc) });
+  };
   // A card's Edit and Remove, shown on hover.
   const toolbar = (id: string) => (
     <BlockToolbar className="opacity-0 pointer-coarse:opacity-100 transition-opacity group-hover/tile:opacity-100 has-focus-visible:opacity-100">
