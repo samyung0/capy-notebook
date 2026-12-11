@@ -16,7 +16,7 @@ ENV VITE_APP_ENV=$VITE_APP_ENV
 ENV VITE_RELEASE_SHA=$VITE_RELEASE_SHA
 RUN pnpm --filter @capy-notebook/ops build
 
-FROM golang:1.26.11-alpine3.24@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS backend
+FROM golang:1.26.12-alpine3.24@sha256:f473c015711368d851c672cbbffac9492ca04923772cac4ca142e41a1c18f183 AS backend
 WORKDIR /src
 COPY server/go.mod server/go.sum ./
 RUN go mod download
