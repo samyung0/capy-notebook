@@ -5,14 +5,15 @@
    index.html and share.html can put it on <html data-note-font> before first
    paint; tailwind.css reads that attribute. */
 
-export type NoteFont = 'fustat' | 'system';
+export type NoteFont = 'fustat' | 'gsf' | 'system';
 
 const NOTE_FONT_KEY = 'capy.noteFont';
 
 /** What notes show now: the stored pick, else the style's own font. */
 export function currentNoteFont(style: string | undefined): NoteFont {
   const picked = document.documentElement.dataset.noteFont;
-  if (picked === 'fustat' || picked === 'system') return picked;
+  if (picked === 'fustat' || picked === 'gsf' || picked === 'system')
+    return picked;
   return style === 'notion' ? 'system' : 'fustat';
 }
 

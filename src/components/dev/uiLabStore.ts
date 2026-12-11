@@ -2,6 +2,8 @@ import { create } from 'zustand';
 
 export type UiLabPreset = 'direction-a' | 'current' | 'custom';
 export type UiLabFont = 'gsf' | 'gsf-round' | 'fustat';
+export type UiLabNoteFont = 'gsf' | 'gsf-round' | 'fustat' | 'system';
+export type UiLabContentScope = 'notes-and-chat' | 'notes-only';
 export type UiLabWeights = 'calibrated' | 'raw';
 export type UiLabTypeScale = 'calm' | 'current';
 export type UiLabDensity = '32' | '34' | '40';
@@ -16,8 +18,11 @@ export type UiLabSettingsLayout = 'grouped' | 'divided' | 'current';
 export type UiLabSidebarActive = 'dark' | 'neutral' | 'tint';
 
 export interface UiLabKnobs {
+  contentScope: UiLabContentScope;
   density: UiLabDensity;
   font: UiLabFont;
+  noteFont: UiLabNoteFont;
+  noteWeights: UiLabWeights;
   radius: UiLabRadius;
   selectStyle: UiLabSelectStyle;
   settingsLayout: UiLabSettingsLayout;
@@ -34,26 +39,33 @@ export interface UiLabState extends UiLabKnobs {
   setKnob: <K extends keyof UiLabKnobs>(key: K, value: UiLabKnobs[K]) => void;
 }
 
-const STORAGE_KEY = 'capy.uiLab.v1';
+const STORAGE_KEY = 'capy.uiLab.v2';
 
-/** Direction A (Google Calm) tuned with tighter border radii and dark active sidebar. */
+/** Direction A tuned to Epo's picked App UI settings (Fustat, 34px, Soft, Tonal,
+ * Card, Grouped, Segmented, Dark sidebar) + Google Sans Flex for content-dense notes/chat. */
 export const DIRECTION_A_KNOBS: UiLabKnobs = {
-  density: '32',
-  font: 'gsf',
-  radius: 'tight',
+  contentScope: 'notes-and-chat',
+  density: '34',
+  font: 'fustat',
+  noteFont: 'gsf',
+  noteWeights: 'calibrated',
+  radius: 'soft',
   selectStyle: 'tonal',
   settingsLayout: 'grouped',
   settingsToggles: true,
   sidebarActive: 'dark',
   toggleStyle: 'card-track',
-  typeScale: 'calm',
-  weights: 'calibrated',
+  typeScale: 'current',
+  weights: 'raw',
 };
 
 /** Exact current Capy baseline from main. */
 export const CURRENT_CAPY_KNOBS: UiLabKnobs = {
+  contentScope: 'notes-only',
   density: '40',
   font: 'fustat',
+  noteFont: 'fustat',
+  noteWeights: 'raw',
   radius: 'tight',
   selectStyle: 'current',
   settingsLayout: 'current',
@@ -70,6 +82,9 @@ function applyToDocument(knobs: UiLabKnobs, preset: UiLabPreset) {
   dataset.uiPreset = preset;
   dataset.uiFont = knobs.font;
   dataset.uiWeights = knobs.weights;
+  dataset.uiNoteFont = knobs.noteFont;
+  dataset.uiNoteWeights = knobs.noteWeights;
+  dataset.uiContentScope = knobs.contentScope;
   dataset.uiTypescale = knobs.typeScale;
   dataset.uiDensity = knobs.density;
   dataset.uiRadius = knobs.radius;
@@ -87,6 +102,11 @@ function loadInitial(): { knobs: UiLabKnobs; preset: UiLabPreset } {
         preset?: UiLabPreset;
       };
       const knobs: UiLabKnobs = {
+        contentScope:
+          parsed.contentScope === 'notes-and-chat' ||
+          parsed.contentScope === 'notes-only'
+            ? parsed.contentScope
+            : DIRECTION_A_KNOBS.contentScope,
         density:
           parsed.density === '32' ||
           parsed.density === '34' ||
@@ -99,6 +119,17 @@ function loadInitial(): { knobs: UiLabKnobs; preset: UiLabPreset } {
           parsed.font === 'fustat'
             ? parsed.font
             : DIRECTION_A_KNOBS.font,
+        noteFont:
+          parsed.noteFont === 'gsf' ||
+          parsed.noteFont === 'gsf-round' ||
+          parsed.noteFont === 'fustat' ||
+          parsed.noteFont === 'system'
+            ? parsed.noteFont
+            : DIRECTION_A_KNOBS.noteFont,
+        noteWeights:
+          parsed.noteWeights === 'calibrated' || parsed.noteWeights === 'raw'
+            ? parsed.noteWeights
+            : DIRECTION_A_KNOBS.noteWeights,
         radius:
           parsed.radius === 'tight' ||
           parsed.radius === 'soft' ||
@@ -180,8 +211,11 @@ export const useUiLab = create<UiLabState>((set, get) => ({
   setKnob: (key, value) => {
     const state = get();
     const nextKnobs: UiLabKnobs = {
+      contentScope: state.contentScope,
       density: state.density,
       font: state.font,
+      noteFont: state.noteFont,
+      noteWeights: state.noteWeights,
       radius: state.radius,
       selectStyle: state.selectStyle,
       settingsLayout: state.settingsLayout,

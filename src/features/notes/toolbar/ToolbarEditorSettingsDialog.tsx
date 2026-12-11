@@ -178,6 +178,11 @@ export function EditorSettingsDialog() {
                               {m.editor_prefs_font_fustat()}
                             </span>
                           </SelectItem>
+                          <SelectItem value="gsf">
+                            <span className="font-note-gsf">
+                              Google Sans Flex
+                            </span>
+                          </SelectItem>
                           <SelectItem value="system">
                             <span className="font-note-system">
                               {m.editor_prefs_font_system()}

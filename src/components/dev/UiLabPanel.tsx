@@ -4,8 +4,10 @@ import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import { type Theme, useTheme } from '@/theme/theme';
 import {
+  type UiLabContentScope,
   type UiLabDensity,
   type UiLabFont,
+  type UiLabNoteFont,
   type UiLabRadius,
   type UiLabSelectStyle,
   type UiLabSettingsLayout,
@@ -56,9 +58,19 @@ function PillRow<T extends string>({
 }
 
 const FONT_OPTS: { label: string; value: UiLabFont }[] = [
+  { label: 'Fustat', value: 'fustat' },
+  { label: 'GSF', value: 'gsf' },
+  { label: 'GSF Soft', value: 'gsf-round' },
+];
+const NOTE_FONT_OPTS: { label: string; value: UiLabNoteFont }[] = [
   { label: 'GSF', value: 'gsf' },
   { label: 'GSF Soft', value: 'gsf-round' },
   { label: 'Fustat', value: 'fustat' },
+  { label: 'System', value: 'system' },
+];
+const SCOPE_OPTS: { label: string; value: UiLabContentScope }[] = [
+  { label: 'Notes + Chat', value: 'notes-and-chat' },
+  { label: 'Notes only', value: 'notes-only' },
 ];
 const WEIGHT_OPTS: { label: string; value: UiLabWeights }[] = [
   { label: 'Calibrated', value: 'calibrated' },
@@ -105,16 +117,33 @@ const THEME_OPTS: { label: string; value: Theme }[] = [
   { label: 'Mocha', value: 'mocha' },
 ];
 
-const QUICK_ROUTES: { label: string; to: string; search?: { tab: string } }[] =
-  [
-    { label: 'Settings', search: { tab: 'customizations' }, to: '/settings' },
-    { label: 'Study prefs', search: { tab: 'study' }, to: '/settings' },
-    { label: 'Workspaces', to: '/' },
-    { label: 'To do', to: '/todo' },
-  ];
+const QUICK_ROUTES: {
+  label: string;
+  params?: Record<string, string>;
+  search?: Record<string, string>;
+  to: string;
+}[] = [
+  {
+    label: 'Bio Note',
+    params: { workspaceId: 'ws_bio' },
+    search: { material: 'mat_note_1' },
+    to: '/workspaces/$workspaceId',
+  },
+  {
+    label: 'Bio Chat',
+    params: { workspaceId: 'ws_bio' },
+    search: { view: 'chat' },
+    to: '/workspaces/$workspaceId',
+  },
+  { label: 'Settings', search: { tab: 'customizations' }, to: '/settings' },
+  { label: 'Study prefs', search: { tab: 'study' }, to: '/settings' },
+  { label: 'Workspaces', to: '/' },
+  { label: 'To do', to: '/todo' },
+];
 
 /** Floating dev panel for toggling Direction A vs Current Capy styles live across
- * every page in the app. Shortcut: Alt+0 flips Direction A <-> Current. */
+ * every page in the app, including content-dense Notes and Chat prose.
+ * Shortcut: Alt+0 flips Direction A <-> Current. */
 export default function UiLabPanel() {
   const [open, setOpen] = useState(false);
   const lab = useUiLab();
@@ -191,7 +220,7 @@ export default function UiLabPanel() {
                 onClick={() => lab.applyPreset('direction-a')}
                 type="button"
               >
-                Dir A (Tight)
+                Dir A (Picked)
               </button>
               <button
                 aria-pressed={lab.preset === 'current'}
@@ -214,18 +243,49 @@ export default function UiLabPanel() {
               options={THEME_OPTS}
               value={theme}
             />
+
+            {/* Content-dense surfaces (Notes & Chat) */}
+            <div className="flex flex-col gap-2 rounded-lg border border-divider bg-page/55 p-2">
+              <span className="font-semibold text-[10.5px] text-fg-muted uppercase tracking-wider">
+                Content · Notes &amp; Chat
+              </span>
+              <PillRow
+                label="Reading font"
+                onChange={(v) => lab.setKnob('noteFont', v)}
+                options={NOTE_FONT_OPTS}
+                value={lab.noteFont}
+              />
+              <PillRow
+                label="Apply reading font to"
+                onChange={(v) => lab.setKnob('contentScope', v)}
+                options={SCOPE_OPTS}
+                value={lab.contentScope}
+              />
+              {(lab.noteFont === 'gsf' || lab.noteFont === 'gsf-round') && (
+                <PillRow
+                  label="Note GSF weights"
+                  onChange={(v) => lab.setKnob('noteWeights', v)}
+                  options={WEIGHT_OPTS}
+                  value={lab.noteWeights}
+                />
+              )}
+            </div>
+
+            {/* App UI chrome */}
             <PillRow
-              label="Font"
+              label="App UI font"
               onChange={(v) => lab.setKnob('font', v)}
               options={FONT_OPTS}
               value={lab.font}
             />
-            <PillRow
-              label="GSF weight calibration"
-              onChange={(v) => lab.setKnob('weights', v)}
-              options={WEIGHT_OPTS}
-              value={lab.weights}
-            />
+            {(lab.font === 'gsf' || lab.font === 'gsf-round') && (
+              <PillRow
+                label="App GSF weights"
+                onChange={(v) => lab.setKnob('weights', v)}
+                options={WEIGHT_OPTS}
+                value={lab.weights}
+              />
+            )}
             <PillRow
               label="Type scale"
               onChange={(v) => lab.setKnob('typeScale', v)}
@@ -289,6 +349,7 @@ export default function UiLabPanel() {
                     key={r.label}
                     onClick={() =>
                       void router?.navigate({
+                        params: r.params as never,
                         search: r.search as never,
                         to: r.to as never,
                       })

@@ -96,6 +96,89 @@
 }
 
 /* ----------------------------------------------------------------------------
+   2b. Content-dense reading surfaces (Notes + optional Chat prose)
+   Allows keeping Fustat for friendly app chrome while switching long-form notes
+   (and optionally chat answers) to Google Sans Flex or System sans.
+   ---------------------------------------------------------------------------- */
+:root {
+  --note-font-gsf:
+    "Google Sans Flex Variable", var(--font-cjk), system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+}
+
+.font-note-gsf {
+  font-family: var(--note-font-gsf);
+  font-weight: 400;
+}
+
+/* Plate Editor Settings pick (data-note-font="gsf") or UI Lab pick (data-ui-note-font) */
+:root[data-note-font="gsf"] .note-editor,
+:root[data-style="capy"][data-ui-note-font="gsf"] .note-editor,
+:root[data-style="capy"][data-ui-note-font="gsf"][data-ui-content-scope="notes-and-chat"]
+  .streamdown-body {
+  --font-sans: var(--note-font-gsf);
+  font-family: var(--note-font-gsf);
+  font-variation-settings: "ROND" 0;
+  font-weight: 400;
+  font-optical-sizing: auto;
+}
+
+:root[data-style="capy"][data-ui-note-font="gsf-round"] .note-editor,
+:root[data-style="capy"][data-ui-note-font="gsf-round"][data-ui-content-scope="notes-and-chat"]
+  .streamdown-body {
+  --font-sans: var(--note-font-gsf);
+  font-family: var(--note-font-gsf);
+  font-variation-settings: "ROND" 40;
+  font-weight: 400;
+  font-optical-sizing: auto;
+}
+
+:root[data-style="capy"][data-ui-note-font="fustat"] .note-editor,
+:root[data-style="capy"][data-ui-note-font="fustat"][data-ui-content-scope="notes-and-chat"]
+  .streamdown-body {
+  --font-sans: var(--note-font-fustat);
+  font-family: var(--note-font-fustat);
+  font-variation-settings: normal;
+  font-weight: 500;
+}
+
+:root[data-style="capy"][data-ui-note-font="system"] .note-editor,
+:root[data-style="capy"][data-ui-note-font="system"][data-ui-content-scope="notes-and-chat"]
+  .streamdown-body {
+  --font-sans: var(--note-font-system);
+  font-family: var(--note-font-system);
+  font-variation-settings: normal;
+  font-weight: 400;
+}
+
+/* Calibrate headings & bold marks inside Google Sans Flex notes/chat so they
+   read cleanly against 400 body without looking overly chunky. */
+:root[data-style="capy"]:is(
+  [data-ui-note-font="gsf"],
+  [data-ui-note-font="gsf-round"]
+)[data-ui-note-weights="calibrated"] .note-editor,
+:root[data-style="capy"]:is(
+    [data-ui-note-font="gsf"],
+    [data-ui-note-font="gsf-round"]
+  )[data-ui-note-weights="calibrated"][data-ui-content-scope="notes-and-chat"]
+  .streamdown-body {
+  --font-weight-normal: 400;
+  --font-weight-medium: 460;
+  --font-weight-semibold: 550;
+  --font-weight-bold: 590;
+  --font-weight-extrabold: 640;
+}
+
+:root[data-style="capy"]:is(
+    [data-ui-note-font="gsf"],
+    [data-ui-note-font="gsf-round"]
+  )[data-ui-note-weights="calibrated"]
+  :is(.note-editor, .streamdown-body)
+  :is(strong, b) {
+  font-weight: 590;
+}
+
+/* ----------------------------------------------------------------------------
    3. Type scale (Calm 400/500/600 vs Current 500/800)
    ---------------------------------------------------------------------------- */
 [data-style="capy"][data-ui-typescale="calm"] {
