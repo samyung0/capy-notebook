@@ -8385,9 +8385,11 @@ vendored changes (14 to 21 in `vendor/blocksuite/README.md`).
   checked with the op's and the redraw refuses one KaTeX can't read
   (`picture_refused`), as it refuses a person's formula on a board an agent edits. The
   formula card and a question canvas plane's formula refuse one at their Save, and
-  the server refuses an agent's op holding one (question-bank.md, Canvas parts). An
-  answer, a drawn sample and a workspace canvas check nothing: the server never
-  draws their pictures.
+  the server refuses an agent's op holding one (question-bank.md, Canvas parts). A
+  drawn sample answer is checked at Done as a question's canvas is, since
+  publishing may redraw it (Epo 2026-12-11: every board the server may draw;
+  `DrawingBoardScreen`'s `sample`). A student's answer and a workspace canvas
+  check nothing: the server never draws their pictures.
 - **Full-screen views in the URL** (Epo 2026-11-13): on the account's Canvas page
   and a workspace's Canvas tab, a plane's or chart's editor and a quiz card's drawing
   answer are named in the URL (`open`: the card's id, or `<card>~<part>` for a

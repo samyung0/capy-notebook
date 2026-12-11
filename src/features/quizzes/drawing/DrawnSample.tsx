@@ -206,7 +206,6 @@ export function DrawnSampleField({
         <Suspense fallback={null}>
           <DrawingBoardScreen
             hidden={!open}
-            noPictures
             onClose={() => setOpen(false)}
             onDone={() => setOpen(false)}
             pictures={{ load: loadPicture }}
@@ -215,6 +214,7 @@ export function DrawnSampleField({
               title: `${m.question_ui_sample_answer_heading()} · ${pinned.short || pinned.title}`,
             }}
             question={boards.question}
+            sample
             saved={boards.saved}
             store={async (value) => {
               if (!value) {

@@ -219,6 +219,35 @@ it("Done on a question canvas with a character the server can't draw names it an
 // the teacher's words. It takes pictures under the answer board's rule (Epo
 // 2026-12-10, P8): each fitted within BOARD_IMAGE_MAX, at most
 // BOARD_IMAGES_MAX.
+it("Done on a drawn sample with a character the server can't draw names it too", async () => {
+  refused.mockResolvedValueOnce(
+    m.drawing_board_character_refused({ char: '\u05D0' })
+  );
+  userToast.mockClear();
+  const onDone = vi.fn();
+  const root = createRoot(document.getElementById('root') as never);
+  await act(async () =>
+    root.render(
+      <DrawingBoardScreen
+        onClose={() => undefined}
+        onDone={onDone}
+        pinned={PINNED}
+        sample
+      />
+    )
+  );
+  const done = [...document.querySelectorAll('button')].filter(
+    (b) => b.textContent === m.drawing_board_done()
+  );
+  await act(async () => done.at(-1)?.click());
+  expect(userToast).toHaveBeenCalledWith({
+    title: m.drawing_board_character_refused({ char: '\u05D0' }),
+    variant: 'error',
+  });
+  expect(onDone).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+});
+
 it("a teacher's canvas moves its area, takes pictures as an answer board does, and asks in its own words", async () => {
   const host = document.createElement('div');
   document.body.append(host);

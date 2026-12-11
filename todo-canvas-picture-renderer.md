@@ -607,6 +607,23 @@ block gains what today is scattered over the browser's capture, the list card
 Each layer reads its row instead of a case of its own; a new embed is a row and
 its drawing.
 
+**Server-drawn boards: one rule set, one place per side** (Epo 2026-12-11,
+human/question-bank.md). A board the server may draw is checked as such:
+today a question's canvas and a drawn sample answer (both teachers'), never a
+student's answer or a workspace canvas. What only such boards must hold (the
+kinds they take, the character table, formulas KaTeX reads, the picture
+count and sizes, later films) and every refusal and warning that says so live
+in one module per side, read from the catalog rows above: the browser's Done,
+formula and plane saves call one check, collab's agent writes call its twin,
+and the messages sit together in `messages/en.json` and one Rust table. A
+later "pick an existing canvas as the question's or the sample's canvas"
+(Epo: "a check is needed to make sure that certain asset like
+quiz/flashcards need to be removed ... with proper warning message that some
+things are removed") runs the same check in a mode that removes what the
+board may not hold and lists it in one warning. Built so far: Done checks a
+drawn sample as a question canvas (`DrawingBoardScreen` `sample`); the
+module itself is the next step of this section, with the catalog rows.
+
 **Films.**
 
 - The film card (`affine:embed-capy-material`, kind `film`) joins question

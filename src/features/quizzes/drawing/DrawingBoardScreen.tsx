@@ -107,7 +107,7 @@ export default function DrawingBoardScreen({
   canvas = false,
   draft,
   hidden = false,
-  noPictures = false,
+  sample = false,
   onClose,
   onDone,
   pictures,
@@ -128,8 +128,10 @@ export default function DrawingBoardScreen({
    * takes a stroke at once (fix 4, Epo 2026-11-07): no focus, no pointer, no
    * draft, no time-limit Done. */
   hidden?: boolean;
-  /** The board takes no pictures: a drawn sample answer (Epo 2026-11-10). */
-  noPictures?: boolean;
+  /** A teacher's drawn sample answer: it takes no pictures of its own (Epo
+   * 2026-11-10), and the server may draw it at publish, so Done checks it as a
+   * question canvas (Epo 2026-12-11). */
+  sample?: boolean;
   onClose: () => void;
   onDone?: (value: DrawingValue | null) => void;
   /** An assignment's Done stores the drawing before the board closes, or
@@ -269,7 +271,7 @@ export default function DrawingBoardScreen({
                 const file = await opened.current?.load?.(id);
                 return file ? { file } : null;
               },
-              none: noPictures,
+              none: sample,
               onRefused: (error) =>
                 userToast({
                   description: errorCopy(error, m.drawing_picture_refused()),
@@ -279,8 +281,7 @@ export default function DrawingBoardScreen({
               // Compressed as it lands, under the answer board's cap, and
               // refused past the board's count.
               shrink: (file) => {
-                if (noPictures)
-                  throw new CopyError(m.drawing_sample_no_pictures());
+                if (sample) throw new CopyError(m.drawing_sample_no_pictures());
                 const held = (board.current?.images().length ?? 0) + landing;
                 if (held >= BOARD_IMAGES_MAX)
                   throw new CopyError(
@@ -325,7 +326,7 @@ export default function DrawingBoardScreen({
       board.current?.unmount('save');
       board.current = null;
     };
-  }, [answering, canvas, draft, noPictures, question, readOnly, saved]);
+  }, [answering, canvas, draft, question, readOnly, sample, saved]);
   useEffect(() => {
     if (!failed) return;
     userToast({
@@ -373,10 +374,12 @@ export default function DrawingBoardScreen({
     if (readOnly || !onDone) return onClose();
     const stats = current.stats();
     const empty = stats.canvas.length === 0 && stats.blocks.length === 0;
-    // A question canvas holds only what the server's picture renderer draws
-    // (plan §5a); an answer is never drawn there. What it can't draw keeps
-    // the board open.
-    const refusal = !canvas || empty || anyway ? null : await current.refused();
+    // A board the server may draw (a question's canvas, a drawn sample: Epo
+    // 2026-12-11) holds only what its picture renderer draws (plan §5a); a
+    // student's answer never is. What it can't draw keeps the board open.
+    const serverDrawn = canvas || sample;
+    const refusal =
+      !serverDrawn || empty || anyway ? null : await current.refused();
     if (refusal) {
       userToast({ title: refusal, variant: 'error' });
       return;
