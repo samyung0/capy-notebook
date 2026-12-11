@@ -2486,6 +2486,7 @@ async def test_the_calls_of_a_response_ending_after_the_stop_are_cancelled(
     ]
 
 
+@pytest.mark.files_view_only
 async def test_the_office_tools_stay_offered_after_a_dropped_office_inspection(
     monkeypatch,
 ):
@@ -3436,7 +3437,11 @@ _UNLISTED_FILE_CALLS = [
         },
         marks=pytest.mark.files_view_only,
     ),
-    ("inspect_office_document", {"file_id": "f_9"}),
+    pytest.param(
+        "inspect_office_document",
+        {"file_id": "f_9"},
+        marks=pytest.mark.files_view_only,
+    ),
 ]
 
 
@@ -5714,6 +5719,7 @@ def _office_ctx(monkeypatch, post=None) -> ToolContext:
     return ctx
 
 
+@pytest.mark.files_view_only
 def test_the_office_tools_come_last_once_offered(monkeypatch):
     """Offered only once office_building is read, or once an earlier turn of
     the conversation was offered them (the gateway's officeTools), and then
@@ -5728,37 +5734,38 @@ def test_the_office_tools_come_last_once_offered(monkeypatch):
     before = names()
     assert not set(tools.OFFICE_TOOLS) & set(before)
     ctx.office_tools = True
-    # The Office edit is registered only while files are editable (Q854 A).
-    offered = [name for name in tools.OFFICE_TOOLS if name in tools.REGISTRY]
-    assert offered[0] == "inspect_office_document"
-    assert names() == before + offered
+    assert names() == before + list(tools.OFFICE_TOOLS)
 
 
 @pytest.mark.view_only_refusals
-def test_chat_offers_no_file_edit_while_files_are_view_only(monkeypatch):
-    """Q854 A: Go's contract leaves edit_office_document out, so no turn is
-    offered it, office_building offering the Office read alone; edit_document
-    (materials), the reads and the deck tools stay."""
+def test_chat_offers_no_office_tool_while_files_are_view_only(monkeypatch):
+    """Go's contract leaves both Office tools out while files are view-only
+    (Q854 A, Epo 2026-12-11), so no turn is offered them, not even one whose
+    conversation was offered them before (the gateway's officeTools), and
+    office_building, which only offers them, is no skill; the reads,
+    edit_document (materials) and the deck tools stay."""
     _gateway(monkeypatch)
     ctx = _owner_ctx()
     ctx.edit_tools = ctx.office_tools = True
     names = {s["function"]["name"] for s in tools.schemas_for(ctx)}
     assert {
-        "inspect_office_document",
+        "search_workspace",
+        "read_document",
+        "capture_page",
         "inspect_document",
         "edit_document",
         "create_deck",
         "write_slide",
     } <= names
-    assert "edit_office_document" not in names
-    assert "edit_office_document" not in contract.DEFINITIONS
-    assert "edit_office_document" not in tools.REGISTRY
-    assert (
-        "- office_building: read before reading a Word, Excel or PowerPoint file "
-        "(it offers inspect_office_document)."
-    ) in skills.catalog("note")
+    for name in tools.OFFICE_TOOLS:
+        assert name not in names
+        assert name not in contract.DEFINITIONS
+        assert name not in tools.REGISTRY
+    assert skills.OFFICE_BUILDING not in skills.SKILLS
+    assert "office_building" not in skills.catalog("note")
 
 
+@pytest.mark.files_view_only
 def test_a_viewer_reads_skills_and_office_files_but_edits_nothing(monkeypatch):
     """Every role that can chat reads skills, so a viewer gets the Office read
     tool once office_building is read; editing still needs edit rights."""
@@ -5774,6 +5781,7 @@ def test_a_viewer_reads_skills_and_office_files_but_edits_nothing(monkeypatch):
     assert "edit_office_document" not in names
 
 
+@pytest.mark.files_view_only
 async def test_reading_office_building_appends_the_office_tools(monkeypatch):
     """The response after the skill read sends the same tools plus the two
     Office tools at the end, and the turn marks its evidence so later turns
@@ -5890,6 +5898,7 @@ async def test_office_tools_need_the_office_building_skill(monkeypatch):
     assert skills.OFFICE_BUILDING not in ctx.skills_read
 
 
+@pytest.mark.files_view_only
 async def test_inspect_office_document_renders_sheets_cells_and_paragraphs(
     monkeypatch,
 ):
@@ -6238,6 +6247,7 @@ _CHART = {
 }
 
 
+@pytest.mark.files_view_only
 async def test_office_reads_list_pictures_charts_equations_and_drawings(monkeypatch):
     """A read shows each picture's alt text and size or why it is not
     viewable, each chart's type, title and series' first points, and an
@@ -6401,6 +6411,7 @@ def _ids_ctx(monkeypatch, items, notice=None):
     return _office_ctx(monkeypatch, post=_post), sent
 
 
+@pytest.mark.files_view_only
 async def test_office_ids_attach_each_picture_and_give_charts_every_point(
     monkeypatch,
 ):
@@ -6456,6 +6467,7 @@ async def test_office_ids_attach_each_picture_and_give_charts_every_point(
     assert problems == {1: "", 2: ""} and set(figures) == {1, 2}
 
 
+@pytest.mark.files_view_only
 def test_office_ids_reach_the_gateway_with_repeats_and_blanks():
     """The contract sets no item bounds on ids, so a list the gateway repairs
     (repeats and blanks dropped before its cap of 4 counts) is not refused
@@ -6478,6 +6490,7 @@ def _bad_exif_png64() -> str:
     return base64.b64encode(png[:33] + chunk + png[33:]).decode()
 
 
+@pytest.mark.files_view_only
 async def test_a_picture_that_does_not_decode_is_named_and_the_read_stands(
     monkeypatch,
 ):
@@ -6504,6 +6517,7 @@ async def test_a_picture_that_does_not_decode_is_named_and_the_read_stands(
     assert list(ctx.pending_images) == ["c#1", "c#3"] and ctx.images_taken == 2
 
 
+@pytest.mark.files_view_only
 async def test_a_carried_office_picture_drops_with_the_image_budget(monkeypatch):
     """A by-id picture is in the image budget like a capture (Q349, review r1
     N5): past 35k the pictures a request carried drop oldest first, and one
@@ -6526,6 +6540,7 @@ async def test_a_carried_office_picture_drops_with_the_image_budget(monkeypatch)
     assert "c#1" not in ctx.pending_images and "c#2" in ctx.pending_images
 
 
+@pytest.mark.files_view_only
 async def test_a_picture_the_engine_calls_not_viewable_is_never_decoded(monkeypatch):
     """Security regression (Q280, Q381): the AI process decodes only what the
     engine marks viewable, so bytes on a not-viewable item never reach Pillow."""
@@ -6549,6 +6564,7 @@ async def test_a_picture_the_engine_calls_not_viewable_is_never_decoded(monkeypa
     assert not ctx.pending_images and not ctx.captures and ctx.images_taken == 0
 
 
+@pytest.mark.files_view_only
 async def test_office_pictures_past_the_message_image_limit_are_not_attached(
     monkeypatch,
 ):
@@ -6576,6 +6592,7 @@ async def test_office_pictures_past_the_message_image_limit_are_not_attached(
     assert ctx.images_taken == tools.MAX_IMAGES
 
 
+@pytest.mark.files_view_only
 async def test_a_long_pptx_read_shows_the_slides_that_fit_and_where_to_go_on(
     monkeypatch,
 ):
@@ -6619,6 +6636,7 @@ async def test_a_long_pptx_read_shows_the_slides_that_fit_and_where_to_go_on(
     )
 
 
+@pytest.mark.files_view_only
 async def test_a_long_slide_read_shows_the_shapes_that_fit_and_where_to_go_on(
     monkeypatch,
 ):
@@ -6678,6 +6696,7 @@ async def test_a_long_slide_read_shows_the_shapes_that_fit_and_where_to_go_on(
     )
 
 
+@pytest.mark.files_view_only
 async def test_a_long_docx_read_shows_the_paragraphs_that_fit_and_where_to_go_on(
     monkeypatch,
 ):

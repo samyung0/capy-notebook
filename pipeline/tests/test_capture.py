@@ -15,7 +15,7 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from pipeline.retrieval import capture, pending, tools
+from pipeline.retrieval import capture, contract, pending, tools
 from pipeline.retrieval.search import Passage
 from pipeline.retrieval.tools import ToolContext
 
@@ -816,11 +816,13 @@ async def test_knowledge_pdf_cache_is_keyed_by_the_object_key(tmp_path, monkeypa
         await capture.knowledge_pdf_path("", 10)
 
 
-async def test_capture_names_inspect_office_document_before_asking_for_a_passage(
+async def test_capture_refuses_an_office_file_before_asking_for_a_passage(
     monkeypatch, rendered
 ):
     """An Office file is refused at once, cited page or not (Q283), so the
-    model is not sent searching for a passage to capture."""
+    model is not sent searching for a passage to capture. The refusal names
+    inspect_office_document only while that tool is offered: not while files
+    are view-only (Epo 2026-12-11)."""
 
     async def office_file(workspace_id, file_id):
         return (workspace_id, file_id) == ("ws_1", "f_1")
@@ -832,6 +834,7 @@ async def test_capture_names_inspect_office_document_before_asking_for_a_passage
         )
         assert result.refused and result.error_code == "unsupported_format"
         assert capture.OFFICE_NO_PAGES in result.text()
+        assert ("inspect_office_document" in result.text()) == (contract.FILES_EDITABLE)
         assert not ctx.pending_images and ctx.images_taken == 0
 
 
@@ -853,7 +856,7 @@ async def test_capture_refuses_only_the_office_files_inspect_reads(
 ):
     """A Word, Excel or PowerPoint file inspect_office_document reads (its
     kind and a .docx, .xlsx or .pptx name, as Go's SourceEditFormat) has no
-    page view (Q283): the refusal names inspect_office_document. CSV, TSV and
+    page view (Q283), and is refused as one. CSV, TSV and
     legacy .doc, .xls and .ppt files keep the page-less source's refusal, and
     a PDF renders whatever its name (Q396, review r1 L3)."""
     row = {

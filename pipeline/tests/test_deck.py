@@ -243,6 +243,54 @@ async def test_the_deck_is_exported_and_stored_once_every_slide_is_written(decks
     assert len(posts) == 1
 
 
+@pytest.mark.view_only_refusals
+async def test_a_stored_deck_is_read_through_its_index_while_files_are_view_only(
+    decks, monkeypatch
+):
+    """While files are view-only no Office tool is offered (Epo 2026-12-11):
+    the chat reads the PowerPoint it stored as it reads every file, its
+    parsed passages through read_document, and no deck text names
+    inspect_office_document."""
+    ctx, _exports, _posts = decks
+    rid = await _outline(ctx, slides=1)
+    stored = await _write(ctx, rid, 1, _slide())
+    assert not stored.refused, stored.text()
+    assert "inspect_office_document" not in stored.text()
+
+    offered = {s["function"]["name"] for s in tools.schemas_for(ctx)}
+    assert {"search_workspace", "read_document"} <= offered
+    assert not offered & {"inspect_office_document", "edit_office_document"}
+    assert "inspect_office_document" not in skills.text(skills.DECK_BUILDING)
+
+    reads = []
+
+    async def read_file_range(**kwargs):
+        reads.append(kwargs)
+        return [
+            {
+                "id": "c_deck",
+                "file_id": "f_deck",
+                "file_name": "Tangents.pptx",
+                "chunk_idx": 0,
+                "text": "Slide 1: a tangent meets the circle once.",
+            }
+        ]
+
+    monkeypatch.setattr(tools.store, "read_file_range", read_file_range)
+    ctx._scope_outline = {
+        "topics": [],
+        "files": [{"id": "f_deck", "name": "Tangents.pptx", "topic_id": "ch_1"}],
+    }
+    read = await tools.run("read_document", {"file_id": "f_deck"}, ctx)
+    assert not read.refused, read.text()
+    assert reads == [
+        {"workspace_id": "ws", "file_id": "f_deck", "start": 0, "count": 4}
+    ]
+    assert [p.text for p in read.passages] == [
+        "Slide 1: a tangent meets the circle once."
+    ]
+
+
 async def test_a_final_check_refusal_names_the_slide_and_lands_no_write(
     decks, monkeypatch
 ):

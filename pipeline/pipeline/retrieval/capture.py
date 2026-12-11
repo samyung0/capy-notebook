@@ -37,14 +37,18 @@ from ..config import cfg
 from ..elitellm.client import RawJson
 from ..generated.limits import IMAGE_MAX_SIDE
 from ..store import blobstore
-from . import accounting, limits, store
+from . import accounting, contract, limits, store
 
 log = logging.getLogger("capy.retrieval.capture")
 
 JPEG_QUALITY = 80
+# While files are view-only inspect_office_document is not offered, so the
+# refusal does not name it (Epo 2026-12-11).
 OFFICE_NO_PAGES = (
     "a Word, Excel or PowerPoint file has no page view: inspect_office_document "
     "reads its text, tables, equations and charts, and its pictures by their ids"
+    if contract.FILES_EDITABLE
+    else "a Word, Excel or PowerPoint file has no page view"
 )
 # The Word, Excel and PowerPoint files inspect_office_document reads: their
 # stored kind, and the name's suffix Go's SourceEditFormat goes by (Q396).

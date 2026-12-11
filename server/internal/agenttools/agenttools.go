@@ -921,8 +921,10 @@ func filesText(editable, viewOnly string) string {
 
 // Definitions returns every tool the contract knows. Python binds a local
 // handler to each name it implements; a definition with no handler is simply
-// not offered to the model. edit_office_document is left out while files are
-// view-only (Q854 A).
+// not offered to the model. The Office tools are left out while files are
+// view-only: edit_office_document (Q854 A) and inspect_office_document, so no
+// Office engine runs then (Epo 2026-12-11); the chat reads Office files
+// through their index, as every other file.
 func Definitions() []Definition {
 	defs := []Definition{
 		chatTool(Definition{
@@ -1048,7 +1050,8 @@ func Definitions() []Definition {
 			Retention: RetainNone,
 			Description: "Render a PDF page a shown passage cites, or a region of it, as an " +
 				"image you read directly. An uploaded image is page 1. Word, Excel and PowerPoint " +
-				"files have no pages here: inspect_office_document reads them, pictures included.",
+				filesText("files have no pages here: inspect_office_document reads them, pictures included.",
+					"files have no pages here."),
 			InputSchema: obj(map[string]any{
 				"file_id": str(""),
 				"page":    map[string]any{"type": "integer", "minimum": 1},
@@ -1399,14 +1402,12 @@ func Definitions() []Definition {
 			Name:      "inspect_office_document",
 			Scopes:    both,
 			Retention: RetainNone,
-			Description: filesText("Read a Word, Excel or PowerPoint file as editable targets, as the ",
-				"Read a Word, Excel or PowerPoint file, as the ") +
+			Description: "Read a Word, Excel or PowerPoint file as editable targets, as the " +
 				"office_building skill describes. XLSX: without range, its sheets (id, name, used " +
 				"range); with sheet and range, each cell's input and shown value, at most 2,000 " +
 				"cells a read. DOCX: count paragraphs from start with their target ids, styles, lists and " +
-				"table cells, the body's and then the headers', footers' and notes'" +
-				filesText(", which take replace_text only", "") +
-				"; the first page also lists the file's paragraph styles. " +
+				"table cells, the body's and then the headers', footers' and notes', which take " +
+				"replace_text only; the first page also lists the file's paragraph styles. " +
 				"PPTX: without slide, count slides from start with their layouts and first shapes (id, kind, " +
 				"first line), the first page also listing the PowerPoint's layouts; with slide, count of that " +
 				"slide's shapes and paragraphs from start, each shape followed by its paragraphs with their " +
@@ -1453,7 +1454,9 @@ func Definitions() []Definition {
 		}),
 	}
 	if !sourceupload.FilesEditable {
-		defs = slices.DeleteFunc(defs, func(def Definition) bool { return def.Name == "edit_office_document" })
+		defs = slices.DeleteFunc(defs, func(def Definition) bool {
+			return def.Name == "inspect_office_document" || def.Name == "edit_office_document"
+		})
 	}
 	return defs
 }

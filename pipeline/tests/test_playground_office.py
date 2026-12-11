@@ -17,12 +17,16 @@ from pipeline.retrieval import store, tools
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "lab/playground/scripts"
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("OFFICE_SERVICE_BIN")
-    or not Path(os.environ["OFFICE_SERVICE_BIN"]).is_file()
-    or not shutil.which("go"),
-    reason="needs OFFICE_SERVICE_BIN (a built office-service) and go",
-)
+pytestmark = [
+    pytest.mark.skipif(
+        not os.environ.get("OFFICE_SERVICE_BIN")
+        or not Path(os.environ["OFFICE_SERVICE_BIN"]).is_file()
+        or not shutil.which("go"),
+        reason="needs OFFICE_SERVICE_BIN (a built office-service) and go",
+    ),
+    # The Office tools are not offered while files are view-only.
+    pytest.mark.files_view_only,
+]
 
 
 @pytest.fixture

@@ -66,8 +66,10 @@ func officeSource(t *testing.T, fx deckFileFixture, name string) string {
 // inspect_office_document's query reaches the engine as the inspect body's
 // office object and its scoped answer comes back unchanged, a DOCX page's
 // query being its start and count and a PPTX read's its slide too; and
-// inspect_document points an Office file at the Office tools.
+// inspect_document points an Office file at the Office tools. While files
+// are view-only no Office read reaches the engine (Epo 2026-12-11).
 func TestOfficeInspectPassesTheQueryThrough(t *testing.T) {
+	testdb.SkipWhileFilesViewOnly(t)
 	fx := openDeckFiles(t)
 	scoped := `{"sheet":"0","name":"Grades","range":"A1:B2","cells":[{"address":"A1","input":"=1+1","value":"2"}]}`
 	authority := newOfficeAuthority(t, fx.st, map[string]string{

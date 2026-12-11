@@ -43,7 +43,9 @@ pub struct Config {
     /// `true`.
     pub gc_collect: bool,
     /// Office engine child processes per lane and each one's memory cap
-    /// (Epo 2026-10-07: production 2 + 1 at 4 GiB, UAT 1 + 1 at 3 GiB).
+    /// (Epo 2026-10-07: production 2 + 1 at 4 GiB, UAT 1 + 1 at 3 GiB). A
+    /// lane of 0 starts no process: while files are view-only both are 0
+    /// (Epo 2026-12-11).
     pub engine_save_processes: u64,
     pub engine_background_processes: u64,
     pub engine_memory_limit_bytes: u64,
@@ -170,6 +172,17 @@ fn required(env: &HashMap<String, String>, name: &str) -> Result<u64, ConfigErro
     match env.get(name) {
         None => Err(ConfigError(format!("{name} is required"))),
         Some(_) => positive(env, name, 0),
+/// A required count that may be 0.
+fn required_count(env: &HashMap<String, String>, name: &str) -> Result<u64, ConfigError> {
+    match env.get(name).map(|raw| raw.trim().parse::<u64>()) {
+        None => Err(ConfigError(format!("{name} is required"))),
+        Some(Ok(value)) => Ok(value),
+        Some(Err(_)) => Err(ConfigError(format!(
+            "{name} must be 0 or a positive integer"
+        ))),
+    }
+}
+
     }
 }
 
@@ -281,8 +294,8 @@ impl Config {
             fold_min_bytes: positive(env, "COLLABORATION_FOLD_MIN_BYTES", 256 * 1024)?,
             fold_max_rows: positive(env, "COLLABORATION_FOLD_MAX_ROWS", 1000)?,
             gc_collect: flag(env, "COLLABORATION_GC_COLLECT")?,
-            engine_save_processes: required(env, "COLLABORATION_ENGINE_SAVE_PROCESSES")?,
-            engine_background_processes: required(
+            engine_save_processes: required_count(env, "COLLABORATION_ENGINE_SAVE_PROCESSES")?,
+            engine_background_processes: required_count(
                 env,
                 "COLLABORATION_ENGINE_BACKGROUND_PROCESSES",
             )?,
@@ -465,6 +478,25 @@ mod tests {
         );
         let config = Config::load(&env(&[])).unwrap();
         assert_eq!(
+        // While files are view-only no engine process starts (Epo 2026-12-11).
+        let config = Config::load(&env(&[
+            ("COLLABORATION_ENGINE_SAVE_PROCESSES", "0"),
+            ("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "0"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            (
+                config.engine_save_processes,
+                config.engine_background_processes
+            ),
+            (0, 0)
+        );
+        assert_eq!(
+            Config::load(&env(&[("COLLABORATION_ENGINE_BACKGROUND_PROCESSES", "-1")]))
+                .unwrap_err()
+                .to_string(),
+            "COLLABORATION_ENGINE_BACKGROUND_PROCESSES must be 0 or a positive integer"
+        );
             (
                 config.engine_save_processes,
                 config.engine_background_processes,

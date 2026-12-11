@@ -75,8 +75,9 @@ serially.
    and its excerpt's book credited (`tools.slide_figures`). Our checks then:
    the XML parses, the root is `<svg>` with `viewBox="0 0 1280 720"` and
    `lang`, and every other `<image>` is
-   `../images/c<n>.jpg` for capture n of this turn, made with a bbox or an
-   Office picture `inspect_office_document` attached by id (Q278; a
+   `../images/c<n>.jpg` for capture n of this turn, made with a bbox or,
+   while files are editable, an Office picture `inspect_office_document`
+   attached by id (Q278; a
    capture's result names n; a whole page, a number no capture holds, or a
    capture the turn's image budget has dropped, "no longer available", is
    refused; agentic-retrieval.md, Q349). Captures are numbered rather than
@@ -206,6 +207,14 @@ deck exists the agent reads and edits it with `inspect_office_document` and
 `edit_office_document` ([agentic-retrieval.md](agentic-retrieval.md), Office
 tools); every slide sits on ppt-master's one blank layout, so `add_slide`
 gives an empty slide and `add_text_box` puts text on it.
+
+While files are view-only neither Office tool is offered (Epo 2026-12-11), so
+the chat reads its stored deck as it reads every file: once the parse job has
+indexed it, `search_workspace` finds its slides and `read_document` reads them
+in order (the slides it wrote are also in the conversation as `write_slide`
+arguments). `write_slide` on the stored deck is refused as a view-only file
+(make a new one), and the deck rules name no Office picture, since no read
+attaches one.
 
 ## Output files preference
 

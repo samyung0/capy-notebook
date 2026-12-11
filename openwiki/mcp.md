@@ -271,7 +271,9 @@ The MCP tools live in the same catalog as the chat agent's tools
   (heavy, with a Go handler for a submission's file), each with its own MCP
   description and schema. The chat's `inspect_office_document` is not on MCP
   (Epo 2026-12-02: `fetch` reads an Office file's text, and a local agent
-  downloads the file). Of the pipeline writes,
+  downloads the file); while files are view-only the chat reads Office files
+  the same way, through their index, without it (Epo 2026-12-11). Of the
+  pipeline writes,
   `create_material` is `create_note` and `edit_document` keeps its name, each
   with its own MCP description and schema (`mcp_pipeline_writes.go`);
   `save_questions` and `save_flashcards` are MCP-only definitions marked

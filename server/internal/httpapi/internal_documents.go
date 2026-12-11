@@ -248,13 +248,13 @@ func officeIDs(raw []string) ([]string, string) {
 }
 
 // officeToolsMessage answers an Office file sent to the general document
-// tools (Epo 2026-10-20); while files are view-only it names the read alone
-// (Q858 A).
+// tools (Epo 2026-10-20). While files are view-only no Office tool is
+// offered (Epo 2026-12-11), so it names the index read every file has.
 func officeToolsMessage() string {
 	if sourceupload.FilesEditable {
 		return `Office files are read and edited with inspect_office_document and edit_office_document, offered after read_skill("office_building").`
 	}
-	return `Office files are read with inspect_office_document, offered after read_skill("office_building").`
+	return `Office files are read with read_document.`
 }
 
 // filesViewOnlyMessage answers a chat edit or create of a file while files
@@ -394,8 +394,11 @@ func (a *api) internalInspectDocument(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"code": "unsupported_format", "message": message})
 			return
 		}
-		// Office files have their own tools (Epo 2026-10-20).
-		if office := format != "text"; office != (req.Office != nil) {
+		// Office files have their own tools (Epo 2026-10-20); while files are
+		// view-only there is none, so no Office read reaches the engine (Epo
+		// 2026-12-11).
+		office := format != "text"
+		if office != (req.Office != nil) || (office && !sourceupload.FilesEditable) {
 			message := officeToolsMessage()
 			if !office {
 				message = "inspect_office_document reads Word, Excel and PowerPoint files; read this file with inspect_document."

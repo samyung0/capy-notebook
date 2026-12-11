@@ -48,9 +48,10 @@ Every unload returns to within 1–18 MiB of idle.
 
 Other users of collab memory:
 
-- The **Office engine processes** are not started while files are view-only,
-  except the background lane for the agent's `inspect_office_document` reads.
-  Each is capped at 4 GiB on prod and 3 GiB on UAT.
+- The **Office engine processes** are not started while files are view-only:
+  both lanes are 0 on both hosts, and the chat offers no
+  `inspect_office_document` (decision 8, Epo 2026-12-11). With files
+  editable each is capped at 4 GiB on prod and 3 GiB on UAT.
 - **The rest** is small: picture fonts 15 MiB, presence, rate tables,
   sessions, and the Postgres pool's buffers (about 10 × 3 MiB at most).
 
@@ -112,8 +113,8 @@ first, at the most it may take (est. from UAT's read and the compose limits):
     The reserve and the admission keep the total inside the share, not inside
     RAM; the decisions below choose how strictly RAM is held.
 - **The Office engine processes stay outside the share.** Their own cap
-  (`RLIMIT_DATA`) bounds them, and decision 8 takes the save lane's out of
-  play.
+  (`RLIMIT_DATA`) bounds them, and decision 8 takes them all out of play
+  while files are view-only.
 - **What the share holds** (est.): the prod rooms' part (6 − 0.9 = 5.1 GiB)
   holds about 790 notes at the content cap, 710 cap sets, 880 cap quizzes or
   1,000 loaded 4 MB boards (before the trimming: 4.9 GiB, and 330 cap sets
@@ -335,7 +336,11 @@ Sizes: S is under half a day, M is one to two days.
      build the document from the gateway's stored-state read (a new route and
      its Go test) and take early edits on that.
    - Office save processes go to 0 on both hosts (decision 8, a
-     `scripts/env/config.py` value and its pytest).
+     `scripts/env/config.py` value and its pytest). Built 2026-12-11 with the
+     background lane too (decision 8 as amended): collab's config takes 0, a
+     lane of 0 starts no process and refuses its calls (`engine_pool.rs`,
+     `config.rs` tests), and the compose files and `deploy/.env.example`
+     say 0.
    - The reconnector keeps its backoff.
    - Tests (Vitest):
      - `roomConnection.test.ts`: busy reaches the stuck state without the
@@ -367,12 +372,13 @@ Sizes: S is under half a day, M is one to two days.
      0.6 and 2.5 GiB). Admission's share stays below the limit, so "Server
      busy" comes before a kill. Test: `scripts/env/test_config.py` renders
      both per environment.
-   - The values must leave room for the Office engine children. They are in
-     the container's cgroup, which admission does not count. With decision 8
-     A only the background process stays, capped by `RLIMIT_DATA` at 4 GiB on
-     prod and 3 GiB on UAT, more than the RAM part. Before the values are
-     set, Epo picks one of: the limit = share + the engine's cap; a lower
-     engine cap; or the engine counted in "used".
+   - While files are view-only no Office engine child runs (decision 8 as
+     amended 2026-12-11), so the values need no room for one. Should
+     editing come back, the children are in the container's cgroup, which
+     admission does not count, each capped by `RLIMIT_DATA` at 4 GiB on prod
+     and 3 GiB on UAT, more than the RAM part; Epo then picks one of: the
+     limit = share + the engine's cap; a lower engine cap; or the engine
+     counted in "used".
 8. **Deploy (S).**
    - Prod and UAT values in `scripts/env/config.py`.
    - A runbook line for Epo to add to `human/`, and a check in
@@ -388,7 +394,8 @@ Decided by Epo on 2026-12-11 ("1-2 sure", "5.-9 sure", and for 4 "yes like
 ingest"): 1 A, 2 A, 4 B, 5 B, 6 A, 7 B, 8 A and 9 A. Then, after the trimming
 ([Trimmed](#trimmed-2026-12-11)): 3 B with a 500 MiB pool ("500MB pool lets
 do") and 10 B at 500 cards a set ("1800 is insane, lower to 500"). Open:
-a per-question text limit (10 C) and the Office engine (step 7's note).
+a per-question text limit (10 C). The Office engine (step 7's note) is moot
+while files are view-only: decision 8, amended on 2026-12-11, runs none.
 The options are kept as they were put.
 
 1. **The share's size.** Decided: A.
@@ -461,7 +468,11 @@ The options are kept as they were put.
      conversion.
    - B: a new isolate after any conversion that grew it past 64 MiB.
    - C: move it out of collab into a process of its own.
-8. **Office engine processes while files are view-only.** Decided: A.
+8. **Office engine processes while files are view-only.** Decided: A, then
+   amended (Epo 2026-12-11, `human/agentic-retrieval.md`): the chat's
+   `inspect_office_document` is not offered while files are view-only, so
+   the background lane goes to 0 too and no engine process runs. The chat
+   reads Office files through their index, as MCP does.
    - A: save processes to 0 on both hosts; the background lane stays for
      inspect reads.
    - B: keep 2 + 1 on prod and 1 + 1 on UAT.

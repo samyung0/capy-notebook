@@ -54,9 +54,13 @@ from pipeline.retrieval.usage_extract import NormalizedUsage
 # unoffered and read_skill's office_building line while files are view-only
 # (Epo 2026-11-28, Q854 A; the schemas keys alone), and the text about files
 # saying they are view-only (Epo 2026-11-28, Q858 A; the schemas keys and
-# skills/editing and skills/office_building alone), and the view-only
+# skills/editing and skills/office_building alone), the view-only
 # office_building without its locked-paragraph sentence (Epo 2026-11-28,
-# Q865 A; skills/office_building alone).
+# Q865 A; skills/office_building alone), and inspect_office_document and
+# office_building unoffered while files are view-only, with the capture rule,
+# capture_page and the deck rules no longer naming it (Epo 2026-12-11; the
+# messages and schemas keys and skills/deck_building alone, skills/
+# office_building removed).
 GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
 
 # Hashes of what the in-app chat agent is sent in both chats (D17,
@@ -66,7 +70,9 @@ GOLDEN = Path(__file__).parent / "fixtures" / "workspace_chat_golden.json"
 # texts. Each value is hashed as json.dumps keeps it, key order included, so
 # any byte change fails. Written from the pipeline on 2026-12-01, before MCP
 # phase 1 changes the shared catalog; rewrite a hash only for a change Epo
-# approved.
+# approved. Changed on purpose since: inspect_office_document unoffered while
+# files are view-only, and the text naming it (Epo 2026-12-11; the system and
+# tools keys alone).
 SENT = Path(__file__).parent / "fixtures" / "chat_agent_sent.json"
 
 OWNER = frozenset(
@@ -286,10 +292,11 @@ def test_the_account_profile_offers_the_account_tools():
             _account(library_catalog=CATALOG, office_tools=True, edit_tools=True)
         )
     }
-    # The Office edit only while files are editable (Go's contract, Q854 A).
+    # The Office tools only while files are editable (Go's contract, Q854 A,
+    # Epo 2026-12-11).
     editable = contract.FILES_EDITABLE
     assert ("edit_office_document" in office) == editable
-    assert "inspect_office_document" in office
+    assert ("inspect_office_document" in office) == editable
     # Every tool that creates takes where it lands (Epo 2026-10-28, T2).
     for name, schema in [
         *((n, by_name[n]) for n in ("create_material", "create_deck", "add_questions")),

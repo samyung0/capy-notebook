@@ -757,7 +757,8 @@ child first; the room's call fails as transient and a new process starts.
 Postgres and the gateway run at `oom_score_adj` -500
 (`docker-compose.prod.yml`). Size a host for the collaboration budget:
 the engines (production 2 save + 1 background at 4 GiB each, UAT 1 + 1 at
-3 GiB, rendered by `scripts/env/config.py`), the server itself (~0.7 GiB)
+3 GiB, rendered by `scripts/env/config.py`; none on either host while files
+are view-only, Epo 2026-12-11), the server itself (~0.7 GiB)
 and agent markdown's V8 (~0.8 GiB, its heap capped). Production has
 7.6 GiB of RAM and 12 GiB of swap, UAT 3.9 GB and 6 GiB, so the engine caps
 lean on swap; they bound a runaway call, not the expected footprint.

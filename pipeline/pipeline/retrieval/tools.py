@@ -4635,10 +4635,11 @@ _register("list_trashed_files", _list_trashed_files)
 _register("restore_file", _restore_file)
 _register("create_deck", _create_deck)
 _register("write_slide", _write_slide)
-# Last, so a turn that starts offering them appends them to its tools.
-_register("inspect_office_document", _inspect_office_document)
-# Go leaves it out of the contract while files are view-only (Q854 A).
-if "edit_office_document" in contract.DEFINITIONS:
+# Last, so a turn that starts offering them appends them to its tools. Go
+# leaves them out of the contract while files are view-only (Q854 A, Epo
+# 2026-12-11).
+if contract.FILES_EDITABLE:
+    _register("inspect_office_document", _inspect_office_document)
     _register("edit_office_document", _edit_office_document)
 
 

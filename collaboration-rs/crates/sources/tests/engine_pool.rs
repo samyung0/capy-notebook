@@ -79,6 +79,38 @@ async fn a_room_keeps_its_process_and_rooms_spread_over_the_lane() {
     assert!(pool.holds_room(room));
 }
 
+/// While files are view-only both lanes are 0 (Epo 2026-12-11): no process
+/// starts, and a call on either lane is refused, not retried.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pool_of_no_processes_starts_none_and_refuses_its_calls() {
+    let pool = EnginePool::new(config(0, 0));
+    let room = "source:f_a:epoch:3";
+    for lane in [Lane::Save, Lane::Background] {
+        for on in [Some(room), None] {
+            let refused = pool
+                .call(lane, on, request("test.echo", json!({})))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&refused, EngineError::Refused(failure) if failure.kind == FailureKind::Engine),
+                "{refused:?}"
+            );
+        }
+        assert!(pool.admit(lane, room, 4).is_err());
+    }
+    assert!(!pool.holds_room(room));
+    let (save, background) = pool.take_stats();
+    assert_eq!(
+        (
+            save.processes,
+            save.calls,
+            background.processes,
+            background.calls
+        ),
+        (0, 0, 0, 0)
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_rooms_run_in_parallel_and_exports_never_wait_behind_saves() {
     let pool = EnginePool::new(config(2, 1));
